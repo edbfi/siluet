@@ -1,10 +1,6 @@
 <script lang="ts">
-import { tick, untrack } from "svelte";
-import {
-	maxSeedreamReferences,
-	referenceFileHelp,
-	type SeedreamReference,
-} from "#lib/shared/image-studio/references.ts";
+import { untrack } from "svelte";
+import { maxSeedreamReferences, referenceFileHelp } from "#lib/shared/image-studio/references.ts";
 import {
 	type SeedreamDraft,
 	type SeedreamOperation,
@@ -24,10 +20,10 @@ import {
 	seedreamModel,
 } from "#lib/shared/media-catalog/registry.ts";
 import { css } from "#styled-system/css";
-import { createReferenceDraft, type ReferenceDraft, referenceLabel } from "./draft-context.ts";
+import { createReferenceDraft, type ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
-import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
+import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
 	requestControl,
@@ -149,75 +145,6 @@ function select(provider: SeedreamProvider | null, operation: SeedreamOperation 
 	draft = next;
 }
 
-function reserveIdentity() {
-	return referenceDraft.nextIdentity++;
-}
-
-function keepEmptySlot() {
-	const slots = referenceDraft.slots;
-	if (slots.length === draft.references.length && slots.length < maxSeedreamReferences) {
-		const identity = reserveIdentity();
-		slots.push({ key: identity, identity, privateName: "" });
-	}
-}
-
-function setReference(
-	index: number,
-	reference: SeedreamReference,
-	privateName = "",
-	replacementIdentity?: number,
-) {
-	const slot = referenceDraft.slots[index];
-	if (draft.references[index]) slot.identity = replacementIdentity ?? reserveIdentity();
-	slot.privateName = privateName;
-	draft.references[index] = reference;
-	keepEmptySlot();
-	previewIndex = index;
-	selectionStatus = "";
-}
-
-async function removeReference(index: number) {
-	draft.references.splice(index, 1);
-	referenceDraft.slots.splice(index, 1);
-	keepEmptySlot();
-	selectionStatus = "";
-	if (previewIndex === index)
-		previewIndex = Math.min(index, Math.max(0, draft.references.length - 1));
-	else if (previewIndex > index) previewIndex--;
-
-	const nextSlot = referenceDraft.slots[index];
-	await tick();
-	document.getElementById(`${id}-reference-${nextSlot.key}`)?.focus({ preventScroll: true });
-}
-
-async function moveReference(index: number, offset: -1 | 1) {
-	const destination = index + offset;
-	const reference = draft.references[index];
-	if (!reference || !draft.references[destination]) return;
-	const slot = referenceDraft.slots[index];
-	draft.references.splice(index, 1);
-	draft.references.splice(destination, 0, reference);
-	referenceDraft.slots.splice(index, 1);
-	referenceDraft.slots.splice(destination, 0, slot);
-	if (previewIndex === index) previewIndex = destination;
-	else if (previewIndex === destination) previewIndex = index;
-	selectionStatus = `Reference ${referenceLabel(slot.identity)} moved to position ${destination + 1} of ${draft.references.length}.`;
-	await tick();
-	const fileId = `${id}-reference-${slot.key}`;
-	const up = document.getElementById(`${fileId}-up`) as HTMLButtonElement | null;
-	const down = document.getElementById(`${fileId}-down`) as HTMLButtonElement | null;
-	const [preferred, alternate] = offset === -1 ? [up, down] : [down, up];
-	const focus =
-		preferred && !preferred.disabled ? preferred : (alternate ?? document.getElementById(fileId));
-	focus?.focus();
-}
-
-async function showReference(index: number) {
-	previewIndex = index;
-	await tick();
-	focusPreview();
-}
-
 function setBackground(background: SeedreamDraft["options"]["background"]) {
 	draft.options.background = background;
 	if (background === "transparent") draft.options.outputFormat = "png";
@@ -304,25 +231,17 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			{#if duplicateWarning}
 				<p class={requestError} role="status">{duplicateWarning}</p>
 			{/if}
-			{#each referenceDraft.slots as slot, index (slot.key)}
-				<ImageReferenceSlot
-					{provider}
-					{index}
-					{slot}
-					fileId={`${id}-reference-${slot.key}`}
-					helpId={`${id}-reference-help`}
-					reference={draft.references[index]}
-					localCopy={localCopies.forSlot(slot.key)}
-					canMoveDown={index < draft.references.length - 1}
-					{reserveIdentity}
-					onSelect={(reference, privateName, replacementIdentity) =>
-						setReference(index, reference, privateName, replacementIdentity)}
-					onRename={(name) => (slot.privateName = name)}
-					onMove={(offset) => moveReference(index, offset)}
-					onRemove={() => removeReference(index)}
-					onPreview={() => showReference(index)}
-				/>
-			{/each}
+			<ImageReferenceSlots
+				{provider}
+				{id}
+				bind:references={draft.references}
+				bind:referenceDraft
+				max={maxSeedreamReferences}
+				bind:previewIndex
+				bind:status={selectionStatus}
+				{localCopies}
+				{focusPreview}
+			/>
 		</fieldset>
 	{/key}
 {/if}
