@@ -39,6 +39,7 @@ export const editedPng = Buffer.from(
 );
 
 type Outcome =
+	| "refused"
 	| "crash-after-acceptance"
 	| "mixed-batch"
 	| "completed"
@@ -93,6 +94,12 @@ export function referenceEditFixtures(
 			if (outcome === "timeout") {
 				return new Response(echo, { headers: { "x-siluet-fixture-timeout": "yes" } });
 			}
+			// A per-model permission refusal: one refused job, and the key stays.
+			if (outcome === "refused")
+				return Response.json(
+					{ code: 403, error: { type: "permission_denied_error", message: echo } },
+					{ status: 403 },
+				);
 			if (outcome === "rejected") {
 				return provider === "poyo"
 					? Response.json({
