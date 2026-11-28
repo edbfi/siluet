@@ -155,6 +155,20 @@ describe("derived file requests", () => {
 		});
 	});
 
+	test("a Seedream body that carries its released key keeps the Seedream parser", () => {
+		const live = parseFileRequest(
+			body([file()], {
+				operationKey: {
+					provider: "poyo",
+					model: "seedream-5.5",
+					route: "POST /api/generate/submit",
+					operation: "reference-image-edit",
+				},
+			}),
+		);
+		expect(live && !("error" in live) && !("derived" in live) && live.version).toBe(3);
+	});
+
 	test("repeats answer with their positions; no file, a placeholder or a malformed body is refused", () => {
 		const same = stage("a");
 		expect(

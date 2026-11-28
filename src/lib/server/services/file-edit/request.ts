@@ -207,13 +207,15 @@ function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | 
  * Parse a file Review or Queue body: one edit with 1–10 ordered references, each a public URL
  * or a staged file, at least one file, one request and zero retries. Each file slot carries its
  * own seven-key stage. Duplicates answer with their positions before any URL is parsed. A body
- * with an operation key is a derived Poyo.ai edit; any other is a Seedream edit.
+ * whose draft names its model is a derived Poyo.ai edit; any other is a Seedream edit.
  */
 export function parseFileRequest(
 	value: unknown,
 ): FileRequest | DerivedFileRequest | Duplicate | null {
 	if (!isRecord(value)) return null;
-	if ("operationKey" in value) return parseDerivedFile(value);
+	// A Seedream body carries its released key too; only a derived draft names its model.
+	if ("operationKey" in value && isRecord(value.draft) && "model" in value.draft)
+		return parseDerivedFile(value);
 	if ("stage" in value) return parseR1bBody(value);
 	const draft = value.draft;
 	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;
