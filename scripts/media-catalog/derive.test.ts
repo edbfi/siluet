@@ -490,6 +490,29 @@ describe("fixture rows", () => {
 		expect(() => derived(typing("auto never uses 1K"))).toThrow(
 			"fixture-size-catalog quotes text its field's description lacks",
 		);
+		// Constraints the check applies from a model page bind to the page's pinned digest and text.
+		const url = "https://docs.poyo.ai/fixture.md";
+		const paged = (quote: string, sha256 = "b".repeat(64)) =>
+			deriveRow(ledgerRow, "fixture", entry(prose), {
+				...none,
+				rules: [{ ...typing("auto always uses 1K"), page: { url, sha256, quotes: [quote] } }],
+				pages: {
+					[url]: {
+						sha256: "b".repeat(64),
+						outputs: {},
+						constraints: { fixture: { size: "Both dimensions must be divisible by 16" } },
+					},
+				},
+			});
+		expect(paged("divisible by 16").options.find((option) => option.field === "size")?.kind).toBe(
+			"rule",
+		);
+		expect(() => paged("divisible by 32")).toThrow(
+			"fixture-size-catalog quotes page text its pinned review lacks",
+		);
+		expect(() => paged("divisible by 16", "c".repeat(64))).toThrow(
+			"fixture-size-catalog quotes page text its pinned review lacks",
+		);
 	});
 	test("a reviewed count note whose description changed fails derivation", () => {
 		const counted = (description: string) =>
@@ -780,7 +803,7 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 			domain: {
 				values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
 			},
-			custom: { state: "unknown", question: 11 },
+			custom: { state: "pending", reason: "class not yet qualified: custom size" },
 		});
 		expect(row(model)?.options.find((option) => option.field === "size")?.gap).toBeUndefined();
 		expect(row(model)?.combinations).toEqual([

@@ -122,6 +122,16 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// A page whose text types a reviewed rule's checks.
+				...("constraints" in page && page.constraints
+					? [
+							`rule constraints: ${Object.entries(page.constraints)
+								.flatMap(([model, fields]) =>
+									Object.keys(fields).map((field) => `${model} ${field}`),
+								)
+								.join(", ")}`,
+						]
+					: []),
 			].join("; "),
 		}),
 	);

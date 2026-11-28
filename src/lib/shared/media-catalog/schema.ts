@@ -241,6 +241,15 @@ export type ReviewedRule = {
 	readonly constructs: readonly string[];
 	/** The provider's words, a substring of the bound field's description. */
 	readonly quote: string;
+	/**
+	 * Further constraints the check applies, quoted from a reviewed model page at its SHA-256.
+	 * Derivation fails unless the page is pinned at that digest and its review records each quote.
+	 */
+	readonly page?: {
+		readonly url: string;
+		readonly sha256: string;
+		readonly quotes: readonly string[];
+	};
 	/** Checks the field's value, or the whole body for a schema-level rule. */
 	readonly check: (value: unknown, body: Body) => string | null;
 	/** The listed values the rule accepts, when its domain is a listed set (an enum class). */

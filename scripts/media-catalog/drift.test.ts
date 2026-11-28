@@ -404,7 +404,7 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 		{
 			url: `${image}/gpt-image-2.md`,
 			sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
-			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."',
+			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."; rule constraints: gpt-image-2 size',
 		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
@@ -840,7 +840,7 @@ test("a 4 MiB malformed catalog entry and a flood of findings keep the report sm
 	expect(big.length).toBeLessThan(128 * 1024);
 });
 
-test("drift watches gpt-image-2's page, whose one-output quote is recorded but held", () => {
+test("drift watches gpt-image-2's page, whose one-output quote and size constraints are recorded", () => {
 	const url = "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
 	expect(page?.sha256).toBe("a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8");

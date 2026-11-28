@@ -297,6 +297,8 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 
 /** A page review's one-output findings: per model, per operation, a quote or "silent". */
 export type PageOutputs = Readonly<Record<string, Readonly<Record<string, string>>>>;
+/** A page review's recorded constraint text, per model and field, for a rule's `page` quotes. */
+export type PageConstraints = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 /** The evidence one row derives from: the OpenAPI projection and the reviewed rules. */
 export type RowSources = {
@@ -312,7 +314,9 @@ export type RowSources = {
 	 * Reviewed model pages by URL: their SHA-256 and, per model and operation, the recorded
 	 * one-output quote or "silent".
 	 */
-	readonly pages?: Readonly<Record<string, { sha256: string; outputs: PageOutputs }>>;
+	readonly pages?: Readonly<
+		Record<string, { sha256: string; outputs: PageOutputs; constraints?: PageConstraints }>
+	>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 	readonly referenceNotes?: readonly ReferenceNote[];
@@ -330,6 +334,7 @@ const pinned: RowSources = {
 			{
 				sha256: page.sha256,
 				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
+				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
 			},
 		]),
 	),
@@ -411,6 +416,25 @@ function noted(
 	});
 }
 
+/**
+ * A rule's page constraints must stand in the page's review at the digest the rule was checked
+ * against; a re-pinned page or a missing quote fails derivation until the rule is reviewed again.
+ */
+function pageQuoted(
+	rule: ReviewedRule,
+	page: { sha256: string; constraints?: PageConstraints } | undefined,
+) {
+	const text = rule.field === null ? undefined : page?.constraints?.[rule.model]?.[rule.field];
+	if (
+		!rule.page ||
+		page?.sha256 !== rule.page.sha256 ||
+		typeof text !== "string" ||
+		!rule.page.quotes.length ||
+		rule.page.quotes.some((quote) => !quote || !text.includes(quote))
+	)
+		throw new Error(`${rule.id} quotes page text its pinned review lacks.`);
+}
+
 /** A ledger row's fields a derived row keeps. */
 export type LedgerRow = { media: string; route: string | null; operations: string[] };
 /** A catalog entry's projected fields. */
@@ -426,7 +450,14 @@ export function deriveRow(
 	entry: CatalogEntry | undefined,
 	sources: RowSources = pinned,
 ): DerivedRow {
-	const { models, schemas, rules: allRules, overrides = [], fieldExclusions = [] } = sources;
+	const {
+		models,
+		schemas,
+		rules: allRules,
+		overrides = [],
+		fieldExclusions = [],
+		pages = {},
+	} = sources;
 	const api = Object.hasOwn(models, model) ? models[model] : undefined;
 	const apiSchema = api && Object.hasOwn(schemas, api.input) ? schemas[api.input] : null;
 	const catalogSchema = entry ? entry.input_schema : null;
@@ -442,12 +473,14 @@ export function deriveRow(
 	].map((binding) => ({ ...binding, rules: allRules }));
 	for (const { schema, sha256: digest, source } of bindings)
 		for (const rule of allRules)
-			if (rule.source === source && rule.schemaSha256 === digest)
+			if (rule.source === source && rule.schemaSha256 === digest) {
 				quoted(
 					rule.quote,
 					rule.field === null ? schema : ownDeclaration(schema, rule.field),
 					rule.id,
 				);
+				if (rule.page) pageQuoted(rule, pages[rule.page.url]);
+			}
 	for (const override of overrides)
 		if (override.model === model && catalogSchema && override.schemaSha256 === catalogSha)
 			quoted(

@@ -125,7 +125,7 @@ test("the tag-blocking count matches the ledger", () => {
 		],
 	]);
 	// The G5 end state, measured with each operation's own output reasons.
-	expect(result.blocking).toMatchObject({ pending: 1972, envelope: 15, withoutPath: 146 });
+	expect(result.blocking).toMatchObject({ pending: 1974, envelope: 15, withoutPath: 144 });
 	expect(result.tagBlocking).toBe(2133);
 });
 
@@ -262,13 +262,13 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 	).toBe("G7");
 });
 
-test("gpt-image-2's typed size is covered, and its custom sizes are unknown under question 11", () => {
+test("gpt-image-2's typed size is covered, and its documented custom sizes wait for the class", () => {
 	const size = result.items.filter(
 		(item) =>
 			item.model === "gpt-image-2" && item.option === "size" && item.operation === "text-to-image",
 	);
 	expect(size.map(({ values, state, question }) => [values, state, question])).toEqual([
-		["custom sizes", "unknown", 11],
+		["custom sizes", "pending", undefined],
 		[
 			'"auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"',
 			"contract-covered",
@@ -281,9 +281,9 @@ test("gpt-image-2's typed size is covered, and its custom sizes are unknown unde
 			item.option === "size" &&
 			item.operation === "reference-image-edit",
 	);
-	expect(edit.map(({ state, question }) => [state, question])).toEqual([
-		["unknown", 11],
-		["contract-covered", undefined],
+	expect(edit.map(({ state, reason }) => [state, reason])).toEqual([
+		["pending", "class not yet qualified: custom size"],
+		["contract-covered", "offered in full"],
 	]);
 	// The edit key is eligible, and its references above 10 are unknown under question 11.
 	expect(

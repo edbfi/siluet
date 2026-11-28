@@ -251,6 +251,11 @@
 				"gpt-image-2-edit": {
 					"reference-image-edit": "Each request returns a single image."
 				}
+			},
+			"constraints": {
+				"gpt-image-2": {
+					"size": "* Images with `size` set to `auto` or without a `size` parameter will always use **1K** resolution, regardless of the `resolution` parameter.\n* Custom size (`WIDTHxHEIGHT`) requires `resolution` to be `2K` or `4K`.\n* `4K` applies to `16:9`, `9:16`, `21:9`, or custom sizes with a 3840-pixel edge. All other 4K selections are automatically downgraded to 2K.\n\n### Custom Size Constraints\n\nCustom sizes use `WIDTHxHEIGHT` format (e.g., `2304x1536`) and must meet the following requirements:\n\n* Both dimensions must be divisible by 16\n* Maximum edge length: 3840 pixels\n* Aspect ratio: up to 3:1\n* Total pixels: between 655,360 and 8,294,400"
+				}
 			}
 		}
 	]

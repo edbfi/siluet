@@ -110,9 +110,11 @@ const seedream4Edit = (source: "catalog" | "rest"): ReviewedRule => ({
 /**
  * gpt-image-2 and gpt-image-2-edit `size` (both IDs share catalog `c4276e0f` and REST `b3f7168c`):
  * a prose-only string. "Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`,
- * `16:9`, `9:16`, `21:9`." Neither schema documents a range for custom `WIDTHxHEIGHT` (question
- * 11), and "Images with `auto` or without a `size` parameter will always use 1K resolution", so
- * `auto` refuses any other resolution. `4K` waits for G13 through the Gallery envelope.
+ * `16:9`, `9:16`, `21:9`." Custom sizes follow the pinned page's "Custom Size Constraints" and
+ * "Resolution Rules", quoted in `gptImage2Constraints`. Siluet offers the presets; custom sizes
+ * wait for the class (G6). `auto` refuses any resolution but 1K, and 4K on a preset other than
+ * `16:9`, `9:16` or `21:9` is downgraded to 2K, so it is refused there. `4K` waits for G13
+ * through the Gallery envelope.
  */
 const gptImage2Presets = [
 	"auto",
@@ -127,7 +129,41 @@ const gptImage2Presets = [
 	"9:16",
 	"21:9",
 ];
-const gptImage2Size = (source: "catalog" | "rest", schemaSha256: string): ReviewedRule => ({
+const gptImage2FourK = ["16:9", "9:16", "21:9"];
+/** The pinned page's words, at its SHA-256 (page-reviews.json records the same text). */
+export const gptImage2Constraints = [
+	"Images with `size` set to `auto` or without a `size` parameter will always use **1K** resolution",
+	"Both dimensions must be divisible by 16",
+	"Maximum edge length: 3840 pixels",
+	"Aspect ratio: up to 3:1",
+	"Total pixels: between 655,360 and 8,294,400",
+	"Custom size (`WIDTHxHEIGHT`) requires `resolution` to be `2K` or `4K`.",
+	"`4K` applies to `16:9`, `9:16`, `21:9`, or custom sizes with a 3840-pixel edge. All other 4K selections are automatically downgraded to 2K.",
+];
+function gptImage2Size(value: unknown, body: Body) {
+	if (typeof value !== "string") return "must be a string";
+	const fourK = "4K applies only to 16:9, 9:16, 21:9 or a 3840-pixel edge";
+	if (gptImage2Presets.includes(value)) {
+		if (value === "auto" && body.resolution !== undefined && body.resolution !== "1K")
+			return "auto always uses 1K resolution";
+		if (body.resolution === "4K" && !gptImage2FourK.includes(value)) return fourK;
+		return null;
+	}
+	// Siluet sends canonical WIDTHxHEIGHT only.
+	const match = /^([1-9]\d*)x([1-9]\d*)$/.exec(value);
+	if (!match) return "is not a listed size or a canonical WIDTHxHEIGHT";
+	const [width, height] = [Number(match[1]), Number(match[2])];
+	const [long, short] = [Math.max(width, height), Math.min(width, height)];
+	if (width % 16 || height % 16) return "has a side not divisible by 16";
+	if (long > 3840) return "has an edge over 3840 pixels";
+	if (long > 3 * short) return "has an aspect ratio over 3:1";
+	if (width * height < 655_360) return "has fewer than 655,360 pixels";
+	if (width * height > 8_294_400) return "has more than 8,294,400 pixels";
+	if (body.resolution !== "2K" && body.resolution !== "4K") return "needs resolution 2K or 4K";
+	if (body.resolution === "4K" && long !== 3840) return fourK;
+	return null;
+}
+const gptImage2 = (source: "catalog" | "rest", schemaSha256: string): ReviewedRule => ({
 	id: `gpt-image-2-size-${source}`,
 	model: "gpt-image-2",
 	source,
@@ -136,21 +172,14 @@ const gptImage2Size = (source: "catalog" | "rest", schemaSha256: string): Review
 	constructs: [],
 	quote:
 		"Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`, `16:9`, `9:16`, `21:9`.",
-	check: (value, body) => {
-		if (typeof value === "string" && /^\s*\d+\s*[xX]\s*\d+\s*$/.test(value))
-			return "is a custom size, which Siluet does not send (question 11)";
-		if (typeof value !== "string" || !gptImage2Presets.includes(value))
-			return "is not a listed size";
-		if (value === "auto" && body.resolution !== undefined && body.resolution !== "1K")
-			return "auto always uses 1K resolution";
-		return null;
+	page: {
+		url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
+		sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+		quotes: gptImage2Constraints,
 	},
+	check: gptImage2Size,
 	values: gptImage2Presets,
-	custom: {
-		state: "unknown",
-		reason: "custom sizes: no documented range in either schema",
-		question: 11,
-	},
+	custom: { state: "pending", reason: "class not yet qualified: custom size" },
 	combinations: [{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } }],
 });
 
@@ -202,8 +231,8 @@ export const reviewedRules: readonly ReviewedRule[] = [
 	),
 	seedream4Edit("catalog"),
 	seedream4Edit("rest"),
-	gptImage2Size("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
-	gptImage2Size("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
+	gptImage2("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
+	gptImage2("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
 ];
 
 /**

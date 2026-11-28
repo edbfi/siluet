@@ -669,20 +669,58 @@ describe("gpt-image-2 size", () => {
 			expect(validateBody(schemas, body("auto", "1K"), reviewedRules)).toEqual([]);
 			const both = (error: string) => [`catalog: size ${error}`, `API: size ${error}`];
 			expect(validateBody(schemas, body("7:3"), reviewedRules)).toEqual(
-				both("is not a listed size"),
+				both("is not a listed size or a canonical WIDTHxHEIGHT"),
 			);
 			expect(validateBody(schemas, body("4K"), reviewedRules)).toEqual(
-				both("is not a listed size"),
-			);
-			expect(validateBody(schemas, body("2304x1536", "2K"), reviewedRules)).toEqual(
-				both("is a custom size, which Siluet does not send (question 11)"),
+				both("is not a listed size or a canonical WIDTHxHEIGHT"),
 			);
 			for (const resolution of ["2K", "4K"])
 				expect(validateBody(schemas, body("auto", resolution), reviewedRules)).toEqual(
 					both("auto always uses 1K resolution"),
 				);
+			// A preset other than 16:9, 9:16 or 21:9 is downgraded to 2K at 4K, so 4K is refused there.
+			for (const size of ["16:9", "9:16", "21:9"])
+				expect(validateBody(schemas, body(size, "4K"), reviewedRules)).toEqual([]);
+			expect(validateBody(schemas, body("1:1", "4K"), reviewedRules)).toEqual(
+				both("4K applies only to 16:9, 9:16, 21:9 or a 3840-pixel edge"),
+			);
 		},
 	);
+
+	// The pinned page (SHA-256 a275bf0e…), "Custom Size Constraints" and "Resolution Rules".
+	const schemas = row("gpt-image-2");
+	const custom = (size: string, resolution?: string) =>
+		validateBody(
+			schemas,
+			{ prompt: "A lighthouse at dusk", size, ...(resolution && { resolution }) },
+			reviewedRules,
+		);
+	test.each([
+		["2304x1536", "2K"],
+		["1024x640", "2K"], // 655,360 pixels, the documented minimum
+		["3840x2160", "2K"], // 8,294,400 pixels, the documented maximum, at the 3,840 edge
+		["3840x2160", "4K"],
+		["2160x3840", "4K"],
+		["3840x1280", "2K"], // an aspect ratio of exactly 3:1
+		["1280x3840", "4K"],
+	])("a documented custom size %s passes at %s", (size, resolution) => {
+		expect(custom(size, resolution)).toEqual([]);
+	});
+	test.each([
+		["2304x1536", undefined, "needs resolution 2K or 4K"],
+		["2304x1536", "1K", "needs resolution 2K or 4K"],
+		["2300x1536", "2K", "has a side not divisible by 16"],
+		["3856x1088", "2K", "has an edge over 3840 pixels"],
+		["2400x784", "2K", "has an aspect ratio over 3:1"],
+		["1008x640", "2K", "has fewer than 655,360 pixels"],
+		["3840x2176", "2K", "has more than 8,294,400 pixels"],
+		["2304x1536", "4K", "4K applies only to 16:9, 9:16, 21:9 or a 3840-pixel edge"],
+		["02304x1536", "2K", "is not a listed size or a canonical WIDTHxHEIGHT"],
+		["2304X1536", "2K", "is not a listed size or a canonical WIDTHxHEIGHT"],
+		[" 2304x1536", "2K", "is not a listed size or a canonical WIDTHxHEIGHT"],
+	])("a custom size %s at %s is refused: %s", (size, resolution, error) => {
+		expect(custom(size, resolution)).toEqual([`catalog: size ${error}`, `API: size ${error}`]);
+	});
 });
 
 describe("both schemas", () => {
