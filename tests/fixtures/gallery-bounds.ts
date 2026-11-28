@@ -184,24 +184,51 @@ export type GalleryBounds<N extends GalleryFixtureName> = {
 	remove: () => Promise<void>;
 };
 
+/**
+ * A new temporary directory for bound fixtures, so a caller can register its removal before it
+ * generates. `remove` deletes the directory and stops a generation still running: one that
+ * resumes afterwards rejects and removes anything it wrote, so a timed-out hook leaves nothing.
+ */
+export async function galleryBoundsDirectory() {
+	const directory = await mkdtemp(join(tmpdir(), "siluet-gallery-bounds-"));
+	let removed = false;
+	const remove = async () => {
+		removed = true;
+		await rm(directory, { recursive: true, force: true });
+	};
+	const stopIfRemoved = () => {
+		if (removed) throw new Error("The fixture directory was removed during generation.");
+	};
+	return {
+		directory,
+		remove,
+		/** Generate the named fixtures into the directory, one at a time. */
+		async generate<N extends GalleryFixtureName>(names: readonly N[]): Promise<GalleryBounds<N>> {
+			const files = {} as Record<N, GalleryFixture>;
+			try {
+				for (const name of names) {
+					stopIfRemoved();
+					const { width, height, mime, make } = specs[name];
+					const bytes = await make();
+					stopIfRemoved();
+					const path = join(directory, name);
+					await writeFile(path, bytes, { mode: 0o600 });
+					stopIfRemoved();
+					const sha256 = createHash("sha256").update(bytes).digest("hex");
+					files[name] = { path, width, height, mime, size: bytes.length, sha256 };
+				}
+			} catch (error) {
+				await remove();
+				throw error;
+			}
+			return { directory, files, remove };
+		},
+	};
+}
+
 /** Generate the named fixtures, one at a time, into a new temporary directory. */
 export async function generateGalleryBounds<N extends GalleryFixtureName>(
 	names: readonly N[],
 ): Promise<GalleryBounds<N>> {
-	const directory = await mkdtemp(join(tmpdir(), "siluet-gallery-bounds-"));
-	const files = {} as Record<N, GalleryFixture>;
-	try {
-		for (const name of names) {
-			const { width, height, mime, make } = specs[name];
-			const bytes = await make();
-			const path = join(directory, name);
-			await writeFile(path, bytes, { mode: 0o600 });
-			const sha256 = createHash("sha256").update(bytes).digest("hex");
-			files[name] = { path, width, height, mime, size: bytes.length, sha256 };
-		}
-	} catch (error) {
-		await rm(directory, { recursive: true, force: true });
-		throw error;
-	}
-	return { directory, files, remove: () => rm(directory, { recursive: true, force: true }) };
+	return (await galleryBoundsDirectory()).generate(names);
 }

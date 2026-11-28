@@ -6,7 +6,7 @@ import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream"
 import {
 	type GalleryBounds,
 	type GalleryFixture,
-	generateGalleryBounds,
+	galleryBoundsDirectory,
 } from "../fixtures/gallery-bounds";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -24,13 +24,16 @@ type Studio = Awaited<ReturnType<typeof startStudio>>;
 const MiB = 1024 * 1024;
 const fixtures = ["png20", "flux4k", "encodedBound", "over20", "verification25"] as const;
 let bounds: GalleryBounds<(typeof fixtures)[number]>;
+// The directory is registered before generation, so a timed-out beforeAll still removes it.
+let fixtureDirectory: Awaited<ReturnType<typeof galleryBoundsDirectory>> | undefined;
 test.beforeAll(async () => {
 	test.setTimeout(120_000);
-	bounds = await generateGalleryBounds(fixtures);
+	fixtureDirectory = await galleryBoundsDirectory();
+	bounds = await fixtureDirectory.generate(fixtures);
 });
 test.afterAll(async () => {
 	test.setTimeout(60_000);
-	await bounds?.remove();
+	await fixtureDirectory?.remove();
 });
 const bytesOf = async (fixture: GalleryFixture) => new Uint8Array(await readFile(fixture.path));
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");

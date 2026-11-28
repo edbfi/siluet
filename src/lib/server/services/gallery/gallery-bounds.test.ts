@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import sharp from "sharp";
 import {
 	type GalleryBounds,
 	type GalleryFixtureName,
 	g13Bounds,
+	galleryBoundsDirectory,
 	galleryFixtureNames,
 	generateGalleryBounds,
 	noise,
@@ -41,6 +43,15 @@ test("a regenerated fixture has the same SHA-256 and length", async () => {
 	} finally {
 		await again.remove();
 	}
+}, 60_000);
+
+test("a directory removed while its fixtures generate stops them and leaves nothing", async () => {
+	const fixtures = await galleryBoundsDirectory();
+	const name = fixtures.directory.split("/").at(-1);
+	const generating = fixtures.generate(["current", "encodedBound"]);
+	await fixtures.remove();
+	await expect(generating).rejects.toThrow("removed");
+	expect(await readdir(tmpdir())).not.toContain(name);
 }, 60_000);
 
 test("every fixture lands in the temporary directory, and its record matches the file", async () => {
