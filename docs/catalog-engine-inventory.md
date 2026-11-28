@@ -12,6 +12,8 @@ The 6 verified ToAPIs operations each add one placeholder item until their page 
 **Tag-blocking count: 2133.** Pending pairs and options 1972; documented values a Siluet envelope excludes 15; options or pairs without a covered path, each with its question, 146; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
 <!-- /catalog:coverage -->
 
+Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 (question 11 when undocumented, G6b when documented above 10), any other key its whole range. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows (38 keys) is not counted yet. G7 owns those items.
+
 ## Documented operations
 
 <!-- catalog:coverage operations -->
