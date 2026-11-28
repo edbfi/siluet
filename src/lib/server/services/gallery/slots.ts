@@ -47,7 +47,7 @@ export function createSlots(count: number) {
 		 * `signal` aborted is released at once, and `work` never runs.
 		 */
 		async run<T>(signal: AbortSignal, work: () => Promise<T>) {
-			signal.throwIfAborted();
+			// `take` refuses a signal that has already aborted.
 			const release = await take(signal);
 			try {
 				signal.throwIfAborted();
