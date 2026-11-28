@@ -1,5 +1,4 @@
 <script lang="ts">
-import { tick } from "svelte";
 import { type DerivedDraft, fieldLabel } from "#lib/shared/image-studio/derived.ts";
 import {
 	orderSentence,
@@ -9,9 +8,9 @@ import {
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { QueueField, QueueOperation, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { css } from "#styled-system/css";
-import { type ReferenceDraft, referenceLabel } from "./draft-context.ts";
+import type { ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
-import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
+import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
 	requestControl,
@@ -85,69 +84,6 @@ function enter(field: QueueField, text: string) {
 			? rest
 			: { ...rest, [field.wire]: /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed };
 }
-
-// Reference slots follow the row's own maximum, with one empty slot until it is reached.
-function reserveIdentity() {
-	return referenceDraft.nextIdentity++;
-}
-function keepEmptySlot() {
-	const slots = referenceDraft.slots;
-	if (references && slots.length === sources.length && slots.length < references.max) {
-		const identity = reserveIdentity();
-		slots.push({ key: identity, identity, privateName: "" });
-	}
-}
-function setReference(
-	index: number,
-	reference: SeedreamReference,
-	privateName = "",
-	replacementIdentity?: number,
-) {
-	const slot = referenceDraft.slots[index];
-	if (sources[index]) slot.identity = replacementIdentity ?? reserveIdentity();
-	slot.privateName = privateName;
-	sources[index] = reference;
-	keepEmptySlot();
-	previewIndex = index;
-	selectionStatus = "";
-}
-async function removeReference(index: number) {
-	sources.splice(index, 1);
-	referenceDraft.slots.splice(index, 1);
-	keepEmptySlot();
-	selectionStatus = "";
-	if (previewIndex === index) previewIndex = Math.min(index, Math.max(0, sources.length - 1));
-	else if (previewIndex > index) previewIndex--;
-	const nextSlot = referenceDraft.slots[index];
-	await tick();
-	document.getElementById(`${id}-reference-${nextSlot.key}`)?.focus({ preventScroll: true });
-}
-async function moveReference(index: number, offset: -1 | 1) {
-	const destination = index + offset;
-	const reference = sources[index];
-	if (!reference || !sources[destination]) return;
-	const slot = referenceDraft.slots[index];
-	sources.splice(index, 1);
-	sources.splice(destination, 0, reference);
-	referenceDraft.slots.splice(index, 1);
-	referenceDraft.slots.splice(destination, 0, slot);
-	if (previewIndex === index) previewIndex = destination;
-	else if (previewIndex === destination) previewIndex = index;
-	selectionStatus = `Reference ${referenceLabel(slot.identity)} moved to position ${destination + 1} of ${sources.length}.`;
-	await tick();
-	const fileId = `${id}-reference-${slot.key}`;
-	const up = document.getElementById(`${fileId}-up`) as HTMLButtonElement | null;
-	const down = document.getElementById(`${fileId}-down`) as HTMLButtonElement | null;
-	const [preferred, alternate] = offset === -1 ? [up, down] : [down, up];
-	const focus =
-		preferred && !preferred.disabled ? preferred : (alternate ?? document.getElementById(fileId));
-	focus?.focus();
-}
-async function showReference(index: number) {
-	previewIndex = index;
-	await tick();
-	focusPreview();
-}
 </script>
 <div class={requestFields}>
 	<div class={requestField}>
@@ -203,25 +139,17 @@ async function showReference(index: number) {
 		{:else if errors.references}
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
-		{#each referenceDraft.slots as slot, index (slot.key)}
-			<ImageReferenceSlot
-				provider="poyo"
-				{index}
-				{slot}
-				fileId={`${id}-reference-${slot.key}`}
-				helpId={`${id}-reference-help`}
-				reference={sources[index]}
-				localCopy={localCopies.forSlot(slot.key)}
-				canMoveDown={index < sources.length - 1}
-				{reserveIdentity}
-				onSelect={(reference, privateName, replacementIdentity) =>
-					setReference(index, reference, privateName, replacementIdentity)}
-				onRename={(name) => (slot.privateName = name)}
-				onMove={(offset) => moveReference(index, offset)}
-				onRemove={() => removeReference(index)}
-				onPreview={() => showReference(index)}
-			/>
-		{/each}
+		<ImageReferenceSlots
+			provider="poyo"
+			{id}
+			bind:references={sources}
+			bind:referenceDraft
+			max={references.max}
+			bind:previewIndex
+			bind:status={selectionStatus}
+			{localCopies}
+			{focusPreview}
+		/>
 	</fieldset>
 	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
 		{selectionStatus}
