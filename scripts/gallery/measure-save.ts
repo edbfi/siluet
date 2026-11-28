@@ -2,8 +2,8 @@
 // "Gallery size limits"). Usage: bun scripts/gallery/measure-save.ts <scenario> <paths…>
 // It takes file paths only: each file streams from disk through an injected transport into the
 // production download, verification and publication, in a temporary data directory. It prints
-// one JSON line, also appended to $GITHUB_STEP_SUMMARY when set, so a runner whose output is
-// hidden still shows its figures. Times are recorded; only peak RSS is ever gated.
+// one line, `GALLERY-BUDGET ` and its JSON figures, also appended to $GITHUB_STEP_SUMMARY when
+// set. Times are recorded; only peak RSS is ever gated.
 //
 // - save <file>: one download, verification and publication.
 // - saves <file> <file>: two saves through the Save worker, with its two transfers and one
@@ -415,8 +415,8 @@ if (import.meta.main) {
 	const [scenario, ...paths] = Bun.argv.slice(2);
 	if (!scenarios.includes(scenario as Scenario))
 		throw new Error(`Unknown scenario: ${scenario ?? "none"}.`);
-	const result = JSON.stringify(await measure(scenario as Scenario, paths));
-	console.log(result);
+	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, paths))}`;
+	console.log(line);
 	if (process.env.GITHUB_STEP_SUMMARY)
-		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`json\n${result}\n\`\`\`\n`);
+		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);
 }

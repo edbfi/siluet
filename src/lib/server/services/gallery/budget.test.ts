@@ -35,10 +35,12 @@ afterAll(() => bounds?.remove(), 60_000);
 // `exit` last, so it cannot exec in place) starts the harness from a small process instead; the
 // harness's calibration fails the run if a peak is inherited all the same.
 const isolated = ["sh", "-c", '"$@"; exit $?', "sh"];
+// The harness's one line: this prefix, then the scenario's JSON figures.
+const prefix = "GALLERY-BUDGET ";
 
 async function measure(scenario: string, paths: string[], env: Record<string, string> = {}) {
 	const child = Bun.spawn([...isolated, process.execPath, harness, scenario, ...paths], {
-		// In CI each run appends its figures to the job summary, where the ceilings come from.
+		// In CI each run also appends its line to the job summary.
 		env: { ...process.env, ...env },
 		stdout: "pipe",
 		stderr: "pipe",
@@ -49,7 +51,11 @@ async function measure(scenario: string, paths: string[], env: Record<string, st
 		child.exited,
 	]);
 	if (code !== 0) throw new Error(`The ${scenario} scenario failed: ${stderr}`);
-	return { text: stdout.trim(), result: JSON.parse(stdout) };
+	const text = stdout.trim();
+	expect(text).toStartWith(prefix);
+	// The job log carries each scenario's figures: grep it for the prefix.
+	console.log(text);
+	return { text, result: JSON.parse(text.slice(prefix.length)) };
 }
 
 test("a save at today's bound reports its calibrated peak within the ceiling, and appends it to the job summary", async () => {
