@@ -99,9 +99,14 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 				media: row.media as ReviewOnlyRow["media"],
 				operations: row.operations,
 				...(queue.length && { queue }),
+				// The first pending operation names the reason, in the row's own order.
 				reason: reviewOnlyReason(
 					row,
-					pending.find(({ model }) => model === row.model),
+					row.operations
+						.map((operation) =>
+							pending.find((entry) => entry.model === row.model && entry.operation === operation),
+						)
+						.find((entry) => entry !== undefined),
 				),
 			};
 		});

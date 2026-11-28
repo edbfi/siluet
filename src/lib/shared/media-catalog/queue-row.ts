@@ -69,6 +69,8 @@ export type QueueRow = {
 	readonly d4: FilteringEvidence;
 	/** The output formats Gallery saves that the row offers, or null when it has no option. */
 	readonly formats: readonly string[] | null;
+	/** The type the provider states its one output is, on a row without a format option. */
+	readonly expected?: "png";
 	/**
 	 * The pricing feed's key for this row, or null when no rate can apply: the feed keys rates by
 	 * model, and an edit needs an exact operation match (spec, "Pricing").

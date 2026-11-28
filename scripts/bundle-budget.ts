@@ -7,9 +7,12 @@ import type { Plugin } from "vite";
  * only their projection (`poyo-picker.json`, about 26 KB): 473,118 bytes on 2026-11-27. After the
  * `ec73207` re-pin added nine picker rows (`poyo-picker.json` now about 27 KB), the client
  * measured 474,600 bytes the same day. With the derived text-to-image composer and its queue rows
- * (`poyo-queue.json`, about 13 KB) it measured 511,123 bytes on 2026-11-27.
+ * (`poyo-queue.json`, about 13 KB) it measured 511,123 bytes on 2026-11-27, and 518,167 bytes on
+ * 2026-11-28 with the ToAPIs inventory in Settings and Review. G5's edit rows (`poyo-queue.json`
+ * about 30 KB, with gpt-image-2 and 18 edit keys) and the edit draft measured 535,449 bytes the
+ * same day, so the budget rose to the next KiB. `queue-schemas.json` stays server-only.
  */
-export const clientBudgetBytes = 512 * 1024;
+export const clientBudgetBytes = 523 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

@@ -1,6 +1,8 @@
-// One derived text-to-image row's Queue row, or the first static Queue condition it fails. The
-// queue projections and the verified options share it; it imports no deriver at runtime, so the
-// deriver's own imports stay acyclic.
+// One derived row's Queue row for one operation, or the first static Queue condition it fails.
+// The queue projections and the verified options share it; it imports no deriver at runtime, so
+// the deriver's own imports stay acyclic.
+
+import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	optionClass,
@@ -8,7 +10,12 @@ import {
 	unqualifiedClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
-import type { QueueField, QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import type {
+	QueueField,
+	QueueKey,
+	QueueOperation,
+	QueueRow,
+} from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { DerivedOption, DerivedRow } from "./derive";
@@ -21,7 +28,6 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Siluet's prompt envelope where neither schema nor page states a limit (spec). */
 export const imagePromptEnvelope = 5000;
-const operation = "text-to-image";
 const route = "POST /api/generate/submit";
 const isSchema = (value: unknown): value is Schema =>
 	!!value && typeof value === "object" && !Array.isArray(value);
@@ -48,8 +54,19 @@ function promptMinLength(schemas: ReturnType<typeof rowSchemas>) {
 	return Math.max(1, ...lengths);
 }
 
+/** Whether no schema requires the prompt, so an empty one is omitted (background removal). */
+function promptOptional(schemas: ReturnType<typeof rowSchemas>) {
+	return [schemas.catalog.schema, schemas.rest?.schema].every(
+		(schema) => !schema || !Array.isArray(schema.required) || !schema.required.includes("prompt"),
+	);
+}
+
 /** One sent option as a composer field, or why it cannot be offered. */
-function field(row: DerivedRow, option: DerivedOption): QueueField | string {
+function field(
+	row: DerivedRow,
+	option: DerivedOption,
+	operation: QueueOperation,
+): QueueField | string {
 	const resolved = option.default.state === "resolved" ? option.default.value : undefined;
 	if (option.kind === "boolean")
 		return {
@@ -85,13 +102,24 @@ function field(row: DerivedRow, option: DerivedOption): QueueField | string {
 	return { wire: option.field, kind: "enum", values, preselect };
 }
 
-/** The Queue row for one derived text-to-image row, or the first static condition it fails. */
-export function queueRow(row: DerivedRow): QueueRow | string {
+/**
+ * The Queue row for one operation of a derived row, or the first static condition it fails. The
+ * operation's own output evidence decides it, never another operation's. D4 is not checked here:
+ * the projection admits only queueing states.
+ */
+export function queueRow(
+	row: DerivedRow,
+	operation: QueueOperation = "text-to-image",
+): QueueRow | string {
+	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
 	const output = row.outputPending?.[operation];
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
+	// Text-to-image sends no references; any other operation sends its own.
+	const references = operation === "text-to-image" ? undefined : row.references;
+	if (operation !== "text-to-image" && !references) return "no reference input";
 	const schemas = rowSchemas(row);
 	const prompt = row.options.find((option) => option.field === "prompt");
 	if (prompt?.kind !== "free-text") return "no prompt field";
@@ -108,37 +136,54 @@ export function queueRow(row: DerivedRow): QueueRow | string {
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	for (const option of sent) {
-		const made = field(row, option);
+		const made = field(row, option, operation);
 		if (typeof made === "string") return made;
 		fields.push(made);
 	}
 	const max = prompt.domain.maxLength ?? imagePromptEnvelope;
 	const min = promptMinLength(schemas);
-	// The request Review starts from must validate against both schemas, with no defaults added.
-	const body = {
-		prompt: "A".repeat(min),
-		...Object.fromEntries(
-			fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
-		),
-		...(count === 1 && { n: 1 }),
-		enable_safety_checker: false,
-	};
-	const errors = validateBody(schemas, body, reviewedRules);
-	if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
+	const optional = promptOptional(schemas);
+	// The request Review starts from must validate against both schemas, with no defaults added:
+	// an edit's template with its fewest and its most reference placeholders.
+	for (const length of references ? [references.min, references.max] : [0]) {
+		const body = {
+			prompt: "A".repeat(min),
+			...Object.fromEntries(
+				fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
+			),
+			...(length && {
+				image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
+			}),
+			...(count === 1 && { n: 1 }),
+			// A closed-absent row omits the field (spec, D4); every other row sends `false`.
+			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+		};
+		const errors = validateBody(schemas, body, reviewedRules);
+		if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
+	}
 	const offered = new Set(fields.map((item) => item.wire));
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
+	const expected = row.expected?.[operation];
 	const contract = {
 		key,
-		prompt: { min, max, documented: prompt.domain.maxLength !== undefined },
+		prompt: {
+			min,
+			max,
+			documented: prompt.domain.maxLength !== undefined,
+			...(optional && { optional: true as const }),
+		},
 		count,
 		fields,
 		combinations: (row.combinations ?? []).filter((rule) =>
 			[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 		),
+		...(references && { references }),
 		d4: row.d4,
 		formats: formatField ? (formatField.values as string[]) : null,
-		rateKey: row.model,
+		...(expected && { expected }),
+		// The feed keys rates by model; an edit needs an exact operation match (spec, "Pricing").
+		rateKey: operation === "text-to-image" ? row.model : null,
 		basis: row.basis as string,
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
 		gallery: true as const,

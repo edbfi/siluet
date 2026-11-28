@@ -1192,8 +1192,16 @@ describe("references on edit rows", () => {
 		for (const model of ["seedream-4.5-edit", "gpt-4o-image", "nano-banana-pro-edit", "flux-dev"])
 			expect(row(model).references?.order).toEqual(caveat);
 		// A row without an edit operation has no references.
-		for (const model of ["flux-3-klein", "seedream-4.5", "bria-rmbg-3.0"])
+		for (const model of ["flux-3-klein", "seedream-4.5"])
 			expect(row(model).references).toBeUndefined();
+		// Background removal takes exactly one image.
+		expect(row("bria-rmbg-3.0").references).toEqual({
+			wire: "image_urls",
+			min: 1,
+			max: 1,
+			documentedMax: 1,
+			order: caveat,
+		});
 	});
 	test("the documented maximum of 14 binds to nano-banana-pro-edit only; nano-banana-2-edit stays undocumented", () => {
 		expect(row("nano-banana-pro-edit").catalog).toBe(row("nano-banana-2-edit").catalog);

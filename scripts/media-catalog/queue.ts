@@ -14,7 +14,8 @@ import record from "./sources/sources.json";
 
 export { imagePromptEnvelope, queueRow } from "./queue-build";
 
-const operation = "text-to-image";
+/** The operations the projection offers: text-to-image and reference edits (G4, G5). */
+const operations = ["text-to-image", "reference-image-edit"] as const;
 // Each released Poyo.ai model keeps its reviewed descriptor and shipped Queue path.
 const verified = new Set<string>(
 	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
@@ -23,21 +24,18 @@ const queueing = new Set(queueingD4);
 
 export type PendingQueueRow = { model: string; operation: string; reason: string };
 
-/** Every Queue-eligible text-to-image row, and why each other candidate is pending. */
+/** Every Queue-eligible text-to-image and edit key, and why each other candidate is pending. */
 export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 	const eligible: QueueRow[] = [];
 	const pending: PendingQueueRow[] = [];
 	for (const row of rows) {
-		if (
-			row.media !== "image" ||
-			!row.operations.includes(operation) ||
-			!queueing.has(row.d4.d4) ||
-			verified.has(row.model)
-		)
-			continue;
-		const made = queueRow(row);
-		if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
-		else eligible.push(made);
+		if (row.media !== "image" || !queueing.has(row.d4.d4) || verified.has(row.model)) continue;
+		for (const operation of operations) {
+			if (!row.operations.includes(operation)) continue;
+			const made = queueRow(row, operation);
+			if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
+			else eligible.push(made);
+		}
 	}
 	return {
 		revision: record.catalog.revision,

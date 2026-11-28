@@ -20,5 +20,8 @@ export const reviewOnlyFamily = (media: ReviewOnlyRow["media"]) => `Poyo.ai ${me
 export const queueImageRows = rows.filter(
 	(row) => row.media === "image" && row.queue?.includes("text-to-image"),
 );
-export const reviewOnlyImageRows = rows.filter((row) => row.media === "image" && !row.queue);
+// The complement: until the composer offers edits (G5), an edit-only Queue row stays here.
+export const reviewOnlyImageRows = rows.filter(
+	(row) => row.media === "image" && !row.queue?.includes("text-to-image"),
+);
 export const reviewOnlyVideoRows = rows.filter((row) => row.media === "video");

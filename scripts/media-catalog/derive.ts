@@ -160,11 +160,16 @@ export type DerivedRow = {
 	counts?: Record<string, 1 | null>;
 	/** Why an evaluated operation has no evidence of one output, by operation. */
 	outputPending?: Record<string, string>;
+	/**
+	 * The output type a mode without an `output_format` option states it returns, by operation:
+	 * bria-rmbg-3.0's "transparent PNG". Gallery still verifies what arrives.
+	 */
+	expected?: Record<string, "png">;
 	inputs: string[];
 	options: DerivedOption[];
 	/** The schemas' `not {A, B}` combinations, which the composer disables and Queue refuses. */
 	combinations?: Combination[];
-	/** The ordered references a reference edit sends, when the row has that operation. */
+	/** The ordered references an edit or a background removal sends, when the row has one. */
 	references?: References;
 };
 
@@ -392,7 +397,7 @@ function noted(
 	operation: string,
 	{ outputNotes: notes = [], descriptions = {}, manifest = {}, pages = {} }: RowSources,
 ) {
-	return notes.some((note) => {
+	return notes.find((note) => {
 		if (note.model !== model || note.operation !== operation) return false;
 		const { source } = note;
 		const [digest, text] =
@@ -603,6 +608,7 @@ export function deriveRow(
 	// its own reason, so an edit without evidence never holds back the row's text-to-image.
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
+	const expected: Record<string, "png"> = {};
 	if (row.media === "image" && !verifiedModels.has(model)) {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
@@ -613,8 +619,10 @@ export function deriveRow(
 		for (const operation of row.operations) {
 			if (!evaluatesOutput(operation, d4.d4)) continue;
 			const key = `${model} ${operation}`;
+			const note = accepts ? undefined : noted(model, operation, sources);
+			if (note?.expected) expected[operation] = note.expected;
 			if (accepts) counts[operation] = 1;
-			else if (noted(model, operation, sources)) counts[operation] = null;
+			else if (note) counts[operation] = null;
 			else
 				outputPending[operation] = Object.hasOwn(outputQuestions, key)
 					? `no evidence of one output: question ${outputQuestions[key]}`
@@ -637,7 +645,8 @@ export function deriveRow(
 	];
 	const references =
 		row.media === "image" &&
-		row.operations.includes("reference-image-edit") &&
+		(row.operations.includes("reference-image-edit") ||
+			row.operations.includes("image-background-removal")) &&
 		inputs.includes("image_urls")
 			? referencesOf(
 					model,
@@ -665,6 +674,7 @@ export function deriveRow(
 		pending,
 		...(Object.keys(counts).length && { counts }),
 		...(Object.keys(outputPending).length && { outputPending }),
+		...(Object.keys(expected).length && { expected }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),

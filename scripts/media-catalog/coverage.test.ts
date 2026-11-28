@@ -95,20 +95,38 @@ test("the tag-blocking count matches the ledger", () => {
 			]),
 		),
 	]);
-	// H3 Max's prompt envelope, and the 4K tier left on each covered option until G13.
-	expect(result.blocking.envelope).toBe(8);
+	// H3 Max's prompt envelope, and the 4K tier left on each covered option until G13: on seven
+	// text-to-image keys and the seven edit keys that queue beside them.
+	expect(result.blocking.envelope).toBe(15);
+	const g13 = "G13: over Gallery's image limits";
 	expect(
-		result.items.filter((item) => item.envelope).map(({ model, reason }) => [model, reason]),
+		result.items
+			.filter((item) => item.envelope)
+			.map(({ model, operation, reason }) => [model, operation, reason]),
 	).toEqual([
-		["flux-3-klein", "G13: over Gallery's image limits"],
-		["gpt-image-2", "G13: over Gallery's image limits"],
-		["kling-o3-image", "G13: over Gallery's image limits"],
-		["nano-banana-2", "G13: over Gallery's image limits"],
-		["nano-banana-pro", "G13: over Gallery's image limits"],
-		["seedream-4", "G13: over Gallery's image limits"],
-		["seedream-4.5", "G13: over Gallery's image limits"],
-		["h3-max", "Siluet's 4000-byte envelope excludes the documented 50000 characters"],
+		["flux-3-klein", "text-to-image", g13],
+		["flux-3-klein-edit", "reference-image-edit", g13],
+		["gpt-image-2", "text-to-image", g13],
+		["gpt-image-2-edit", "reference-image-edit", g13],
+		["kling-o3-image", "text-to-image", g13],
+		["kling-o3-image-edit", "reference-image-edit", g13],
+		["nano-banana-2", "text-to-image", g13],
+		["nano-banana-2-edit", "reference-image-edit", g13],
+		["nano-banana-pro", "text-to-image", g13],
+		["nano-banana-pro-edit", "reference-image-edit", g13],
+		["seedream-4", "text-to-image", g13],
+		["seedream-4-edit", "reference-image-edit", g13],
+		["seedream-4.5", "text-to-image", g13],
+		["seedream-4.5-edit", "reference-image-edit", g13],
+		[
+			"h3-max",
+			"text-to-video",
+			"Siluet's 4000-byte envelope excludes the documented 50000 characters",
+		],
 	]);
+	// The G5 end state, measured with each operation's own output reasons.
+	expect(result.blocking).toMatchObject({ pending: 1972, envelope: 15, withoutPath: 146 });
+	expect(result.tagBlocking).toBe(2133);
 });
 
 test("the buckets count unsupported pairs with evidence as unblocked", () => {
@@ -263,7 +281,19 @@ test("gpt-image-2's typed size is covered, and its custom sizes are unknown unde
 			item.option === "size" &&
 			item.operation === "reference-image-edit",
 	);
-	expect(edit.map(({ state }) => state)).toEqual(["pending"]);
+	expect(edit.map(({ state, question }) => [state, question])).toEqual([
+		["unknown", 11],
+		["contract-covered", undefined],
+	]);
+	// The edit key is eligible, and its references above 10 are unknown under question 11.
+	expect(
+		result.items.find(
+			(item) =>
+				item.model === "gpt-image-2-edit" &&
+				item.operation === "reference-image-edit" &&
+				item.option === undefined,
+		)?.state,
+	).toBe("contract-covered");
 });
 
 test("a covered option leaves its 4K tier to G13 and its custom sizes to their own state", () => {

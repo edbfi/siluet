@@ -15,9 +15,10 @@ const rows = projection.rows as {
 	reason: string;
 	queue?: string[];
 }[];
+// Until the composer offers edits, a row whose text-to-image cannot Queue stays Review-only.
 const expected = (media: string) =>
 	rows
-		.filter((row) => row.media === media && !row.queue)
+		.filter((row) => row.media === media && !row.queue?.includes("text-to-image"))
 		.map((row) => ({ value: row.model, text: `${row.model} (Review only: ${row.reason})` }));
 // Derived image rows whose text-to-image operation can Queue get their own group.
 const queueable = rows

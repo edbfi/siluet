@@ -176,7 +176,7 @@ export function validateDerivedDraft(row: QueueRow, value: unknown): DerivedVali
 }
 
 type DerivedInput = {
-	enable_safety_checker: false;
+	enable_safety_checker?: false;
 	prompt?: string;
 	image_urls?: string[];
 } & Record<string, Json>;
@@ -206,7 +206,8 @@ export function buildDerivedTemplate(row: QueueRow, draft: DerivedDraft) {
 				...options,
 				...(references && { image_urls: references }),
 				...(row.count === 1 && { n: 1 }),
-				enable_safety_checker: false,
+				// A closed-absent row omits the field after its acknowledgement (spec, D4).
+				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 			} as DerivedInput,
 		},
 	} as const;

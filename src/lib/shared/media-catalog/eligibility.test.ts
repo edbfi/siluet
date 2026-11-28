@@ -27,16 +27,20 @@ test("the access note says what Siluet checked and what Poyo.ai does not publish
 });
 
 test("nano-banana-pro and wan-2.7-image and -pro queue once booleans and integers qualify", () => {
-	const models = projection.rows.map((row) => row.key.model);
+	const textToImage = (model: string) =>
+		projection.rows.find((row) => row.key.model === model && row.key.operation === "text-to-image");
+	const models = projection.rows
+		.filter((row) => row.key.operation === "text-to-image")
+		.map((row) => row.key.model);
 	for (const model of ["nano-banana-pro", "wan-2.7-image", "wan-2.7-image-pro", "qwen-image-2.1"])
 		expect(models).toContain(model);
-	const pro = projection.rows.find((row) => row.key.model === "nano-banana-pro");
+	const pro = textToImage("nano-banana-pro");
 	expect(pro?.fields.find((field) => field.wire === "enable_web_search")).toEqual({
 		wire: "enable_web_search",
 		kind: "boolean",
 		preselect: false,
 	});
-	const wan = projection.rows.find((row) => row.key.model === "wan-2.7-image");
+	const wan = textToImage("wan-2.7-image");
 	expect(wan?.fields.find((field) => field.wire === "seed")).toEqual({
 		wire: "seed",
 		kind: "integer",

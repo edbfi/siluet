@@ -685,6 +685,8 @@ export type OutputNote = {
 	readonly operation: string;
 	readonly quote: string;
 	readonly source: OutputSource;
+	/** The output type the quote states, for a mode with no `output_format` option. */
+	readonly expected?: "png";
 };
 
 const openapiInfo = (path: string, sha256: string) =>
@@ -732,6 +734,7 @@ export const outputNotes: readonly OutputNote[] = [
 		model: "bria-rmbg-3.0",
 		operation: "image-background-removal",
 		quote: "removes the background from one image and returns a transparent PNG at the input size",
+		expected: "png",
 		source: openapiInfo(
 			"bria-rmbg-3-0",
 			"06544075ddab1b371327bd46b42d7c7ed1024779853a9cafd62bb90a7835436e",

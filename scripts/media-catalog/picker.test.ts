@@ -19,6 +19,14 @@ test("the picker projection reproduces byte for byte, canonical and far smaller 
 	expect(Buffer.byteLength(committed)).toBeLessThan(rowsBytes / 4);
 });
 
+test("each row lists exactly its Queue-eligible operations", () => {
+	const queue = (model: string) => picker.find((row) => row.model === model)?.queue;
+	expect(queue("flux-dev")).toEqual(["text-to-image", "reference-image-edit"]);
+	expect(queue("nano-banana-2-edit")).toEqual(["reference-image-edit"]);
+	expect(queue("qwen-image-2.1")).toEqual(["text-to-image"]);
+	expect(queue("flux-2-pro-edit")).toBeUndefined();
+});
+
 test("every derived row is listed once, unless a shipped Poyo.ai operation already offers its model", () => {
 	const shipped = new Set<string>(
 		releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
@@ -33,7 +41,10 @@ test("every derived row is listed once, unless a shipped Poyo.ai operation alrea
 			model: row.model,
 			media: derived?.media as "image" | "video",
 			operations: derived?.operations as string[],
-			...(row.queue && { queue: ["text-to-image"] }),
+			// Each row's Queue operations, in the row's own operation order.
+			...(row.queue && {
+				queue: derived?.operations.filter((operation) => row.queue?.includes(operation)),
+			}),
 			reason: expect.any(String),
 		});
 		expect(row.reason.length).toBeGreaterThan(0);

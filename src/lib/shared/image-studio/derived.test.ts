@@ -200,6 +200,11 @@ test("an optional prompt is omitted when empty, and kept within its limit when g
 		image_urls: ["https://media.example.com/0.png"],
 		enable_safety_checker: false,
 	});
+	// A closed-absent row omits the D4 field.
+	const closed = { ...bria, d4: { d4: "closed-absent", closedBy: "api" } } as QueueRow;
+	expect(buildDerivedRequest(closed, empty.draft).body.input).toEqual({
+		image_urls: ["https://media.example.com/0.png"],
+	});
 	expect(errors(bria, editDraft(bria, urls(1), { prompt: "𝄞".repeat(2000) }))).toBeNull();
 	expect(errors(bria, editDraft(bria, urls(1), { prompt: "a".repeat(2001) }))).toEqual({
 		prompt: "Use up to 2,000 characters for this model, or leave the prompt empty.",
