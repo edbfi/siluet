@@ -22,9 +22,10 @@ const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 
 /**
  * Explain a 413 from file Review or Queue: the provider that refused, its limit, the
- * refused slot's position and its file's size. Only a Poyo.ai refusal can be solved by choosing ToAPIs.
+ * refused slot's position and its file's size. Only a Poyo.ai refusal of a Seedream edit can be
+ * solved by choosing ToAPIs; a derived Poyo.ai row has no other provider.
  */
-export function fileLimitMessage(answer: unknown, fileWord: string) {
+export function fileLimitMessage(answer: unknown, fileWord: string, alternatives = true) {
 	const { provider, size, limit, position } = (answer ?? {}) as Record<string, unknown>;
 	if (
 		(provider !== "poyo" && provider !== "toapis") ||
@@ -33,7 +34,9 @@ export function fileLimitMessage(answer: unknown, fileWord: string) {
 	)
 		return "The file is too large for this provider.";
 	const advice =
-		provider === "poyo" ? "Choose ToAPIs or export a smaller image." : "Export a smaller image.";
+		provider === "poyo" && alternatives
+			? "Choose ToAPIs or export a smaller image."
+			: "Export a smaller image.";
 	const refused = Number.isSafeInteger(position)
 		? `the ${fileWord} in reference ${position}`
 		: `this ${fileWord}`;

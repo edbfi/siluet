@@ -10,10 +10,11 @@ import type { Plugin } from "vite";
  * (`poyo-queue.json`, about 13 KB) it measured 511,123 bytes on 2026-11-27, and 518,167 bytes on
  * 2026-11-28 with the ToAPIs inventory in Settings and Review. G5's edit rows (`poyo-queue.json`
  * about 30 KB, with gpt-image-2 and 18 edit keys) and the edit draft measured 535,449 bytes the
- * same day, and with derived edits that queue public URLs 536,093 bytes, so the budget rose to the
+ * same day, with derived edits that queue public URLs 536,093 bytes, and with the edit composer
+ * (operations, reference slots and the bound edit wording) 541,458 bytes, so the budget rose to the
  * next KiB. `queue-schemas.json` stays server-only.
  */
-export const clientBudgetBytes = 524 * 1024;
+export const clientBudgetBytes = 529 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

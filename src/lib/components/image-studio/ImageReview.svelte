@@ -85,6 +85,8 @@ let {
 } = $props();
 // What a derived Review states and binds, shown offline before any Review request.
 const bound = $derived(catalogRow ? derivedWording(catalogRow) : null);
+// How many references Queue takes: the derived row's own range, or Seedream 5.5's 1–10.
+const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: maxSeedreamReferences });
 const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
@@ -165,11 +167,15 @@ const unavailable = $derived.by(() => {
 		return "Add one public image URL to review this edit.";
 	if (
 		isEdit &&
-		(references.length < 1 ||
-			references.length > maxSeedreamReferences ||
+		(references.length < referenceRange.min ||
+			references.length > referenceRange.max ||
 			references.some((reference) => reference.kind !== "url"))
 	) {
-		return `Queue requires 1–${maxSeedreamReferences} public image URLs or local JPEG and PNG files. Other formats stay available for offline Review.`;
+		const range =
+			referenceRange.min === referenceRange.max
+				? `${referenceRange.max}`
+				: `${referenceRange.min}–${referenceRange.max}`;
+		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. Other formats stay available for offline Review.`;
 	}
 	return null;
 });
@@ -236,7 +242,13 @@ const quote = $derived(current?.quote ?? offlineQuote);
 // Once authorised, Review shows what the server bound, which is what Queue claims.
 const wording = $derived(bound && (current?.wording ?? bound));
 const disclosure = $derived.by(() => {
-	if (wording) return wording.d4.length ? wording.d4 : undefined;
+	if (wording) {
+		// A derived edit adds what Queue sends and who fetches it: a file Review's own upload
+		// disclosure once it is bound, otherwise the edit disclosure.
+		const edit = current?.editDisclosure ?? wording.edit?.disclosure ?? [];
+		const lines = [...wording.d4, ...edit];
+		return lines.length ? lines : undefined;
+	}
 	return modelId === zImageModel.id
 		? (current?.disclosure ?? zImageDisclosure(operation))
 		: current?.editDisclosure;
@@ -336,11 +348,25 @@ function applyTerms(input: QueueInput, terms: ReviewTerms) {
 	if (catalogRow) {
 		const lines = terms.wording?.d4;
 		const shown = [terms.wording?.samePath, terms.wording?.access, terms.wording?.gallery];
+		// An edit must also carry its edit disclosure, order and reference-limit sentences, and a
+		// file edit its upload disclosure.
+		const edit = terms.wording?.edit;
+		const filled = (list: unknown) =>
+			Array.isArray(list) &&
+			list.length > 0 &&
+			list.every((line) => typeof line === "string" && line.trim());
+		const editBound =
+			!catalogRow.references ||
+			(!!edit &&
+				filled(edit.disclosure) &&
+				[edit.order, edit.limit].every((text) => typeof text === "string" && text.trim()) &&
+				(!input.files || filled(terms.editDisclosure)));
 		if (
 			!Array.isArray(lines) ||
 			!lines.every((line) => typeof line === "string" && line.trim()) ||
 			!shown.every((text) => typeof text === "string" && text.trim()) ||
-			(catalogRow.d4.d4 !== "declared" && lines.length === 0)
+			(catalogRow.d4.d4 !== "declared" && lines.length === 0) ||
+			!editBound
 		) {
 			authorized = null;
 			feedback = {
@@ -415,7 +441,7 @@ async function inspect() {
 					request: input,
 					message: duplicate
 						? duplicateMessage(positionsOf(answer))
-						: fileLimitMessage(answer, fileWord),
+						: fileLimitMessage(answer, fileWord, !catalogRow),
 				};
 				return;
 			}
@@ -488,6 +514,7 @@ async function sendFile(body: object, cleaned: boolean, input: QueueInput | null
 				fileLimitMessage(
 					await response.json().catch(() => null),
 					cleaned ? "cleaned copy" : "file",
+					!catalogRow,
 				),
 			);
 			return;
@@ -772,6 +799,10 @@ $effect(() => {
 						{:else}
 							None
 						{/if}
+						{#if isEdit && wording?.edit}
+							<p class={styles.note} data-studio-reference-order>{wording.edit.order}</p>
+							<p class={styles.note} data-studio-reference-limit>{wording.edit.limit}</p>
+						{/if}
 						{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
 							<ImageReferenceGuidance
 								provider={selectedProvider}
@@ -802,7 +833,10 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Price</dt>
 					<dd class={styles.detail} data-studio-price aria-live="polite">
-						{#if request?.files}
+						{#if request?.files && catalogRow}
+							<!-- A derived edit is unknown-price, so no estimate covers it. -->
+							<p>{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown.</p>
+						{:else if request?.files}
 							<p>
 								{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown. The estimate below
 								covers the edit.

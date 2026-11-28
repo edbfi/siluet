@@ -1,31 +1,65 @@
 <script lang="ts">
+import { tick } from "svelte";
 import { type DerivedDraft, fieldLabel } from "#lib/shared/image-studio/derived.ts";
-import { refusedValues } from "#lib/shared/image-studio/derived-review.ts";
-import type { QueueField, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import {
+	orderSentence,
+	referenceLimitSentence,
+	refusedValues,
+} from "#lib/shared/image-studio/derived-review.ts";
+import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import type { QueueField, QueueOperation, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { css } from "#styled-system/css";
+import { type ReferenceDraft, referenceLabel } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
+import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
+import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
 	requestControl,
 	requestError,
 	requestField,
 	requestFields,
+	requestFieldset,
 	requestHelp,
 	requestLabel,
+	requestLegend,
 	requestLink,
 } from "./request-styles.ts";
 
 let {
 	draft = $bindable(),
+	sources = $bindable(),
+	referenceDraft = $bindable(),
+	previewIndex = $bindable(),
 	row,
+	operations,
+	onOperation,
 	connected,
+	localCopies,
+	duplicateWarning,
+	focusPreview,
 	errors = {},
 }: {
 	draft: DerivedDraft;
+	/** The edit's references as chosen: public URLs and attached files, in order. */
+	sources: SeedreamReference[];
+	referenceDraft: ReferenceDraft;
+	previewIndex: number;
 	row: QueueRow;
+	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
+	operations: readonly QueueOperation[];
+	onOperation: (operation: QueueOperation) => void;
 	connected: boolean;
+	localCopies: LocalCopies;
+	duplicateWarning: string | null;
+	focusPreview: () => void;
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
+const operationNames: Record<QueueOperation, string> = {
+	"text-to-image": "Create image",
+	"reference-image-edit": "Edit with references",
+	"image-background-removal": "Remove background",
+};
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -34,6 +68,10 @@ const valueLabel = (field: QueueField, value: unknown) =>
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${row.prompt.max.toLocaleString("en-US")} characters`,
 );
+const references = $derived(row.references);
+const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
+let selectionStatus = $state("");
+
 function choose(field: QueueField, text: string) {
 	const value = field.values?.find((offered) => String(offered) === text);
 	if (value !== undefined) draft.options = { ...draft.options, [field.wire]: value };
@@ -46,6 +84,69 @@ function enter(field: QueueField, text: string) {
 		trimmed === ""
 			? rest
 			: { ...rest, [field.wire]: /^-?\d+$/.test(trimmed) ? Number(trimmed) : trimmed };
+}
+
+// Reference slots follow the row's own maximum, with one empty slot until it is reached.
+function reserveIdentity() {
+	return referenceDraft.nextIdentity++;
+}
+function keepEmptySlot() {
+	const slots = referenceDraft.slots;
+	if (references && slots.length === sources.length && slots.length < references.max) {
+		const identity = reserveIdentity();
+		slots.push({ key: identity, identity, privateName: "" });
+	}
+}
+function setReference(
+	index: number,
+	reference: SeedreamReference,
+	privateName = "",
+	replacementIdentity?: number,
+) {
+	const slot = referenceDraft.slots[index];
+	if (sources[index]) slot.identity = replacementIdentity ?? reserveIdentity();
+	slot.privateName = privateName;
+	sources[index] = reference;
+	keepEmptySlot();
+	previewIndex = index;
+	selectionStatus = "";
+}
+async function removeReference(index: number) {
+	sources.splice(index, 1);
+	referenceDraft.slots.splice(index, 1);
+	keepEmptySlot();
+	selectionStatus = "";
+	if (previewIndex === index) previewIndex = Math.min(index, Math.max(0, sources.length - 1));
+	else if (previewIndex > index) previewIndex--;
+	const nextSlot = referenceDraft.slots[index];
+	await tick();
+	document.getElementById(`${id}-reference-${nextSlot.key}`)?.focus({ preventScroll: true });
+}
+async function moveReference(index: number, offset: -1 | 1) {
+	const destination = index + offset;
+	const reference = sources[index];
+	if (!reference || !sources[destination]) return;
+	const slot = referenceDraft.slots[index];
+	sources.splice(index, 1);
+	sources.splice(destination, 0, reference);
+	referenceDraft.slots.splice(index, 1);
+	referenceDraft.slots.splice(destination, 0, slot);
+	if (previewIndex === index) previewIndex = destination;
+	else if (previewIndex === destination) previewIndex = index;
+	selectionStatus = `Reference ${referenceLabel(slot.identity)} moved to position ${destination + 1} of ${sources.length}.`;
+	await tick();
+	const fileId = `${id}-reference-${slot.key}`;
+	const up = document.getElementById(`${fileId}-up`) as HTMLButtonElement | null;
+	const down = document.getElementById(`${fileId}-down`) as HTMLButtonElement | null;
+	const [preferred, alternate] = offset === -1 ? [up, down] : [down, up];
+	const focus =
+		preferred && !preferred.disabled ? preferred : (alternate ?? document.getElementById(fileId));
+	focus?.focus();
+}
+async function showReference(index: number) {
+	previewIndex = index;
+	await tick();
+	focusPreview();
 }
 </script>
 <div class={requestFields}>
@@ -66,12 +167,72 @@ function enter(field: QueueField, text: string) {
 			>
 		{/if}
 	</div>
-	<div class={requestField}>
-		<span class={requestLabel}>Operation</span>
-		<span>Create image</span>
-	</div>
+	{#if operations.length > 1}
+		<div class={[requestField, requestLabel]}>
+			<label for={`${id}-operation`}>Operation</label>
+			<select
+				class={requestControl}
+				id={`${id}-operation`}
+				value={row.key.operation}
+				onchange={(event) => onOperation(event.currentTarget.value as QueueOperation)}
+			>
+				{#each operations as operation (operation)}
+					<option value={operation}>{operationNames[operation]}</option>
+				{/each}
+			</select>
+		</div>
+	{:else}
+		<div class={requestField}>
+			<span class={requestLabel}>Operation</span>
+			<span>{operationNames[row.key.operation]}</span>
+		</div>
+	{/if}
 </div>
-<ImagePrompt bind:prompt={draft.prompt} operation="generate" error={errors.prompt} {hint} />
+{#if references}
+	<fieldset class={requestFieldset} aria-describedby={`${id}-reference-help`}>
+		<legend class={requestLegend}>Reference images</legend>
+		<p class={requestHelp} id={`${id}-reference-help`}>
+			Queue supports
+			{references.min === references.max ? references.max : `${references.min}–${references.max}`}
+			{references.max === 1 ? "reference" : "references in order"}: public image URLs or local JPEG
+			and PNG files that Siluet {preparation} before upload. {referenceLimitSentence(references)}
+			{orderSentence(references)}
+		</p>
+		{#if duplicateWarning}
+			<p class={requestError} role="status">{duplicateWarning}</p>
+		{:else if errors.references}
+			<p class={requestError} role="status">{errors.references}</p>
+		{/if}
+		{#each referenceDraft.slots as slot, index (slot.key)}
+			<ImageReferenceSlot
+				provider="poyo"
+				{index}
+				{slot}
+				fileId={`${id}-reference-${slot.key}`}
+				helpId={`${id}-reference-help`}
+				reference={sources[index]}
+				localCopy={localCopies.forSlot(slot.key)}
+				canMoveDown={index < sources.length - 1}
+				{reserveIdentity}
+				onSelect={(reference, privateName, replacementIdentity) =>
+					setReference(index, reference, privateName, replacementIdentity)}
+				onRename={(name) => (slot.privateName = name)}
+				onMove={(offset) => moveReference(index, offset)}
+				onRemove={() => removeReference(index)}
+				onPreview={() => showReference(index)}
+			/>
+		{/each}
+	</fieldset>
+	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
+		{selectionStatus}
+	</p>
+{/if}
+<ImagePrompt
+	bind:prompt={draft.prompt}
+	operation={references ? "edit" : "generate"}
+	error={errors.prompt}
+	{hint}
+/>
 {#if !row.prompt.documented}
 	<p class={requestHelp}>
 		Poyo.ai documents no prompt limit for this model, so Siluet keeps its own

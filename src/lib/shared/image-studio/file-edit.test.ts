@@ -54,3 +54,17 @@ test("Review names each slot's preparation, the rotation note's slots and the Po
 	expect(single.join(" ")).toContain("Siluet sends this file to Poyo.ai unchanged");
 	expect(single.join(" ")).not.toContain("ten uploads");
 });
+
+test("a derived edit has no ToAPIs alternative, and its disclosure says both prices are unknown", () => {
+	expect(
+		fileLimitMessage({ provider: "poyo", limit: 10_000_000, size: 11_500_000 }, "file", false),
+	).toBe("Poyo.ai accepts files up to 10.0 MB; this file is 11.5 MB. Export a smaller image.");
+	const files = [
+		{ position: 1, transform: "none", rotated: false },
+		{ position: 2, transform: "none", rotated: false },
+	] as const;
+	expect(fileDisclosure("poyo", files, "unknown").at(-1)).toBe(
+		"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create other copies and incur charges.",
+	);
+	expect(fileDisclosure("poyo", files).at(-1)).toContain("The edit estimate excludes the uploads.");
+});
