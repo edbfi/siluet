@@ -20,10 +20,10 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | Assigned to | Provider | Operation | Keys | Verified |
 | --- | --- | --- | ---: | ---: |
 | G4 | Poyo.ai | `text-to-image` | 32 | 3 |
-| G4 after G13 · Q: documented output bound | Poyo.ai | `text-to-long-image` | 1 |  |
+| G4 within G13's 20 MP, else a later slice · Q: documented output bound | Poyo.ai | `text-to-long-image` | 1 |  |
 | G5 | Poyo.ai | `reference-image-edit` | 34 | 2 |
 | G5 · Q: target-language option | Poyo.ai | `image-translation` | 1 |  |
-| G5 after G13 · Q: documented output bound | Poyo.ai | `reference-guided-long-image-generation` | 1 |  |
+| G5 within G13's 20 MP, else a later slice · Q: documented output bound | Poyo.ai | `reference-guided-long-image-generation` | 1 |  |
 | G6 | Poyo.ai | `text-to-image` | 18 |  |
 | G6 | Poyo.ai | `reference-image-edit` | 15 |  |
 | G6 | Poyo.ai | `image-background-removal` | 1 |  |
@@ -33,10 +33,10 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G8b | Poyo.ai | `reference-to-video` | 23 |  |
 | G8b | Poyo.ai | `image-reference-to-video` | 2 |  |
 | G10a | ToAPIs | `text-to-image` | 41 | 1 |
-| G10a after G13 · Q: documented output bound | ToAPIs | `text-to-webpage-image` | 1 |  |
+| G10a within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `text-to-webpage-image` | 1 |  |
 | G10b | ToAPIs | `reference-image-edit` | 41 | 1 |
-| G10b after G13 · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
-| G10b after G13 · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
+| G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
+| G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 43 | 1 |
 | G11b | ToAPIs | `first-frame-to-video` | 43 | 1 |
 | G11b | ToAPIs | `first-and-last-frame-to-video` | 26 | 1 |

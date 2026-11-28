@@ -90,11 +90,12 @@ const q = (question: string) => `Q · ${question}`;
 const assignments: Record<Provider, Record<string, string>> = {
 	poyo: {
 		"text-to-image": "G4",
-		"text-to-long-image": "G4 after G13 · Q: documented output bound",
+		"text-to-long-image": "G4 within G13's 20 MP, else a later slice · Q: documented output bound",
 		"reference-image-edit": "G5",
 		"image-translation": "G5 · Q: target-language option",
 		"image-background-removal": "G5",
-		"reference-guided-long-image-generation": "G5 after G13 · Q: documented output bound",
+		"reference-guided-long-image-generation":
+			"G5 within G13's 20 MP, else a later slice · Q: documented output bound",
 		"text-to-video": "G7",
 		"first-frame-to-video": "G8",
 		"first-and-last-frame-to-video": "G8",
@@ -129,10 +130,13 @@ const assignments: Record<Provider, Record<string, string>> = {
 	},
 	toapis: {
 		"text-to-image": "G10a",
-		"text-to-webpage-image": "G10a after G13 · Q: documented output bound",
+		"text-to-webpage-image":
+			"G10a within G13's 20 MP, else a later slice · Q: documented output bound",
 		"reference-image-edit": "G10b",
-		"reference-guided-webpage-image": "G10b after G13 · Q: documented output bound",
-		"reference-guided-ecommerce-image": "G10b after G13 · Q: documented output bound",
+		"reference-guided-webpage-image":
+			"G10b within G13's 20 MP, else a later slice · Q: documented output bound",
+		"reference-guided-ecommerce-image":
+			"G10b within G13's 20 MP, else a later slice · Q: documented output bound",
 		"text-to-video": "G11a",
 		"first-frame-to-video": "G11b",
 		"first-and-last-frame-to-video": "G11b",
