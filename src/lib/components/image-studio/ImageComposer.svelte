@@ -135,7 +135,7 @@ export function focusPreview() {
 							<option value={choice.id}>{choice.label}</option>
 						</optgroup>
 					{/each}
-					<!-- Derived rows whose text-to-image operation can Queue, then the Review-only rows. -->
+					<!-- Derived rows with any operation that can Queue (text-to-image or a reference edit), then the Review-only rows. -->
 					<optgroup label={`${reviewOnlyFamily("image")} · Queue`}>
 						{#each queueImageRows as row (row.model)}
 							<option value={row.model}>{row.model}</option>

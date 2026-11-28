@@ -7,7 +7,7 @@ import {
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
-import { parseReferenceUrl } from "../../../shared/image-studio/references";
+import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
@@ -42,8 +42,6 @@ export const derivedRows: DerivedRows = { row: queueRowFor, schemas: queueSchema
 const requestKeys = ["draft", "operationKey", "count", "retryLimit", "acceptUnknown", "token"];
 const draftKeys = ["model", "operation", "prompt", "options"];
 const operations = ["text-to-image", "reference-image-edit", "image-background-removal"];
-/** The most references any derived row offers (D5's cap); each row checks its own range. */
-const maxReferences = 10;
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
@@ -65,7 +63,7 @@ const scalar = (value: unknown) =>
  * file-edit path, so a file slot is refused here.
  */
 function urlReferences(value: unknown) {
-	if (!Array.isArray(value) || value.length > maxReferences) return false;
+	if (!Array.isArray(value) || value.length > referenceCap) return false;
 	const seen = new Set<string>();
 	for (const reference of value) {
 		if (!plain(reference) || !exactly(reference, ["kind", "url"]) || reference.kind !== "url")

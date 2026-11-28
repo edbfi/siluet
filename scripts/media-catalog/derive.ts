@@ -4,6 +4,7 @@
 // only cross-checks them and fails on any disagreement.
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
@@ -137,8 +138,6 @@ export type References = {
 	documentedMax: number | null;
 	order: { promised: true; quote: string } | { caveat: true };
 };
-/** Siluet's reference cap where no larger documented maximum is qualified (D5, G6b). */
-export const referenceCap = 10;
 export type DerivedRow = {
 	model: string;
 	media: string;
@@ -683,6 +682,7 @@ export function deriveRow(
 		inputs.includes("image_urls")
 			? referencesOf(
 					model,
+					row.operations,
 					bindings.map(({ schema, sha256: digest, source }) => ({
 						schema,
 						digest: digest as string,
@@ -736,6 +736,7 @@ const binds = (
  */
 function referencesOf(
 	model: string,
+	operations: readonly string[],
 	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
 	notes: readonly ReferenceNote[],
 ): References {
@@ -743,7 +744,7 @@ function referencesOf(
 		sides.find((side) => side.source === source)?.digest ?? null;
 	const row = {
 		model,
-		operations: ["reference-image-edit"],
+		operations,
 		catalog: digest("catalog"),
 		rest: digest("rest"),
 	};

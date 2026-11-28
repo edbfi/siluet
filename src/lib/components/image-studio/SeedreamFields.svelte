@@ -1,6 +1,6 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import { maxSeedreamReferences, referenceFileHelp } from "#lib/shared/image-studio/references.ts";
+import { referenceCap, referenceFileHelp } from "#lib/shared/image-studio/references.ts";
 import {
 	type SeedreamDraft,
 	type SeedreamOperation,
@@ -213,9 +213,9 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 			<legend class={requestLegend}>Reference images</legend>
 			<p class={requestHelp} id={`${id}-reference-help`}>
 				{#if provider}
-					Queue supports 1–{maxSeedreamReferences} references in order: public image URLs or local
-					JPEG and PNG files that Siluet {preparation} before upload. Other formats stay available
-					for offline Review ({referenceFileHelp(provider)} each).
+					Queue supports 1–{referenceCap} references in order: public image URLs or local JPEG and
+					PNG files that Siluet {preparation} before upload. Other formats stay available for
+					offline Review ({referenceFileHelp(provider)} each).
 				{:else}
 					Queue needs a connected provider. For offline Review, Siluet
 					{localCopies.cleaned ? "cleans a local copy of" : "checks"} each
@@ -236,7 +236,7 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 				{id}
 				bind:references={draft.references}
 				bind:referenceDraft
-				max={maxSeedreamReferences}
+				max={referenceCap}
 				bind:previewIndex
 				bind:status={selectionStatus}
 				{localCopies}

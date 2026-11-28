@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import ledger from "../../docs/media-catalog.v1.json";
-import { maxSeedreamReferences } from "../../src/lib/shared/image-studio/references";
+import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
 	reviewBatchCounts,
 	reviewRetryLimits,
@@ -34,7 +34,7 @@ test("the frozen discovery scope accounts for snapshot, regional and documentati
 	expect(ledger.version).toBe(1);
 	expect(ledger.observedOn).toBe("2026-11-22");
 	expect(ledger.supportProfiles["seedream-edit"].queue).toContain(
-		`1–${maxSeedreamReferences} ordered public HTTP(S) image URLs`,
+		`1–${referenceCap} ordered public HTTP(S) image URLs`,
 	);
 	expect(ledger.supportProfiles["seedream-edit"].queue).toContain(
 		"or 1–10 ordered references mixing public URLs and local JPEG or PNG files via provider upload, cleaned unless cleaning is off, one request, zero retries",

@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { acceptedFileBinding, derivedFileBinding, r1bReviewSignature } from "./accepted-binding";
-import { type DerivedFileRequest, parseFileRequest } from "./request";
+import { parseFileRequest } from "./request";
 
 const key = Buffer.alloc(32, 7);
 const mac = (...parts: unknown[]) =>
@@ -101,9 +101,6 @@ test("a derived file binding hashes the slots, key, draft and consent, never the
 	if (!live || "error" in live || !("derived" in live))
 		throw new Error("Expected a derived request.");
 	const bound = derivedFileBinding(mac, "creator", body.token, live);
-	// A template the current row builds is not part of it, so a re-pin cannot change it.
-	const repinned: DerivedFileRequest = { ...live, template: {} as never };
-	expect(derivedFileBinding(mac, "creator", body.token, repinned)).toBe(bound);
 	expect(
 		derivedFileBinding(mac, "creator", body.token, { ...live, acceptUnknown: false }),
 	).not.toBe(bound);

@@ -14,7 +14,7 @@ import {
 	neutralFilename,
 	type StageDescriptor,
 } from "#lib/shared/image-studio/file-edit.ts";
-import { maxSeedreamReferences } from "#lib/shared/image-studio/references.ts";
+import { referenceCap } from "#lib/shared/image-studio/references.ts";
 import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import {
@@ -86,7 +86,7 @@ let {
 // What a derived Review states and binds, shown offline before any Review request.
 const bound = $derived(catalogRow ? derivedWording(catalogRow) : null);
 // How many references Queue takes: the derived row's own range, or Seedream 5.5's 1–10.
-const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: maxSeedreamReferences });
+const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: referenceCap });
 const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
@@ -204,8 +204,9 @@ const request = $derived.by((): QueueInput | null => {
 	};
 });
 // A file Queue whose response was lost. It may already be claimed and charged, so it
-// survives edits and renewals, and Retry sends exactly this body again.
-let submitted = $state.raw<{ body: object; cleaned: boolean } | null>(null);
+// survives edits and renewals, and Retry sends exactly this body again. `alternatives` records
+// whether its provider had another one to choose, as its 413 advice says.
+let submitted = $state.raw<{ body: object; cleaned: boolean; alternatives: boolean } | null>(null);
 let authorized = $state.raw<{ request: QueueInput; terms: ReviewTerms } | null>(null);
 let acceptedToken = $state<string | null>(null);
 let feedback = $state.raw<{ request: QueueInput; message: string } | null>(null);
@@ -473,7 +474,12 @@ function duplicateMessage(positions: readonly number[]) {
 // `input` is null for that Retry: its outcome concerns the earlier request, never the
 // current Review, its stages or its consent, and only a parsed `stale`, `invalid`,
 // `limit` or `duplicate` clears it.
-async function sendFile(body: object, cleaned: boolean, input: QueueInput | null) {
+async function sendFile(
+	body: object,
+	cleaned: boolean,
+	alternatives: boolean,
+	input: QueueInput | null,
+) {
 	pending = "queue";
 	feedback = null;
 	retryMessage = null;
@@ -514,7 +520,7 @@ async function sendFile(body: object, cleaned: boolean, input: QueueInput | null
 				fileLimitMessage(
 					await response.json().catch(() => null),
 					cleaned ? "cleaned copy" : "file",
-					!catalogRow,
+					alternatives,
 				),
 			);
 			return;
@@ -558,7 +564,7 @@ async function sendFile(body: object, cleaned: boolean, input: QueueInput | null
 		submitted = null;
 		if (mounted) await goto(`/jobs#job-${encodeURIComponent(jobId)}`);
 	} catch {
-		submitted = { body, cleaned };
+		submitted = { body, cleaned, alternatives };
 		tell("Queue confirmation is unavailable. Check Jobs, or Retry to send the same request again.");
 	} finally {
 		pending = null;
@@ -568,7 +574,7 @@ async function sendFile(body: object, cleaned: boolean, input: QueueInput | null
 function retrySubmitted() {
 	const lost = submitted;
 	if (!lost || pending) return;
-	void sendFile(lost.body, lost.cleaned, null);
+	void sendFile(lost.body, lost.cleaned, lost.alternatives, null);
 }
 
 async function queue() {
@@ -591,6 +597,8 @@ async function queue() {
 				acceptUnknown: acceptedToken === current.token,
 			},
 			input.files.some(({ stage }) => stage.transform !== "original"),
+			// Only a Seedream edit can switch to ToAPIs; a derived Poyo.ai row has no other provider.
+			!catalogRow,
 			input,
 		);
 		return;

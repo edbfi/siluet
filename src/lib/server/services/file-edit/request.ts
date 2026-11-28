@@ -1,10 +1,10 @@
-import type { DerivedDraft, DerivedRequest } from "../../../shared/image-studio/derived";
+import type { DerivedDraft } from "../../../shared/image-studio/derived";
 import {
 	filePlaceholder,
 	type StageDescriptor,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
-import { maxSeedreamReferences } from "../../../shared/image-studio/references";
+import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
@@ -132,8 +132,6 @@ export type DerivedFileRequest = {
 	readonly input: { readonly provider: "poyo"; readonly model: string };
 	readonly acceptUnknown: boolean;
 	readonly token: unknown;
-	/** The current row's request template, once Review or a new claim resolves it. */
-	readonly template?: DerivedRequest;
 };
 
 /** The slots of an ordered body: public URLs and staged files, in order. */
@@ -176,13 +174,20 @@ function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | 
 	const shape = derivedShape(
 		value,
 		(references) =>
-			Array.isArray(references) &&
-			references.length >= 1 &&
-			references.length <= maxSeedreamReferences,
+			Array.isArray(references) && references.length >= 1 && references.length <= referenceCap,
 	);
 	if (!shape) return null;
-	const slots = orderedSlots((shape.draft.references ?? []) as unknown[], ["kind,url"]);
+	const references = (shape.draft.references ?? []) as unknown[];
+	const slots = orderedSlots(references, ["kind,url"]);
 	if (!slots) return null;
+	// Each URL slot is sent as it stands, so it must already be the public URL the draft checks.
+	for (const reference of references)
+		if (
+			isRecord(reference) &&
+			reference.kind === "url" &&
+			parseReferenceUrl(String(reference.url))?.url !== reference.url
+		)
+			return null;
 	const checked = checkedSlots(slots);
 	if (!checked || "error" in checked) return checked;
 	return {
@@ -220,7 +225,7 @@ export function parseFileRequest(
 	const draft = value.draft;
 	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;
 	const references: unknown[] = draft.references;
-	if (references.length < 1 || references.length > maxSeedreamReferences) return null;
+	if (references.length < 1 || references.length > referenceCap) return null;
 	const slots = orderedSlots(references, ["kind,url", "hostname,kind,url"]);
 	if (!slots) return null;
 	const checked = checkedSlots(slots);

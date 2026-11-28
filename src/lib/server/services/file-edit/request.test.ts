@@ -187,6 +187,10 @@ describe("derived file requests", () => {
 			derived([file()], { operationKey: { ...key, operation: "text-to-image" } }),
 			derived([file()], { operationKey: { ...key, model: "seedream-5.5" } }),
 			derived([{ kind: "file" }]),
+			// A URL slot is sent as signed, so it must already be in the form the draft checks.
+			derived([file(), url(" https://images.example.com/b.png")]),
+			derived([file(), url("https://images.example.com/b.png\n")]),
+			derived([file(), url("https://10.0.0.1/b.png")]),
 		])
 			expect(parseFileRequest(value)).toBeNull();
 	});

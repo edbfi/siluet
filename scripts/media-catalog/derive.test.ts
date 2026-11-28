@@ -1357,6 +1357,20 @@ describe("reference note fixtures", () => {
 		expect(staleBindings([row], [], both, [])).toEqual(["fixture image_urls (rest note)"]);
 		expect(derived(restSide, []).references?.order).toEqual({ caveat: true });
 	});
+	test("an edit's reference notes bind only on a row that has the edit operation", () => {
+		const both = [note("catalog", catalogSide), note("rest", restSide)];
+		const removal = deriveRow(
+			{ ...ledgerRow, operations: ["image-background-removal"] },
+			"fixture",
+			entry(catalogSide),
+			sources(restSide, both),
+		);
+		expect(removal.references?.order).toEqual({ caveat: true });
+		expect(staleBindings([removal], [], both, [])).toEqual([
+			"fixture image_urls (catalog note)",
+			"fixture image_urls (rest note)",
+		]);
+	});
 	test("a documented maximum comes from maxItems or a bound note; none keeps the cap of 10", () => {
 		const open = urls("Reference images. Pro edit supports up to 14 images.");
 		const fourteen = note("catalog", open, {
