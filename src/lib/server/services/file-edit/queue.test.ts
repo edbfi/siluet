@@ -1,16 +1,22 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { filePlaceholder } from "../../../shared/image-studio/file-edit";
+import { createDerivedDraft } from "../../../shared/image-studio/derived";
+import { derivedWording } from "../../../shared/image-studio/derived-review";
+import { filePlaceholder, type StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { Schema } from "../../../shared/media-catalog/schema";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { imageJobStore } from "../../db/image-job-store";
 import { addSession, claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { loadBundledPricing } from "../pricing/studio-feeds";
+import { derivedRows } from "../queue/derived";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
@@ -305,4 +311,298 @@ test("revocation, changed terms and replacement prevent first use without dispat
 		await db.close();
 		await rm(root, { recursive: true, force: true });
 	}
+});
+
+describe("derived file edits", () => {
+	const keyOf = (model: string): QueueKey => ({
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	});
+	const wan = queueRowFor(keyOf("wan-2.7-image")) as QueueRow;
+	const prompt = "Fold the crane and the boat into one scene";
+	const remote = "https://media.example.com/boat.png";
+	type Slot = StageDescriptor | string;
+	const body = (row: QueueRow, slots: Slot[], extra: Record<string, unknown> = {}) => ({
+		draft: {
+			...createDerivedDraft(row),
+			prompt,
+			references: slots.map((slot) =>
+				typeof slot === "string" ? { kind: "url", url: slot } : { kind: "file", stage: slot },
+			),
+		},
+		operationKey: row.key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		...extra,
+	});
+	const parse = (value: unknown) => {
+		const live = parseFileRequest(value);
+		if (!live || "error" in live || !("derived" in live))
+			throw new Error("Expected a derived request.");
+		return live;
+	};
+	type Reviewed = { files: { position: number; stage: StageDescriptor }[]; token: string };
+	const click = (row: QueueRow, slots: Slot[], review: Reviewed) => {
+		const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+		return parse(
+			body(
+				row,
+				slots.map((slot, index) =>
+					typeof slot === "string" ? slot : (staged.get(index + 1) ?? slot),
+				),
+				{ token: review.token, acceptUnknown: true },
+			),
+		);
+	};
+
+	async function harness(options: Parameters<typeof createFileQueue>[5] = {}, seedream = false) {
+		const root = await createOwnerDirectory();
+		const db = await openRuntimeInstallation(root);
+		const stages = await openTestStages(db);
+		const clock = Date.now();
+		const scope = { owner: "creator", session: "session-digest", draft: crypto.randomUUID() };
+		await claimOwner(db, scope.owner, scope.session, clock);
+		const credentials = providerStore(db);
+		await credentials.save("poyo", "balance-key", clock, seedream, 0);
+		const staged = async (seed: number) => {
+			const bytes = new Uint8Array([seed, 2, 7]);
+			return stages.put(scope, {
+				bytes,
+				digest: createHash("sha256").update(bytes).digest("hex"),
+				size: bytes.length,
+				mime: "image/png",
+				transform: "none",
+				revision: 0,
+				rotated: false,
+			});
+		};
+		const uploads: number[] = [];
+		const posts: { body: { model: string; input: Record<string, unknown> } }[] = [];
+		const edited = Promise.withResolvers<void>();
+		const dispatch = fileDispatcher(db, "runtime", () => {}, {
+			pin: async () => async () => {
+				throw new Error("unexpected transport");
+			},
+			balance: async () => "12",
+			async upload() {
+				uploads.push(uploads.length + 1);
+				return { kind: "ready", url: `https://files.poyo.ai/upload-${uploads.length}.png` };
+			},
+			async edit(_provider, _key, wire) {
+				posts.push(wire as (typeof posts)[number]);
+				edited.resolve();
+				return { kind: "accepted", taskId: "derived-task" };
+			},
+		});
+		const queue = (more: Parameters<typeof createFileQueue>[5] = {}) =>
+			createFileQueue(db, "runtime", stages, credentials.credential, dispatch, {
+				loadFeeds: async () => ({}),
+				...options,
+				...more,
+			});
+		const api = await queue();
+		return {
+			db,
+			api,
+			queue,
+			scope,
+			staged,
+			uploads,
+			posts,
+			edited: edited.promise,
+			credentials,
+			async close() {
+				await api.close();
+				await db.close();
+				await rm(root, { recursive: true, force: true });
+			},
+		};
+	}
+	const withRow = (model: string, change: (row: QueueRow) => QueueRow | undefined) => ({
+		row: (key: QueueKey) =>
+			key.model === model && key.operation === "reference-image-edit"
+				? change(queueRowFor(key) as QueueRow)
+				: queueRowFor(key),
+		schemas: derivedRows.schemas,
+	});
+
+	test("Review binds the order, limit and unknown upload price, and refuses a slot past the maximum", async () => {
+		const h = await harness();
+		try {
+			const stage = await h.staged(1);
+			const review = await h.api.review(h.scope, parse(body(wan, [stage, remote])));
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect(review.token).toStartWith("derived-file1.");
+			expect(review.requiresConsent).toBe(true);
+			expect(review.quote).toMatchObject({ status: "unknown" });
+			expect("wording" in review && review.wording).toEqual(derivedWording(wan));
+			expect(review.editDisclosure.at(-1)).toBe(
+				"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create another copy and incur charges.",
+			);
+			expect(review.editDisclosure.join(" ")).not.toContain("edit estimate");
+			const five = [stage, remote, `${remote}?2`, `${remote}?3`, `${remote}?4`];
+			expect(await h.api.review(h.scope, parse(body(wan, five)))).toEqual({ error: "invalid" });
+			expect(h.uploads).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a balance-verified key claims, uploads in order, fills the template and stores the edit contract", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const claimed = await h.api.submit(h.scope, click(wan, slots, review));
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			await h.edited;
+			await h.api.close();
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toHaveLength(1);
+			expect(h.posts[0].body).toMatchObject({
+				model: "wan-2.7-image",
+				input: {
+					prompt,
+					image_urls: ["https://files.poyo.ai/upload-1.png", remote],
+					n: 1,
+					enable_safety_checker: false,
+				},
+			});
+			const job = await h.db.use((tx) =>
+				tx.get<{ model: string; operation: string; contract: string }>(
+					sql`SELECT model, operation, contract FROM image_job WHERE id=${claimed.jobId}`,
+				),
+			);
+			expect(job).toMatchObject({ model: "wan-2.7-image", operation: "reference-image-edit" });
+			expect(JSON.parse(job?.contract ?? "")).toMatchObject({
+				operationKey: wan.key,
+				rowDigest: wan.contract,
+			});
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("Seedream 5.5 file edits still need the key's Seedream check", async () => {
+		const h = await harness();
+		try {
+			const stage = await h.staged(1);
+			const draft = { ...createSeedreamDraft("poyo", "edit"), prompt: "Draw a peaceful meadow" };
+			expect(await h.api.review(h.scope, parsedRequest(orderedBody(draft, [stage])))).toEqual({
+				error: "unavailable",
+			});
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("an open-absent row needs its bound disclosure: without it, nothing is uploaded", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1)];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const bare = await h.queue({ wording: (row) => ({ ...derivedWording(row), d4: [] }) });
+			expect(await bare.review(h.scope, parse(body(wan, slots)))).toEqual({ error: "invalid" });
+			expect(await bare.submit(h.scope, click(wan, slots, review))).toEqual({ error: "invalid" });
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a claimed Review replays after a re-pin removes its row; a new claim on a missing or narrowed row is stale", async () => {
+		const h = await harness();
+		try {
+			const first: Slot[] = [await h.staged(1)];
+			const one = await h.api.review(h.scope, parse(body(wan, first)));
+			if (!("token" in one)) throw new Error("Expected a Review.");
+			const claimed = await h.api.submit(h.scope, click(wan, first, one));
+			if (!("jobId" in claimed)) throw new Error("Expected a claim.");
+			await h.edited;
+			// Another Review of this draft waits unclaimed.
+			const second: Slot[] = [await h.staged(2), remote];
+			const two = await h.api.review(h.scope, parse(body(wan, second)));
+			if (!("token" in two)) throw new Error(`Expected a Review, got ${JSON.stringify(two)}`);
+			await h.api.close();
+			expect(h.uploads).toEqual([1]);
+			const removed = await h.queue({ rows: withRow("wan-2.7-image", () => undefined) });
+			expect(await removed.submit(h.scope, click(wan, first, one))).toEqual(claimed);
+			expect(await removed.submit(h.scope, click(wan, second, two))).toEqual({ error: "stale" });
+			// The re-resolved schema refuses the template: one reference at most.
+			const narrowed = await h.queue({
+				rows: {
+					row: queueRowFor,
+					schemas: (key) => {
+						const pinned = derivedRows.schemas(key);
+						if (!pinned) return undefined;
+						const one = (schema: Schema) => ({
+							...schema,
+							properties: {
+								...(schema.properties as Record<string, Schema>),
+								image_urls: {
+									...(schema.properties as Record<string, Schema>).image_urls,
+									maxItems: 1,
+								},
+							},
+						});
+						return {
+							catalog: { ...pinned.catalog, schema: one(pinned.catalog.schema) },
+							rest: pinned.rest && { ...pinned.rest, schema: one(pinned.rest.schema) },
+						};
+					},
+				},
+			});
+			expect(await narrowed.submit(h.scope, click(wan, second, two))).toEqual({ error: "stale" });
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toHaveLength(1);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a changed wording, contract, cleaning revision, credential revision or quote is stale with zero uploads", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const bound = derivedWording(wan);
+			const edit = bound.edit as NonNullable<typeof bound.edit>;
+			for (const options of [
+				{
+					wording: () => ({
+						...bound,
+						edit: { ...edit, limit: "This model takes 1–3 references." },
+					}),
+				},
+				{ wording: () => ({ ...bound, edit: { ...edit, order: "Poyo.ai ignores the order." } }) },
+				{ wording: () => ({ ...bound, gallery: "Gallery saves anything." }) },
+				{ rows: withRow("wan-2.7-image", (row) => ({ ...row, contract: "0".repeat(64) })) },
+				{ loadFeeds: async () => ({ poyo: await loadBundledPricing("poyo") }) as PricingFeeds },
+			] as Parameters<typeof createFileQueue>[5][])
+				expect(
+					await (await h.queue(options)).submit(h.scope, click(wan, slots, review)),
+				).toMatchObject({ error: "stale" });
+			await h.db.use((tx) => tx.run(sql`UPDATE media_cleaning SET revision=revision+1`));
+			expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
+				error: "stale",
+			});
+			await h.db.use((tx) => tx.run(sql`UPDATE media_cleaning SET revision=revision-1`));
+			expect(await h.credentials.save("poyo", "replacement", Date.now(), false, 1)).toBe(true);
+			expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
+				error: "stale",
+			});
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
 });

@@ -19,7 +19,7 @@ import { guardFilePost, pinFilePost } from "../../providers/file-post";
 import { createPoyoImage } from "../../providers/poyo/image";
 import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
-import type { FileRequest } from "./request";
+import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import { sendFileEdit, uploadFile } from "./transfer";
 
@@ -51,7 +51,7 @@ export function fileDispatcher(
 	return async (
 		id: string,
 		key: string,
-		live: FileRequest,
+		live: FileDispatch,
 		held: ClaimHandle,
 		closing: () => boolean = () => false,
 	) => {
@@ -128,7 +128,7 @@ export function fileDispatcher(
 						return await halt({ outcome: "unusable", stop: reason, slot: position });
 					}
 					// A receipt the slot's own constraint refuses is never stored.
-					if (live.accepts && !live.accepts(uploaded.url))
+					if (live.accepts && !live.accepts(position, uploaded.url))
 						return await halt({ outcome: "unusable", stop: "unusable", slot: position });
 					// A hosted URL equal to a reviewed URL or an earlier receipt makes the edit impossible.
 					const other = sent.get(uploaded.url);

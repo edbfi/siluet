@@ -2,8 +2,8 @@ import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { acceptedFileBinding, r1bReviewSignature } from "./accepted-binding";
-import { parseFileRequest } from "./request";
+import { acceptedFileBinding, derivedFileBinding, r1bReviewSignature } from "./accepted-binding";
+import { type DerivedFileRequest, parseFileRequest } from "./request";
 
 const key = Buffer.alloc(32, 7);
 const mac = (...parts: unknown[]) =>
@@ -33,7 +33,7 @@ const r1bBody = {
 
 test("an R1b body keeps the exact binding and first-use signature R1b computed", () => {
 	const live = parseFileRequest(r1bBody);
-	if (!live || "error" in live) throw new Error("Expected an R1b request.");
+	if (!live || "error" in live || "derived" in live) throw new Error("Expected an R1b request.");
 	// Computed by 446f584's accepted-binding.ts and queue.ts `signature` for this body.
 	expect(acceptedFileBinding(mac, "creator", token, live)).toBe(
 		"7d8196c833b823bef86bcd9498595b5184d42c67ca0ca8ab216fd92f0953baa4",
@@ -66,7 +66,8 @@ test("a version 3 binding signs every slot in order, each file with its own draf
 	const url = { kind: "url", url: "https://images.example.com/b.png" };
 	const a = parseFileRequest(body([{ kind: "file", stage }, url, { kind: "file", stage: other }]));
 	const b = parseFileRequest(body([{ kind: "file", stage: other }, url, { kind: "file", stage }]));
-	if (!a || "error" in a || !b || "error" in b) throw new Error("Expected requests.");
+	if (!a || "error" in a || "derived" in a || !b || "error" in b || "derived" in b)
+		throw new Error("Expected requests.");
 	const v3 = "file3.33333333-3333-4333-8333-333333333333.t.s";
 	expect(acceptedFileBinding(mac, "creator", v3, a)).not.toBe(
 		acceptedFileBinding(mac, "creator", v3, b),
@@ -74,4 +75,43 @@ test("a version 3 binding signs every slot in order, each file with its own draf
 	expect(acceptedFileBinding(mac, "creator", v3, a)).not.toBe(
 		acceptedFileBinding(mac, "creator", v3, { ...a, acceptUnknown: false }),
 	);
+});
+
+test("a derived file binding hashes the slots, key, draft and consent, never the request", () => {
+	const body = {
+		draft: {
+			model: "wan-2.7-image",
+			operation: "reference-image-edit",
+			prompt: "Fold these into one scene",
+			options: {},
+			references: [{ kind: "file", stage }],
+		},
+		operationKey: {
+			provider: "poyo",
+			model: "wan-2.7-image",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: true,
+		token: "derived-file1.33333333-3333-4333-8333-333333333333.t.s",
+	};
+	const live = parseFileRequest(body);
+	if (!live || "error" in live || !("derived" in live))
+		throw new Error("Expected a derived request.");
+	const bound = derivedFileBinding(mac, "creator", body.token, live);
+	// A template the current row builds is not part of it, so a re-pin cannot change it.
+	const repinned: DerivedFileRequest = { ...live, template: {} as never };
+	expect(derivedFileBinding(mac, "creator", body.token, repinned)).toBe(bound);
+	expect(
+		derivedFileBinding(mac, "creator", body.token, { ...live, acceptUnknown: false }),
+	).not.toBe(bound);
+	expect(derivedFileBinding(mac, "other", body.token, live)).not.toBe(bound);
+	expect(
+		derivedFileBinding(mac, "creator", body.token, {
+			...live,
+			draft: { ...live.draft, prompt: "Another scene" },
+		}),
+	).not.toBe(bound);
 });

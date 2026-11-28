@@ -77,8 +77,21 @@ function urlReferences(value: unknown) {
 	return true;
 }
 
-/** The operation key and draft of a derived request, checked by shape alone. */
-function structural(value: Record<string, unknown>) {
+/**
+ * The operation key and draft of a derived request, checked by shape alone. An edit's
+ * references take the URL path's check unless a caller (the file path) supplies its own.
+ */
+export function derivedShape(
+	value: Record<string, unknown>,
+	references: (value: unknown) => boolean = urlReferences,
+) {
+	if (
+		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
+		value.count !== 1 ||
+		value.retryLimit !== 0 ||
+		typeof value.acceptUnknown !== "boolean"
+	)
+		return null;
 	const key = value.operationKey;
 	const draft = value.draft;
 	if (
@@ -99,7 +112,7 @@ function structural(value: Record<string, unknown>) {
 	if (
 		!plain(draft) ||
 		!exactly(draft, edit ? [...draftKeys, "references"] : draftKeys) ||
-		(edit && !urlReferences(draft.references)) ||
+		(edit && !references(draft.references)) ||
 		draft.model !== key.model ||
 		draft.operation !== key.operation ||
 		typeof draft.prompt !== "string" ||
@@ -118,22 +131,15 @@ export function parseDerivedRequest(
 	action: "review" | "submit" = "review",
 	rows: DerivedRows = derivedRows,
 ): DerivedLiveRequest | null {
-	if (
-		!plain(value) ||
-		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
-		value.count !== 1 ||
-		value.retryLimit !== 0 ||
-		typeof value.acceptUnknown !== "boolean"
-	)
-		return null;
-	const parsed = structural(value);
+	if (!plain(value)) return null;
+	const parsed = derivedShape(value);
 	if (!parsed) return null;
 	const live: DerivedLiveRequest = {
 		derived: true,
 		count: 1,
 		retryLimit: 0,
 		...parsed,
-		acceptUnknown: value.acceptUnknown,
+		acceptUnknown: value.acceptUnknown as boolean,
 		token: value.token,
 	};
 	if (action === "submit") return live;

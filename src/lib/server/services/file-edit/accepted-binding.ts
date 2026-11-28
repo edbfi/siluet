@@ -1,5 +1,5 @@
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
-import type { FileRequest, OrderedReference } from "./request";
+import type { DerivedFileRequest, FileRequest, OrderedReference } from "./request";
 
 type Mac = (...parts: unknown[]) => string;
 const stageFields = ({
@@ -50,6 +50,29 @@ export function acceptedFileBinding(mac: Mac, owner: string, token: string, live
 		signedSlots(live.slots),
 		live.draft,
 		live.request,
+		1,
+		0,
+		live.acceptUnknown,
+	);
+}
+
+/**
+ * The durable binding of an accepted derived file Review: what a submit carries, never the
+ * request the current row builds, so a claimed job replays after a re-pin removes its row.
+ */
+export function derivedFileBinding(
+	mac: Mac,
+	owner: string,
+	token: string,
+	live: Pick<DerivedFileRequest, "slots" | "key" | "draft" | "acceptUnknown">,
+) {
+	return mac(
+		"derived-file-accepted-v1",
+		owner,
+		token,
+		signedSlots(live.slots),
+		live.key,
+		live.draft,
 		1,
 		0,
 		live.acceptUnknown,

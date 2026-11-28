@@ -864,7 +864,7 @@ describe("a derived template dispatch", () => {
 	});
 
 	test("a receipt that fails the slot's item constraint halts with unusable and its slot", async () => {
-		const strict = (url: string) => url.endsWith("-1");
+		const strict = (_position: number, url: string) => url.endsWith("-1");
 		const { uploaded, posted, job } = await run((live) => ({
 			...live,
 			build: template,
