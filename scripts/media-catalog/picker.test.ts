@@ -19,6 +19,14 @@ test("the picker projection reproduces byte for byte, canonical and far smaller 
 	expect(Buffer.byteLength(committed)).toBeLessThan(rowsBytes / 4);
 });
 
+test("each row lists exactly its Queue-eligible operations", () => {
+	const queue = (model: string) => picker.find((row) => row.model === model)?.queue;
+	expect(queue("flux-dev")).toEqual(["text-to-image", "reference-image-edit"]);
+	expect(queue("nano-banana-2-edit")).toEqual(["reference-image-edit"]);
+	expect(queue("qwen-image-2.1")).toEqual(["text-to-image"]);
+	expect(queue("flux-2-pro-edit")).toBeUndefined();
+});
+
 test("every derived row is listed once, unless a shipped Poyo.ai operation already offers its model", () => {
 	const shipped = new Set<string>(
 		releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
@@ -33,7 +41,10 @@ test("every derived row is listed once, unless a shipped Poyo.ai operation alrea
 			model: row.model,
 			media: derived?.media as "image" | "video",
 			operations: derived?.operations as string[],
-			...(row.queue && { queue: ["text-to-image"] }),
+			// Each row's Queue operations, in the row's own operation order.
+			...(row.queue && {
+				queue: derived?.operations.filter((operation) => row.queue?.includes(operation)),
+			}),
 			reason: expect.any(String),
 		});
 		expect(row.reason.length).toBeGreaterThan(0);
@@ -54,6 +65,13 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// A text-to-image row with no documented count and no evidence of one output.
 	expect(reason("flux-2-pro")).toBe("Poyo.ai does not document that it returns one image");
 	expect(reason("qwen-image-3")).toBe("Poyo.ai does not document that it returns one image");
+	// An edit-only row names its own operation's output reason; a model's text-to-image is never
+	// held by its edit's.
+	expect(reason("nano-banana-edit")).toBe("Poyo.ai does not document that it returns one image");
+	expect(reason("seedream-5.0-flash-edit")).toBe(
+		"Poyo.ai does not document that it returns one image",
+	);
+	expect(picker.find((row) => row.model === "qwen-image-2.1")?.queue).toEqual(["text-to-image"]);
 	// Otherwise the slice that holds the row's first operation, as catalog:coverage assigns it.
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
 	expect(reason("wan2.5-text-to-video")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
@@ -115,9 +133,6 @@ test("every reason a Queue row is refused reads plainly, and an unknown one is r
 	);
 	expect(queued("no evidence of one output")).toBe(
 		"Poyo.ai does not document that it returns one image",
-	);
-	expect(queued("one output held: size not typed (question 11)")).toBe(
-		"Poyo.ai ignores resolution unless size is sent, which Siluet cannot send yet",
 	);
 	expect(queued("no documented limit: read the model page")).toBe(
 		"Siluet has not reviewed this model's prompt limit yet",

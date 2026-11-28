@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -9,8 +9,10 @@ import { imageJobStore } from "../../db/image-job-store";
 import { openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { pinFilePost } from "../../providers/file-post";
+import type { ReviewedImageRequest } from "../../providers/image-job";
 import { summarizeJob } from "../jobs/summary";
 import { fileDispatcher } from "./dispatch";
+import type { FileRequest } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { heldBytes } from "./stages.fixture";
 import { sendFileEdit, uploadFile } from "./transfer";
@@ -771,3 +773,123 @@ for (const provider of ["poyo", "toapis"] as const) {
 		}
 	});
 }
+
+describe("a derived template dispatch", () => {
+	const hostedUrl = (n: number) => `https://storage.example.org/reference-${n}`;
+	async function claimedTwo(db: Awaited<ReturnType<typeof openInstallation>>) {
+		await providerStore(db).save("poyo", "fixture", 0, true, 0);
+		await db.use((c) =>
+			c.transaction(async (tx) => {
+				await tx.run(
+					sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase) VALUES('file','binding','poyo',1,'{}','submitting','wan-2.7-image',0,120000,'runtime','claimed')`,
+				);
+				await claimFileSlots(tx, "file", [1, 3], 3);
+			}),
+		);
+		const stage = () => ({
+			draft: crypto.randomUUID(),
+			handle: crypto.randomUUID(),
+			size: 1,
+			digest: crypto.randomUUID().replaceAll("-", "").padEnd(64, "0"),
+			mime: "image/png" as const,
+			transform: "none" as const,
+			deadline: 100,
+		});
+		return parsedRequest(
+			orderedBody(
+				{ ...createSeedreamDraft("poyo", "edit"), prompt: "Draw the garden again" },
+				[stage(), "https://media.example.com/middle.png", stage()],
+				{ acceptUnknown: true },
+			),
+		);
+	}
+	async function run(
+		change: (live: FileRequest) => FileRequest,
+		upload: (n: number) => { kind: "ready"; url: string } = (n) => ({
+			kind: "ready",
+			url: hostedUrl(n),
+		}),
+	) {
+		const dir = await createOwnerDirectory();
+		const db = await openInstallation(dir);
+		try {
+			const live = change(await claimedTwo(db));
+			const uploaded: number[] = [];
+			const posted: unknown[] = [];
+			const dispatch = fileDispatcher(db, "runtime", () => {}, {
+				now: () => 10,
+				pin: async () => async () => {
+					throw new Error("unexpected transport");
+				},
+				balance: async () => "10",
+				async upload() {
+					uploaded.push(uploaded.length + 1);
+					return upload(uploaded.length);
+				},
+				async edit(_provider, _key, request) {
+					posted.push(request);
+					return { kind: "accepted", taskId: "task-1" };
+				},
+			});
+			await dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
+			const job = await imageJobStore(db).get("file");
+			return { uploaded, posted, job };
+		} finally {
+			await db.close();
+			await rm(dir, { recursive: true, force: true });
+		}
+	}
+	const template = (urls: readonly string[]) =>
+		({
+			method: "POST",
+			url: "https://api.poyo.ai/api/generate/submit",
+			body: { model: "wan-2.7-image", input: { prompt: "Draw", image_urls: [...urls], n: 1 } },
+		}) as unknown as ReviewedImageRequest;
+
+	test("Seedream dispatch is unchanged: its own builder fills each slot", async () => {
+		const { posted } = await run((live) => live);
+		expect(posted).toHaveLength(1);
+		expect(
+			(posted[0] as { body: { input: { image_urls: string[] } } }).body.input.image_urls,
+		).toEqual([hostedUrl(1), "https://media.example.com/middle.png", hostedUrl(2)]);
+	});
+
+	test("the request's own build uploads in order, then sends one POST with the filled body", async () => {
+		const { uploaded, posted, job } = await run((live) => ({ ...live, build: template }));
+		expect(uploaded).toEqual([1, 2]);
+		expect(posted).toEqual([
+			template([hostedUrl(1), "https://media.example.com/middle.png", hostedUrl(2)]),
+		]);
+		expect(job).toMatchObject({ task_id: "task-1" });
+	});
+
+	test("a receipt that fails the slot's item constraint halts with unusable and its slot", async () => {
+		const strict = (_position: number, url: string) => url.endsWith("-1");
+		const { uploaded, posted, job } = await run((live) => ({
+			...live,
+			build: template,
+			accepts: strict,
+		}));
+		expect(uploaded).toEqual([1, 2]);
+		expect(posted).toEqual([]);
+		expect(job).toMatchObject({
+			state: "rejected",
+			file_stop: "unusable",
+			file_stop_slot: 3,
+			task_id: null,
+		});
+		expect(summarizeJob(job as NonNullable<typeof job>, true, 20).message).toBe(
+			"The upload for reference 3 returned a link the edit cannot use.",
+		);
+	});
+
+	test("a filled body that fails either schema sends nothing and names no slot", async () => {
+		const { uploaded, posted, job } = await run((live) => ({ ...live, build: () => null }));
+		expect(uploaded).toEqual([1, 2]);
+		expect(posted).toEqual([]);
+		expect(job).toMatchObject({ state: "rejected", file_stop: "unusable", file_stop_slot: null });
+		expect(summarizeJob(job as NonNullable<typeof job>, true, 20).message).toBe(
+			"The uploaded links do not fit this model's request, so the edit was not sent.",
+		);
+	});
+});

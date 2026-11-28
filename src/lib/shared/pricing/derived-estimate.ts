@@ -45,9 +45,15 @@ export function estimateDerivedPrice(
 	// A v1 feed carries no derived rate, and its basis cannot pair with it.
 	if (feed.version !== 2 || !basis || basis.revision !== feed.revision)
 		return unknown("rate-unavailable");
-	if (!Object.hasOwn(basis.digests, row.rateKey) || basis.digests[row.rateKey] !== row.basis)
+	// A row without a rate key (an edit) never quotes: rates are keyed by model.
+	const { rateKey } = row;
+	if (
+		rateKey === null ||
+		!Object.hasOwn(basis.digests, rateKey) ||
+		basis.digests[rateKey] !== row.basis
+	)
 		return unknown("rate-unavailable");
-	const rate = Object.hasOwn(feed.rates, row.rateKey) ? feed.rates[row.rateKey] : undefined;
+	const rate = Object.hasOwn(feed.rates, rateKey) ? feed.rates[rateKey] : undefined;
 	let credits: string | undefined;
 	if (rate && isFixedRate(rate)) credits = rate.credits;
 	else if (rate && isTierRate(rate)) {

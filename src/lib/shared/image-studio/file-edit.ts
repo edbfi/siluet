@@ -7,6 +7,9 @@ export type StageDescriptor = MediaDescriptor<
 >;
 
 export const filePlaceholder = "https://upload-placeholder.example.org/reference";
+
+/** The placeholder a file slot's URL takes until its upload returns a hosted URL. */
+export const slotPlaceholder = (position: number) => `${filePlaceholder}#${position}`;
 export const fileUploadRoutes = {
 	poyo: "https://api.poyo.ai/api/common/upload/stream",
 	toapis: "https://toapis.com/v1/uploads/images",
@@ -19,9 +22,10 @@ const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 
 /**
  * Explain a 413 from file Review or Queue: the provider that refused, its limit, the
- * refused slot's position and its file's size. Only a Poyo.ai refusal can be solved by choosing ToAPIs.
+ * refused slot's position and its file's size. Only a Poyo.ai refusal of a Seedream edit can be
+ * solved by choosing ToAPIs; a derived Poyo.ai row has no other provider.
  */
-export function fileLimitMessage(answer: unknown, fileWord: string) {
+export function fileLimitMessage(answer: unknown, fileWord: string, alternatives = true) {
 	const { provider, size, limit, position } = (answer ?? {}) as Record<string, unknown>;
 	if (
 		(provider !== "poyo" && provider !== "toapis") ||
@@ -30,7 +34,9 @@ export function fileLimitMessage(answer: unknown, fileWord: string) {
 	)
 		return "The file is too large for this provider.";
 	const advice =
-		provider === "poyo" ? "Choose ToAPIs or export a smaller image." : "Export a smaller image.";
+		provider === "poyo" && alternatives
+			? "Choose ToAPIs or export a smaller image."
+			: "Export a smaller image.";
 	const refused = Number.isSafeInteger(position)
 		? `the ${fileWord} in reference ${position}`
 		: `this ${fileWord}`;
@@ -55,9 +61,14 @@ const listed = (positions: readonly number[]) =>
 /**
  * Review's disclosure for the staged files of one edit, in reference order: each slot's
  * preparation (cleaned, re-encoded for rotation, or sent unchanged), the uploads before the
- * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words.
+ * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words. A
+ * derived edit's price is unknown, so its closing sentence says both prices are.
  */
-export function fileDisclosure(provider: SeedreamProvider, files: readonly DisclosedFile[]) {
+export function fileDisclosure(
+	provider: SeedreamProvider,
+	files: readonly DisclosedFile[],
+	price: "estimate" | "unknown" = "estimate",
+) {
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
 	const original = files.filter((file) => file.transform === "original");
@@ -93,6 +104,8 @@ export function fileDisclosure(provider: SeedreamProvider, files: readonly Discl
 		one
 			? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."
 			: "Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
-		`The edit estimate excludes the ${one ? "upload" : "uploads"}. Upload price and settlement time are unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`,
+		price === "unknown"
+			? `The edit and upload prices are unknown. Settlement time is unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`
+			: `The edit estimate excludes the ${one ? "upload" : "uploads"}. Upload price and settlement time are unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`,
 	];
 }

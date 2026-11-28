@@ -4,12 +4,29 @@ import type { FilteringEvidence } from "./filtering";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
+/** The operations a derived Poyo.ai image row can be built for. */
+export type QueueOperation = "text-to-image" | "reference-image-edit" | "image-background-removal";
+
 /** An exact operation key: provider, model ID, route and operation. */
 export type QueueKey = {
 	readonly provider: "poyo";
 	readonly model: string;
 	readonly route: "POST /api/generate/submit";
-	readonly operation: "text-to-image";
+	readonly operation: QueueOperation;
+};
+
+/**
+ * The ordered references an edit sends in `image_urls`: 1 to its documented maximum, at most 10.
+ * Order is promised only on a reviewed quote, which the deriver checks and the contract digest
+ * binds; otherwise Review states the caveat.
+ */
+export type QueueReferences = {
+	readonly wire: "image_urls";
+	readonly min: number;
+	readonly max: number;
+	/** The documented maximum, or null when Poyo.ai documents none. */
+	readonly documentedMax: number | null;
+	readonly order: { readonly promised: true } | { readonly caveat: true };
 };
 
 /** One creator option the composer offers and the request sends. */
@@ -34,24 +51,41 @@ export type QueueCombination = {
 
 export type QueueRow = {
 	readonly key: QueueKey;
-	/** The prompt's limits in code points; Siluet's image envelope where none is documented. */
-	readonly prompt: { readonly min: number; readonly max: number; readonly documented: boolean };
+	/**
+	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
+	 * optional prompt may be left empty, and is then omitted from the request.
+	 */
+	readonly prompt: {
+		readonly min: number;
+		readonly max: number;
+		readonly documented: boolean;
+		readonly optional?: true;
+	};
 	/** `1`: Siluet sends `n: 1`. `null`: the mode returns one output without a count field. */
 	readonly count: 1 | null;
 	readonly fields: readonly QueueField[];
 	readonly combinations: readonly QueueCombination[];
+	/** The references an edit sends; absent on an operation that sends none. */
+	readonly references?: QueueReferences;
 	readonly d4: FilteringEvidence;
 	/** The output formats Gallery saves that the row offers, or null when it has no option. */
 	readonly formats: readonly string[] | null;
-	/** The pricing feed's key for this row. */
-	readonly rateKey: string;
+	/** The type the provider states its one output is, on a row without a format option. */
+	readonly expected?: "png";
+	/**
+	 * The pricing feed's key for this row, or null when no rate can apply: the feed keys rates by
+	 * model, and an edit needs an exact operation match (spec, "Pricing").
+	 */
+	readonly rateKey: string | null;
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */
 	readonly basis: string;
-	/** The schemas the server re-validates the body against, by SHA-256. */
-	readonly schemas: { readonly catalog: string; readonly rest: string | null };
 	/** Review shows the Gallery size statement: no derived request bounds its output. */
 	readonly gallery: true;
-	/** SHA-256 of the canonical row without this field, bound into Review and the claim. */
+	/**
+	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
+	 * and the claim. That row also holds the schema digests and the order quote, which only the
+	 * deriver and the server's schema projection (`queue-schemas.json`) read.
+	 */
 	readonly contract: string;
 };
 

@@ -1,8 +1,8 @@
 import {
 	duplicateReferenceSlots,
-	maxSeedreamReferences,
 	parseReferenceUrl,
 	type RemoteReference,
+	referenceCap,
 } from "../../../shared/image-studio/references";
 import { buildSeedreamRequest, validateSeedreamDraft } from "../../../shared/image-studio/seedream";
 import {
@@ -126,7 +126,7 @@ export function parseQueueRequest(
 		return null;
 	const references: RemoteReference[] = [];
 	if (draft.operation === "edit") {
-		if (draft.references.length < 1 || draft.references.length > maxSeedreamReferences) return null;
+		if (draft.references.length < 1 || draft.references.length > referenceCap) return null;
 		for (const reference of draft.references as unknown[]) {
 			if (
 				!record(reference) ||

@@ -35,10 +35,6 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 		"Siluet has not reviewed this model's prompt limit yet",
 	],
 	[
-		/^one output held: size not typed\b/,
-		"Poyo.ai ignores resolution unless size is sent, which Siluet cannot send yet",
-	],
-	[
 		/^Gallery saves none of its output formats$/,
 		"Gallery cannot save the image types this model offers",
 	],
@@ -61,8 +57,9 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 export function reviewOnlyReason(row: DerivedRow, queue?: PendingQueueRow) {
 	const unqualified = queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
 	if (unqualified) return `its ${unqualified} options are not qualified yet (G4)`;
-	// A Queue refusal starts with the row's own first pending reason, when it has one.
-	const pending = queue?.reason ?? row.pending[0];
+	// A Queue refusal starts with the row's own first pending reason, when it has one; otherwise
+	// the first operation's own output reason.
+	const pending = queue?.reason ?? row.pending[0] ?? row.outputPending?.[row.operations[0]];
 	if (pending) {
 		const plain = pendingReasons.find(([kind]) => kind.test(pending));
 		if (!plain) throw new Error(`No plain reason for ${row.model} (${pending}).`);
@@ -102,9 +99,14 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 				media: row.media as ReviewOnlyRow["media"],
 				operations: row.operations,
 				...(queue.length && { queue }),
+				// The first pending operation names the reason, in the row's own order.
 				reason: reviewOnlyReason(
 					row,
-					pending.find(({ model }) => model === row.model),
+					row.operations
+						.map((operation) =>
+							pending.find((entry) => entry.model === row.model && entry.operation === operation),
+						)
+						.find((entry) => entry !== undefined),
 				),
 			};
 		});

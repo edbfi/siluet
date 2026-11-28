@@ -1,5 +1,6 @@
-// Queue requests for derived Poyo.ai text-to-image rows (catalog engine spec, "Claims and
-// replay"). Review resolves the row in the current projection. A submit is parsed structurally
+// Queue requests for derived Poyo.ai image rows with public URL references only (catalog engine
+// spec, "Claims and replay"). Drafts with a local file take the file-edit path. Review resolves
+// the row in the current projection. A submit is parsed structurally
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
 import {
@@ -7,6 +8,7 @@ import {
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
+import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
@@ -40,6 +42,7 @@ export const derivedRows: DerivedRows = { row: queueRowFor, schemas: queueSchema
 
 const requestKeys = ["draft", "operationKey", "count", "retryLimit", "acceptUnknown", "token"];
 const draftKeys = ["model", "operation", "prompt", "options"];
+const operations = ["text-to-image", "reference-image-edit", "image-background-removal"];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
@@ -56,8 +59,38 @@ const scalar = (value: unknown) =>
 	typeof value === "boolean" ||
 	(typeof value === "number" && Number.isFinite(value));
 
-/** The operation key and draft of a derived request, checked by shape alone. */
-function structural(value: Record<string, unknown>) {
+/**
+ * An edit's references by shape: at most ten public URLs, none repeated. Local files take the
+ * file-edit path, so a file slot is refused here.
+ */
+function urlReferences(value: unknown) {
+	if (!Array.isArray(value) || value.length > referenceCap) return false;
+	const seen = new Set<string>();
+	for (const reference of value) {
+		if (!plain(reference) || !exactly(reference, ["kind", "url"]) || reference.kind !== "url")
+			return false;
+		const parsed = typeof reference.url === "string" && parseReferenceUrl(reference.url);
+		if (!parsed || parsed.url !== reference.url || seen.has(parsed.url)) return false;
+		seen.add(parsed.url);
+	}
+	return true;
+}
+
+/**
+ * The operation key and draft of a derived request, checked by shape alone. An edit's
+ * references take the URL path's check unless a caller (the file path) supplies its own.
+ */
+export function derivedShape(
+	value: Record<string, unknown>,
+	references: (value: unknown) => boolean = urlReferences,
+) {
+	if (
+		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
+		value.count !== 1 ||
+		value.retryLimit !== 0 ||
+		typeof value.acceptUnknown !== "boolean"
+	)
+		return null;
 	const key = value.operationKey;
 	const draft = value.draft;
 	if (
@@ -65,7 +98,8 @@ function structural(value: Record<string, unknown>) {
 		!exactly(key, keyKeys) ||
 		key.provider !== "poyo" ||
 		key.route !== "POST /api/generate/submit" ||
-		key.operation !== "text-to-image" ||
+		typeof key.operation !== "string" ||
+		!operations.includes(key.operation) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
 		key.model.includes("..") ||
@@ -73,9 +107,11 @@ function structural(value: Record<string, unknown>) {
 		resolveOperationKey(key) !== undefined
 	)
 		return null;
+	const edit = key.operation !== "text-to-image";
 	if (
 		!plain(draft) ||
-		!exactly(draft, draftKeys) ||
+		!exactly(draft, edit ? [...draftKeys, "references"] : draftKeys) ||
+		(edit && !references(draft.references)) ||
 		draft.model !== key.model ||
 		draft.operation !== key.operation ||
 		typeof draft.prompt !== "string" ||
@@ -94,22 +130,15 @@ export function parseDerivedRequest(
 	action: "review" | "submit" = "review",
 	rows: DerivedRows = derivedRows,
 ): DerivedLiveRequest | null {
-	if (
-		!plain(value) ||
-		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
-		value.count !== 1 ||
-		value.retryLimit !== 0 ||
-		typeof value.acceptUnknown !== "boolean"
-	)
-		return null;
-	const parsed = structural(value);
+	if (!plain(value)) return null;
+	const parsed = derivedShape(value);
 	if (!parsed) return null;
 	const live: DerivedLiveRequest = {
 		derived: true,
 		count: 1,
 		retryLimit: 0,
 		...parsed,
-		acceptUnknown: value.acceptUnknown,
+		acceptUnknown: value.acceptUnknown as boolean,
 		token: value.token,
 	};
 	if (action === "submit") return live;

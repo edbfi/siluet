@@ -1,20 +1,22 @@
 // The Queue projections of the derived Poyo.ai rows. `bun run catalog:derive` writes
-// src/lib/shared/media-catalog/poyo-queue.json, the rows the browser's composer and Review read,
-// and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
+// src/lib/shared/media-catalog/poyo-queue.json, the rows the browser's composer and Review read
+// (without the fields only the deriver reads), and
+// src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
-import type { QueueProjection, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import type { QueueProjection } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import type { Schema } from "../../src/lib/shared/media-catalog/schema";
 import { type DerivedRow, deriveRows } from "./derive";
-import { queueRow, rowSchemas } from "./queue-build";
+import { type BuiltQueueRow, queueRow, rowSchemas, shippedRow } from "./queue-build";
 import record from "./sources/sources.json";
 
 export { imagePromptEnvelope, queueRow } from "./queue-build";
 
-const operation = "text-to-image";
+/** The operations the projection offers: text-to-image and reference edits (G4, G5). */
+const operations = ["text-to-image", "reference-image-edit"] as const;
 // Each released Poyo.ai model keeps its reviewed descriptor and shipped Queue path.
 const verified = new Set<string>(
 	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
@@ -23,21 +25,18 @@ const queueing = new Set(queueingD4);
 
 export type PendingQueueRow = { model: string; operation: string; reason: string };
 
-/** Every Queue-eligible text-to-image row, and why each other candidate is pending. */
+/** Every Queue-eligible text-to-image and edit key, and why each other candidate is pending. */
 export function queueProjection(rows: DerivedRow[] = deriveRows()) {
-	const eligible: QueueRow[] = [];
+	const eligible: BuiltQueueRow[] = [];
 	const pending: PendingQueueRow[] = [];
 	for (const row of rows) {
-		if (
-			row.media !== "image" ||
-			!row.operations.includes(operation) ||
-			!queueing.has(row.d4.d4) ||
-			verified.has(row.model)
-		)
-			continue;
-		const made = queueRow(row);
-		if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
-		else eligible.push(made);
+		if (row.media !== "image" || !queueing.has(row.d4.d4) || verified.has(row.model)) continue;
+		for (const operation of operations) {
+			if (!row.operations.includes(operation)) continue;
+			const made = queueRow(row, operation);
+			if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
+			else eligible.push(made);
+		}
 	}
 	return {
 		revision: record.catalog.revision,
@@ -50,7 +49,7 @@ export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 /** Canonical compact JSON of the browser's queue rows, with one final newline. */
 export function renderQueue(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: eligible } = queueProjection(rows);
-	const projection: QueueProjection = { revision, publishedAt, rows: eligible };
+	const projection: QueueProjection = { revision, publishedAt, rows: eligible.map(shippedRow) };
 	return `${canonicalJson(projection)}\n`;
 }
 

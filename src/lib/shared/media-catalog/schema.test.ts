@@ -446,6 +446,39 @@ describe("rules cover exact constructs", () => {
 		]);
 	});
 
+	test("a rule with no construct binds by hash to a field the schema declares, and checks it", () => {
+		const schema = object({
+			image_urls: { type: "array", maxItems: 10, items: { type: "string", format: "uri" } },
+			n: { type: "integer", minimum: 1, maximum: 6 },
+		});
+		const total = fieldRule(schema, {
+			field: "image_urls",
+			constructs: [],
+			check: (value, body) =>
+				Array.isArray(value) && value.length + Number(body.n ?? 1) > 15
+					? "with n exceeds 15"
+					: null,
+		});
+		expect(boundRules(schema, bind(schema, total))).toEqual([total]);
+		const urls = (count: number) =>
+			Array.from({ length: count }, (_, i) => `https://media.example/${i}.png`);
+		expect(validateInput(schema, { image_urls: urls(10), n: 1 }, bind(schema, total))).toEqual([]);
+		expect(validateInput(schema, { image_urls: urls(10), n: 6 }, bind(schema, total))).toEqual([
+			"image_urls with n exceeds 15",
+		]);
+		// A changed hash, another source or an undeclared field binds nothing.
+		expect(boundRules(schema, { ...bind(schema, total), sha256: "0".repeat(64) })).toEqual([]);
+		expect(boundRules(schema, bind(schema, total, "rest"))).toEqual([]);
+		expect(boundRules(schema, bind(schema, { ...total, field: "mask_url" }))).toEqual([]);
+		// A schema-level rule with no construct checks the whole body.
+		const whole = fieldRule(schema, {
+			field: null,
+			constructs: [],
+			check: (body) => ((body as { n?: number }).n === 3 ? "refuses three" : null),
+		});
+		expect(validateInput(schema, { n: 3 }, bind(schema, whole))).toEqual(["input refuses three"]);
+	});
+
 	test("a rule reviewed for one source never covers the other, even with the same digest", () => {
 		const schema = object({ size: { type: "string", oneOf } });
 		const rest = fieldRule(schema, { source: "rest" });
@@ -608,6 +641,86 @@ describe("Seedream 4.5 and 5.0 Lite listed sizes", () => {
 			);
 		},
 	);
+});
+
+describe("gpt-image-2 size", () => {
+	const presets = ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"];
+	test.each(["gpt-image-2", "gpt-image-2-edit"])(
+		"%s: a construct-free rule types the 11 presets in both schemas",
+		(model) => {
+			const schemas = row(model);
+			const rules = reviewedRules.filter(
+				(rule) =>
+					rule.schemaSha256 === schemas.catalog.sha256 ||
+					rule.schemaSha256 === schemas.rest?.sha256,
+			);
+			expect(rules.map(({ source, field, values }) => [source, field, values])).toEqual([
+				["catalog", "size", presets],
+				["rest", "size", presets],
+			]);
+			const body = (size: string, resolution?: string) => ({
+				prompt: "A lighthouse at dusk",
+				size,
+				...(resolution && { resolution }),
+			});
+			for (const size of presets)
+				expect(validateBody(schemas, body(size), reviewedRules)).toEqual([]);
+			expect(validateBody(schemas, body("16:9", "2K"), reviewedRules)).toEqual([]);
+			expect(validateBody(schemas, body("auto", "1K"), reviewedRules)).toEqual([]);
+			const both = (error: string) => [`catalog: size ${error}`, `API: size ${error}`];
+			expect(validateBody(schemas, body("7:3"), reviewedRules)).toEqual(
+				both("is not a listed size or a canonical WIDTHxHEIGHT"),
+			);
+			expect(validateBody(schemas, body("4K"), reviewedRules)).toEqual(
+				both("is not a listed size or a canonical WIDTHxHEIGHT"),
+			);
+			for (const resolution of ["2K", "4K"])
+				expect(validateBody(schemas, body("auto", resolution), reviewedRules)).toEqual(
+					both("auto always uses 1K resolution"),
+				);
+			// A preset other than 16:9, 9:16 or 21:9 is downgraded to 2K at 4K, so 4K is refused there.
+			for (const size of ["16:9", "9:16", "21:9"])
+				expect(validateBody(schemas, body(size, "4K"), reviewedRules)).toEqual([]);
+			expect(validateBody(schemas, body("1:1", "4K"), reviewedRules)).toEqual(
+				both("4K applies only to 16:9, 9:16, 21:9 or a 3840-pixel edge"),
+			);
+		},
+	);
+
+	// The pinned page (SHA-256 a275bf0e…), "Custom Size Constraints" and "Resolution Rules".
+	const schemas = row("gpt-image-2");
+	const custom = (size: string, resolution?: string) =>
+		validateBody(
+			schemas,
+			{ prompt: "A lighthouse at dusk", size, ...(resolution && { resolution }) },
+			reviewedRules,
+		);
+	test.each([
+		["2304x1536", "2K"],
+		["1024x640", "2K"], // 655,360 pixels, the documented minimum
+		["3840x2160", "2K"], // 8,294,400 pixels, the documented maximum, at the 3,840 edge
+		["3840x2160", "4K"],
+		["2160x3840", "4K"],
+		["3840x1280", "2K"], // an aspect ratio of exactly 3:1
+		["1280x3840", "4K"],
+	])("a documented custom size %s passes at %s", (size, resolution) => {
+		expect(custom(size, resolution)).toEqual([]);
+	});
+	test.each([
+		["2304x1536", undefined, "needs resolution 2K or 4K"],
+		["2304x1536", "1K", "needs resolution 2K or 4K"],
+		["2300x1536", "2K", "has a side not divisible by 16"],
+		["3856x1088", "2K", "has an edge over 3840 pixels"],
+		["2400x784", "2K", "has an aspect ratio over 3:1"],
+		["1008x640", "2K", "has fewer than 655,360 pixels"],
+		["3840x2176", "2K", "has more than 8,294,400 pixels"],
+		["2304x1536", "4K", "4K applies only to 16:9, 9:16, 21:9 or a 3840-pixel edge"],
+		["02304x1536", "2K", "is not a listed size or a canonical WIDTHxHEIGHT"],
+		["2304X1536", "2K", "is not a listed size or a canonical WIDTHxHEIGHT"],
+		[" 2304x1536", "2K", "is not a listed size or a canonical WIDTHxHEIGHT"],
+	])("a custom size %s at %s is refused: %s", (size, resolution, error) => {
+		expect(custom(size, resolution)).toEqual([`catalog: size ${error}`, `API: size ${error}`]);
+	});
 });
 
 describe("both schemas", () => {

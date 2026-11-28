@@ -382,7 +382,10 @@ test("Review shows the type the request's output format asks for, or none when i
 
 describe("derived text-to-image Review", () => {
 	const rows = queue.rows as unknown as QueueRow[];
-	const row = (model: string) => rows.find((entry) => entry.key.model === model) as QueueRow;
+	const row = (model: string, operation = "text-to-image") =>
+		rows.find(
+			(entry) => entry.key.model === model && entry.key.operation === operation,
+		) as QueueRow;
 
 	test("Review names the verified path, the schema revision and date, and that the model was not tested", () => {
 		expect(samePathSentence).toBe(

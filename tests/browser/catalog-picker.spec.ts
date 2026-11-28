@@ -15,13 +15,14 @@ const rows = projection.rows as {
 	reason: string;
 	queue?: string[];
 }[];
+// A row with no operation that can Queue is Review-only.
 const expected = (media: string) =>
 	rows
-		.filter((row) => row.media === media && !row.queue)
+		.filter((row) => row.media === media && !row.queue?.length)
 		.map((row) => ({ value: row.model, text: `${row.model} (Review only: ${row.reason})` }));
-// Derived image rows whose text-to-image operation can Queue get their own group.
+// Derived image rows with an operation that can Queue get their own group.
 const queueable = rows
-	.filter((row) => row.media === "image" && row.queue?.includes("text-to-image"))
+	.filter((row) => row.media === "image" && row.queue?.length)
 	.map((row) => ({ value: row.model, text: row.model, disabled: false }));
 
 /** Each option in a family group, as the picker lists it. */
@@ -73,7 +74,8 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		const model = page.getByLabel("Model", { exact: true });
 		const imageRows = await listed(model, "Poyo.ai image");
 		expect(imageRows).toEqual(expected("image").map((row) => ({ ...row, disabled: false })));
-		expect(imageRows.length).toBeGreaterThan(55);
+		// 51 rows have no operation that can Queue at G5, with no conditional page row qualifying.
+		expect(imageRows.length).toBeGreaterThan(50);
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		await expect(model.locator("option").first()).toHaveText("Seedream 5.5");

@@ -359,16 +359,17 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 	// with what it was reviewed for.
 	const pro = rest.find((page) => page.url.endsWith("/seedream-5-0-pro.md"));
 	expect(pro?.note).toBe(
-		"question 10: seedream-5.0-pro prompt, seedream-5.0-pro-edit prompt; one output: seedream-5.0-pro silent",
+		"question 10: seedream-5.0-pro prompt, seedream-5.0-pro-edit prompt; one output: seedream-5.0-pro text-to-image silent, seedream-5.0-pro-edit reference-image-edit silent",
 	);
 	const changed = drift(baseline, (path) =>
 		pro && path === mirrorPath(pro.url) ? "changed page" : undefined,
 	);
 	expect(changed.findings.find((finding) => finding.subject === pro?.url)?.detail).toContain(
-		"one output: seedream-5.0-pro silent",
+		"one output: seedream-5.0-pro text-to-image silent",
 	);
-	// The conditional one-output pages, each at the digest read anonymously on 2026-11-27, and
-	// silent on the count. A page with no prompt question names only its output review.
+	// The conditional one-output pages, each at the digest read anonymously on 2026-11-27 and
+	// re-read for the edit IDs on 2026-11-28, per operation. A page with no prompt question names
+	// only its output review.
 	const image = "https://docs.poyo.ai/api-manual/image-series";
 	expect(
 		rest
@@ -378,32 +379,32 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 		{
 			url: `${image}/flux-2.md`,
 			sha256: "33176c65c6127a4b6c4211635da5b47cc7c7f8e2a8478fed767f8e57b381df3a",
-			note: "one output: flux-2-flex silent, flux-2-pro silent",
+			note: "one output: flux-2-flex text-to-image silent, flux-2-pro text-to-image silent, flux-2-flex-edit reference-image-edit silent, flux-2-pro-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/flux-kontext.md`,
 			sha256: "9e8a3e2b273a0b49e0550accc3cc71da322cab2b9142d8118e61a7cc589fea20",
-			note: "one output: flux-kontext-max silent, flux-kontext-pro silent",
+			note: "one output: flux-kontext-max text-to-image silent, flux-kontext-pro text-to-image silent, flux-kontext-max-edit reference-image-edit silent, flux-kontext-pro-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/grok-imagine-image.md`,
 			sha256: "289491a065f6e1ee1167ddec81e5f75a94496bf2b467e038db387b7dadef1189",
-			note: "one output: grok-imagine-image silent",
+			note: "one output: grok-imagine-image text-to-image silent, grok-imagine-image reference-image-edit silent",
 		},
 		{
 			url: `${image}/nano-banana-2-new.md`,
 			sha256: "7db9ccc323b66a6ab1d56a90c263a224713f0800598c16c03a764cd764707e03",
-			note: "one output: nano-banana-2-new silent, nano-banana-2-official silent",
+			note: "one output: nano-banana-2-new text-to-image silent, nano-banana-2-official text-to-image silent, nano-banana-2-new-edit reference-image-edit silent, nano-banana-2-official-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/nano-banana.md`,
 			sha256: "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
-			note: "one output: nano-banana silent",
+			note: "one output: nano-banana text-to-image silent, nano-banana-edit reference-image-edit silent",
 		},
 		{
 			url: `${image}/gpt-image-2.md`,
 			sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
-			note: 'one output: gpt-image-2 "Each request returns a single image."',
+			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."; rule constraints: gpt-image-2 size',
 		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
@@ -839,7 +840,7 @@ test("a 4 MiB malformed catalog entry and a flood of findings keep the report sm
 	expect(big.length).toBeLessThan(128 * 1024);
 });
 
-test("drift watches gpt-image-2's page, whose one-output quote is recorded but held", () => {
+test("drift watches gpt-image-2's page, whose one-output quote and size constraints are recorded", () => {
 	const url = "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
 	expect(page?.sha256).toBe("a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8");

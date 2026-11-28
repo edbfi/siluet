@@ -9,9 +9,9 @@ import {
 } from "../media-catalog/registry";
 import { seedream55Page } from "../media-catalog/toapis/seedream-5.5";
 import {
-	maxSeedreamReferences,
 	parseReferenceUrl,
 	publicReferenceUrlError,
+	referenceCap,
 	referenceFileError,
 	type SeedreamReference,
 } from "./references";
@@ -166,8 +166,8 @@ export function validateSeedreamDraft(
 
 	const references: SeedreamReference[] = [];
 	if (operation === "edit") {
-		if (draft.references.length < 1 || draft.references.length > maxSeedreamReferences) {
-			errors.references = `Add 1–${maxSeedreamReferences} reference images.`;
+		if (draft.references.length < 1 || draft.references.length > referenceCap) {
+			errors.references = `Add 1–${referenceCap} reference images.`;
 		} else {
 			for (const [index, reference] of draft.references.entries()) {
 				const parsed = reference.kind === "url" ? parseReferenceUrl(reference.url) : reference;

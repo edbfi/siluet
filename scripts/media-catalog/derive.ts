@@ -4,6 +4,7 @@
 // only cross-checks them and fails on any disagreement.
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
@@ -16,14 +17,16 @@ import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
 	type OutputNote,
-	outputHolds,
 	outputNotes,
+	outputQuestions,
 	type QualifierDisposition,
 	qualifierDispositions,
+	type ReferenceNote,
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
 	reviewedFieldExclusions,
 	reviewedOverrides,
+	reviewedReferenceNotes,
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
@@ -73,9 +76,6 @@ const silentPages = new Set(
  */
 const proseDomains: Record<string, string> = {
 	"minimax-h3-image size": "typing rule with G6",
-	// Its page is not pinned, so no reviewed source documents the domain (G4 plan, A2).
-	"gpt-image-2 size": "question 11",
-	"gpt-image-2-edit size": "typing rule with G5",
 	"poyo-ai/image-translator source_language": "question 6",
 	"poyo-ai/image-translator target_language": "question 6",
 	"wan2.7-edit-video audio_setting": "Phase 3 source-video work",
@@ -125,6 +125,19 @@ export type Combination = {
 	when: Record<string, Json>;
 	refuses: Record<string, Json[]>;
 };
+/**
+ * How a reference edit sends its ordered `image_urls`: 1 to the documented maximum, at most 10
+ * (an undocumented maximum keeps Siluet's cap). Order is promised only where a reviewed quote
+ * says so on each source; otherwise Review states the caveat.
+ */
+export type References = {
+	wire: "image_urls";
+	min: number;
+	max: number;
+	/** The documented maximum: a `maxItems` or a bound reference note, or null when undocumented. */
+	documentedMax: number | null;
+	order: { promised: true; quote: string } | { caveat: true };
+};
 export type DerivedRow = {
 	model: string;
 	media: string;
@@ -140,14 +153,23 @@ export type DerivedRow = {
 	/** Reasons the whole row is pending, whatever its slice. */
 	pending: string[];
 	/**
-	 * How a text-to-image row sends one output: `1` where a documented count field accepts 1,
-	 * `null` where a reviewed note shows its mode returns one output. Absent when not evaluated.
+	 * How each evaluated operation sends one output: `1` where a documented count field accepts
+	 * 1, `null` where a reviewed note shows that mode returns one output. Absent when none is.
 	 */
-	count?: 1 | null;
+	counts?: Record<string, 1 | null>;
+	/** Why an evaluated operation has no evidence of one output, by operation. */
+	outputPending?: Record<string, string>;
+	/**
+	 * The output type a mode without an `output_format` option states it returns, by operation:
+	 * bria-rmbg-3.0's "transparent PNG". Gallery still verifies what arrives.
+	 */
+	expected?: Record<string, "png">;
 	inputs: string[];
 	options: DerivedOption[];
 	/** The schemas' `not {A, B}` combinations, which the composer disables and Queue refuses. */
 	combinations?: Combination[];
+	/** The ordered references an edit or a background removal sends, when the row has one. */
+	references?: References;
 };
 
 const isSchema = (value: unknown): value is Schema =>
@@ -272,6 +294,11 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 	return { d4: "unknown" };
 }
 
+/** A page review's one-output findings: per model, per operation, a quote or "silent". */
+export type PageOutputs = Readonly<Record<string, Readonly<Record<string, string>>>>;
+/** A page review's recorded constraint text, per model and field, for a rule's `page` quotes. */
+export type PageConstraints = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** The evidence one row derives from: the OpenAPI projection and the reviewed rules. */
 export type RowSources = {
 	readonly models: Readonly<Record<string, { input: string; spec: string; shared?: true }>>;
@@ -282,12 +309,16 @@ export type RowSources = {
 	readonly descriptions?: Readonly<Record<string, string>>;
 	/** Each listed spec's SHA-256, by path. */
 	readonly manifest?: Readonly<Record<string, string>>;
-	/** Reviewed model pages: their SHA-256 and recorded one-output quotes, by URL. */
+	/**
+	 * Reviewed model pages by URL: their SHA-256 and, per model and operation, the recorded
+	 * one-output quote or "silent".
+	 */
 	readonly pages?: Readonly<
-		Record<string, { sha256: string; outputs: Readonly<Record<string, string>> }>
+		Record<string, { sha256: string; outputs: PageOutputs; constraints?: PageConstraints }>
 	>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
+	readonly referenceNotes?: readonly ReferenceNote[];
 };
 const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
@@ -299,20 +330,34 @@ const pinned: RowSources = {
 	pages: Object.fromEntries(
 		pageReviews.pages.map((page) => [
 			page.url,
-			{ sha256: page.sha256, outputs: ("outputs" in page && page.outputs) || {} },
+			{
+				sha256: page.sha256,
+				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
+				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
+			},
 		]),
 	),
 	outputNotes,
 	fieldExclusions: reviewedFieldExclusions,
+	referenceNotes: reviewedReferenceNotes,
 };
 
 // Verified representatives keep their reviewed descriptors (spec, "Families and admission").
 const verifiedModels = new Set<string>(
 	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
-// Rows whose sources state no output count, held by an open question (spec, question 6).
-const outputQuestions: Record<string, number> = { "qwen-image-3": 6, "qwen-image-3-pro": 6 };
 const queueing = new Set(queueingD4);
+/**
+ * The image operations whose output count derive evaluates: text-to-image and reference edits on
+ * a queueing D4 state, and background removal whatever its D4 state (G5 places bria-rmbg-3.0;
+ * G6 queues it). Mask edits, image sets and other closed-schema rows wait for their own slices.
+ */
+function evaluatesOutput(operation: string, d4: string) {
+	if (operation === "image-background-removal") return true;
+	return (
+		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
+	);
+}
 
 /**
  * A schema's top-level `allOf` branches of the form `not {A: one value, B: values}` with both
@@ -356,18 +401,37 @@ function noted(
 	operation: string,
 	{ outputNotes: notes = [], descriptions = {}, manifest = {}, pages = {} }: RowSources,
 ) {
-	return notes.some((note) => {
+	return notes.find((note) => {
 		if (note.model !== model || note.operation !== operation) return false;
 		const { source } = note;
 		const [digest, text] =
 			source.kind === "openapi-info"
 				? [manifest[source.spec], descriptions[source.spec]]
-				: [pages[source.url]?.sha256, pages[source.url]?.outputs[model]];
+				: [pages[source.url]?.sha256, pages[source.url]?.outputs[model]?.[operation]];
 		if (digest !== source.sha256) return false;
 		if (typeof text !== "string" || !text.includes(note.quote) || !note.quote)
 			throw new Error(`The ${model} ${operation} output note quotes text its source lacks.`);
 		return true;
 	});
+}
+
+/**
+ * A rule's page constraints must stand in the page's review at the digest the rule was checked
+ * against; a re-pinned page or a missing quote fails derivation until the rule is reviewed again.
+ */
+function pageQuoted(
+	rule: ReviewedRule,
+	page: { sha256: string; constraints?: PageConstraints } | undefined,
+) {
+	const text = rule.field === null ? undefined : page?.constraints?.[rule.model]?.[rule.field];
+	if (
+		!rule.page ||
+		page?.sha256 !== rule.page.sha256 ||
+		typeof text !== "string" ||
+		!rule.page.quotes.length ||
+		rule.page.quotes.some((quote) => !quote || !text.includes(quote))
+	)
+		throw new Error(`${rule.id} quotes page text its pinned review lacks.`);
 }
 
 /** A ledger row's fields a derived row keeps. */
@@ -385,7 +449,14 @@ export function deriveRow(
 	entry: CatalogEntry | undefined,
 	sources: RowSources = pinned,
 ): DerivedRow {
-	const { models, schemas, rules: allRules, overrides = [], fieldExclusions = [] } = sources;
+	const {
+		models,
+		schemas,
+		rules: allRules,
+		overrides = [],
+		fieldExclusions = [],
+		pages = {},
+	} = sources;
 	const api = Object.hasOwn(models, model) ? models[model] : undefined;
 	const apiSchema = api && Object.hasOwn(schemas, api.input) ? schemas[api.input] : null;
 	const catalogSchema = entry ? entry.input_schema : null;
@@ -401,12 +472,14 @@ export function deriveRow(
 	].map((binding) => ({ ...binding, rules: allRules }));
 	for (const { schema, sha256: digest, source } of bindings)
 		for (const rule of allRules)
-			if (rule.source === source && rule.schemaSha256 === digest)
+			if (rule.source === source && rule.schemaSha256 === digest) {
 				quoted(
 					rule.quote,
 					rule.field === null ? schema : ownDeclaration(schema, rule.field),
 					rule.id,
 				);
+				if (rule.page) pageQuoted(rule, pages[rule.page.url]);
+			}
 	for (const override of overrides)
 		if (override.model === model && catalogSchema && override.schemaSha256 === catalogSha)
 			quoted(
@@ -562,44 +635,62 @@ export function deriveRow(
 			pending.push(`no valid minimal request: ${attempts[0][0]}`);
 	}
 
-	// One output per request (spec): text-to-image rows this slice can queue send `n: 1` where a
-	// documented count field accepts 1, or need a note that the mode returns one output. Edits
-	// and closed-schema rows are evaluated by the slices that own them (G5, G6).
-	let count: 1 | null | undefined;
-	if (
-		row.media === "image" &&
-		row.operations.includes("text-to-image") &&
-		queueing.has(d4.d4) &&
-		!verifiedModels.has(model)
-	) {
+	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
+	// 1, or a note that the mode returns one output. Each evaluated operation without either takes
+	// its own reason, so an edit without evidence never holds back the row's text-to-image.
+	const counts: Record<string, 1 | null> = {};
+	const outputPending: Record<string, string> = {};
+	const expected: Record<string, "png"> = {};
+	if (row.media === "image" && !verifiedModels.has(model)) {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
 			field &&
 			(field.domain.values
 				? field.domain.values.includes(1)
 				: (field.domain.minimum ?? 1) <= 1 && (field.domain.maximum ?? 1) >= 1);
-		if (accepts) count = 1;
-		else if (noted(model, "text-to-image", sources)) count = null;
-		else
-			pending.push(
-				Object.hasOwn(outputHolds, model)
-					? `one output held: ${outputHolds[model]}`
-					: Object.hasOwn(outputQuestions, model)
-						? `no evidence of one output: question ${outputQuestions[model]}`
-						: Object.values(sources.pages ?? {}).some((page) => page.outputs[model] === "silent")
-							? "no evidence of one output (page reviewed, silent)"
-							: "no evidence of one output",
-			);
+		for (const operation of row.operations) {
+			if (!evaluatesOutput(operation, d4.d4)) continue;
+			const key = `${model} ${operation}`;
+			const note = accepts ? undefined : noted(model, operation, sources);
+			if (note?.expected) expected[operation] = note.expected;
+			if (accepts) counts[operation] = 1;
+			else if (note) counts[operation] = null;
+			else
+				outputPending[operation] = Object.hasOwn(outputQuestions, key)
+					? `no evidence of one output: question ${outputQuestions[key]}`
+					: Object.values(sources.pages ?? {}).some(
+								(page) => page.outputs[model]?.[operation] === "silent",
+							)
+						? "no evidence of one output (page reviewed, silent)"
+						: "no evidence of one output";
+		}
 	}
 
 	const combinations = [
 		...new Map(
-			[...combinationsOf(catalogSchema), ...combinationsOf(apiSchema)].map((rule) => [
-				canonicalJson(rule),
-				rule,
-			]),
+			[
+				...combinationsOf(catalogSchema),
+				...combinationsOf(apiSchema),
+				...rules.flatMap((rule) => (rule.combinations ?? []) as Combination[]),
+			].map((rule) => [canonicalJson(rule), rule]),
 		).values(),
 	];
+	const references =
+		row.media === "image" &&
+		(row.operations.includes("reference-image-edit") ||
+			row.operations.includes("image-background-removal")) &&
+		inputs.includes("image_urls")
+			? referencesOf(
+					model,
+					row.operations,
+					bindings.map(({ schema, sha256: digest, source }) => ({
+						schema,
+						digest: digest as string,
+						source,
+					})),
+					sources.referenceNotes ?? [],
+				)
+			: undefined;
 	return {
 		model,
 		media: row.media,
@@ -614,14 +705,92 @@ export function deriveRow(
 			: null,
 		d4,
 		pending,
-		...(count !== undefined && { count }),
+		...(Object.keys(counts).length && { counts }),
+		...(Object.keys(outputPending).length && { outputPending }),
+		...(Object.keys(expected).length && { expected }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),
+		...(references && { references }),
 	};
 }
 
-const qualifier = /\bonly\b|also supports/i;
+/** A reference note binds when its source, digest, model and operation are this row's. */
+const binds = (
+	note: ReferenceNote,
+	row: {
+		model: string;
+		operations: readonly string[];
+		catalog: string | null;
+		rest: string | null;
+	},
+) =>
+	note.model === row.model &&
+	row.operations.includes(note.operation) &&
+	note.operation === "reference-image-edit" &&
+	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest);
+
+/**
+ * One edit row's references: the documented maximum from `maxItems` or a bound note, the offered
+ * range within Siluet's cap, and order only where each source carries a bound order quote.
+ */
+function referencesOf(
+	model: string,
+	operations: readonly string[],
+	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
+	notes: readonly ReferenceNote[],
+): References {
+	const digest = (source: "catalog" | "rest") =>
+		sides.find((side) => side.source === source)?.digest ?? null;
+	const row = {
+		model,
+		operations,
+		catalog: digest("catalog"),
+		rest: digest("rest"),
+	};
+	const bound = notes.filter((note) => binds(note, row));
+	for (const note of bound)
+		quoted(
+			note.quote,
+			ownDeclaration(
+				sides.find((side) => side.source === note.source)?.schema ?? null,
+				"image_urls",
+			),
+			`The ${model} reference note`,
+		);
+	const declarations = sides
+		.map(({ schema }) => ownDeclaration(schema, "image_urls"))
+		.filter((declaration): declaration is Schema => !!declaration);
+	const numbers = (key: "minItems" | "maxItems") =>
+		declarations
+			.map((declaration) => declaration[key])
+			.filter((value): value is number => typeof value === "number");
+	const documented = [
+		...numbers("maxItems"),
+		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
+	];
+	const documentedMax = documented.length ? Math.min(...documented) : null;
+	const ordered = sides.map(({ source }) =>
+		bound.find((note) => note.order && note.source === source),
+	);
+	const promised = ordered.length > 0 && ordered.every((note) => !!note);
+	return {
+		wire: "image_urls",
+		min: Math.max(1, ...numbers("minItems")),
+		max: Math.min(referenceCap, documentedMax ?? referenceCap),
+		documentedMax,
+		order: promised
+			? { promised: true, quote: (ordered[0] as ReferenceNote).quote }
+			: { caveat: true },
+	};
+}
+
+const qualifier = /\bonly\b|also supports|supports up to/i;
+/**
+ * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
+ * operation it qualifies and had to resolve it there.
+ */
+const landedSlices = new Set(["G4", "G5"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -648,12 +817,17 @@ export function qualifierProblems({
 	dispositions = qualifierDispositions,
 	exclusions = reviewedFieldExclusions,
 	overrides = reviewedOverrides,
+	notes = reviewedReferenceNotes,
+	operations = ledgerOperations(),
 }: {
 	entries?: readonly CatalogEntry[];
 	openapi?: Pick<RowSources, "models" | "schemas">;
 	dispositions?: readonly QualifierDisposition[];
 	exclusions?: readonly ReviewedFieldExclusion[];
 	overrides?: readonly ReviewedOverride[];
+	notes?: readonly ReferenceNote[];
+	/** Each documented ID's operations, as the ledger lists them. */
+	operations?: Readonly<Record<string, readonly string[]>>;
 } = {}) {
 	const catalogSha = new Map(
 		entries.map((entry) => [entry.model_id, sha256(canonicalJson(entry.input_schema))]),
@@ -689,6 +863,34 @@ export function qualifierProblems({
 				);
 				continue;
 			}
+			if (disposition.applies.to === "slice" && landedSlices.has(disposition.applies.slice))
+				problems.push(
+					`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
+				);
+			if (disposition.applies.to === "documented-max") {
+				for (const model of disposition.applies.models) {
+					const row = {
+						model,
+						operations: operations[model] ?? [],
+						catalog: catalogSha.get(model) ?? null,
+						rest: projected.models[model]?.input ?? null,
+					};
+					const bound = notes.some(
+						(note) =>
+							models.has(model) &&
+							note.documentedMax !== undefined &&
+							binds(note, row) &&
+							note.schemaSha256 === digest &&
+							description.includes(note.quote) &&
+							note.quote.includes(disposition.quote),
+					);
+					if (!bound)
+						problems.push(
+							`${label} ${path}: ${model} has no reference note quoting ${JSON.stringify(disposition.quote)}`,
+						);
+				}
+				continue;
+			}
 			if (disposition.applies.to !== "narrowed") continue;
 			for (const model of disposition.applies.models) {
 				const bound = [...exclusions, ...overrides].some(
@@ -710,6 +912,15 @@ export function qualifierProblems({
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Each documented Poyo.ai ID's operations, from the ledger. */
+function ledgerOperations(): Record<string, readonly string[]> {
+	return Object.fromEntries(
+		ledger.providers.poyo.rows
+			.filter((row) => row.contract === "documented")
+			.flatMap((row) => row.ids.map((model) => [model, row.operations])),
+	);
+}
+
 /** Every documented Poyo.ai ledger ID, as one derived row per exact ID. */
 export function deriveRows(
 	ledgerRows: typeof ledger.providers.poyo.rows = ledger.providers.poyo.rows,
@@ -728,7 +939,7 @@ export function deriveRows(
 		const stale = staleBindings(rows);
 		if (stale.length)
 			throw new Error(
-				`Reviewed overrides or exclusions bind to no row's catalog hash (re-review them): ${stale.join(", ")}`,
+				`Reviewed overrides, exclusions, notes or rules bind to no row (re-review them): ${stale.join(", ")}`,
 			);
 	}
 	const problems = qualifierProblems();
@@ -738,9 +949,10 @@ export function deriveRows(
 }
 
 /**
- * Reviewed overrides and field exclusions that match no derived row on their recorded catalog
- * hash. After a re-pin changes a schema, such an entry would silently stop narrowing, so
- * derivation fails until it is re-reviewed.
+ * Reviewed overrides, field exclusions, reference notes and rules that bind no derived row. After
+ * a re-pin changes a schema, such an entry would silently stop narrowing, typing or checking, so
+ * derivation fails until it is re-reviewed. Overrides and exclusions bind their model's catalog
+ * hash; a reference note its source's digest, model and operation; a rule its source's digest.
  */
 export function staleBindings(
 	rows: readonly DerivedRow[],
@@ -748,13 +960,28 @@ export function staleBindings(
 		...reviewedOverrides,
 		...reviewedFieldExclusions,
 	],
+	notes: readonly ReferenceNote[] = reviewedReferenceNotes,
+	rules: readonly ReviewedRule[] = reviewedRules,
 ) {
-	return bound
-		.filter(
-			(entry) =>
-				!rows.some((row) => row.model === entry.model && row.catalog === entry.schemaSha256),
-		)
-		.map((entry) => `${entry.model} ${entry.field}`);
+	return [
+		...bound
+			.filter(
+				(entry) =>
+					!rows.some((row) => row.model === entry.model && row.catalog === entry.schemaSha256),
+			)
+			.map((entry) => `${entry.model} ${entry.field}`),
+		...notes
+			.filter((note) => !rows.some((row) => binds(note, row)))
+			.map((note) => `${note.model} image_urls (${note.source} note)`),
+		...rules
+			.filter(
+				(rule) =>
+					!rows.some(
+						(row) => (rule.source === "catalog" ? row.catalog : row.rest) === rule.schemaSha256,
+					),
+			)
+			.map((rule) => `${rule.model} ${rule.field ?? "input"} (${rule.source} rule)`),
+	];
 }
 
 /** Each verified representative's reviewed choices must lie within its derived row. */

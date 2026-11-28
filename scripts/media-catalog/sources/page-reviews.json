@@ -1,15 +1,25 @@
 {
 	"accessed": "2026-11-26",
-	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional text-to-image pages read for one-output evidence. `outputs` records, per text-to-image ID, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date.",
+	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs.",
 	"pages": [
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 			"sha256": "33176c65c6127a4b6c4211635da5b47cc7c7f8e2a8478fed767f8e57b381df3a",
-			"accessed": "2026-11-27",
+			"accessed": "2026-11-28",
 			"silent": {},
 			"outputs": {
-				"flux-2-flex": "silent",
-				"flux-2-pro": "silent"
+				"flux-2-flex": {
+					"text-to-image": "silent"
+				},
+				"flux-2-pro": {
+					"text-to-image": "silent"
+				},
+				"flux-2-flex-edit": {
+					"reference-image-edit": "silent"
+				},
+				"flux-2-pro-edit": {
+					"reference-image-edit": "silent"
+				}
 			}
 		},
 		{
@@ -30,11 +40,21 @@
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-kontext.md",
 			"sha256": "9e8a3e2b273a0b49e0550accc3cc71da322cab2b9142d8118e61a7cc589fea20",
-			"accessed": "2026-11-27",
+			"accessed": "2026-11-28",
 			"silent": {},
 			"outputs": {
-				"flux-kontext-max": "silent",
-				"flux-kontext-pro": "silent"
+				"flux-kontext-max": {
+					"text-to-image": "silent"
+				},
+				"flux-kontext-pro": {
+					"text-to-image": "silent"
+				},
+				"flux-kontext-max-edit": {
+					"reference-image-edit": "silent"
+				},
+				"flux-kontext-pro-edit": {
+					"reference-image-edit": "silent"
+				}
 			}
 		},
 		{
@@ -54,10 +74,13 @@
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/grok-imagine-image.md",
 			"sha256": "289491a065f6e1ee1167ddec81e5f75a94496bf2b467e038db387b7dadef1189",
-			"accessed": "2026-11-27",
+			"accessed": "2026-11-28",
 			"silent": {},
 			"outputs": {
-				"grok-imagine-image": "silent"
+				"grok-imagine-image": {
+					"text-to-image": "silent",
+					"reference-image-edit": "silent"
+				}
 			}
 		},
 		{
@@ -68,26 +91,47 @@
 				"nano-banana-2-lite-edit": ["prompt"]
 			},
 			"outputs": {
-				"nano-banana-2-lite": "silent"
-			}
+				"nano-banana-2-lite": {
+					"text-to-image": "silent"
+				},
+				"nano-banana-2-lite-edit": {
+					"reference-image-edit": "silent"
+				}
+			},
+			"accessed": "2026-11-28"
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-new.md",
 			"sha256": "7db9ccc323b66a6ab1d56a90c263a224713f0800598c16c03a764cd764707e03",
-			"accessed": "2026-11-27",
+			"accessed": "2026-11-28",
 			"silent": {},
 			"outputs": {
-				"nano-banana-2-new": "silent",
-				"nano-banana-2-official": "silent"
+				"nano-banana-2-new": {
+					"text-to-image": "silent"
+				},
+				"nano-banana-2-official": {
+					"text-to-image": "silent"
+				},
+				"nano-banana-2-new-edit": {
+					"reference-image-edit": "silent"
+				},
+				"nano-banana-2-official-edit": {
+					"reference-image-edit": "silent"
+				}
 			}
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/nano-banana.md",
 			"sha256": "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
-			"accessed": "2026-11-27",
+			"accessed": "2026-11-28",
 			"silent": {},
 			"outputs": {
-				"nano-banana": "silent"
+				"nano-banana": {
+					"text-to-image": "silent"
+				},
+				"nano-banana-edit": {
+					"reference-image-edit": "silent"
+				}
 			}
 		},
 		{
@@ -98,8 +142,14 @@
 				"seedream-5.0-pro-edit": ["prompt"]
 			},
 			"outputs": {
-				"seedream-5.0-pro": "silent"
-			}
+				"seedream-5.0-pro": {
+					"text-to-image": "silent"
+				},
+				"seedream-5.0-pro-edit": {
+					"reference-image-edit": "silent"
+				}
+			},
+			"accessed": "2026-11-28"
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3-max.md",
@@ -192,10 +242,20 @@
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
 			"sha256": "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
-			"accessed": "2026-11-27",
+			"accessed": "2026-11-28",
 			"silent": {},
 			"outputs": {
-				"gpt-image-2": "Each request returns a single image."
+				"gpt-image-2": {
+					"text-to-image": "Each request returns a single image."
+				},
+				"gpt-image-2-edit": {
+					"reference-image-edit": "Each request returns a single image."
+				}
+			},
+			"constraints": {
+				"gpt-image-2": {
+					"size": "* Images with `size` set to `auto` or without a `size` parameter will always use **1K** resolution, regardless of the `resolution` parameter.\n* Custom size (`WIDTHxHEIGHT`) requires `resolution` to be `2K` or `4K`.\n* `4K` applies to `16:9`, `9:16`, `21:9`, or custom sizes with a 3840-pixel edge. All other 4K selections are automatically downgraded to 2K.\n\n### Custom Size Constraints\n\nCustom sizes use `WIDTHxHEIGHT` format (e.g., `2304x1536`) and must meet the following requirements:\n\n* Both dimensions must be divisible by 16\n* Maximum edge length: 3840 pixels\n* Aspect ratio: up to 3:1\n* Total pixels: between 655,360 and 8,294,400"
+				}
 			}
 		}
 	]

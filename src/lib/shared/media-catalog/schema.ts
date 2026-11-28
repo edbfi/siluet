@@ -241,6 +241,15 @@ export type ReviewedRule = {
 	readonly constructs: readonly string[];
 	/** The provider's words, a substring of the bound field's description. */
 	readonly quote: string;
+	/**
+	 * Further constraints the check applies, quoted from a reviewed model page at its SHA-256.
+	 * Derivation fails unless the page is pinned at that digest and its review records each quote.
+	 */
+	readonly page?: {
+		readonly url: string;
+		readonly sha256: string;
+		readonly quotes: readonly string[];
+	};
 	/** Checks the field's value, or the whole body for a schema-level rule. */
 	readonly check: (value: unknown, body: Body) => string | null;
 	/** The listed values the rule accepts, when its domain is a listed set (an enum class). */
@@ -251,6 +260,11 @@ export type ReviewedRule = {
 		readonly reason: string;
 		readonly question?: number;
 	};
+	/** Pairs the rule refuses together, which the composer disables: `when` one value, `refuses` others. */
+	readonly combinations?: readonly {
+		readonly when: Readonly<Record<string, unknown>>;
+		readonly refuses: Readonly<Record<string, readonly unknown[]>>;
+	}[];
 };
 
 /** The combinators a schema-level rule may replace; `then` and `else` go with their `if`. */
@@ -271,16 +285,20 @@ export type Binding = {
 
 /**
  * The rules bound to this schema: reviewed for its source, at its SHA-256, and naming only
- * constructs present where they point. A schema-level rule names only top-level combinators.
- * Any other rule is refused and covers nothing.
+ * constructs present where they point. A schema-level rule names only top-level combinators. A
+ * rule naming no construct only adds its check: on a field the schema declares, or on the whole
+ * body. Any other rule is refused and covers nothing.
  */
 export function boundRules(schema: Schema, { sha256, source, rules = [] }: Binding) {
 	const found = constructs(schema);
+	const properties = isSchema(schema.properties) ? schema.properties : {};
 	return rules.filter(
 		(rule) =>
 			rule.source === source &&
 			rule.schemaSha256 === sha256 &&
-			rule.constructs.length > 0 &&
+			(rule.constructs.length > 0 ||
+				rule.field === null ||
+				isSchema(own(properties, rule.field))) &&
 			rule.constructs.every(
 				(name) =>
 					(rule.field !== null || ruledCombinators.includes(name)) &&

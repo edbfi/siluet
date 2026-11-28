@@ -15,12 +15,14 @@ import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import {
-	buildDerivedRequest,
+	buildDerivedTemplate,
 	createDerivedDraft,
+	type DerivedDraft,
 	validateDerivedDraft,
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	duplicateReferenceSlots,
+	type SeedreamReference,
 	stageableReferences,
 } from "#lib/shared/image-studio/references.ts";
 import { createImageReview } from "#lib/shared/image-studio/review.ts";
@@ -36,6 +38,7 @@ import {
 } from "#lib/shared/image-studio/z-image.ts";
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
 import { reviewOnlyFamily, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
+import type { QueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import {
 	releasedImageOperations,
 	seedreamModel,
@@ -58,14 +61,22 @@ let composer = $state<ComposerDraft>(
 			},
 	),
 );
+// The references an edit composer holds, with their files: Seedream 5.5's, or a derived edit's.
+const editSources = (): readonly SeedreamReference[] | null =>
+	composer.model === "seedream-5.5"
+		? composer.request.operation === "edit"
+			? composer.request.references
+			: null
+		: composer.model === "derived" && composer.request.references
+			? composer.sources
+			: null;
 // Siluet cleans each attached local file as soon as it is attached, in its own draft.
 const localCopies = new LocalCopies(
 	() => {
-		if (composer.model !== "seedream-5.5" || composer.request.operation !== "edit") return null;
-		const files = stageableReferences(composer.request.references);
-		if (!files) return null;
+		const sources = editSources();
+		if (composer.model === "z-image" || !sources || !stageableReferences(sources)) return null;
 		const { slots } = composer.references;
-		return composer.request.references.map((reference, index) =>
+		return sources.map((reference, index) =>
 			reference.kind === "file" ? { key: slots[index].key, file: reference.file } : null,
 		);
 	},
@@ -77,26 +88,41 @@ let previewIndex = $state(0);
 // Review stay mounted, hidden, so a lost Queue's Retry and any file check survive.
 let reviewOnly = $state.raw<(typeof reviewOnlyImageRows)[number] | null>(null);
 let pending = $state<"review" | "queue" | null>(null);
-// A Queue-eligible derived row's text-to-image operation, by its exact model ID.
-const queueRow = (model: string) =>
-	queueRowFor({
-		provider: "poyo",
-		model,
-		route: "POST /api/generate/submit",
-		operation: "text-to-image",
-	});
+// A Queue-eligible derived row for one operation, by its exact model ID.
+const queueRow = (model: string, operation: QueueOperation = "text-to-image") =>
+	queueRowFor({ provider: "poyo", model, route: "POST /api/generate/submit", operation });
+const derivedOperations: readonly QueueOperation[] = ["text-to-image", "reference-image-edit"];
 const composerModel = $derived(
 	composer.model === "derived" ? composer.request.model : composer.model,
 );
+/** Whether the composer is editing with references, whatever its model. */
+const editing = $derived(
+	composer.model === "derived"
+		? composer.request.operation !== "text-to-image"
+		: composer.request.operation === "edit",
+);
+/** A derived row's draft for one operation, keeping the prompt and starting fresh references. */
+function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: string) {
+	return {
+		model: "derived" as const,
+		request: createDerivedDraft(row, prompt),
+		references: createReferenceDraft(),
+		sources: [],
+	};
+}
 function switchModel(id: string) {
 	reviewOnly = reviewOnlyImageRows.find((row) => row.model === id) ?? null;
 	if (reviewOnly) return;
 	const { prompt } = composer.request;
-	const operation = composer.request.operation === "edit" ? "edit" : "generate";
+	const operation = editing ? "edit" : "generate";
 	if (id === composerModel) return;
-	const eligible = queueRow(id);
+	// The same kind of request where the model offers it, else the model's first.
+	const preferred = editing ? "reference-image-edit" : "text-to-image";
+	const eligible =
+		queueRow(id, preferred) ??
+		derivedOperations.map((candidate) => queueRow(id, candidate)).find((row) => !!row);
 	composer = eligible
-		? { model: "derived", request: createDerivedDraft(eligible, prompt) }
+		? derivedComposer(eligible, prompt)
 		: id === zImageModel.id
 			? { model: id, request: createZImageDraft(operation, prompt), privateName: "" }
 			: {
@@ -106,11 +132,36 @@ function switchModel(id: string) {
 				};
 	previewIndex = 0;
 }
-const derivedRow = $derived(composer.model === "derived" ? queueRow(composer.request.model) : null);
-const derivedCheck = $derived(
-	composer.model === "derived" && derivedRow
-		? validateDerivedDraft(derivedRow, composer.request)
+function switchOperation(operation: QueueOperation) {
+	if (composer.model !== "derived") return;
+	const row = queueRow(composer.request.model, operation);
+	if (!row || row.key.operation === composer.request.operation) return;
+	composer = derivedComposer(row, composer.request.prompt);
+	previewIndex = 0;
+}
+const derivedRow = $derived(
+	composer.model === "derived"
+		? queueRow(composer.request.model, composer.request.operation)
 		: null,
+);
+const derivedOffered = $derived.by(() => {
+	if (composer.model !== "derived") return [];
+	const { model } = composer.request;
+	return derivedOperations.filter((operation) => !!queueRow(model, operation));
+});
+// The derived draft as signed: each reference a public URL, or a file slot by position.
+const derivedDraft = $derived.by((): DerivedDraft | null => {
+	if (composer.model !== "derived") return null;
+	if (!composer.request.references) return composer.request;
+	return {
+		...composer.request,
+		references: composer.sources.map((source) =>
+			source.kind === "url" ? { kind: "url", url: source.url } : { kind: "file" },
+		),
+	};
+});
+const derivedCheck = $derived(
+	derivedDraft && derivedRow ? validateDerivedDraft(derivedRow, derivedDraft) : null,
 );
 // The active model's exact Poyo.ai ID: a derived row's, Z-Image's, or Seedream 5.5's on Poyo.ai.
 const poyoModel = $derived(
@@ -126,10 +177,11 @@ const refusedAt = $derived(
 	data.refusals.find((refusal) => refusal.model === poyoModel)?.refusedAt ?? null,
 );
 const duplicateWarning = $derived.by(() => {
-	if (composer.model !== "seedream-5.5") return null;
-	const positions = duplicateReferenceSlots(composer.request.references);
+	const sources = editSources();
+	if (!sources) return null;
+	const positions = duplicateReferenceSlots(sources);
 	if (positions) {
-		const kind = composer.request.references[positions[0] - 1]?.kind === "file" ? "file" : "URL";
+		const kind = sources[positions[0] - 1]?.kind === "file" ? "file" : "URL";
 		return `Reference images ${positions[0]} and ${positions[1]} use the same ${kind}.`;
 	}
 	const same = localCopies.duplicates();
@@ -146,16 +198,18 @@ const zImage = $derived(
 	composer.model === "z-image" ? validateZImageDraft(composer.request) : null,
 );
 const active = $derived.by(() => {
-	if (derivedCheck?.ok && derivedRow) {
-		const request = buildDerivedRequest(derivedRow, derivedCheck.draft);
+	if (derivedCheck?.ok && derivedRow && composer.model === "derived") {
+		// A file slot keeps its placeholder here; Review shows it as a local image.
+		const request = buildDerivedTemplate(derivedRow, derivedCheck.draft);
 		const format = derivedCheck.draft.options.output_format;
+		const sources = derivedRow.references ? composer.sources : [];
 		return {
 			entry: { key: derivedRow.key, evidence: derivedRow.d4 },
 			review: createImageReview(
 				{
 					provider: "poyo",
-					operation: "generate",
-					references: [],
+					operation: derivedRow.references ? "edit" : "generate",
+					references: sources,
 					...(typeof format === "string" && { outputFormat: format }),
 				},
 				request,
@@ -201,9 +255,11 @@ $effect(() => {
 	locked={!!pending}
 	onModel={switchModel}
 	reviewHref={`#${reviewOnly ? reviewOnlyHeadingId : headingId}`}
-	operation={composer.request.operation === "edit" ? "edit" : "generate"}
+	operation={editing ? "edit" : "generate"}
 	{previewIndex}
-	reference={composer.model === "derived" ? undefined : composer.request.references[previewIndex]}
+	reference={composer.model === "z-image"
+		? composer.request.references[previewIndex]
+		: editSources()?.[previewIndex]}
 >
 	{#snippet fields()}
 		<div class={setAside} hidden={!!reviewOnly}>
@@ -222,8 +278,16 @@ $effect(() => {
 			{:else if composer.model === "derived" && derivedRow}
 				<DerivedImageFields
 					bind:draft={composer.request}
+					bind:sources={composer.sources}
+					bind:referenceDraft={composer.references}
+					bind:previewIndex
 					row={derivedRow}
+					operations={derivedOffered}
+					onOperation={switchOperation}
 					connected={data.zImageConnected}
+					{localCopies}
+					{duplicateWarning}
+					focusPreview={() => shell.focusPreview()}
 					errors={derivedCheck && !derivedCheck.ok ? derivedCheck.errors : {}}
 				/>
 			{:else if composer.model === "z-image"}
@@ -248,10 +312,10 @@ $effect(() => {
 					: data.zImageConnected}
 				entry={active?.entry ?? null}
 				review={active?.review ?? null}
-				draft={composer.request}
-				referenceLabels={composer.model === "seedream-5.5"
-					? composer.references.slots.map((slot) => referenceLabel(slot.identity))
-					: []}
+				draft={derivedDraft ?? composer.request}
+				referenceLabels={composer.model === "z-image"
+					? []
+					: composer.references.slots.map((slot) => referenceLabel(slot.identity))}
 				{duplicateWarning}
 				{headingId}
 				feeds={data.pricingFeeds}
@@ -259,7 +323,7 @@ $effect(() => {
 				provider={composer.model === "seedream-5.5"
 					? (composer.request.provider ?? undefined)
 					: "poyo"}
-				operation={composer.request.operation === "edit" ? "edit" : "generate"}
+				operation={editing ? "edit" : "generate"}
 				catalogRow={derivedRow ?? null}
 				{refusedAt}
 				{localCopies}

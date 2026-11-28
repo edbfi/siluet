@@ -78,22 +78,55 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(result.tagBlocking).toBe(result.items.length - unblocked);
 	expect(result.blocking.unknownWithoutQuestion).toBe(0);
 	expect(result.blocking.unsupportedWithoutEvidence).toBe(0);
+	// The two question-9 edits, and the four wan3.0-video keys held by an evidence question.
+	const references = "file and webpage references (accepted types, who fetches)";
 	expect(
-		result.items.filter((item) => item.option === undefined && item.state === "unknown"),
-	).toHaveLength(4);
-	// H3 Max's prompt envelope, and the 4K tier left on each covered option until G13.
-	expect(result.blocking.envelope).toBe(7);
-	expect(
-		result.items.filter((item) => item.envelope).map(({ model, reason }) => [model, reason]),
+		result.items
+			.filter((item) => item.option === undefined && item.state === "unknown")
+			.map(({ model, operation, question }) => [model, operation, question]),
 	).toEqual([
-		["flux-3-klein", "G13: over Gallery's image limits"],
-		["kling-o3-image", "G13: over Gallery's image limits"],
-		["nano-banana-2", "G13: over Gallery's image limits"],
-		["nano-banana-pro", "G13: over Gallery's image limits"],
-		["seedream-4", "G13: over Gallery's image limits"],
-		["seedream-4.5", "G13: over Gallery's image limits"],
-		["h3-max", "Siluet's 4000-byte envelope excludes the documented 50000 characters"],
+		["qwen-image-2.1", "reference-image-edit", 9],
+		["seedream-5.0-flash-edit", "reference-image-edit", 9],
+		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
+			["file-reference-to-video", "webpage-reference-to-video"].map((operation) => [
+				model,
+				operation,
+				references,
+			]),
+		),
 	]);
+	// H3 Max's prompt envelope, and the 4K tier left on each covered option until G13: on seven
+	// text-to-image keys and the seven edit keys that queue beside them.
+	expect(result.blocking.envelope).toBe(15);
+	const g13 = "G13: over Gallery's image limits";
+	expect(
+		result.items
+			.filter((item) => item.envelope)
+			.map(({ model, operation, reason }) => [model, operation, reason]),
+	).toEqual([
+		["flux-3-klein", "text-to-image", g13],
+		["flux-3-klein-edit", "reference-image-edit", g13],
+		["gpt-image-2", "text-to-image", g13],
+		["gpt-image-2-edit", "reference-image-edit", g13],
+		["kling-o3-image", "text-to-image", g13],
+		["kling-o3-image-edit", "reference-image-edit", g13],
+		["nano-banana-2", "text-to-image", g13],
+		["nano-banana-2-edit", "reference-image-edit", g13],
+		["nano-banana-pro", "text-to-image", g13],
+		["nano-banana-pro-edit", "reference-image-edit", g13],
+		["seedream-4", "text-to-image", g13],
+		["seedream-4-edit", "reference-image-edit", g13],
+		["seedream-4.5", "text-to-image", g13],
+		["seedream-4.5-edit", "reference-image-edit", g13],
+		[
+			"h3-max",
+			"text-to-video",
+			"Siluet's 4000-byte envelope excludes the documented 50000 characters",
+		],
+	]);
+	// The G5 end state, measured with each operation's own output reasons.
+	expect(result.blocking).toMatchObject({ pending: 1974, envelope: 15, withoutPath: 144 });
+	expect(result.tagBlocking).toBe(2133);
 });
 
 test("the buckets count unsupported pairs with evidence as unblocked", () => {
@@ -229,6 +262,40 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 	).toBe("G7");
 });
 
+test("gpt-image-2's typed size is covered, and its documented custom sizes wait for the class", () => {
+	const size = result.items.filter(
+		(item) =>
+			item.model === "gpt-image-2" && item.option === "size" && item.operation === "text-to-image",
+	);
+	expect(size.map(({ values, state, question }) => [values, state, question])).toEqual([
+		["custom sizes", "pending", undefined],
+		[
+			'"auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"',
+			"contract-covered",
+			undefined,
+		],
+	]);
+	const edit = result.items.filter(
+		(item) =>
+			item.model === "gpt-image-2-edit" &&
+			item.option === "size" &&
+			item.operation === "reference-image-edit",
+	);
+	expect(edit.map(({ state, reason }) => [state, reason])).toEqual([
+		["pending", "class not yet qualified: custom size"],
+		["contract-covered", "offered in full"],
+	]);
+	// The edit key is eligible, and its references above 10 are unknown under question 11.
+	expect(
+		result.items.find(
+			(item) =>
+				item.model === "gpt-image-2-edit" &&
+				item.operation === "reference-image-edit" &&
+				item.option === undefined,
+		)?.state,
+	).toBe("contract-covered");
+});
+
 test("a covered option leaves its 4K tier to G13 and its custom sizes to their own state", () => {
 	const key = (model: string) => ({
 		provider: "poyo" as const,
@@ -338,6 +405,59 @@ test("an integer without a documented maximum is unknown under question 11, even
 			["unknown", 11, "no documented maximum"],
 		]);
 	}
+});
+
+test("an operation's own output reason holds only that key: question 9 is unknown, others pending", () => {
+	const key = (model: string, operation: string) =>
+		result.items.find(
+			(item) => item.model === model && item.operation === operation && item.option === undefined,
+		);
+	// qwen-image-2.1's edit has no evidence of one output, while its text-to-image stays verified.
+	expect(key("qwen-image-2.1", "text-to-image")?.state).toBe("verified");
+	expect(key("qwen-image-2.1", "reference-image-edit")).toMatchObject({
+		state: "unknown",
+		question: 9,
+		reason: "no evidence of one output: question 9",
+	});
+	// A question-6 output reason, a silent page or a reviewed hold waits for its slice.
+	expect(key("qwen-image-3", "reference-image-edit")).toMatchObject({
+		state: "pending",
+		reason: "G5; no evidence of one output: question 6",
+	});
+	expect(key("nano-banana-edit", "reference-image-edit")).toMatchObject({
+		state: "pending",
+		reason: "G5; no evidence of one output (page reviewed, silent)",
+	});
+	// An option on a key with an output reason is pending with it, not unknown.
+	for (const model of ["qwen-image-2.1", "nano-banana-2-official-edit"])
+		expect(
+			result.items
+				.filter(
+					(item) =>
+						item.model === model &&
+						item.option === "seed" &&
+						item.operation === "reference-image-edit",
+				)
+				.map(({ state, reason }) => [state, reason]),
+		).toEqual([
+			[
+				"pending",
+				model === "qwen-image-2.1"
+					? "no evidence of one output: question 9"
+					: "no evidence of one output (page reviewed, silent)",
+			],
+		]);
+	// The derived-verified text-to-image options of qwen-image-2.1 stay verified.
+	expect(
+		result.items
+			.filter(
+				(item) =>
+					item.model === "qwen-image-2.1" &&
+					item.operation === "text-to-image" &&
+					item.option !== undefined,
+			)
+			.every((item) => item.state === "verified" || item.question === 11),
+	).toBe(true);
 });
 
 test("removing an option from a contract-covered composer leaves a blocker; fixed values add none", () => {
@@ -544,4 +664,114 @@ test("a count passes through its option's gap and its row's pending reasons firs
 	]);
 	// A pinned `n: 1` still adds nothing, whatever blocks the row.
 	expect(items({ pending: ["D4 unknown"] }, count({ values: [1] }, onlyCatalog))).toEqual([]);
+});
+
+test("each reference edit key carries one reference-count item: its tail when eligible, its range when not", () => {
+	const editKey = (model: string) =>
+		expandKeys().find((key) => key.model === model && key.operation === "reference-image-edit");
+	const eligible = ["nano-banana-2-edit", "nano-banana-pro-edit", "flux-3-klein-edit"].map(
+		(model) => ({ key: editKey(model) as CoverageItem & { verified: boolean }, offered: {} }),
+	);
+	const injected = coverage({
+		rows,
+		contract: [
+			...contractOptions(rows),
+			...eligible.map(({ key: { provider, model, route, operation }, offered }) => ({
+				key: { provider, model, route, operation } as never,
+				offered,
+			})),
+		],
+	});
+	const references = (
+		items: readonly CoverageItem[],
+		model: string,
+		operation = "reference-image-edit",
+	) =>
+		items
+			.filter(
+				(item) =>
+					item.model === model && item.operation === operation && item.option === "image_urls",
+			)
+			.map(({ values, state, reason, question }) => [values, state, reason, question]);
+	// No documented maximum: 1–10 are offered, and more is unknown under question 11.
+	expect(references(injected.items, "nano-banana-2-edit")).toEqual([
+		["11–…", "unknown", "Poyo.ai does not document how many references this model accepts", 11],
+	]);
+	// A documented maximum above 10: 11–14 wait for G6b.
+	expect(references(injected.items, "nano-banana-pro-edit")).toEqual([
+		["11–14", "pending", "G6b: more than 10 references", undefined],
+	]);
+	// A documented maximum of 10 or less is offered whole: no item.
+	expect(references(injected.items, "flux-3-klein-edit")).toEqual([]);
+	// A key that is not eligible gets one pending item for its range, with its key's reasons.
+	expect(references(result.items, "flux-2-flex-edit")).toEqual([
+		["1–8", "pending", "no evidence of one output (page reviewed, silent)", undefined],
+	]);
+	expect(references(result.items, "nano-banana-edit")).toEqual([
+		["1–…", "pending", "no evidence of one output (page reviewed, silent)", undefined],
+	]);
+	expect(references(result.items, "mai-image-2.7")).toEqual([["1–5", "pending", "G6", undefined]]);
+	// Verified keys offer their documented maximum, and mask edits stay with Phase 3.
+	for (const model of ["seedream-5.5", "z-image"])
+		expect(references(result.items, model)).toEqual([]);
+	expect(references(result.items, "gpt-4o-image-edit", "mask-image-edit")).toEqual([]);
+	expect(references(result.items, "flux-3-klein", "text-to-image")).toEqual([]);
+});
+
+test("Kling image rows carry a P3 elements item on each key; video rows wait for their slices", () => {
+	const elements = result.items.filter(
+		(item) => item.option === "elements" || item.option === "kling_elements",
+	);
+	expect(
+		elements.map(({ model, operation, option, state, reason }) => [
+			model,
+			operation,
+			option,
+			state,
+			reason,
+		]),
+	).toEqual([
+		[
+			"kling-4.0-image",
+			"text-to-image",
+			"kling_elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-4.0-image",
+			"reference-image-edit",
+			"kling_elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-4.0-image",
+			"sequential-image-set",
+			"kling_elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-o1-image-edit",
+			"reference-image-edit",
+			"elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-o3-image",
+			"text-to-image",
+			"elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-o3-image-edit",
+			"reference-image-edit",
+			"elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+	]);
 });

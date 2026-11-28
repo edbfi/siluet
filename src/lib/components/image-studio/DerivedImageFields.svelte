@@ -1,31 +1,64 @@
 <script lang="ts">
 import { type DerivedDraft, fieldLabel } from "#lib/shared/image-studio/derived.ts";
-import { refusedValues } from "#lib/shared/image-studio/derived-review.ts";
-import type { QueueField, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import {
+	orderSentence,
+	referenceLimitSentence,
+	refusedValues,
+} from "#lib/shared/image-studio/derived-review.ts";
+import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import type { QueueField, QueueOperation, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { css } from "#styled-system/css";
+import type { ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
+import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
+import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
 	requestControl,
 	requestError,
 	requestField,
 	requestFields,
+	requestFieldset,
 	requestHelp,
 	requestLabel,
+	requestLegend,
 	requestLink,
 } from "./request-styles.ts";
 
 let {
 	draft = $bindable(),
+	sources = $bindable(),
+	referenceDraft = $bindable(),
+	previewIndex = $bindable(),
 	row,
+	operations,
+	onOperation,
 	connected,
+	localCopies,
+	duplicateWarning,
+	focusPreview,
 	errors = {},
 }: {
 	draft: DerivedDraft;
+	/** The edit's references as chosen: public URLs and attached files, in order. */
+	sources: SeedreamReference[];
+	referenceDraft: ReferenceDraft;
+	previewIndex: number;
 	row: QueueRow;
+	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
+	operations: readonly QueueOperation[];
+	onOperation: (operation: QueueOperation) => void;
 	connected: boolean;
+	localCopies: LocalCopies;
+	duplicateWarning: string | null;
+	focusPreview: () => void;
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
+const operationNames: Record<QueueOperation, string> = {
+	"text-to-image": "Create image",
+	"reference-image-edit": "Edit with references",
+	"image-background-removal": "Remove background",
+};
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
@@ -34,6 +67,10 @@ const valueLabel = (field: QueueField, value: unknown) =>
 const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${row.prompt.max.toLocaleString("en-US")} characters`,
 );
+const references = $derived(row.references);
+const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
+let selectionStatus = $state("");
+
 function choose(field: QueueField, text: string) {
 	const value = field.values?.find((offered) => String(offered) === text);
 	if (value !== undefined) draft.options = { ...draft.options, [field.wire]: value };
@@ -66,12 +103,64 @@ function enter(field: QueueField, text: string) {
 			>
 		{/if}
 	</div>
-	<div class={requestField}>
-		<span class={requestLabel}>Operation</span>
-		<span>Create image</span>
-	</div>
+	{#if operations.length > 1}
+		<div class={[requestField, requestLabel]}>
+			<label for={`${id}-operation`}>Operation</label>
+			<select
+				class={requestControl}
+				id={`${id}-operation`}
+				value={row.key.operation}
+				onchange={(event) => onOperation(event.currentTarget.value as QueueOperation)}
+			>
+				{#each operations as operation (operation)}
+					<option value={operation}>{operationNames[operation]}</option>
+				{/each}
+			</select>
+		</div>
+	{:else}
+		<div class={requestField}>
+			<span class={requestLabel}>Operation</span>
+			<span>{operationNames[row.key.operation]}</span>
+		</div>
+	{/if}
 </div>
-<ImagePrompt bind:prompt={draft.prompt} operation="generate" error={errors.prompt} {hint} />
+{#if references}
+	<fieldset class={requestFieldset} aria-describedby={`${id}-reference-help`}>
+		<legend class={requestLegend}>Reference images</legend>
+		<p class={requestHelp} id={`${id}-reference-help`}>
+			Queue supports
+			{references.min === references.max ? references.max : `${references.min}–${references.max}`}
+			{references.max === 1 ? "reference" : "references in order"}: public image URLs or local JPEG
+			and PNG files that Siluet {preparation} before upload. {referenceLimitSentence(references)}
+			{orderSentence(references)}
+		</p>
+		{#if duplicateWarning}
+			<p class={requestError} role="status">{duplicateWarning}</p>
+		{:else if errors.references}
+			<p class={requestError} role="status">{errors.references}</p>
+		{/if}
+		<ImageReferenceSlots
+			provider="poyo"
+			{id}
+			bind:references={sources}
+			bind:referenceDraft
+			max={references.max}
+			bind:previewIndex
+			bind:status={selectionStatus}
+			{localCopies}
+			{focusPreview}
+		/>
+	</fieldset>
+	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
+		{selectionStatus}
+	</p>
+{/if}
+<ImagePrompt
+	bind:prompt={draft.prompt}
+	operation={references ? "edit" : "generate"}
+	error={errors.prompt}
+	{hint}
+/>
 {#if !row.prompt.documented}
 	<p class={requestHelp}>
 		Poyo.ai documents no prompt limit for this model, so Siluet keeps its own

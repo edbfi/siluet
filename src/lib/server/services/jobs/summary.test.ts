@@ -321,6 +321,10 @@ test("interrupted and expired stops name their slot, or the edit", () => {
 	expect(message({ file_stop: "unusable", file_stop_slot: 2 })).toBe(
 		"The upload for reference 2 returned a link the edit cannot use.",
 	);
+	// A filled request that fails the model's schemas names no slot.
+	expect(message({ file_stop: "unusable" })).toBe(
+		"The uploaded links do not fit this model's request, so the edit was not sent.",
+	);
 	expect(message({ file_stop: "destination" })).toBe(
 		"The provider address could not be verified, so the edit was not sent.",
 	);

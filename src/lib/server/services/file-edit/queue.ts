@@ -1,6 +1,13 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
+	buildDerivedTemplate,
+	type DerivedRequest,
+	fillTemplate,
+	validateDerivedDraft,
+} from "../../../shared/image-studio/derived";
+import { type DerivedWording, derivedWording } from "../../../shared/image-studio/derived-review";
+import {
 	type DisclosedFile,
 	fileByteLimit,
 	fileDisclosure,
@@ -9,18 +16,25 @@ import {
 } from "../../../shared/image-studio/file-edit";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
+import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
+import type { QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { reviewedRules } from "../../../shared/media-catalog/rules";
+import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
+import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import {
 	accessBinding,
 	accessLine,
 	accessQueues,
+	type InventoryKey,
 	type ModelAccess,
 } from "../../../shared/providers/inventory";
 import { idleMs, lifetimeMs } from "../../db/access-store";
 import { claimFileSlots } from "../../db/file-attempt";
-import { imageCredentialAccess } from "../../db/image-credential-access";
+import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
 import { imageJobPollingWindowMs } from "../../db/image-job-schema";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess, inventoryListedSql } from "../../db/inventory-store";
@@ -37,9 +51,16 @@ import {
 } from "../media-staging/stages";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
-import { acceptedFileBinding, r1bReviewSignature, signedSlots } from "./accepted-binding";
+import { imageJobContract } from "../queue/contract";
+import { type DerivedRows, derivedRows } from "../queue/derived";
+import {
+	acceptedFileBinding,
+	derivedFileBinding,
+	r1bReviewSignature,
+	signedSlots,
+} from "./accepted-binding";
 import type { fileDispatcher } from "./dispatch";
-import type { FileRequest } from "./request";
+import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
 import { uploadSlot } from "./upload-slot";
 
 const invalid = { error: "invalid" } as const;
@@ -70,20 +91,94 @@ export type FileQueueOptions = {
 	shutdown?: AbortSignal;
 	/** Runs a ToAPIs Review's automatic check on a stale snapshot. Without it, Review only reads. */
 	inventory?: Pick<Inventory, "review">;
+	/** Where derived rows resolve, and what their Review binds; tests stand in for a re-pin. */
+	rows?: DerivedRows;
+	wording?: (row: QueueRow) => DerivedWording;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
 
+type StagedFiles = Pick<FileRequest, "files">;
+type Provider = FileRequest["input"]["provider"];
+
 /** A staged copy agrees with the setting: cleaned while cleaning is on, original while off. */
-const agrees = (setting: CleaningSetting, live: FileRequest) =>
+const agrees = (setting: CleaningSetting, live: StagedFiles) =>
 	live.files.every(({ stage }) => setting.enabled === (stage.transform !== "original"));
 
 /** D4 blocks the row. File Reviews bind no D4 wording yet, so only a declared row can queue. */
 const filteringBlocked = (live: FileRequest) =>
 	queueEvidenceProblem(live.entry.evidence, live.input.provider) !== null;
 
+/**
+ * Only declared and open-absent derived rows queue in this release. A derived file Review binds
+ * its row's D4 wording, so an open-absent row needs its disclosure.
+ */
+const derivedBlocked = (row: QueueRow, bound: DerivedWording) =>
+	!queueingD4.includes(row.d4.d4) || queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
+
+/** Each slot as the request template types it: a public URL, or a staged image to upload. */
+const typedSlots = (live: Pick<DerivedFileRequest, "slots">) =>
+	live.slots.map((slot, index) =>
+		slot.kind === "url"
+			? { position: index + 1, kind: "url" }
+			: { position: index + 1, kind: "staged image", mime: slot.stage.mime },
+	);
+
+/**
+ * A derived file request's current row, schemas and template, or null when the row is gone or
+ * no longer accepts the draft: the shared validation, then both pinned schemas, no defaults.
+ */
+function resolveFile(live: DerivedFileRequest, rows: DerivedRows) {
+	const row = rows.row(live.key);
+	const schemas = rows.schemas(live.key);
+	if (!row || !schemas) return null;
+	const validated = validateDerivedDraft(row, live.draft);
+	if (!validated.ok) return null;
+	const template = buildDerivedTemplate(row, validated.draft);
+	if (validateBody(schemas, template.body.input, reviewedRules).length) return null;
+	return { row, schemas, template };
+}
+
+/**
+ * The dispatcher's send for a derived template: each upload's URL in its slot, then both
+ * schemas again before the POST. A receipt is checked in its own slot before it is stored.
+ */
+function derivedSend(
+	live: DerivedFileRequest,
+	schemas: RowSchemas,
+	template: DerivedRequest,
+): FileDispatch {
+	const valid = (request: DerivedRequest | null) =>
+		request && !validateBody(schemas, request.body.input, reviewedRules).length ? request : null;
+	const withSlot = (position: number, url: string): DerivedRequest => ({
+		...template,
+		body: {
+			...template.body,
+			input: {
+				...template.body.input,
+				image_urls: (template.body.input.image_urls ?? []).map((item, index) =>
+					index === position - 1 ? url : item,
+				),
+			},
+		},
+	});
+	return {
+		input: live.input,
+		slots: live.slots,
+		files: live.files,
+		build: (urls) =>
+			valid(
+				fillTemplate(
+					template,
+					Object.fromEntries(live.files.map(({ position }) => [position, urls[position - 1]])),
+				),
+			),
+		accepts: (position, url) => valid(withSlot(position, url)) !== null,
+	};
+}
+
 /** The first file slot over the provider's byte limit, refused before anything is sent. */
-function limit(live: FileRequest) {
+function limit(live: StagedFiles & { input: { provider: Provider } }) {
 	const provider = live.input.provider;
 	const over = live.files.find(({ stage }) => stage.size > fileByteLimit[provider]);
 	return over
@@ -109,6 +204,8 @@ export async function createFileQueue(
 		readCleaning = mediaCleaning(db).read,
 		shutdown,
 		inventory,
+		rows = derivedRows,
+		wording = derivedWording,
 	}: FileQueueOptions = {},
 ) {
 	const row = await db.use((tx) =>
@@ -128,6 +225,28 @@ export async function createFileQueue(
 			signedSlots(live.slots),
 			live.draft,
 			live.request,
+			1,
+			0,
+		);
+	/**
+	 * derived-file-review-v1 signs what a derived submit carries, so a claimed Review replays
+	 * without its row: the ordered slots, the operation key and the draft as submitted.
+	 */
+	const derivedSignature = (
+		id: string,
+		terms: string,
+		scope: OwnerScope,
+		live: DerivedFileRequest,
+	) =>
+		mac(
+			"derived-file-review-v1",
+			id,
+			terms,
+			scope.owner,
+			scope.session,
+			signedSlots(live.slots),
+			live.key,
+			live.draft,
 			1,
 			0,
 		);
@@ -181,6 +300,54 @@ export async function createFileQueue(
 			),
 		};
 	}
+	/**
+	 * derived-file-terms-v1 binds the request template with its typed slots, the row's contract
+	 * digest and every bound statement, the upload disclosure, the setting and its revision,
+	 * each slot's preparation, the upload wire and the quote with its feed and price basis.
+	 */
+	function derivedTermsFor(
+		live: DerivedFileRequest,
+		resolved: { row: QueueRow; template: DerivedRequest },
+		bound: DerivedWording,
+		revision: number,
+		feeds: PricingFeeds,
+		setting: CleaningSetting,
+		modes: readonly StageMode[],
+	) {
+		if (!agrees(setting, live)) return null;
+		const quote = estimateDerivedPrice(feeds, resolved.row, live.draft.options, now());
+		const files: DisclosedFile[] = live.files.map(({ position, stage }, index) => ({
+			position,
+			transform: stage.transform,
+			rotated: stage.transform === "original" && modes[index].rotated,
+		}));
+		const disclosure = fileDisclosure("poyo", files, "unknown");
+		return {
+			quote,
+			disclosure,
+			terms: mac(
+				"derived-file-terms-v1",
+				resolved.template.body,
+				typedSlots(live),
+				resolved.row.contract,
+				bound,
+				live.files.map(({ position, stage }) => [
+					position,
+					stage.transform === "original" ? cleanupRules.original : cleanupRules.cleaned,
+					neutralFilename(stage.mime),
+				]),
+				{ enabled: setting.enabled, revision: setting.revision },
+				revision,
+				disclosure,
+				quote,
+				feeds.poyo ?? null,
+				feeds.poyoBasis ?? null,
+				fileByteLimit.poyo,
+				["POST", fileUploadRoutes.poyo, "Bearer", "multipart/form-data", "file", "default"],
+				true,
+			),
+		};
+	}
 	const authenticated = (
 		scope: OwnerScope,
 		time: number,
@@ -231,36 +398,29 @@ export async function createFileQueue(
 		);
 		return work;
 	}
-	async function submit(scope: OwnerScope, live: FileRequest): Promise<Answer> {
-		if (typeof live.token !== "string") return invalid;
-		const match = /^(file[23])\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(live.token);
-		// The token's prefix names its body: R1b's single file, or ordered slots.
-		if (!match || match[1] !== `file${live.version}` || !live.acceptUnknown) return invalid;
-		const [, , id, terms, signed] = match;
-		const binding = acceptedFileBinding(mac, scope.owner, live.token, live);
-		const lookup = () =>
-			db.use((tx) =>
-				tx.get<{ binding: string; active: number }>(
-					sql`SELECT binding,${authenticated(scope, now())} AS active FROM image_job WHERE id=${id} AND file_phase IS NOT NULL`,
-				),
-			);
-		// An identical replay of a claimed Review needs a live session and the exact accepted
-		// binding. It is answered before the setting or scratch is read, so it survives a
-		// later setting change, expiry, restart and upgrade.
-		const replay = (previous: { binding: string; active: number }) =>
-			previous.active && previous.binding === binding ? { jobId: id } : invalid;
-		const prior = await lookup();
-		if (prior) return replay(prior);
-		const verifies = (expected: string) =>
-			timingSafeEqual(Buffer.from(signed), Buffer.from(expected));
-		// The upgrade retired every R1b stage, so an unused R1b Review can only be stale.
-		if (live.version === 2)
-			return verifies(r1bReviewSignature(mac, id, terms, scope.owner, scope.session, live))
-				? stale()
-				: invalid;
-		if (!verifies(signature(id, terms, scope, live))) return invalid;
-		// After a claimed job's replay, before any stage is read or transferred.
-		if (filteringBlocked(live)) return invalid;
+	/** What one kind of file request admits: its claim, its terms now and what it dispatches. */
+	type Admission = {
+		id: string;
+		terms: string;
+		binding: string;
+		live: StagedFiles & { input: { provider: Provider; model: string } };
+		lookup: () => Promise<{ binding: string; active: number } | undefined>;
+		replay: (previous: { binding: string; active: number }) => Answer;
+		termsNow: (
+			revision: number,
+			feeds: PricingFeeds,
+			setting: CleaningSetting,
+			modes: readonly StageMode[],
+			access: ModelAccess | null,
+		) => { terms: string; quote: unknown } | null;
+		/** The operation; a ToAPIs claim also reads its inventory access with it. */
+		key: InventoryKey;
+		contract: string | null;
+		send: FileDispatch;
+	};
+
+	async function admit(scope: OwnerScope, plan: Admission): Promise<Answer> {
+		const { id, terms, binding, live, lookup, replay } = plan;
 		const key = `${id}\n${binding}`;
 		const shared = admitting.get(key);
 		if (shared) return shared;
@@ -275,11 +435,8 @@ export async function createFileQueue(
 				const tooLarge = limit(live);
 				if (tooLarge) return tooLarge;
 				const provider = live.input.provider;
-				const saved = await credential(
-					provider,
-					undefined,
-					imageCredentialAccess(provider, live.input.model),
-				);
+				const model = live.input.model;
+				const saved = await credential(provider, undefined, imageCredentialAccess(provider, model));
 				if (!saved) return refuse(unavailable);
 				if (!(await readCleaning().catch(() => null))) return refuse(unavailable);
 				const uploads = live.files.length;
@@ -320,7 +477,7 @@ export async function createFileQueue(
 															{
 																origin: inventoryOrigin,
 																scope: "image",
-																key: live.entry.key,
+																key: plan.key,
 																readable: saved.revision,
 															},
 															time,
@@ -330,14 +487,7 @@ export async function createFileQueue(
 												refused = stale();
 												return false;
 											}
-											const termsNow = termsFor(
-												live,
-												saved.revision,
-												feeds,
-												setting,
-												modes,
-												access,
-											);
+											const termsNow = plan.termsNow(saved.revision, feeds, setting, modes, access);
 											if (termsNow?.terms !== terms) {
 												refused = stale();
 												return false;
@@ -352,18 +502,21 @@ export async function createFileQueue(
 												refused = { error: "cooldown", until };
 												return false;
 											}
+											// The key must still pass the check this model needs: Seedream's for Poyo.ai's
+											// Seedream 5.5, a verified balance for every derived row and a fresh listing
+											// for ToAPIs.
 											const inserted =
-												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase)
-								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${live.input.model},${live.entry.key.operation},${time + imageJobPollingWindowMs},${nonce},'claimed'
+												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract)
+								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${model},${plan.key.operation},${time + imageJobPollingWindowMs},${nonce},'claimed',${plan.contract}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
-									AND ${provider === "poyo" ? sql`c.seedream=1` : inventoryListedSql({ origin: inventoryOrigin, scope: "image", key: live.entry.key }, time)})
+									AND ${provider === "poyo" ? credentialPermitsImage(model) : inventoryListedSql({ origin: inventoryOrigin, scope: "image", key: plan.key }, time)})
 								AND ${authenticated(scope, time)} RETURNING id`);
 											if (!inserted) return false;
 											await claimFileSlots(
 												trx,
 												id,
 												live.files.map(({ position }) => position),
-												live.slots.length,
+												plan.send.slots.length,
 											);
 											// After the last write: a shutdown or an expiry during the writes rolls back.
 											// Shutdown wins: `closing` keeps a lost request's Retry, `stale` would clear it.
@@ -381,7 +534,7 @@ export async function createFileQueue(
 						provider === "poyo" ? poyoUploads.take : undefined,
 					);
 					if ("held" in claim) {
-						supervise(dispatch(id, saved.key, live, claim.held, () => closed));
+						supervise(dispatch(id, saved.key, plan.send, claim.held, () => closed));
 						return { jobId: id };
 					}
 					// The identical winner rolled back without a job: admit again.
@@ -411,9 +564,164 @@ export async function createFileQueue(
 			admitting.delete(key);
 		}
 	}
+
+	/** An identical replay of a claimed Review needs a live session and the exact binding. */
+	const replayer = (scope: OwnerScope, id: string, binding: string) => ({
+		lookup: () =>
+			db.use((tx) =>
+				tx.get<{ binding: string; active: number }>(
+					sql`SELECT binding,${authenticated(scope, now())} AS active FROM image_job WHERE id=${id} AND file_phase IS NOT NULL`,
+				),
+			),
+		replay: (previous: { binding: string; active: number }): Answer =>
+			previous.active && previous.binding === binding ? { jobId: id } : invalid,
+	});
+
+	async function submit(scope: OwnerScope, live: FileRequest): Promise<Answer> {
+		if (typeof live.token !== "string") return invalid;
+		const match = /^(file[23])\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(live.token);
+		// The token's prefix names its body: R1b's single file, or ordered slots.
+		if (!match || match[1] !== `file${live.version}` || !live.acceptUnknown) return invalid;
+		const [, , id, terms, signed] = match;
+		const binding = acceptedFileBinding(mac, scope.owner, live.token, live);
+		const { lookup, replay } = replayer(scope, id, binding);
+		// An identical replay of a claimed Review is answered before the setting or scratch is
+		// read, so it survives a later setting change, expiry, restart and upgrade.
+		const prior = await lookup();
+		if (prior) return replay(prior);
+		const verifies = (expected: string) =>
+			timingSafeEqual(Buffer.from(signed), Buffer.from(expected));
+		// The upgrade retired every R1b stage, so an unused R1b Review can only be stale.
+		if (live.version === 2)
+			return verifies(r1bReviewSignature(mac, id, terms, scope.owner, scope.session, live))
+				? stale()
+				: invalid;
+		if (!verifies(signature(id, terms, scope, live))) return invalid;
+		// After a claimed job's replay, before any stage is read or transferred.
+		if (filteringBlocked(live)) return invalid;
+		return admit(scope, {
+			id,
+			terms,
+			binding,
+			live,
+			lookup,
+			replay,
+			termsNow: (revision, feeds, setting, modes, access) =>
+				termsFor(live, revision, feeds, setting, modes, access),
+			key: live.entry.key,
+			contract: null,
+			send: live,
+		});
+	}
+
+	/**
+	 * A derived submit checks its signature first and needs no row. A claimed Review then
+	 * replays from storage, even after a re-pin removed its row. Only a new claim resolves the
+	 * current row and validates its template against both schemas, before any stage is claimed:
+	 * a missing row or a narrowed schema is stale with zero uploads.
+	 */
+	async function submitDerived(scope: OwnerScope, live: DerivedFileRequest): Promise<Answer> {
+		if (typeof live.token !== "string") return invalid;
+		const match = /^derived-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
+			live.token,
+		);
+		if (!match || !live.acceptUnknown) return invalid;
+		const [, id, terms, signed] = match;
+		const binding = derivedFileBinding(mac, scope.owner, live.token, live);
+		const { lookup, replay } = replayer(scope, id, binding);
+		const prior = await lookup();
+		if (prior) return replay(prior);
+		if (
+			!timingSafeEqual(Buffer.from(signed), Buffer.from(derivedSignature(id, terms, scope, live)))
+		)
+			return invalid;
+		const resolved = resolveFile(live, rows);
+		if (!resolved) return stale();
+		const bound = wording(resolved.row);
+		if (derivedBlocked(resolved.row, bound)) return invalid;
+		const format = resolved.template.body.input.output_format;
+		return admit(scope, {
+			id,
+			terms,
+			binding,
+			live,
+			lookup,
+			replay,
+			// Derived rows are Poyo.ai-only, so their claim reads no ToAPIs access.
+			termsNow: (revision, feeds, setting, modes) =>
+				derivedTermsFor(live, resolved, bound, revision, feeds, setting, modes),
+			key: live.key,
+			contract: imageJobContract(
+				resolved.row.key,
+				resolved.row.contract,
+				typeof format === "string" ? format : undefined,
+			),
+			send: derivedSend(live, resolved.schemas, resolved.template),
+		});
+	}
+
+	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
+		const resolved = resolveFile(live, rows);
+		if (!resolved) return invalid;
+		const bound = wording(resolved.row);
+		if (derivedBlocked(resolved.row, bound)) return invalid;
+		const tooLarge = limit(live);
+		if (tooLarge) return tooLarge;
+		const [saved, feeds, setting] = await Promise.all([
+			credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model)),
+			loadFeeds(now()),
+			readCleaning().catch(() => null),
+		]);
+		if (!saved || !setting) return unavailable;
+		const result = await stages.reviewAll(
+			scope,
+			live.files.map(({ stage }) => stage),
+			setting.revision,
+		);
+		if ("stale" in result) return stale(result.stale.map((index) => live.files[index].position));
+		const files = live.files.map((file, index) => ({
+			...file,
+			stage: result.reviewed[index].descriptor,
+		}));
+		const reviewed: DerivedFileRequest = {
+			...live,
+			files,
+			slots: live.slots.map((slot, index) => {
+				const file = files.find(({ position }) => position === index + 1);
+				return file ? { kind: "file", stage: file.stage } : slot;
+			}),
+		};
+		const terms = derivedTermsFor(
+			reviewed,
+			resolved,
+			bound,
+			saved.revision,
+			feeds,
+			setting,
+			result.reviewed,
+		);
+		if (!terms) return stale(files.map(({ position }) => position));
+		const id = crypto.randomUUID();
+		return {
+			files: files.map(({ position, stage }) => ({ position, stage })),
+			token: [
+				"derived-file1",
+				id,
+				terms.terms,
+				derivedSignature(id, terms.terms, scope, reviewed),
+			].join("."),
+			quote: terms.quote,
+			editDisclosure: terms.disclosure,
+			wording: bound,
+			requiresConsent: true,
+			acceptUnknown: false,
+		};
+	}
+
 	return {
-		async review(scope: OwnerScope, live: FileRequest) {
+		async review(scope: OwnerScope, live: FileRequest | DerivedFileRequest) {
 			if (closed) return closing;
+			if ("derived" in live) return reviewDerived(scope, live);
 			// R1b's single-file Review is gone; open tabs reload to review files.
 			if (live.version !== 3) return invalid;
 			if (typeof live.token === "string" && live.token.startsWith("file2.")) return invalid;
@@ -471,8 +779,10 @@ export async function createFileQueue(
 		},
 		// While shutting down, Queue sends nothing and answers `closing`, never a refusal,
 		// so a Retry of a claimed request stays available for after the restart.
-		submit: (scope: OwnerScope, live: FileRequest) =>
-			closed ? Promise.resolve(closing) : supervise(submit(scope, live)),
+		submit: (scope: OwnerScope, live: FileRequest | DerivedFileRequest) =>
+			closed
+				? Promise.resolve(closing)
+				: supervise("derived" in live ? submitDerived(scope, live) : submit(scope, live)),
 		async close() {
 			closed = true;
 			while (active.size) await Promise.allSettled(active);

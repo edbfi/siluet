@@ -87,6 +87,108 @@ const seedream = (
 	};
 };
 
+/**
+ * seedream-4-edit `image_urls` (catalog and REST share schema `25ebbc68`): "The total of
+ * image_urls plus n must not exceed 15". `image_urls` keeps `maxItems: 10`, so with Siluet's
+ * pinned `n: 1` all 10 references are allowed. The rule replaces no construct: it adds the check.
+ */
+const seedream4Total = "The total of image_urls plus n must not exceed 15.";
+const seedream4Edit = (source: "catalog" | "rest"): ReviewedRule => ({
+	id: `seedream-4-edit-image-urls-${source}`,
+	model: "seedream-4-edit",
+	source,
+	schemaSha256: "25ebbc685c4f0ae8bb1067ad3a1aa95e9b39b0f6b397eec960db266dbed86eb6",
+	field: "image_urls",
+	constructs: [],
+	quote: seedream4Total,
+	check: (value, body) =>
+		Array.isArray(value) && value.length + (typeof body.n === "number" ? body.n : 1) > 15
+			? "with n exceeds the documented total of 15"
+			: null,
+});
+
+/**
+ * gpt-image-2 and gpt-image-2-edit `size` (both IDs share catalog `c4276e0f` and REST `b3f7168c`):
+ * a prose-only string. "Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`,
+ * `16:9`, `9:16`, `21:9`." Custom sizes follow the pinned page's "Custom Size Constraints" and
+ * "Resolution Rules", quoted in `gptImage2Constraints`. Siluet offers the presets; custom sizes
+ * wait for the class (G6). `auto` refuses any resolution but 1K, and 4K on a preset other than
+ * `16:9`, `9:16` or `21:9` is downgraded to 2K, so it is refused there. `4K` waits for G13
+ * through the Gallery envelope.
+ */
+const gptImage2Presets = [
+	"auto",
+	"1:1",
+	"2:3",
+	"3:2",
+	"4:3",
+	"3:4",
+	"4:5",
+	"5:4",
+	"16:9",
+	"9:16",
+	"21:9",
+];
+const gptImage2FourK = ["16:9", "9:16", "21:9"];
+/** The pinned page's words, at its SHA-256 (page-reviews.json records the same text). */
+export const gptImage2Constraints = [
+	"Images with `size` set to `auto` or without a `size` parameter will always use **1K** resolution",
+	"Both dimensions must be divisible by 16",
+	"Maximum edge length: 3840 pixels",
+	"Aspect ratio: up to 3:1",
+	"Total pixels: between 655,360 and 8,294,400",
+	"Custom size (`WIDTHxHEIGHT`) requires `resolution` to be `2K` or `4K`.",
+	"`4K` applies to `16:9`, `9:16`, `21:9`, or custom sizes with a 3840-pixel edge. All other 4K selections are automatically downgraded to 2K.",
+];
+function gptImage2Size(value: unknown, body: Body) {
+	if (typeof value !== "string") return "must be a string";
+	const fourK = "4K applies only to 16:9, 9:16, 21:9 or a 3840-pixel edge";
+	if (gptImage2Presets.includes(value)) {
+		if (value === "auto" && body.resolution !== undefined && body.resolution !== "1K")
+			return "auto always uses 1K resolution";
+		if (body.resolution === "4K" && !gptImage2FourK.includes(value)) return fourK;
+		return null;
+	}
+	// Siluet sends canonical WIDTHxHEIGHT only.
+	const match = /^([1-9]\d*)x([1-9]\d*)$/.exec(value);
+	if (!match) return "is not a listed size or a canonical WIDTHxHEIGHT";
+	const [width, height] = [Number(match[1]), Number(match[2])];
+	const [long, short] = [Math.max(width, height), Math.min(width, height)];
+	if (width % 16 || height % 16) return "has a side not divisible by 16";
+	if (long > 3840) return "has an edge over 3840 pixels";
+	if (long > 3 * short) return "has an aspect ratio over 3:1";
+	if (width * height < 655_360) return "has fewer than 655,360 pixels";
+	if (width * height > 8_294_400) return "has more than 8,294,400 pixels";
+	if (body.resolution !== "2K" && body.resolution !== "4K") return "needs resolution 2K or 4K";
+	if (body.resolution === "4K" && long !== 3840) return fourK;
+	return null;
+}
+const gptImage2 = (source: "catalog" | "rest", schemaSha256: string): ReviewedRule => ({
+	id: `gpt-image-2-size-${source}`,
+	model: "gpt-image-2",
+	source,
+	schemaSha256,
+	field: "size",
+	constructs: [],
+	quote:
+		"Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`, `16:9`, `9:16`, `21:9`.",
+	page: {
+		url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
+		sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+		quotes: gptImage2Constraints,
+	},
+	check: gptImage2Size,
+	values: gptImage2Presets,
+	custom: { state: "pending", reason: "class not yet qualified: custom size" },
+	combinations: [
+		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// The composer refuses 4K beside the presets the page does not give it.
+		...gptImage2Presets
+			.filter((size) => size !== "auto" && !gptImage2FourK.includes(size))
+			.map((size) => ({ when: { size }, refuses: { resolution: ["4K"] } })),
+	],
+});
+
 export const reviewedRules: readonly ReviewedRule[] = [
 	fluxKlein(
 		"flux-3-klein",
@@ -133,6 +235,10 @@ export const reviewedRules: readonly ReviewedRule[] = [
 		"e25a91ea03ff2feca87b6c7b1ff3922cdd11e5f2304ab1ba7a0e93791f5be06b",
 		["2K", "3K"],
 	),
+	seedream4Edit("catalog"),
+	seedream4Edit("rest"),
+	gptImage2("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
+	gptImage2("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
 ];
 
 /**
@@ -160,6 +266,8 @@ export type ReviewedOverride = {
 const nanoBanana2 = "08d834071d42fee8adfe8b1e46f4b35b5ba499025ddb2f59dc3e8d6bff6800b4";
 const nanoBanana2New = "5d0437e8c9ea8b71bff776cbec0f3ff9dd062c622e34614d5d972abc32f4a663";
 const proAuto = "Nano Banana Pro also supports `auto`";
+const proFourteen = "Nano Banana Pro edit supports up to 14 images";
+const newFourteen = "supports up to 14 images";
 const officialSizes =
 	"`nano-banana-2-official` also supports `auto`, `4:1`, `1:4`, `8:1`, and `1:8`";
 const officialResolution = "`nano-banana-2-official` also supports `0.5K`";
@@ -288,6 +396,8 @@ export type QualifierDisposition = {
 	readonly quote: string;
 	readonly applies:
 		| { readonly to: "narrowed"; readonly models: readonly string[] }
+		/** A reference maximum that applies only to the named models, each with its bound note. */
+		| { readonly to: "documented-max"; readonly models: readonly string[] }
 		| { readonly to: "every-model"; readonly reason: string }
 		| { readonly to: "slice"; readonly slice: string; readonly reason: string };
 };
@@ -304,6 +414,16 @@ const every = (
 	quote: string,
 	reason: string,
 ): QualifierDisposition => ({ schemaSha256, path, quote, applies: { to: "every-model", reason } });
+const documentedMax = (
+	schemaSha256: string,
+	quote: string,
+	models: readonly string[],
+): QualifierDisposition => ({
+	schemaSha256,
+	path: "properties/image_urls",
+	quote,
+	applies: { to: "documented-max", models },
+});
 const later = (
 	schemaSha256: string,
 	path: string,
@@ -318,11 +438,18 @@ const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f
 const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6fc1";
 
 export const qualifierDispositions: readonly QualifierDisposition[] = [
-	// Images (G4 narrows its own rows; edits and closed-schema rows wait for G5 and G6).
+	// Images (G4 and G5 narrow their own rows; closed-schema rows wait for G6).
 	...["enable_web_search", "output_format"].map((field) =>
 		narrowed(nanoBanana2, `properties/${field}`, proOnly, ["nano-banana-2", "nano-banana-2-edit"]),
 	),
 	narrowed(nanoBanana2, "properties/size", proAuto, ["nano-banana-2", "nano-banana-2-edit"]),
+	// 14 references apply to nano-banana-pro-edit only; nano-banana-2-edit stays undocumented.
+	documentedMax(nanoBanana2, proFourteen, ["nano-banana-pro-edit"]),
+	// Both edit IDs on the hash take up to 14; text-to-image sends none.
+	documentedMax(nanoBanana2New, newFourteen, [
+		"nano-banana-2-new-edit",
+		"nano-banana-2-official-edit",
+	]),
 	...["seed", "output_format"].map((field) =>
 		narrowed(nanoBanana2New, `properties/${field}`, officialOnly, [
 			"nano-banana-2-new",
@@ -367,19 +494,17 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"Only allowed when output_format is jpeg or webp",
 		"a cross-field rule on Flare and Sunburst alike (G6)",
 	),
-	later(
+	every(
 		"cd875db0230a102f2a6c5409dc30165973e7225fc4aac8953858113aa3b859c7",
 		"properties/image_urls",
 		"Only the first image is used",
-		"G5",
-		"applies to edits",
+		"both Kontext edit IDs take exactly one reference, and text-to-image sends none",
 	),
-	later(
+	every(
 		"43b01090d5928aa2cad963a49e9a17cd4d4f8f9dccce4ceb1caefb1fbb671813",
 		"properties/image_urls",
 		"Required for seedream-5.0-flash-edit only",
-		"G5",
-		"applies to edits; text-to-image sends no image_urls",
+		"the edit ID requires 1–10 references, and text-to-image sends none",
 	),
 	later(
 		"e420a101c689154810200e98c3f55b2498e1af3a5c89fe1fcf4ebb5771038778",
@@ -480,6 +605,14 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"G8",
 		"applies to frame modes",
 	),
+	...["reference_audio_urls", "reference_image_urls", "reference_video_urls"].map((field) =>
+		every(
+			"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+			`properties/${field}`,
+			"Supports up to",
+			"a reference limit both Seedance 2 IDs share",
+		),
+	),
 	later(
 		"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
 		"properties/resolution",
@@ -504,6 +637,73 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 	),
 ];
 
+/**
+ * A reviewed reading of one edit row's `image_urls` description: its documented maximum where no
+ * `maxItems` states it, or a promise that the references are used in order. It binds its source,
+ * that source's schema digest, the model and the operation; the quote must stand in that
+ * source's `image_urls` description. Any other note is stale and derivation fails.
+ */
+export type ReferenceNote = {
+	readonly source: "catalog" | "rest";
+	readonly schemaSha256: string;
+	readonly model: string;
+	readonly operation: string;
+	readonly quote: string;
+	readonly documentedMax?: number;
+	readonly order?: true;
+};
+
+const kleinOrder = "Reference images in prompt order";
+const wan27 = "1a659ddcd1a18ba409b9b4d5facc9ca53d5eecbbb0795099986f14c8afb37727";
+const wan27Pro = "b425a74d40ae800550a2f901c4651f97e6a086db8f0ab7791db64eeab7fd3d6a";
+const ordered = (
+	model: string,
+	quote: string,
+	digests: Readonly<Record<"catalog" | "rest", string>>,
+): ReferenceNote[] =>
+	(["catalog", "rest"] as const).map((source) => ({
+		source,
+		schemaSha256: digests[source],
+		model,
+		operation: "reference-image-edit",
+		quote,
+		order: true,
+	}));
+
+export const reviewedReferenceNotes: readonly ReferenceNote[] = [
+	...ordered("flux-3-klein-edit", kleinOrder, {
+		catalog: "d9cc07c5812aa2771d9804ef771e0608172db1a5acfcf77ca2883bfe5320ce57",
+		rest: "100d9e6596b34decbca5f04ef3481b341841fef3ca946b2aabbcd3b5a3f9c2c4",
+	}),
+	// Each Wan 2.7 schema is the same in both sources.
+	...ordered("wan-2.7-image", "Order matters", {
+		catalog: wan27,
+		rest: wan27,
+	}),
+	...ordered("wan-2.7-image-pro", "Order matters", {
+		catalog: wan27Pro,
+		rest: wan27Pro,
+	}),
+	{
+		source: "catalog",
+		schemaSha256: nanoBanana2,
+		model: "nano-banana-pro-edit",
+		operation: "reference-image-edit",
+		quote: proFourteen,
+		documentedMax: 14,
+	},
+	...["nano-banana-2-new-edit", "nano-banana-2-official-edit"].map(
+		(model): ReferenceNote => ({
+			source: "catalog",
+			schemaSha256: nanoBanana2New,
+			model,
+			operation: "reference-image-edit",
+			quote: newFourteen,
+			documentedMax: 14,
+		}),
+	),
+];
+
 /** Where a one-output quote stands, bound to the digest of the source it was read from. */
 export type OutputSource =
 	/** The model's OpenAPI spec's `info.description`, at the spec's manifest SHA-256. */
@@ -520,15 +720,32 @@ export type OutputNote = {
 	readonly operation: string;
 	readonly quote: string;
 	readonly source: OutputSource;
+	/** The output type the quote states, for a mode with no `output_format` option. */
+	readonly expected?: "png";
 };
 
 const openapiInfo = (path: string, sha256: string) =>
 	({ kind: "openapi-info", spec: `/api-manual/image-series/${path}.json`, sha256 }) as const;
 
-// The eleven rows the G4 plan lists as conditional on their model page stay without a note.
-// Their pages are pinned in page-reviews.json: ten are silent on the output count, and
-// gpt-image-2's states one output but the row is held (`outputHolds`).
+// The conditional rows' pages are pinned in page-reviews.json, per operation. Each is silent on
+// the output count but gpt-image-2's: "Each request returns a single image", for both modes.
+const gptImage2Page = {
+	kind: "page",
+	url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
+	sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+} as const;
 export const outputNotes: readonly OutputNote[] = [
+	...(
+		[
+			["gpt-image-2", "text-to-image"],
+			["gpt-image-2-edit", "reference-image-edit"],
+		] as const
+	).map(([model, operation]) => ({
+		model,
+		operation,
+		quote: "Each request returns a single image.",
+		source: gptImage2Page,
+	})),
 	{
 		model: "qwen-image-2.1",
 		operation: "text-to-image",
@@ -547,14 +764,31 @@ export const outputNotes: readonly OutputNote[] = [
 			"767b459336c42f30a351e70ec65fbb3a0e0536f4bc147e953416b48dabab2e1b",
 		),
 	},
+	// The transparent PNG is its one output, at the input's size (G5 places the row; G6 queues it).
+	{
+		model: "bria-rmbg-3.0",
+		operation: "image-background-removal",
+		quote: "removes the background from one image and returns a transparent PNG at the input size",
+		expected: "png",
+		source: openapiInfo(
+			"bria-rmbg-3-0",
+			"06544075ddab1b371327bd46b42d7c7ed1024779853a9cafd62bb90a7835436e",
+		),
+	},
 ];
 
 /**
- * Rows whose page states one output but which stay pending for a reviewed reason. gpt-image-2:
- * "Images with `size` set to `auto` or without a `size` parameter will always use 1K resolution,
- * regardless of the `resolution` parameter." Its `size` is prose-only (question 11), so the row
- * would offer a `resolution` Poyo.ai ignores.
+ * Operations whose sources state no output count for that mode, held by an open question, by
+ * `model operation`. Question 6: no qwen-image-3 source states a count. Question 9: "generates one
+ * image from text, combines up to 10 reference images" (`qwen-image-2.1`) and "generates one
+ * image from text or edits 1 to 10 reference images" (`seedream-5.0-flash`) put one image with
+ * generation only.
  */
-export const outputHolds: Readonly<Record<string, string>> = {
-	"gpt-image-2": "size not typed (question 11)",
+export const outputQuestions: Readonly<Record<string, number>> = {
+	"qwen-image-3 text-to-image": 6,
+	"qwen-image-3 reference-image-edit": 6,
+	"qwen-image-3-pro text-to-image": 6,
+	"qwen-image-3-pro reference-image-edit": 6,
+	"qwen-image-2.1 reference-image-edit": 9,
+	"seedream-5.0-flash-edit reference-image-edit": 9,
 };

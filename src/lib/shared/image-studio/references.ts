@@ -11,7 +11,11 @@ export type LocalReference = { kind: "file"; file: File };
 export type RemoteReference = { kind: "url"; url: string; hostname: string };
 export type SeedreamReference = LocalReference | RemoteReference;
 
-export const maxSeedreamReferences = 10;
+/**
+ * Siluet's reference cap: the most references one edit sends, where no larger documented maximum
+ * is qualified (D5, G6b). Seedream 5.5 and every derived row take at most this many.
+ */
+export const referenceCap = 10;
 export const publicReferenceUrlError =
 	"Enter a public HTTP or HTTPS URL without a username or password.";
 

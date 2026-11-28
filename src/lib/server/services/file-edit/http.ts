@@ -102,7 +102,10 @@ const statusFor = {
 	duplicate: 400,
 } as const;
 
-/** Review or Queue one Seedream edit with ordered staged files and public URLs. */
+/**
+ * Review or Queue one edit, Seedream 5.5 or a derived Poyo.ai row, with ordered staged files and
+ * public URLs.
+ */
 export async function fileAction(event: RequestEvent, operation: "review" | "submit") {
 	if (event.request.headers.get("content-type")?.split(";")[0] !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });

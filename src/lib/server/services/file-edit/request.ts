@@ -1,17 +1,45 @@
-import { filePlaceholder, type StageDescriptor } from "../../../shared/image-studio/file-edit";
-import { maxSeedreamReferences } from "../../../shared/image-studio/references";
+import type { DerivedDraft } from "../../../shared/image-studio/derived";
+import {
+	filePlaceholder,
+	type StageDescriptor,
+	slotPlaceholder,
+} from "../../../shared/image-studio/file-edit";
+import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
+import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
+import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import { isRecord } from "../../providers/connection-check";
+import type { ReviewedImageRequest } from "../../providers/image-job";
+import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
+
+/**
+ * What a file request sends once its uploads return: the edit with every slot's URL, in slot
+ * order, or null when the filled body no longer validates. A request may also check each upload
+ * receipt against its slot's constraint before the receipt is stored.
+ */
+export type FileSend = {
+	readonly build: (urls: readonly string[]) => ReviewedImageRequest | null;
+	readonly accepts?: (position: number, url: string) => boolean;
+};
+
+/** What the dispatcher reads of a claimed file request: its slots, files, provider and send. */
+export type FileDispatch = {
+	readonly input: { readonly provider: FileRequest["input"]["provider"] };
+	readonly slots: readonly OrderedReference[];
+	readonly files: readonly { position: number; stage: StageDescriptor }[];
+} & FileSend;
+
+/** Seedream's builder: its reviewed edit with each slot's URL in place. */
+const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSend => ({
+	build: (urls) => buildSeedreamRequest(input, (_reference, index) => urls[index]),
+});
 
 /** One ordered reference: a public URL as typed, or a staged local file. */
 export type OrderedReference =
 	| { kind: "url"; url: string }
 	| { kind: "file"; stage: StageDescriptor };
 const placeholderHost = new URL(filePlaceholder).hostname;
-
-/** The placeholder a file slot's URL takes until its upload returns a hosted URL. */
-export const slotPlaceholder = (position: number) => `${filePlaceholder}#${position}`;
 
 const sortedOptions = (options: unknown) =>
 	Object.fromEntries(
@@ -75,6 +103,7 @@ function parseR1bBody(value: Record<string, unknown>) {
 	if (!live) return null;
 	return {
 		...live,
+		...seedreamSend(live.input),
 		version: 2 as const,
 		draft: {
 			operation: draft.operation,
@@ -89,24 +118,30 @@ function parseR1bBody(value: Record<string, unknown>) {
 }
 
 /**
- * Parse a file Review or Queue body: one Seedream edit with 1–10 ordered references, each
- * a public URL or a staged file, at least one file, one request and zero retries. Each file
- * slot carries its own seven-key stage. Duplicates answer with their positions before any
- * URL is parsed.
+ * A derived Poyo.ai edit with at least one local file, parsed by shape alone: Review and a new
+ * claim resolve its row and template, and a claimed job replays without one. Its draft signs
+ * each file slot by position (`{kind: "file"}`); the stages are signed beside it.
  */
-export function parseFileRequest(value: unknown): FileRequest | Duplicate | null {
-	if (!isRecord(value)) return null;
-	if ("stage" in value) return parseR1bBody(value);
-	const draft = value.draft;
-	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;
-	const references: unknown[] = draft.references;
-	if (references.length < 1 || references.length > maxSeedreamReferences) return null;
+export type DerivedFileRequest = {
+	readonly derived: true;
+	readonly version: 3;
+	readonly key: QueueKey;
+	readonly draft: DerivedDraft;
+	readonly slots: OrderedReference[];
+	readonly files: { position: number; stage: StageDescriptor }[];
+	readonly input: { readonly provider: "poyo"; readonly model: string };
+	readonly acceptUnknown: boolean;
+	readonly token: unknown;
+};
+
+/** The slots of an ordered body: public URLs and staged files, in order. */
+function orderedSlots(references: unknown[], urlKeys: readonly string[]) {
 	const slots: OrderedReference[] = [];
 	for (const reference of references) {
 		if (!isRecord(reference)) return null;
 		const keys = Object.keys(reference).sort().join();
 		if (reference.kind === "url" && typeof reference.url === "string") {
-			if (keys !== "kind,url" && keys !== "hostname,kind,url") return null;
+			if (!urlKeys.includes(keys)) return null;
 			if (reference.hostname !== undefined && typeof reference.hostname !== "string") return null;
 			slots.push({ kind: "url", url: reference.url.trim() });
 		} else if (reference.kind === "file" && keys === "kind,stage") {
@@ -115,6 +150,13 @@ export function parseFileRequest(value: unknown): FileRequest | Duplicate | null
 			slots.push({ kind: "file", stage });
 		} else return null;
 	}
+	return slots;
+}
+
+/** Slots with at least one file, no repeat and no URL standing in for an upload. */
+function checkedSlots(
+	slots: OrderedReference[],
+): { files: { position: number; stage: StageDescriptor }[] } | Duplicate | null {
 	const files = slots.flatMap((slot, index) =>
 		slot.kind === "file" ? [{ position: index + 1, stage: slot.stage }] : [],
 	);
@@ -125,7 +167,71 @@ export function parseFileRequest(value: unknown): FileRequest | Duplicate | null
 	for (const slot of slots)
 		if (slot.kind === "url" && URL.parse(slot.url)?.hostname.replace(/\.$/, "") === placeholderHost)
 			return null;
-	return orderedRequest(value, draft, slots, files);
+	return { files };
+}
+
+function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | Duplicate | null {
+	const shape = derivedShape(
+		value,
+		(references) =>
+			Array.isArray(references) && references.length >= 1 && references.length <= referenceCap,
+	);
+	if (!shape) return null;
+	const references = (shape.draft.references ?? []) as unknown[];
+	const slots = orderedSlots(references, ["kind,url"]);
+	if (!slots) return null;
+	// Each URL slot is sent as it stands, so it must already be the public URL the draft checks.
+	for (const reference of references)
+		if (
+			isRecord(reference) &&
+			reference.kind === "url" &&
+			parseReferenceUrl(String(reference.url))?.url !== reference.url
+		)
+			return null;
+	const checked = checkedSlots(slots);
+	if (!checked || "error" in checked) return checked;
+	return {
+		derived: true,
+		version: 3,
+		key: shape.key,
+		draft: {
+			...shape.draft,
+			references: slots.map((slot) =>
+				slot.kind === "url" ? { kind: "url", url: slot.url } : { kind: "file" },
+			),
+		},
+		slots,
+		files: checked.files,
+		input: { provider: "poyo", model: shape.key.model },
+		acceptUnknown: value.acceptUnknown as boolean,
+		token: value.token,
+	};
+}
+
+/**
+ * Parse a file Review or Queue body: one edit with 1–10 ordered references, each a public URL
+ * or a staged file, at least one file, one request and zero retries. Each file slot carries its
+ * own seven-key stage. A body whose draft names its model is a derived Poyo.ai edit; any other is a
+ * Seedream edit. A Seedream body's duplicates answer with their positions before any URL is
+ * parsed; a derived body's URL slots must first be canonical public URLs.
+ */
+export function parseFileRequest(
+	value: unknown,
+): FileRequest | DerivedFileRequest | Duplicate | null {
+	if (!isRecord(value)) return null;
+	// A Seedream body carries its released key too; only a derived draft names its model.
+	if ("operationKey" in value && isRecord(value.draft) && "model" in value.draft)
+		return parseDerivedFile(value);
+	if ("stage" in value) return parseR1bBody(value);
+	const draft = value.draft;
+	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;
+	const references: unknown[] = draft.references;
+	if (references.length < 1 || references.length > referenceCap) return null;
+	const slots = orderedSlots(references, ["kind,url", "hostname,kind,url"]);
+	if (!slots) return null;
+	const checked = checkedSlots(slots);
+	if (!checked || "error" in checked) return checked;
+	return orderedRequest(value, draft, slots, checked.files);
 }
 
 function orderedRequest(
@@ -142,6 +248,7 @@ function orderedRequest(
 	if (!live) return null;
 	return {
 		...live,
+		...seedreamSend(live.input),
 		version: 3 as const,
 		draft: {
 			operation: draft.operation,

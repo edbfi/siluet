@@ -303,6 +303,12 @@ export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] 
 		.map((queued) => ({ key: queued.key, offered: queueRowOffered(queued) }));
 }
 
+/** The reasons one key of a row is pending: the row's own, then its operation's output reason. */
+const keyReasons = (row: DerivedRow, operation: string) => [
+	...row.pending,
+	...(row.outputPending?.[operation] ? [row.outputPending[operation]] : []),
+];
+
 const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
 	a.provider === b.provider &&
 	a.model === b.model &&
@@ -330,11 +336,14 @@ export function optionObligations(
 		reason: "the catalog and the API schema disagree",
 		question: 8,
 	}));
+	// The key's own reasons: the row's, then its operation's output reason. An option on a key
+	// held by an output question is pending with it, not unknown.
+	const reasons = keyReasons(row, key.operation);
 	const blocked = (values: string): CoverageItem | null =>
 		option.gap
 			? { ...base, values, ...option.gap }
-			: row.pending.length
-				? { ...base, values, state: "pending", reason: row.pending.join("; ") }
+			: reasons.length
+				? { ...base, values, state: "pending", reason: reasons.join("; ") }
 				: null;
 	if (option.kind === "count") {
 		// `n: 1` is pinned. Shared counts above one are Phase 3 multi-output; a count with no
@@ -413,6 +422,56 @@ export function optionObligations(
 	return items;
 }
 
+/** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
+export const elementsFamily = p3("character and object elements");
+
+/**
+ * The obligations of one key's media inputs that the full contract documents (spec, "Option
+ * obligations"). A reference edit counts its references once: a covered key only its tail above
+ * Siluet's cap (undocumented: question 11; documented above 10: G6b), and any other key its whole
+ * range, pending with its key's reasons. Kling image elements are a Phase 3 item on every key.
+ */
+export function inputObligations(
+	key: Key & { verified: boolean },
+	row: DerivedRow,
+	slice: string,
+	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
+): CoverageItem[] {
+	const items: CoverageItem[] = [];
+	const { references } = row;
+	if (references && key.operation === "reference-image-edit") {
+		const base = { ...key, slice, option: references.wire };
+		const { min, max, documentedMax } = references;
+		if (!covered) {
+			const reasons = keyReasons(row, key.operation);
+			items.push({
+				...base,
+				values: `${min}–${documentedMax ?? "…"}`,
+				state: "pending",
+				reason: reasons.length ? reasons.join("; ") : slice,
+			});
+		} else if (documentedMax === null)
+			items.push({
+				...base,
+				values: `${max + 1}–…`,
+				state: "unknown",
+				reason: "Poyo.ai does not document how many references this model accepts",
+				question: 11,
+			});
+		else if (documentedMax > max)
+			items.push({
+				...base,
+				values: `${max + 1}–${documentedMax}`,
+				state: "pending",
+				reason: "G6b: more than 10 references",
+			});
+	}
+	if (row.media === "image")
+		for (const input of row.inputs.filter((name) => /^(kling_)?elements$/.test(name)))
+			items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
+	return items;
+}
+
 export function coverage({
 	rows = deriveRows(),
 	offered = verifiedOptions(rows),
@@ -438,13 +497,22 @@ export function coverage({
 			});
 		else if (slice.startsWith("Q ·"))
 			items.push({ ...key, slice, state: "unknown", reason: slice, question: slice.slice(4) });
-		else
-			items.push({
-				...key,
-				slice,
-				state: "pending",
-				reason: row?.pending.length ? `${slice}; ${row.pending.join("; ")}` : slice,
-			});
+		else {
+			// Question 9 is the one output reason no slice owns: its key is unknown with it. Others
+			// (question 6, a reviewed hold, a silent page) wait for their slices and stay pending.
+			const output = row?.outputPending?.[key.operation];
+			const reasons = row ? keyReasons(row, key.operation) : [];
+			items.push(
+				output && /: question 9$/.test(output)
+					? { ...key, slice, state: "unknown", reason: output, question: 9 }
+					: {
+							...key,
+							slice,
+							state: "pending",
+							reason: reasons.length ? `${slice}; ${reasons.join("; ")}` : slice,
+						},
+			);
+		}
 		if (row) {
 			const choices = (eligible ? [eligible] : offered).find(
 				(entry) =>
@@ -455,6 +523,7 @@ export function coverage({
 			const covered = key.verified ? "verified" : eligible ? "contract-covered" : null;
 			for (const option of row.options)
 				items.push(...optionObligations(key, row, option, choices, slice, covered));
+			items.push(...inputObligations(key, row, slice, covered));
 		} else if (key.verified)
 			items.push({
 				...key,

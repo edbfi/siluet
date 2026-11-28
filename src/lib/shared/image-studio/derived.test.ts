@@ -9,15 +9,22 @@ import { reviewedRules } from "../media-catalog/rules";
 import { type RowSchemas, type Schema, validateBody } from "../media-catalog/schema";
 import {
 	buildDerivedRequest,
+	buildDerivedTemplate,
 	createDerivedDraft,
 	type DerivedDraft,
+	fillTemplate,
 	validateDerivedDraft,
 } from "./derived";
+import { slotPlaceholder } from "./file-edit";
+import { createImageReview } from "./review";
 
 const rows = projection.rows as unknown as QueueRow[];
-const row = (model: string) => {
-	const found = rows.find((entry) => entry.key.model === model);
-	if (!found) throw new Error(`${model} is not a queue row.`);
+/** A queue row by its full key, never by projection order. */
+const row = (model: string, operation: QueueRow["key"]["operation"] = "text-to-image") => {
+	const found = rows.find(
+		(entry) => entry.key.model === model && entry.key.operation === operation,
+	);
+	if (!found) throw new Error(`${model} ${operation} is not a queue row.`);
 	return found;
 };
 const prompt = "A lighthouse on a cliff at dusk";
@@ -47,6 +54,178 @@ const qwen: QueueRow = {
 	combinations: [{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } }],
 	d4: { d4: "declared" },
 };
+
+// Fresh fixture edit rows on the wan-2.7-image and flux-3-klein-edit schemas: ordered 1–4 and
+// 1–10 references, as their rows derive them. The shipped row promises order without its quote.
+const edit = (base: QueueRow, model: string, max: number): QueueRow => ({
+	...base,
+	key: { ...base.key, model, operation: "reference-image-edit" },
+	references: {
+		wire: "image_urls",
+		min: 1,
+		max,
+		documentedMax: max,
+		order: { promised: true },
+	},
+	rateKey: null,
+});
+const wanEdit = edit(row("wan-2.7-image"), "wan-2.7-image", 4);
+const kleinEdit = edit(
+	{
+		...row("flux-3-klein"),
+		fields: row("flux-3-klein").fields.filter(({ wire }) => wire !== "size"),
+	},
+	"flux-3-klein-edit",
+	10,
+);
+const editDraft = (target: QueueRow, references: unknown, change: object = {}) => ({
+	...createDerivedDraft(target),
+	prompt,
+	references,
+	...change,
+});
+
+test("an edit draft is strict: its range, at most 10 local files, no duplicates and only public URLs", () => {
+	expect(createDerivedDraft(wanEdit)).toMatchObject({
+		operation: "reference-image-edit",
+		references: [],
+	});
+	expect(errors(wanEdit, editDraft(wanEdit, urls(1)))).toBeNull();
+	expect(errors(wanEdit, editDraft(wanEdit, urls(4)))).toBeNull();
+	for (const count of [0, 5])
+		expect(errors(wanEdit, editDraft(wanEdit, urls(count)))).toEqual({
+			references: "Add 1–4 reference images.",
+		});
+	// A row that takes exactly one reference names one count, not a range.
+	const oneEdit = edit(row("wan-2.7-image"), "fixture-one-reference", 1);
+	expect(errors(oneEdit, editDraft(oneEdit, urls(0)))).toEqual({
+		references: "Add 1 reference image.",
+	});
+	expect(errors(wanEdit, editDraft(wanEdit, [...urls(1), ...urls(1)]))).toEqual({
+		references: "Reference image 2 repeats reference image 1.",
+	});
+	for (const url of [
+		"http://localhost/a.png",
+		"https://user:pass@media.example.com/a.png",
+		"ftp://media.example.com/a.png",
+		slotPlaceholder(1),
+	])
+		expect(errors(wanEdit, editDraft(wanEdit, [{ kind: "url", url }]))).toEqual({
+			references:
+				"Reference image 1. Enter a public HTTP or HTTPS URL without a username or password.",
+		});
+	// Local files take their slots; ten at most, and more than the row's range is refused.
+	const files = (count: number) => Array.from({ length: count }, () => ({ kind: "file" }));
+	expect(errors(kleinEdit, editDraft(kleinEdit, [...urls(1), ...files(9)]))).toBeNull();
+	expect(errors(kleinEdit, editDraft(kleinEdit, files(11)))).toEqual({
+		references: "Add 1–10 reference images.",
+	});
+	for (const bad of [
+		{ kind: "file", name: "x" },
+		{ kind: "url" },
+		"https://media.example.com/a.png",
+	])
+		expect(errors(wanEdit, editDraft(wanEdit, [bad]))).toEqual({
+			references:
+				"Reference image 1. Enter a public HTTP or HTTPS URL without a username or password.",
+		});
+	// A text-to-image row takes no references, and an edit row needs them.
+	expect(errors(row("wan-2.7-image"), { ...draft("wan-2.7-image"), references: urls(1) })).toEqual({
+		draft: "Choose an image model and its options again.",
+	});
+	const { references: _references, ...bare } = editDraft(wanEdit, urls(1));
+	expect(errors(wanEdit, bare)).toEqual({ draft: "Choose an image model and its options again." });
+});
+
+test("an edit sends image_urls in slot order with n: 1; a file slot holds its placeholder until filled", () => {
+	const valid = validateDerivedDraft(wanEdit, editDraft(wanEdit, urls(3)));
+	if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
+	expect(buildDerivedRequest(wanEdit, valid.draft).body.input).toEqual({
+		prompt,
+		...valid.draft.options,
+		image_urls: urls(3).map(({ url }) => url),
+		n: 1,
+		enable_safety_checker: false,
+	});
+	const mixed = validateDerivedDraft(
+		kleinEdit,
+		editDraft(kleinEdit, [{ kind: "file" }, ...urls(1), { kind: "file" }]),
+	);
+	if (!mixed.ok) throw new Error(JSON.stringify(mixed.errors));
+	// A request with file slots is only a template.
+	expect(() => buildDerivedRequest(kleinEdit, mixed.draft)).toThrow("upload");
+	const template = buildDerivedTemplate(kleinEdit, mixed.draft);
+	expect(template.body.input.image_urls).toEqual([
+		slotPlaceholder(1),
+		"https://media.example.com/0.png",
+		slotPlaceholder(3),
+	]);
+	const filled = fillTemplate(template, {
+		1: "https://files.poyo.ai/a.png",
+		3: "https://files.poyo.ai/c.png",
+	});
+	expect(filled?.body.input.image_urls).toEqual([
+		"https://files.poyo.ai/a.png",
+		"https://media.example.com/0.png",
+		"https://files.poyo.ai/c.png",
+	]);
+	expect(fillTemplate(template, { 1: "https://files.poyo.ai/a.png" })).toBeNull();
+	// Filling never changes the template itself.
+	expect(template.body.input.image_urls?.[0]).toBe(slotPlaceholder(1));
+});
+
+const bria: QueueRow = {
+	...row("seedream-5.0-flash"),
+	key: {
+		...row("seedream-5.0-flash").key,
+		model: "fixture-removal",
+		operation: "image-background-removal",
+	},
+	prompt: { min: 1, max: 2000, documented: true, optional: true },
+	count: null,
+	fields: [],
+	combinations: [],
+	formats: null,
+	references: {
+		wire: "image_urls",
+		min: 1,
+		max: 1,
+		documentedMax: 1,
+		order: { caveat: true },
+	},
+	rateKey: null,
+};
+
+test("an optional prompt is omitted when empty, and kept within its limit when given", () => {
+	const empty = validateDerivedDraft(bria, editDraft(bria, urls(1), { prompt: "  " }));
+	if (!empty.ok) throw new Error(JSON.stringify(empty.errors));
+	const request = buildDerivedRequest(bria, empty.draft);
+	expect(request.body.input).toEqual({
+		image_urls: ["https://media.example.com/0.png"],
+		enable_safety_checker: false,
+	});
+	// A closed-absent row omits the D4 field.
+	const closed = { ...bria, d4: { d4: "closed-absent", closedBy: "api" } } as QueueRow;
+	expect(buildDerivedRequest(closed, empty.draft).body.input).toEqual({
+		image_urls: ["https://media.example.com/0.png"],
+	});
+	expect(errors(bria, editDraft(bria, urls(1), { prompt: "𝄞".repeat(2000) }))).toBeNull();
+	expect(errors(bria, editDraft(bria, urls(1), { prompt: "a".repeat(2001) }))).toEqual({
+		prompt: "Use up to 2,000 characters for this model, or leave the prompt empty.",
+	});
+	// Review of a body without a prompt redacts nothing and does not throw.
+	const review = createImageReview(
+		{
+			provider: "poyo",
+			operation: "edit",
+			references: [
+				{ kind: "url", url: "https://media.example.com/0.png", hostname: "media.example.com" },
+			],
+		},
+		request,
+	);
+	expect(JSON.stringify(review)).not.toContain("media.example.com/0.png");
+});
 
 test("a new draft starts on each field's preselected value and leaves an optional seed out", () => {
 	expect(createDerivedDraft(row("seedream-4.5"))).toEqual({
@@ -195,28 +374,54 @@ const pinned = (model: string): RowSchemas => {
 	};
 };
 
+const urls = (count: number) =>
+	Array.from({ length: count }, (_, i) => ({
+		kind: "url" as const,
+		url: `https://media.example.com/${i}.png`,
+	}));
+
+/** Each body a row can start from: one per text-to-image draft, and the fewest and most references of an edit. */
+function startingBodies(target: QueueRow) {
+	const counts = target.references ? [target.references.min, target.references.max] : [undefined];
+	return counts.map((count) => {
+		const value = {
+			...createDerivedDraft(target),
+			prompt,
+			...(count !== undefined && { references: urls(count) }),
+		};
+		const result = validateDerivedDraft(target, value);
+		if (!result.ok) throw new Error(`${target.key.model}: ${JSON.stringify(result.errors)}`);
+		return buildDerivedRequest(target, result.draft).body.input;
+	});
+}
+
 test("every queue row's built body validates against both of its schemas", () => {
 	const bound = schemas as unknown as {
 		rows: Record<string, { catalog: string; rest: string | null }>;
 		schemas: Record<string, Schema>;
 	};
 	for (const target of rows) {
-		const result = validateDerivedDraft(target, draft(target.key.model));
-		if (!result.ok) throw new Error(`${target.key.model}: ${JSON.stringify(result.errors)}`);
-		const { body } = buildDerivedRequest(target, result.draft);
-		const { catalog: c, rest: r } = bound.rows[`${target.key.model} text-to-image`];
-		expect([
-			target.key.model,
-			validateBody(
-				{
-					catalog: { schema: bound.schemas[c], sha256: c },
-					rest: r ? { schema: bound.schemas[r], sha256: r } : null,
-				},
-				body.input,
-				reviewedRules,
-			),
-		]).toEqual([target.key.model, []]);
+		const { catalog: c, rest: r } = bound.rows[`${target.key.model} ${target.key.operation}`];
+		for (const body of startingBodies(target))
+			expect([
+				target.key.model,
+				validateBody(
+					{
+						catalog: { schema: bound.schemas[c], sha256: c },
+						rest: r ? { schema: bound.schemas[r], sha256: r } : null,
+					},
+					body,
+					reviewedRules,
+				),
+			]).toEqual([target.key.model, []]);
 	}
+	// Fixture edit rows on pinned schemas exercise the edit branch: both counts validate.
+	for (const target of [wanEdit, kleinEdit])
+		for (const body of startingBodies(target))
+			expect([
+				target.key.model,
+				validateBody(pinned(target.key.model), body, reviewedRules),
+			]).toEqual([target.key.model, []]);
 	// qwen-image-2.1's own schemas refuse the fixture's refused pair as well.
 	expect(
 		validateBody(pinned("qwen-image-2.1"), {

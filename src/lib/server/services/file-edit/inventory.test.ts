@@ -77,7 +77,7 @@ async function setup(seedream = false) {
 	const request = parsedRequest(orderedBody(draft, [stage]));
 	const reviewed = async () => {
 		const review = await api.review(scope, request);
-		if (!("token" in review)) throw new Error("Missing file Review");
+		if (!("token" in review) || !("access" in review)) throw new Error("Missing file Review");
 		return { review, click: () => api.submit(scope, clickFor(request, review)) };
 	};
 	return { api, inventory, reviewed, credentials };

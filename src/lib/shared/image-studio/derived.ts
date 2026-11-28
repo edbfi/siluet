@@ -1,17 +1,25 @@
-// The composer draft and wire request of a Queue-eligible derived Poyo.ai text-to-image row
-// (poyo-queue.json). The browser and the server validate the same draft against the same row:
-// strict keys, offered values only, the row's combinations and its prompt limits. The server
-// then re-validates the serialized body against both pinned schemas.
-import type { QueueField, QueueRow } from "../media-catalog/queue-row";
+// The composer draft and wire request of a Queue-eligible derived Poyo.ai image row
+// (poyo-queue.json): text-to-image, or an edit with ordered references. The browser and the
+// server validate the same draft against the same row: strict keys, offered values only, the
+// row's combinations, its prompt limits and its reference range. The server then re-validates
+// the serialized body against both pinned schemas.
+import type { QueueField, QueueOperation, QueueRow } from "../media-catalog/queue-row";
+import { filePlaceholder, slotPlaceholder } from "./file-edit";
+import { parseReferenceUrl, publicReferenceUrlError } from "./references";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
+/** One ordered reference: a public URL, or a local file staged and uploaded before the edit. */
+export type DerivedReference = { kind: "url"; url: string } | { kind: "file" };
+
 export type DerivedDraft = {
 	model: string;
-	operation: "text-to-image";
+	operation: QueueOperation;
 	prompt: string;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Json>;
+	/** The ordered references, on a row that sends them. */
+	references?: DerivedReference[];
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -19,6 +27,7 @@ export type DerivedValidation = { ok: true; draft: DerivedDraft } | { ok: false;
 
 const submitUrl = "https://api.poyo.ai/api/generate/submit";
 const draftKeys = ["model", "operation", "prompt", "options"];
+const placeholderHost = new URL(filePlaceholder).hostname;
 
 const plain = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" &&
@@ -39,7 +48,50 @@ export function createDerivedDraft(row: QueueRow, prompt = ""): DerivedDraft {
 				.filter((field) => !field.optional)
 				.map((field) => [field.wire, field.preselect as Json]),
 		),
+		...(row.references && { references: [] }),
 	};
+}
+
+/** The draft's references, checked against the row's range, or the error Review shows. */
+function referencesOf(
+	row: QueueRow,
+	value: unknown,
+): { ok: true; references: DerivedReference[] } | { ok: false; error: string } {
+	const range = row.references as NonNullable<QueueRow["references"]>;
+	const count =
+		range.min === range.max
+			? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
+			: `Add ${range.min}–${range.max} reference images.`;
+	if (!Array.isArray(value)) return { ok: false, error: count };
+	if (value.length < range.min || value.length > range.max) return { ok: false, error: count };
+	const references: DerivedReference[] = [];
+	const seen = new Map<string, number>();
+	for (const [index, reference] of value.entries()) {
+		const position = index + 1;
+		const invalid = {
+			ok: false as const,
+			error: `Reference image ${position}. ${publicReferenceUrlError}`,
+		};
+		if (!plain(reference)) return invalid;
+		if (reference.kind === "file" && Object.keys(reference).length === 1) {
+			references.push({ kind: "file" });
+			continue;
+		}
+		if (
+			reference.kind !== "url" ||
+			Object.keys(reference).length !== 2 ||
+			typeof reference.url !== "string"
+		)
+			return invalid;
+		const parsed = parseReferenceUrl(reference.url);
+		if (!parsed || parsed.hostname === placeholderHost) return invalid;
+		const first = seen.get(parsed.url);
+		if (first !== undefined)
+			return { ok: false, error: `Reference image ${position} repeats reference image ${first}.` };
+		seen.set(parsed.url, position);
+		references.push({ kind: "url", url: parsed.url });
+	}
+	return { ok: true, references };
 }
 
 /** Why one field's value is refused, or null. */
@@ -64,9 +116,11 @@ function fieldError(field: QueueField, value: unknown) {
 
 /** Validates a draft for one queue row, in the browser and on the server alike. */
 export function validateDerivedDraft(row: QueueRow, value: unknown): DerivedValidation {
+	const keys = row.references ? [...draftKeys, "references"] : draftKeys;
 	if (
 		!plain(value) ||
-		Object.keys(value).some((key) => !draftKeys.includes(key)) ||
+		Object.keys(value).length !== keys.length ||
+		Object.keys(value).some((key) => !keys.includes(key)) ||
 		value.model !== row.key.model ||
 		value.operation !== row.key.operation ||
 		typeof value.prompt !== "string" ||
@@ -80,9 +134,17 @@ export function validateDerivedDraft(row: QueueRow, value: unknown): DerivedVali
 	const errors: Errors = {};
 	const prompt = value.prompt.trim();
 	const length = Array.from(prompt).length;
-	const { min, max } = row.prompt;
-	if (!prompt || length < min || length > max)
+	const { min, max, optional } = row.prompt;
+	if (optional && length > max)
+		errors.prompt = `Use up to ${max.toLocaleString("en-US")} characters for this model, or leave the prompt empty.`;
+	else if (!optional && (!prompt || length < min || length > max))
 		errors.prompt = `Use ${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} characters for this model.`;
+	let references: DerivedReference[] | undefined;
+	if (row.references) {
+		const checked = referencesOf(row, value.references);
+		if (checked.ok) references = checked.references;
+		else errors.references = checked.error;
+	}
 	const chosen: Record<string, Json> = {};
 	for (const field of row.fields) {
 		if (!Object.hasOwn(options, field.wire)) {
@@ -106,19 +168,36 @@ export function validateDerivedDraft(row: QueueRow, value: unknown): DerivedVali
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
 		ok: true,
-		draft: { model: row.key.model, operation: row.key.operation, prompt, options: chosen },
+		draft: {
+			model: row.key.model,
+			operation: row.key.operation,
+			prompt,
+			options: chosen,
+			...(references && { references }),
+		},
 	};
 }
 
+type DerivedInput = {
+	enable_safety_checker?: false;
+	prompt?: string;
+	image_urls?: string[];
+} & Record<string, Json>;
+
 /**
- * The exact request a validated draft sends: its options in field order, `n: 1` where the row
- * has a count field, and the D4 field as `false`. No defaults are added.
+ * The exact request template a validated draft sends: the prompt (omitted when optional and
+ * empty), its options in field order, `image_urls` in slot order with `slotPlaceholder(n)` for
+ * each local file, `n: 1` where the row has a count field, and the D4 field as `false`. No
+ * defaults are added.
  */
-export function buildDerivedRequest(row: QueueRow, draft: DerivedDraft) {
+export function buildDerivedTemplate(row: QueueRow, draft: DerivedDraft) {
 	const options = Object.fromEntries(
 		row.fields
 			.filter((field) => Object.hasOwn(draft.options, field.wire))
 			.map((field) => [field.wire, draft.options[field.wire]]),
+	);
+	const references = draft.references?.map((reference, index) =>
+		reference.kind === "url" ? reference.url : slotPlaceholder(index + 1),
 	);
 	return {
 		method: "POST",
@@ -126,11 +205,48 @@ export function buildDerivedRequest(row: QueueRow, draft: DerivedDraft) {
 		body: {
 			model: row.key.model,
 			input: {
-				prompt: draft.prompt,
+				...((draft.prompt || !row.prompt.optional) && { prompt: draft.prompt }),
 				...options,
+				...(references && { image_urls: references }),
 				...(row.count === 1 && { n: 1 }),
-				enable_safety_checker: false,
-			} as { prompt: string; enable_safety_checker: false } & Record<string, Json>,
+				// A closed-absent row omits the field after its acknowledgement (spec, D4).
+				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+			} as DerivedInput,
 		},
 	} as const;
+}
+
+export type DerivedRequest = ReturnType<typeof buildDerivedTemplate>;
+
+/** The exact request of a draft whose references are all public URLs. */
+export function buildDerivedRequest(row: QueueRow, draft: DerivedDraft): DerivedRequest {
+	if (draft.references?.some(({ kind }) => kind === "file"))
+		throw new Error("A local reference needs its upload before the request can be built.");
+	return buildDerivedTemplate(row, draft);
+}
+
+/**
+ * The template with each file slot's placeholder replaced by its upload's hosted URL, by 1-based
+ * slot position, or null when any slot has no URL. The template itself is left unchanged.
+ */
+export function fillTemplate(
+	template: DerivedRequest,
+	uploads: Readonly<Record<number, string>>,
+): DerivedRequest | null {
+	const urls = template.body.input.image_urls;
+	if (!urls) return template;
+	const filled: string[] = [];
+	for (const [index, url] of urls.entries()) {
+		if (url !== slotPlaceholder(index + 1)) {
+			filled.push(url);
+			continue;
+		}
+		const hosted = uploads[index + 1];
+		if (typeof hosted !== "string") return null;
+		filled.push(hosted);
+	}
+	return {
+		...template,
+		body: { ...template.body, input: { ...template.body.input, image_urls: filled } },
+	};
 }
