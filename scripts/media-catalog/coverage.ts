@@ -303,6 +303,12 @@ export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] 
 		.map((queued) => ({ key: queued.key, offered: queueRowOffered(queued) }));
 }
 
+/** The reasons one key of a row is pending: the row's own, then its operation's output reason. */
+const keyReasons = (row: DerivedRow, operation: string) => [
+	...row.pending,
+	...(row.outputPending?.[operation] ? [row.outputPending[operation]] : []),
+];
+
 const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
 	a.provider === b.provider &&
 	a.model === b.model &&
@@ -330,11 +336,14 @@ export function optionObligations(
 		reason: "the catalog and the API schema disagree",
 		question: 8,
 	}));
+	// The key's own reasons: the row's, then its operation's output reason. An option on a key
+	// held by an output question is pending with it, not unknown.
+	const reasons = keyReasons(row, key.operation);
 	const blocked = (values: string): CoverageItem | null =>
 		option.gap
 			? { ...base, values, ...option.gap }
-			: row.pending.length
-				? { ...base, values, state: "pending", reason: row.pending.join("; ") }
+			: reasons.length
+				? { ...base, values, state: "pending", reason: reasons.join("; ") }
 				: null;
 	if (option.kind === "count") {
 		// `n: 1` is pinned. Shared counts above one are Phase 3 multi-output; a count with no
@@ -438,13 +447,22 @@ export function coverage({
 			});
 		else if (slice.startsWith("Q ·"))
 			items.push({ ...key, slice, state: "unknown", reason: slice, question: slice.slice(4) });
-		else
-			items.push({
-				...key,
-				slice,
-				state: "pending",
-				reason: row?.pending.length ? `${slice}; ${row.pending.join("; ")}` : slice,
-			});
+		else {
+			// Question 9 is the one output reason no slice owns: its key is unknown with it. Others
+			// (question 6, a reviewed hold, a silent page) wait for their slices and stay pending.
+			const output = row?.outputPending?.[key.operation];
+			const reasons = row ? keyReasons(row, key.operation) : [];
+			items.push(
+				output && /: question 9$/.test(output)
+					? { ...key, slice, state: "unknown", reason: output, question: 9 }
+					: {
+							...key,
+							slice,
+							state: "pending",
+							reason: reasons.length ? `${slice}; ${reasons.join("; ")}` : slice,
+						},
+			);
+		}
 		if (row) {
 			const choices = (eligible ? [eligible] : offered).find(
 				(entry) =>

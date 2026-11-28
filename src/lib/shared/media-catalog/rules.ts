@@ -318,7 +318,7 @@ const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f
 const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6fc1";
 
 export const qualifierDispositions: readonly QualifierDisposition[] = [
-	// Images (G4 narrows its own rows; edits and closed-schema rows wait for G5 and G6).
+	// Images (G4 and G5 narrow their own rows; closed-schema rows wait for G6).
 	...["enable_web_search", "output_format"].map((field) =>
 		narrowed(nanoBanana2, `properties/${field}`, proOnly, ["nano-banana-2", "nano-banana-2-edit"]),
 	),
@@ -367,19 +367,17 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"Only allowed when output_format is jpeg or webp",
 		"a cross-field rule on Flare and Sunburst alike (G6)",
 	),
-	later(
+	every(
 		"cd875db0230a102f2a6c5409dc30165973e7225fc4aac8953858113aa3b859c7",
 		"properties/image_urls",
 		"Only the first image is used",
-		"G5",
-		"applies to edits",
+		"both Kontext edit IDs take exactly one reference, and text-to-image sends none",
 	),
-	later(
+	every(
 		"43b01090d5928aa2cad963a49e9a17cd4d4f8f9dccce4ceb1caefb1fbb671813",
 		"properties/image_urls",
 		"Required for seedream-5.0-flash-edit only",
-		"G5",
-		"applies to edits; text-to-image sends no image_urls",
+		"the edit ID requires 1–10 references, and text-to-image sends none",
 	),
 	later(
 		"e420a101c689154810200e98c3f55b2498e1af3a5c89fe1fcf4ebb5771038778",
@@ -525,9 +523,9 @@ export type OutputNote = {
 const openapiInfo = (path: string, sha256: string) =>
 	({ kind: "openapi-info", spec: `/api-manual/image-series/${path}.json`, sha256 }) as const;
 
-// The eleven rows the G4 plan lists as conditional on their model page stay without a note.
-// Their pages are pinned in page-reviews.json: ten are silent on the output count, and
-// gpt-image-2's states one output but the row is held (`outputHolds`).
+// The conditional rows' pages are pinned in page-reviews.json, per operation. Each is silent on
+// the output count but gpt-image-2's, which states one output while both its rows are held
+// (`outputHolds`).
 export const outputNotes: readonly OutputNote[] = [
 	{
 		model: "qwen-image-2.1",
@@ -547,14 +545,41 @@ export const outputNotes: readonly OutputNote[] = [
 			"767b459336c42f30a351e70ec65fbb3a0e0536f4bc147e953416b48dabab2e1b",
 		),
 	},
+	// The transparent PNG is its one output, at the input's size (G5 places the row; G6 queues it).
+	{
+		model: "bria-rmbg-3.0",
+		operation: "image-background-removal",
+		quote: "removes the background from one image and returns a transparent PNG at the input size",
+		source: openapiInfo(
+			"bria-rmbg-3-0",
+			"06544075ddab1b371327bd46b42d7c7ed1024779853a9cafd62bb90a7835436e",
+		),
+	},
 ];
 
 /**
- * Rows whose page states one output but which stay pending for a reviewed reason. gpt-image-2:
- * "Images with `size` set to `auto` or without a `size` parameter will always use 1K resolution,
- * regardless of the `resolution` parameter." Its `size` is prose-only (question 11), so the row
- * would offer a `resolution` Poyo.ai ignores.
+ * Operations whose page states one output but which stay pending for a reviewed reason, by
+ * `model operation`. gpt-image-2: "Images with `size` set to `auto` or without a `size`
+ * parameter will always use 1K resolution, regardless of the `resolution` parameter." Its `size`
+ * is prose-only, so either row would offer a `resolution` Poyo.ai ignores.
  */
 export const outputHolds: Readonly<Record<string, string>> = {
-	"gpt-image-2": "size not typed (question 11)",
+	"gpt-image-2 text-to-image": "size not typed (question 11)",
+	"gpt-image-2-edit reference-image-edit": "size not typed (typing rule with G5)",
+};
+
+/**
+ * Operations whose sources state no output count for that mode, held by an open question, by
+ * `model operation`. Question 6: no qwen-image-3 source states a count. Question 9: "generates one
+ * image from text, combines up to 10 reference images" (`qwen-image-2.1`) and "generates one
+ * image from text or edits 1 to 10 reference images" (`seedream-5.0-flash`) put one image with
+ * generation only.
+ */
+export const outputQuestions: Readonly<Record<string, number>> = {
+	"qwen-image-3 text-to-image": 6,
+	"qwen-image-3 reference-image-edit": 6,
+	"qwen-image-3-pro text-to-image": 6,
+	"qwen-image-3-pro reference-image-edit": 6,
+	"qwen-image-2.1 reference-image-edit": 9,
+	"seedream-5.0-flash-edit reference-image-edit": 9,
 };

@@ -61,8 +61,9 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 export function reviewOnlyReason(row: DerivedRow, queue?: PendingQueueRow) {
 	const unqualified = queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
 	if (unqualified) return `its ${unqualified} options are not qualified yet (G4)`;
-	// A Queue refusal starts with the row's own first pending reason, when it has one.
-	const pending = queue?.reason ?? row.pending[0];
+	// A Queue refusal starts with the row's own first pending reason, when it has one; otherwise
+	// the first operation's own output reason.
+	const pending = queue?.reason ?? row.pending[0] ?? row.outputPending?.[row.operations[0]];
 	if (pending) {
 		const plain = pendingReasons.find(([kind]) => kind.test(pending));
 		if (!plain) throw new Error(`No plain reason for ${row.model} (${pending}).`);

@@ -18,6 +18,7 @@ import {
 	type OutputNote,
 	outputHolds,
 	outputNotes,
+	outputQuestions,
 	type QualifierDisposition,
 	qualifierDispositions,
 	type ReviewedFieldExclusion,
@@ -140,10 +141,12 @@ export type DerivedRow = {
 	/** Reasons the whole row is pending, whatever its slice. */
 	pending: string[];
 	/**
-	 * How a text-to-image row sends one output: `1` where a documented count field accepts 1,
-	 * `null` where a reviewed note shows its mode returns one output. Absent when not evaluated.
+	 * How each evaluated operation sends one output: `1` where a documented count field accepts
+	 * 1, `null` where a reviewed note shows that mode returns one output. Absent when none is.
 	 */
-	count?: 1 | null;
+	counts?: Record<string, 1 | null>;
+	/** Why an evaluated operation has no evidence of one output, by operation. */
+	outputPending?: Record<string, string>;
 	inputs: string[];
 	options: DerivedOption[];
 	/** The schemas' `not {A, B}` combinations, which the composer disables and Queue refuses. */
@@ -272,6 +275,9 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 	return { d4: "unknown" };
 }
 
+/** A page review's one-output findings: per model, per operation, a quote or "silent". */
+export type PageOutputs = Readonly<Record<string, Readonly<Record<string, string>>>>;
+
 /** The evidence one row derives from: the OpenAPI projection and the reviewed rules. */
 export type RowSources = {
 	readonly models: Readonly<Record<string, { input: string; spec: string; shared?: true }>>;
@@ -282,10 +288,11 @@ export type RowSources = {
 	readonly descriptions?: Readonly<Record<string, string>>;
 	/** Each listed spec's SHA-256, by path. */
 	readonly manifest?: Readonly<Record<string, string>>;
-	/** Reviewed model pages: their SHA-256 and recorded one-output quotes, by URL. */
-	readonly pages?: Readonly<
-		Record<string, { sha256: string; outputs: Readonly<Record<string, string>> }>
-	>;
+	/**
+	 * Reviewed model pages by URL: their SHA-256 and, per model and operation, the recorded
+	 * one-output quote or "silent".
+	 */
+	readonly pages?: Readonly<Record<string, { sha256: string; outputs: PageOutputs }>>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 };
@@ -299,7 +306,10 @@ const pinned: RowSources = {
 	pages: Object.fromEntries(
 		pageReviews.pages.map((page) => [
 			page.url,
-			{ sha256: page.sha256, outputs: ("outputs" in page && page.outputs) || {} },
+			{
+				sha256: page.sha256,
+				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
+			},
 		]),
 	),
 	outputNotes,
@@ -310,9 +320,18 @@ const pinned: RowSources = {
 const verifiedModels = new Set<string>(
 	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
-// Rows whose sources state no output count, held by an open question (spec, question 6).
-const outputQuestions: Record<string, number> = { "qwen-image-3": 6, "qwen-image-3-pro": 6 };
 const queueing = new Set(queueingD4);
+/**
+ * The image operations whose output count derive evaluates: text-to-image and reference edits on
+ * a queueing D4 state, and background removal whatever its D4 state (G5 places bria-rmbg-3.0;
+ * G6 queues it). Mask edits, image sets and other closed-schema rows wait for their own slices.
+ */
+function evaluatesOutput(operation: string, d4: string) {
+	if (operation === "image-background-removal") return true;
+	return (
+		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
+	);
+}
 
 /**
  * A schema's top-level `allOf` branches of the form `not {A: one value, B: values}` with both
@@ -362,7 +381,7 @@ function noted(
 		const [digest, text] =
 			source.kind === "openapi-info"
 				? [manifest[source.spec], descriptions[source.spec]]
-				: [pages[source.url]?.sha256, pages[source.url]?.outputs[model]];
+				: [pages[source.url]?.sha256, pages[source.url]?.outputs[model]?.[operation]];
 		if (digest !== source.sha256) return false;
 		if (typeof text !== "string" || !text.includes(note.quote) || !note.quote)
 			throw new Error(`The ${model} ${operation} output note quotes text its source lacks.`);
@@ -562,34 +581,34 @@ export function deriveRow(
 			pending.push(`no valid minimal request: ${attempts[0][0]}`);
 	}
 
-	// One output per request (spec): text-to-image rows this slice can queue send `n: 1` where a
-	// documented count field accepts 1, or need a note that the mode returns one output. Edits
-	// and closed-schema rows are evaluated by the slices that own them (G5, G6).
-	let count: 1 | null | undefined;
-	if (
-		row.media === "image" &&
-		row.operations.includes("text-to-image") &&
-		queueing.has(d4.d4) &&
-		!verifiedModels.has(model)
-	) {
+	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
+	// 1, or a note that the mode returns one output. Each evaluated operation without either takes
+	// its own reason, so an edit without evidence never holds back the row's text-to-image.
+	const counts: Record<string, 1 | null> = {};
+	const outputPending: Record<string, string> = {};
+	if (row.media === "image" && !verifiedModels.has(model)) {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
 			field &&
 			(field.domain.values
 				? field.domain.values.includes(1)
 				: (field.domain.minimum ?? 1) <= 1 && (field.domain.maximum ?? 1) >= 1);
-		if (accepts) count = 1;
-		else if (noted(model, "text-to-image", sources)) count = null;
-		else
-			pending.push(
-				Object.hasOwn(outputHolds, model)
-					? `one output held: ${outputHolds[model]}`
-					: Object.hasOwn(outputQuestions, model)
-						? `no evidence of one output: question ${outputQuestions[model]}`
-						: Object.values(sources.pages ?? {}).some((page) => page.outputs[model] === "silent")
+		for (const operation of row.operations) {
+			if (!evaluatesOutput(operation, d4.d4)) continue;
+			const key = `${model} ${operation}`;
+			if (accepts) counts[operation] = 1;
+			else if (noted(model, operation, sources)) counts[operation] = null;
+			else
+				outputPending[operation] = Object.hasOwn(outputHolds, key)
+					? `one output held: ${outputHolds[key]}`
+					: Object.hasOwn(outputQuestions, key)
+						? `no evidence of one output: question ${outputQuestions[key]}`
+						: Object.values(sources.pages ?? {}).some(
+									(page) => page.outputs[model]?.[operation] === "silent",
+								)
 							? "no evidence of one output (page reviewed, silent)"
-							: "no evidence of one output",
-			);
+							: "no evidence of one output";
+		}
 	}
 
 	const combinations = [
@@ -614,7 +633,8 @@ export function deriveRow(
 			: null,
 		d4,
 		pending,
-		...(count !== undefined && { count }),
+		...(Object.keys(counts).length && { counts }),
+		...(Object.keys(outputPending).length && { outputPending }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),
@@ -622,6 +642,11 @@ export function deriveRow(
 }
 
 const qualifier = /\bonly\b|also supports/i;
+/**
+ * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
+ * operation it qualifies and had to resolve it there.
+ */
+const landedSlices = new Set(["G4", "G5"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -689,6 +714,10 @@ export function qualifierProblems({
 				);
 				continue;
 			}
+			if (disposition.applies.to === "slice" && landedSlices.has(disposition.applies.slice))
+				problems.push(
+					`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
+				);
 			if (disposition.applies.to !== "narrowed") continue;
 			for (const model of disposition.applies.models) {
 				const bound = [...exclusions, ...overrides].some(

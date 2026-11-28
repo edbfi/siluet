@@ -7,6 +7,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
 import {
 	type QualifierDisposition,
+	qualifierDispositions,
 	reviewedOverrides,
 } from "../../src/lib/shared/media-catalog/rules";
 import type { ReviewedRule, Schema } from "../../src/lib/shared/media-catalog/schema";
@@ -503,21 +504,38 @@ describe("fixture rows", () => {
 			outputNotes,
 			...extra,
 		});
-		const infoNote = (quote = "generates one image from text", sha256 = "a".repeat(64)) => ({
+		const infoNote = (
+			quote = "generates one image from text",
+			sha256 = "a".repeat(64),
+			operation = "text-to-image",
+		) => ({
 			model: "fixture",
-			operation: "text-to-image",
+			operation,
 			quote,
 			source: { kind: "openapi-info" as const, spec: "/fixture.json", sha256 },
 		});
-		test("a count field that accepts 1 sends n: 1", () => {
-			const row = deriveRow(ledgerRow, "fixture", entry(counted), withApi(counted));
-			expect(row.count).toBe(1);
+		const both = { ...ledgerRow, operations: ["text-to-image", "reference-image-edit"] };
+		test("a count field that accepts 1 sends n: 1 on each evaluated operation", () => {
+			const row = deriveRow(both, "fixture", entry(counted), withApi(counted));
+			expect(row.counts).toEqual({ "text-to-image": 1, "reference-image-edit": 1 });
+			expect(row.outputPending).toBeUndefined();
 			expect(row.pending).toEqual([]);
 		});
 		test("a one-output quote in the spec's info.description gives count null", () => {
 			const row = deriveRow(ledgerRow, "fixture", entry(declared), sources([infoNote()]));
-			expect(row.count).toBeNull();
+			expect(row.counts).toEqual({ "text-to-image": null });
 			expect(row.pending).toEqual([]);
+		});
+		test("a text-to-image note never qualifies an edit, which needs a note for its own operation", () => {
+			const row = deriveRow(both, "fixture", entry(declared), sources([infoNote()]));
+			expect(row.counts).toEqual({ "text-to-image": null });
+			expect(row.outputPending).toEqual({ "reference-image-edit": "no evidence of one output" });
+			// The edit's reason is its own: the row and its text-to-image stay unblocked.
+			expect(row.pending).toEqual([]);
+			const edit = infoNote("generates one image from text", undefined, "reference-image-edit");
+			expect(
+				deriveRow(both, "fixture", entry(declared), sources([infoNote(), edit])).counts,
+			).toEqual({ "text-to-image": null, "reference-image-edit": null });
 		});
 		test("a quote the bound description lacks fails; a changed spec digest makes it stale", () => {
 			expect(() =>
@@ -529,59 +547,97 @@ describe("fixture rows", () => {
 				entry(declared),
 				sources([infoNote(undefined, "c".repeat(64))]),
 			);
-			expect(stale.count).toBeUndefined();
-			expect(stale.pending).toEqual(["no evidence of one output"]);
+			expect(stale.counts).toBeUndefined();
+			expect(stale.outputPending).toEqual({ "text-to-image": "no evidence of one output" });
 		});
 		test("a page note counts only while the page review records its quote at the bound digest", () => {
-			const pageNote = (sha256: string) => ({
+			const pageNote = (sha256: string, operation = "text-to-image") => ({
 				model: "fixture",
-				operation: "text-to-image",
+				operation,
 				quote: "Each request returns a single image.",
 				source: { kind: "page" as const, url: "https://docs.poyo.ai/fixture.md", sha256 },
 			});
 			const reviewed = {
 				"https://docs.poyo.ai/fixture.md": {
 					sha256: "b".repeat(64),
-					outputs: { fixture: "Each request returns a single image." },
+					outputs: {
+						fixture: {
+							"text-to-image": "Each request returns a single image.",
+							"reference-image-edit": "Each request returns a single image.",
+						},
+					},
 				},
 			};
 			expect(
 				deriveRow(
-					ledgerRow,
+					both,
 					"fixture",
 					entry(declared),
-					sources([pageNote("b".repeat(64))], { pages: reviewed }),
-				).count,
-			).toBeNull();
+					sources([pageNote("b".repeat(64)), pageNote("b".repeat(64), "reference-image-edit")], {
+						pages: reviewed,
+					}),
+				).counts,
+			).toEqual({ "text-to-image": null, "reference-image-edit": null });
+			// A page whose digest differs from the pinned one qualifies nothing.
 			expect(
 				deriveRow(
 					ledgerRow,
 					"fixture",
 					entry(declared),
 					sources([pageNote("d".repeat(64))], { pages: reviewed }),
-				).pending,
-			).toEqual(["no evidence of one output"]);
+				).outputPending,
+			).toEqual({ "text-to-image": "no evidence of one output" });
 			expect(() =>
 				deriveRow(ledgerRow, "fixture", entry(declared), sources([pageNote("b".repeat(64))])),
 			).toThrow("The fixture text-to-image output note quotes text its source lacks");
+			// A quote the review records for another operation never stands for this one.
+			const textOnly = {
+				"https://docs.poyo.ai/fixture.md": {
+					sha256: "b".repeat(64),
+					outputs: { fixture: { "text-to-image": "Each request returns a single image." } },
+				},
+			};
+			expect(() =>
+				deriveRow(
+					both,
+					"fixture",
+					entry(declared),
+					sources([pageNote("b".repeat(64), "reference-image-edit")], { pages: textOnly }),
+				),
+			).toThrow("The fixture reference-image-edit output note quotes text its source lacks");
 		});
-		test("a page reviewed and silent on the count names that review in the pending reason", () => {
+		test("a page reviewed and silent on one operation's count names that review in its reason", () => {
 			const silent = {
 				"https://docs.poyo.ai/fixture.md": {
 					sha256: "b".repeat(64),
-					outputs: { fixture: "silent" },
+					outputs: { fixture: { "reference-image-edit": "silent" } },
 				},
 			};
 			expect(
-				deriveRow(ledgerRow, "fixture", entry(declared), sources([], { pages: silent })).pending,
-			).toEqual(["no evidence of one output (page reviewed, silent)"]);
+				deriveRow(both, "fixture", entry(declared), sources([infoNote()], { pages: silent }))
+					.outputPending,
+			).toEqual({ "reference-image-edit": "no evidence of one output (page reviewed, silent)" });
 		});
-		test("a text-to-image row without either is pending, and a video row is never asked", () => {
-			expect(deriveRow(ledgerRow, "fixture", entry(declared), none).pending).toEqual([
-				"no evidence of one output",
-			]);
+		test("an image row without either is pending per operation, and a video row is never asked", () => {
+			const row = deriveRow(ledgerRow, "fixture", entry(declared), none);
+			expect(row.pending).toEqual([]);
+			expect(row.outputPending).toEqual({ "text-to-image": "no evidence of one output" });
 			const video = { ...ledgerRow, media: "video", operations: ["text-to-video"] };
-			expect(deriveRow(video, "fixture", entry(declared), none).pending).toEqual([]);
+			const clip = deriveRow(video, "fixture", entry(declared), none);
+			expect(clip.pending).toEqual([]);
+			expect(clip.outputPending).toBeUndefined();
+			expect(clip.counts).toBeUndefined();
+		});
+		test("mask edits and closed-schema text-to-image are left to their own slices", () => {
+			const closed = { ...declared, properties: { prompt }, additionalProperties: false };
+			const masked = { ...ledgerRow, operations: ["mask-image-edit"] };
+			expect(deriveRow(masked, "fixture", entry(declared), none).outputPending).toBeUndefined();
+			expect(deriveRow(ledgerRow, "fixture", entry(closed), none).outputPending).toBeUndefined();
+			// Background removal is evaluated even on a closed schema: its row is placed by G5.
+			const removal = { ...ledgerRow, operations: ["image-background-removal"] };
+			expect(deriveRow(removal, "fixture", entry(closed), none).outputPending).toEqual({
+				"image-background-removal": "no evidence of one output",
+			});
 		});
 	});
 	test("a field only one source owns is never found on the other's prototype", () => {
@@ -618,37 +674,78 @@ describe("fixture rows", () => {
 	});
 });
 
-test("the pinned rows' one-output evidence: count fields, info quotes, and none on the conditional pages", () => {
+test("the pinned rows' one-output evidence, per operation: count fields, info quotes, and the pages", () => {
 	const row = (model: string) => rows.find((candidate) => candidate.model === model);
+	const edit = "reference-image-edit";
 	for (const model of ["flux-dev", "nano-banana-2", "seedream-4.5", "wan-2.7-image"])
-		expect(row(model)?.count).toBe(1);
+		expect(row(model)?.counts?.["text-to-image"]).toBe(1);
+	// A count field accepting 1 serves the edit too.
+	for (const model of ["flux-dev", "wan-2.7-image", "flux-3-klein-edit", "seedream-4-edit"])
+		expect(row(model)?.counts?.[edit]).toBe(1);
 	for (const model of ["qwen-image-2.1", "seedream-5.0-flash"]) {
-		expect(row(model)?.count).toBeNull();
+		expect(row(model)?.counts?.["text-to-image"]).toBeNull();
 		expect(row(model)?.pending).toEqual([]);
 	}
-	// Each conditional page was read and is silent on the output count (page-reviews.json).
+	// "generates one image from text, combines up to 10 reference images" puts one image with
+	// generation only: the edit is unknown with question 9, and the text-to-image row is unaffected.
+	expect(row("qwen-image-2.1")?.outputPending).toEqual({
+		[edit]: "no evidence of one output: question 9",
+	});
+	expect(row("seedream-5.0-flash-edit")?.outputPending).toEqual({
+		[edit]: "no evidence of one output: question 9",
+	});
+	// bria-rmbg-3.0's info.description states one output, although the row is closed-absent.
+	expect(row("bria-rmbg-3.0")?.counts).toEqual({ "image-background-removal": null });
+	// Each conditional page was read and is silent on the output count of each operation it covers.
+	const silent = "no evidence of one output (page reviewed, silent)";
 	for (const model of [
 		"flux-2-flex",
 		"flux-2-pro",
 		"flux-kontext-max",
 		"flux-kontext-pro",
-		"grok-imagine-image",
 		"nano-banana",
 		"nano-banana-2-lite",
 		"nano-banana-2-new",
 		"nano-banana-2-official",
 		"seedream-5.0-pro",
 	])
-		expect(row(model)?.pending).toEqual(["no evidence of one output (page reviewed, silent)"]);
-	// gpt-image-2's page states one output, but the row is held until its size is typed: a request
-	// without `size` ignores `resolution`, so the row would offer a choice Poyo.ai disregards.
-	expect(row("gpt-image-2")?.pending).toEqual(["one output held: size not typed (question 11)"]);
+		expect(row(model)?.outputPending).toEqual({ "text-to-image": silent });
+	expect(row("grok-imagine-image")?.outputPending).toEqual({
+		"text-to-image": silent,
+		[edit]: silent,
+	});
+	for (const model of [
+		"flux-2-flex-edit",
+		"flux-2-pro-edit",
+		"flux-kontext-max-edit",
+		"flux-kontext-pro-edit",
+		"nano-banana-edit",
+		"nano-banana-2-lite-edit",
+		"nano-banana-2-new-edit",
+		"nano-banana-2-official-edit",
+		"seedream-5.0-pro-edit",
+	])
+		expect(row(model)?.outputPending).toEqual({ [edit]: silent });
+	// gpt-image-2's page states one output, but both rows are held until their size is typed: a
+	// request without `size` ignores `resolution`, so a row would offer a choice Poyo.ai disregards.
+	expect(row("gpt-image-2")?.outputPending).toEqual({
+		"text-to-image": "one output held: size not typed (question 11)",
+	});
+	expect(row("gpt-image-2-edit")?.outputPending).toEqual({
+		[edit]: "one output held: size not typed (typing rule with G5)",
+	});
 	for (const model of ["qwen-image-3", "qwen-image-3-pro"])
-		expect(row(model)?.pending).toEqual(["no evidence of one output: question 6"]);
-	// Verified representatives keep their reviewed descriptors; closed-schema and edit-only rows
-	// wait for the slices that own them (G5, G6).
-	for (const model of ["z-image", "seedream-5.5", "mai-image-2.7", "flux-2-flex-edit"])
-		expect(row(model)?.pending.join()).not.toContain("one output");
+		expect(row(model)?.outputPending).toEqual({
+			"text-to-image": "no evidence of one output: question 6",
+			[edit]: "no evidence of one output: question 6",
+		});
+	// Output reasons never enter a row's own pending list.
+	for (const candidate of rows) expect(candidate.pending.join()).not.toContain("one output");
+	// Verified representatives keep their reviewed descriptors; closed-schema rows wait for G6.
+	for (const model of ["z-image", "seedream-5.5", "mai-image-2.7", "gpt-image-2.5-fixed"]) {
+		expect(row(model)?.outputPending).toBeUndefined();
+		expect(row(model)?.counts).toBeUndefined();
+	}
 	// gpt-image-2's page is not pinned, so its prose size has no documented domain.
 	expect(row("gpt-image-2")?.options.find((option) => option.field === "size")?.gap).toEqual({
 		state: "unknown",
@@ -714,6 +811,30 @@ describe("model-scoped narrowings", () => {
 	});
 	test("every only or also-supports description in a shared schema has its disposition", () => {
 		expect(qualifierProblems()).toEqual([]);
+	});
+	test("G5 resolves the qualifiers it owned, and a disposition left waiting for a landed slice fails", () => {
+		const g5 = qualifierDispositions.filter(
+			(disposition) => disposition.applies.to === "slice" && disposition.applies.slice === "G5",
+		);
+		expect(g5).toEqual([]);
+		for (const digest of [
+			"cd875db0230a102f2a6c5409dc30165973e7225fc4aac8953858113aa3b859c7",
+			"43b01090d5928aa2cad963a49e9a17cd4d4f8f9dccce4ceb1caefb1fbb671813",
+		])
+			expect(
+				qualifierDispositions.find(
+					(disposition) =>
+						disposition.schemaSha256 === digest && disposition.path === "properties/image_urls",
+				)?.applies.to,
+			).toBe("every-model");
+		const waiting = qualifierDispositions.map((disposition) =>
+			disposition.schemaSha256.startsWith("cd875db0")
+				? { ...disposition, applies: { to: "slice" as const, slice: "G5", reason: "edits" } }
+				: disposition,
+		);
+		expect(qualifierProblems({ dispositions: waiting })).toEqual([
+			expect.stringContaining("properties/image_urls waits for G5, which has landed"),
+		]);
 	});
 });
 

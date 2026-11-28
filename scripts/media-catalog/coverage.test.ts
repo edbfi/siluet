@@ -78,9 +78,23 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(result.tagBlocking).toBe(result.items.length - unblocked);
 	expect(result.blocking.unknownWithoutQuestion).toBe(0);
 	expect(result.blocking.unsupportedWithoutEvidence).toBe(0);
+	// The two question-9 edits, and the four wan3.0-video keys held by an evidence question.
+	const references = "file and webpage references (accepted types, who fetches)";
 	expect(
-		result.items.filter((item) => item.option === undefined && item.state === "unknown"),
-	).toHaveLength(4);
+		result.items
+			.filter((item) => item.option === undefined && item.state === "unknown")
+			.map(({ model, operation, question }) => [model, operation, question]),
+	).toEqual([
+		["qwen-image-2.1", "reference-image-edit", 9],
+		["seedream-5.0-flash-edit", "reference-image-edit", 9],
+		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
+			["file-reference-to-video", "webpage-reference-to-video"].map((operation) => [
+				model,
+				operation,
+				references,
+			]),
+		),
+	]);
 	// H3 Max's prompt envelope, and the 4K tier left on each covered option until G13.
 	expect(result.blocking.envelope).toBe(7);
 	expect(
@@ -338,6 +352,59 @@ test("an integer without a documented maximum is unknown under question 11, even
 			["unknown", 11, "no documented maximum"],
 		]);
 	}
+});
+
+test("an operation's own output reason holds only that key: question 9 is unknown, others pending", () => {
+	const key = (model: string, operation: string) =>
+		result.items.find(
+			(item) => item.model === model && item.operation === operation && item.option === undefined,
+		);
+	// qwen-image-2.1's edit has no evidence of one output, while its text-to-image stays verified.
+	expect(key("qwen-image-2.1", "text-to-image")?.state).toBe("verified");
+	expect(key("qwen-image-2.1", "reference-image-edit")).toMatchObject({
+		state: "unknown",
+		question: 9,
+		reason: "no evidence of one output: question 9",
+	});
+	// A question-6 output reason, a silent page or a reviewed hold waits for its slice.
+	expect(key("qwen-image-3", "reference-image-edit")).toMatchObject({
+		state: "pending",
+		reason: "G5; no evidence of one output: question 6",
+	});
+	expect(key("nano-banana-edit", "reference-image-edit")).toMatchObject({
+		state: "pending",
+		reason: "G5; no evidence of one output (page reviewed, silent)",
+	});
+	// An option on a key with an output reason is pending with it, not unknown.
+	for (const model of ["qwen-image-2.1", "nano-banana-2-official-edit"])
+		expect(
+			result.items
+				.filter(
+					(item) =>
+						item.model === model &&
+						item.option === "seed" &&
+						item.operation === "reference-image-edit",
+				)
+				.map(({ state, reason }) => [state, reason]),
+		).toEqual([
+			[
+				"pending",
+				model === "qwen-image-2.1"
+					? "no evidence of one output: question 9"
+					: "no evidence of one output (page reviewed, silent)",
+			],
+		]);
+	// The derived-verified text-to-image options of qwen-image-2.1 stay verified.
+	expect(
+		result.items
+			.filter(
+				(item) =>
+					item.model === "qwen-image-2.1" &&
+					item.operation === "text-to-image" &&
+					item.option !== undefined,
+			)
+			.every((item) => item.state === "verified" || item.question === 11),
+	).toBe(true);
 });
 
 test("removing an option from a contract-covered composer leaves a blocker; fixed values add none", () => {

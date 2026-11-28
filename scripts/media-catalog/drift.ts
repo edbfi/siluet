@@ -109,11 +109,15 @@ export function committedBaseline(): Baseline {
 				...("outputs" in page && page.outputs
 					? [
 							`one output: ${Object.entries(
-								page.outputs as Readonly<Record<string, string | undefined>>,
+								page.outputs as unknown as Readonly<
+									Record<string, Readonly<Record<string, string>>>
+								>,
 							)
-								.map(
-									([model, quote]) =>
-										`${model} ${quote === "silent" ? "silent" : JSON.stringify(quote)}`,
+								.flatMap(([model, operations]) =>
+									Object.entries(operations).map(
+										([operation, quote]) =>
+											`${model} ${operation} ${quote === "silent" ? "silent" : JSON.stringify(quote)}`,
+									),
 								)
 								.join(", ")}`,
 						]

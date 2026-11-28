@@ -54,6 +54,13 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// A text-to-image row with no documented count and no evidence of one output.
 	expect(reason("flux-2-pro")).toBe("Poyo.ai does not document that it returns one image");
 	expect(reason("qwen-image-3")).toBe("Poyo.ai does not document that it returns one image");
+	// An edit-only row names its own operation's output reason; a model's text-to-image is never
+	// held by its edit's.
+	expect(reason("nano-banana-edit")).toBe("Poyo.ai does not document that it returns one image");
+	expect(reason("seedream-5.0-flash-edit")).toBe(
+		"Poyo.ai does not document that it returns one image",
+	);
+	expect(picker.find((row) => row.model === "qwen-image-2.1")?.queue).toEqual(["text-to-image"]);
 	// Otherwise the slice that holds the row's first operation, as catalog:coverage assigns it.
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
 	expect(reason("wan2.5-text-to-video")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
