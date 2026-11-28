@@ -349,8 +349,8 @@ String options that are not free text and whose domain appears only in a descrip
 
 | IDs | Field | Domain in prose | Path |
 | --- | --- | --- | --- |
-| `minimax-h3-image` | `size` | ten ratios, `auto` or `WIDTHxHEIGHT` within 655,360–20,000,000 pixels and 1:3–3:1 | typing rule with G6; large sizes after G13 |
-| `gpt-image-2`, `gpt-image-2-edit` | `size` | eleven presets, `auto` or a custom pixel size (the model page: divisible by 16, edge at most 3,840, ratio up to 3:1, 655,360–8,294,400 pixels, `2K` or `4K`) | G5 typing rule offers the presets and checks custom sizes; custom sizes wait for the class with G6, large ones after G13 |
+| `minimax-h3-image` | `size` | ten ratios, `auto` or `WIDTHxHEIGHT` within 655,360–20,000,000 pixels and 1:3–3:1 | typing rule with G6, within G13's 20 MP |
+| `gpt-image-2`, `gpt-image-2-edit` | `size` | eleven presets, `auto` or a custom pixel size (the model page: divisible by 16, edge at most 3,840, ratio up to 3:1, 655,360–8,294,400 pixels, `2K` or `4K`) | G5 typing rule offers the presets and checks custom sizes; custom sizes wait for the class with G6, within G13's 20 MP |
 | `kling-2.5-turbo-pro` | `aspect_ratio` | none ("Optional aspect ratio string") | omitted until documented · Q11 |
 | `wan2.5-text-to-video`, `wan2.5-image-to-video` | `audio` | none beyond the example `background_music` | omitted until documented · Q11 |
 | `wan2.7-text-to-video`, `wan2.7-image-to-video`, `wan2.7-reference-to-video` | `audio_setting` | none | omitted until documented · Q11 |
