@@ -5,6 +5,7 @@ import {
 	type GalleryBounds,
 	generateGalleryBounds,
 } from "../../../../../tests/fixtures/gallery-bounds";
+import figures from "./budget-figures.json";
 import { rssCeilingsMiB } from "./budgets";
 
 // Gallery's peak-memory budgets (D5): each scenario runs in a fresh Bun process through the
@@ -57,6 +58,20 @@ async function measure(scenario: string, paths: string[], env: Record<string, st
 	console.log(text);
 	return { text, result: JSON.parse(text.slice(prefix.length)) };
 }
+
+test("each ceiling is 1.5 × the worse CI runner's recorded peak, rounded up to 32 MiB", () => {
+	const runners = Object.values(figures.runners);
+	const scenarios = Object.keys(figures.scenarios) as (keyof typeof figures.scenarios)[];
+	const derived = Object.fromEntries(
+		scenarios.map((scenario) => {
+			const worst = Math.max(...runners.map((runner) => runner.peakMiB[scenario]));
+			return [scenario, Math.ceil((1.5 * worst) / 32) * 32];
+		}),
+	);
+	for (const runner of runners)
+		expect(Object.keys(runner.peakMiB).sort()).toEqual([...scenarios].sort());
+	expect<Record<string, number>>(rssCeilingsMiB).toEqual(derived);
+});
 
 test("a save at today's bound reports its calibrated peak within the ceiling, and appends it to the job summary", async () => {
 	const summary = join(bounds.directory, "summary.md");
