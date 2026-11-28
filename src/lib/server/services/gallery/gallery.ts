@@ -16,7 +16,6 @@ export function createGallery(installation: RuntimeInstallation) {
 		openVideo: storage.openVideo,
 		get: storage.get,
 		list: storage.list,
-		read: storage.read,
 		headImage: storage.headImage,
 		/**
 		 * Read a saved image under one of the route's permits, waiting for one unless `signal`

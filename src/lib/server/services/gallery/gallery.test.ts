@@ -103,7 +103,7 @@ test("a claimed save publishes one original image, then restart and removal stay
 	installation = await openRuntimeInstallation(directory);
 	const offline = createGallery(installation);
 	await offline.recover();
-	expect((await offline.read(jobId))?.bytes).toEqual(referencePng);
+	expect((await galleryStorage(installation).read(jobId))?.bytes).toEqual(referencePng);
 	expect(await offline.remove(jobId)).toBe(true);
 	expect(await intent()).toMatchObject({ save_hold: "removed", save_due: null });
 	await offline.recover();
@@ -210,7 +210,7 @@ test("missing saved files show as unavailable and save again only through Downlo
 	const [filename] = await galleryFiles();
 	await rm(join(directory, filename));
 	expect(await gallery.list()).toMatchObject([{ jobId, available: false }]);
-	expect(await gallery.read(jobId)).toBeNull();
+	expect(await galleryStorage(installation).read(jobId)).toBeNull();
 	expect(await claim()).toBeNull();
 	expect(await saveIntentStore(installation).retry(jobId, Date.now())).toBe(true);
 	expect(await publishImage(await claim())).toBe("saved");
@@ -305,6 +305,11 @@ async function until(done: () => boolean) {
 	for (let i = 0; i < 400 && !done(); i++) await Bun.sleep(5);
 	await Bun.sleep(25);
 }
+
+test("the Gallery hands out image bytes only under a read permit", () => {
+	expect(gallery).not.toHaveProperty("read");
+	expect(gallery).toHaveProperty("openImage");
+});
 
 test("one stalled reader holds one permit while other reads proceed through the other", async () => {
 	const [stalled, ...others] = await savedImages(4);
@@ -439,9 +444,6 @@ test("an image read leaves the installation connection free during file I/O", as
 		const image = await gallery.openImage(id, live());
 		expect(image?.bytes).toEqual(referencePng);
 		image?.release();
-		expect(connectionAvailable).toBe(true);
-		connectionAvailable = false;
-		expect((await gallery.read(id))?.bytes).toEqual(referencePng);
 		expect(connectionAvailable).toBe(true);
 	} finally {
 		read.mockRestore();

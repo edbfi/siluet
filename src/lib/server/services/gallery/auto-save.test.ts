@@ -16,6 +16,7 @@ import { downloadVideo } from "../video-media/download";
 import { createAutoSave } from "./auto-save";
 import { downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
+import { galleryStorage } from "./storage";
 import { verifyImage } from "./verify-image";
 
 const start = 1_800_000_000_000;
@@ -187,7 +188,7 @@ test("a completed image and video save with no click and no extra status read", 
 	expect(reads).toEqual(["image", "video"]);
 	expect(runtime.handoffs).toEqual(["image", "video"]);
 	expect(await summary("image")).toMatchObject({ library: "saved", retryable: false });
-	expect((await runtime.gallery.read("image"))?.bytes).toEqual(referencePng);
+	expect((await galleryStorage(installation).read("image"))?.bytes).toEqual(referencePng);
 	const saved = await runtime.gallery.openVideo("video");
 	try {
 		expect(await saved?.handle.readFile()).toEqual(video);
@@ -901,7 +902,10 @@ test("still WebP saves its delivered bytes, animated or imageless WebP is held a
 	await complete("image-truncated");
 	for (const id of ["image-lossy", "image-lossless"]) {
 		expect(await summary(id)).toMatchObject({ library: "saved", retryable: false });
-		expect(await runtime.gallery.read(id)).toEqual({ mime: "image/webp", bytes: files[id] });
+		expect(await galleryStorage(installation).read(id)).toEqual({
+			mime: "image/webp",
+			bytes: files[id],
+		});
 	}
 	for (const id of ["image-animated", "image-imageless"]) {
 		expect(await summary(id)).toMatchObject({ library: "unsupported", retryable: false });
