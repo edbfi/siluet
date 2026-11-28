@@ -31,6 +31,7 @@ import { videoJobPollingWindowMs } from "../../db/video-schema";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
+import { galleryStorage } from "../gallery/storage";
 import { createJobTracking, type DeliveryHandoff } from "./tracking";
 
 const start = 1_799_000_000_000;
@@ -963,7 +964,7 @@ test.each(["generate", "edit"] as const)(
 		const restarted = await reopen(read);
 		await restarted.resume();
 		await providerStore(installation).remove("poyo");
-		expect((await createGallery(installation).read("z-job"))?.bytes).toEqual(referencePng);
+		expect((await galleryStorage(installation).read("z-job"))?.bytes).toEqual(referencePng);
 		expect(posts).toHaveLength(2);
 		expect(posts[1]).toEqual(request.body);
 		const rows = await installation.use((db) => db.all(sql`SELECT * FROM image_job`));

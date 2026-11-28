@@ -1,0 +1,45 @@
+{
+	"note": "Each runner's peak RSS in MiB per budget scenario (D5), from the GALLERY-BUDGET lines that budget.test.ts printed in CI run 46160075711 on head a213fe1c, Bun 1.4.5, one run each. budgets.ts sets each ceiling at 1.5 × the worse runner, rounded up to 32 MiB. The x64 runner (checks) runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output and GitHub shows job summaries only to signed-in viewers.",
+	"run": { "id": 46160075711, "head": "a213fe1c", "bun": "1.4.5" },
+	"scenarios": {
+		"current": { "scenario": "save", "fixture": "current" },
+		"png20": { "scenario": "save", "fixture": "png20" },
+		"jpeg20": { "scenario": "save", "fixture": "jpeg20" },
+		"webp20": { "scenario": "save", "fixture": "webp20" },
+		"png16": { "scenario": "save", "fixture": "png16" },
+		"verification25": { "scenario": "save", "fixture": "verification25" },
+		"saves": { "scenario": "saves" },
+		"reads": { "scenario": "reads" },
+		"combined": { "scenario": "combined" }
+	},
+	"runners": {
+		"linux-arm64": {
+			"job": "Media cleanup (ubuntu-24.04-arm)",
+			"peakMiB": {
+				"current": 156,
+				"png20": 269,
+				"jpeg20": 224,
+				"webp20": 417,
+				"png16": 139,
+				"verification25": 197,
+				"saves": 500,
+				"reads": 486,
+				"combined": 924
+			}
+		},
+		"darwin-arm64": {
+			"job": "native-owner (macos-15)",
+			"peakMiB": {
+				"current": 91,
+				"png20": 184,
+				"jpeg20": 132,
+				"webp20": 409,
+				"png16": 74,
+				"verification25": 110,
+				"saves": 484,
+				"reads": 365,
+				"combined": 540
+			}
+		}
+	}
+}

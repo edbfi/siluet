@@ -108,6 +108,28 @@ A damaged image can have valid dimensions and headers. Gallery needs a complete 
 
 On 2026-11-26 the owner asked Gallery to support every output size the providers offer. The catalog engine raises the image dimension limits here, the 32 MiB encoded-image limit, the transfer deadline and the browser's private-media read limits ([browser key](SPEC-browser-key.md)) to fit the documented maximums, with budgets measured across provider transfer, verification and authenticated Gallery reads. D6's video limits rise the same way. An undocumented maximum stays unknown and keeps the current cap. Maximum-size fixtures must save, reopen and download in Gallery.
 
+### Gallery image limits (G13)
+
+Amended on 2026-11-28. G13 delivers 20 MP, and G13b covers `kling-4.0-image` 8K before the tag. Gallery saves images up to 20,000,000 px and 80 MiB and holds a complete image up to 25,000,000 px as unsupported. One image verifies at a time beside two transfers.
+
+`budget.test.ts` measured peak RSS in a fresh Bun process per scenario, in CI run 46160075711 on head `a213fe1c` with Bun 1.4.5, one run per runner. Each ceiling in `budgets.ts` is 1.5 × the worse runner, rounded up to 32 MiB, and the test derives it again from [`budget-figures.json`](../src/lib/server/services/gallery/budget-figures.json). The x64 runner in `checks` runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output, and GitHub shows job summaries only to signed-in viewers.
+
+| Scenario | Linux arm64 (MiB) | macOS arm64 (MiB) | Ceiling (MiB) |
+| --- | --- | --- | --- |
+| One 16 MP save at the old bound | 156 | 91 | 256 |
+| 20 MP stored RGBA PNG | 269 | 184 | 416 |
+| 20 MP q100 4:4:4 JPEG | 224 | 132 | 352 |
+| 20 MP lossless RGBA WebP | 417 | 409 | 640 |
+| 20 MP 16-bit RGB PNG | 139 | 74 | 224 |
+| 25 MP image held as unsupported | 197 | 110 | 320 |
+| Two WebP saves | 500 | 484 | 768 |
+| Four reads of an 80 MiB file | 486 | 365 | 736 |
+| Combined worst case | 924 | 540 | 1,408 |
+
+Linux arm64 is the `Media cleanup (ubuntu-24.04-arm)` job and macOS arm64 is `native-owner (macos-15)`. The combined worst case runs two transfers, one verification, two held 80 MiB reads and one D7 cleanup at once, after two finished reads. Read memory is bounded by the two server read permits, each holding one verified file buffer until its response ends, plus garbage collection: a finished read's buffer stays resident until it is collected, and the read and combined figures include those buffers.
+
+Bun 1.4.5 drops a `Content-Length` set on a JavaScript stream body. The image GET streams its verified buffer so that the read permit spans the body, so it sends `X-Siluet-Length`, the exact length of the verified body. HEAD reads no body and keeps `Content-Length`. The tab reserves `X-Siluet-Length`, else `Content-Length`, else the kind's limit. A malformed Siluet value reserves the kind's limit, a value over it makes the file unavailable, and a body longer or shorter than declared fails as a failed read. `Blob` and `Bun.file` bodies keep `Content-Length` but give the route no point at which to release its permit. The video route is also chunked and adopts the header in G14.
+
 ### Still WebP and per-model output formats
 
 Decided on 2026-11-22 under the owner's delegation; lands at the start of the catalog engine. Fifteen image models in the pinned Poyo.ai catalog offer WebP. Gallery will verify still WebP, lossy and lossless, with the same full decode, warnings and size limits, keep the delivered bytes and serve `image/webp`. Animated WebP and GIF fail closed until a multi-frame Save contract exists; Review either does not offer them or marks the model unsavable. Each model's output format option comes from its own schema: only its values, sent verbatim (`jpg` stays `jpg`), defaulting to the schema default, with the expected type shown in Review. ToAPIs descriptors record their formats the same way. A model without the option may return its default, and Save fails closed with a clear Jobs message for anything outside the supported set. Results held as unsupported before this release stay held, since every released row requested PNG or JPEG output.
