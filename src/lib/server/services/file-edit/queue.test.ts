@@ -11,6 +11,7 @@ import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
 import type { Schema } from "../../../shared/media-catalog/schema";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { readFileSlots } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { addSession, claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
@@ -22,6 +23,7 @@ import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
 import { bodyOf, clickFor, orderedBody, parsedRequest } from "./request.fixture";
 import { openTestStages } from "./stages.fixture";
+import { uploadFile } from "./transfer";
 
 test("one claim returns while upload is pending, keeps the reviewed key and replays after restart", async () => {
 	const root = await createOwnerDirectory();
@@ -358,7 +360,13 @@ describe("derived file edits", () => {
 		);
 	};
 
-	async function harness(options: Parameters<typeof createFileQueue>[5] = {}, seedream = false) {
+	type Dispatch = ReturnType<typeof fileDispatcher>;
+	type Upload = NonNullable<NonNullable<Parameters<typeof fileDispatcher>[3]>["upload"]>;
+	async function harness(
+		options: Parameters<typeof createFileQueue>[5] = {},
+		seedream = false,
+		transfer: { upload?: Upload; wrap?: (dispatch: Dispatch) => Dispatch } = {},
+	) {
 		const root = await createOwnerDirectory();
 		const db = await openRuntimeInstallation(root);
 		const stages = await openTestStages(db);
@@ -387,8 +395,9 @@ describe("derived file edits", () => {
 				throw new Error("unexpected transport");
 			},
 			balance: async () => "12",
-			async upload() {
+			async upload(...args) {
 				uploads.push(uploads.length + 1);
+				if (transfer.upload) return transfer.upload(...args);
 				return { kind: "ready", url: `https://files.poyo.ai/upload-${uploads.length}.png` };
 			},
 			async edit(_provider, _key, wire) {
@@ -398,12 +407,36 @@ describe("derived file edits", () => {
 			},
 		});
 		const queue = (more: Parameters<typeof createFileQueue>[5] = {}) =>
-			createFileQueue(db, "runtime", stages, credentials.credential, dispatch, {
-				loadFeeds: async () => ({}),
-				...options,
-				...more,
-			});
+			createFileQueue(
+				db,
+				"runtime",
+				stages,
+				credentials.credential,
+				transfer.wrap?.(dispatch) ?? dispatch,
+				{
+					loadFeeds: async () => ({}),
+					...options,
+					...more,
+				},
+			);
 		const api = await queue();
+		/** The job once its dispatch has stopped or sent, with its file slots. */
+		const settled = async (id: string) => {
+			const store = imageJobStore(db);
+			for (let wait = 0; wait < 400; wait++) {
+				const job = await store.get(id);
+				if (
+					job &&
+					job.file_phase !== "claimed" &&
+					job.file_phase !== "uploading" &&
+					job.file_phase !== "uploaded" &&
+					job.file_phase !== "editing"
+				)
+					return { job, slots: await db.use((tx) => readFileSlots(tx, [job])) };
+				await Bun.sleep(5);
+			}
+			throw new Error("The dispatch did not settle.");
+		};
 		return {
 			db,
 			api,
@@ -413,6 +446,7 @@ describe("derived file edits", () => {
 			uploads,
 			posts,
 			edited: edited.promise,
+			settled,
 			credentials,
 			async close() {
 				await api.close();
@@ -599,6 +633,132 @@ describe("derived file edits", () => {
 			expect(await h.api.submit(h.scope, click(wan, slots, review))).toMatchObject({
 				error: "stale",
 			});
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	// The derived file path's failures end to end: Review, the claim, the dispatcher and the
+	// request's own send (derivedSend), with offline uploads and no POST.
+	const longReceipt =
+		"https://files.poyo.ai/a-hosted-upload-whose-link-runs-past-sixty-characters.png";
+	/** wan-2.7-image's pinned schemas with a stricter `image_urls.items` constraint on both. */
+	const stricter = {
+		row: queueRowFor,
+		schemas: (key: QueueKey) => {
+			const pinned = derivedRows.schemas(key);
+			if (!pinned || key.model !== "wan-2.7-image") return pinned;
+			const tighten = (schema: Schema): Schema => {
+				const properties = schema.properties as Record<string, Schema>;
+				const urls = properties.image_urls;
+				return {
+					...schema,
+					properties: {
+						...properties,
+						image_urls: { ...urls, items: { ...(urls.items as Schema), maxLength: 60 } },
+					},
+				};
+			};
+			return {
+				catalog: { ...pinned.catalog, schema: tighten(pinned.catalog.schema) },
+				rest: pinned.rest && { ...pinned.rest, schema: tighten(pinned.rest.schema) },
+			};
+		},
+	};
+	async function claimOne(h: Awaited<ReturnType<typeof harness>>) {
+		const slots: Slot[] = [await h.staged(1), remote];
+		const review = await h.api.review(h.scope, parse(body(wan, slots)));
+		if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+		const claimed = await h.api.submit(h.scope, click(wan, slots, review));
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+		return h.settled(claimed.jobId);
+	}
+
+	test("a receipt the slot's stricter item constraint refuses halts unusable at its slot, unstored, with no POST", async () => {
+		const h = await harness({ rows: stricter }, false, {
+			upload: async () => ({ kind: "ready", url: longReceipt }),
+		});
+		try {
+			const { job, slots } = await claimOne(h);
+			expect(job).toMatchObject({ file_stop: "unusable", file_stop_slot: 1, task_id: null });
+			expect(slots.map(({ position, outcome }) => [position, outcome])).toEqual([[1, "unusable"]]);
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test.each([
+		["no file_url", undefined],
+		["a non-URI file_url", "not a link"],
+		["an http:// file_url", "http://files.poyo.ai/upload-1.png"],
+	])("a Poyo.ai upload receipt with %s halts unusable at its slot with no POST", async (_, url) => {
+		// The real upload and its receipt reading, over an offline answer.
+		const answer = (stage: { mime: string; size: number }) =>
+			Response.json({
+				code: 200,
+				success: true,
+				data: {
+					file_id: "file-1",
+					...(url !== undefined && { file_url: url }),
+					mime_type: stage.mime,
+					file_size: stage.size,
+				},
+			});
+		const h = await harness({}, false, {
+			upload: (provider, key, stage, bytes) =>
+				uploadFile(provider, key, stage, bytes, async (_url, init) => {
+					await new Response(init.body).arrayBuffer();
+					return answer(stage);
+				}),
+		});
+		try {
+			const { job, slots } = await claimOne(h);
+			expect(job).toMatchObject({ file_stop: "unusable", file_stop_slot: 1, task_id: null });
+			expect(slots.map(({ outcome }) => outcome)).toEqual(["unusable"]);
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a filled body that fails the schemas after its uploads sends no POST and names no slot", async () => {
+		// The slot check is turned off, so only the send's own check of the filled body remains.
+		const h = await harness({ rows: stricter }, false, {
+			upload: async () => ({ kind: "ready", url: longReceipt }),
+			wrap: (dispatch) => (id, key, live, held, closing) =>
+				dispatch(id, key, { ...live, accepts: () => true }, held, closing),
+		});
+		try {
+			const { job, slots } = await claimOne(h);
+			expect(job).toMatchObject({ file_stop: "unusable", file_stop_slot: null, task_id: null });
+			expect(slots.map(({ outcome }) => outcome)).toEqual(["stored"]);
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a click without the unknown-price consent, or after the key is removed, uploads nothing", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const unconsented = parse(
+				body(wan, [review.files[0].stage, remote], { token: review.token, acceptUnknown: false }),
+			);
+			expect(await h.api.submit(h.scope, unconsented)).toEqual({ error: "invalid" });
+			await h.credentials.remove("poyo");
+			expect(await h.api.submit(h.scope, click(wan, slots, review))).toEqual({
+				error: "unavailable",
+			});
+			expect(await imageJobStore(h.db).list()).toEqual([]);
 			expect(h.uploads).toEqual([]);
 			expect(h.posts).toEqual([]);
 		} finally {
