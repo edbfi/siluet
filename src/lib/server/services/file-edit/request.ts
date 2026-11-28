@@ -4,9 +4,26 @@ import {
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
 import { maxSeedreamReferences } from "../../../shared/image-studio/references";
+import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import { isRecord } from "../../providers/connection-check";
+import type { ReviewedImageRequest } from "../../providers/image-job";
 import { parseQueueRequest } from "../queue/request";
+
+/**
+ * What a file request sends once its uploads return: the edit with every slot's URL, in slot
+ * order, or null when the filled body no longer validates. A request may also check each upload
+ * receipt against its slot's constraint before the receipt is stored.
+ */
+export type FileSend = {
+	readonly build: (urls: readonly string[]) => ReviewedImageRequest | null;
+	readonly accepts?: (url: string) => boolean;
+};
+
+/** Seedream's builder: its reviewed edit with each slot's URL in place. */
+const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSend => ({
+	build: (urls) => buildSeedreamRequest(input, (_reference, index) => urls[index]),
+});
 
 /** One ordered reference: a public URL as typed, or a staged local file. */
 export type OrderedReference =
@@ -76,6 +93,7 @@ function parseR1bBody(value: Record<string, unknown>) {
 	if (!live) return null;
 	return {
 		...live,
+		...seedreamSend(live.input),
 		version: 2 as const,
 		draft: {
 			operation: draft.operation,
@@ -143,6 +161,7 @@ function orderedRequest(
 	if (!live) return null;
 	return {
 		...live,
+		...seedreamSend(live.input),
 		version: 3 as const,
 		draft: {
 			operation: draft.operation,

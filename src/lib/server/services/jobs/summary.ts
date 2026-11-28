@@ -99,7 +99,9 @@ function fileStopMessage(job: ImageJob) {
 				? `The hosted link for ${slotName(slot)} expired before the edit was sent.`
 				: "A hosted link expired before the edit was sent.";
 		case "unusable":
-			return `The upload for ${slotName(slot)} returned a link the edit cannot use.`;
+			return slot
+				? `The upload for ${slotName(slot)} returned a link the edit cannot use.`
+				: "The uploaded links do not fit this model's request, so the edit was not sent.";
 		case "interrupted":
 			return slot
 				? `Siluet stopped before ${slotName(slot)} was sent.`

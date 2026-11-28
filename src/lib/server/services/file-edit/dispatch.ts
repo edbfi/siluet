@@ -1,5 +1,4 @@
 import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
-import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import {
 	type FileStop,
 	fileAttemptStore,
@@ -28,9 +27,11 @@ type SendStop = { reason: "interrupted" | "expired-link" } | { reason: "cooldown
 type Hosted = { url: string; expiresAt?: number };
 
 /**
- * Send one claimed file job: each file slot's upload in reference order, then one edit
- * with every hosted URL in its slot. Each send boundary checks shutdown, the provider
- * cooldown and, on Poyo.ai, the upload window. Any failure stops later uploads and the edit.
+ * Send one claimed file job: each file slot's upload in reference order, then one edit that
+ * the request builds with every hosted URL in its slot. Each send boundary checks shutdown, the
+ * provider cooldown and, on Poyo.ai, the upload window. A receipt the slot cannot carry, or a
+ * filled request that no longer validates, sends nothing more. Any failure stops later uploads
+ * and the edit.
  */
 export function fileDispatcher(
 	db: Installation,
@@ -126,6 +127,9 @@ export function fileDispatcher(
 							uploaded.reason === "expired-link" ? "expired-link" : "unusable";
 						return await halt({ outcome: "unusable", stop: reason, slot: position });
 					}
+					// A receipt the slot's own constraint refuses is never stored.
+					if (live.accepts && !live.accepts(uploaded.url))
+						return await halt({ outcome: "unusable", stop: "unusable", slot: position });
 					// A hosted URL equal to a reviewed URL or an earlier receipt makes the edit impossible.
 					const other = sent.get(uploaded.url);
 					if (other !== undefined)
@@ -145,7 +149,9 @@ export function fileDispatcher(
 		const urls = live.slots.map((slot, index) =>
 			slot.kind === "url" ? slot.url : (hosted.get(index + 1)?.url ?? ""),
 		);
-		const request = buildSeedreamRequest(live.input, (_reference, index) => urls[index]);
+		const request = live.build(urls);
+		// A filled request that fails either schema sends nothing; no slot is at fault alone.
+		if (!request) return stop({ stop: "unusable" });
 		// A shutdown during the last upload stops before the edit's destination is resolved.
 		if (closing()) return stop({ stop: "interrupted" });
 		const read = await pin(request.url, 30_000).catch(() => null);
