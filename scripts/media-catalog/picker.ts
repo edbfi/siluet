@@ -35,10 +35,6 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 		"Siluet has not reviewed this model's prompt limit yet",
 	],
 	[
-		/^one output held: size not typed\b/,
-		"Poyo.ai ignores resolution unless size is sent, which Siluet cannot send yet",
-	],
-	[
 		/^Gallery saves none of its output formats$/,
 		"Gallery cannot save the image types this model offers",
 	],

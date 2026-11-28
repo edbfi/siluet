@@ -107,6 +107,53 @@ const seedream4Edit = (source: "catalog" | "rest"): ReviewedRule => ({
 			: null,
 });
 
+/**
+ * gpt-image-2 and gpt-image-2-edit `size` (both IDs share catalog `c4276e0f` and REST `b3f7168c`):
+ * a prose-only string. "Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`,
+ * `16:9`, `9:16`, `21:9`." Neither schema documents a range for custom `WIDTHxHEIGHT` (question
+ * 11), and "Images with `auto` or without a `size` parameter will always use 1K resolution", so
+ * `auto` refuses any other resolution. `4K` waits for G13 through the Gallery envelope.
+ */
+const gptImage2Presets = [
+	"auto",
+	"1:1",
+	"2:3",
+	"3:2",
+	"4:3",
+	"3:4",
+	"4:5",
+	"5:4",
+	"16:9",
+	"9:16",
+	"21:9",
+];
+const gptImage2Size = (source: "catalog" | "rest", schemaSha256: string): ReviewedRule => ({
+	id: `gpt-image-2-size-${source}`,
+	model: "gpt-image-2",
+	source,
+	schemaSha256,
+	field: "size",
+	constructs: [],
+	quote:
+		"Preset values: `auto`, `1:1`, `2:3`, `3:2`, `4:3`, `3:4`, `4:5`, `5:4`, `16:9`, `9:16`, `21:9`.",
+	check: (value, body) => {
+		if (typeof value === "string" && /^\s*\d+\s*[xX]\s*\d+\s*$/.test(value))
+			return "is a custom size, which Siluet does not send (question 11)";
+		if (typeof value !== "string" || !gptImage2Presets.includes(value))
+			return "is not a listed size";
+		if (value === "auto" && body.resolution !== undefined && body.resolution !== "1K")
+			return "auto always uses 1K resolution";
+		return null;
+	},
+	values: gptImage2Presets,
+	custom: {
+		state: "unknown",
+		reason: "custom sizes: no documented range in either schema",
+		question: 11,
+	},
+	combinations: [{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } }],
+});
+
 export const reviewedRules: readonly ReviewedRule[] = [
 	fluxKlein(
 		"flux-3-klein",
@@ -155,6 +202,8 @@ export const reviewedRules: readonly ReviewedRule[] = [
 	),
 	seedream4Edit("catalog"),
 	seedream4Edit("rest"),
+	gptImage2Size("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
+	gptImage2Size("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
 ];
 
 /**
@@ -642,9 +691,24 @@ const openapiInfo = (path: string, sha256: string) =>
 	({ kind: "openapi-info", spec: `/api-manual/image-series/${path}.json`, sha256 }) as const;
 
 // The conditional rows' pages are pinned in page-reviews.json, per operation. Each is silent on
-// the output count but gpt-image-2's, which states one output while both its rows are held
-// (`outputHolds`).
+// the output count but gpt-image-2's: "Each request returns a single image", for both modes.
+const gptImage2Page = {
+	kind: "page",
+	url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
+	sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
+} as const;
 export const outputNotes: readonly OutputNote[] = [
+	...(
+		[
+			["gpt-image-2", "text-to-image"],
+			["gpt-image-2-edit", "reference-image-edit"],
+		] as const
+	).map(([model, operation]) => ({
+		model,
+		operation,
+		quote: "Each request returns a single image.",
+		source: gptImage2Page,
+	})),
 	{
 		model: "qwen-image-2.1",
 		operation: "text-to-image",
@@ -674,17 +738,6 @@ export const outputNotes: readonly OutputNote[] = [
 		),
 	},
 ];
-
-/**
- * Operations whose page states one output but which stay pending for a reviewed reason, by
- * `model operation`. gpt-image-2: "Images with `size` set to `auto` or without a `size`
- * parameter will always use 1K resolution, regardless of the `resolution` parameter." Its `size`
- * is prose-only, so either row would offer a `resolution` Poyo.ai ignores.
- */
-export const outputHolds: Readonly<Record<string, string>> = {
-	"gpt-image-2 text-to-image": "size not typed (question 11)",
-	"gpt-image-2-edit reference-image-edit": "size not typed (typing rule with G5)",
-};
 
 /**
  * Operations whose sources state no output count for that mode, held by an open question, by

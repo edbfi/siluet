@@ -584,6 +584,11 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 	expect(gaps).toEqual([
 		["flux-dev", dynamic],
 		["flux-schnell", dynamic],
+		// Its billing reads quality and the billable resolution: unknown price with consent.
+		[
+			"gpt-image-2",
+			"Its price depends on quality and billable resolution, which Siluet does not evaluate.",
+		],
 		["grok-imagine-image-2.0", references],
 		["grok-imagine-image-quality", references],
 	]);

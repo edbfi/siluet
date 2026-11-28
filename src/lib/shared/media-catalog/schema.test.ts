@@ -643,6 +643,48 @@ describe("Seedream 4.5 and 5.0 Lite listed sizes", () => {
 	);
 });
 
+describe("gpt-image-2 size", () => {
+	const presets = ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"];
+	test.each(["gpt-image-2", "gpt-image-2-edit"])(
+		"%s: a construct-free rule types the 11 presets in both schemas",
+		(model) => {
+			const schemas = row(model);
+			const rules = reviewedRules.filter(
+				(rule) =>
+					rule.schemaSha256 === schemas.catalog.sha256 ||
+					rule.schemaSha256 === schemas.rest?.sha256,
+			);
+			expect(rules.map(({ source, field, values }) => [source, field, values])).toEqual([
+				["catalog", "size", presets],
+				["rest", "size", presets],
+			]);
+			const body = (size: string, resolution?: string) => ({
+				prompt: "A lighthouse at dusk",
+				size,
+				...(resolution && { resolution }),
+			});
+			for (const size of presets)
+				expect(validateBody(schemas, body(size), reviewedRules)).toEqual([]);
+			expect(validateBody(schemas, body("16:9", "2K"), reviewedRules)).toEqual([]);
+			expect(validateBody(schemas, body("auto", "1K"), reviewedRules)).toEqual([]);
+			const both = (error: string) => [`catalog: size ${error}`, `API: size ${error}`];
+			expect(validateBody(schemas, body("7:3"), reviewedRules)).toEqual(
+				both("is not a listed size"),
+			);
+			expect(validateBody(schemas, body("4K"), reviewedRules)).toEqual(
+				both("is not a listed size"),
+			);
+			expect(validateBody(schemas, body("2304x1536", "2K"), reviewedRules)).toEqual(
+				both("is a custom size, which Siluet does not send (question 11)"),
+			);
+			for (const resolution of ["2K", "4K"])
+				expect(validateBody(schemas, body("auto", resolution), reviewedRules)).toEqual(
+					both("auto always uses 1K resolution"),
+				);
+		},
+	);
+});
+
 describe("both schemas", () => {
 	test("gpt-image-2.6-fixed with resolution fails the closed API input and passes without it", () => {
 		const fixed = row("gpt-image-2.6-fixed");

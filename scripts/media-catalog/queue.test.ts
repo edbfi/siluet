@@ -34,13 +34,14 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(32 * 1024);
 });
 
-test("seventeen text-to-image rows queue: the plan's firm set", () => {
+test("eighteen text-to-image rows queue: the plan's firm set and gpt-image-2", () => {
 	expect(projection.rows.map(({ key }) => key.model)).toEqual([
 		"flux-3-klein",
 		"flux-dev",
 		"flux-schnell",
 		"gpt-4o-image",
 		"gpt-image-1.5",
+		"gpt-image-2",
 		"grok-imagine-image-2.0",
 		"grok-imagine-image-quality",
 		"kling-o3-image",
@@ -54,10 +55,10 @@ test("seventeen text-to-image rows queue: the plan's firm set", () => {
 		"wan-2.7-image",
 		"wan-2.7-image-pro",
 	]);
-	// Five declared and twelve open-absent.
+	// Five declared and thirteen open-absent.
 	const states = projection.rows.map(({ d4 }) => d4.d4);
 	expect(states.filter((state) => state === "declared")).toHaveLength(5);
-	expect(states.filter((state) => state === "open-absent")).toHaveLength(12);
+	expect(states.filter((state) => state === "open-absent")).toHaveLength(13);
 	for (const { key } of projection.rows)
 		expect(key).toEqual({
 			provider: "poyo",
@@ -99,6 +100,22 @@ test("Seedream 4.5 and 5.0 Lite listed sizes qualify as an enum, without 4K", ()
 	expect(row("seedream-5.0-lite")?.fields.find((field) => field.wire === "size")?.values).toContain(
 		"3K",
 	);
+});
+
+test("gpt-image-2 queues with its eleven typed presets, refusing auto with a higher resolution", () => {
+	const gpt = row("gpt-image-2");
+	expect(gpt?.fields.find((field) => field.wire === "size")).toEqual({
+		wire: "size",
+		kind: "enum",
+		values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
+		preselect: "auto",
+	});
+	// 4K waits for G13.
+	expect(gpt?.fields.find((field) => field.wire === "resolution")?.values).toEqual(["1K", "2K"]);
+	expect(gpt?.combinations).toEqual([
+		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+	]);
+	expect(gpt?.count).toBeNull();
 });
 
 test("flux-3-klein queues with its ratios while its custom size stays unqualified", () => {

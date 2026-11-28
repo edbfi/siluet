@@ -96,11 +96,12 @@ test("the tag-blocking count matches the ledger", () => {
 		),
 	]);
 	// H3 Max's prompt envelope, and the 4K tier left on each covered option until G13.
-	expect(result.blocking.envelope).toBe(7);
+	expect(result.blocking.envelope).toBe(8);
 	expect(
 		result.items.filter((item) => item.envelope).map(({ model, reason }) => [model, reason]),
 	).toEqual([
 		["flux-3-klein", "G13: over Gallery's image limits"],
+		["gpt-image-2", "G13: over Gallery's image limits"],
 		["kling-o3-image", "G13: over Gallery's image limits"],
 		["nano-banana-2", "G13: over Gallery's image limits"],
 		["nano-banana-pro", "G13: over Gallery's image limits"],
@@ -241,6 +242,28 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 			"closed-absent",
 		),
 	).toBe("G7");
+});
+
+test("gpt-image-2's typed size is covered, and its custom sizes are unknown under question 11", () => {
+	const size = result.items.filter(
+		(item) =>
+			item.model === "gpt-image-2" && item.option === "size" && item.operation === "text-to-image",
+	);
+	expect(size.map(({ values, state, question }) => [values, state, question])).toEqual([
+		["custom sizes", "unknown", 11],
+		[
+			'"auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"',
+			"contract-covered",
+			undefined,
+		],
+	]);
+	const edit = result.items.filter(
+		(item) =>
+			item.model === "gpt-image-2-edit" &&
+			item.option === "size" &&
+			item.operation === "reference-image-edit",
+	);
+	expect(edit.map(({ state }) => state)).toEqual(["pending"]);
 });
 
 test("a covered option leaves its 4K tier to G13 and its custom sizes to their own state", () => {

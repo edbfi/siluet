@@ -16,7 +16,6 @@ import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
 	type OutputNote,
-	outputHolds,
 	outputNotes,
 	outputQuestions,
 	type QualifierDisposition,
@@ -76,9 +75,6 @@ const silentPages = new Set(
  */
 const proseDomains: Record<string, string> = {
 	"minimax-h3-image size": "typing rule with G6",
-	// Its page is not pinned, so no reviewed source documents the domain (G4 plan, A2).
-	"gpt-image-2 size": "question 11",
-	"gpt-image-2-edit size": "typing rule with G5",
 	"poyo-ai/image-translator source_language": "question 6",
 	"poyo-ai/image-translator target_language": "question 6",
 	"wan2.7-edit-video audio_setting": "Phase 3 source-video work",
@@ -620,15 +616,13 @@ export function deriveRow(
 			if (accepts) counts[operation] = 1;
 			else if (noted(model, operation, sources)) counts[operation] = null;
 			else
-				outputPending[operation] = Object.hasOwn(outputHolds, key)
-					? `one output held: ${outputHolds[key]}`
-					: Object.hasOwn(outputQuestions, key)
-						? `no evidence of one output: question ${outputQuestions[key]}`
-						: Object.values(sources.pages ?? {}).some(
-									(page) => page.outputs[model]?.[operation] === "silent",
-								)
-							? "no evidence of one output (page reviewed, silent)"
-							: "no evidence of one output";
+				outputPending[operation] = Object.hasOwn(outputQuestions, key)
+					? `no evidence of one output: question ${outputQuestions[key]}`
+					: Object.values(sources.pages ?? {}).some(
+								(page) => page.outputs[model]?.[operation] === "silent",
+							)
+						? "no evidence of one output (page reviewed, silent)"
+						: "no evidence of one output";
 		}
 	}
 

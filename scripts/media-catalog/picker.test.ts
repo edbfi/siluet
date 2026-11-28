@@ -123,9 +123,6 @@ test("every reason a Queue row is refused reads plainly, and an unknown one is r
 	expect(queued("no evidence of one output")).toBe(
 		"Poyo.ai does not document that it returns one image",
 	);
-	expect(queued("one output held: size not typed (question 11)")).toBe(
-		"Poyo.ai ignores resolution unless size is sent, which Siluet cannot send yet",
-	);
 	expect(queued("no documented limit: read the model page")).toBe(
 		"Siluet has not reviewed this model's prompt limit yet",
 	);

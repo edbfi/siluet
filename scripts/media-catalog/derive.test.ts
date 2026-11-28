@@ -770,14 +770,23 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		"seedream-5.0-pro-edit",
 	])
 		expect(row(model)?.outputPending).toEqual({ [edit]: silent });
-	// gpt-image-2's page states one output, but both rows are held until their size is typed: a
-	// request without `size` ignores `resolution`, so a row would offer a choice Poyo.ai disregards.
-	expect(row("gpt-image-2")?.outputPending).toEqual({
-		"text-to-image": "one output held: size not typed (question 11)",
-	});
-	expect(row("gpt-image-2-edit")?.outputPending).toEqual({
-		[edit]: "one output held: size not typed (typing rule with G5)",
-	});
+	// gpt-image-2's page states one output for both modes, and their size is typed.
+	expect(row("gpt-image-2")?.counts).toEqual({ "text-to-image": null });
+	expect(row("gpt-image-2-edit")?.counts).toEqual({ [edit]: null });
+	for (const model of ["gpt-image-2", "gpt-image-2-edit"]) {
+		expect(row(model)?.outputPending).toBeUndefined();
+		expect(row(model)?.options.find((option) => option.field === "size")).toMatchObject({
+			kind: "rule",
+			domain: {
+				values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
+			},
+			custom: { state: "unknown", question: 11 },
+		});
+		expect(row(model)?.options.find((option) => option.field === "size")?.gap).toBeUndefined();
+		expect(row(model)?.combinations).toEqual([
+			{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		]);
+	}
 	for (const model of ["qwen-image-3", "qwen-image-3-pro"])
 		expect(row(model)?.outputPending).toEqual({
 			"text-to-image": "no evidence of one output: question 6",
@@ -790,12 +799,6 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		expect(row(model)?.outputPending).toBeUndefined();
 		expect(row(model)?.counts).toBeUndefined();
 	}
-	// gpt-image-2's page is not pinned, so its prose size has no documented domain.
-	expect(row("gpt-image-2")?.options.find((option) => option.field === "size")?.gap).toEqual({
-		state: "unknown",
-		reason: "domain only in prose",
-		question: 11,
-	});
 });
 
 describe("model-scoped narrowings", () => {
