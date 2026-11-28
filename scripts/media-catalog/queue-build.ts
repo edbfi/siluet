@@ -14,6 +14,7 @@ import type {
 	QueueField,
 	QueueKey,
 	QueueOperation,
+	QueueReferences,
 	QueueRow,
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
@@ -33,6 +34,24 @@ const isSchema = (value: unknown): value is Schema =>
 	!!value && typeof value === "object" && !Array.isArray(value);
 const entries = new Map(catalog.entries.map((entry) => [entry.model_id, entry]));
 const apiSchemas = openapi.schemas as Record<string, Schema>;
+
+/**
+ * A Queue row as the deriver builds it and its contract digest binds: the shipped row, plus the
+ * schema digests the server's projection records and the order quote the deriver checked.
+ */
+export type BuiltQueueRow = Omit<QueueRow, "references"> & {
+	readonly references?: Omit<QueueReferences, "order"> & {
+		readonly order: { readonly promised: true; readonly quote: string } | { readonly caveat: true };
+	};
+	readonly schemas: { readonly catalog: string; readonly rest: string | null };
+};
+
+/** The row the browser and the server read: without the fields only the deriver reads. */
+export function shippedRow({ schemas: _schemas, references, ...row }: BuiltQueueRow): QueueRow {
+	if (!references) return row;
+	const order = "promised" in references.order ? { promised: true as const } : references.order;
+	return { ...row, references: { ...references, order } };
+}
 
 /** The schemas behind a row, by the SHA-256 the row records. */
 export function rowSchemas(row: DerivedRow) {
@@ -110,7 +129,7 @@ function field(
 export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
-): QueueRow | string {
+): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
 	const output = row.outputPending?.[operation];

@@ -47,6 +47,37 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(32 * 1024);
 });
 
+test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
+	const shipped = JSON.parse(readFileSync(queuePath, "utf8")) as {
+		rows: Record<string, unknown>[];
+	};
+	expect(shipped.rows).toHaveLength(projection.rows.length);
+	for (const [index, built] of projection.rows.entries()) {
+		const { schemas, references, ...rest } = built;
+		const order =
+			references && ("promised" in references.order ? { promised: true } : references.order);
+		expect(shipped.rows[index]).toEqual({
+			...rest,
+			...(references && { references: { ...references, order } }),
+		});
+		expect(schemas.catalog).toMatch(/^[0-9a-f]{64}$/);
+	}
+	// The contract still changes with the order quote and the schema digests.
+	const klein = row("flux-3-klein-edit", edit);
+	expect(klein?.references?.order).toEqual({
+		promised: true,
+		quote: "Reference images in prompt order",
+	});
+	const { contract, ...rest } = klein as NonNullable<typeof klein>;
+	const requoted = {
+		...rest,
+		references: { ...rest.references, order: { promised: true, quote: "x" } },
+	};
+	expect(sha256(canonicalJson(requoted))).not.toBe(contract);
+	const repinned = { ...rest, schemas: { ...rest.schemas, rest: null } };
+	expect(sha256(canonicalJson(repinned))).not.toBe(contract);
+});
+
 test("eighteen text-to-image rows queue: the plan's firm set and gpt-image-2", () => {
 	expect(text.map(({ key }) => key.model)).toEqual([
 		"flux-3-klein",

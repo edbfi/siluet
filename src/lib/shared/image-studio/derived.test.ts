@@ -56,8 +56,8 @@ const qwen: QueueRow = {
 };
 
 // Fresh fixture edit rows on the wan-2.7-image and flux-3-klein-edit schemas: ordered 1–4 and
-// 1–10 references, as their rows derive them.
-const edit = (base: QueueRow, model: string, max: number, quote: string): QueueRow => ({
+// 1–10 references, as their rows derive them. The shipped row promises order without its quote.
+const edit = (base: QueueRow, model: string, max: number): QueueRow => ({
 	...base,
 	key: { ...base.key, model, operation: "reference-image-edit" },
 	references: {
@@ -65,11 +65,11 @@ const edit = (base: QueueRow, model: string, max: number, quote: string): QueueR
 		min: 1,
 		max,
 		documentedMax: max,
-		order: { promised: true, quote },
+		order: { promised: true },
 	},
 	rateKey: null,
 });
-const wanEdit = edit(row("wan-2.7-image"), "wan-2.7-image", 4, "Order matters");
+const wanEdit = edit(row("wan-2.7-image"), "wan-2.7-image", 4);
 const kleinEdit = edit(
 	{
 		...row("flux-3-klein"),
@@ -77,7 +77,6 @@ const kleinEdit = edit(
 	},
 	"flux-3-klein-edit",
 	10,
-	"Reference images in prompt order",
 );
 const editDraft = (target: QueueRow, references: unknown, change: object = {}) => ({
 	...createDerivedDraft(target),

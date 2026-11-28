@@ -17,7 +17,8 @@ export type QueueKey = {
 
 /**
  * The ordered references an edit sends in `image_urls`: 1 to its documented maximum, at most 10.
- * Order is promised only on a reviewed quote; otherwise Review states the caveat.
+ * Order is promised only on a reviewed quote, which the deriver checks and the contract digest
+ * binds; otherwise Review states the caveat.
  */
 export type QueueReferences = {
 	readonly wire: "image_urls";
@@ -25,7 +26,7 @@ export type QueueReferences = {
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
-	readonly order: { readonly promised: true; readonly quote: string } | { readonly caveat: true };
+	readonly order: { readonly promised: true } | { readonly caveat: true };
 };
 
 /** One creator option the composer offers and the request sends. */
@@ -78,11 +79,13 @@ export type QueueRow = {
 	readonly rateKey: string | null;
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */
 	readonly basis: string;
-	/** The schemas the server re-validates the body against, by SHA-256. */
-	readonly schemas: { readonly catalog: string; readonly rest: string | null };
 	/** Review shows the Gallery size statement: no derived request bounds its output. */
 	readonly gallery: true;
-	/** SHA-256 of the canonical row without this field, bound into Review and the claim. */
+	/**
+	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
+	 * and the claim. That row also holds the schema digests and the order quote, which only the
+	 * deriver and the server's schema projection (`queue-schemas.json`) read.
+	 */
 	readonly contract: string;
 };
 

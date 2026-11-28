@@ -12,7 +12,13 @@ import type { Plugin } from "vite";
  * about 30 KB, with gpt-image-2 and 18 edit keys) and the edit draft measured 535,449 bytes the
  * same day, with derived edits that queue public URLs 536,093 bytes, and with the edit composer
  * (operations, reference slots and the bound edit wording) 541,458 bytes, so the budget rose to the
- * next KiB. `queue-schemas.json` stays server-only.
+ * next KiB. One reference-slot list for both edit composers and a projection without the schema
+ * digests and order quotes only the deriver reads (`poyo-queue.json` about 24 KB) brought it to
+ * 535,245 bytes on 2026-11-28. `queue-schemas.json` stays server-only.
+ *
+ * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
+ * what the browser never reads. Only when nothing is left to trim does the budget rise, on
+ * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
 export const clientBudgetBytes = 529 * 1024;
 
