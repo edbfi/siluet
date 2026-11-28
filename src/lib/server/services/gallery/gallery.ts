@@ -26,12 +26,14 @@ export function createGallery(installation: RuntimeInstallation) {
 			const release = await reads.take(signal);
 			try {
 				signal.throwIfAborted();
-				const image = await storage.read(id);
+				const image = await storage.read(id, signal);
 				signal.throwIfAborted();
 				if (image)
 					return { mime: image.mime, size: image.bytes.length, bytes: image.bytes, release };
 			} catch (error) {
 				release();
+				// An aborted read rejects with the request's own reason.
+				signal.throwIfAborted();
 				throw error;
 			}
 			release();

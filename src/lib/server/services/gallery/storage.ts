@@ -127,7 +127,7 @@ export function galleryStorage({ directory, use }: Installation) {
 		const row = await use((db) => db.get<Row>(rowQuery(id)));
 		return row?.state === "saved" && row.mime !== "video/mp4" ? row : null;
 	}
-	async function checkedImage(row: Row) {
+	async function checkedImage(row: Row, signal?: AbortSignal) {
 		try {
 			const file = await open(
 				pathFor(row.job_id),
@@ -136,7 +136,7 @@ export function galleryStorage({ directory, use }: Installation) {
 			try {
 				const info = await file.stat();
 				if (info.isFile() && info.size === row.size) {
-					const bytes = await file.readFile();
+					const bytes = await file.readFile({ signal });
 					if (hash(bytes) === row.digest) return bytes;
 				}
 			} finally {
@@ -293,10 +293,13 @@ export function galleryStorage({ directory, use }: Installation) {
 				? checkedVideo(liveUpdate, row, metadataOnly)
 				: null;
 		},
-		/** A saved image's bytes after its digest check, or null once it is unavailable. */
-		async read(id: string) {
+		/**
+		 * A saved image's bytes after its digest check, or null once it is unavailable. An abort of
+		 * `signal` stops the file read and rejects; the image stays available.
+		 */
+		async read(id: string, signal?: AbortSignal) {
 			const row = await imageRow(id);
-			const bytes = row && (await checkedImage(row));
+			const bytes = row && (await checkedImage(row, signal));
 			return row && bytes ? { mime: row.mime as ImageInfo["mime"], bytes } : null;
 		},
 		/** A saved image's type and size from its row and file metadata, never its bytes. */
