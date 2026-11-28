@@ -255,8 +255,8 @@ export const galleryEnvelope = {
 
 /**
  * Tiers offered on image rows although no source documents their output size: Review states
- * Gallery's limit (S:264), and coverage keeps each offered one without a covered path under
- * question 11. A tier documented within the limit is listed in `documentedTiers` instead.
+ * Gallery's limit (spec, "Gallery size limits"), and coverage keeps each offered one without a
+ * covered path under question 11. A tier documented within the limit is listed in `documentedTiers` instead.
  */
 export const undocumentedTiers = {
 	fields: ["resolution", "size"],
