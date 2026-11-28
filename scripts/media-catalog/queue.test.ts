@@ -243,6 +243,11 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 	expect(gpt?.fields.find((field) => field.wire === "resolution")?.values).toEqual(["1K", "2K"]);
 	expect(gpt?.combinations).toEqual([
 		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// "4K applies to 16:9, 9:16, 21:9", so every other preset refuses it.
+		...["1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4"].map((size) => ({
+			when: { size },
+			refuses: { resolution: ["4K"] },
+		})),
 	]);
 	expect(gpt?.count).toBeNull();
 });

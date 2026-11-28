@@ -180,7 +180,13 @@ const gptImage2 = (source: "catalog" | "rest", schemaSha256: string): ReviewedRu
 	check: gptImage2Size,
 	values: gptImage2Presets,
 	custom: { state: "pending", reason: "class not yet qualified: custom size" },
-	combinations: [{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } }],
+	combinations: [
+		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// The composer refuses 4K beside the presets the page does not give it.
+		...gptImage2Presets
+			.filter((size) => size !== "auto" && !gptImage2FourK.includes(size))
+			.map((size) => ({ when: { size }, refuses: { resolution: ["4K"] } })),
+	],
 });
 
 export const reviewedRules: readonly ReviewedRule[] = [

@@ -211,8 +211,9 @@ function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | 
 /**
  * Parse a file Review or Queue body: one edit with 1–10 ordered references, each a public URL
  * or a staged file, at least one file, one request and zero retries. Each file slot carries its
- * own seven-key stage. Duplicates answer with their positions before any URL is parsed. A body
- * whose draft names its model is a derived Poyo.ai edit; any other is a Seedream edit.
+ * own seven-key stage. A body whose draft names its model is a derived Poyo.ai edit; any other is a
+ * Seedream edit. A Seedream body's duplicates answer with their positions before any URL is
+ * parsed; a derived body's URL slots must first be canonical public URLs.
  */
 export function parseFileRequest(
 	value: unknown,

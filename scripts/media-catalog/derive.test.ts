@@ -808,6 +808,11 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		expect(row(model)?.options.find((option) => option.field === "size")?.gap).toBeUndefined();
 		expect(row(model)?.combinations).toEqual([
 			{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+			// "4K applies to 16:9, 9:16, 21:9", so every other preset refuses it.
+			...["1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4"].map((size) => ({
+				when: { size },
+				refuses: { resolution: ["4K"] },
+			})),
 		]);
 	}
 	for (const model of ["qwen-image-3", "qwen-image-3-pro"])
