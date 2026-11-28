@@ -1,4 +1,8 @@
-import { filePlaceholder, type StageDescriptor } from "../../../shared/image-studio/file-edit";
+import {
+	filePlaceholder,
+	type StageDescriptor,
+	slotPlaceholder,
+} from "../../../shared/image-studio/file-edit";
 import { maxSeedreamReferences } from "../../../shared/image-studio/references";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import { isRecord } from "../../providers/connection-check";
@@ -9,9 +13,6 @@ export type OrderedReference =
 	| { kind: "url"; url: string }
 	| { kind: "file"; stage: StageDescriptor };
 const placeholderHost = new URL(filePlaceholder).hostname;
-
-/** The placeholder a file slot's URL takes until its upload returns a hosted URL. */
-export const slotPlaceholder = (position: number) => `${filePlaceholder}#${position}`;
 
 const sortedOptions = (options: unknown) =>
 	Object.fromEntries(

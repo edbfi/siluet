@@ -7,6 +7,9 @@ export type StageDescriptor = MediaDescriptor<
 >;
 
 export const filePlaceholder = "https://upload-placeholder.example.org/reference";
+
+/** The placeholder a file slot's URL takes until its upload returns a hosted URL. */
+export const slotPlaceholder = (position: number) => `${filePlaceholder}#${position}`;
 export const fileUploadRoutes = {
 	poyo: "https://api.poyo.ai/api/common/upload/stream",
 	toapis: "https://toapis.com/v1/uploads/images",

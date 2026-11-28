@@ -23,8 +23,15 @@ type ShippedRates = PricingFeed["rates"] & { "h3-max": PerSecondRate | Unavailab
 type Rates = ShippedRates & Record<string, DerivedRate | ShippedRates[Model]>;
 type ModelRate<T extends Model> = Exclude<ShippedRates[T], Unavailable>;
 export type ReportGap = (model: string, reason: string) => void;
+/**
+ * The rate keys of some derived Queue rows, once each. A row with no key, such as an edit (rates
+ * are keyed by model, and a price needs an exact operation match), is never collected.
+ */
+export function rateKeysOf(rows: readonly { rateKey: string | null }[]): string[] {
+	return [...new Set(rows.flatMap(({ rateKey }) => (rateKey === null ? [] : [rateKey])))];
+}
 /** The rate keys of the derived Queue rows, which `bun run catalog:derive` writes. */
-export const derivedRateKeys: readonly string[] = queueRows.map(({ rateKey }) => rateKey);
+export const derivedRateKeys: readonly string[] = rateKeysOf(queueRows);
 
 function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
 	return (

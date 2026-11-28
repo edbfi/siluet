@@ -17,8 +17,9 @@ type ReviewInput = Readonly<{
 	outputFormat?: string;
 }>;
 
+// A background removal may omit its prompt.
 type ImageFields = Readonly<
-	{ prompt: string; image_urls?: readonly string[] } & Record<string, unknown>
+	{ prompt?: string; image_urls?: readonly string[] } & Record<string, unknown>
 >;
 
 type WireBody =
@@ -115,7 +116,7 @@ export function createImageReview(
 	const { prompt, image_urls: urls, ...options } = fields;
 	const safeFields: ImageFields = {
 		...fields,
-		prompt: redactPrompt(prompt),
+		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
 		...(urls && {
 			image_urls: urls.map((_, index) =>
 				references[index]?.kind === "file" ? "[local image]" : "[remote URL hidden]",

@@ -85,7 +85,7 @@ let {
 } = $props();
 // What a derived Review states and binds, shown offline before any Review request.
 const bound = $derived(catalogRow ? derivedWording(catalogRow) : null);
-const references = $derived("references" in draft ? draft.references : []);
+const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
 const tabs = [

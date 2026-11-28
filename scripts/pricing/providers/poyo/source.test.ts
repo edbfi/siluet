@@ -5,6 +5,7 @@ import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
 import { decodePoyoV2Feed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
 import { canonicalJson } from "../../local-feed.ts";
+import { derivedRateKeys, rateKeysOf } from "./catalog.ts";
 import h3Contract from "./h3-max-contract.json";
 import { collectPoyoPricing } from "./source.ts";
 
@@ -545,10 +546,22 @@ function imageEntry(model_id: string, billing: Record<string, unknown>) {
 const derivedRates = (rates: Readonly<Record<string, unknown>>) =>
 	Object.fromEntries(Object.entries(rates).filter(([key]) => !shipped.includes(key)));
 
+test("an edit row's null rate key is never collected, and its model's own key is collected once", () => {
+	const [text] = queueRows;
+	const edit = {
+		...text,
+		key: { ...text.key, operation: "reference-image-edit" as const },
+		rateKey: null,
+	};
+	expect(rateKeysOf([text, edit])).toEqual([text.rateKey as string]);
+	expect(rateKeysOf([edit])).toEqual([]);
+	expect(derivedRateKeys.every((key) => typeof key === "string")).toBe(true);
+});
+
 test("rates each queued row whose billing fits a kind exactly and binds the row's own basis", async () => {
 	const gaps: [string, string][] = [];
 	const { feed, basis } = await collectPoyoPricing(
-		source(withEntries(queueRows.map(({ rateKey }) => pinnedEntry(rateKey)))).fetch,
+		source(withEntries(derivedRateKeys.map((rateKey) => pinnedEntry(rateKey)))).fetch,
 		license,
 		(model, reason) => gaps.push([model, reason]),
 		clock,
@@ -595,7 +608,9 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 	// An unchanged entry's digest is the projection's basis, so its rate applies to the row.
 	expect(basis.digests).toEqual(
 		Object.fromEntries(
-			queueRows.filter(({ rateKey }) => rateKey in derived).map((row) => [row.rateKey, row.basis]),
+			queueRows.flatMap(({ rateKey, basis }) =>
+				rateKey !== null && rateKey in derived ? [[rateKey, basis]] : [],
+			),
 		),
 	);
 	expect(basis.revision).toBe(feed.revision);

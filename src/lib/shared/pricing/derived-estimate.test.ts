@@ -47,6 +47,16 @@ test("a derived row quotes its exact rate while the basis binds the row's own di
 	expect<unknown>(quote(row("kling-o3-image"), { resolution: "2K" })).toEqual(known("3.5"));
 });
 
+test("a row without a rate key, such as an edit, is unknown-price even beside its model's rate", () => {
+	const text = row("gpt-4o-image");
+	const edit: QueueRow = {
+		...text,
+		key: { ...text.key, operation: "reference-image-edit" },
+		rateKey: null,
+	};
+	expect<unknown>(quote(edit)).toEqual(unknown("rate-unavailable"));
+});
+
 test("a tier matches case-insensitively and after the collector's key normalisation", () => {
 	const tiers = (
 		resolutions: Record<string, string>,
