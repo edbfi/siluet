@@ -21,10 +21,12 @@ import {
 	outputQuestions,
 	type QualifierDisposition,
 	qualifierDispositions,
+	type ReferenceNote,
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
 	reviewedFieldExclusions,
 	reviewedOverrides,
+	reviewedReferenceNotes,
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
@@ -126,6 +128,21 @@ export type Combination = {
 	when: Record<string, Json>;
 	refuses: Record<string, Json[]>;
 };
+/**
+ * How a reference edit sends its ordered `image_urls`: 1 to the documented maximum, at most 10
+ * (an undocumented maximum keeps Siluet's cap). Order is promised only where a reviewed quote
+ * says so on each source; otherwise Review states the caveat.
+ */
+export type References = {
+	wire: "image_urls";
+	min: number;
+	max: number;
+	/** The documented maximum: a `maxItems` or a bound reference note, or null when undocumented. */
+	documentedMax: number | null;
+	order: { promised: true; quote: string } | { caveat: true };
+};
+/** Siluet's reference cap where no larger documented maximum is qualified (D5, G6b). */
+export const referenceCap = 10;
 export type DerivedRow = {
 	model: string;
 	media: string;
@@ -151,6 +168,8 @@ export type DerivedRow = {
 	options: DerivedOption[];
 	/** The schemas' `not {A, B}` combinations, which the composer disables and Queue refuses. */
 	combinations?: Combination[];
+	/** The ordered references a reference edit sends, when the row has that operation. */
+	references?: References;
 };
 
 const isSchema = (value: unknown): value is Schema =>
@@ -295,6 +314,7 @@ export type RowSources = {
 	readonly pages?: Readonly<Record<string, { sha256: string; outputs: PageOutputs }>>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
+	readonly referenceNotes?: readonly ReferenceNote[];
 };
 const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
@@ -314,6 +334,7 @@ const pinned: RowSources = {
 	),
 	outputNotes,
 	fieldExclusions: reviewedFieldExclusions,
+	referenceNotes: reviewedReferenceNotes,
 };
 
 // Verified representatives keep their reviewed descriptors (spec, "Families and admission").
@@ -613,12 +634,27 @@ export function deriveRow(
 
 	const combinations = [
 		...new Map(
-			[...combinationsOf(catalogSchema), ...combinationsOf(apiSchema)].map((rule) => [
-				canonicalJson(rule),
-				rule,
-			]),
+			[
+				...combinationsOf(catalogSchema),
+				...combinationsOf(apiSchema),
+				...rules.flatMap((rule) => (rule.combinations ?? []) as Combination[]),
+			].map((rule) => [canonicalJson(rule), rule]),
 		).values(),
 	];
+	const references =
+		row.media === "image" &&
+		row.operations.includes("reference-image-edit") &&
+		inputs.includes("image_urls")
+			? referencesOf(
+					model,
+					bindings.map(({ schema, sha256: digest, source }) => ({
+						schema,
+						digest: digest as string,
+						source,
+					})),
+					sources.referenceNotes ?? [],
+				)
+			: undefined;
 	return {
 		model,
 		media: row.media,
@@ -638,10 +674,80 @@ export function deriveRow(
 		inputs,
 		options,
 		...(combinations.length && { combinations }),
+		...(references && { references }),
 	};
 }
 
-const qualifier = /\bonly\b|also supports/i;
+/** A reference note binds when its source, digest, model and operation are this row's. */
+const binds = (
+	note: ReferenceNote,
+	row: {
+		model: string;
+		operations: readonly string[];
+		catalog: string | null;
+		rest: string | null;
+	},
+) =>
+	note.model === row.model &&
+	row.operations.includes(note.operation) &&
+	note.operation === "reference-image-edit" &&
+	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest);
+
+/**
+ * One edit row's references: the documented maximum from `maxItems` or a bound note, the offered
+ * range within Siluet's cap, and order only where each source carries a bound order quote.
+ */
+function referencesOf(
+	model: string,
+	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
+	notes: readonly ReferenceNote[],
+): References {
+	const digest = (source: "catalog" | "rest") =>
+		sides.find((side) => side.source === source)?.digest ?? null;
+	const row = {
+		model,
+		operations: ["reference-image-edit"],
+		catalog: digest("catalog"),
+		rest: digest("rest"),
+	};
+	const bound = notes.filter((note) => binds(note, row));
+	for (const note of bound)
+		quoted(
+			note.quote,
+			ownDeclaration(
+				sides.find((side) => side.source === note.source)?.schema ?? null,
+				"image_urls",
+			),
+			`The ${model} reference note`,
+		);
+	const declarations = sides
+		.map(({ schema }) => ownDeclaration(schema, "image_urls"))
+		.filter((declaration): declaration is Schema => !!declaration);
+	const numbers = (key: "minItems" | "maxItems") =>
+		declarations
+			.map((declaration) => declaration[key])
+			.filter((value): value is number => typeof value === "number");
+	const documented = [
+		...numbers("maxItems"),
+		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
+	];
+	const documentedMax = documented.length ? Math.min(...documented) : null;
+	const ordered = sides.map(({ source }) =>
+		bound.find((note) => note.order && note.source === source),
+	);
+	const promised = ordered.length > 0 && ordered.every((note) => !!note);
+	return {
+		wire: "image_urls",
+		min: Math.max(1, ...numbers("minItems")),
+		max: Math.min(referenceCap, documentedMax ?? referenceCap),
+		documentedMax,
+		order: promised
+			? { promised: true, quote: (ordered[0] as ReferenceNote).quote }
+			: { caveat: true },
+	};
+}
+
+const qualifier = /\bonly\b|also supports|supports up to/i;
 /**
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
@@ -673,12 +779,17 @@ export function qualifierProblems({
 	dispositions = qualifierDispositions,
 	exclusions = reviewedFieldExclusions,
 	overrides = reviewedOverrides,
+	notes = reviewedReferenceNotes,
+	operations = ledgerOperations(),
 }: {
 	entries?: readonly CatalogEntry[];
 	openapi?: Pick<RowSources, "models" | "schemas">;
 	dispositions?: readonly QualifierDisposition[];
 	exclusions?: readonly ReviewedFieldExclusion[];
 	overrides?: readonly ReviewedOverride[];
+	notes?: readonly ReferenceNote[];
+	/** Each documented ID's operations, as the ledger lists them. */
+	operations?: Readonly<Record<string, readonly string[]>>;
 } = {}) {
 	const catalogSha = new Map(
 		entries.map((entry) => [entry.model_id, sha256(canonicalJson(entry.input_schema))]),
@@ -718,6 +829,30 @@ export function qualifierProblems({
 				problems.push(
 					`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
 				);
+			if (disposition.applies.to === "documented-max") {
+				for (const model of disposition.applies.models) {
+					const row = {
+						model,
+						operations: operations[model] ?? [],
+						catalog: catalogSha.get(model) ?? null,
+						rest: projected.models[model]?.input ?? null,
+					};
+					const bound = notes.some(
+						(note) =>
+							models.has(model) &&
+							note.documentedMax !== undefined &&
+							binds(note, row) &&
+							note.schemaSha256 === digest &&
+							description.includes(note.quote) &&
+							note.quote.includes(disposition.quote),
+					);
+					if (!bound)
+						problems.push(
+							`${label} ${path}: ${model} has no reference note quoting ${JSON.stringify(disposition.quote)}`,
+						);
+				}
+				continue;
+			}
 			if (disposition.applies.to !== "narrowed") continue;
 			for (const model of disposition.applies.models) {
 				const bound = [...exclusions, ...overrides].some(
@@ -739,6 +874,15 @@ export function qualifierProblems({
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Each documented Poyo.ai ID's operations, from the ledger. */
+function ledgerOperations(): Record<string, readonly string[]> {
+	return Object.fromEntries(
+		ledger.providers.poyo.rows
+			.filter((row) => row.contract === "documented")
+			.flatMap((row) => row.ids.map((model) => [model, row.operations])),
+	);
+}
+
 /** Every documented Poyo.ai ledger ID, as one derived row per exact ID. */
 export function deriveRows(
 	ledgerRows: typeof ledger.providers.poyo.rows = ledger.providers.poyo.rows,
@@ -757,7 +901,7 @@ export function deriveRows(
 		const stale = staleBindings(rows);
 		if (stale.length)
 			throw new Error(
-				`Reviewed overrides or exclusions bind to no row's catalog hash (re-review them): ${stale.join(", ")}`,
+				`Reviewed overrides, exclusions, notes or rules bind to no row (re-review them): ${stale.join(", ")}`,
 			);
 	}
 	const problems = qualifierProblems();
@@ -767,9 +911,10 @@ export function deriveRows(
 }
 
 /**
- * Reviewed overrides and field exclusions that match no derived row on their recorded catalog
- * hash. After a re-pin changes a schema, such an entry would silently stop narrowing, so
- * derivation fails until it is re-reviewed.
+ * Reviewed overrides, field exclusions, reference notes and rules that bind no derived row. After
+ * a re-pin changes a schema, such an entry would silently stop narrowing, typing or checking, so
+ * derivation fails until it is re-reviewed. Overrides and exclusions bind their model's catalog
+ * hash; a reference note its source's digest, model and operation; a rule its source's digest.
  */
 export function staleBindings(
 	rows: readonly DerivedRow[],
@@ -777,13 +922,28 @@ export function staleBindings(
 		...reviewedOverrides,
 		...reviewedFieldExclusions,
 	],
+	notes: readonly ReferenceNote[] = reviewedReferenceNotes,
+	rules: readonly ReviewedRule[] = reviewedRules,
 ) {
-	return bound
-		.filter(
-			(entry) =>
-				!rows.some((row) => row.model === entry.model && row.catalog === entry.schemaSha256),
-		)
-		.map((entry) => `${entry.model} ${entry.field}`);
+	return [
+		...bound
+			.filter(
+				(entry) =>
+					!rows.some((row) => row.model === entry.model && row.catalog === entry.schemaSha256),
+			)
+			.map((entry) => `${entry.model} ${entry.field}`),
+		...notes
+			.filter((note) => !rows.some((row) => binds(note, row)))
+			.map((note) => `${note.model} image_urls (${note.source} note)`),
+		...rules
+			.filter(
+				(rule) =>
+					!rows.some(
+						(row) => (rule.source === "catalog" ? row.catalog : row.rest) === rule.schemaSha256,
+					),
+			)
+			.map((rule) => `${rule.model} ${rule.field ?? "input"} (${rule.source} rule)`),
+	];
 }
 
 /** Each verified representative's reviewed choices must lie within its derived row. */

@@ -422,6 +422,56 @@ export function optionObligations(
 	return items;
 }
 
+/** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
+export const elementsFamily = p3("character and object elements");
+
+/**
+ * The obligations of one key's media inputs that the full contract documents (spec, "Option
+ * obligations"). A reference edit counts its references once: a covered key only its tail above
+ * Siluet's cap (undocumented: question 11; documented above 10: G6b), and any other key its whole
+ * range, pending with its key's reasons. Kling image elements are a Phase 3 item on every key.
+ */
+export function inputObligations(
+	key: Key & { verified: boolean },
+	row: DerivedRow,
+	slice: string,
+	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
+): CoverageItem[] {
+	const items: CoverageItem[] = [];
+	const { references } = row;
+	if (references && key.operation === "reference-image-edit") {
+		const base = { ...key, slice, option: references.wire };
+		const { min, max, documentedMax } = references;
+		if (!covered) {
+			const reasons = keyReasons(row, key.operation);
+			items.push({
+				...base,
+				values: `${min}–${documentedMax ?? "…"}`,
+				state: "pending",
+				reason: reasons.length ? reasons.join("; ") : slice,
+			});
+		} else if (documentedMax === null)
+			items.push({
+				...base,
+				values: `${max + 1}–…`,
+				state: "unknown",
+				reason: "Poyo.ai does not document how many references this model accepts",
+				question: 11,
+			});
+		else if (documentedMax > max)
+			items.push({
+				...base,
+				values: `${max + 1}–${documentedMax}`,
+				state: "pending",
+				reason: "G6b: more than 10 references",
+			});
+	}
+	if (row.media === "image")
+		for (const input of row.inputs.filter((name) => /^(kling_)?elements$/.test(name)))
+			items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
+	return items;
+}
+
 export function coverage({
 	rows = deriveRows(),
 	offered = verifiedOptions(rows),
@@ -473,6 +523,7 @@ export function coverage({
 			const covered = key.verified ? "verified" : eligible ? "contract-covered" : null;
 			for (const option of row.options)
 				items.push(...optionObligations(key, row, option, choices, slice, covered));
+			items.push(...inputObligations(key, row, slice, covered));
 		} else if (key.verified)
 			items.push({
 				...key,

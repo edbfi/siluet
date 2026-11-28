@@ -612,3 +612,113 @@ test("a count passes through its option's gap and its row's pending reasons firs
 	// A pinned `n: 1` still adds nothing, whatever blocks the row.
 	expect(items({ pending: ["D4 unknown"] }, count({ values: [1] }, onlyCatalog))).toEqual([]);
 });
+
+test("each reference edit key carries one reference-count item: its tail when eligible, its range when not", () => {
+	const editKey = (model: string) =>
+		expandKeys().find((key) => key.model === model && key.operation === "reference-image-edit");
+	const eligible = ["nano-banana-2-edit", "nano-banana-pro-edit", "flux-3-klein-edit"].map(
+		(model) => ({ key: editKey(model) as CoverageItem & { verified: boolean }, offered: {} }),
+	);
+	const injected = coverage({
+		rows,
+		contract: [
+			...contractOptions(rows),
+			...eligible.map(({ key: { provider, model, route, operation }, offered }) => ({
+				key: { provider, model, route, operation } as never,
+				offered,
+			})),
+		],
+	});
+	const references = (
+		items: readonly CoverageItem[],
+		model: string,
+		operation = "reference-image-edit",
+	) =>
+		items
+			.filter(
+				(item) =>
+					item.model === model && item.operation === operation && item.option === "image_urls",
+			)
+			.map(({ values, state, reason, question }) => [values, state, reason, question]);
+	// No documented maximum: 1–10 are offered, and more is unknown under question 11.
+	expect(references(injected.items, "nano-banana-2-edit")).toEqual([
+		["11–…", "unknown", "Poyo.ai does not document how many references this model accepts", 11],
+	]);
+	// A documented maximum above 10: 11–14 wait for G6b.
+	expect(references(injected.items, "nano-banana-pro-edit")).toEqual([
+		["11–14", "pending", "G6b: more than 10 references", undefined],
+	]);
+	// A documented maximum of 10 or less is offered whole: no item.
+	expect(references(injected.items, "flux-3-klein-edit")).toEqual([]);
+	// A key that is not eligible gets one pending item for its range, with its key's reasons.
+	expect(references(result.items, "flux-2-flex-edit")).toEqual([
+		["1–8", "pending", "no evidence of one output (page reviewed, silent)", undefined],
+	]);
+	expect(references(result.items, "nano-banana-edit")).toEqual([
+		["1–…", "pending", "no evidence of one output (page reviewed, silent)", undefined],
+	]);
+	expect(references(result.items, "mai-image-2.7")).toEqual([["1–5", "pending", "G6", undefined]]);
+	// Verified keys offer their documented maximum, and mask edits stay with Phase 3.
+	for (const model of ["seedream-5.5", "z-image"])
+		expect(references(result.items, model)).toEqual([]);
+	expect(references(result.items, "gpt-4o-image-edit", "mask-image-edit")).toEqual([]);
+	expect(references(result.items, "flux-3-klein", "text-to-image")).toEqual([]);
+});
+
+test("Kling image rows carry a P3 elements item on each key; video rows wait for their slices", () => {
+	const elements = result.items.filter(
+		(item) => item.option === "elements" || item.option === "kling_elements",
+	);
+	expect(
+		elements.map(({ model, operation, option, state, reason }) => [
+			model,
+			operation,
+			option,
+			state,
+			reason,
+		]),
+	).toEqual([
+		[
+			"kling-4.0-image",
+			"text-to-image",
+			"kling_elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-4.0-image",
+			"reference-image-edit",
+			"kling_elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-4.0-image",
+			"sequential-image-set",
+			"kling_elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-o1-image-edit",
+			"reference-image-edit",
+			"elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-o3-image",
+			"text-to-image",
+			"elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+		[
+			"kling-o3-image-edit",
+			"reference-image-edit",
+			"elements",
+			"pending",
+			"P3 · character and object elements",
+		],
+	]);
+});

@@ -446,6 +446,39 @@ describe("rules cover exact constructs", () => {
 		]);
 	});
 
+	test("a rule with no construct binds by hash to a field the schema declares, and checks it", () => {
+		const schema = object({
+			image_urls: { type: "array", maxItems: 10, items: { type: "string", format: "uri" } },
+			n: { type: "integer", minimum: 1, maximum: 6 },
+		});
+		const total = fieldRule(schema, {
+			field: "image_urls",
+			constructs: [],
+			check: (value, body) =>
+				Array.isArray(value) && value.length + Number(body.n ?? 1) > 15
+					? "with n exceeds 15"
+					: null,
+		});
+		expect(boundRules(schema, bind(schema, total))).toEqual([total]);
+		const urls = (count: number) =>
+			Array.from({ length: count }, (_, i) => `https://media.example/${i}.png`);
+		expect(validateInput(schema, { image_urls: urls(10), n: 1 }, bind(schema, total))).toEqual([]);
+		expect(validateInput(schema, { image_urls: urls(10), n: 6 }, bind(schema, total))).toEqual([
+			"image_urls with n exceeds 15",
+		]);
+		// A changed hash, another source or an undeclared field binds nothing.
+		expect(boundRules(schema, { ...bind(schema, total), sha256: "0".repeat(64) })).toEqual([]);
+		expect(boundRules(schema, bind(schema, total, "rest"))).toEqual([]);
+		expect(boundRules(schema, bind(schema, { ...total, field: "mask_url" }))).toEqual([]);
+		// A schema-level rule with no construct checks the whole body.
+		const whole = fieldRule(schema, {
+			field: null,
+			constructs: [],
+			check: (body) => ((body as { n?: number }).n === 3 ? "refuses three" : null),
+		});
+		expect(validateInput(schema, { n: 3 }, bind(schema, whole))).toEqual(["input refuses three"]);
+	});
+
 	test("a rule reviewed for one source never covers the other, even with the same digest", () => {
 		const schema = object({ size: { type: "string", oneOf } });
 		const rest = fieldRule(schema, { source: "rest" });

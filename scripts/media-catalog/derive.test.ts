@@ -8,9 +8,16 @@ import { d4States } from "../../src/lib/shared/media-catalog/filtering";
 import {
 	type QualifierDisposition,
 	qualifierDispositions,
+	type ReferenceNote,
 	reviewedOverrides,
+	reviewedReferenceNotes,
+	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
-import type { ReviewedRule, Schema } from "../../src/lib/shared/media-catalog/schema";
+import {
+	type ReviewedRule,
+	type Schema,
+	validateBody,
+} from "../../src/lib/shared/media-catalog/schema";
 import {
 	type CatalogEntry,
 	countNotes,
@@ -446,6 +453,43 @@ describe("fixture rows", () => {
 		expect(() =>
 			deriveRow(ledgerRow, "fixture", entry(sized), override("A ratio", "aspect")),
 		).toThrow("The fixture aspect override quotes text its field's description lacks");
+	});
+	test("a hash- and quote-bound rule with no construct types its field and supplies combinations", () => {
+		const prose = {
+			...declared,
+			properties: {
+				...declared.properties,
+				size: { type: "string", description: "Presets: auto or 1:1. auto always uses 1K." },
+				resolution: { type: "string", enum: ["1K", "2K"] },
+			},
+		};
+		const typing = (quote: string, schemaSha256 = sha256(canonicalJson(prose))): ReviewedRule => ({
+			id: "fixture-size-catalog",
+			model: "fixture",
+			source: "catalog",
+			schemaSha256,
+			field: "size",
+			constructs: [],
+			quote,
+			check: (value) => (value === "auto" || value === "1:1" ? null : "is not a listed size"),
+			values: ["auto", "1:1"],
+			combinations: [{ when: { size: "auto" }, refuses: { resolution: ["2K"] } }],
+		});
+		const derived = (rule: ReviewedRule) =>
+			deriveRow(ledgerRow, "fixture", entry(prose), { ...none, rules: [rule] });
+		const row = derived(typing("auto always uses 1K"));
+		expect(row.options.find((option) => option.field === "size")).toMatchObject({
+			kind: "rule",
+			domain: { values: ["auto", "1:1"] },
+		});
+		expect(row.combinations).toEqual([{ when: { size: "auto" }, refuses: { resolution: ["2K"] } }]);
+		// A changed hash binds nothing: the field is prose again and nothing is combined.
+		const stale = derived(typing("auto always uses 1K", "0".repeat(64)));
+		expect(stale.options.find((option) => option.field === "size")?.kind).toBe("prose");
+		expect(stale.combinations).toBeUndefined();
+		expect(() => derived(typing("auto never uses 1K"))).toThrow(
+			"fixture-size-catalog quotes text its field's description lacks",
+		);
 	});
 	test("a reviewed count note whose description changed fails derivation", () => {
 		const counted = (description: string) =>
@@ -1088,4 +1132,296 @@ test("a reviewed override or field exclusion that binds to no row's catalog hash
 	expect(staleBindings(rows, [{ ...first, model: "no-such-model" }])).toEqual([
 		`no-such-model ${first.field}`,
 	]);
+});
+
+describe("references on edit rows", () => {
+	const row = (model: string) => {
+		const found = rows.find((candidate) => candidate.model === model);
+		if (!found) throw new Error(`${model} has no derived row.`);
+		return found;
+	};
+	const caveat = { caveat: true } as const;
+	test("each edit row offers 1 to its documented maximum, at most 10, in a promised or caveated order", () => {
+		const expected: Record<string, [min: number, max: number, documentedMax: number | null]> = {
+			"flux-3-klein-edit": [1, 10, 10],
+			"seedream-4.5-edit": [1, 10, 10],
+			"seedream-5.0-lite-edit": [1, 10, 10],
+			"seedream-4-edit": [1, 10, 10],
+			"kling-o1-image-edit": [1, 10, 10],
+			"kling-o3-image-edit": [1, 10, 10],
+			"wan-2.7-image": [1, 4, 4],
+			"wan-2.7-image-pro": [1, 4, 4],
+			"grok-imagine-image-2.0": [1, 3, 3],
+			"grok-imagine-image-quality": [1, 3, 3],
+			"flux-dev": [1, 1, 1],
+			"gpt-4o-image": [1, 10, null],
+			"gpt-4o-image-edit": [1, 10, null],
+			"gpt-image-1.5": [1, 10, null],
+			"gpt-image-1.5-edit": [1, 10, null],
+			"gpt-image-2-edit": [1, 10, null],
+			"nano-banana-2-edit": [1, 10, null],
+			"nano-banana-pro-edit": [1, 10, 14],
+			"nano-banana-2-new-edit": [1, 10, 14],
+			"nano-banana-2-official-edit": [1, 10, 14],
+			"nano-banana-2-lite-edit": [1, 10, 14],
+			"flux-2-flex-edit": [1, 8, 8],
+			"flux-kontext-max-edit": [1, 1, 1],
+			"qwen-image-2.1": [1, 10, 10],
+			"minimax-h3-image": [1, 10, 16],
+		};
+		for (const [model, [min, max, documentedMax]] of Object.entries(expected))
+			expect([model, row(model).references]).toEqual([
+				model,
+				{
+					wire: "image_urls",
+					min,
+					max,
+					documentedMax,
+					order: expect.objectContaining({}),
+				},
+			]);
+		expect(row("flux-3-klein-edit").references?.order).toEqual({
+			promised: true,
+			quote: "Reference images in prompt order",
+		});
+		for (const model of ["wan-2.7-image", "wan-2.7-image-pro"])
+			expect(row(model).references?.order).toEqual({ promised: true, quote: "Order matters" });
+		for (const model of ["seedream-4.5-edit", "gpt-4o-image", "nano-banana-pro-edit", "flux-dev"])
+			expect(row(model).references?.order).toEqual(caveat);
+		// A row without an edit operation has no references.
+		for (const model of ["flux-3-klein", "seedream-4.5", "bria-rmbg-3.0"])
+			expect(row(model).references).toBeUndefined();
+	});
+	test("the documented maximum of 14 binds to nano-banana-pro-edit only; nano-banana-2-edit stays undocumented", () => {
+		expect(row("nano-banana-pro-edit").catalog).toBe(row("nano-banana-2-edit").catalog);
+		expect(row("nano-banana-pro-edit").references?.documentedMax).toBe(14);
+		expect(row("nano-banana-2-edit").references?.documentedMax).toBeNull();
+	});
+	test("seedream-4-edit's rule binds image_urls: 10 references with n: 6 are refused, with n: 1 accepted", () => {
+		const edit = row("seedream-4-edit");
+		expect(edit.options.find((option) => option.field === "n")?.kind).toBe("count");
+		const schemas = {
+			catalog: {
+				schema: catalogSchemaOf("seedream-4-edit"),
+				sha256: edit.catalog as string,
+			},
+			rest: { schema: catalogSchemaOf("seedream-4-edit"), sha256: edit.rest as string },
+		};
+		const urls = Array.from({ length: 10 }, (_, i) => `https://media.example/${i}.png`);
+		const body = (n: number) => ({ prompt: "A heron", image_urls: urls, n });
+		expect(validateBody(schemas, body(1), reviewedRules)).toEqual([]);
+		expect(validateBody(schemas, body(6), reviewedRules)).toEqual([
+			"catalog: image_urls with n exceeds the documented total of 15",
+			"API: image_urls with n exceeds the documented total of 15",
+		]);
+		const stale = reviewedRules
+			.filter((rule) => rule.model === "seedream-4-edit")
+			.map((rule) => ({ ...rule, schemaSha256: "0".repeat(64) }));
+		expect(stale).toHaveLength(2);
+		expect(staleBindings(rows, [], [], stale)).toEqual([
+			"seedream-4-edit image_urls (catalog rule)",
+			"seedream-4-edit image_urls (rest rule)",
+		]);
+	});
+	test("a note binds its source, digest, model and operation; any other note is stale", () => {
+		expect(staleBindings(rows)).toEqual([]);
+		const [klein] = reviewedReferenceNotes.filter((note) => note.model === "flux-3-klein-edit");
+		const other = (patch: Partial<ReferenceNote>) =>
+			staleBindings(rows, [], [{ ...klein, ...patch }]);
+		expect(other({ operation: "text-to-image" })).toEqual([
+			"flux-3-klein-edit image_urls (catalog note)",
+		]);
+		expect(other({ model: "flux-3-klein" })).toEqual(["flux-3-klein image_urls (catalog note)"]);
+		// A REST note never binds the catalog digest.
+		expect(other({ source: "rest" })).toEqual(["flux-3-klein-edit image_urls (rest note)"]);
+	});
+});
+
+const catalogSchemaOf = (model: string) =>
+	(
+		JSON.parse(readFileSync(new URL("./sources/poyo-ec73207.json", import.meta.url), "utf8")) as {
+			entries: { model_id: string; input_schema: Schema }[];
+		}
+	).entries.find((entry) => entry.model_id === model)?.input_schema as Schema;
+
+describe("reference note fixtures", () => {
+	const ledgerRow = {
+		media: "image",
+		route: "POST /api/generate/submit",
+		operations: ["reference-image-edit"],
+	};
+	const urls = (description: string, maxItems?: number) => ({
+		type: "object",
+		required: ["prompt"],
+		properties: {
+			prompt: { type: "string", maxLength: 100 },
+			enable_safety_checker: { type: "boolean" },
+			n: { type: "integer", minimum: 1, maximum: 1, description: "Number of output images." },
+			image_urls: {
+				type: "array",
+				minItems: 1,
+				...(maxItems && { maxItems }),
+				items: { type: "string", format: "uri" },
+				description,
+			},
+		},
+	});
+	const entry = (input_schema: Schema): CatalogEntry => ({
+		model_id: "fixture",
+		category: "img2img",
+		status: "stable",
+		service_type: "generate",
+		execution_mode: "async",
+		input_schema,
+		billing: { type: "fixed" },
+	});
+	const catalogSide = urls("Reference images in prompt order.", 10);
+	const restSide = urls("Reference images in prompt order. Public URLs.", 10);
+	const sources = (rest: Schema, referenceNotes: ReferenceNote[]): RowSources => ({
+		models: { fixture: { input: sha256(canonicalJson(rest)), spec: "/fixture.json" } },
+		schemas: { [sha256(canonicalJson(rest))]: rest },
+		rules: [],
+		referenceNotes,
+	});
+	const note = (
+		source: "catalog" | "rest",
+		schema: Schema,
+		extra: Partial<ReferenceNote> = {},
+	) => ({
+		source,
+		schemaSha256: sha256(canonicalJson(schema)),
+		model: "fixture",
+		operation: "reference-image-edit",
+		quote: "Reference images in prompt order",
+		order: true as const,
+		...extra,
+	});
+	const derived = (rest: Schema, notes: ReferenceNote[]) =>
+		deriveRow(ledgerRow, "fixture", entry(catalogSide), sources(rest, notes));
+	test("order is promised only with a bound quote on each source; otherwise the caveat applies", () => {
+		const both = [note("catalog", catalogSide), note("rest", restSide)];
+		expect(derived(restSide, both).references?.order).toEqual({
+			promised: true,
+			quote: "Reference images in prompt order",
+		});
+		// A quote missing from either source's description fails derivation.
+		expect(() =>
+			derived(restSide, [
+				note("catalog", catalogSide),
+				note("rest", restSide, { quote: "Order matters" }),
+			]),
+		).toThrow("The fixture reference note quotes text its field's description lacks");
+		// A note promising order without a quote fails.
+		expect(() => derived(restSide, [note("catalog", catalogSide, { quote: "" })])).toThrow(
+			"The fixture reference note quotes text its field's description lacks",
+		);
+		// Only the REST digest changes: its note goes stale and the row stops promising order.
+		const changed = urls("Reference images in prompt order. Public HTTPS URLs.", 10);
+		const row = derived(changed, both);
+		expect(row.catalog).toBe(sha256(canonicalJson(catalogSide)));
+		expect(row.references?.order).toEqual({ caveat: true });
+		expect(staleBindings([row], [], both, [])).toEqual(["fixture image_urls (rest note)"]);
+		expect(derived(restSide, []).references?.order).toEqual({ caveat: true });
+	});
+	test("a documented maximum comes from maxItems or a bound note; none keeps the cap of 10", () => {
+		const open = urls("Reference images. Pro edit supports up to 14 images.");
+		const fourteen = note("catalog", open, {
+			quote: "Pro edit supports up to 14 images",
+			order: undefined,
+			documentedMax: 14,
+		});
+		const references = (notes: ReferenceNote[]) =>
+			deriveRow(ledgerRow, "fixture", entry(open), {
+				models: {},
+				schemas: {},
+				rules: [],
+				referenceNotes: notes,
+			}).references;
+		expect(references([])).toEqual({
+			wire: "image_urls",
+			min: 1,
+			max: 10,
+			documentedMax: null,
+			order: { caveat: true },
+		});
+		expect(references([fourteen])).toMatchObject({ max: 10, documentedMax: 14 });
+		// A note for another operation or digest qualifies nothing.
+		expect(references([{ ...fourteen, operation: "text-to-image" }])?.documentedMax).toBeNull();
+		expect(references([{ ...fourteen, schemaSha256: "0".repeat(64) }])?.documentedMax).toBeNull();
+		expect(
+			deriveRow(ledgerRow, "fixture", entry(urls("Up to 4.", 4)), {
+				models: {},
+				schemas: {},
+				rules: [],
+			}).references,
+		).toMatchObject({ max: 4, documentedMax: 4 });
+	});
+	test("a documented-max disposition holds only while each named model has a bound note quoting it", () => {
+		const shared = urls("Reference images. Fixture Pro edit supports up to 14 images.");
+		const digest = sha256(canonicalJson(shared));
+		const entries = ["fixture-edit", "fixture-pro-edit"].map((model) => ({
+			...entry(shared),
+			model_id: model,
+		}));
+		const operations = {
+			"fixture-edit": ["reference-image-edit"],
+			"fixture-pro-edit": ["reference-image-edit"],
+		};
+		const disposition: QualifierDisposition = {
+			schemaSha256: digest,
+			path: "properties/image_urls",
+			quote: "Fixture Pro edit supports up to 14 images",
+			applies: { to: "documented-max", models: ["fixture-pro-edit"] },
+		};
+		const proNote: ReferenceNote = {
+			source: "catalog",
+			schemaSha256: digest,
+			model: "fixture-pro-edit",
+			operation: "reference-image-edit",
+			quote: "Fixture Pro edit supports up to 14 images",
+			documentedMax: 14,
+		};
+		const problems = (notes: ReferenceNote[], dispositions = [disposition]) =>
+			qualifierProblems({
+				entries,
+				openapi: { models: {}, schemas: {} },
+				dispositions,
+				exclusions: [],
+				overrides: [],
+				notes,
+				operations,
+			});
+		const missing = `catalog ${digest.slice(0, 12)} properties/image_urls: fixture-pro-edit has no reference note quoting "Fixture Pro edit supports up to 14 images"`;
+		expect(problems([])).toEqual([missing]);
+		expect(problems([proNote])).toEqual([]);
+		expect(problems([{ ...proNote, operation: "text-to-image" }])).toEqual([missing]);
+		expect(problems([{ ...proNote, source: "rest" }])).toEqual([missing]);
+		expect(problems([{ ...proNote, documentedMax: undefined }])).toEqual([missing]);
+		// The widened check flags "supports up to" until a disposition exists.
+		expect(problems([proNote], [])).toEqual([
+			`catalog ${digest.slice(0, 12)} properties/image_urls (fixture-edit, fixture-pro-edit): "Reference images. Fixture Pro edit supports up to 14 images."`,
+		]);
+	});
+	test("the widened qualifier check surfaces the five shared descriptions until each has its disposition", () => {
+		const five = ["08d83407", "5d0437e8", "ee910181"];
+		const remaining = qualifierDispositions.filter(
+			(disposition) =>
+				!five.some((digest) => disposition.schemaSha256.startsWith(digest)) ||
+				![
+					"properties/image_urls",
+					"properties/reference_audio_urls",
+					"properties/reference_image_urls",
+					"properties/reference_video_urls",
+				].includes(disposition.path),
+		);
+		expect(
+			qualifierProblems({ dispositions: remaining }).map((problem) => problem.split(" (")[0]),
+		).toEqual([
+			"catalog+rest 08d834071d42 properties/image_urls",
+			"catalog+rest 5d0437e8c9ea properties/image_urls",
+			"catalog+rest ee9101813868 properties/reference_audio_urls",
+			"catalog+rest ee9101813868 properties/reference_image_urls",
+			"catalog+rest ee9101813868 properties/reference_video_urls",
+		]);
+	});
 });

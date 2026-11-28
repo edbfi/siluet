@@ -87,6 +87,26 @@ const seedream = (
 	};
 };
 
+/**
+ * seedream-4-edit `image_urls` (catalog and REST share schema `25ebbc68`): "The total of
+ * image_urls plus n must not exceed 15". `image_urls` keeps `maxItems: 10`, so with Siluet's
+ * pinned `n: 1` all 10 references are allowed. The rule replaces no construct: it adds the check.
+ */
+const seedream4Total = "The total of image_urls plus n must not exceed 15.";
+const seedream4Edit = (source: "catalog" | "rest"): ReviewedRule => ({
+	id: `seedream-4-edit-image-urls-${source}`,
+	model: "seedream-4-edit",
+	source,
+	schemaSha256: "25ebbc685c4f0ae8bb1067ad3a1aa95e9b39b0f6b397eec960db266dbed86eb6",
+	field: "image_urls",
+	constructs: [],
+	quote: seedream4Total,
+	check: (value, body) =>
+		Array.isArray(value) && value.length + (typeof body.n === "number" ? body.n : 1) > 15
+			? "with n exceeds the documented total of 15"
+			: null,
+});
+
 export const reviewedRules: readonly ReviewedRule[] = [
 	fluxKlein(
 		"flux-3-klein",
@@ -133,6 +153,8 @@ export const reviewedRules: readonly ReviewedRule[] = [
 		"e25a91ea03ff2feca87b6c7b1ff3922cdd11e5f2304ab1ba7a0e93791f5be06b",
 		["2K", "3K"],
 	),
+	seedream4Edit("catalog"),
+	seedream4Edit("rest"),
 ];
 
 /**
@@ -160,6 +182,8 @@ export type ReviewedOverride = {
 const nanoBanana2 = "08d834071d42fee8adfe8b1e46f4b35b5ba499025ddb2f59dc3e8d6bff6800b4";
 const nanoBanana2New = "5d0437e8c9ea8b71bff776cbec0f3ff9dd062c622e34614d5d972abc32f4a663";
 const proAuto = "Nano Banana Pro also supports `auto`";
+const proFourteen = "Nano Banana Pro edit supports up to 14 images";
+const newFourteen = "supports up to 14 images";
 const officialSizes =
 	"`nano-banana-2-official` also supports `auto`, `4:1`, `1:4`, `8:1`, and `1:8`";
 const officialResolution = "`nano-banana-2-official` also supports `0.5K`";
@@ -288,6 +312,8 @@ export type QualifierDisposition = {
 	readonly quote: string;
 	readonly applies:
 		| { readonly to: "narrowed"; readonly models: readonly string[] }
+		/** A reference maximum that applies only to the named models, each with its bound note. */
+		| { readonly to: "documented-max"; readonly models: readonly string[] }
 		| { readonly to: "every-model"; readonly reason: string }
 		| { readonly to: "slice"; readonly slice: string; readonly reason: string };
 };
@@ -304,6 +330,16 @@ const every = (
 	quote: string,
 	reason: string,
 ): QualifierDisposition => ({ schemaSha256, path, quote, applies: { to: "every-model", reason } });
+const documentedMax = (
+	schemaSha256: string,
+	quote: string,
+	models: readonly string[],
+): QualifierDisposition => ({
+	schemaSha256,
+	path: "properties/image_urls",
+	quote,
+	applies: { to: "documented-max", models },
+});
 const later = (
 	schemaSha256: string,
 	path: string,
@@ -323,6 +359,13 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		narrowed(nanoBanana2, `properties/${field}`, proOnly, ["nano-banana-2", "nano-banana-2-edit"]),
 	),
 	narrowed(nanoBanana2, "properties/size", proAuto, ["nano-banana-2", "nano-banana-2-edit"]),
+	// 14 references apply to nano-banana-pro-edit only; nano-banana-2-edit stays undocumented.
+	documentedMax(nanoBanana2, proFourteen, ["nano-banana-pro-edit"]),
+	// Both edit IDs on the hash take up to 14; text-to-image sends none.
+	documentedMax(nanoBanana2New, newFourteen, [
+		"nano-banana-2-new-edit",
+		"nano-banana-2-official-edit",
+	]),
 	...["seed", "output_format"].map((field) =>
 		narrowed(nanoBanana2New, `properties/${field}`, officialOnly, [
 			"nano-banana-2-new",
@@ -478,6 +521,14 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"G8",
 		"applies to frame modes",
 	),
+	...["reference_audio_urls", "reference_image_urls", "reference_video_urls"].map((field) =>
+		every(
+			"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+			`properties/${field}`,
+			"Supports up to",
+			"a reference limit both Seedance 2 IDs share",
+		),
+	),
 	later(
 		"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
 		"properties/resolution",
@@ -499,6 +550,73 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"(hailuo-02 image-to-video only)",
 		"G8",
 		"applies to image-to-video",
+	),
+];
+
+/**
+ * A reviewed reading of one edit row's `image_urls` description: its documented maximum where no
+ * `maxItems` states it, or a promise that the references are used in order. It binds its source,
+ * that source's schema digest, the model and the operation; the quote must stand in that
+ * source's `image_urls` description. Any other note is stale and derivation fails.
+ */
+export type ReferenceNote = {
+	readonly source: "catalog" | "rest";
+	readonly schemaSha256: string;
+	readonly model: string;
+	readonly operation: string;
+	readonly quote: string;
+	readonly documentedMax?: number;
+	readonly order?: true;
+};
+
+const kleinOrder = "Reference images in prompt order";
+const wan27 = "1a659ddcd1a18ba409b9b4d5facc9ca53d5eecbbb0795099986f14c8afb37727";
+const wan27Pro = "b425a74d40ae800550a2f901c4651f97e6a086db8f0ab7791db64eeab7fd3d6a";
+const ordered = (
+	model: string,
+	quote: string,
+	digests: Readonly<Record<"catalog" | "rest", string>>,
+): ReferenceNote[] =>
+	(["catalog", "rest"] as const).map((source) => ({
+		source,
+		schemaSha256: digests[source],
+		model,
+		operation: "reference-image-edit",
+		quote,
+		order: true,
+	}));
+
+export const reviewedReferenceNotes: readonly ReferenceNote[] = [
+	...ordered("flux-3-klein-edit", kleinOrder, {
+		catalog: "d9cc07c5812aa2771d9804ef771e0608172db1a5acfcf77ca2883bfe5320ce57",
+		rest: "100d9e6596b34decbca5f04ef3481b341841fef3ca946b2aabbcd3b5a3f9c2c4",
+	}),
+	// Each Wan 2.7 schema is the same in both sources.
+	...ordered("wan-2.7-image", "Order matters", {
+		catalog: wan27,
+		rest: wan27,
+	}),
+	...ordered("wan-2.7-image-pro", "Order matters", {
+		catalog: wan27Pro,
+		rest: wan27Pro,
+	}),
+	{
+		source: "catalog",
+		schemaSha256: nanoBanana2,
+		model: "nano-banana-pro-edit",
+		operation: "reference-image-edit",
+		quote: proFourteen,
+		documentedMax: 14,
+	},
+	...["nano-banana-2-new-edit", "nano-banana-2-official-edit"].map(
+		(model): ReferenceNote => ({
+			source: "catalog",
+			schemaSha256: nanoBanana2New,
+			model,
+			operation: "reference-image-edit",
+			quote: newFourteen,
+			documentedMax: 14,
+		}),
 	),
 ];
 
