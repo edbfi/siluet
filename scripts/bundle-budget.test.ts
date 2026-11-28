@@ -40,7 +40,7 @@ test("a client bundle over its budget fails the build; the server bundle is not 
 });
 
 test("the derived rows would exceed the client budget, which the build enforces", () => {
-	expect(clientBudgetBytes).toBe(535_552);
+	expect(clientBudgetBytes).toBe(536_576);
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);

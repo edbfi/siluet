@@ -8,6 +8,7 @@ import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import { toapisRates } from "../../../../../tests/fixtures/toapis-feed";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { derivedWording } from "../../../shared/image-studio/derived-review";
+import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { d4Disclosure, type FilteringEvidence } from "../../../shared/media-catalog/filtering";
@@ -1184,6 +1185,189 @@ describe("derived text-to-image rows", () => {
 			],
 		] as const)
 			expect(await api.submit(owner, value)).toEqual({ error: "invalid" });
+		expect(sent).toHaveLength(1);
+	});
+});
+
+describe("derived URL edits", () => {
+	const editPrompt = "Fold the paper crane in gold";
+	const edit = "reference-image-edit";
+	const urls = [referenceUrl, secondReferenceUrl, "https://media.example.com/third.png"];
+	const keyOf = (model: string): QueueKey => ({
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: edit,
+	});
+	const rowOf = (model: string) => {
+		const found = derivedRows.row(keyOf(model));
+		if (!found) throw new Error(`${model} is not an edit row.`);
+		return found;
+	};
+	const editInput = (model: string, references = urls, prompt = editPrompt) => {
+		const parsed = parseDerivedRequest(
+			{
+				draft: {
+					...createDerivedDraft(rowOf(model)),
+					prompt,
+					references: references.map((url) => ({ kind: "url", url })),
+				},
+				operationKey: keyOf(model),
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			},
+			"review",
+		);
+		if (!parsed) throw new Error(`Invalid ${model} edit fixture.`);
+		return parsed;
+	};
+	const click = (input: ReturnType<typeof editInput>, token: string) => {
+		const parsed = parseDerivedRequest(
+			{
+				draft: input.draft,
+				operationKey: input.key,
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: true,
+				token,
+			},
+			"submit",
+		);
+		if (!parsed) throw new Error("Invalid click fixture.");
+		return parsed;
+	};
+	const sent: { key: string; request: { body: { input: Record<string, unknown> } } }[] = [];
+	const editQueue = (options: Parameters<typeof createSubmissionQueue>[7] = {}) =>
+		createSubmissionQueue(
+			db,
+			providerStore(db).credential,
+			async (_id, _provider, key, request) => {
+				sent.push({ key, request: request as (typeof sent)[number]["request"] });
+			},
+			async () => ({}),
+			Date.now,
+			undefined,
+			undefined,
+			options,
+		);
+	const withRow = (model: string, change: (row: QueueRow) => QueueRow | undefined) => ({
+		row: (key: QueueKey) =>
+			key.model === model && key.operation === edit ? change(rowOf(model)) : derivedRows.row(key),
+		schemas: derivedRows.schemas,
+	});
+	beforeEach(() => {
+		sent.length = 0;
+	});
+
+	test("an open-absent edit queues only with its disclosure, then sends false and the URLs in order", async () => {
+		const input = editInput("kling-o3-image-edit");
+		const api = await editQueue();
+		const review = await api.review("owner", input);
+		if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+		expect(review.requiresConsent).toBe(true);
+		expect(review.wording).toEqual(derivedWording(rowOf("kling-o3-image-edit")));
+		expect(review.wording.d4).toEqual([d4Disclosure("poyo")]);
+		expect(review.wording.edit).toEqual({
+			disclosure: editDisclosure("poyo"),
+			order:
+				"Siluet sends the references in this order. Poyo.ai does not say whether order matters for this model.",
+			limit: "This model takes 1–10 references.",
+		});
+		const withoutDisclosure = await editQueue({
+			wording: (row) => ({ ...derivedWording(row), d4: [] }),
+		});
+		expect(await withoutDisclosure.review("owner", input)).toEqual({ error: "invalid" });
+		expect(await withoutDisclosure.submit("owner", click(input, review.token))).toEqual({
+			error: "invalid",
+		});
+		expect(sent).toEqual([]);
+		const claimed = await api.submit("owner", click(input, review.token));
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+		expect(sent).toHaveLength(1);
+		expect(sent[0].request.body.input).toMatchObject({
+			image_urls: urls,
+			n: 1,
+			enable_safety_checker: false,
+		});
+		const job = await db.use((conn) =>
+			conn.get<{ model: string; operation: string; contract: string }>(
+				sql`SELECT model, operation, contract FROM image_job WHERE id=${claimed.jobId}`,
+			),
+		);
+		expect(job).toMatchObject({ model: "kling-o3-image-edit", operation: edit });
+		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
+			operationKey: keyOf("kling-o3-image-edit"),
+			rowDigest: rowOf("kling-o3-image-edit").contract,
+		});
+	});
+
+	test("the order and reference-limit sentences follow each row's evidence", () => {
+		expect(derivedWording(rowOf("wan-2.7-image")).edit).toMatchObject({
+			order: "Poyo.ai uses the references in this order.",
+			limit: "This model takes 1–4 references.",
+		});
+		expect(derivedWording(rowOf("nano-banana-2-edit")).edit?.limit).toBe(
+			"Poyo.ai does not document how many references this model accepts. Siluet sends 1–10.",
+		);
+		expect(derivedWording(rowOf("nano-banana-pro-edit")).edit?.limit).toBe(
+			"Poyo.ai documents up to 14 references for this model. Siluet sends at most 10 until more are qualified.",
+		);
+		expect(derivedWording(rowOf("flux-dev")).edit?.limit).toBe(
+			"This model takes exactly 1 reference.",
+		);
+		// A text-to-image row binds no edit wording.
+		const text = derivedRows.row({ ...keyOf("flux-dev"), operation: "text-to-image" });
+		expect(text && derivedWording(text).edit).toBeUndefined();
+	});
+
+	test("a changed edit disclosure, order sentence, Gallery statement or limit sentence makes Review stale", async () => {
+		const input = editInput("wan-2.7-image", urls.slice(0, 2));
+		const review = await (await editQueue()).review("owner", input);
+		if (!("token" in review)) throw new Error("Expected Review.");
+		const changed = (patch: Partial<NonNullable<ReturnType<typeof derivedWording>["edit"]>>) => ({
+			wording: (row: QueueRow) => {
+				const bound = derivedWording(row);
+				return { ...bound, edit: { ...(bound.edit as NonNullable<typeof bound.edit>), ...patch } };
+			},
+		});
+		for (const options of [
+			changed({ disclosure: [...editDisclosure("poyo"), "Another sentence."] }),
+			changed({ order: "Poyo.ai ignores the order." }),
+			changed({ limit: "This model takes 1–3 references." }),
+			{
+				wording: (row: QueueRow) => ({
+					...derivedWording(row),
+					gallery: "Gallery saves anything.",
+				}),
+			},
+		])
+			expect(
+				await (await editQueue(options)).submit("owner", click(input, review.token)),
+			).toMatchObject({ error: "stale" });
+		expect(sent).toEqual([]);
+	});
+
+	test("a claimed edit replays with zero POSTs after a re-pin removes its row; an unclaimed one is stale", async () => {
+		const api = await editQueue();
+		const claimedInput = editInput("nano-banana-2-edit", urls.slice(0, 1));
+		const waitingInput = editInput("nano-banana-2-edit", urls.slice(0, 2));
+		const [claimedReview, waitingReview] = await Promise.all([
+			api.review("owner", claimedInput),
+			api.review("owner", waitingInput),
+		]);
+		if (!("token" in claimedReview) || !("token" in waitingReview))
+			throw new Error("Expected Reviews.");
+		const claimed = await api.submit("owner", click(claimedInput, claimedReview.token));
+		if (!("jobId" in claimed)) throw new Error("Expected a claim.");
+		expect(sent).toHaveLength(1);
+		const removed = await editQueue({ rows: withRow("nano-banana-2-edit", () => undefined) });
+		expect(await removed.submit("owner", click(claimedInput, claimedReview.token))).toEqual(
+			claimed,
+		);
+		expect(await removed.submit("owner", click(waitingInput, waitingReview.token))).toMatchObject({
+			error: "stale",
+		});
 		expect(sent).toHaveLength(1);
 	});
 });

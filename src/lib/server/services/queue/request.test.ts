@@ -287,6 +287,7 @@ describe("derived text-to-image requests", () => {
 				body({ acceptUnknown: "yes" }),
 				body({ extra: true }),
 				body({ operationKey: { ...key, route: "POST /v1/images/generations" } }),
+				// An edit key needs a draft with its references.
 				body({ operationKey: { ...key, operation: "reference-image-edit" } }),
 				body({ operationKey: { ...key, extra: 1 } }),
 				body({ operationKey: { ...key, model: "../flux-dev" } }),
@@ -297,6 +298,88 @@ describe("derived text-to-image requests", () => {
 				body({ draft: [] }),
 			])
 				expect([action, parseDerivedRequest(value, action)]).toEqual([action, null]);
+		}
+	});
+});
+
+describe("derived URL edit requests", () => {
+	const key = {
+		provider: "poyo",
+		model: "kling-o3-image-edit",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	} as const;
+	const urls = ["https://media.example.com/a.png", "https://media.example.com/b.png?v=2#x"];
+	const draft = (references: unknown, change: Record<string, unknown> = {}) => ({
+		model: key.model,
+		operation: key.operation,
+		prompt: "Turn the fox into origami",
+		options: { output_format: "png", resolution: "1K", size: "auto" },
+		references,
+		...change,
+	});
+	const body = (references: unknown, change: Record<string, unknown> = {}) => ({
+		draft: draft(references),
+		operationKey: key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		...change,
+	});
+	const linked = (list: readonly string[]) => list.map((url) => ({ kind: "url", url }));
+
+	test("Review resolves the edit row and sends the public URLs in slot order", () => {
+		const parsed = parseDerivedRequest(body(linked(urls)), "review");
+		expect(parsed?.row?.key).toEqual(key);
+		expect(parsed?.request?.body.input).toMatchObject({
+			image_urls: urls,
+			n: 1,
+			enable_safety_checker: false,
+		});
+		// The released Seedream parser never takes a derived edit.
+		expect(parseQueueRequest(body(linked(urls)))).toBeNull();
+	});
+
+	test("a local file, more than ten references, a repeat or a non-public URL is refused on the URL path", () => {
+		const eleven = Array.from({ length: 11 }, (_, i) => `https://media.example.com/${i}.png`);
+		for (const action of ["review", "submit"] as const)
+			for (const references of [
+				[{ kind: "file" }],
+				[...linked(urls), { kind: "file" }],
+				linked(eleven),
+				linked([urls[0], urls[0]]),
+				linked(["http://localhost/a.png"]),
+				linked(["https://user:pw@media.example.com/a.png"]),
+				[{ kind: "url", url: urls[0], extra: 1 }],
+				"https://media.example.com/a.png",
+			])
+				expect([action, references, parseDerivedRequest(body(references), action)]).toEqual([
+					action,
+					references,
+					null,
+				]);
+		// A text-to-image draft carries no references.
+		const text = { ...key, model: "flux-dev", operation: "text-to-image" };
+		expect(
+			parseDerivedRequest(
+				body(linked(urls), {
+					operationKey: text,
+					draft: draft(linked(urls), { model: "flux-dev", operation: "text-to-image" }),
+				}),
+				"submit",
+			),
+		).toBeNull();
+	});
+
+	test("the released Seedream 5.5 and Z-Image edits keep their own parsers", () => {
+		for (const model of ["seedream-5.5", "z-image"]) {
+			const released = { ...key, model };
+			expect(
+				parseDerivedRequest(
+					body(linked(urls), { operationKey: released, draft: draft(linked(urls), { model }) }),
+					"submit",
+				),
+			).toBeNull();
 		}
 	});
 });
