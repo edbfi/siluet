@@ -1,6 +1,7 @@
 // The Queue projections of the derived Poyo.ai rows. `bun run catalog:derive` writes
 // src/lib/shared/media-catalog/poyo-queue.json, the rows the browser's composer and Review read
-// (without the fields only the deriver reads), and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
+// (without the fields only the deriver reads), and
+// src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";

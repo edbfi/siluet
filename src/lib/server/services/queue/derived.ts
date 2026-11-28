@@ -1,5 +1,6 @@
 // Queue requests for derived Poyo.ai image rows with public URL references only (catalog engine
-// spec, "Claims and replay"). Drafts with a local file take the file-edit path. Review resolves the row in the current projection. A submit is parsed structurally
+// spec, "Claims and replay"). Drafts with a local file take the file-edit path. Review resolves
+// the row in the current projection. A submit is parsed structurally
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
 import {
