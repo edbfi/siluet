@@ -58,7 +58,10 @@ function referencesOf(
 	value: unknown,
 ): { ok: true; references: DerivedReference[] } | { ok: false; error: string } {
 	const range = row.references as NonNullable<QueueRow["references"]>;
-	const count = `Add ${range.min}–${range.max} reference images.`;
+	const count =
+		range.min === range.max
+			? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
+			: `Add ${range.min}–${range.max} reference images.`;
 	if (!Array.isArray(value)) return { ok: false, error: count };
 	if (value.length < range.min || value.length > range.max) return { ok: false, error: count };
 	const references: DerivedReference[] = [];

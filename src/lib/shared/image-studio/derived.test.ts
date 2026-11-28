@@ -96,6 +96,11 @@ test("an edit draft is strict: its range, at most 10 local files, no duplicates 
 		expect(errors(wanEdit, editDraft(wanEdit, urls(count)))).toEqual({
 			references: "Add 1–4 reference images.",
 		});
+	// A row that takes exactly one reference names one count, not a range.
+	const oneEdit = edit(row("wan-2.7-image"), "fixture-one-reference", 1);
+	expect(errors(oneEdit, editDraft(oneEdit, urls(0)))).toEqual({
+		references: "Add 1 reference image.",
+	});
 	expect(errors(wanEdit, editDraft(wanEdit, [...urls(1), ...urls(1)]))).toEqual({
 		references: "Reference image 2 repeats reference image 1.",
 	});
