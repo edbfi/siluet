@@ -1,0 +1,203 @@
+import { describe, expect, test } from "bun:test";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import {
+	cellVerdict,
+	codecReason,
+	explicitFrame,
+	type FrameBound,
+	labelFrame,
+	labelNotes,
+	statedFrames,
+	textAutoNotes,
+} from "./frames";
+
+describe("label readings", () => {
+	test("tier × ratio, case-insensitive, with explicit frames read as frames", () => {
+		expect(labelFrame("1080p", "16:9")).toEqual({ width: 1920, height: 1080 });
+		expect(labelFrame("768p", "21:9")).toEqual({ width: 1792, height: 768 });
+		expect(labelFrame("1080P", "16:9")).toEqual(labelFrame("1080p", "16:9"));
+		expect(explicitFrame("832*480")).toEqual({ width: 832, height: 480 });
+		expect(cellVerdict("wan2.5-text-to-video", { aspect_ratio: "832*480" })).toMatchObject({
+			state: "offered",
+			frame: { width: 832, height: 480 },
+			basis: { kind: "explicit" },
+		});
+	});
+	test("1080P and 1080p are one cell on h3-max-turbo", () => {
+		expect(cellVerdict("h3-max-turbo", { resolution: "1080P", aspect_ratio: "21:9" })).toEqual(
+			cellVerdict("h3-max-turbo", { resolution: "1080p", aspect_ratio: "21:9" }),
+		);
+	});
+	test("h3-max-turbo 1080p 4:3 and 3:4 are offered on their label, with Turbo's own words", () => {
+		for (const [ratio, width, height] of [
+			["4:3", 1440, 1080],
+			["3:4", 1080, 1440],
+		] as const) {
+			const verdict = cellVerdict("h3-max-turbo", { resolution: "1080p", aspect_ratio: ratio });
+			expect(verdict).toMatchObject({ state: "offered", frame: { width, height } });
+			expect(verdict.state === "offered" && verdict.basis).toEqual({
+				kind: "label",
+				note: labelNotes[0],
+			});
+		}
+		expect(labelNotes[0].quote).toBe("1080p (latent upscaled refinement)");
+	});
+});
+
+describe("stated frames win over labels", () => {
+	test("Flux 3 1080p 16:9 is 1920×1088, over the caps", () => {
+		expect(
+			cellVerdict("flux-3/text-to-video", { resolution: "1080p", aspect_ratio: "16:9" }),
+		).toMatchObject({ state: "envelope", frame: { width: 1920, height: 1088 } });
+	});
+	test("h3-max 1080p 21:9 is 2200 × 942, held with the envelope", () => {
+		expect(cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: "21:9" })).toMatchObject({
+			state: "envelope",
+			frame: { width: 2200, height: 942 },
+		});
+	});
+	test("h3-max 1080p is an area tier: 1:1, 16:9 and 9:16 offered, 4:3 and 3:4 unknown", () => {
+		for (const ratio of ["1:1", "16:9", "9:16"])
+			expect(cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: ratio }).state).toBe(
+				"offered",
+			);
+		for (const ratio of ["4:3", "3:4"])
+			expect(cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: ratio })).toMatchObject({
+				state: "unknown",
+				question: 11,
+			});
+	});
+	test("an over-cap cell is held with the envelope only on a stated frame, otherwise unknown", () => {
+		expect(cellVerdict("veo3.1-lite", { resolution: "4k", aspect_ratio: "16:9" }).state).toBe(
+			"envelope",
+		);
+		expect(cellVerdict("veo3.1-lite", { resolution: "4k", aspect_ratio: "9:16" })).toMatchObject({
+			state: "unknown",
+			question: 11,
+		});
+		expect(
+			cellVerdict("pixverse-v6-max", { resolution: "1080p", aspect_ratio: "21:9" }).state,
+		).toBe("unknown");
+	});
+	test("auto is unknown unless a text-16:9 note exists", () => {
+		expect(
+			cellVerdict("ltx-2.5-fast", { resolution: "1080p", aspect_ratio: "auto" }),
+		).toMatchObject({
+			state: "offered",
+			frame: { width: 1920, height: 1080 },
+		});
+		expect(cellVerdict("ltx-2.5-fast", { resolution: "4k", aspect_ratio: "auto" })).toMatchObject({
+			state: "envelope",
+			frame: { width: 3840, height: 2160 },
+		});
+		expect(
+			cellVerdict("flux-3/text-to-video", { resolution: "720p", aspect_ratio: "auto" }).state,
+		).toBe("unknown");
+		expect(
+			cellVerdict("wan3.0-text-to-video", { resolution: "480p", aspect_ratio: "adaptive" }).state,
+		).toBe("unknown");
+	});
+	test("each text-16:9 note quotes its row's aspect_ratio description", () => {
+		for (const note of textAutoNotes) {
+			const entry = catalog.entries.find((candidate) => candidate.model_id === note.model);
+			const description = (
+				(entry?.input_schema.properties ?? {}) as Record<string, { description?: string }>
+			).aspect_ratio?.description;
+			expect(description).toContain(note.quote);
+		}
+	});
+	test("each provenance has its shape; the rendered H3 Max record has no sha256", () => {
+		for (const frame of statedFrames)
+			for (const source of frame.sources)
+				if ("clip" in source) {
+					expect(source.moovSha256).toMatch(/^[0-9a-f]{64}$/);
+					expect(source.measuredAt).toMatch(/^\d{4}-\d\d-\d\d$/);
+				} else {
+					expect(source.url).toMatch(/^https:\/\//);
+					expect(source.accessedAt).toMatch(/^\d{4}-\d\d-\d\d$/);
+					expect(source.quote.length).toBeGreaterThan(0);
+				}
+		const h3 = statedFrames.find((frame) => frame.models.includes("h3-max"));
+		expect(h3?.sources).toEqual([
+			{
+				url: "https://poyo.ai/models/minimax-h3-max",
+				accessedAt: "2026-11-28",
+				quote: "The 1080p tier returned a 2200 × 942 widescreen file.",
+			},
+		]);
+	});
+});
+
+describe("stated frames over D6 stay Review-only", () => {
+	test("each cell is refused on its stated frame, not its label reading", () => {
+		for (const [model, ratio, width, height] of [
+			["flux-3/text-to-video", "16:9", 1920, 1088],
+			["flux-3/text-to-video", "9:16", 1088, 1920],
+			["flux-3/text-to-video", "21:9", 2176, 928],
+			["flux-3/text-to-video", "2:1", 2016, 1024],
+			["seedance-2", "4:3", 1664, 1248],
+			["seedance-2", "3:4", 1248, 1664],
+		] as const)
+			expect(cellVerdict(model, { resolution: "1080p", aspect_ratio: ratio })).toMatchObject({
+				state: "envelope",
+				frame: { width, height },
+				basis: { kind: "stated" },
+			});
+	});
+});
+
+describe("D6 codec cells stay Review-only", () => {
+	test("Seedance 2.5 1080p and 4k and Seedance 2 4k are codec cells, never frames", () => {
+		for (const [model, resolution, ratio] of [
+			["seedance-2.5", "1080p", "16:9"],
+			["seedance-2.5", "1080p", "1:1"],
+			["seedance-2.5", "4k", "21:9"],
+			["seedance-2", "4k", "16:9"],
+			["seedance-2", "4k", "auto"],
+		] as const)
+			expect(cellVerdict(model, { resolution, aspect_ratio: ratio })).toEqual({
+				state: "codec",
+				reason: codecReason,
+			});
+		expect(cellVerdict("seedance-2.5", { resolution: "720p", aspect_ratio: "16:9" }).state).toBe(
+			"offered",
+		);
+	});
+	test("kling-4.0 hdr is refused at every tier and ratio", () => {
+		for (const resolution of ["720p", "1080p", "4k"])
+			for (const ratio of ["auto", "16:9", "9:16", "1:1", "21:9"])
+				expect(
+					cellVerdict("kling-4.0", { resolution, aspect_ratio: ratio, dynamic_range: "hdr" }).state,
+				).toBe("codec");
+		expect(cellVerdict("kling-4.0", { dynamic_range: "hdr" }).state).toBe("codec");
+	});
+});
+
+describe("rows without a ratio or tier field need a recorded bound", () => {
+	const bound: FrameBound = {
+		model: "seedance-1.0-pro",
+		tier: "720p",
+		edge: 1504,
+		area: 962_560,
+		source: { url: "https://example.test/bound", accessedAt: "2026-11-27", quote: "bound" },
+	};
+	test("without a bound the cell is unknown; with one it is offered or held", () => {
+		expect(cellVerdict("seedance-1.0-pro", { resolution: "720p" })).toMatchObject({
+			state: "unknown",
+			question: 11,
+		});
+		expect(cellVerdict("seedance-1.0-pro", { resolution: "720p" }, { bounds: [bound] }).state).toBe(
+			"offered",
+		);
+		expect(
+			cellVerdict(
+				"seedance-1.0-pro",
+				{ resolution: "1080p" },
+				{ bounds: [{ ...bound, tier: "1080p", edge: 2176, area: 2_088_960 }] },
+			).state,
+		).toBe("envelope");
+		expect(cellVerdict("runway-gen-4.5", { aspect_ratio: "16:9" }).state).toBe("unknown");
+		expect(cellVerdict("kling-3.0/4K", {}).state).toBe("unknown");
+		expect(cellVerdict("kling-o3/4K", { aspect_ratio: "16:9" }).state).toBe("unknown");
+	});
+});

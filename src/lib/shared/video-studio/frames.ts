@@ -1,0 +1,381 @@
+// The nominal frame of each Poyo.ai video cell and its verdict under D6 until G14 (catalog
+// engine spec, "Frames"). A cell is one value of each frame-bearing field. Its frame comes, in
+// order, from a stated frame or bound with provenance, an explicit `W*H` value, or a label reading
+// (tier × ratio, case-insensitive, with a tier in the model ID such as `/4K`). G14 moves the stated
+// frames and codec cells into its own records and widens the caps through `videoCellEligible`.
+import { type Frame, fitsLabelFrame, labelFrameLimits } from "./frame-limits";
+
+/** A stated frame or bound: the page and its words, with the body's SHA-256 where it reproduces. */
+export type StatedSource = {
+	readonly url: string;
+	readonly accessedAt: string;
+	readonly quote: string;
+	readonly sha256?: string;
+};
+/** A frame Siluet measured on a real clip: the clip, when, and its `moov` box's SHA-256. */
+export type MeasuredSource = {
+	readonly clip: string;
+	readonly measuredAt: string;
+	readonly moovSha256: string;
+};
+export type FrameSource = StatedSource | MeasuredSource;
+
+/** One stated frame of one tier and ratio on the rows of one model family. */
+export type StatedFrame = {
+	readonly models: readonly string[];
+	readonly tier: string;
+	readonly ratio: string;
+	readonly width: number;
+	readonly height: number;
+	readonly sources: readonly FrameSource[];
+};
+
+/** A bound on every frame of one tier, on a row without a ratio or tier field. */
+export type FrameBound = {
+	readonly model: string;
+	/** The tier the bound covers, or null for a row with no tier field. */
+	readonly tier: string | null;
+	readonly edge: number;
+	readonly area: number;
+	readonly source: StatedSource;
+};
+
+/** A row whose text mode reads `auto` as 16:9, in the row's own words. */
+export type AutoNote = { readonly model: string; readonly quote: string };
+
+/** A tier that bounds area rather than its label's height: these ratios may come out over it. */
+export type AreaTier = {
+	readonly model: string;
+	readonly tier: string;
+	readonly ratios: readonly string[];
+	readonly reason: string;
+};
+
+/** A label reading recorded with the row's own words where no page states its frame. */
+export type LabelNote = { readonly model: string; readonly tier: string } & StatedSource;
+
+const bfl: StatedSource = {
+	url: "https://docs.bfl.ml/flux_3/flux3_video.md",
+	accessedAt: "2026-11-27",
+	quote:
+		"`uhd` at 16:9 delivers 3840 × 2176 rather than 3840 × 2160, the same way `fhd` delivers 1920 × 1088.",
+};
+const byteplus: StatedSource = {
+	url: "https://docs.byteplus.com/en/docs/ModelArk/1520757",
+	accessedAt: "2026-11-27",
+	quote: "Width and height pixel values corresponding to different aspect ratios",
+};
+const ltx: StatedSource = {
+	url: "https://docs.ltx.io/models/ltx-2-5.md",
+	accessedAt: "2026-11-27",
+	quote: "3840x2160",
+};
+const flux3 = ["flux-3/text-to-video"];
+const seedance2 = ["seedance-2"];
+
+/** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */
+export const statedFrames: readonly StatedFrame[] = [
+	...(
+		[
+			["21:9", 2176, 928],
+			["2:1", 2016, 1024],
+			["16:9", 1920, 1088],
+			["4:3", 1632, 1216],
+			["1:1", 1440, 1440],
+			["3:4", 1216, 1632],
+			["9:16", 1088, 1920],
+		] as const
+	).map(([ratio, width, height]) => ({
+		models: flux3,
+		tier: "1080p",
+		ratio,
+		width,
+		height,
+		sources: [bfl],
+	})),
+	...(
+		[
+			["21:9", 2206, 946],
+			["16:9", 1920, 1080],
+			["4:3", 1664, 1248],
+			["1:1", 1440, 1440],
+			["3:4", 1248, 1664],
+			["9:16", 1080, 1920],
+		] as const
+	).map(([ratio, width, height]) => ({
+		models: seedance2,
+		tier: "1080p",
+		ratio,
+		width,
+		height,
+		sources: [byteplus],
+	})),
+	{
+		models: ["h3-max"],
+		tier: "1080p",
+		ratio: "21:9",
+		width: 2200,
+		height: 942,
+		// The rendered page carries a live countdown, so its body's hash does not reproduce.
+		sources: [
+			{
+				url: "https://poyo.ai/models/minimax-h3-max",
+				accessedAt: "2026-11-28",
+				quote: "The 1080p tier returned a 2200 × 942 widescreen file.",
+			},
+		],
+	},
+	{
+		models: ["ltx-2.5-fast"],
+		tier: "4k",
+		ratio: "16:9",
+		width: 3840,
+		height: 2160,
+		sources: [
+			ltx,
+			{
+				clip: "ltx25-fast-4k50.mp4",
+				measuredAt: "2026-11-27",
+				moovSha256: "d61d1c9f9106a67abe4e032aa053bf891e16d4a0dbe8ea80ceb81c861179bf5e",
+			},
+		],
+	},
+	{
+		models: ["ltx-2.5-fast"],
+		tier: "4k",
+		ratio: "9:16",
+		width: 2160,
+		height: 3840,
+		sources: [ltx],
+	},
+	{
+		models: ["ltx-2.5-fast"],
+		tier: "1440p",
+		ratio: "16:9",
+		width: 2560,
+		height: 1440,
+		sources: [{ ...ltx, quote: "2560x1440" }],
+	},
+	{
+		models: ["ltx-2.5-fast"],
+		tier: "1440p",
+		ratio: "9:16",
+		width: 1440,
+		height: 2560,
+		sources: [{ ...ltx, quote: "1440x2560" }],
+	},
+	{
+		models: ["veo3.1-lite"],
+		tier: "4k",
+		ratio: "16:9",
+		width: 3840,
+		height: 2160,
+		sources: [
+			{
+				clip: "veo31-lite-4k.mp4",
+				measuredAt: "2026-11-27",
+				moovSha256: "cc420b4c6936659e9f619fd6eea38986dfe2bc2da2e610dd9e76ee53b409bc1c",
+			},
+		],
+	},
+];
+
+/**
+ * Vendor bounds for rows without a ratio or tier field (`seedance-1.0-pro`, `wan2.6-text-to-video`,
+ * `runway-gen-4.5`). Each needs its URL, date and quote recorded here before its text key can be
+ * offered; none is recorded yet, so those keys stay frame-held.
+ */
+export const frameBounds: readonly FrameBound[] = [];
+
+/** Text modes whose `auto` is 16:9, quoted from each row's `aspect_ratio` description. */
+export const textAutoNotes: readonly AutoNote[] = [
+	{
+		model: "ltx-2.5-fast",
+		quote: "Defaults to 16:9 for text-to-video (where auto also means 16:9)",
+	},
+	{
+		model: "ltx-2.5-pro",
+		quote: "Defaults to 16:9 for text-to-video (where auto also means 16:9)",
+	},
+	{ model: "flux-3-max/text-to-video", quote: "auto uses 16:9 for text input" },
+	{ model: "kling-4.0-flash", quote: "In text-to-video, auto is treated as 16:9" },
+	{ model: "kling-4.0", quote: "Text defaults to 16:9 and treats auto as 16:9" },
+];
+
+/** H3 Max's 1080p has 1920×1080's area at 21:9 (2200 × 942), so 4:3 and 3:4 may exceed it. */
+export const areaTiers: readonly AreaTier[] = [
+	{
+		model: "h3-max",
+		tier: "1080p",
+		ratios: ["4:3", "3:4"],
+		reason: "1080p is an area tier: this ratio may come out at 1664×1248, over the area cap",
+	},
+];
+
+/** Turbo's pages say plain "1080p", read by its label: H3 Max's stated frame is not Turbo's. */
+export const labelNotes: readonly LabelNote[] = [
+	{
+		model: "h3-max-turbo",
+		tier: "1080p",
+		url: "https://poyo.ai/models/minimax-h3-max-turbo",
+		accessedAt: "2026-11-28",
+		quote: "1080p (latent upscaled refinement)",
+	},
+];
+
+/** Cells whose documented codec D6 refuses, whatever their frame. */
+const codecCells: readonly { model: string; field: string; values: readonly string[] }[] = [
+	{ model: "seedance-2.5", field: "resolution", values: ["1080p", "4k"] },
+	{ model: "seedance-2", field: "resolution", values: ["4k"] },
+	{ model: "kling-4.0", field: "dynamic_range", values: ["hdr"] },
+];
+export const codecReason = "D6 codec: 10-bit HEVC or HDR";
+
+/** The frame-bearing fields of a video row: tier, ratio or explicit frame, and dynamic range. */
+export const frameFields = ["resolution", "aspect_ratio", "dynamic_range"] as const;
+
+export type Cell = Readonly<Record<string, string | number | boolean>>;
+
+/** One cell's verdict: offered within the caps, held over them, a codec D6 refuses, or unknown. */
+export type CellVerdict =
+	| { readonly state: "offered"; readonly frame: Frame; readonly basis: FrameBasis }
+	| {
+			readonly state: "envelope";
+			readonly frame: Frame;
+			readonly basis: FrameBasis;
+			readonly reason: string;
+	  }
+	| { readonly state: "codec"; readonly reason: string }
+	| { readonly state: "unknown"; readonly question: 11; readonly reason: string };
+export type FrameBasis =
+	| { readonly kind: "stated"; readonly sources: readonly FrameSource[] }
+	| { readonly kind: "bound"; readonly source: StatedSource }
+	| { readonly kind: "explicit" }
+	| { readonly kind: "label"; readonly note?: LabelNote };
+
+const lower = (value: unknown) => String(value).toLowerCase();
+
+/** A tier's label height: `1080p` 1080, `1440p` 1440, `2K` 1440, `4K` 2160; null otherwise. */
+export function tierHeight(tier: string) {
+	const value = tier.toLowerCase();
+	if (/^\d+p$/.test(value)) return Number(value.slice(0, -1));
+	if (value === "2k") return 1440;
+	if (value === "4k") return 2160;
+	return null;
+}
+
+/** A `W:H` ratio, or null for `auto`, `adaptive` and anything else. */
+function ratioOf(ratio: string) {
+	const match = /^(\d+):(\d+)$/.exec(ratio);
+	return match ? [Number(match[1]), Number(match[2])] : null;
+}
+
+/** The label reading of a tier and ratio: the tier is the short edge. */
+export function labelFrame(tier: string, ratio: string): Frame | null {
+	const height = tierHeight(tier);
+	const parts = ratioOf(ratio);
+	if (height === null || !parts) return null;
+	const [a, b] = parts;
+	return a >= b
+		? { width: Math.round((height * a) / b), height }
+		: { width: height, height: Math.round((height * b) / a) };
+}
+
+/** An explicit `W*H` value such as `832*480`, or null. */
+export function explicitFrame(value: unknown): Frame | null {
+	const match = typeof value === "string" ? /^(\d+)\*(\d+)$/.exec(value) : null;
+	return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+}
+
+/** The tier a model ID carries, such as `kling-3.0/4K`. */
+export const idTier = (model: string) => /\/(\d+[kK])$/.exec(model)?.[1] ?? null;
+
+const unknown = (reason: string): CellVerdict => ({ state: "unknown", question: 11, reason });
+
+/** Records the verdict reads; tests pass their own to drop or add a bound. */
+export type FrameRecords = {
+	readonly stated?: readonly StatedFrame[];
+	readonly bounds?: readonly FrameBound[];
+	readonly autoNotes?: readonly AutoNote[];
+	readonly areaTiers?: readonly AreaTier[];
+};
+
+const sized = (frame: Frame, basis: FrameBasis, over: string): CellVerdict =>
+	fitsLabelFrame(frame)
+		? { state: "offered", frame, basis }
+		: basis.kind === "label"
+			? unknown(`${over}: no stated frame`)
+			: { state: "envelope", frame, basis, reason: `${over}: over Gallery's video frame limits` };
+
+/**
+ * The verdict of one text-to-video cell of a row: a codec reason first, then its frame from a
+ * stated frame or bound, an explicit `W*H` value or its label. A cell over the caps is held with
+ * the envelope only on a stated frame or bound; otherwise its frame is unknown (question 11).
+ */
+export function cellVerdict(
+	model: string,
+	cell: Cell,
+	{
+		stated = statedFrames,
+		bounds = frameBounds,
+		autoNotes = textAutoNotes,
+		areaTiers: areas = areaTiers,
+	}: FrameRecords = {},
+): CellVerdict {
+	for (const codec of codecCells)
+		if (codec.model === model && codec.values.includes(String(cell[codec.field])))
+			return { state: "codec", reason: codecReason };
+	// A case-only alias is the same cell (`1080P` is `1080p`).
+	const tier =
+		typeof cell.resolution === "string"
+			? cell.resolution.toLowerCase()
+			: (idTier(model)?.toLowerCase() ?? undefined);
+	const rawRatio = cell.aspect_ratio;
+	const explicit = explicitFrame(rawRatio);
+	if (explicit) return sized(explicit, { kind: "explicit" }, String(rawRatio));
+	const label = `${tier ?? "no tier"} × ${rawRatio ?? "no ratio"}`;
+	if (tier === undefined || rawRatio === undefined) {
+		const bound = bounds.find(
+			(entry) =>
+				entry.model === model &&
+				(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)),
+		);
+		if (!bound) return unknown(`${label}: no documented frame bound`);
+		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };
+		return bound.edge <= labelFrameLimits.edge && bound.area <= labelFrameLimits.area
+			? { state: "offered", frame, basis: { kind: "bound", source: bound.source } }
+			: {
+					state: "envelope",
+					frame,
+					basis: { kind: "bound", source: bound.source },
+					reason: `${label}: bound over Gallery's video frame limits`,
+				};
+	}
+	let ratio = String(rawRatio);
+	if (!ratioOf(ratio)) {
+		if (!autoNotes.some((note) => note.model === model))
+			return unknown(`${label}: no stated frame`);
+		ratio = "16:9";
+	}
+	const frame = stated.find(
+		(entry) =>
+			entry.models.includes(model) && lower(entry.tier) === lower(tier) && entry.ratio === ratio,
+	);
+	if (frame)
+		return sized(
+			{ width: frame.width, height: frame.height },
+			{ kind: "stated", sources: frame.sources },
+			label,
+		);
+	const area = areas.find(
+		(entry) =>
+			entry.model === model && lower(entry.tier) === lower(tier) && entry.ratios.includes(ratio),
+	);
+	if (area) return unknown(`${label}: ${area.reason}`);
+	const read = labelFrame(tier, ratio);
+	if (!read) return unknown(`${label}: no stated frame`);
+	const note = labelNotes.find(
+		(entry) => entry.model === model && lower(entry.tier) === lower(tier),
+	);
+	return sized(read, { kind: "label", ...(note && { note }) }, label);
+}
