@@ -31,7 +31,7 @@ Gallery saved no video over 12 s, whatever the mode. Each Queue-enabled video op
 
 Then each completed, unsaved video held outside the profile is re-armed once if it now has a limit. That costs one status read and no generation, and a clip that still fails is held again. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume. An expired one makes no read. A Review issued before the upgrade goes stale: a fresh click returns `stale` and sends zero POSTs.
 
-**Out of scope:** the offered ranges stay as they are (Seedance 4–10 s, H3 Max 5–10 s); widening them is a separate owner decision. Also out: `-1` requests, 1080p, new operations, byte-cap changes and a Jobs message that names the limit.
+**Out of scope:** the offered ranges stay as they are (Seedance 4–10 s; H3 Max offers Poyo.ai's documented 5–15 s since G7); widening Seedance is a separate owner decision. Also out: `-1` requests, new operations, byte-cap changes and a Jobs message that names the limit.
 
 **Acceptance:**
 
