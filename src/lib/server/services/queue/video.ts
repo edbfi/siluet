@@ -1,7 +1,11 @@
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
-import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
+import {
+	type FilteringEvidence,
+	filteringFields,
+	queueEvidenceProblem,
+} from "../../../shared/media-catalog/filtering";
 import { accessLine, type ModelAccess } from "../../../shared/providers/inventory";
 import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyframes";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
@@ -38,15 +42,13 @@ export const closedAbsentSendsField =
 	"Queue is unavailable because this request still sends the filtering flag, which the provider's schema does not accept.";
 
 /**
- * A closed-absent row must omit the filtering field, but every shipped video body still sends
- * it until G7 builds the body from the row. Until then such a row stays blocked.
+ * A closed-absent row must omit the filtering field. Every shipped video body sends it, so such a
+ * shipped row stays blocked; a derived video body omits it after the acknowledgement. This guard
+ * holds on its own, with the projection's gate open.
  */
-function closedAbsentProblem(input: VideoRequest) {
-	if (input.operation.evidence.d4 !== "closed-absent") return null;
-	const sent: object = "input" in input.body ? input.body.input : input.body;
-	return Object.hasOwn(sent, filteringFields[input.operation.key.provider])
-		? closedAbsentSendsField
-		: null;
+export function closedAbsentProblem(evidence: FilteringEvidence, field: string, sent: object) {
+	if (evidence.d4 !== "closed-absent") return null;
+	return Object.hasOwn(sent, field) ? closedAbsentSendsField : null;
 }
 
 /** What a video Review shows and binds about the key's access to its exact operation. */
@@ -105,7 +107,11 @@ export async function createVideoQueue(
 				input.operation.key.provider,
 				input.disclosures,
 			),
-			closedAbsentProblem(input),
+			closedAbsentProblem(
+				input.operation.evidence,
+				filteringFields[input.operation.key.provider],
+				"input" in input.body ? input.body.input : input.body,
+			),
 			saveLimitProblem(input.operation),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 		].filter((s): s is string => !!s);

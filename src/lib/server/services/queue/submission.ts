@@ -3,7 +3,6 @@ import { sql } from "drizzle-orm";
 import { type DerivedWording, derivedWording } from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
-import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import type { ImageQueueRow, QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
@@ -19,6 +18,12 @@ import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
+import {
+	acceptedBinding,
+	acknowledgementMatches,
+	d4Blocked,
+	requiresAcknowledgement,
+} from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { imageJobContract } from "./contract";
 import { type DerivedLiveRequest, type DerivedRows, derivedRows, resolveDerived } from "./derived";
@@ -117,11 +122,7 @@ export async function createSubmissionQueue(
 		};
 	}
 
-	// Only the queueing D4 states queue, as the projection's gate says, and a derived Review binds
-	// its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
-	// closed-absent one.
-	const derivedBlocked = (row: QueueRow, bound: DerivedWording) =>
-		!queueingD4.includes(row.d4.d4) || queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
+	const derivedBlocked = (row: QueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
 	const derivedCredential = (live: DerivedLiveRequest) =>
 		credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model));
 
@@ -146,7 +147,7 @@ export async function createSubmissionQueue(
 			...display,
 			acceptUnknown: false,
 			// A closed-absent row queues only with its own acknowledgement beside any consent.
-			requiresAcknowledgement: resolved.row.d4.d4 === "closed-absent",
+			requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 		};
 	}
 
@@ -164,10 +165,7 @@ export async function createSubmissionQueue(
 			!timingSafeEqual(Buffer.from(signed), Buffer.from(derivedSignature(id, terms, owner, live)))
 		)
 			return invalid;
-		// The acknowledgement binds its own claim, so a claim bound before G6 replays unchanged.
-		const binding = live.acknowledgeD4
-			? digest("accepted-d4-v1", signed, live.acceptUnknown, true)
-			: digest("accepted-v1", signed, live.acceptUnknown);
+		const binding = acceptedBinding(digest, signed, live.acceptUnknown, live.acknowledgeD4);
 		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
 			row.binding === binding ? { jobId: id } : invalid;
@@ -179,7 +177,7 @@ export async function createSubmissionQueue(
 		const bound = wording(row, live.draft.options);
 		if (derivedBlocked(row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
-		if (live.acknowledgeD4 !== (row.d4.d4 === "closed-absent")) return invalid;
+		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		const [saved, feeds] = await Promise.all([derivedCredential(live), loadFeeds(now())]);
 		const claimed = await installation.use((db) =>
 			db.transaction(

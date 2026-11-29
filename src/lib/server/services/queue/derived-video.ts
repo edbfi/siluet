@@ -1,0 +1,319 @@
+// Queue requests for derived Poyo.ai text-to-video rows (catalog engine spec, "Claims and
+// replay"). Review resolves the row in the current video projection. A submit is parsed
+// structurally and never looks the row up: its signature is checked first, then a claimed Review
+// replays from storage, and only a new claim resolves the row and re-validates the exact body.
+import { timingSafeEqual } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { redactPrompt } from "../../../shared/image-studio/review";
+import { filteringFields } from "../../../shared/media-catalog/filtering";
+import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { resolveOperationKey } from "../../../shared/media-catalog/registry";
+import { reviewedRules } from "../../../shared/media-catalog/rules";
+import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { type VideoQueueRow, videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
+import { videoDispositions } from "../../../shared/media-catalog/video-rules";
+import type { PriceEstimate } from "../../../shared/pricing/estimate";
+import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
+import {
+	buildDerivedVideoBody,
+	type DerivedVideoDraft,
+	validateDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
+import {
+	type DerivedVideoWording,
+	derivedVideoWording,
+} from "../../../shared/video-studio/derived-video-review";
+import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
+import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
+import { imageJobPollingWindowMs } from "../../db/image-job-schema";
+import type { Installation } from "../../db/installation";
+import { nextProviderStart } from "../../db/provider-gate";
+import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import {
+	type createVideoAccess,
+	type PoyoVideoAccess,
+	poyoAccessMessage,
+	poyoAccessQuery,
+} from "../providers/video-access";
+import {
+	acceptedBinding,
+	acknowledgementMatches,
+	d4Blocked,
+	parseAcknowledgement,
+	requiresAcknowledgement,
+} from "./acknowledgement";
+import { videoJobContract } from "./contract";
+import { reviewSigner, tokenFormat } from "./review-signature";
+import { closedAbsentProblem, type VideoTarget } from "./video";
+
+/** A derived video Queue request: the draft exactly as submitted, at one request and no retry. */
+export type DerivedVideoRequest = {
+	readonly derivedVideo: true;
+	readonly key: QueueKey<"text-to-video">;
+	readonly draft: DerivedVideoDraft;
+	readonly acceptUnknown: boolean;
+	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
+	readonly acknowledgeD4: boolean;
+	readonly token: unknown;
+};
+
+/** Where a derived video row and its pinned schemas come from: the current projection by default. */
+export type DerivedVideoRows = {
+	readonly row: (key: QueueKey) => VideoQueueRow | undefined;
+	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
+};
+export const derivedVideoRows: DerivedVideoRows = { row: videoQueueRowFor, schemas: queueSchemas };
+
+const requestKeys = [
+	"draft",
+	"operationKey",
+	"count",
+	"retryLimit",
+	"acceptUnknown",
+	"acknowledgeD4",
+	"token",
+];
+const draftKeys = ["model", "operation", "prompt", "options"];
+const keyKeys = ["provider", "model", "route", "operation"];
+// Far above any documented prompt limit; the row's own limit is checked once it resolves.
+const promptCeiling = 200_000;
+const maxOptions = 64;
+
+const plain = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" &&
+	value !== null &&
+	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const exactly = (value: Record<string, unknown>, keys: readonly string[]) =>
+	Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+const scalar = (value: unknown) =>
+	typeof value === "string" ||
+	typeof value === "boolean" ||
+	(typeof value === "number" && Number.isFinite(value));
+
+/**
+ * A derived video request checked by shape alone, or null. H3 Max keeps its own reviewed parser.
+ * Only a new claim checks the acknowledgement against the row.
+ */
+export function parseDerivedVideoRequest(
+	value: unknown,
+	action: "review" | "submit" = "review",
+): DerivedVideoRequest | null {
+	if (
+		!plain(value) ||
+		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
+		value.count !== 1 ||
+		value.retryLimit !== 0 ||
+		typeof value.acceptUnknown !== "boolean"
+	)
+		return null;
+	const acknowledgeD4 = parseAcknowledgement(value, action);
+	const key = value.operationKey;
+	const draft = value.draft;
+	if (
+		acknowledgeD4 === null ||
+		!plain(key) ||
+		!exactly(key, keyKeys) ||
+		key.provider !== "poyo" ||
+		key.route !== "POST /api/generate/submit" ||
+		key.operation !== "text-to-video" ||
+		typeof key.model !== "string" ||
+		!poyoRateKey.test(key.model) ||
+		key.model.includes("..") ||
+		resolveOperationKey(key) !== undefined ||
+		!plain(draft) ||
+		!exactly(draft, draftKeys) ||
+		draft.model !== key.model ||
+		draft.operation !== key.operation ||
+		typeof draft.prompt !== "string" ||
+		draft.prompt.length > promptCeiling ||
+		!plain(draft.options) ||
+		Object.keys(draft.options).length > maxOptions ||
+		!Object.values(draft.options).every(scalar)
+	)
+		return null;
+	return {
+		derivedVideo: true,
+		key: key as QueueKey<"text-to-video">,
+		draft: structuredClone(draft) as DerivedVideoDraft,
+		acceptUnknown: value.acceptUnknown,
+		acknowledgeD4,
+		token: value.token,
+	};
+}
+
+/**
+ * The current row and exact body for a derived video draft, or null when the row is gone or no
+ * longer accepts the draft: the browser's validation, then both pinned schemas with the reviewed
+ * rules, no defaults.
+ */
+export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVideoRows) {
+	const row = rows.row(live.key);
+	const schemas = rows.schemas(live.key);
+	if (!row || !schemas) return null;
+	const validated = validateDerivedVideoDraft(row, live.draft);
+	if (!validated.ok) return null;
+	const body = buildDerivedVideoBody(row, validated.draft);
+	// G7's reading of `x-server-validation` clears text-to-video on the rows it names.
+	const target = {
+		model: live.key.model,
+		operation: live.key.operation,
+		dispositions: videoDispositions,
+	};
+	if (validateBody(schemas, body.input, reviewedRules, target).length) return null;
+	return { row, body };
+}
+
+// Derived video rows take unknown-price consent until G7b quotes their published prices.
+const unknownPrice: PriceEstimate = {
+	status: "unknown",
+	reason: "unsupported-model",
+	maxAttempts: 1,
+};
+
+/** The outgoing body with any link in the prompt redacted, as a shipped video Review shows it. */
+const redacted = (body: PoyoVideoBody): PoyoVideoBody => ({
+	...body,
+	input: { ...body.input, prompt: redactPrompt(String(body.input.prompt)) },
+});
+
+/** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
+const statements = (bound: DerivedVideoWording) =>
+	[bound.samePath, ...bound.d4, bound.save, bound.output, bound.access].filter(
+		(statement): statement is string => !!statement,
+	);
+
+export type DerivedVideoOptions = {
+	readonly rows?: DerivedVideoRows;
+	readonly wording?: (row: VideoQueueRow) => DerivedVideoWording;
+	readonly now?: () => number;
+};
+
+export async function createDerivedVideoQueue(
+	installation: Installation,
+	access: ReturnType<typeof createVideoAccess>,
+	dispatch: (id: string, key: string, target: VideoTarget) => Promise<void>,
+	{
+		rows = derivedVideoRows,
+		wording = derivedVideoWording,
+		now = Date.now,
+	}: DerivedVideoOptions = {},
+) {
+	const sign = await reviewSigner(installation);
+	const invalid = { error: "invalid" } as const;
+	const stale = { error: "stale" } as const;
+	/** derived-video-review-v1 signs what a submit carries, so a claimed Review replays without its row. */
+	const signature = (id: string, terms: string, owner: string, live: DerivedVideoRequest) =>
+		sign("derived-video-review-v1", id, terms, owner, live.key, live.draft, 1, 0);
+	/**
+	 * derived-video-terms-v1 binds the exact body, the row's contract digest, its Save limit, every
+	 * bound statement, the key's balance-verified record and the unknown price.
+	 */
+	function terms(
+		row: VideoQueueRow,
+		body: PoyoVideoBody,
+		bound: DerivedVideoWording,
+		record: PoyoVideoAccess | null | undefined,
+	) {
+		const blockers = [
+			saveLimitProblem({ save: row.save ?? null }),
+			closedAbsentProblem(row.d4, filteringFields.poyo, body.input),
+			record ? null : poyoAccessMessage,
+		].filter((s): s is string => !!s);
+		const digest = sign(
+			"derived-video-terms-v1",
+			record?.revision,
+			record?.state ?? "disconnected",
+			record?.checked_at,
+			unknownPrice,
+			body,
+			row.contract,
+			row.save ?? null,
+			bound,
+			blockers,
+		);
+		return { blockers, digest };
+	}
+
+	async function review(owner: string, live: DerivedVideoRequest) {
+		const resolved = resolveDerivedVideo(live, rows);
+		if (!resolved) return invalid;
+		const { row, body } = resolved;
+		const bound = wording(row);
+		if (d4Blocked(row.d4, bound.d4)) return invalid;
+		const { record } = await access.current("poyo");
+		const { blockers, digest } = terms(row, body, bound, record);
+		const id = crypto.randomUUID();
+		return {
+			token: [id, digest, signature(id, digest, owner, live)].join("."),
+			quote: unknownPrice,
+			requiresConsent: true,
+			acceptUnknown: false,
+			// A closed-absent row queues only with its own acknowledgement beside the consent.
+			requiresAcknowledgement: requiresAcknowledgement(row.d4),
+			wording: bound,
+			blockers,
+			preview: redacted(body),
+		};
+	}
+
+	async function submit(owner: string, input: DerivedVideoRequest) {
+		const live = structuredClone(input);
+		const match = typeof live.token === "string" && tokenFormat.exec(live.token);
+		if (!match) return invalid;
+		const [, id, reviewed, signed] = match;
+		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signature(id, reviewed, owner, live))))
+			return invalid;
+		const binding = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
+		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
+		const replay = (row: { binding: string }) =>
+			row.binding === binding ? { jobId: id } : invalid;
+		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
+		if (prior) return replay(prior);
+		const resolved = resolveDerivedVideo(live, rows);
+		if (!resolved) return stale;
+		const { row, body } = resolved;
+		const bound = wording(row);
+		if (d4Blocked(row.d4, bound.d4)) return invalid;
+		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
+		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
+		if (!live.acceptUnknown) return invalid;
+		const context = await access.current("poyo");
+		const claim = await installation.use((db) =>
+			db.transaction(
+				async (tx) => {
+					const competing = await tx.get<{ binding: string }>(existing);
+					if (competing) return replay(competing);
+					const time = now();
+					// The key's record and revision are re-read in this transaction.
+					const record = await tx.get<PoyoVideoAccess>(poyoAccessQuery);
+					const current = terms(row, body, bound, record);
+					if (
+						!context.saved ||
+						record?.revision !== context.saved.revision ||
+						current.digest !== reviewed ||
+						current.blockers.length
+					)
+						return stale;
+					const until = await nextProviderStart(tx, "poyo", "submit", time);
+					if (until > time) return { error: "cooldown" as const, until };
+					const save = row.save?.seconds ?? null;
+					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,save_seconds,contract)
+						VALUES(${id},${binding},'poyo',${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(unknownPrice)},1,'submitting',${time},${time + imageJobPollingWindowMs},${JSON.stringify(statements(bound))},${save},${videoJobContract(row.key, row.contract)})`);
+					return { key: context.saved.key };
+				},
+				{ behavior: "immediate" },
+			),
+		);
+		// A stale claim answers with a fresh Review, which sends nothing to the provider.
+		if ("error" in claim && claim.error === "stale") {
+			const fresh = await review(owner, live);
+			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
+		}
+		if (!("key" in claim) || typeof claim.key !== "string") return claim;
+		// Only the transaction that inserted the job can dispatch.
+		await dispatch(id, claim.key, { provider: "poyo", body });
+		return { jobId: id };
+	}
+
+	return { review, submit };
+}

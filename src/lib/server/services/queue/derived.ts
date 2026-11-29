@@ -20,6 +20,7 @@ import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { parseAcknowledgement } from "./acknowledgement";
 
 export type DerivedRequest = ReturnType<typeof buildDerivedRequest>;
 
@@ -101,12 +102,13 @@ export function derivedShape(
 	action: "review" | "submit",
 	references: (value: unknown) => boolean = urlReferences,
 ) {
+	const acknowledgeD4 = parseAcknowledgement(value, action);
 	if (
 		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
 		value.count !== 1 ||
 		value.retryLimit !== 0 ||
 		typeof value.acceptUnknown !== "boolean" ||
-		(Object.hasOwn(value, "acknowledgeD4") && (action !== "submit" || value.acknowledgeD4 !== true))
+		acknowledgeD4 === null
 	)
 		return null;
 	const key = value.operationKey;
@@ -142,7 +144,7 @@ export function derivedShape(
 	return {
 		key: key as QueueKey<ImageQueueOperation>,
 		draft: structuredClone(draft) as DerivedDraft,
-		acknowledgeD4: value.acknowledgeD4 === true,
+		acknowledgeD4,
 	};
 }
 

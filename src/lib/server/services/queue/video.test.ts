@@ -26,7 +26,12 @@ import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { createInventory } from "../providers/inventory";
 import { createVideoAccess } from "../providers/video-access";
-import { createVideoQueue, type VideoTarget } from "./video";
+import {
+	closedAbsentProblem,
+	closedAbsentSendsField,
+	createVideoQueue,
+	type VideoTarget,
+} from "./video";
 
 const raw = {
 	draft: { ...videoDefaults, prompt: "  Rotate https://private.test/?secret  " },
@@ -1249,5 +1254,20 @@ describe("Seedance source-video edit", () => {
 		expect(posts).toBe(1);
 		expect(await imageJobStore(db).list()).toHaveLength(1);
 		expect(await durable()).not.toContain("X-Amz-Signature");
+	});
+});
+
+describe("the closed-absent guard", () => {
+	const closed = { d4: "closed-absent", closedBy: "catalog" } as const;
+	test("refuses a closed-absent body that sends the filtering field, on its own", () => {
+		expect(
+			closedAbsentProblem(closed, "enable_safety_checker", { enable_safety_checker: false }),
+		).toBe(closedAbsentSendsField);
+		expect(closedAbsentProblem(closed, "enable_safety_checker", { prompt: "x" })).toBeNull();
+		expect(
+			closedAbsentProblem({ d4: "open-absent" }, "enable_safety_checker", {
+				enable_safety_checker: false,
+			}),
+		).toBeNull();
 	});
 });

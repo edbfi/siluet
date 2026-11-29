@@ -1,0 +1,500 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import {
+	catalogOnlyNote,
+	d4Acknowledgement,
+	d4Disclosure,
+	type FilteringEvidence,
+} from "../../../shared/media-catalog/filtering";
+import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { type VideoQueueRow, videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
+import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
+import { imageJobStore } from "../../db/image-job-store";
+import { type Installation, openInstallation } from "../../db/installation";
+import { providerStore } from "../../db/provider-store";
+import type { CheckFetch } from "../../providers/connection-check";
+import { createJobTracking } from "../jobs/tracking";
+import { createVideoAccess } from "../providers/video-access";
+import { contractReader } from "./contract";
+import {
+	createDerivedVideoQueue,
+	type DerivedVideoOptions,
+	derivedVideoRows,
+	parseDerivedVideoRequest,
+} from "./derived-video";
+import { reviewSigner } from "./review-signature";
+import { closedAbsentSendsField } from "./video";
+
+let directory: string;
+let db: Installation;
+let now: number;
+let jobs: ReturnType<typeof createJobTracking> | undefined;
+const task = "derived_video_task";
+const clip = "https://media.example.org/derived.mp4";
+const prompt = "A lighthouse beam sweeps across a calm sea at dusk";
+
+beforeEach(async () => {
+	directory = await createOwnerDirectory();
+	db = await openInstallation(directory);
+	now = Date.parse("2026-11-29T12:00:00Z");
+});
+afterEach(async () => {
+	jobs?.close();
+	jobs = undefined;
+	await db.close();
+	await rm(directory, { recursive: true, force: true });
+});
+
+const keyOf = (model: string): QueueKey<"text-to-video"> => ({
+	provider: "poyo",
+	model,
+	route: "POST /api/generate/submit",
+	operation: "text-to-video",
+});
+function rowOf(model: string) {
+	const row = videoQueueRowFor(keyOf(model));
+	if (!row) throw new Error(`${model} is not a video queue row.`);
+	return row;
+}
+/** A request as the browser sends it, before parsing. */
+const requestBody = (model: string, change: Record<string, unknown> = {}) => ({
+	draft: { ...createDerivedVideoDraft(rowOf(model)), prompt },
+	operationKey: keyOf(model),
+	count: 1,
+	retryLimit: 0,
+	acceptUnknown: false,
+	...change,
+});
+function reviewed(model: string) {
+	const parsed = parseDerivedVideoRequest(requestBody(model), "review");
+	if (!parsed) throw new Error(`Invalid ${model} fixture.`);
+	return parsed;
+}
+/** A submit click: the same draft, the token and the consent, with or without the acknowledgement. */
+function click(
+	model: string,
+	token: string,
+	{ accept = true, ack }: { accept?: boolean; ack?: unknown } = {},
+) {
+	const parsed = parseDerivedVideoRequest(
+		requestBody(model, {
+			acceptUnknown: accept,
+			token,
+			...(ack !== undefined && { acknowledgeD4: ack }),
+		}),
+		"submit",
+	);
+	if (!parsed) throw new Error("Invalid click fixture.");
+	return parsed;
+}
+const withRow = (model: string, change: (row: VideoQueueRow) => VideoQueueRow | undefined) => ({
+	row: (key: QueueKey) => (key.model === model ? change(rowOf(model)) : derivedVideoRows.row(key)),
+	schemas: derivedVideoRows.schemas,
+});
+
+type Calls = { posts: number; reads: number; bodies: unknown[] };
+const calls = (): Calls => ({ posts: 0, reads: 0, bodies: [] });
+const accepted = () => Response.json({ code: 200, data: { task_id: task } });
+function poyo(seen: Calls, submit: () => Response = accepted): CheckFetch {
+	return (async (url: string, init: RequestInit) => {
+		if (url.endsWith("/api/user/balance"))
+			return Response.json({ code: 200, data: { credits_amount: 100 } });
+		if (init.method === "POST") {
+			seen.posts++;
+			seen.bodies.push(JSON.parse(String(init.body)));
+			return submit();
+		}
+		seen.reads++;
+		return Response.json({
+			code: 200,
+			data: {
+				task_id: task,
+				status: "finished",
+				files: [{ file_type: "video", file_url: clip }],
+			},
+		});
+	}) as CheckFetch;
+}
+
+/** Tracking, access and the derived video queue over one installation. */
+async function studio(seen: Calls, options: DerivedVideoOptions = {}, submit?: () => Response) {
+	jobs?.close();
+	const store = providerStore(db);
+	jobs = createJobTracking(db, store, {
+		fetch: poyo(seen, submit),
+		now: () => now,
+		random: () => 0,
+	});
+	const tracker = jobs;
+	const queue = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, store),
+		tracker.dispatchVideo,
+		{ now: () => now, ...options },
+	);
+	return { store, queue, jobs: tracker };
+}
+/** The same, on a balance-verified Poyo.ai key. */
+async function connected(seen: Calls, options: DerivedVideoOptions = {}, submit?: () => Response) {
+	const opened = await studio(seen, options, submit);
+	await opened.store.save("poyo", "balance-only", now, false, 0);
+	return opened;
+}
+type Queue = Awaited<ReturnType<typeof studio>>["queue"];
+async function reviewOf(queue: Queue, model: string) {
+	const review = await queue.review("owner", reviewed(model));
+	if (!("token" in review)) throw new Error(`Expected a Review, got ${JSON.stringify(review)}`);
+	return review;
+}
+
+describe("the structural parse", () => {
+	test("acknowledgeD4 is valid only as true, and only on a submit", () => {
+		const parse = (change: Record<string, unknown>, action: "review" | "submit") =>
+			parseDerivedVideoRequest(requestBody("h3-max-turbo", change), action);
+		expect(parse({}, "review")?.acknowledgeD4).toBe(false);
+		expect(parse({ acknowledgeD4: true }, "submit")?.acknowledgeD4).toBe(true);
+		expect(parse({ acknowledgeD4: true }, "review")).toBeNull();
+		for (const value of [false, "true", 1, null])
+			expect(parse({ acknowledgeD4: value }, "submit")).toBeNull();
+	});
+
+	test("H3 Max keeps its own parser, and only text-to-video keys parse", () => {
+		const draft = requestBody("h3-max-turbo").draft;
+		const h3 = { operationKey: keyOf("h3-max"), draft: { ...draft, model: "h3-max" } };
+		expect(parseDerivedVideoRequest(requestBody("h3-max-turbo", h3))).toBeNull();
+		const frame = {
+			operationKey: { ...keyOf("h3-max-turbo"), operation: "first-frame-to-video" },
+			draft: { ...draft, operation: "first-frame-to-video" },
+		};
+		expect(parseDerivedVideoRequest(requestBody("h3-max-turbo", frame))).toBeNull();
+		expect(parseDerivedVideoRequest(requestBody("h3-max-turbo", { count: 2 }))).toBeNull();
+		expect(parseDerivedVideoRequest(requestBody("h3-max-turbo", { extra: 1 }))).toBeNull();
+	});
+
+	test("a tampered draft, another owner or a bad signature is refused before any row lookup", async () => {
+		const seen = calls();
+		let lookups = 0;
+		const { queue } = await connected(seen, {
+			rows: {
+				row: (key) => {
+					lookups++;
+					return derivedVideoRows.row(key);
+				},
+				schemas: derivedVideoRows.schemas,
+			},
+		});
+		const review = await reviewOf(queue, "h3-max-turbo");
+		const before = lookups;
+		const tap = click("h3-max-turbo", review.token);
+		const tampered = { ...tap, draft: { ...tap.draft, prompt: "Another prompt entirely" } };
+		const last = review.token.at(-1) === "0" ? "1" : "0";
+		const forged = click("h3-max-turbo", `${review.token.slice(0, -1)}${last}`);
+		expect(await queue.submit("owner", tampered)).toEqual({ error: "invalid" });
+		expect(await queue.submit("other-owner", tap)).toEqual({ error: "invalid" });
+		expect(await queue.submit("owner", forged)).toEqual({ error: "invalid" });
+		expect(lookups).toBe(before);
+		expect(seen.posts).toBe(0);
+	});
+});
+
+describe("Review, claim and replay", () => {
+	test("Review takes unknown-price consent and states the same path, Save limit, output and access", async () => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const review = await reviewOf(queue, "h3-max-turbo");
+		expect(review.quote).toMatchObject({ status: "unknown" });
+		expect(review.requiresConsent).toBe(true);
+		expect(review.requiresAcknowledgement).toBe(false);
+		expect(review.blockers).toEqual([]);
+		expect(review.wording).toEqual(derivedVideoWording(rowOf("h3-max-turbo")));
+		expect(review.wording.samePath).toBe(
+			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-11-26 (ec73207). This model was not tested individually.",
+		);
+		expect(review.wording.save).toContain("up to 15 seconds");
+		expect(review.preview).toEqual({
+			model: "h3-max-turbo",
+			input: { prompt, ...reviewed("h3-max-turbo").draft.options, enable_safety_checker: false },
+		});
+		const declined = click("h3-max-turbo", review.token, { accept: false });
+		expect(await queue.submit("owner", declined)).toEqual({ error: "invalid" });
+		expect(seen.posts).toBe(0);
+	});
+
+	test("a claim stores the poyo-video-v1 contract and the row's Save limit, then saves the one video", async () => {
+		const seen = calls();
+		const { queue, jobs: tracker } = await connected(seen);
+		const row = rowOf("h3-max-turbo");
+		const review = await reviewOf(queue, "h3-max-turbo");
+		const claimed = await queue.submit("owner", click("h3-max-turbo", review.token));
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+		expect(seen.posts).toBe(1);
+		const [job] = await imageJobStore(db).list();
+		expect(job).toMatchObject({
+			model: "h3-max-turbo",
+			operation: "text-to-video",
+			save_seconds: row.save?.seconds,
+			accepted_unknown: 1,
+		});
+		expect(contractReader(job.contract, "video")).toBe("current");
+		expect(JSON.parse(job.contract ?? "")).toMatchObject({
+			adapter: "poyo-video-v1",
+			operationKey: row.key,
+			rowDigest: row.contract,
+		});
+		// Every frame field is sent explicitly; nothing is left to a provider default.
+		const sent = (seen.bodies[0] as { input: Record<string, unknown> }).input;
+		for (const wire of row.cells?.fields ?? []) expect(sent).toHaveProperty(wire);
+		expect(sent.enable_safety_checker).toBe(false);
+		now += 2_000;
+		await tracker.refresh(claimed.jobId);
+		now += 5_000;
+		expect(await tracker.readForSave(claimed.jobId)).toEqual({
+			kind: "delivered",
+			delivery: { url: clip, fallback: null },
+		});
+	});
+
+	test("a claimed Review replays after a re-pin removes its row, with no second POST, and still saves", async () => {
+		const seen = calls();
+		const first = await connected(seen);
+		const review = await reviewOf(first.queue, "h3-max-turbo");
+		const tap = click("h3-max-turbo", review.token);
+		const claimed = await first.queue.submit("owner", tap);
+		if (!("jobId" in claimed)) throw new Error("Queue refused.");
+		const removed = await studio(seen, { rows: withRow("h3-max-turbo", () => undefined) });
+		await removed.jobs.resume();
+		expect(await removed.queue.submit("owner", tap)).toEqual(claimed);
+		expect(seen.posts).toBe(1);
+		now += 2_000;
+		await removed.jobs.refresh(claimed.jobId);
+		now += 5_000;
+		expect(await removed.jobs.readForSave(claimed.jobId)).toMatchObject({ kind: "delivered" });
+	});
+
+	test("an unclaimed Review of a removed or narrowed row is stale with zero POSTs", async () => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const review = await reviewOf(queue, "h3-max-turbo");
+		const tap = click("h3-max-turbo", review.token);
+		const removed = await studio(seen, { rows: withRow("h3-max-turbo", () => undefined) });
+		expect(await removed.queue.submit("owner", tap)).toEqual({ error: "stale" });
+		const chosen = Number(tap.draft.options.duration);
+		const narrowed = await studio(seen, {
+			rows: withRow("h3-max-turbo", (row) => ({
+				...row,
+				fields: row.fields.map((field) =>
+					field.wire === "duration" ? { ...field, min: chosen + 1, preselect: chosen + 1 } : field,
+				),
+			})),
+		});
+		expect(await narrowed.queue.submit("owner", tap)).toEqual({ error: "stale" });
+		expect(seen.posts).toBe(0);
+	});
+
+	test("changed wording, Save limit, contract digest or credential revision makes the Review stale", async () => {
+		const seen = calls();
+		const save = rowOf("h3-max-turbo").save as NonNullable<VideoQueueRow["save"]>;
+		const changes: DerivedVideoOptions[] = [
+			{ wording: (row) => ({ ...derivedVideoWording(row), samePath: "Another path." }) },
+			{ rows: withRow("h3-max-turbo", (row) => ({ ...row, save: { ...save, seconds: 10 } })) },
+			{ rows: withRow("h3-max-turbo", (row) => ({ ...row, contract: "0".repeat(64) })) },
+		];
+		for (const change of changes) {
+			const { queue } = await connected(seen);
+			const review = await reviewOf(queue, "h3-max-turbo");
+			const changed = await studio(seen, change);
+			expect(
+				await changed.queue.submit("owner", click("h3-max-turbo", review.token)),
+			).toMatchObject({ error: "stale", review: { token: expect.any(String) } });
+		}
+		const { store, queue } = await connected(seen);
+		const review = await reviewOf(queue, "h3-max-turbo");
+		await store.save("poyo", "replacement", now, false, 1);
+		expect(await queue.submit("owner", click("h3-max-turbo", review.token))).toMatchObject({
+			error: "stale",
+		});
+		expect(seen.posts).toBe(0);
+	});
+});
+
+describe("D4 at the video Queue site (Check 5)", () => {
+	const open = "grok-imagine-video-1.5";
+	test.each([
+		{ d4: "open-absent-fixed" },
+		{ d4: "contradiction" },
+		{ d4: "refused" },
+		{ d4: "unknown" },
+	] as FilteringEvidence[])("$d4 never queues, at Review or at a new claim", async (d4) => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const review = await reviewOf(queue, open);
+		const changed = await studio(seen, { rows: withRow(open, (row) => ({ ...row, d4 })) });
+		expect(await changed.queue.review("owner", reviewed(open))).toEqual({ error: "invalid" });
+		expect(await changed.queue.submit("owner", click(open, review.token))).toEqual({
+			error: "invalid",
+		});
+		expect(seen.posts).toBe(0);
+	});
+
+	test("open-absent sends the D4 field as false, and only with its bound disclosure", async () => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const review = await reviewOf(queue, open);
+		expect(review.wording.d4).toEqual([d4Disclosure("poyo")]);
+		const undisclosed = await studio(seen, {
+			wording: (row) => ({ ...derivedVideoWording(row), d4: [] }),
+		});
+		expect(await undisclosed.queue.review("owner", reviewed(open))).toEqual({ error: "invalid" });
+		expect(await undisclosed.queue.submit("owner", click(open, review.token))).toEqual({
+			error: "invalid",
+		});
+		expect(seen.posts).toBe(0);
+		const { queue: disclosed } = await connected(seen);
+		expect(await disclosed.submit("owner", click(open, review.token))).toHaveProperty("jobId");
+		expect(seen.bodies).toMatchObject([{ input: { enable_safety_checker: false } }]);
+	});
+
+	test("a D4 rejection after one POST is kept and never resent", async () => {
+		const seen = calls();
+		const rejection = () =>
+			Response.json(
+				{
+					code: 400,
+					error: {
+						type: "invalid_request_error",
+						message: "enable_safety_checker is not permitted",
+					},
+				},
+				{ status: 400 },
+			);
+		const { queue } = await connected(seen, {}, rejection);
+		const review = await reviewOf(queue, open);
+		const tap = click(open, review.token);
+		const result = await queue.submit("owner", tap);
+		expect(result).toHaveProperty("jobId");
+		expect((await imageJobStore(db).list())[0]).toMatchObject({ state: "rejected" });
+		expect(await queue.submit("owner", tap)).toEqual(result);
+		expect(seen.posts).toBe(1);
+	});
+
+	test.each([
+		["catalog", "gemini-omni-1.2-flash"],
+		["both", "kling-4.0-flash"],
+	] as const)(
+		"closed-absent (%s) sends nothing without the acknowledgement, and omits the field with it",
+		async (closedBy, model) => {
+			const seen = calls();
+			const { queue } = await connected(seen);
+			expect(rowOf(model).d4).toEqual({ d4: "closed-absent", closedBy });
+			const review = await reviewOf(queue, model);
+			expect(review.requiresAcknowledgement).toBe(true);
+			expect(review.wording.d4).toEqual([d4Acknowledgement(closedBy)]);
+			expect(await queue.submit("owner", click(model, review.token))).toEqual({ error: "invalid" });
+			expect(seen.posts).toBe(0);
+			const claimed = await queue.submit("owner", click(model, review.token, { ack: true }));
+			expect(claimed).toHaveProperty("jobId");
+			expect(seen.posts).toBe(1);
+			expect((seen.bodies[0] as { input: object }).input).not.toHaveProperty(
+				"enable_safety_checker",
+			);
+		},
+	);
+
+	test("a catalog-only row binds the unreviewed-page note", async () => {
+		// LTX 2.5's evidence: closed by its catalog schema, with no API page reviewed.
+		const ltx: FilteringEvidence = { d4: "closed-absent", closedBy: "catalog", catalogOnly: true };
+		const seen = calls();
+		const rows = withRow("gemini-omni-1.2-flash", (row) => ({ ...row, d4: ltx }));
+		const { queue } = await connected(seen, { rows });
+		const review = await reviewOf(queue, "gemini-omni-1.2-flash");
+		expect(review.wording.d4).toEqual([d4Acknowledgement("catalog"), catalogOnlyNote]);
+		const unbound = await studio(seen, {
+			rows,
+			wording: (row) => ({ ...derivedVideoWording(row), d4: [d4Acknowledgement("catalog")] }),
+		});
+		const tap = click("gemini-omni-1.2-flash", review.token, { ack: true });
+		expect(await unbound.queue.submit("owner", tap)).toEqual({ error: "invalid" });
+		expect(seen.posts).toBe(0);
+	});
+});
+
+describe("G6's acknowledgement contract on the video path", () => {
+	test("a claim binds accepted-d4-v1 with the acknowledgement and accepted-v1 without it", async () => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const sign = await reviewSigner(db);
+		const closed = await reviewOf(queue, "kling-4.0-flash");
+		const declared = await reviewOf(queue, "h3-max-turbo");
+		const closedTap = click("kling-4.0-flash", closed.token, { ack: true });
+		const a = await queue.submit("owner", closedTap);
+		const b = await queue.submit("owner", click("h3-max-turbo", declared.token));
+		if (!("jobId" in a) || !("jobId" in b)) throw new Error("Queue refused.");
+		const binding = (id: string) =>
+			db.use((c) => c.get<{ binding: string }>(sql`SELECT binding FROM image_job WHERE id=${id}`));
+		const signed = (token: string) => token.split(".")[2];
+		expect(await binding(a.jobId)).toEqual({
+			binding: sign("accepted-d4-v1", signed(closed.token), true, true),
+		});
+		expect(await binding(b.jobId)).toEqual({
+			binding: sign("accepted-v1", signed(declared.token), true),
+		});
+		// The acknowledged claim replays after a re-pin removes its row; without it, it is refused.
+		const removed = await studio(seen, { rows: withRow("kling-4.0-flash", () => undefined) });
+		expect(await removed.queue.submit("owner", closedTap)).toEqual(a);
+		expect(await removed.queue.submit("owner", click("kling-4.0-flash", closed.token))).toEqual({
+			error: "invalid",
+		});
+		expect(seen.posts).toBe(2);
+	});
+
+	test("a new claim refuses the acknowledgement on an open-absent or declared row", async () => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		for (const model of ["grok-imagine-video-1.5", "h3-max-turbo"]) {
+			const review = await reviewOf(queue, model);
+			expect(await queue.submit("owner", click(model, review.token, { ack: true }))).toEqual({
+				error: "invalid",
+			});
+		}
+		expect(seen.posts).toBe(0);
+	});
+
+	test("closedAbsentProblem refuses a closed-absent body that sends the field, with the projection gate open", async () => {
+		const seen = calls();
+		// A row whose body would still send the field, against a schema that would accept it.
+		const sends = {
+			row: (key: QueueKey) =>
+				key.model === "gemini-omni-1.2-flash"
+					? { ...rowOf("gemini-omni-1.2-flash"), fixed: { enable_safety_checker: false } }
+					: derivedVideoRows.row(key),
+			schemas: () => ({
+				catalog: { schema: { type: "object" }, sha256: "0".repeat(64) },
+				rest: null,
+			}),
+		};
+		const { queue } = await connected(seen, { rows: sends });
+		const review = await reviewOf(queue, "gemini-omni-1.2-flash");
+		expect(review.blockers).toEqual([closedAbsentSendsField]);
+		const tap = click("gemini-omni-1.2-flash", review.token, { ack: true });
+		expect(await queue.submit("owner", tap)).not.toHaveProperty("jobId");
+		expect(seen.posts).toBe(0);
+	});
+
+	test("a video job whose contract names an unknown adapter version is held unread", async () => {
+		const seen = calls();
+		const { queue, jobs: tracker } = await connected(seen);
+		const review = await reviewOf(queue, "h3-max-turbo");
+		const claimed = await queue.submit("owner", click("h3-max-turbo", review.token));
+		if (!("jobId" in claimed)) throw new Error("Queue refused.");
+		const unknown = JSON.stringify({ v: 1, adapter: "poyo-video-v9" });
+		await db.use((c) =>
+			c.run(sql`UPDATE image_job SET contract=${unknown} WHERE id=${claimed.jobId}`),
+		);
+		now += 2_000;
+		await tracker.refresh(claimed.jobId);
+		expect(seen.reads).toBe(0);
+	});
+});

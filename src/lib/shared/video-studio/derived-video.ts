@@ -1,0 +1,163 @@
+// The composer draft and wire request of a Queue-eligible derived Poyo.ai text-to-video row
+// (poyo-video-queue.json). The browser and the server validate the same draft against the same
+// row: strict keys, offered values only, the row's combinations and offered frame cells, and its
+// prompt limit. The server then re-validates the body against both pinned schemas.
+import { fieldLabel } from "../image-studio/derived";
+import { combinationApplies, refusedBy } from "../media-catalog/combination";
+import type { QueueField } from "../media-catalog/queue-row";
+import type { VideoQueueRow } from "../media-catalog/video-queue";
+import { offersCell } from "./cells";
+import type { PoyoVideoBody } from "./poyo-video";
+import { type PromptLimit, promptProblem } from "./prompt-limit";
+
+type Value = string | number | boolean;
+
+export type DerivedVideoDraft = {
+	model: string;
+	operation: "text-to-video";
+	prompt: string;
+	/** One value per field the row sends; an empty optional field is left out. */
+	options: Record<string, Value>;
+};
+
+type Errors = Partial<Record<string, string>>;
+export type DerivedVideoValidation =
+	| { ok: true; draft: DerivedVideoDraft }
+	| { ok: false; errors: Errors };
+
+const draftKeys = ["model", "operation", "prompt", "options"];
+
+const plain = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" &&
+	value !== null &&
+	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+
+/** The row's prompt limit: Poyo.ai's documented code points, else Siluet's byte envelope. */
+export function rowPromptLimit(row: VideoQueueRow): PromptLimit {
+	const maxBytes = row.prompt.maxBytes ?? row.prompt.max;
+	return row.prompt.documented ? { maxCodePoints: row.prompt.max, maxBytes } : { maxBytes };
+}
+
+/**
+ * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
+ * explicitly, so a held provider default never applies (decision 12).
+ */
+export function createDerivedVideoDraft(row: VideoQueueRow, prompt = ""): DerivedVideoDraft {
+	return {
+		model: row.key.model,
+		operation: row.key.operation,
+		prompt,
+		options: Object.fromEntries(
+			row.fields
+				.filter((field) => !field.optional)
+				.map((field) => [field.wire, field.preselect as Value]),
+		),
+	};
+}
+
+/** Why one field's value is refused, or null. */
+function fieldError(field: QueueField, value: unknown) {
+	const label = fieldLabel(field.wire);
+	if (field.kind === "enum")
+		return field.values?.some((offered) => offered === value)
+			? null
+			: `Choose a ${label} this model offers.`;
+	if (field.kind === "boolean")
+		return typeof value === "boolean" ? null : `Choose on or off for ${label}.`;
+	if (field.kind === "free-text") {
+		const bytes = typeof value === "string" ? new TextEncoder().encode(value).length : Infinity;
+		return bytes <= (field.maxBytes ?? 0)
+			? null
+			: `Shorten ${label} to ${(field.maxBytes ?? 0).toLocaleString("en-US")} UTF-8 bytes.`;
+	}
+	const whole =
+		typeof value === "number" &&
+		Number.isSafeInteger(value) &&
+		(field.min === undefined || value >= field.min) &&
+		(field.max === undefined || value <= field.max);
+	if (whole) return null;
+	return field.wire === "seed"
+		? "Use a whole number seed, or leave it empty."
+		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
+}
+
+/** Validates a draft for one video queue row, in the browser and on the server alike. */
+export function validateDerivedVideoDraft(
+	row: VideoQueueRow,
+	value: unknown,
+): DerivedVideoValidation {
+	if (
+		!plain(value) ||
+		Object.keys(value).length !== draftKeys.length ||
+		Object.keys(value).some((key) => !draftKeys.includes(key)) ||
+		value.model !== row.key.model ||
+		value.operation !== row.key.operation ||
+		typeof value.prompt !== "string" ||
+		!plain(value.options)
+	)
+		return { ok: false, errors: { draft: "Choose a video model and its options again." } };
+	const options = value.options;
+	const wires = row.fields.map((field) => field.wire);
+	if (Object.keys(options).some((key) => !wires.includes(key)))
+		return { ok: false, errors: { options: "Use only this model's options." } };
+	const errors: Errors = {};
+	const prompt = value.prompt.trim();
+	const limit = rowPromptLimit(row);
+	const problem = promptProblem(limit, prompt);
+	if (!prompt || [...prompt].length < row.prompt.min)
+		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
+	else if (problem) errors.prompt = problem;
+	const chosen: Record<string, Value> = {};
+	for (const field of row.fields) {
+		const given = options[field.wire];
+		// An optional field left out or left empty is not sent.
+		if (!Object.hasOwn(options, field.wire) || (field.optional && given === "")) {
+			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
+			continue;
+		}
+		const error = fieldError(field, given);
+		if (error) errors[field.wire] = error;
+		else chosen[field.wire] = given as Value;
+	}
+	for (const combination of row.combinations) {
+		if (!combinationApplies(combination, chosen)) continue;
+		for (const [wire, values] of Object.entries(combination.refuses))
+			if (refusedBy(values, chosen[wire]) && !errors[wire]) {
+				const [whenWire] = Object.keys(combination.when);
+				errors[wire] =
+					`This model does not offer ${String(chosen[wire])} with a ${String(chosen[whenWire])} ${fieldLabel(whenWire)}.`;
+			}
+	}
+	const frame = row.cells?.fields ?? [];
+	if (!frame.some((wire) => errors[wire]) && !offersCell(row.cells, chosen))
+		errors[frame[0]] =
+			`This model does not offer ${frame.map((wire) => String(chosen[wire])).join(" × ")} yet.`;
+	if (Object.keys(errors).length) return { ok: false, errors };
+	return {
+		ok: true,
+		draft: { model: row.key.model, operation: row.key.operation, prompt, options: chosen },
+	};
+}
+
+/**
+ * The exact body a validated draft sends: the prompt, its options in field order (an empty
+ * optional field is left out), the row's fixed values, and the D4 field as `false` unless the
+ * row is closed-absent. No defaults are added.
+ */
+export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft): PoyoVideoBody {
+	const options = Object.fromEntries(
+		row.fields
+			.filter((field) => Object.hasOwn(draft.options, field.wire))
+			.map((field) => [field.wire, draft.options[field.wire]]),
+	);
+	return {
+		model: row.key.model,
+		input: {
+			prompt: draft.prompt,
+			...options,
+			...(row.fixed as Record<string, Value> | undefined),
+			// A closed-absent row omits the field after its acknowledgement (spec, D4).
+			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+		},
+	};
+}

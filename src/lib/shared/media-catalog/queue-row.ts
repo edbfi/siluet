@@ -1,5 +1,5 @@
 // The shape of one Queue-eligible derived row in poyo-queue.json. `bun run catalog:derive`
-// writes the projection; nothing here reads it.
+// writes the projection; nothing here reads it beyond comparing keys.
 
 import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
@@ -31,6 +31,13 @@ export type QueueKey<Op extends QueueOperation = QueueOperation> = {
 	readonly route: "POST /api/generate/submit";
 	readonly operation: Op;
 };
+
+/** Whether two operation keys name the same exact operation. */
+export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
+	a.provider === b.provider &&
+	a.model === b.model &&
+	a.route === b.route &&
+	a.operation === b.operation;
 
 /**
  * The ordered references an edit sends in `image_urls`: 1 to its documented maximum, at most 10.
