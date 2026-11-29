@@ -180,7 +180,6 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 		// back to Model default, never to a listed ratio.
 		const typed = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
 		await size.selectOption("custom");
-		await expect(typed).toBeFocused();
 		await expect(size).toHaveValue("custom");
 		await typed.fill("2048x1536");
 		await typed.fill("");
@@ -311,7 +310,6 @@ test("gpt-image-2's composer: a valid custom size disables 1K and resets it to 2
 		const typed = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
 		// Choosing Custom drops the listed size: the field asks for one instead of sending the old ratio.
 		await size.selectOption("custom");
-		await expect(typed).toBeFocused();
 		await expect(typed).toHaveValue("");
 		await expect(size).toHaveValue("custom");
 		await expect(

@@ -116,11 +116,13 @@ function enterSize(field: QueueField, text: string) {
 		apply(field, typed);
 	else draft.options = { ...draft.options, [field.wire]: typed };
 }
-/** Choosing Custom drops the listed value, so the field asks for a size instead of sending it. */
+/**
+ * Choosing Custom drops the listed value, so the field asks for a size instead of sending it.
+ * Focus stays on the select: arrow keys change a closed select's value (WCAG 3.2.2).
+ */
 function chooseCustom(field: QueueField) {
 	draft.options = { ...draft.options, [field.wire]: "" };
 	optionStatus = "";
-	document.getElementById(`${id}-${field.wire}-custom`)?.focus();
 }
 const customRefused = (field: QueueField) => !!refused[field.wire]?.some(isCustomSizeMatch);
 const isListed = (field: QueueField) =>

@@ -21,13 +21,15 @@ import type { Plugin } from "vite";
  * (`poyo-queue.json` about 47 KB) measured 564,147 bytes the same day, and the budget rose again;
  * bria-rmbg-3.0's background removal measured 564,738 bytes, and it rose to the next KiB. The
  * custom-size class (each released range in `poyo-queue.json`, about 50 KB, and the composer's
- * range check) measured 566,906 bytes, and it rose to 556 KiB, the next KiB at least 2 KiB above it.
+ * range check) measured 566,906 bytes. The council's composer fixes (cascading resets and the
+ * custom-size choice) brought it to 567,437 bytes, and it rose to 557 KiB, the next KiB at least
+ * 2 KiB above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 556 * 1024;
+export const clientBudgetBytes = 557 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

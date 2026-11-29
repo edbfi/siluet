@@ -80,7 +80,11 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
 	const resolution = typeof options.resolution === "string" ? options.resolution : undefined;
 	if (size === "auto") return `Poyo.ai bills auto at the ${rule.auto} tier.`;
 	const custom = canonicalSize(size);
-	if (!custom) return resolution ? `Poyo.ai bills this size at the ${resolution} tier.` : undefined;
+	// A listed preset bills at the resolution; a size still being typed has no tier yet.
+	if (!custom)
+		return resolution && field.values?.some((value) => value === size)
+			? `Poyo.ai bills this size at the ${resolution} tier.`
+			: undefined;
 	const pixels = custom.width * custom.height;
 	const byPixels = rule.upTo.find(([bound]) => pixels <= bound)?.[1] ?? rule.above;
 	const order = [...rule.upTo.map(([, tier]) => tier), rule.above];

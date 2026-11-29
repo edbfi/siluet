@@ -667,6 +667,29 @@ test("a reset honours every combination that applies, and cascades to what it re
 	]);
 });
 
+test("a choice that refuses every custom size resets one still being typed", () => {
+	// ideogram-v4.6-edit: Edit precision high forces auto, so an empty or partial Custom size moves
+	// to auto instead of staying on the disabled Custom option.
+	for (const size of ["", "2048x"]) {
+		const high = chooseOption(
+			row("ideogram-v4.6-edit", "reference-image-edit"),
+			{ size, edit_precision: "regular" },
+			"edit_precision",
+			"high",
+		);
+		expect(high.options).toMatchObject({ size: "auto", edit_precision: "high" });
+	}
+	// A narrowed custom refusal (above 4,194,304 px) leaves a partial size alone: it cannot be judged.
+	expect(
+		chooseOption(
+			row("ideogram-v4.6-edit", "reference-image-edit"),
+			{ size: "2048x" },
+			"quality",
+			"very_low",
+		).options.size,
+	).toBe("2048x");
+});
+
 test("each optional field has its own help, and output_compression has no seed wording", () => {
 	expect(optionalHelp({ wire: "seed", kind: "integer", optional: true })).toBe(
 		"Leave it empty for a random seed.",

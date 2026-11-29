@@ -4,8 +4,8 @@
 // row's combinations, its prompt limits and its reference range. The server then re-validates
 // the serialized body against both pinned schemas.
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
-import { canonicalSize, customSizeError } from "../media-catalog/custom-size";
-import type { QueueField, QueueOperation, QueueRow } from "../media-catalog/queue-row";
+import { canonicalSize, customSizeError, isCustomSizeMatch } from "../media-catalog/custom-size";
+import type { QueueField, QueueOperation, QueueRow, ValueMatch } from "../media-catalog/queue-row";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
 import { parseReferenceUrl, publicReferenceUrlError } from "./references";
 
@@ -313,6 +313,17 @@ export function chooseOption(
 	return { options: next, changes };
 }
 
+/**
+ * Whether a custom size still being typed (empty after Custom, or not yet WIDTHxHEIGHT) falls under
+ * a refusal of every custom size. A narrowed refusal (above some pixels) cannot judge it yet.
+ */
+const typingRefused = (field: QueueField, refused: readonly ValueMatch[], current: Json) =>
+	!!field.custom &&
+	typeof current === "string" &&
+	!field.values?.includes(current) &&
+	!canonicalSize(current) &&
+	refused.some((match) => isCustomSizeMatch(match) && Object.keys(match).length === 1);
+
 /** The first field a combination triggered by a changed field refuses, if any. */
 function nextReset(
 	row: QueueRow,
@@ -325,9 +336,10 @@ function nextReset(
 		if (because === undefined || !combinationApplies(combination, options)) continue;
 		for (const [target, refused] of Object.entries(combination.refuses)) {
 			const current = options[target];
-			if (target === chosen || current === undefined || !refusedBy(refused, current)) continue;
+			if (target === chosen || current === undefined) continue;
 			const field = row.fields.find((candidate) => candidate.wire === target);
-			if (field) return { target, field, because };
+			if (field && (refusedBy(refused, current) || typingRefused(field, refused, current)))
+				return { target, field, because };
 		}
 	}
 	return undefined;

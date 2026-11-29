@@ -529,6 +529,9 @@ describe("closed-absent Review wording (G6)", () => {
 		);
 		expect(tier({ size: "1024x1024", resolution: "4K" })).toContain("at the 4K tier");
 		expect(tier({ size: "3840x2160", resolution: "2K" })).toContain("at the 4K tier");
+		// No tier while Custom waits for a size, or a typed size is not yet WIDTHxHEIGHT.
+		expect(tier({ size: "", resolution: "2K" })).toBeUndefined();
+		expect(tier({ size: "2048x", resolution: "2K" })).toBeUndefined();
 		// A row without a billed-tier rule states none.
 		expect(derivedWording(base, { size: "auto" }).tier).toBeUndefined();
 		// The closed-absent row binds its acknowledgement as its D4 wording.
