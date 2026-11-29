@@ -778,6 +778,21 @@ function promptLimits(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** Each combination Poyo.ai's sources dispute, refused and unknown under question 8, with its quotes. */
+function disputedCombinations(items: readonly CoverageItem[]) {
+	const pairs = items.filter(
+		(item) => item.question === 8 && item.state === "unknown" && item.values?.includes(" with "),
+	);
+	return [
+		"| ID | Operation | Refused pair | Quotes |",
+		"| --- | --- | --- | --- |",
+		...pairs.map(
+			(item) =>
+				`| \`${item.model}\` | \`${item.operation}\` | ${item.values?.replaceAll("|", "\\|")} | ${(item.evidence ?? "").replaceAll("|", "<br>")} |`,
+		),
+	].join("\n");
+}
+
 export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", import.meta.url);
 
 /** The inventory with each generated section replaced by its current output. */
@@ -787,6 +802,7 @@ export function renderInventory(current: string, items = coverage().items) {
 		operations: operationsTable(items),
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
+		"disputed-combinations": disputedCombinations(items),
 	};
 	return current.replace(
 		/(<!-- catalog:coverage (\S+) -->\n)[\s\S]*?(\n<!-- \/catalog:coverage -->)/g,

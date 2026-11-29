@@ -340,7 +340,7 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result.items)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(4);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(5);
 });
 
 test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
@@ -1023,4 +1023,72 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	expect(custom.every((item) => item.model.startsWith("seedream-") && item.question === 11)).toBe(
 		true,
 	);
+});
+
+test("G6's end figure: 1992 = 1816 pending / 3 envelope / 173 without a path", () => {
+	// The plan measured 1993 = 1816 / 3 / 174 on a trial merge of G5 and G13 whose baseline had
+	// one more item without a path (157) than main's merged G13 (156); every G6 task moved the
+	// same items as the plan's table.
+	expect(result.blocking).toEqual({
+		envelope: 3,
+		pending: 1816,
+		withoutPath: 173,
+		unsupportedWithoutEvidence: 0,
+		unknownWithoutQuestion: 0,
+	});
+	expect(result.tagBlocking).toBe(1992);
+	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
+	expect(
+		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
+	).toHaveLength(8);
+	// The inventory lists the four disputed auto pairs, each with the schema and billing quotes.
+	const inventory = readFileSync(inventoryPath, "utf8");
+	const section = inventory
+		.split("<!-- catalog:coverage disputed-combinations -->")[1]
+		?.split("<!-- /catalog:coverage -->")[0];
+	const lines = (section ?? "").split("\n").filter((line) => line.startsWith("| `"));
+	expect(lines.map((line) => line.split(" | ")[0].slice(3, -1))).toEqual([
+		"gpt-image-2.5-flare",
+		"gpt-image-2.5-sunburst",
+		"gpt-image-2.6-flare",
+		"gpt-image-2.6-sunburst",
+	]);
+	for (const line of lines) {
+		expect(line).toContain('size "auto" with resolution "2K", "4K"');
+		expect(line).toContain(
+			"schema: auto lets the model choose the size at any resolution and is billed at 1K",
+		);
+		expect(line).toContain("billing: auto size only supports 1K");
+	}
+});
+
+test("a custom range that crosses Gallery's limit is one envelope item for the whole range", () => {
+	const minimax = rows.find((row) => row.model === "minimax-h3-image") as DerivedRow;
+	const size = minimax.options.find((option) => option.field === "size") as DerivedOption;
+	const over: DerivedOption = {
+		...size,
+		custom: {
+			state: "pending",
+			reason: "custom sizes cross Gallery's image limits",
+			envelope: true,
+		},
+	};
+	const key = {
+		provider: "poyo" as const,
+		model: "minimax-h3-image",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+		verified: false,
+	};
+	const items = optionObligations(
+		key,
+		minimax,
+		over,
+		{ size: { values: size.domain.values ?? [] } },
+		"G6",
+		"contract-covered",
+	);
+	const custom = items.find((item) => item.values === "custom sizes");
+	expect(custom).toMatchObject({ state: "pending", envelope: true });
+	expect(tally(items).blocking.envelope).toBe(1);
 });
