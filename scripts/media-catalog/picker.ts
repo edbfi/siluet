@@ -53,19 +53,28 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 	],
 ];
 
-/** The first reason a derived row cannot queue yet, in plain words from its own data. */
-export function reviewOnlyReason(row: DerivedRow, queue?: PendingQueueRow) {
+/**
+ * The first reason a derived row cannot queue yet, in plain words from its own data. It starts
+ * from the first operation outside the row's queue, or the first operation when every one queues,
+ * and reads the row's own pending reason, then that operation's output reason, then its Queue
+ * refusal, then the slice that holds it.
+ */
+export function reviewOnlyReason(
+	row: DerivedRow,
+	pending: readonly PendingQueueRow[] = [],
+	queued: readonly string[] = [],
+) {
+	const operation =
+		row.operations.find((candidate) => !queued.includes(candidate)) ?? row.operations[0];
+	const queue = pending.find((entry) => entry.operation === operation);
 	const unqualified = queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
 	if (unqualified) return `its ${unqualified} options are not qualified yet (G4)`;
-	// A Queue refusal starts with the row's own first pending reason, when it has one; otherwise
-	// the first operation's own output reason.
-	const pending = queue?.reason ?? row.pending[0] ?? row.outputPending?.[row.operations[0]];
-	if (pending) {
-		const plain = pendingReasons.find(([kind]) => kind.test(pending));
-		if (!plain) throw new Error(`No plain reason for ${row.model} (${pending}).`);
+	const reason = row.pending[0] ?? row.outputPending?.[operation] ?? queue?.reason;
+	if (reason) {
+		const plain = pendingReasons.find(([kind]) => kind.test(reason));
+		if (!plain) throw new Error(`No plain reason for ${row.model} (${reason}).`);
 		return plain[1];
 	}
-	const [operation] = row.operations;
 	const label = assignment(
 		{ provider: "poyo", model: row.model, route: row.route, operation },
 		row.d4.d4,
@@ -99,14 +108,11 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 				media: row.media as ReviewOnlyRow["media"],
 				operations: row.operations,
 				...(queue.length && { queue }),
-				// The first pending operation names the reason, in the row's own order.
+				// The first operation outside the queue names the reason, in the row's own order.
 				reason: reviewOnlyReason(
 					row,
-					row.operations
-						.map((operation) =>
-							pending.find((entry) => entry.model === row.model && entry.operation === operation),
-						)
-						.find((entry) => entry !== undefined),
+					pending.filter((entry) => entry.model === row.model),
+					queue,
 				),
 			};
 		});

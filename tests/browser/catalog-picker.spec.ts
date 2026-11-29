@@ -74,9 +74,9 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		const model = page.getByLabel("Model", { exact: true });
 		const imageRows = await listed(model, "Poyo.ai image");
 		expect(imageRows).toEqual(expected("image").map((row) => ({ ...row, disabled: false })));
-		// 32 rows have no operation that can Queue at G6, once its 25 closed-absent keys queue and
-		// Nano Banana 2.1's silent page keeps it Review-only.
-		expect(imageRows.length).toBeGreaterThan(31);
+		// 31 rows have no operation that can Queue at G6, once its 25 closed-absent keys and
+		// bria-rmbg-3.0 queue, and Nano Banana 2.1's silent page keeps it Review-only.
+		expect(imageRows.length).toBeGreaterThan(30);
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		await expect(model.locator("option").first()).toHaveText("Seedream 5.5");

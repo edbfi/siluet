@@ -15,8 +15,8 @@ import record from "./sources/sources.json";
 
 export { imagePromptEnvelope, queueRow } from "./queue-build";
 
-/** The operations the projection offers: text-to-image and reference edits (G4, G5). */
-const operations = ["text-to-image", "reference-image-edit"] as const;
+/** The operations the projection offers: text-to-image (G4), reference edits (G5) and background removal (G6). */
+const operations = ["text-to-image", "reference-image-edit", "image-background-removal"] as const;
 // Each released Poyo.ai model keeps its reviewed descriptor and shipped Queue path.
 const verified = new Set<string>(
 	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),

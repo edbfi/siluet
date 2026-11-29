@@ -547,7 +547,9 @@ const derivedRates = (rates: Readonly<Record<string, unknown>>) =>
 	Object.fromEntries(Object.entries(rates).filter(([key]) => !shipped.includes(key)));
 
 test("an edit row's null rate key is never collected, and its model's own key is collected once", () => {
-	const [text] = queueRows;
+	const text = queueRows.find(
+		({ key }) => key.operation === "text-to-image",
+	) as (typeof queueRows)[number];
 	const edit = {
 		...text,
 		key: { ...text.key, operation: "reference-image-edit" as const },

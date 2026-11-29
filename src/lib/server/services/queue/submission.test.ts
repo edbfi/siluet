@@ -1163,6 +1163,44 @@ describe("derived text-to-image rows", () => {
 			expect(sent).toEqual([]);
 		});
 
+		test("bria-rmbg-3.0 removes the background of one public URL in one acknowledged POST", async () => {
+			const key = {
+				provider: "poyo" as const,
+				model: "bria-rmbg-3.0",
+				route: "POST /api/generate/submit" as const,
+				operation: "image-background-removal" as const,
+			};
+			const row = derivedRows.row(key) as QueueRow;
+			const body = (extra: Record<string, unknown> = {}) => ({
+				draft: {
+					...createDerivedDraft(row),
+					references: [{ kind: "url", url: "https://media.example.com/portrait.png" }],
+				},
+				operationKey: key,
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+				...extra,
+			});
+			const input = parseDerivedRequest(body(), "review");
+			if (!input) throw new Error("Invalid bria fixture.");
+			const api = await derivedQueue();
+			const review = await api.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect(review.requiresAcknowledgement).toBe(true);
+			const click = parseDerivedRequest(
+				body({ token: review.token, acceptUnknown: true, acknowledgeD4: true }),
+				"submit",
+			);
+			expect(await api.submit("owner", click as never)).toHaveProperty("jobId");
+			expect(sent).toHaveLength(1);
+			// The empty optional prompt is left out, and so is the D4 field.
+			expect((sent[0].request as { body: unknown }).body).toEqual({
+				model: "bria-rmbg-3.0",
+				input: { image_urls: ["https://media.example.com/portrait.png"] },
+			});
+		});
+
 		test("a changed acknowledgement makes an unclaimed Review stale", async () => {
 			const { input, review } = await reviewed();
 			const changed = await derivedQueue({

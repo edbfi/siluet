@@ -129,7 +129,7 @@ test("a file Review names the upload's unknown cost without an edit estimate, an
 	});
 });
 
-test("bria-rmbg-3.0 is Review-only until G6, and a lost Queue's Retry keeps its own 413 advice", async ({
+test("bria-rmbg-3.0 is selectable for background removal, and a lost Queue's Retry keeps its own 413 advice", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -138,12 +138,13 @@ test("bria-rmbg-3.0 is Review-only until G6, and a lost Queue's Retry keeps its 
 		await page.goto(`${origin}/image`);
 		const model = page.getByLabel("Model", { exact: true });
 		const review = page.getByRole("region", { name: "Review request", exact: true });
+		// G6 queues it after the acknowledgement: its one operation, one reference slot and an
+		// optional prompt.
 		await model.selectOption("bria-rmbg-3.0");
-		await expect(review.getByRole("status")).toHaveText(
-			"Review only. Closed-schema Poyo.ai images are not verified yet (G6). Siluet sends nothing for this model.",
-		);
-		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
-		await expect(page.getByRole("button", { name: "Review request" })).toHaveCount(0);
+		await expect(page.getByText("Remove background", { exact: true })).toBeVisible();
+		await expect(page.getByText(/Queue supports\s+1\s+reference/)).toBeVisible();
+		await expect(page.getByLabel("Reference image 1", { exact: true })).toBeVisible();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 
 		// A derived file edit whose Queue answer is lost keeps its body for Retry.
 		await model.selectOption("wan-2.7-image");

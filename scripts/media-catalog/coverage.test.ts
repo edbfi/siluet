@@ -189,8 +189,9 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
 	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7);
-	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113);
+	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2).
+	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2);
 	const kling = (operation: string) =>
 		result.items
 			.filter(

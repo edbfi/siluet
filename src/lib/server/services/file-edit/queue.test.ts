@@ -567,6 +567,49 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("bria-rmbg-3.0 removes the background of one local file: one upload and one acknowledged POST", async () => {
+		const bria = queueRowFor({
+			...keyOf("bria-rmbg-3.0"),
+			operation: "image-background-removal",
+		}) as QueueRow;
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1)];
+			const review = await h.api.review(
+				h.scope,
+				parse({ ...body(bria, slots), draft: { ...body(bria, slots).draft, prompt: "" } }),
+			);
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect("requiresAcknowledgement" in review && review.requiresAcknowledgement).toBe(true);
+			const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+			const clicked = body(
+				bria,
+				slots.map((slot, index) =>
+					typeof slot === "string" ? slot : (staged.get(index + 1) ?? slot),
+				),
+				{ token: review.token, acceptUnknown: true, acknowledgeD4: true },
+			);
+			const live = parseFileRequest(
+				{ ...clicked, draft: { ...clicked.draft, prompt: "" } },
+				"submit",
+			);
+			if (!live || "error" in live || !("derived" in live)) throw new Error("Expected a click.");
+			const claimed = await h.api.submit(h.scope, live);
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			await h.edited;
+			await h.api.close();
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toHaveLength(1);
+			expect(h.posts[0].body).toEqual({
+				model: "bria-rmbg-3.0",
+				input: { image_urls: ["https://files.poyo.ai/upload-1.png"] },
+			});
+		} finally {
+			await h.close();
+		}
+	});
+
 	test("the acknowledgement is refused on a Review and on a new claim of a declared row", async () => {
 		const h = await harness();
 		try {

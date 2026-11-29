@@ -57,7 +57,18 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(reason("kling-4.0")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	expect(reason("ideogram-v4.6")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
 	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	// A fully queued row keeps its slice label, which the picker never shows (ruling 5).
+	expect(picker.find((row) => row.model === "bria-rmbg-3.0")?.queue).toEqual([
+		"image-background-removal",
+	]);
 	expect(reason("bria-rmbg-3.0")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
+	// The reason starts from the first operation outside the queue.
+	expect(reason("kling-4.0-image")).toBe("planned for Phase 3: multi-output and image sets");
+	for (const model of ["gpt-image-2.5-flare", "gpt-image-2.6-sunburst"])
+		expect(reason(model)).toBe("Poyo.ai does not document that it returns one image");
+	expect(reason("ideogram-v4.6-edit")).toBe(
+		"planned for Phase 3: mask, markup and localized edits",
+	);
 	expect(reason("recraft-v4.1-vector")).toBe("planned for Phase 3: GIF and SVG output");
 	expect(reason("flux-3-max/keyframes-to-video")).toBe(
 		"a required input takes a form Siluet does not read yet",
@@ -122,7 +133,7 @@ test("every reason a Queue row is refused reads plainly, and an unknown one is r
 	const row = rows.find(({ model }) => model === "flux-dev");
 	if (!row) throw new Error("flux-dev has no derived row.");
 	const queued = (reason: string) =>
-		reviewOnlyReason(row, { model: "flux-dev", operation: "text-to-image", reason });
+		reviewOnlyReason(row, [{ model: "flux-dev", operation: "text-to-image", reason }]);
 	expect(queued("class not yet qualified: number")).toBe(
 		"its number options are not qualified yet (G4)",
 	);
@@ -146,4 +157,18 @@ test("every reason a Queue row is refused reads plainly, and an unknown one is r
 		"Siluet cannot build a valid request from Poyo.ai's schemas yet",
 	);
 	expect(() => queued("schema drifted")).toThrow("No plain reason for flux-dev (schema drifted).");
+});
+
+test("every image row appears in exactly one picker group: Queue when any operation queues, else Review-only", () => {
+	const picker = pickerRows(rows);
+	const images = rows.filter((row) => row.media === "image");
+	const listed = picker.filter((row) => row.media === "image");
+	expect(new Set(listed.map(({ model }) => model)).size).toBe(listed.length);
+	const shipped = images.length - listed.length;
+	expect(shipped).toBeGreaterThanOrEqual(0);
+	const queueGroup = listed.filter((row) => row.queue?.length);
+	const reviewOnly = listed.filter((row) => !row.queue?.length);
+	expect(queueGroup.length + reviewOnly.length).toBe(listed.length);
+	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1).
+	expect(reviewOnly).toHaveLength(31);
 });

@@ -45,7 +45,8 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 		expect(`${canonicalJson(JSON.parse(committed))}\n`).toBe(committed);
 		expect(Buffer.byteLength(committed)).toBeLessThan(500 * 1024);
 	}
-	// G6's 25 closed-absent keys measured 48,303 bytes, so the cap rose to the next KiB above it.
+	// G6's 25 closed-absent keys measured 48,303 bytes, so the cap rose to the next KiB above it;
+	// bria-rmbg-3.0's row brings it to 48891 bytes, still under it.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(48 * 1024);
 });
 
@@ -149,6 +150,7 @@ test("thirty-five text-to-image rows queue: G4's firm set, gpt-image-2 and G6's 
 			operation: key.operation,
 		});
 	expect([...new Set(projection.rows.map(({ key }) => key.operation))]).toEqual([
+		"image-background-removal",
 		"text-to-image",
 		edit,
 	]);
@@ -236,7 +238,7 @@ test("flux-dev projects both keys with their own contract digests", () => {
 	expect(both[1].references).toMatchObject({ min: 1, max: 1 });
 });
 
-test("bria-rmbg-3.0 builds a contract with D4 skipped, yet never enters the projection", () => {
+test("bria-rmbg-3.0 queues its background removal: an optional prompt, a PNG and the Gallery bound", () => {
 	const bria = rows.find((candidate) => candidate.model === "bria-rmbg-3.0") as DerivedRow;
 	const made = queueRow(bria, "image-background-removal");
 	if (typeof made === "string") throw new Error(made);
@@ -252,8 +254,10 @@ test("bria-rmbg-3.0 builds a contract with D4 skipped, yet never enters the proj
 		references: { min: 1, max: 1, documentedMax: 1 },
 		d4: { d4: "closed-absent" },
 	});
-	expect(projection.rows.some(({ key }) => key.model === "bria-rmbg-3.0")).toBe(false);
+	expect(row("bria-rmbg-3.0", "image-background-removal")).toEqual(made);
 	expect(projection.pending.some(({ model }) => model === "bria-rmbg-3.0")).toBe(false);
+	// The empty prompt is omitted from the request; the contract carries png and the Gallery bound.
+	expect(made.d4).toEqual({ d4: "closed-absent", closedBy: "both" });
 });
 
 test("an unqualified class keeps the row pending with its class", () => {

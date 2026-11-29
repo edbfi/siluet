@@ -5,11 +5,11 @@ Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-
 <!-- catalog:coverage summary -->
 Expanded keys: 663, of which Poyo.ai 333 (6 verified) and ToAPIs 330 (6 verified). Engine slices hold 506, Phase 3 153 and evidence questions 4. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 12, contract-covered 60, pending 579, unsupported 0, unknown 12. Option obligations of the derived Poyo.ai rows: 1637; verified 21, contract-covered 200, pending 1255, unsupported 0, unknown 161. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 12, contract-covered 61, pending 578, unsupported 0, unknown 12. Option obligations of the derived Poyo.ai rows: 1637; verified 21, contract-covered 201, pending 1254, unsupported 0, unknown 161. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 6 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.
 
-**Tag-blocking count: 2013.** Pending pairs and options 1837; documented values a Siluet envelope excludes 3; options or pairs without a covered path, each with its question, 173; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
+**Tag-blocking count: 2011.** Pending pairs and options 1835; documented values a Siluet envelope excludes 3; options or pairs without a covered path, each with its question, 173; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
 <!-- /catalog:coverage -->
 
 Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 (question 11 when undocumented, G6b when documented above 10), any other key its whole range. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows (38 keys) is not counted yet. G7 owns those items.
