@@ -447,14 +447,13 @@ const verifiedModels = new Set<string>(
 const queueing = new Set(queueingD4);
 /**
  * The image operations whose output count derive evaluates: text-to-image and reference edits on
- * a queueing D4 state or closed-absent (G6), and background removal whatever its D4 state. Mask
+ * a queueing D4 state (closed-absent since G6), and background removal whatever its D4 state. Mask
  * edits, image sets, SVG and GIF wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
 	return (
-		(operation === "text-to-image" || operation === "reference-image-edit") &&
-		(queueing.has(d4) || d4 === "closed-absent")
+		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
 	);
 }
 
