@@ -105,14 +105,22 @@ function choose(field: QueueField, text: string) {
 /** A typed custom size: kept as typed, and applied with its resets once it passes its checks. */
 function enterSize(field: QueueField, text: string) {
 	const typed = text.trim();
+	// Clearing a typed size goes back to Model default on an optional field, else to its preselect.
 	if (typed === "") {
-		const listed = field.values?.[0];
+		if (field.optional) return choose(field, "");
+		const listed = field.preselect ?? field.values?.[0];
 		if (listed !== undefined) apply(field, listed);
 		return;
 	}
 	if (field.custom && canonicalSize(typed) && !customSizeError(field.custom, typed))
 		apply(field, typed);
 	else draft.options = { ...draft.options, [field.wire]: typed };
+}
+/** Choosing Custom drops the listed value, so the field asks for a size instead of sending it. */
+function chooseCustom(field: QueueField) {
+	draft.options = { ...draft.options, [field.wire]: "" };
+	optionStatus = "";
+	document.getElementById(`${id}-${field.wire}-custom`)?.focus();
 }
 const customRefused = (field: QueueField) => !!refused[field.wire]?.some(isCustomSizeMatch);
 const isListed = (field: QueueField) =>
@@ -227,7 +235,7 @@ function enter(field: QueueField, text: string) {
 						aria-describedby={field.optional ? `${id}-${field.wire}-help` : undefined}
 						onchange={(event) =>
 							event.currentTarget.value === "custom"
-								? undefined
+								? chooseCustom(field)
 								: choose(field, event.currentTarget.value)}
 					>
 						{#if field.optional}

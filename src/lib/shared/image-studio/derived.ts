@@ -276,8 +276,10 @@ export type ResetChange = {
 
 /**
  * Options after one choice, with every other field the choice refuses moved to its first value
- * the combinations still allow, or left out when it is optional. Poyo.ai's own page does this:
- * picking size auto resets a prior 2K to 1K.
+ * that no applying combination refuses, or left out when it is optional. Poyo.ai's own page does
+ * this: picking size auto resets a prior 2K to 1K. A reset can refuse a further field in turn
+ * (transparent moves jpeg to png, and png leaves out compression), so resets cascade from every
+ * field changed so far, never back onto the field just chosen.
  */
 export function chooseOption(
 	row: QueueRow,
@@ -287,25 +289,48 @@ export function chooseOption(
 ) {
 	const next: Record<string, Json> = { ...options, [wire]: value };
 	const changes: ResetChange[] = [];
-	for (const combination of row.combinations) {
-		if (!Object.hasOwn(combination.when, wire) || !combinationApplies(combination, next)) continue;
-		for (const [target, refused] of Object.entries(combination.refuses)) {
-			const current = next[target];
-			if (target === wire || !refusedBy(refused, current)) continue;
-			const field = row.fields.find((candidate) => candidate.wire === target);
-			if (!field) continue;
-			const allowed = (field.values ?? []).find((candidate) => !refusedBy(refused, candidate));
-			if (field.optional || allowed === undefined) delete next[target];
-			else next[target] = allowed;
-			changes.push({
-				wire: target,
-				from: current as Json,
-				...(next[target] !== undefined && { to: next[target] }),
-				because: { wire, value },
-			});
-		}
+	const changed = [wire];
+	// Each pass resets at least one field, so a pass per field bounds the cascade.
+	for (let pass = 0; pass <= row.fields.length; pass++) {
+		const reset = nextReset(row, next, changed, wire);
+		if (!reset) break;
+		const { target, field, because } = reset;
+		const current = next[target];
+		const refused = row.combinations
+			.filter((combination) => combinationApplies(combination, next))
+			.flatMap((combination) => combination.refuses[target] ?? []);
+		const allowed = (field.values ?? []).find((candidate) => !refusedBy(refused, candidate));
+		if (field.optional || allowed === undefined) delete next[target];
+		else next[target] = allowed;
+		changes.push({
+			wire: target,
+			from: current as Json,
+			...(next[target] !== undefined && { to: next[target] }),
+			because: { wire: because, value: next[because] as Json },
+		});
+		if (!changed.includes(target)) changed.push(target);
 	}
 	return { options: next, changes };
+}
+
+/** The first field a combination triggered by a changed field refuses, if any. */
+function nextReset(
+	row: QueueRow,
+	options: Readonly<Record<string, Json>>,
+	changed: readonly string[],
+	chosen: string,
+) {
+	for (const combination of row.combinations) {
+		const because = changed.find((wire) => Object.hasOwn(combination.when, wire));
+		if (because === undefined || !combinationApplies(combination, options)) continue;
+		for (const [target, refused] of Object.entries(combination.refuses)) {
+			const current = options[target];
+			if (target === chosen || current === undefined || !refusedBy(refused, current)) continue;
+			const field = row.fields.find((candidate) => candidate.wire === target);
+			if (field) return { target, field, because };
+		}
+	}
+	return undefined;
 }
 
 /** The status line a reset announces, for example "Resolution changed to 1K: auto uses 1K". */

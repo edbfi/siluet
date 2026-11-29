@@ -97,7 +97,7 @@ test("a closed-absent row composes its optional fields and resets, and Queue nee
 			await expect(resolution.locator(`option[value="${tier}"]`)).toBeDisabled();
 		const review = page.getByRole("region", { name: "Review request" });
 		await expect(review.locator("[data-studio-billed-tier]")).toHaveText(
-			"Poyo.ai bills auto at the 1K tier, whatever resolution is chosen.",
+			"Poyo.ai bills auto at the 1K tier.",
 		);
 
 		// Review asks for the acknowledgement beside the consent; the hint names what is missing.
@@ -176,6 +176,18 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 		);
 		await size.selectOption("16:9");
 		await expect(review.locator("[data-studio-default]")).toHaveCount(0);
+		// Choosing Custom asks for a size instead of keeping 16:9, and clearing a typed size goes
+		// back to Model default, never to a listed ratio.
+		const typed = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
+		await size.selectOption("custom");
+		await expect(typed).toBeFocused();
+		await expect(size).toHaveValue("custom");
+		await typed.fill("2048x1536");
+		await typed.fill("");
+		await expect(size).toHaveValue("");
+		await expect(review.locator("[data-studio-default]")).toHaveText(
+			"Size left out: the output follows the aspect ratio of the first reference image at about 1 megapixel.",
+		);
 		// MAI 2.6 edits drop size and resolution: "Ignored when image_urls is provided".
 		await model.selectOption("mai-image-2.6");
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
@@ -297,6 +309,14 @@ test("gpt-image-2's composer: a valid custom size disables 1K and resets it to 2
 		const size = page.getByLabel("Size", { exact: true });
 		const resolution = page.getByLabel("Resolution", { exact: true });
 		const typed = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
+		// Choosing Custom drops the listed size: the field asks for one instead of sending the old ratio.
+		await size.selectOption("custom");
+		await expect(typed).toBeFocused();
+		await expect(typed).toHaveValue("");
+		await expect(size).toHaveValue("custom");
+		await expect(
+			page.getByText("Choose a listed size, or type WIDTHxHEIGHT as two whole numbers."),
+		).toBeVisible();
 		await size.selectOption("1:1");
 		await resolution.selectOption("1K");
 		await typed.fill("2048x1536");

@@ -640,6 +640,33 @@ test("picking a value a combination refuses beside a current choice resets that 
 	).toEqual([]);
 });
 
+test("a reset honours every combination that applies, and cascades to what it refuses in turn", () => {
+	// gpt-image-2: 2048x1536 refuses 1K (custom size) and 4K (no 3840-pixel edge), so a prior 4K
+	// moves to 2K, never to the 1K the other combination refuses.
+	const gpt = chooseOption(
+		row("gpt-image-2"),
+		{ size: "16:9", resolution: "4K" },
+		"size",
+		"2048x1536",
+	);
+	expect(gpt.options).toMatchObject({ size: "2048x1536", resolution: "2K" });
+	expect(gpt.changes.map(resetAnnouncement)).toEqual([
+		"Resolution changed to 2K: 2048x1536 uses 2K.",
+	]);
+	// gpt-image-2.6-flare: transparent moves jpeg to png, and png in turn leaves out compression.
+	const flare = chooseOption(
+		row("gpt-image-2.6-flare"),
+		{ background: "auto", output_format: "jpeg", output_compression: 80 },
+		"background",
+		"transparent",
+	);
+	expect(flare.options).toEqual({ background: "transparent", output_format: "png" });
+	expect(flare.changes.map(resetAnnouncement)).toEqual([
+		"Output format changed to png: transparent uses png.",
+		"Output compression left out: this model does not offer it with a png output format.",
+	]);
+});
+
 test("each optional field has its own help, and output_compression has no seed wording", () => {
 	expect(optionalHelp({ wire: "seed", kind: "integer", optional: true })).toBe(
 		"Leave it empty for a random seed.",
