@@ -87,3 +87,14 @@ test("the prompt follows the row's limit, and fields render from the projection"
 		ok: true,
 	});
 });
+
+test("a combination the row refuses is disabled, and a choice that refuses another value moves it", () => {
+	const ltx = rowOf("ltx-2.5-fast");
+	const at4k = { ...createDerivedVideoDraft(ltx).options, resolution: "4k", aspect_ratio: "16:9" };
+	expect(selectableValue(ltx, at4k, "duration", 12)).toBe(false);
+	expect(selectableValue(ltx, at4k, "duration", 10)).toBe(true);
+	const long = { ...createDerivedVideoDraft(ltx).options, duration: 12, aspect_ratio: "16:9" };
+	const chosen = chooseVideoOption(ltx, long, "fps", 50);
+	expect(chosen.options).toMatchObject({ fps: 50, duration: 6 });
+	expect(chosen.changes).toEqual([{ wire: "duration", from: 12, to: 6 }]);
+});

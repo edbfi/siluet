@@ -1,4 +1,4 @@
-// wan3.0-text-to-video qualifies boolean (`audio`) and optional integer `seed`, and
+// The derived text-to-video D2 fixtures (G7). wan3.0-text-to-video qualifies boolean (`audio`) and optional integer `seed`, and
 // wan2.5-text-to-video free text (`negative_prompt`), for the Poyo.ai video family (catalog engine
 // spec, "Families and admission", Check 13; D2 "Verification by contract family"). Each D2 case
 // runs a derived video Review and a Queue whose body carries the class, through the shipped
@@ -10,6 +10,7 @@ import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
+import { catalogOnlyNote, d4Acknowledgement } from "../../../shared/media-catalog/filtering";
 import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
@@ -158,12 +159,14 @@ const request = (options: Record<string, string | number | boolean>, token?: str
 	retryLimit: 0,
 	acceptUnknown: token !== undefined,
 	...(token !== undefined && { token }),
+	// A closed-absent row queues only with the D4 acknowledgement (G6).
+	...(token !== undefined && row().d4.d4 === "closed-absent" && { acknowledgeD4: true }),
 });
 /** Review, accept the unknown price and Queue: one claim, its dispatch awaited. */
 async function queueOnce(options: Record<string, string | number | boolean> = withSeed) {
 	if (!runtime) throw new Error("No runtime.");
 	const reviewed = parseDerivedVideoRequest(request(options), "review");
-	if (!reviewed) throw new Error("The wan draft does not review.");
+	if (!reviewed) throw new Error(`The ${key.model} draft does not review.`);
 	const review = await runtime.queue.review("owner", reviewed);
 	if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
 	const click = parseDerivedVideoRequest(request(options, review.token), "submit");
@@ -174,7 +177,12 @@ async function queueOnce(options: Record<string, string | number | boolean> = wi
 }
 const body = (options: Record<string, unknown>) => ({
 	model: key.model,
-	input: { prompt, ...options, enable_safety_checker: false },
+	input: {
+		prompt,
+		...options,
+		// A closed-absent body omits the D4 field after the acknowledgement.
+		...(row().d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+	},
 });
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
 
@@ -333,5 +341,80 @@ describe.each([
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(await runtime.queue.submit("other", click)).toEqual({ error: "invalid" });
 		expect(posts).toEqual([body(options)]);
+	});
+});
+
+// LTX 2.5 Fast is contract-covered, closed-absent and catalog-only: fresh failure fixtures on its
+// 1080p 16:9 25 fps 10 s request (T10), after the acknowledgement and its catalog-only note.
+describe("ltx-2.5-fast failure fixtures", () => {
+	const ltx = {
+		aspect_ratio: "16:9",
+		camera_motion: "static",
+		duration: 10,
+		fps: 25,
+		generate_audio: false,
+		resolution: "1080p",
+	};
+	beforeEach(() => {
+		key = keyOf("ltx-2.5-fast");
+	});
+
+	test("Review binds the acknowledgement and the catalog-only note", async () => {
+		expect(row().d4).toEqual({ d4: "closed-absent", closedBy: "catalog", catalogOnly: true });
+		runtime = await open();
+		const review = await runtime.queue.review(
+			"owner",
+			parseDerivedVideoRequest(request(ltx), "review") as never,
+		);
+		if (!("token" in review)) throw new Error("No Review.");
+		expect(review.requiresAcknowledgement).toBe(true);
+		expect(review.wording.d4).toEqual([d4Acknowledgement("catalog"), catalogOnlyNote]);
+	});
+
+	test("confirmed failure: one POST, the job is rejected and nothing is resent", async () => {
+		submit = () => Response.json({ code: 400, error: { type: "validation_error" } });
+		runtime = await open();
+		const { id, click } = await queueOnce(ltx);
+		expect(await summary(id)).toMatchObject({ state: "rejected", retryable: false });
+		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(posts).toEqual([body(ltx)]);
+	});
+
+	test("uncertain submission: a lost acknowledgement is never resubmitted", async () => {
+		submit = () => {
+			throw new Error("connection reset after the request was written");
+		};
+		runtime = await open();
+		const { id, click } = await queueOnce(ltx);
+		expect(await summary(id)).toMatchObject({ state: "unknown" });
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		runtime = await open();
+		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+		now += 60_000;
+		await runtime.jobs.refresh(id);
+		expect(posts).toEqual([body(ltx)]);
+	});
+
+	test("failed download: Retry download saves the same video, with no POST (D9)", async () => {
+		media = () => new Response(null, { status: 503 });
+		runtime = await open();
+		const { id } = await queueOnce(ltx);
+		status = finished;
+		now += 10_000;
+		await runtime.jobs.refresh(id);
+		await settle();
+		for (const wait of [30_000, 120_000]) {
+			now += wait;
+			runtime.autoSave.start();
+			await settle();
+		}
+		expect(await summary(id)).toMatchObject({ library: "failed", retryable: true });
+		media = clip;
+		expect(await runtime.autoSave.retry(id)).toBe(true);
+		await settle();
+		expect(await summary(id)).toMatchObject({ library: "saved" });
+		expect(posts).toEqual([body(ltx)]);
 	});
 });

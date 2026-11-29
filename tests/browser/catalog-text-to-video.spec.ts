@@ -170,3 +170,58 @@ test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves t
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgement, saves the video and reopens it offline", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("ltx-2.5-fast");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("A tram crosses a bridge");
+		// 1440p and 4k are held over the frame caps, so they are never offered.
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		await expect(resolution.locator('option[value="4k"]')).toBeDisabled();
+		await page.getByRole("radio", { name: "16:9" }).check();
+		await resolution.selectOption("1080p");
+		await page.getByRole("combobox", { name: "Fps" }).selectOption("25");
+		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("10");
+		await page.getByRole("combobox", { name: "Camera motion" }).selectOption("static");
+		await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(
+			review.getByText(
+				"Siluet read this from Poyo.ai's catalog. This model's API page was not reviewed.",
+			),
+		).toBeVisible();
+		server = await queueSaveAndReopen(page, { server, directory, env: fixture.env, bytes }, true);
+		expect(sent).toEqual([
+			{
+				model: "ltx-2.5-fast",
+				input: {
+					prompt: "A tram crosses a bridge",
+					aspect_ratio: "16:9",
+					camera_motion: "static",
+					duration: 10,
+					fps: 25,
+					generate_audio: false,
+					resolution: "1080p",
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

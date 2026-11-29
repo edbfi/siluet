@@ -172,9 +172,24 @@ const frameFields = (row: VideoQueueRow) => row.cells?.fields ?? [];
 // The ratio follows the other frame fields; any other frame field may be chosen freely.
 const follows = (wire: string) => wire === "aspect_ratio";
 
+/** Whether a value is among those the row's applying combinations refuse beside the others. */
+const refusedBeside = (
+	row: VideoQueueRow,
+	options: Readonly<Record<string, unknown>>,
+	wire: string,
+	value: Value,
+) =>
+	row.combinations.some(
+		(combination) =>
+			!Object.hasOwn(combination.when, wire) &&
+			combinationApplies(combination, options) &&
+			refusedBy(combination.refuses[wire], value),
+	);
+
 /**
- * Whether the composer offers a value: a ratio only beside the current tier, any other frame value
- * when some offered cell has it, and every value of a field outside the cells.
+ * Whether the composer offers a value: none a combination refuses beside the other choices, a
+ * ratio only beside the current tier, any other frame value when some offered cell has it, and
+ * every other value of a field outside the cells.
  */
 export function selectableValue(
 	row: VideoQueueRow,
@@ -182,6 +197,7 @@ export function selectableValue(
 	wire: string,
 	value: Value,
 ) {
+	if (refusedBeside(row, options, wire, value)) return false;
 	const cells = row.cells;
 	if (!cells || !frameFields(row).includes(wire)) return true;
 	if (follows(wire)) return offersCell(cells, { ...options, [wire]: value });
@@ -191,12 +207,13 @@ export function selectableValue(
 	);
 }
 
-/** One frame field a choice moved off a cell the row holds or does not offer. */
+/** One field a choice moved off a held cell or a value the row refuses beside it. */
 export type VideoReset = { readonly wire: string; readonly from: Value; readonly to: Value };
 
 /**
- * Options after one choice. When the resulting cell is not offered, each following frame field
- * moves to its first value that makes an offered cell, as the composer then shows it.
+ * Options after one choice. A field the choice now refuses moves to its first allowed value, and
+ * when the resulting cell is not offered, the first following frame field that can make an offered
+ * cell moves too, as the composer then shows it.
  */
 export function chooseVideoOption(
 	row: VideoQueueRow,
@@ -206,6 +223,18 @@ export function chooseVideoOption(
 ) {
 	const next: Record<string, Value> = { ...options, [wire]: value };
 	const changes: VideoReset[] = [];
+	const move = (field: string, to: Value) => {
+		changes.push({ wire: field, from: next[field], to });
+		next[field] = to;
+	};
+	for (const field of row.fields.filter((candidate) => candidate.wire !== wire)) {
+		if (!Object.hasOwn(next, field.wire) || !refusedBeside(row, next, field.wire, next[field.wire]))
+			continue;
+		const to = (field.values ?? []).find(
+			(candidate) => !refusedBeside(row, next, field.wire, candidate as Value),
+		);
+		if (to !== undefined) move(field.wire, to as Value);
+	}
 	if (offersCell(row.cells, next)) return { options: next, changes };
 	for (const field of row.fields.filter(
 		(candidate) => candidate.wire !== wire && frameFields(row).includes(candidate.wire),
@@ -214,8 +243,7 @@ export function chooseVideoOption(
 			offersCell(row.cells, { ...next, [field.wire]: candidate as Value }),
 		);
 		if (to === undefined) continue;
-		changes.push({ wire: field.wire, from: next[field.wire], to: to as Value });
-		next[field.wire] = to as Value;
+		move(field.wire, to as Value);
 		break;
 	}
 	return { options: next, changes };
