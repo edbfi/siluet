@@ -56,8 +56,9 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// A row-level pending kind comes first, in one plain sentence; poyo-rows.json keeps its detail.
 	expect(reason("kling-4.0")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	expect(reason("ideogram-v4.6")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
-	// G7 reads x-server-validation for text-to-video only: LTX's first operation reads its slice.
-	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+	// G7 reads x-server-validation for text-to-video only: LTX's text-to-video is refused for its
+	// boolean generate_audio until T8 qualifies the class.
+	expect(reason("ltx-2.5-fast")).toBe("its boolean options are not qualified yet (G7)");
 	// Held text keys name their hold, never the output reason.
 	expect(reason("grok-imagine")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
@@ -92,13 +93,14 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(picker.find((row) => row.model === "qwen-image-2.1")?.queue).toEqual(["text-to-image"]);
 	// Otherwise the slice that holds the row's first operation, as catalog:coverage assigns it.
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
-	expect(reason("wan2.5-text-to-video")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+	// From T5 the projection refuses each video row for its first unqualified class (G7).
+	expect(reason("wan2.5-text-to-video")).toBe("its free text options are not qualified yet (G7)");
 	// Closed-schema image rows queue after the acknowledgement (G6); a gpt edit waits on question 9.
 	expect(picker.find((row) => row.model === "gpt-image-2.6-fixed")?.queue).toEqual([
 		"text-to-image",
 	]);
 	expect(reason("gpt-image-2.6-fixed")).toBe("Poyo.ai does not document that it returns one image");
-	expect(reason("seedance-2.5")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+	expect(reason("seedance-2.5")).toBe("its boolean options are not qualified yet (G7)");
 	expect(reason("poyo-ai/image-translator")).toBe("open question: target-language option");
 	expect(reason("kling-4.0-long-image")).toBe("open question: documented output bound");
 	expect(reason("create-music-video")).toBe(

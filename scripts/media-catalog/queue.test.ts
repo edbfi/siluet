@@ -19,7 +19,14 @@ import { rowSchemas } from "./queue-build";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();
-const projection = queueProjection(rows);
+// The image projection; text-to-video rows have their own tests (video-queue.test.ts).
+const projected = queueProjection(rows);
+const image = ({ operation }: { operation: string }) => operation !== "text-to-video";
+const projection = {
+	...projected,
+	rows: projected.rows.filter(({ key }) => image(key)),
+	pending: projected.pending.filter(image),
+};
 /** A queue row by its full key, never by projection order. */
 const row = (model: string, operation = "text-to-image") =>
 	projection.rows.find(

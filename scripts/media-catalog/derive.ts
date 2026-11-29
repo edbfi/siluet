@@ -400,6 +400,13 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 	return { d4: "unknown" };
 }
 
+/** The Output Schema conditions a bound model page's body met, at the SHA-256 checked. */
+export type OutputSchemaVerdict = { readonly sha256: string; readonly problems: readonly string[] };
+
+/** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
+export const isModelPage = (url: string) =>
+	/^https:\/\/poyo\.ai\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/.test(url);
+
 /** A page review's one-output findings: per model, per operation, a quote or "silent". */
 export type PageOutputs = Readonly<Record<string, Readonly<Record<string, string>>>>;
 /** A page review's recorded constraint text, per model and field, for a rule's `page` quotes. */
@@ -443,6 +450,8 @@ export type RowSources = {
 				disputed?: PageConstraints;
 				/** Per model and field, the page words a reviewed override quotes. */
 				overrides?: PageConstraints;
+				/** A Poyo.ai model page's `outputSchemaProblems()` verdict, at the body's SHA-256. */
+				outputSchema?: OutputSchemaVerdict;
 			}
 		>
 	>;
@@ -468,6 +477,7 @@ export const pinned: RowSources = {
 				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
 				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
 				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
+				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
 			},
 		]),
 	),
@@ -483,14 +493,18 @@ const verifiedModels = new Set<string>(
 );
 const queueing = new Set(queueingD4);
 /**
- * The image operations whose output count derive evaluates: text-to-image and reference edits on
- * a queueing D4 state (closed-absent since G6), and background removal whatever its D4 state. Mask
- * edits, image sets, SVG and GIF wait for their own slices.
+ * The operations whose output count derive evaluates: text-to-image, reference edits and
+ * text-to-video (G7) on a queueing D4 state (closed-absent since G6), and background removal
+ * whatever its D4 state. Mask edits, image sets, SVG, GIF and the other video modes wait for their
+ * own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
 	return (
-		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
+		(operation === "text-to-image" ||
+			operation === "reference-image-edit" ||
+			operation === "text-to-video") &&
+		queueing.has(d4)
 	);
 }
 
@@ -567,8 +581,38 @@ function noted(
 		if (digest !== source.sha256) return false;
 		if (!note.quote || !texts.some((text) => typeof text === "string" && text.includes(note.quote)))
 			throw new Error(`The ${model} ${operation} output note quotes text its source lacks.`);
-		return true;
+		return source.kind !== "page" || modelPageProblem(note, pages) === null;
 	});
+}
+
+/**
+ * Why a note bound to a Poyo.ai model page is not evidence of one output, or null: it needs the
+ * response-shape sentence beside its example in the same recorded section, and the page's
+ * Output Schema verdict, checked at the page's pinned SHA-256, must be clean.
+ */
+function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages"]>) {
+	if (note.source.kind !== "page" || !isModelPage(note.source.url)) return null;
+	const page = pages[note.source.url];
+	const text = page?.outputs[note.model]?.[note.operation];
+	if (!note.shape || typeof text !== "string" || !text.includes(note.shape))
+		return "the note quotes no response shape from its section";
+	const verdict = page?.outputSchema;
+	if (!verdict || verdict.sha256 !== page.sha256)
+		return "the page's Output Schema is not checked at its pinned hash";
+	return verdict.problems[0] ?? null;
+}
+
+/** The condition a row's model-page note fails, as its pending reason names it. */
+function pageCondition(model: string, operation: string, sources: RowSources) {
+	const pages = sources.pages ?? {};
+	for (const note of sources.outputNotes ?? []) {
+		if (note.model !== model || note.operation !== operation || note.source.kind !== "page")
+			continue;
+		if (pages[note.source.url]?.sha256 !== note.source.sha256) continue;
+		const problem = modelPageProblem(note, pages);
+		if (problem) return problem;
+	}
+	return null;
 }
 
 /**
@@ -885,7 +929,7 @@ export function deriveRow(
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
 	const expected: Record<string, "png"> = {};
-	if (row.media === "image" && !verifiedModels.has(model)) {
+	if ((row.media === "image" || row.media === "video") && !verifiedModels.has(model)) {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
 			field &&
@@ -906,7 +950,9 @@ export function deriveRow(
 								(page) => page.outputs[model]?.[operation] === "silent",
 							)
 						? "no evidence of one output (page reviewed, silent)"
-						: "no evidence of one output";
+						: pageCondition(model, operation, sources)
+							? `no evidence of one output: ${pageCondition(model, operation, sources)}`
+							: "no evidence of one output";
 		}
 	}
 
@@ -1404,9 +1450,17 @@ if (import.meta.main) {
 	const formats = renderFormats();
 	writeFileSync(formatsPath, formats);
 	console.log(`poyo-formats.json ${sha256(formats)} (${formats.length} bytes)`);
-	const { queuePath, queueSchemasPath, renderQueue, renderQueueSchemas } = await import("./queue");
+	const {
+		queuePath,
+		queueSchemasPath,
+		renderQueue,
+		renderQueueSchemas,
+		renderVideoQueue,
+		videoQueuePath,
+	} = await import("./queue");
 	for (const [path, text, name] of [
 		[queuePath, renderQueue(), "poyo-queue.json"],
+		[videoQueuePath, renderVideoQueue(), "poyo-video-queue.json"],
 		[queueSchemasPath, renderQueueSchemas(), "queue-schemas.json"],
 	] as const) {
 		writeFileSync(path, text);

@@ -5,6 +5,7 @@ import { galleryImageLimits } from "../gallery/limits";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
 import type { ValueMatch } from "./queue-row";
 import type { Body, DisputedCombination, ReviewedRule } from "./schema";
+import videoNotes from "./video-output-notes.json";
 import { videoExclusions, videoOverrides, videoRules } from "./video-rules";
 
 const ratios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"];
@@ -1589,6 +1590,11 @@ export type OutputNote = {
 	readonly source: OutputSource;
 	/** The output type the quote states, for a mode with no `output_format` option. */
 	readonly expected?: "png";
+	/**
+	 * The sentence that states the page's one response shape, from the same Output Schema section
+	 * as `quote`. A note bound to a Poyo.ai model page (`poyo.ai/models/<slug>/llms.txt`) needs it.
+	 */
+	readonly shape?: string;
 };
 
 const openapiInfo = (path: string, sha256: string) =>
@@ -1670,7 +1676,14 @@ const recraft = [
 	["recraft-v4.1-pro", "6708afc6e5e8743309f4d211f13b9e0b11c8f5d1592a9209404e547a7d52d2d3"],
 ] as const;
 
+/**
+ * G7: each derived text-to-video row's own model page shows one `files` item and states the one
+ * response shape (spec, "A model page's result example"). `bind-pages.ts` writes them.
+ */
+const videoOutputNotes = videoNotes as readonly OutputNote[];
+
 export const outputNotes: readonly OutputNote[] = [
+	...videoOutputNotes,
 	...flareSunburst.map(([model, quote, path, sha256]) => ({
 		model,
 		operation: "text-to-image",

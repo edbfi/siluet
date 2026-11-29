@@ -763,10 +763,11 @@ test("verified composer facts: Z-Image edit offers size, and H3 Max text mode ex
 		stale.items.find(
 			(item) =>
 				item.model === "h3-max" &&
-				item.option === "aspect_ratio" &&
-				item.operation === "text-to-video",
-		)?.values,
-	).toContain('"adaptive"');
+				item.option === "aspect_ratio × resolution" &&
+				item.operation === "text-to-video" &&
+				item.values?.startsWith('"adaptive"'),
+		)?.reason,
+	).toBe("not offered by the composer");
 });
 
 test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligations", () => {

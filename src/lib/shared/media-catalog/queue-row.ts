@@ -1,8 +1,17 @@
 // The shape of one Queue-eligible derived row in poyo-queue.json. `bun run catalog:derive`
 // writes the projection; nothing here reads it.
+
+import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
 import type { BilledTier } from "./schema";
+
+/** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
+export type QueueSave = {
+	readonly seconds: number;
+	readonly basis: "provider";
+	readonly quote: string;
+};
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -40,7 +49,9 @@ export type QueueReferences = {
 /** One creator option the composer offers and the request sends. */
 export type QueueField = {
 	readonly wire: string;
-	readonly kind: "enum" | "boolean" | "integer";
+	readonly kind: "enum" | "boolean" | "integer" | "free-text";
+	/** Free text's UTF-8 byte limit: 4 bytes per documented code point, else the 4,000-byte envelope. */
+	readonly maxBytes?: number;
 	/** An enum's offered values, in schema order and sent verbatim. */
 	readonly values?: readonly Json[];
 	/** The value the composer starts on: the effective default, or the first offered value. */
@@ -83,6 +94,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 		readonly max: number;
 		readonly documented: boolean;
 		readonly optional?: true;
+		/** On a video row, the UTF-8 byte limit: 4 bytes per documented code point, else 4,000. */
+		readonly maxBytes?: number;
 	};
 	/** `1`: Siluet sends `n: 1`. `null`: the mode returns one output without a count field. */
 	readonly count: 1 | null;
@@ -104,8 +117,12 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly rateKey: string | null;
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */
 	readonly basis: string;
-	/** Review shows the Gallery size statement: no derived request bounds its output. */
-	readonly gallery: true;
+	/** Review shows the Gallery size statement: no derived image request bounds its output. Image rows only. */
+	readonly gallery?: true;
+	/** A video row's Save limit (D6): the documented maximum duration, with the provider's words. */
+	readonly save?: QueueSave;
+	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
+	readonly cells?: OfferedCells;
 	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the

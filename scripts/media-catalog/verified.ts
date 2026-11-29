@@ -118,12 +118,14 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
 				field.wire,
 				field.kind === "enum"
 					? { values: field.values ?? [], ...(field.custom && { custom: true as const }) }
-					: field.kind === "boolean"
-						? { values: [false, true] }
-						: {
-								minimum: field.min ?? Number.MIN_SAFE_INTEGER,
-								maximum: field.max ?? Number.MAX_SAFE_INTEGER,
-							},
+					: field.kind === "free-text"
+						? { maxBytes: field.maxBytes ?? 0 }
+						: field.kind === "boolean"
+							? { values: [false, true] }
+							: {
+									minimum: field.min ?? Number.MIN_SAFE_INTEGER,
+									maximum: field.max ?? Number.MAX_SAFE_INTEGER,
+								},
 			]),
 		),
 	};

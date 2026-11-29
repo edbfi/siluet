@@ -1,0 +1,55 @@
+// Whether a Poyo.ai model page (`https://poyo.ai/models/<slug>/llms.txt`) states one output shape
+// for text-to-video (catalog engine spec, "A model page's result example"). A page's example from
+// another mode counts only when the page has one model-level Output Schema, no output shape that
+// varies by mode, and no text-mode prose promising several outputs. The binding step records this
+// verdict beside the page's hash, and drift re-checks it on every mirrored page.
+
+const heading = /^#{1,6} /;
+const outputHeading = /^### Output Schema\s*$/;
+
+/** The model-level Output Schema section: its heading up to the next heading. */
+export function outputSchemaSection(body: string) {
+	const lines = body.split("\n");
+	const start = lines.findIndex((line) => outputHeading.test(line));
+	if (start < 0) return null;
+	const end = lines.findIndex((line, index) => index > start && heading.test(line));
+	return lines.slice(start, end < 0 ? undefined : end).join("\n");
+}
+
+/** Prose outside fenced code blocks, where a label or a sentence would name a mode. */
+const prose = (text: string) => text.replace(/```[\s\S]*?```/g, "");
+
+const modeLabel =
+	/text-to-video|image-to-video|first[ /-]?(?:and[ -])?last|frame-to-video|keyframe|reference|video-edit|\bedit(?:ing)?\b|multi-shot/i;
+const textMode = /text-to-video|text input|from text/i;
+// A count above one: "up to 4 videos", "two outputs", "multiple files", "a batch of".
+const several =
+	/\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:videos|outputs|files)\b|\bbatch of\b/i;
+
+/**
+ * One problem per condition the body fails: more or fewer than one model-level Output Schema, an
+ * output shape that varies by mode, or a text-mode sentence promising several outputs. The third
+ * check is lexical: it sees a contradiction within one sentence, not one spread across sentences.
+ */
+export function outputSchemaProblems(body: string): string[] {
+	const problems: string[] = [];
+	const count = body.split("\n").filter((line) => outputHeading.test(line)).length;
+	if (count !== 1)
+		problems.push(`the page has ${count} Output Schema sections, not one model-level section`);
+	const section = outputSchemaSection(body) ?? "";
+	const examples = (section.match(/```json/g) ?? []).length;
+	const byMode =
+		examples !== 1 ||
+		/^#{4,6} /m.test(section) ||
+		/^\s*\|/m.test(section) ||
+		modeLabel.test(prose(section));
+	if (byMode) problems.push("the Output Schema varies by mode or holds other than one example");
+	const sentences = prose(body)
+		.split(/(?<=[.!?])\s+|\n+/)
+		.filter((sentence) => textMode.test(sentence) && several.test(sentence));
+	if (sentences.length)
+		problems.push(
+			`text-mode prose promises several outputs: ${JSON.stringify(sentences[0].trim())}`,
+		);
+	return problems;
+}

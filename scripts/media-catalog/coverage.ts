@@ -4,7 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { galleryEnvelope, undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
-import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
+import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
 	type DerivedOption,
@@ -16,7 +16,7 @@ import {
 	narrowedDomain,
 	undocumentedTierValues,
 } from "./derive";
-import { countingBlockers, firstHold, holdSentences, holds } from "./holds";
+import { countingBlockers, firstHold, frameCells, holdSentences, holds } from "./holds";
 
 export { assignment };
 
@@ -207,9 +207,13 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  * contract-covered through its family's verified adapter.
  */
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
-	return queueProjection(rows)
-		.rows.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
-		.map((queued) => ({ key: queued.key, offered: queueRowOffered(queued) }));
+	return (
+		queueProjection(rows)
+			// Video keys wait for their composer before they read contract-covered (T7).
+			.rows.filter(({ key }) => key.operation !== "text-to-video")
+			.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
+			.map((queued) => ({ key: queued.key, offered: queueRowOffered(queued) }))
+	);
 }
 
 /**
@@ -561,8 +565,19 @@ export function coverage({
 			const covered = key.verified ? "verified" : eligible ? "contract-covered" : null;
 			// A field a reviewed exclusion removes from this operation is not one of its options.
 			const excluded = excludedOn(row, key.operation);
+			// A covered key with frame cells names each documented combination it does not offer by
+			// the cell, so its frame fields carry no per-field gap item.
+			const cells = (eligible ? [eligible] : offered).find((entry) =>
+				sameKey(entry.key, key),
+			)?.cells;
+			const celled = covered && cells && !keyReasons(row, key.operation).length ? cells : undefined;
 			for (const option of row.options.filter(({ field }) => !excluded.has(field))) {
-				const made = optionObligations(key, row, option, choices, slice, covered);
+				const made = optionObligations(key, row, option, choices, slice, covered).filter(
+					(item) =>
+						!celled?.fields.includes(option.field) ||
+						item.state === "verified" ||
+						item.state === "contract-covered",
+				);
 				// A frame-held key's frame-bearing items have no path either (question 11).
 				items.push(
 					...(withoutPath && hold === holdSentences.frame && frameBearing.has(option.field)
@@ -582,12 +597,19 @@ export function coverage({
 				);
 			}
 			items.push(...inputObligations(key, row, slice, covered));
-			// A covered key's held frame cells are one item each, after its options.
-			const cells = (eligible ? [eligible] : offered).find((entry) =>
-				sameKey(entry.key, key),
-			)?.cells;
-			if (covered && cells && !keyReasons(row, key.operation).length)
-				items.push(...cellItems(key, slice, cells));
+			// Each held cell is one item, and so is each documented cell the composer leaves out.
+			if (celled) {
+				items.push(...cellItems(key, slice, celled));
+				const named = [...celled.offered, ...celled.held.map((held) => held.cell)];
+				for (const { cell } of frameCells(row, key.operation).cells)
+					if (!named.some((other) => sameCell(celled.fields, other, cell)))
+						items.push(
+							...cellItems(key, slice, {
+								...celled,
+								held: [{ cell, state: "pending", reason: "not offered by the composer" }],
+							}),
+						);
+			}
 		} else if (key.verified)
 			items.push({
 				...key,

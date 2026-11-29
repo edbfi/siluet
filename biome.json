@@ -16,6 +16,7 @@
 			"!!src/lib/shared/media-catalog/poyo-picker.json",
 			"!!src/lib/shared/media-catalog/poyo-formats.json",
 			"!!src/lib/shared/media-catalog/poyo-queue.json",
+			"!!src/lib/shared/media-catalog/poyo-video-queue.json",
 			"!!src/lib/server/providers/poyo/queue-schemas.json"
 		]
 	},

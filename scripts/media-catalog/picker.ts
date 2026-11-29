@@ -75,13 +75,15 @@ export function reviewOnlyReason(
 	const unqualified = ahead
 		? undefined
 		: queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
+	const video = row.media === "video";
 	if (unqualified && !row.outputPending?.[operation])
-		return `its ${unqualified} options are not qualified yet (G4)`;
+		return `its ${unqualified} options are not qualified yet (${video ? "G7" : "G4"})`;
 	const reason = ahead ?? row.outputPending?.[operation] ?? queue?.reason;
 	if (reason) {
 		const plain = pendingReasons.find(([kind]) => kind.test(reason));
 		if (!plain) throw new Error(`No plain reason for ${row.model} (${reason}).`);
-		return plain[1];
+		// A video row's output reason names a video, never an image.
+		return video ? plain[1].replace("returns one image", "returns one video") : plain[1];
 	}
 	const label = assignment(
 		{ provider: "poyo", model: row.model, route: row.route, operation },
@@ -108,8 +110,9 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 	return rows
 		.filter(({ model }) => !shipped.has(model))
 		.map((row) => {
+			// Video rows join the picker's queue with their composer (T7).
 			const queue = eligible
-				.filter(({ key }) => key.model === row.model)
+				.filter(({ key }) => key.model === row.model && key.operation !== "text-to-video")
 				.map(({ key }) => key.operation);
 			return {
 				model: row.model,
