@@ -3,6 +3,8 @@
 // of `x-server-validation`, and the narrowings that drop a field or value from text-to-video. Each
 // binds its schema's SHA-256 and names its models and operation, so a sibling on the same hash or
 // a later slice's operation is untouched.
+
+import { happyHorsePromptLimit } from "../video-studio/prompt-limit";
 import type { ReviewedFieldExclusion, ReviewedOverride } from "./rules";
 import type { Body, ConstructDisposition, ReviewedRule } from "./schema";
 
@@ -39,11 +41,6 @@ export function ltxDurationProblem(body: Body) {
 	return null;
 }
 const ltxLong = [12, 14, 16, 18, 20];
-
-/** Code points allowed in a `happy-horse` prompt: 2,500 with any Han character, else 5,000. */
-export function happyHorsePromptLimit(prompt: string) {
-	return /\p{Script=Han}/u.test(prompt) ? 2500 : 5000;
-}
 
 export const videoRules: readonly ReviewedRule[] = [
 	...sources.map(

@@ -7,6 +7,7 @@ import {
 	chooseVideoOption,
 	createDerivedVideoDraft,
 	frameValueLabel,
+	rowPromptLimit,
 	selectableValue,
 	validateDerivedVideoDraft,
 } from "./derived-video";
@@ -86,6 +87,30 @@ test("the prompt follows the row's limit, and fields render from the projection"
 	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "é".repeat(2000) })).toMatchObject({
 		ok: true,
 	});
+});
+
+test("happy-horse allows 2,500 code points with any Han character and 5,000 without", () => {
+	const row = rowOf("happy-horse");
+	const draft = createDerivedVideoDraft(row);
+	const han = "猫".repeat(2500);
+	expect(rowPromptLimit(row, han)).toEqual({ maxCodePoints: 2500, maxBytes: 10000 });
+	expect(rowPromptLimit(row, "a".repeat(5000))).toEqual({ maxCodePoints: 5000, maxBytes: 20000 });
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: han })).toMatchObject({ ok: true });
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: `${han}猫` })).toMatchObject({
+		ok: false,
+		errors: { prompt: "Shorten the prompt to 2,500 characters." },
+	});
+	// One Han character among Latin text brings the limit to 2,500.
+	expect(
+		validateDerivedVideoDraft(row, { ...draft, prompt: `${"a".repeat(2500)}猫` }),
+	).toMatchObject({ ok: false, errors: { prompt: "Shorten the prompt to 2,500 characters." } });
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a".repeat(5000) })).toMatchObject({
+		ok: true,
+	});
+	// Every other row's limit ignores the script.
+	expect(rowPromptLimit(rowOf("happy-horse-1.1"), han)).toEqual(
+		rowPromptLimit(rowOf("happy-horse-1.1"), ""),
+	);
 });
 
 test("a combination the row refuses is disabled, and a choice that refuses another value moves it", () => {

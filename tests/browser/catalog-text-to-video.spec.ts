@@ -225,3 +225,39 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+/** A signed-in Video Studio with Poyo.ai connected and no provider fixture answering, for composer checks. */
+async function withVideoStudio(page: Page, journey: (origin: string) => Promise<void>) {
+	const directory = await createOwnerDirectory();
+	const fixture = poyoFixtures(h3MaxShape(), []);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await journey(server.origin.origin);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+
+test("happy-horse's prompt help shows 2,500 characters once the prompt has a Han character", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		await page.getByLabel("Video model and provider").selectOption("happy-horse");
+		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+		const help = page.locator("#prompt-help");
+		await prompt.fill("a");
+		await expect(help).toHaveText("1 of 5,000 characters");
+		await prompt.fill("猫");
+		await expect(help).toHaveText("1 of 2,500 characters");
+		await prompt.fill("猫".repeat(2501));
+		await expect(help).toHaveText("Shorten the prompt to 2,500 characters.");
+		await expect(prompt).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+	});
+});

@@ -19,6 +19,11 @@ export const documentedPrompt = (codePoints: number) => ({
 	maxBytes: 4 * codePoints,
 });
 
+/** Code points allowed in a `happy-horse` prompt: 2,500 with any Han character, else 5,000. */
+export function happyHorsePromptLimit(prompt: string) {
+	return /\p{Script=Han}/u.test(prompt) ? 2500 : 5000;
+}
+
 /** The prompt's size in the limit's own unit, as the composer shows it. */
 export function promptSize(limit: PromptLimit, prompt: string) {
 	const text = prompt.trim();

@@ -187,7 +187,9 @@ let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
 let attempt = $state<string | null>(null);
 const edges = $derived(draft.aspect_ratio.split(":").map(Number));
-const promptLimit = $derived(derivedRow ? rowPromptLimit(derivedRow) : current.prompt);
+const promptLimit = $derived(
+	derivedRow ? rowPromptLimit(derivedRow, draft.prompt) : current.prompt,
+);
 const size = $derived(promptSize(promptLimit, draft.prompt));
 const promptError = $derived(
 	promptProblem(promptLimit, draft.prompt) ?? (!size.used ? "Enter a video prompt." : ""),

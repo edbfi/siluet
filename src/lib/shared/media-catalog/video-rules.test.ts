@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-11-26.json";
+import { happyHorsePromptLimit } from "../video-studio/prompt-limit";
 import { canonicalJson } from "./canonical";
 import type { ImageQueueRow, QueueRow } from "./queue-row";
 import { reviewedRules } from "./rules";
@@ -14,7 +15,6 @@ import {
 } from "./schema";
 import {
 	dispositionBilling,
-	happyHorsePromptLimit,
 	ltxDurationProblem,
 	videoDispositions,
 	videoRules,

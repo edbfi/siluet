@@ -8,7 +8,12 @@ import type { QueueField } from "../media-catalog/queue-row";
 import type { VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import type { PoyoVideoBody } from "./poyo-video";
-import { type PromptLimit, promptProblem } from "./prompt-limit";
+import {
+	documentedPrompt,
+	happyHorsePromptLimit,
+	type PromptLimit,
+	promptProblem,
+} from "./prompt-limit";
 
 type Value = string | number | boolean;
 
@@ -32,8 +37,12 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	value !== null &&
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
-/** The row's prompt limit: Poyo.ai's documented code points, else Siluet's byte envelope. */
-export function rowPromptLimit(row: VideoQueueRow): PromptLimit {
+/**
+ * The row's limit for this prompt: Poyo.ai's documented code points, else Siluet's byte envelope.
+ * `happy-horse` documents 2,500 code points for a prompt with any Han character (its reviewed rule).
+ */
+export function rowPromptLimit(row: VideoQueueRow, prompt: string): PromptLimit {
+	if (row.key.model === "happy-horse") return documentedPrompt(happyHorsePromptLimit(prompt));
 	const maxBytes = row.prompt.maxBytes ?? row.prompt.max;
 	return row.prompt.documented ? { maxCodePoints: row.prompt.max, maxBytes } : { maxBytes };
 }
@@ -102,7 +111,7 @@ export function validateDerivedVideoDraft(
 		return { ok: false, errors: { options: "Use only this model's options." } };
 	const errors: Errors = {};
 	const prompt = value.prompt.trim();
-	const limit = rowPromptLimit(row);
+	const limit = rowPromptLimit(row, prompt);
 	const problem = promptProblem(limit, prompt);
 	if (!prompt || [...prompt].length < row.prompt.min)
 		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
