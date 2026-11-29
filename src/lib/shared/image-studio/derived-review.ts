@@ -78,8 +78,7 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
 	if (!rule) return undefined;
 	const size = options[field.wire];
 	const resolution = typeof options.resolution === "string" ? options.resolution : undefined;
-	if (size === "auto")
-		return `Poyo.ai bills auto at the ${rule.auto} tier, whatever resolution is chosen.`;
+	if (size === "auto") return `Poyo.ai bills auto at the ${rule.auto} tier.`;
 	const custom = canonicalSize(size);
 	if (!custom) return resolution ? `Poyo.ai bills this size at the ${resolution} tier.` : undefined;
 	const pixels = custom.width * custom.height;

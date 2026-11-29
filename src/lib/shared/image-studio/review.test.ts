@@ -520,9 +520,7 @@ describe("closed-absent Review wording (G6)", () => {
 	});
 	test("Review states the billed tier: 1K for auto, the resolution for a preset, pixels for a custom size", () => {
 		const tier = (options: Record<string, unknown>) => derivedWording(flare, options).tier;
-		expect(tier({ size: "auto", resolution: "1K" })).toBe(
-			"Poyo.ai bills auto at the 1K tier, whatever resolution is chosen.",
-		);
+		expect(tier({ size: "auto", resolution: "1K" })).toBe("Poyo.ai bills auto at the 1K tier.");
 		expect(tier({ size: "16:9", resolution: "2K" })).toBe(
 			"Poyo.ai bills this size at the 2K tier.",
 		);
