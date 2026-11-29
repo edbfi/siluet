@@ -23,7 +23,7 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
 - [ ] Short release notes list the blocked, provider-unsupported and unknown pairs and the families with real-clip evidence, and say Safari is untested beyond Playwright WebKit.
 - [ ] A security review of the release candidate is recorded in D11, with every blocker resolved or accepted.
 - [ ] On the commit to tag: the local checks, both archived real clips through `verifyVideoFile`, the pricing check below and hosted `ci-ok` pass, and the README is current. Then the owner tags `0.1.0` and titles the release `v0.1.0`.
-- [ ] On the commit to tag, after `git fetch origin pricing-data pricing-data-toapis`, the four-feed check passes, and the feeds price every shipped priced operation; it fails at 14 days or fewer. Leave out `--poyo-v1`, which would stand in for a missing Poyo.ai v2 feed. The bundled Poyo.ai feed fails this from 2026-12-10T16:04Z; refresh the feeds before the tag.
+- [ ] On the commit to tag, after `git fetch origin pricing-data pricing-data-toapis`, the four-feed check passes, and the feeds price every shipped priced operation; it fails at 14 days or fewer. Leave out `--poyo-v1`, which would stand in for a missing Poyo.ai v2 feed. The 2026-11-29 re-bundle brought the Poyo.ai feed at `053ca47` with its first price basis, and the ToAPIs feed observed 2026-11-28. The bundled ToAPIs feed fails this from 2026-12-14T14:24:28Z and the Poyo.ai feed from 2026-12-15T14:27:12Z; refresh the feeds again if the tag comes later.
   ```sh
   git show origin/pricing-data:pricing/v2/poyo.json > /tmp/poyo-v2.json
   git show origin/pricing-data-toapis:pricing/v2/toapis.json > /tmp/toapis-v2.json

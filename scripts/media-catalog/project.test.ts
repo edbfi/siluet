@@ -46,9 +46,14 @@ test("the catalog is pinned to Poyo.ai's ec73207, and every documented ID is in 
 	expect(record.openapi.extraIds.ids).toEqual([]);
 });
 
-test("a re-pin moves the bundled v2 Poyo.ai price feed to the pinned revision", () => {
-	expect(poyoFeed.revision).toBe(record.catalog.revision);
-	expect(poyoFeed.sourceDate).toBe(record.catalog.publishedAt);
+test("a re-pin moves the bundled v2 Poyo.ai price feed to the pinned revision or later", () => {
+	// A re-bundle may bring a newer revision: its basis binds each derived rate to an entry digest.
+	expect(Date.parse(poyoFeed.sourceDate)).toBeGreaterThanOrEqual(
+		Date.parse(record.catalog.publishedAt),
+	);
+	if (poyoFeed.revision === record.catalog.revision)
+		expect(poyoFeed.sourceDate).toBe(record.catalog.publishedAt);
+	else expect(poyoFeed.sourceDate).not.toBe(record.catalog.publishedAt);
 });
 
 test("the catalog projection holds the 173 in-scope entries with only the projected fields", () => {

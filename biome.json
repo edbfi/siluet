@@ -10,6 +10,7 @@
 			"!!.codex",
 			"!!.impeccable",
 			"!!skills-lock.json",
+			"!!pricing/v2/*.json",
 			"!!scripts/media-catalog/sources/poyo-*.json",
 			"!!src/lib/shared/media-catalog/poyo-rows.json",
 			"!!src/lib/shared/media-catalog/poyo-picker.json",

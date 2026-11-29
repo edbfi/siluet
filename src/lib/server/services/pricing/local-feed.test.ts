@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import poyoFeed from "../../../../../pricing/v1/feed.json";
 import poyoV2Bundle from "../../../../../pricing/v2/poyo.json";
+import poyoBasisBundle from "../../../../../pricing/v2/poyo-basis.json";
 import toapisFeed from "../../../../../pricing/v2/toapis.json";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.v2.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
@@ -58,8 +59,10 @@ test("Studio resolves each provider from embedded pricing and a valid newer loca
 		sourceDate: new Date(Date.parse(poyoFeed.sourceDate) - day).toISOString(),
 	};
 	const path = pricingCachePath(directory, "poyo");
+	// The bundled v2 feed arrives with its basis. A selected v1 feed carries none.
 	expect<unknown>(await loadStudioPricingFeeds(now, directory)).toEqual({
 		poyo: poyoV2Bundle,
+		poyoBasis: poyoBasisBundle,
 		toapis: toapisFeed,
 	});
 	await writeCache(path, { checkedAt: check, feed: candidate });
@@ -71,6 +74,7 @@ test("Studio resolves each provider from embedded pricing and a valid newer loca
 		await writeCache(path, invalid);
 		expect<unknown>(await loadStudioPricingFeeds(now, directory)).toEqual({
 			poyo: poyoV2Bundle,
+			poyoBasis: poyoBasisBundle,
 			toapis: toapisFeed,
 		});
 	}
@@ -365,20 +369,39 @@ describe("the Poyo.ai price basis", () => {
 		});
 	});
 
-	// Until pricing-data publishes a basis and a re-bundle brings it to main, no basis is bundled.
-	// The first re-bundle PR makes this test require the file unconditionally.
-	test("a bundled basis on main pairs with the bundled v2 feed and is embedded", async () => {
-		const bundledBasis = new URL("../../../../../pricing/v2/poyo-basis.json", import.meta.url);
-		const studio = await loadStudioPricingFeeds(Date.parse(poyoV2Bundle.confirmedAt), directory);
-		if (!(await Bun.file(bundledBasis).exists())) {
-			expect(studio.poyoBasis).toBeUndefined();
-			return;
-		}
-		const decoded = decodePoyoBasis(JSON.parse(await readFile(bundledBasis, "utf8")));
+	test("the bundled basis pairs with the bundled v2 feed and is embedded", async () => {
+		const decoded = decodePoyoBasis(poyoBasisBundle);
 		const bundledFeed = decodePoyoV2Feed(poyoV2Bundle);
 		if (!decoded || !bundledFeed) throw new Error("The bundled pair does not decode.");
 		expect(decoded.revision).toBe(bundledFeed.revision);
 		expect(decoded.feedSha256).toBe(poyoFeedSha256(bundledFeed));
+		const studio = await loadStudioPricingFeeds(Date.parse(poyoV2Bundle.confirmedAt), directory);
 		expect(studio.poyoBasis).toEqual(decoded);
+	});
+
+	test("the bundled pair quotes each derived row whose digest it binds", async () => {
+		const at = Date.parse(poyoV2Bundle.confirmedAt);
+		const studio = await loadStudioPricingFeeds(at, directory);
+		const bound = queueRows.filter(
+			(row) =>
+				row.rateKey !== null &&
+				Object.hasOwn(poyoBasisBundle.digests, row.rateKey) &&
+				poyoBasisBundle.digests[row.rateKey as keyof typeof poyoBasisBundle.digests] === row.basis,
+		);
+		// Every rate the basis binds belongs to a pinned row at the same digest.
+		expect(bound.map((row) => row.rateKey).sort()).toEqual(
+			Object.keys(poyoBasisBundle.digests).sort(),
+		);
+		for (const row of bound) {
+			const options = Object.fromEntries(
+				row.fields.flatMap(({ wire, preselect }) =>
+					preselect === undefined ? [] : [[wire, preselect]],
+				),
+			);
+			expect([row.rateKey, estimateDerivedPrice(studio, row, options, at).status]).toEqual([
+				row.rateKey,
+				"known",
+			]);
+		}
 	});
 });

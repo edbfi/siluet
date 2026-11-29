@@ -51,8 +51,13 @@ async function journey(page: Page, model: string, prompt: string, compose: () =>
 		const review = page.getByRole("region", { name: "Review request" });
 		await review.getByRole("button", { name: "Review request" }).click();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		await expect(queue).toBeDisabled();
-		await review.getByLabel("I accept the unknown cost of this request.").check();
+		// The bundled basis prices this row until the bundled feed expires; then Review asks consent.
+		const consent = review.getByLabel("I accept the unknown cost of this request.");
+		await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
+		if (await consent.count()) {
+			await expect(queue).toBeDisabled();
+			await consent.check();
+		}
 		await queue.click();
 		await expect(page).toHaveURL(/\/jobs/);
 		const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
