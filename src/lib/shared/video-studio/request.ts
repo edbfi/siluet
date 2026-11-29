@@ -9,7 +9,7 @@ import {
 } from "../media-catalog/registry";
 import { type Frame, frameReviewLabels, keyframeDisclosures } from "./keyframes";
 import { poyoVideoBody, poyoVideoOptions } from "./poyo-video";
-import { videoPromptBytes } from "./prompt-limit";
+import { promptEnvelope, promptProblem } from "./prompt-limit";
 import { saveDisclosure } from "./save-profile";
 import { seedanceRequest, videoDisclosures } from "./seedance";
 import { editDisclosures } from "./source-edit";
@@ -60,7 +60,9 @@ export function parseVideo(value: unknown) {
 	if (!operation || !d || typeof d !== "object" || !("prompt" in d) || typeof d.prompt !== "string")
 		return null;
 	const prompt = d.prompt.trim();
-	if (!prompt || new TextEncoder().encode(prompt).length > videoPromptBytes) return null;
+	// The operation's own limit: Poyo.ai's documented one, else Siluet's byte envelope.
+	const limit = ("descriptor" in operation && operation.descriptor.prompt) || promptEnvelope;
+	if (!prompt || promptProblem(limit, prompt)) return null;
 	const terms = { acceptTerms: value.acceptTerms, token: "token" in value ? value.token : null };
 	if (operation.key.provider === "poyo") {
 		const poyo = poyoVideoOperations.find((entry) => entry === operation);

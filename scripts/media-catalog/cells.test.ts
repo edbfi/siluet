@@ -116,3 +116,24 @@ describe("the hold resolver reads the cells", () => {
 		}
 	});
 });
+
+test("h3-max follows Poyo.ai: prompt, duration and resolution covered, three held cells", async () => {
+	const { h3Max } = await import("../../src/lib/shared/video-studio/h3-max");
+	const derived = videoCells(row("h3-max"), "text-to-video");
+	expect(h3Max.cells.held).toEqual(derived.held);
+	expect([...h3Max.cells.offered].sort()).toEqual([...derived.offered].sort());
+	const items = coverage().items.filter(
+		(item) => item.model === "h3-max" && item.operation === "text-to-video",
+	);
+	for (const option of ["prompt", "duration", "resolution", "aspect_ratio"])
+		expect(items.find((item) => item.option === option)?.state).toBe("verified");
+	expect(
+		items
+			.filter((item) => item.option === "aspect_ratio × resolution")
+			.map(({ values, state }) => [values, state]),
+	).toEqual([
+		['"21:9" × "1080p"', "pending"],
+		['"4:3" × "1080p"', "unknown"],
+		['"3:4" × "1080p"', "unknown"],
+	]);
+});

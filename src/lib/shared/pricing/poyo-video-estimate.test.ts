@@ -42,6 +42,9 @@ test.each([
 	[10, "480p", "100"],
 	[10, "768p", "160"],
 	[7, "768p", "112"],
+	// G7: Poyo.ai's documented 11–15 s and 1080p, quoted from the h3-max rate.
+	[15, "768p", "240"],
+	[10, "1080p", "320"],
 ])("%i s at %s = %s credits", (duration, resolution, credits) => {
 	expect(estimatePrice(h3Feed, withOptions({ duration, resolution }), at)).toMatchObject({
 		status: "known",
@@ -57,9 +60,12 @@ describe("inputs are checked before the clock and the feed", () => {
 		{ count: 2 },
 		{ retryLimit: 1 },
 		withOptions({ duration: 4 }),
-		withOptions({ duration: 11 }),
+		withOptions({ duration: 16 }),
 		withOptions({ duration: "5" }),
-		withOptions({ resolution: "1080p" }),
+		withOptions({ resolution: "1440p" }),
+		// A held cell never reaches a body, so it has no estimate.
+		withOptions({ resolution: "1080p", aspect_ratio: "21:9" }),
+		withOptions({ resolution: "1080p", aspect_ratio: "4:3" }),
 		withOptions({ aspect_ratio: "adaptive" }),
 		withOptions({ enable_safety_checker: true }),
 		withOptions({ generate_audio: true }),

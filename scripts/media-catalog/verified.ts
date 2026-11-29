@@ -15,7 +15,6 @@ import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type { QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
-import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
@@ -102,7 +101,7 @@ function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string,
 			size: { values: zImageSizes },
 		},
 		"h3-max text-to-video": {
-			prompt: { maxBytes: videoPromptBytes },
+			prompt: { maxCodePoints: h3MaxOperation.descriptor.prompt.maxCodePoints },
 			duration: { minimum: fields.duration.min, maximum: fields.duration.max },
 			resolution: { values: fields.resolution.values },
 			aspect_ratio: { values: fields.aspect_ratio.values },
@@ -137,6 +136,13 @@ function derivedOffered(rows: readonly DerivedRow[], model: string): Record<stri
 	return !queued || typeof queued === "string" ? {} : queueRowOffered(queued);
 }
 
+/** H3 Max holds three 1080p cells; every other shipped operation is rectangular. */
+const shippedCells = (operation: Key) =>
+	operation.model === h3MaxOperation.descriptor.model &&
+	operation.operation === h3MaxOperation.descriptor.operation
+		? { cells: h3MaxOperation.descriptor.cells }
+		: {};
+
 /** Each verified operation's composer choices, given the derived rows they are checked against. */
 export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedOptions[] {
 	const offered = poyoOffered(rows);
@@ -144,6 +150,7 @@ export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedO
 		...releasedOperations.map(({ key }) => ({
 			key,
 			offered: key.provider === "poyo" ? (offered[`${key.model} ${key.operation}`] ?? {}) : {},
+			...shippedCells(key),
 		})),
 		...derivedVerifiedOperations.map(({ key }) => ({
 			key,

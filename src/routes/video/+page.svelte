@@ -19,12 +19,18 @@ import {
 import { reviewOnlyFamily, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
+import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	duplicateFrames,
 	type FrameRole,
 	frameUrlProblem,
 	keyframeAcceptance,
 } from "#lib/shared/video-studio/keyframes.ts";
+import {
+	promptEnvelope,
+	promptProblem,
+	promptSize,
+} from "#lib/shared/video-studio/prompt-limit.ts";
 import { videoDefaults, videoRatios } from "#lib/shared/video-studio/seedance.ts";
 import { editAcceptance } from "#lib/shared/video-studio/source-edit.ts";
 import { css, cx } from "#styled-system/css";
@@ -53,6 +59,8 @@ function controls(operation: Operation) {
 			ratios: [...videoRatios] as string[],
 			defaults: videoDefaults as Record<string, string | number | boolean>,
 			audio: true,
+			prompt: promptEnvelope,
+			cells: undefined,
 		};
 	const { duration, resolution, aspect_ratio } = operation.descriptor.fields;
 	return {
@@ -61,6 +69,9 @@ function controls(operation: Operation) {
 		ratios: [...aspect_ratio.values] as string[],
 		defaults: operation.descriptor.defaults as Record<string, string | number | boolean>,
 		audio: false,
+		// Poyo.ai's documented prompt limit, and the frame cells the descriptor holds.
+		prompt: operation.descriptor.prompt ?? promptEnvelope,
+		cells: operation.descriptor.cells,
 	};
 }
 
@@ -157,10 +168,18 @@ let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
 let attempt = $state<string | null>(null);
 const edges = $derived(draft.aspect_ratio.split(":").map(Number));
-const size = $derived(new TextEncoder().encode(draft.prompt.trim()).length);
+const size = $derived(promptSize(current.prompt, draft.prompt));
 const promptError = $derived(
-	size > 4000 ? "Shorten the prompt to 4,000 UTF-8 bytes." : !size ? "Enter a video prompt." : "",
+	promptProblem(current.prompt, draft.prompt) ?? (!size.used ? "Enter a video prompt." : ""),
 );
+// A held frame cell is never selected: another resolution moves the ratio to an offered one.
+$effect(() => {
+	if (offersCell(current.cells, draft)) return;
+	const offered = current.ratios.find((ratio) =>
+		offersCell(current.cells, { ...draft, aspect_ratio: ratio }),
+	);
+	if (offered) draft.aspect_ratio = offered;
+});
 function edit() {
 	reviewed = null;
 	acceptTerms = false;
@@ -412,7 +431,9 @@ const frame = css({
 						aria-invalid={!!promptError && !!draft.prompt}
 					></textarea></label
 				>
-				<p class={style.note} id="prompt-help">{promptError || `${size} of 4,000 UTF-8 bytes`}</p>
+				<p class={style.note} id="prompt-help">
+					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
+				</p>
 				{#if roles.length}
 					<KeyframeFields {roles} bind:values={frames} errors={frameErrors} />
 				{:else}
@@ -421,7 +442,13 @@ const frame = css({
 						<div class={style.actions}>
 							{#each current.ratios as ratio (ratio)}
 								<label
-									><input type="radio" name="ratio" value={ratio} bind:group={draft.aspect_ratio}>
+									><input
+										type="radio"
+										name="ratio"
+										value={ratio}
+										disabled={!offersCell(current.cells, { ...draft, aspect_ratio: ratio })}
+										bind:group={draft.aspect_ratio}
+									>
 									{ratio}</label
 								>
 							{/each}

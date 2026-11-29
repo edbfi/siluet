@@ -125,7 +125,7 @@ test("the tag-blocking count matches the ledger", () => {
 			]),
 		),
 	]);
-	// H3 Max's prompt envelope, and kling-4.0-image's 8K tier, split to G13b on each operation
+	// H3 Max's 1080p 21:9 cell, and kling-4.0-image's 8K tier, split to G13b on each operation
 	// whose slice offers it. Its image-set operation keeps 8K inside its Phase 3 item.
 	expect(result.blocking.envelope).toBe(3);
 	expect(
@@ -151,8 +151,8 @@ test("the tag-blocking count matches the ledger", () => {
 			"h3-max",
 			"text-to-video",
 			"G7",
-			"up to 50000 characters",
-			"Siluet's 4000-byte envelope excludes the documented 50000 characters",
+			'"21:9" × "1080p"',
+			"1080p × 21:9: over Gallery's video frame limits",
 		],
 	]);
 	// The 4K tiers whose output size no source documents are offered with Gallery's statement
@@ -213,14 +213,16 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
 	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
-	// G7 T2: the 19 held text-to-video keys and their frame-bearing options are question 11 (+24).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27);
+	// G7 T2: the 19 held text-to-video keys and their frame-bearing options are question 11 (+27).
+	// T4: h3-max holds 1080p 4:3 and 3:4 as an area tier (+2).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
 	// gpt-image-2*'s (−19).
 	// G7 T2: 30 video kling_elements items (+30), 20 text-to-video narrowings (−20) and the held
 	// keys' items moving to question 11 (−27).
-	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27);
+	// T4: h3-max's duration and resolution are offered in full (−2).
+	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2);
 	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10);
 	const kling = (operation: string) =>
 		result.items
@@ -1076,14 +1078,16 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G7's figure so far: 2002 = 1799 pending / 3 envelope / 200 without a path", () => {
+test("G7's figure so far: 2002 = 1797 pending / 3 envelope / 202 without a path", () => {
+	// T4: h3-max offers Poyo.ai's documented 5–15 s, 1080p and 50,000 characters. Its prompt
+	// envelope item becomes the held 1080p 21:9 cell (envelope), and 4:3 and 3:4 are question 11.
 	// G6 ended at 1992 = 1816 / 3 / 173. G7 T2 adds the 30 video kling_elements items, narrows
 	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
 	// of the 19 frame- or Save-held keys to question 11.
 	expect(result.blocking).toEqual({
 		envelope: 3,
-		pending: 1799,
-		withoutPath: 200,
+		pending: 1797,
+		withoutPath: 202,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
