@@ -116,8 +116,9 @@ export function d4Wording(provider: FilteringProvider, evidence: FilteringEviden
 /**
  * Why Queue is blocked by D4, or null. Contradiction, refused and unknown always block.
  * Closed-absent needs its acknowledgement and open-absent its disclosure among the wording the
- * Review bound, and a catalog-only row also its unreviewed-page sentence. Image and file Reviews
- * bind no D4 wording yet, so there only a declared row with an OpenAPI spec can queue.
+ * Review bound, and a catalog-only row also its unreviewed-page sentence. Derived image Reviews
+ * bind their row's wording; shipped image and file Reviews bind none, so there only a declared
+ * row with an OpenAPI spec can queue.
  */
 export function queueEvidenceProblem(
 	evidence: FilteringEvidence,

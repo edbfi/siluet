@@ -11,8 +11,15 @@ import { derivedWording } from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
-import { d4Disclosure, type FilteringEvidence } from "../../../shared/media-catalog/filtering";
+import {
+	catalogOnlyNote,
+	d4Acknowledgement,
+	d4Disclosure,
+	type FilteringEvidence,
+} from "../../../shared/media-catalog/filtering";
 import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
+import { reviewedRules } from "../../../shared/media-catalog/rules";
+import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { type PricingFeeds, pricingSourceDate } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
@@ -1025,13 +1032,13 @@ describe("derived text-to-image rows", () => {
 		});
 	});
 
-	test("a derived Review and a new claim refuse every D4 state but declared and open-absent", async () => {
+	test("a derived Review and a new claim refuse every D4 state without reviewed wording", async () => {
+		// Blocking reads only the bound wording (ruling 10): an open-absent-fixed row would bind its
+		// fixed disclosure, and the projection's queueingD4 gate keeps it out (queue.test.ts).
 		const input = derivedInput("flux-dev");
 		const review = await (await derivedQueue()).review("owner", input);
 		if (!("token" in review)) throw new Error("Expected Review.");
 		const states: FilteringEvidence[] = [
-			{ d4: "closed-absent", closedBy: "api" },
-			{ d4: "open-absent-fixed" },
 			{ d4: "contradiction" },
 			{ d4: "refused" },
 			{ d4: "unknown" },
@@ -1046,6 +1053,132 @@ describe("derived text-to-image rows", () => {
 			]);
 		}
 		expect(sent).toEqual([]);
+	});
+
+	describe("closed-absent rows (D4 acknowledgement)", () => {
+		const closed = (closedBy: "api" | "catalog" | "both" = "both", catalogOnly = false) =>
+			withRow("seedream-4.5", (row) => ({
+				...row,
+				d4: { d4: "closed-absent", closedBy, ...(catalogOnly && { catalogOnly: true as const }) },
+			}));
+		/** A submit click as the browser sends it, with or without the acknowledgement. */
+		const acknowledged = (input: ReturnType<typeof derivedInput>, token: string, ack: unknown) =>
+			parseDerivedRequest(
+				{
+					draft: input.draft,
+					operationKey: input.key,
+					count: 1,
+					retryLimit: 0,
+					acceptUnknown: true,
+					...(ack !== undefined && { acknowledgeD4: ack }),
+					token,
+				},
+				"submit",
+			);
+		const reviewed = async (rows = closed()) => {
+			const api = await derivedQueue({ rows });
+			const input = { ...derivedInput("seedream-4.5"), row: undefined };
+			const review = await api.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			return { api, input, review };
+		};
+		beforeEach(async () => {
+			expect(await providerStore(db).save("poyo", "fixture-poyo", 124, false, 1)).toBe(true);
+		});
+
+		test("the acknowledgement parses only as true, and only on a submit", () => {
+			const input = derivedInput("seedream-4.5");
+			expect(acknowledged(input, "token", true)?.acknowledgeD4).toBe(true);
+			expect(acknowledged(input, "token", undefined)?.acknowledgeD4).toBe(false);
+			for (const value of [false, "true", 1, null])
+				expect(acknowledged(input, "token", value)).toBeNull();
+			const body = {
+				draft: input.draft,
+				operationKey: input.key,
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			};
+			expect(parseDerivedRequest({ ...body, acknowledgeD4: true }, "review")).toBeNull();
+			expect(parseDerivedRequest(body, "review")).not.toBeNull();
+		});
+
+		test("Review admits the row and asks for the acknowledgement, which names the closing source", async () => {
+			const { review } = await reviewed();
+			expect(review.requiresAcknowledgement).toBe(true);
+			expect(review.wording.d4).toEqual([d4Acknowledgement("both")]);
+			const catalogOnly = await reviewed(closed("catalog", true));
+			expect(catalogOnly.review.wording.d4).toEqual([
+				d4Acknowledgement("catalog"),
+				catalogOnlyNote,
+			]);
+			expect(catalogOnly.review.wording.d4[0]).toContain("Poyo.ai's catalog schema");
+			const declared = await (await derivedQueue()).review("owner", derivedInput("seedream-4.5"));
+			expect("token" in declared && declared.requiresAcknowledgement).toBe(false);
+		});
+
+		test("without the acknowledgement a submit sends nothing; with it, the body omits the D4 field", async () => {
+			const { api, input, review } = await reviewed();
+			expect(
+				await api.submit("owner", acknowledged(input, review.token, undefined) as never),
+			).toEqual({
+				error: "invalid",
+			});
+			expect(sent).toEqual([]);
+			const claimed = await api.submit("owner", acknowledged(input, review.token, true) as never);
+			expect(claimed).toHaveProperty("jobId");
+			expect(sent).toHaveLength(1);
+			const body = (sent[0].request as { body: { input: Record<string, unknown> } }).body.input;
+			expect(body).not.toHaveProperty("enable_safety_checker");
+			const row = rowOf("seedream-4.5");
+			expect(validateBody(derivedRows.schemas(row.key) as RowSchemas, body, reviewedRules)).toEqual(
+				[],
+			);
+			// The claim replays from storage after a re-pin removes its row.
+			const removed = await derivedQueue({ rows: withRow("seedream-4.5", () => undefined) });
+			expect(
+				await removed.submit("owner", acknowledged(input, review.token, true) as never),
+			).toEqual(claimed);
+			// A replay without the acknowledgement binds another claim and is refused.
+			expect(
+				await api.submit("owner", acknowledged(input, review.token, undefined) as never),
+			).toEqual({
+				error: "invalid",
+			});
+			expect(sent).toHaveLength(1);
+		});
+
+		test("the acknowledgement is refused on a new claim of a declared or open-absent row", async () => {
+			for (const model of ["seedream-4.5", "flux-dev"]) {
+				const api = await derivedQueue();
+				const input = derivedInput(model);
+				const review = await api.review("owner", input);
+				if (!("token" in review)) throw new Error("Expected Review.");
+				expect(await api.submit("owner", acknowledged(input, review.token, true) as never)).toEqual(
+					{
+						error: "invalid",
+					},
+				);
+			}
+			expect(sent).toEqual([]);
+		});
+
+		test("a changed acknowledgement makes an unclaimed Review stale", async () => {
+			const { input, review } = await reviewed();
+			const changed = await derivedQueue({
+				rows: closed(),
+				wording: (row) => ({
+					...derivedWording(row),
+					d4: [...derivedWording(row).d4, "Another sentence."],
+				}),
+			});
+			expect(
+				await changed.submit("owner", acknowledged(input, review.token, true) as never),
+			).toMatchObject({
+				error: "stale",
+			});
+			expect(sent).toEqual([]);
+		});
 	});
 
 	test("a changed body, wording, Gallery statement, contract digest or credential revision is stale", async () => {

@@ -27,6 +27,8 @@ export type DerivedLiveRequest = {
 	readonly key: QueueKey;
 	draft: DerivedDraft;
 	readonly acceptUnknown: boolean;
+	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
+	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
 	/** Resolved at Review; a submit resolves it only after the replay lookup misses. */
 	readonly row?: QueueRow;
@@ -40,7 +42,15 @@ export type DerivedRows = {
 };
 export const derivedRows: DerivedRows = { row: queueRowFor, schemas: queueSchemas };
 
-const requestKeys = ["draft", "operationKey", "count", "retryLimit", "acceptUnknown", "token"];
+const requestKeys = [
+	"draft",
+	"operationKey",
+	"count",
+	"retryLimit",
+	"acceptUnknown",
+	"acknowledgeD4",
+	"token",
+];
 const draftKeys = ["model", "operation", "prompt", "options"];
 const operations = ["text-to-image", "reference-image-edit", "image-background-removal"];
 const keyKeys = ["provider", "model", "route", "operation"];
@@ -78,17 +88,21 @@ function urlReferences(value: unknown) {
 
 /**
  * The operation key and draft of a derived request, checked by shape alone. An edit's
- * references take the URL path's check unless a caller (the file path) supplies its own.
+ * references take the URL path's check unless a caller (the file path) supplies its own. The D4
+ * acknowledgement is optional, valid only as `true`, and refused on a Review: only a new claim
+ * checks it against the row.
  */
 export function derivedShape(
 	value: Record<string, unknown>,
+	action: "review" | "submit",
 	references: (value: unknown) => boolean = urlReferences,
 ) {
 	if (
 		Object.keys(value).some((key) => !requestKeys.includes(key)) ||
 		value.count !== 1 ||
 		value.retryLimit !== 0 ||
-		typeof value.acceptUnknown !== "boolean"
+		typeof value.acceptUnknown !== "boolean" ||
+		(Object.hasOwn(value, "acknowledgeD4") && (action !== "submit" || value.acknowledgeD4 !== true))
 	)
 		return null;
 	const key = value.operationKey;
@@ -121,7 +135,11 @@ export function derivedShape(
 		!Object.values(draft.options).every(scalar)
 	)
 		return null;
-	return { key: key as QueueKey, draft: structuredClone(draft) as DerivedDraft };
+	return {
+		key: key as QueueKey,
+		draft: structuredClone(draft) as DerivedDraft,
+		acknowledgeD4: value.acknowledgeD4 === true,
+	};
 }
 
 /** Parses a derived Queue request, or null. Only Review resolves its row. */
@@ -131,7 +149,7 @@ export function parseDerivedRequest(
 	rows: DerivedRows = derivedRows,
 ): DerivedLiveRequest | null {
 	if (!plain(value)) return null;
-	const parsed = derivedShape(value);
+	const parsed = derivedShape(value, action);
 	if (!parsed) return null;
 	const live: DerivedLiveRequest = {
 		derived: true,
