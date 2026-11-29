@@ -35,8 +35,10 @@ import {
 } from "../../src/lib/shared/media-catalog/rules";
 import {
 	type BilledTier,
+	bindsTarget,
 	boundRules,
 	type Construct,
+	type ConstructDisposition,
 	type DisputedCombination,
 	effectiveDefault,
 	type ReviewedRule,
@@ -44,6 +46,7 @@ import {
 	uncovered,
 	validateBody,
 } from "../../src/lib/shared/media-catalog/schema";
+import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 
 export {
 	envelopeValues,
@@ -189,6 +192,11 @@ export type DerivedRow = {
 	/** Reasons the whole row is pending, whatever its slice. */
 	pending: string[];
 	/**
+	 * Reasons only some operations are pending: a construct a reviewed disposition covers on the
+	 * other operations, or an operation without a valid minimal request.
+	 */
+	operationPending?: Record<string, string[]>;
+	/**
 	 * How each evaluated operation sends one output: `1` where a documented count field accepts
 	 * 1, `null` where a reviewed note shows that mode returns one output. Absent when none is.
 	 */
@@ -332,6 +340,28 @@ function disputedQuotes(
 	];
 }
 
+/**
+ * The field sets one operation's minimal request tries: text-to-video its required inputs and the
+ * prompt, text-to-image its required inputs, an edit or background removal its references too.
+ * An operation no landed slice maps tries the required inputs alone and with each media input.
+ */
+function minimalAttempts(
+	operation: string,
+	required: string[],
+	inputs: string[],
+	properties: Record<string, Schema>,
+) {
+	if (operation === "text-to-video")
+		return [Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required];
+	if (operation === "text-to-image") return [required];
+	if (
+		(operation === "reference-image-edit" || operation === "image-background-removal") &&
+		inputs.includes("image_urls")
+	)
+		return [[...required, "image_urls"]];
+	return [required, ...inputs.map((input) => [...required, input])];
+}
+
 /** A body of only the required inputs, each with the smallest documented value. */
 function minimalBody(required: string[], properties: Record<string, Schema>) {
 	const body: Record<string, Json> = {};
@@ -410,14 +440,18 @@ export type RowSources = {
 				constraints?: PageConstraints;
 				/** Per model and field, the page's side of a combination the sources dispute. */
 				disputed?: PageConstraints;
+				/** Per model and field, the page words a reviewed override quotes. */
+				overrides?: PageConstraints;
 			}
 		>
 	>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 	readonly referenceNotes?: readonly ReferenceNote[];
+	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
+	readonly dispositions?: readonly ConstructDisposition[];
 };
-const pinned: RowSources = {
+export const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
 	schemas: openapi.schemas as RowSources["schemas"],
 	rules: reviewedRules,
@@ -432,12 +466,14 @@ const pinned: RowSources = {
 				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
 				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
 				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
+				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
 			},
 		]),
 	),
 	outputNotes,
 	fieldExclusions: reviewedFieldExclusions,
 	referenceNotes: reviewedReferenceNotes,
+	dispositions: videoDispositions,
 };
 
 // Verified representatives keep their reviewed descriptors (spec, "Families and admission").
@@ -596,12 +632,21 @@ export function deriveRow(
 				if (rule.page) pageQuoted(rule, pages[rule.page.url]);
 			}
 	for (const override of overrides)
-		if (override.model === model && catalogSchema && override.schemaSha256 === catalogSha)
-			quoted(
-				override.quote,
-				ownDeclaration(catalogSchema, override.field),
-				`The ${model} ${override.field} override`,
-			);
+		if (override.model === model && catalogSchema && override.schemaSha256 === catalogSha) {
+			const name = `The ${model} ${override.field} override`;
+			// A page-sourced override's words stand in that page's review, at its pinned digest.
+			if (override.page) {
+				const page = pages[override.page.url];
+				const text = page?.overrides?.[model]?.[override.field];
+				if (
+					page?.sha256 !== override.page.sha256 ||
+					typeof text !== "string" ||
+					!override.quote ||
+					!text.includes(override.quote)
+				)
+					throw new Error(`${name} quotes page text its pinned review lacks.`);
+			} else quoted(override.quote, ownDeclaration(catalogSchema, override.field), name);
+		}
 	// A field exclusion that covers every operation of the row removes the option. One that covers
 	// only some keeps it in the row, and `excludedOn()` filters it on those operations.
 	const excluded = new Set<string>();
@@ -622,8 +667,16 @@ export function deriveRow(
 		if (row.operations.every((operation) => covered.some((other) => other.operation === operation)))
 			excluded.add(exclusion.field);
 	}
-	const rules = bindings.flatMap(({ schema, ...binding }) => boundRules(schema, binding));
-	const unsupported = bindings.flatMap(({ schema, ...binding }) => uncovered(schema, binding));
+	const dispositions = sources.dispositions ?? [];
+	const rules = bindings.flatMap(({ schema, ...binding }) =>
+		boundRules(schema, { ...binding, model }),
+	);
+	// Constructs on any operation; a reviewed disposition clears a construct on its operations only.
+	const uncoveredOn = (operation?: string) =>
+		bindings.flatMap(({ schema, ...binding }) =>
+			uncovered(schema, { ...binding, model, operation, dispositions }),
+		);
+	const unsupported = uncoveredOn();
 	const required = [
 		...new Set(
 			schemaSources.flatMap((schema) => (Array.isArray(schema.required) ? schema.required : [])),
@@ -633,13 +686,21 @@ export function deriveRow(
 	if (!entry) pending.push("not in the pinned catalog");
 	if (entry && (entry.service_type !== "generate" || entry.execution_mode !== "async"))
 		pending.push(`service ${entry.service_type}/${entry.execution_mode}`);
-	const whole = unsupported.filter(({ field }) => field === null);
-	if (whole.length) pending.push(`schema uses ${constructNames(whole).join(", ")}`);
-	const onRequired = unsupported.filter(({ field }) => field !== null && required.includes(field));
-	if (onRequired.length)
-		pending.push(
-			`required input uses ${[...new Set(onRequired.map(({ field, construct }) => `${field} ${construct}`))].join(", ")}`,
-		);
+	// Each operation's schema reasons; those every operation shares keep the whole row pending.
+	const schemaReasons = (found: Construct[]) => {
+		const reasons: string[] = [];
+		const whole = found.filter(({ field }) => field === null);
+		if (whole.length) reasons.push(`schema uses ${constructNames(whole).join(", ")}`);
+		const onRequired = found.filter(({ field }) => field !== null && required.includes(field));
+		if (onRequired.length)
+			reasons.push(
+				`required input uses ${[...new Set(onRequired.map(({ field, construct }) => `${field} ${construct}`))].join(", ")}`,
+			);
+		return reasons;
+	};
+	const perOperation = new Map(
+		row.operations.map((operation) => [operation, schemaReasons(uncoveredOn(operation))]),
+	);
 	const d4 = filtering(
 		catalogSchema ? (side(catalogSchema) as CatalogSide) : null,
 		side(apiSchema),
@@ -775,19 +836,46 @@ export function deriveRow(
 		options.push(option);
 	}
 
-	// A row with no valid minimal request stays pending: its required inputs, alone or with one
-	// media input, and no defaults added.
+	// An operation with no valid minimal request stays pending: its own required inputs, with no
+	// defaults added. Text-to-video adds the prompt, an edit its references; an operation no landed
+	// slice maps tries the required inputs alone or with one media input.
 	if (!pending.length && catalogSchema && catalogSha) {
 		const properties = { ...apiProps, ...catalogProps };
 		const schemas = {
 			catalog: { schema: catalogSchema, sha256: catalogSha },
 			rest: apiSchema && api ? { schema: apiSchema, sha256: api.input } : null,
 		};
-		const attempts = [required, ...inputs.map((input) => [...required, input])].map((fields) =>
-			validateBody(schemas, minimalBody([...new Set(fields)], properties), rules),
-		);
-		if (attempts.every((errors) => errors.length))
-			pending.push(`no valid minimal request: ${attempts[0][0]}`);
+		for (const operation of row.operations) {
+			const reasons = perOperation.get(operation) as string[];
+			if (reasons.length) continue;
+			// A construct-less rule's smallest value stands for a field whose schema states none.
+			const floors = Object.fromEntries(
+				rules
+					.filter((rule) => rule.field !== null && bindsTarget(rule, { model, operation }))
+					.flatMap((rule) => {
+						const least = rule.minimum ?? rule.values?.[0];
+						return least === undefined ? [] : [[rule.field as string, least]];
+					}),
+			);
+			const attempts = minimalAttempts(operation, required, inputs, properties).map((fields) => {
+				const body = minimalBody([...new Set(fields)], properties);
+				for (const field of Object.keys(body))
+					if (Object.hasOwn(floors, field)) body[field] = floors[field];
+				return validateBody(schemas, body, allRules, { model, operation, dispositions });
+			});
+			if (attempts.every((errors) => errors.length))
+				reasons.push(`no valid minimal request: ${attempts[0][0]}`);
+		}
+	}
+	const everywhere = [...perOperation.values()].reduce<string[] | null>(
+		(common, reasons) => (common ? common.filter((reason) => reasons.includes(reason)) : reasons),
+		null,
+	);
+	pending.push(...(everywhere ?? []));
+	const operationPending: Record<string, string[]> = {};
+	for (const [operation, reasons] of perOperation) {
+		const own = reasons.filter((reason) => !pending.includes(reason));
+		if (own.length) operationPending[operation] = own;
 	}
 
 	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
@@ -860,6 +948,7 @@ export function deriveRow(
 		basis,
 		d4,
 		pending,
+		...(Object.keys(operationPending).length && { operationPending }),
 		...(Object.keys(counts).length && { counts }),
 		...(Object.keys(outputPending).length && { outputPending }),
 		...(Object.keys(expected).length && { expected }),
@@ -945,7 +1034,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G7"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -974,6 +1063,7 @@ export function qualifierProblems({
 	overrides = reviewedOverrides,
 	notes = reviewedReferenceNotes,
 	operations = ledgerOperations(),
+	rules = reviewedRules,
 }: {
 	entries?: readonly CatalogEntry[];
 	openapi?: Pick<RowSources, "models" | "schemas">;
@@ -983,6 +1073,7 @@ export function qualifierProblems({
 	notes?: readonly ReferenceNote[];
 	/** Each documented ID's operations, as the ledger lists them. */
 	operations?: Readonly<Record<string, readonly string[]>>;
+	rules?: readonly ReviewedRule[];
 } = {}) {
 	const catalogSha = new Map(
 		entries.map((entry) => [entry.model_id, sha256(canonicalJson(entry.input_schema))]),
@@ -1005,64 +1096,152 @@ export function qualifierProblems({
 		const label = `${[...sources].sort().join("+")} ${digest.slice(0, 12)}`;
 		for (const [path, description] of descriptions(schema)) {
 			if (!qualifier.test(description)) continue;
-			const disposition = dispositions.find(
+			const found = dispositions.filter(
 				(candidate) =>
 					candidate.schemaSha256 === digest &&
 					candidate.path === path &&
 					!!candidate.quote &&
 					description.includes(candidate.quote),
 			);
-			if (!disposition) {
+			if (!found.length) {
 				problems.push(
 					`${label} ${path} (${[...models].sort().join(", ")}): ${JSON.stringify(description)}`,
 				);
 				continue;
 			}
-			if (disposition.applies.to === "slice" && landedSlices.has(disposition.applies.slice))
+			// Operation-scoped dispositions must together cover every operation of each sharing model.
+			if (found.some((entry) => entry.operations)) {
+				const covered = new Set(found.flatMap((entry) => entry.operations ?? []));
+				for (const model of [...models].sort())
+					for (const operation of operations[model] ?? [])
+						if (!covered.has(operation))
+							problems.push(`${label} ${path}: ${model} ${operation} has no disposition`);
+			}
+			for (const disposition of found)
 				problems.push(
-					`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
+					...dispositionProblems(disposition, {
+						label,
+						path,
+						digest,
+						sources,
+						models,
+						description,
+						catalogSha,
+						projected,
+						exclusions,
+						overrides,
+						notes,
+						operations,
+						rules,
+					}),
 				);
-			if (disposition.applies.to === "documented-max") {
-				for (const model of disposition.applies.models) {
-					const row = {
-						model,
-						operations: operations[model] ?? [],
-						catalog: catalogSha.get(model) ?? null,
-						rest: projected.models[model]?.input ?? null,
-					};
-					const bound = notes.some(
-						(note) =>
-							models.has(model) &&
-							note.documentedMax !== undefined &&
-							binds(note, row) &&
-							note.schemaSha256 === digest &&
-							description.includes(note.quote) &&
-							note.quote.includes(disposition.quote),
-					);
-					if (!bound)
-						problems.push(
-							`${label} ${path}: ${model} has no reference note quoting ${JSON.stringify(disposition.quote)}`,
-						);
-				}
-				continue;
-			}
-			if (disposition.applies.to !== "narrowed") continue;
-			for (const model of disposition.applies.models) {
-				const bound = [...exclusions, ...overrides].some(
-					(exclusion) =>
-						exclusion.model === model &&
-						models.has(model) &&
-						exclusion.schemaSha256 === catalogSha.get(model) &&
-						description.includes(exclusion.quote),
-				);
-				if (!bound)
-					problems.push(
-						`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
-					);
-			}
 		}
 	}
 	return problems.sort(byCodeUnit);
+}
+
+/** What one disposition of a qualifier is checked against. */
+type DispositionContext = {
+	label: string;
+	path: string;
+	digest: string;
+	sources: Set<string>;
+	models: Set<string>;
+	description: string;
+	catalogSha: Map<string, string>;
+	projected: Pick<RowSources, "models" | "schemas">;
+	exclusions: readonly { model: string; schemaSha256: string; quote: string }[];
+	overrides: readonly { model: string; schemaSha256: string; quote: string }[];
+	notes: readonly ReferenceNote[];
+	operations: Readonly<Record<string, readonly string[]>>;
+	rules: readonly ReviewedRule[];
+};
+
+/** Why one disposition does not resolve its qualifier, if it does not. */
+function dispositionProblems(
+	disposition: QualifierDisposition,
+	{
+		label,
+		path,
+		digest,
+		sources,
+		models,
+		description,
+		catalogSha,
+		projected,
+		exclusions,
+		overrides,
+		notes,
+		operations,
+		rules,
+	}: DispositionContext,
+): string[] {
+	const problems: string[] = [];
+	if (disposition.applies.to === "ruled") {
+		const { rules: ids, models: ruledModels, reason } = disposition.applies;
+		if (!reason) problems.push(`${label} ${path}: its ruled disposition gives no reason`);
+		const scope = disposition.operations;
+		for (const source of [...sources].sort()) {
+			const id = ids[source as "catalog" | "rest"];
+			const rule = rules.find((candidate) => candidate.id === id);
+			const bound = rule?.models ?? (rule ? [rule.model] : []);
+			if (
+				!rule ||
+				rule.source !== source ||
+				rule.schemaSha256 !== digest ||
+				(scope && rule.operations && !scope.every((op) => rule.operations?.includes(op))) ||
+				bound.length !== ruledModels.length ||
+				!ruledModels.every((model) => bound.includes(model))
+			)
+				problems.push(
+					`${label} ${path}: no ${source} rule states the clause for ${ruledModels.join(", ")}`,
+				);
+		}
+		return problems;
+	}
+	if (disposition.applies.to === "slice" && landedSlices.has(disposition.applies.slice))
+		problems.push(
+			`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
+		);
+	if (disposition.applies.to === "documented-max") {
+		for (const model of disposition.applies.models) {
+			const row = {
+				model,
+				operations: operations[model] ?? [],
+				catalog: catalogSha.get(model) ?? null,
+				rest: projected.models[model]?.input ?? null,
+			};
+			const bound = notes.some(
+				(note) =>
+					models.has(model) &&
+					note.documentedMax !== undefined &&
+					binds(note, row) &&
+					note.schemaSha256 === digest &&
+					description.includes(note.quote) &&
+					note.quote.includes(disposition.quote),
+			);
+			if (!bound)
+				problems.push(
+					`${label} ${path}: ${model} has no reference note quoting ${JSON.stringify(disposition.quote)}`,
+				);
+		}
+		return problems;
+	}
+	if (disposition.applies.to !== "narrowed") return problems;
+	for (const model of disposition.applies.models) {
+		const bound = [...exclusions, ...overrides].some(
+			(exclusion) =>
+				exclusion.model === model &&
+				models.has(model) &&
+				exclusion.schemaSha256 === catalogSha.get(model) &&
+				description.includes(exclusion.quote),
+		);
+		if (!bound)
+			problems.push(
+				`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
+			);
+	}
+	return problems;
 }
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

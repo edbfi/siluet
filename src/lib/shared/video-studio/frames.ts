@@ -255,11 +255,13 @@ export type FrameBasis =
 
 const lower = (value: unknown) => String(value).toLowerCase();
 
-/** A tier's label height: `1080p` 1080, `1440p` 1440, `2K` 1440, `4K` 2160; null otherwise. */
+/**
+ * A tier's label height: `1080p` 1080, `1440p` 1440, `4K` 2160; null otherwise. `2K` names different
+ * frames for different vendors, so it has no label reading.
+ */
 export function tierHeight(tier: string) {
 	const value = tier.toLowerCase();
 	if (/^\d+p$/.test(value)) return Number(value.slice(0, -1));
-	if (value === "2k") return 1440;
 	if (value === "4k") return 2160;
 	return null;
 }

@@ -6,6 +6,7 @@ import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { assignment } from "./coverage";
 import { type DerivedRow, deriveRows } from "./derive";
+import { firstHold, holdSentences, holds } from "./holds";
 import { type PendingQueueRow, queueProjection } from "./queue";
 
 // What each engine slice admits, from the spec's slice table.
@@ -43,6 +44,8 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 		"Siluet cannot read this model's output format option yet",
 	],
 	[/^no prompt field$/, "Poyo.ai's schema has no prompt field for it"],
+	[new RegExp(`^${holdSentences.frame}$`), holdSentences.frame],
+	[new RegExp(`^${holdSentences.save}$`), holdSentences.save],
 	[
 		/^it offers no \S+ value Siluet can send$/,
 		"Siluet cannot send any value of one of its options yet",
@@ -56,8 +59,8 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 /**
  * The first reason a derived row cannot queue yet, in plain words from its own data. It starts
  * from the first operation outside the row's queue, or the first operation when every one queues,
- * and reads the row's own pending reason, then that operation's output reason, then its Queue
- * refusal, then the slice that holds it.
+ * and reads the row's own pending reason, then that operation's own, then its frame or Save
+ * hold, then its output reason, then its Queue refusal, then the slice that holds it.
  */
 export function reviewOnlyReason(
 	row: DerivedRow,
@@ -67,9 +70,14 @@ export function reviewOnlyReason(
 	const operation =
 		row.operations.find((candidate) => !queued.includes(candidate)) ?? row.operations[0];
 	const queue = pending.find((entry) => entry.operation === operation);
-	const unqualified = queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
-	if (unqualified) return `its ${unqualified} options are not qualified yet (G4)`;
-	const reason = row.pending[0] ?? row.outputPending?.[operation] ?? queue?.reason;
+	const hold = firstHold(holds(row, operation));
+	const ahead = row.pending[0] ?? row.operationPending?.[operation]?.[0] ?? hold;
+	const unqualified = ahead
+		? undefined
+		: queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
+	if (unqualified && !row.outputPending?.[operation])
+		return `its ${unqualified} options are not qualified yet (G4)`;
+	const reason = ahead ?? row.outputPending?.[operation] ?? queue?.reason;
 	if (reason) {
 		const plain = pendingReasons.find(([kind]) => kind.test(reason));
 		if (!plain) throw new Error(`No plain reason for ${row.model} (${reason}).`);

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
 import { createDerivedDraft } from "../image-studio/derived";
 import { queueRows } from "../media-catalog/image-queue";
-import type { QueueRow } from "../media-catalog/queue-row";
+import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "./derived-estimate";
 import { estimatePrice } from "./estimate";
 import { decodePricingFeed, pricingMaxAgeMs } from "./feed";
@@ -17,16 +17,16 @@ const feeds: PricingFeeds = { poyo: feed, poyoBasis: basis };
 const now = Date.parse(feed.confirmedAt) + 1000;
 const expiresAt = new Date(Date.parse(feed.confirmedAt) + pricingMaxAgeMs).toISOString();
 
-function row(model: string): QueueRow {
+function row(model: string): ImageQueueRow {
 	const found = queueRows.find(({ rateKey }) => rateKey === model);
 	if (!found) throw new Error(`${model} is not a queue row.`);
 	return found;
 }
-const options = (target: QueueRow, changes: Record<string, unknown> = {}) => ({
+const options = (target: ImageQueueRow, changes: Record<string, unknown> = {}) => ({
 	...createDerivedDraft(target).options,
 	...changes,
 });
-const quote = (target: QueueRow, changes?: Record<string, unknown>, at = now, from = feeds) =>
+const quote = (target: ImageQueueRow, changes?: Record<string, unknown>, at = now, from = feeds) =>
 	estimateDerivedPrice(from, target, options(target, changes), at);
 const known = (perRequest: string) => ({
 	status: "known",
@@ -49,7 +49,7 @@ test("a derived row quotes its exact rate while the basis binds the row's own di
 
 test("a row without a rate key, such as an edit, is unknown-price even beside its model's rate", () => {
 	const text = row("gpt-4o-image");
-	const edit: QueueRow = {
+	const edit: ImageQueueRow = {
 		...text,
 		key: { ...text.key, operation: "reference-image-edit" },
 		rateKey: null,
@@ -61,8 +61,8 @@ test("a tier matches case-insensitively and after the collector's key normalisat
 	const tiers = (
 		resolutions: Record<string, string>,
 		values: string[],
-	): [QueueRow, PricingFeeds] => {
-		const target: QueueRow = {
+	): [ImageQueueRow, PricingFeeds] => {
+		const target: ImageQueueRow = {
 			...row("kling-o3-image"),
 			fields: [{ wire: "resolution", kind: "enum", values, preselect: values[0] }],
 		};

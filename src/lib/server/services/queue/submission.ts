@@ -5,7 +5,7 @@ import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import type { QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow, QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import type { ProviderId } from "../../../shared/providers/connections";
@@ -39,7 +39,10 @@ type SingleDispatch = (
 /** Where derived rows resolve and what their Review binds; tests stand in for a re-pin here. */
 export type DerivedQueueOptions = {
 	readonly rows?: DerivedRows;
-	readonly wording?: (row: QueueRow, options?: Readonly<Record<string, unknown>>) => DerivedWording;
+	readonly wording?: (
+		row: ImageQueueRow,
+		options?: Readonly<Record<string, unknown>>,
+	) => DerivedWording;
 	/** Runs a ToAPIs Review's automatic check on a stale snapshot. Without it, Review only reads. */
 	readonly inventory?: Pick<Inventory, "review">;
 };

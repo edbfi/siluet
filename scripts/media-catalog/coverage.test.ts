@@ -57,6 +57,29 @@ test("a route alias adds no key", () => {
 	expect(expandKeys().some((key) => key.route === "POST /v1/midjourney/generations")).toBe(false);
 });
 
+/** G7's text-to-video keys left Review-only only by an undocumented frame or a missing Save bound. */
+const g7HeldKeys = [
+	"grok-imagine",
+	"hailuo-02",
+	"hailuo-02-pro",
+	"hailuo-03",
+	"hailuo-2.3",
+	"kling-2.5-turbo-pro",
+	"kling-2.6",
+	"kling-3.0-turbo/pro",
+	"kling-3.0-turbo/standard",
+	"kling-3.0/4K",
+	"kling-3.0/pro",
+	"kling-3.0/standard",
+	"kling-o3/4K",
+	"kling-o3/pro",
+	"kling-o3/standard",
+	"runway-gen-4.5",
+	"seedance-1.0-pro",
+	"wan2.2-text-to-video-fast",
+	"wan2.6-text-to-video",
+];
+
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
@@ -92,6 +115,8 @@ test("the tag-blocking count matches the ledger", () => {
 		),
 		["qwen-image-2.1", "reference-image-edit", 9],
 		["seedream-5.0-flash-edit", "reference-image-edit", 9],
+		// G7: text-to-video keys held only by an undocumented frame or Save bound (question 11).
+		...g7HeldKeys.map((model) => [model, "text-to-video", 11]),
 		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
 			["file-reference-to-video", "webpage-reference-to-video"].map((operation) => [
 				model,
@@ -188,12 +213,15 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
 	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7);
+	// G7 T2: the 19 held text-to-video keys and their frame-bearing options are question 11 (+24).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
 	// gpt-image-2*'s (−19).
-	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19);
+	// G7 T2: 30 video kling_elements items (+30), 20 text-to-video narrowings (−20) and the held
+	// keys' items moving to question 11 (−27).
+	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -881,10 +909,33 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(result.items, "flux-3-klein", "text-to-image")).toEqual([]);
 });
 
-test("Kling image rows carry a P3 elements item on each key; video rows wait for their slices", () => {
-	const elements = result.items.filter(
+test("Kling rows carry a P3 elements item on each key, but none on the eight narrowed text keys", () => {
+	const all = result.items.filter(
 		(item) => item.option === "elements" || item.option === "kling_elements",
 	);
+	const elements = all.filter(
+		(item) => item.model.endsWith("-image") || item.model.endsWith("-image-edit"),
+	);
+	const video = all.filter((item) => !elements.includes(item));
+	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
+	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
+	expect(video).toHaveLength(30);
+	expect(
+		video.every(
+			(item) => item.state === "pending" && item.reason === "P3 · character and object elements",
+		),
+	).toBe(true);
+	expect([...new Set(video.map((item) => item.model))].sort()).toEqual([
+		"kling-3.0-motion-control",
+		"kling-3.0/4K",
+		"kling-3.0/pro",
+		"kling-3.0/standard",
+		"kling-4.0",
+		"kling-4.0-flash",
+		"kling-o3/4K",
+		"kling-o3/pro",
+		"kling-o3/standard",
+	]);
 	expect(
 		elements.map(({ model, operation, option, state, reason }) => [
 			model,
@@ -1025,18 +1076,18 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G6's end figure: 1992 = 1816 pending / 3 envelope / 173 without a path", () => {
-	// The plan measured 1993 = 1816 / 3 / 174 on a trial merge of G5 and G13 whose baseline had
-	// one more item without a path (157) than main's merged G13 (156); every G6 task moved the
-	// same items as the plan's table.
+test("G7's figure so far: 2002 = 1799 pending / 3 envelope / 200 without a path", () => {
+	// G6 ended at 1992 = 1816 / 3 / 173. G7 T2 adds the 30 video kling_elements items, narrows
+	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
+	// of the 19 frame- or Save-held keys to question 11.
 	expect(result.blocking).toEqual({
 		envelope: 3,
-		pending: 1816,
-		withoutPath: 173,
+		pending: 1799,
+		withoutPath: 200,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(result.tagBlocking).toBe(1992);
+	expect(result.tagBlocking).toBe(2002);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),

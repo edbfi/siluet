@@ -5,7 +5,12 @@
 // the serialized body against both pinned schemas.
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
 import { canonicalSize, customSizeError, isCustomSizeMatch } from "../media-catalog/custom-size";
-import type { QueueField, QueueOperation, QueueRow, ValueMatch } from "../media-catalog/queue-row";
+import type {
+	ImageQueueOperation,
+	ImageQueueRow,
+	QueueField,
+	ValueMatch,
+} from "../media-catalog/queue-row";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
 import { parseReferenceUrl, publicReferenceUrlError } from "./references";
 
@@ -16,7 +21,7 @@ export type DerivedReference = { kind: "url"; url: string } | { kind: "file" };
 
 export type DerivedDraft = {
 	model: string;
-	operation: QueueOperation;
+	operation: ImageQueueOperation;
 	prompt: string;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Json>;
@@ -40,7 +45,7 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 export const fieldLabel = (wire: string) => wire.replaceAll("_", " ");
 
 /** A new draft on the row's preselected values, with an empty prompt. */
-export function createDerivedDraft(row: QueueRow, prompt = ""): DerivedDraft {
+export function createDerivedDraft(row: ImageQueueRow, prompt = ""): DerivedDraft {
 	return {
 		model: row.key.model,
 		operation: row.key.operation,
@@ -56,10 +61,10 @@ export function createDerivedDraft(row: QueueRow, prompt = ""): DerivedDraft {
 
 /** The draft's references, checked against the row's range, or the error Review shows. */
 function referencesOf(
-	row: QueueRow,
+	row: ImageQueueRow,
 	value: unknown,
 ): { ok: true; references: DerivedReference[] } | { ok: false; error: string } {
-	const range = row.references as NonNullable<QueueRow["references"]>;
+	const range = row.references as NonNullable<ImageQueueRow["references"]>;
 	const count =
 		range.min === range.max
 			? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
@@ -124,7 +129,7 @@ function fieldError(field: QueueField, value: unknown) {
 }
 
 /** Validates a draft for one queue row, in the browser and on the server alike. */
-export function validateDerivedDraft(row: QueueRow, value: unknown): DerivedValidation {
+export function validateDerivedDraft(row: ImageQueueRow, value: unknown): DerivedValidation {
 	const keys = row.references ? [...draftKeys, "references"] : draftKeys;
 	if (
 		!plain(value) ||
@@ -202,7 +207,7 @@ type DerivedInput = {
  * has a count field, and the D4 field as `false` unless the row is closed-absent. No defaults are
  * added.
  */
-export function buildDerivedTemplate(row: QueueRow, draft: DerivedDraft) {
+export function buildDerivedTemplate(row: ImageQueueRow, draft: DerivedDraft) {
 	const options = Object.fromEntries(
 		row.fields
 			.filter((field) => Object.hasOwn(draft.options, field.wire))
@@ -232,7 +237,7 @@ export function buildDerivedTemplate(row: QueueRow, draft: DerivedDraft) {
 export type DerivedRequest = ReturnType<typeof buildDerivedTemplate>;
 
 /** The exact request of a draft whose references are all public URLs. */
-export function buildDerivedRequest(row: QueueRow, draft: DerivedDraft): DerivedRequest {
+export function buildDerivedRequest(row: ImageQueueRow, draft: DerivedDraft): DerivedRequest {
 	if (draft.references?.some(({ kind }) => kind === "file"))
 		throw new Error("A local reference needs its upload before the request can be built.");
 	return buildDerivedTemplate(row, draft);
@@ -282,7 +287,7 @@ export type ResetChange = {
  * field changed so far, never back onto the field just chosen.
  */
 export function chooseOption(
-	row: QueueRow,
+	row: ImageQueueRow,
 	options: Readonly<Record<string, Json>>,
 	wire: string,
 	value: Json,
@@ -326,7 +331,7 @@ const typingRefused = (field: QueueField, refused: readonly ValueMatch[], curren
 
 /** The first field a combination triggered by a changed field refuses, if any. */
 function nextReset(
-	row: QueueRow,
+	row: ImageQueueRow,
 	options: Readonly<Record<string, Json>>,
 	changed: readonly string[],
 	chosen: string,

@@ -5,7 +5,7 @@ import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
 import { customClass } from "../media-catalog/eligibility";
 import projection from "../media-catalog/poyo-queue.json";
-import type { QueueRow } from "../media-catalog/queue-row";
+import type { ImageQueueOperation, ImageQueueRow } from "../media-catalog/queue-row";
 import { reviewedRules } from "../media-catalog/rules";
 import { type RowSchemas, type Schema, validateBody } from "../media-catalog/schema";
 import {
@@ -23,9 +23,9 @@ import { refusedValues } from "./derived-review";
 import { slotPlaceholder } from "./file-edit";
 import { createImageReview } from "./review";
 
-const rows = projection.rows as unknown as QueueRow[];
+const rows = projection.rows as unknown as ImageQueueRow[];
 /** A queue row by its full key, never by projection order. */
-const row = (model: string, operation: QueueRow["key"]["operation"] = "text-to-image") => {
+const row = (model: string, operation: ImageQueueOperation = "text-to-image") => {
 	const found = rows.find(
 		(entry) => entry.key.model === model && entry.key.operation === operation,
 	);
@@ -38,14 +38,14 @@ const draft = (model: string, change: Partial<DerivedDraft> = {}): DerivedDraft 
 	prompt,
 	...change,
 });
-const errors = (target: QueueRow, value: unknown) => {
+const errors = (target: ImageQueueRow, value: unknown) => {
 	const result = validateDerivedDraft(target, value);
 	return result.ok ? null : result.errors;
 };
 
 // A fresh fixture shaped like qwen-image-2.1's row, which queues once booleans and integers
 // qualify: a combination rule, a boolean and an optional unbounded seed.
-const qwen: QueueRow = {
+const qwen: ImageQueueRow = {
 	...row("seedream-5.0-flash"),
 	key: { ...row("seedream-5.0-flash").key, model: "fixture-qwen" },
 	prompt: { min: 1, max: 5000, documented: true },
@@ -62,7 +62,7 @@ const qwen: QueueRow = {
 
 // Fresh fixture edit rows on the wan-2.7-image and flux-3-klein-edit schemas: ordered 1–4 and
 // 1–10 references, as their rows derive them. The shipped row promises order without its quote.
-const edit = (base: QueueRow, model: string, max: number): QueueRow => ({
+const edit = (base: ImageQueueRow, model: string, max: number): ImageQueueRow => ({
 	...base,
 	key: { ...base.key, model, operation: "reference-image-edit" },
 	references: {
@@ -83,7 +83,7 @@ const kleinEdit = edit(
 	"flux-3-klein-edit",
 	10,
 );
-const editDraft = (target: QueueRow, references: unknown, change: object = {}) => ({
+const editDraft = (target: ImageQueueRow, references: unknown, change: object = {}) => ({
 	...createDerivedDraft(target),
 	prompt,
 	references,
@@ -179,7 +179,7 @@ test("an edit sends image_urls in slot order with n: 1; a file slot holds its pl
 	expect(template.body.input.image_urls?.[0]).toBe(slotPlaceholder(1));
 });
 
-const bria: QueueRow = {
+const bria: ImageQueueRow = {
 	...row("seedream-5.0-flash"),
 	key: {
 		...row("seedream-5.0-flash").key,
@@ -210,7 +210,7 @@ test("an optional prompt is omitted when empty, and kept within its limit when g
 		enable_safety_checker: false,
 	});
 	// A closed-absent row omits the D4 field.
-	const closed = { ...bria, d4: { d4: "closed-absent", closedBy: "api" } } as QueueRow;
+	const closed = { ...bria, d4: { d4: "closed-absent", closedBy: "api" } } as ImageQueueRow;
 	expect(buildDerivedRequest(closed, empty.draft).body.input).toEqual({
 		image_urls: ["https://media.example.com/0.png"],
 	});
@@ -298,7 +298,7 @@ test("seed is omitted when empty and refused as a float or an unsafe integer", (
 });
 
 test("n: 1 is sent only where the row has a count field, and the D4 field always as false", () => {
-	const valid = (target: QueueRow, value: DerivedDraft) => {
+	const valid = (target: ImageQueueRow, value: DerivedDraft) => {
 		const result = validateDerivedDraft(target, value);
 		if (!result.ok) throw new Error(JSON.stringify(result.errors));
 		return buildDerivedRequest(target, result.draft);
@@ -401,7 +401,7 @@ const urls = (count: number) =>
 	}));
 
 /** Each body a row can start from: one per text-to-image draft, and the fewest and most references of an edit. */
-function startingBodies(target: QueueRow) {
+function startingBodies(target: ImageQueueRow) {
 	const counts = target.references ? [target.references.min, target.references.max] : [undefined];
 	return counts.map((count) => {
 		const value = {
@@ -461,7 +461,10 @@ test("a catalog-only field fails against a closed REST input", () => {
 });
 
 // Fresh fixtures shaped like G6's closed-absent rows (T6 projects the real ones).
-const closedAbsent = (fields: QueueRow["fields"], extra: Partial<QueueRow> = {}): QueueRow => ({
+const closedAbsent = (
+	fields: ImageQueueRow["fields"],
+	extra: Partial<ImageQueueRow> = {},
+): ImageQueueRow => ({
 	...row("seedream-5.0-flash"),
 	key: { ...row("seedream-5.0-flash").key, model: "fixture-g6" },
 	count: null,
@@ -471,7 +474,9 @@ const closedAbsent = (fields: QueueRow["fields"], extra: Partial<QueueRow> = {})
 	...extra,
 });
 const sizes = ["auto", "1:1", "16:9"];
-const sizeField = (custom?: QueueRow["fields"][number]["custom"]): QueueRow["fields"][number] => ({
+const sizeField = (
+	custom?: ImageQueueRow["fields"][number]["custom"],
+): ImageQueueRow["fields"][number] => ({
 	wire: "size",
 	kind: "enum",
 	values: sizes,

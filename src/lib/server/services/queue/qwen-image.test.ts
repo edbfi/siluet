@@ -9,7 +9,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
-import type { QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -143,7 +143,7 @@ const settle = async () => {
 	await runtime?.autoSave.idle();
 };
 const request = (token?: string) => ({
-	draft: { ...createDerivedDraft(queueRowFor(key) as QueueRow, prompt), options },
+	draft: { ...createDerivedDraft(queueRowFor(key) as ImageQueueRow, prompt), options },
 	operationKey: key,
 	count: 1,
 	retryLimit: 0,

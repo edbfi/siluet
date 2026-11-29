@@ -38,7 +38,7 @@ import {
 } from "#lib/shared/image-studio/z-image.ts";
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
 import { reviewOnlyFamily, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
-import type { QueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+import type { ImageQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import {
 	releasedImageOperations,
 	seedreamModel,
@@ -89,9 +89,9 @@ let previewIndex = $state(0);
 let reviewOnly = $state.raw<(typeof reviewOnlyImageRows)[number] | null>(null);
 let pending = $state<"review" | "queue" | null>(null);
 // A Queue-eligible derived row for one operation, by its exact model ID.
-const queueRow = (model: string, operation: QueueOperation = "text-to-image") =>
+const queueRow = (model: string, operation: ImageQueueOperation = "text-to-image") =>
 	queueRowFor({ provider: "poyo", model, route: "POST /api/generate/submit", operation });
-const derivedOperations: readonly QueueOperation[] = [
+const derivedOperations: readonly ImageQueueOperation[] = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
@@ -136,7 +136,7 @@ function switchModel(id: string) {
 				};
 	previewIndex = 0;
 }
-function switchOperation(operation: QueueOperation) {
+function switchOperation(operation: ImageQueueOperation) {
 	if (composer.model !== "derived") return;
 	const row = queueRow(composer.request.model, operation);
 	if (!row || row.key.operation === composer.request.operation) return;

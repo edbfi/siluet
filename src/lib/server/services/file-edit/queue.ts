@@ -136,7 +136,8 @@ function resolveFile(live: DerivedFileRequest, rows: DerivedRows) {
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const template = buildDerivedTemplate(row, validated.draft);
-	if (validateBody(schemas, template.body.input, reviewedRules).length) return null;
+	const target = { model: live.key.model, operation: live.key.operation };
+	if (validateBody(schemas, template.body.input, reviewedRules, target).length) return null;
 	return { row, schemas, template };
 }
 
@@ -150,7 +151,13 @@ function derivedSend(
 	template: DerivedRequest,
 ): FileDispatch {
 	const valid = (request: DerivedRequest | null) =>
-		request && !validateBody(schemas, request.body.input, reviewedRules).length ? request : null;
+		request &&
+		!validateBody(schemas, request.body.input, reviewedRules, {
+			model: live.key.model,
+			operation: live.key.operation,
+		}).length
+			? request
+			: null;
 	const withSlot = (position: number, url: string): DerivedRequest => ({
 		...template,
 		body: {

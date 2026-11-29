@@ -17,7 +17,7 @@ import {
 	d4Disclosure,
 	type FilteringEvidence,
 } from "../../../shared/media-catalog/filtering";
-import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
@@ -968,7 +968,7 @@ describe("derived text-to-image rows", () => {
 			undefined,
 			options,
 		);
-	const withRow = (model: string, change: (row: QueueRow) => QueueRow | undefined) => ({
+	const withRow = (model: string, change: (row: ImageQueueRow) => ImageQueueRow | undefined) => ({
 		row: (key: QueueKey) => (key.model === model ? change(rowOf(model)) : derivedRows.row(key)),
 		schemas: derivedRows.schemas,
 	});
@@ -1171,7 +1171,7 @@ describe("derived text-to-image rows", () => {
 				route: "POST /api/generate/submit" as const,
 				operation: "image-background-removal" as const,
 			};
-			const row = derivedRows.row(key) as QueueRow;
+			const row = derivedRows.row(key) as ImageQueueRow;
 			const body = (extra: Record<string, unknown> = {}) => ({
 				draft: {
 					...createDerivedDraft(row),
@@ -1458,7 +1458,7 @@ describe("derived URL edits", () => {
 			undefined,
 			options,
 		);
-	const withRow = (model: string, change: (row: QueueRow) => QueueRow | undefined) => ({
+	const withRow = (model: string, change: (row: ImageQueueRow) => ImageQueueRow | undefined) => ({
 		row: (key: QueueKey) =>
 			key.model === model && key.operation === edit ? change(rowOf(model)) : derivedRows.row(key),
 		schemas: derivedRows.schemas,
@@ -1533,7 +1533,7 @@ describe("derived URL edits", () => {
 		const review = await (await editQueue()).review("owner", input);
 		if (!("token" in review)) throw new Error("Expected Review.");
 		const changed = (patch: Partial<NonNullable<ReturnType<typeof derivedWording>["edit"]>>) => ({
-			wording: (row: QueueRow) => {
+			wording: (row: ImageQueueRow) => {
 				const bound = derivedWording(row);
 				return { ...bound, edit: { ...(bound.edit as NonNullable<typeof bound.edit>), ...patch } };
 			},
@@ -1543,7 +1543,7 @@ describe("derived URL edits", () => {
 			changed({ order: "Poyo.ai ignores the order." }),
 			changed({ limit: "This model takes 1–3 references." }),
 			{
-				wording: (row: QueueRow) => ({
+				wording: (row: ImageQueueRow) => ({
 					...derivedWording(row),
 					gallery: "Gallery saves anything.",
 				}),

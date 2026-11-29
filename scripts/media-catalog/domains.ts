@@ -11,15 +11,19 @@ import {
 	reviewedRules,
 	undocumentedTiers,
 } from "../../src/lib/shared/media-catalog/rules";
-import type { ReviewedRule } from "../../src/lib/shared/media-catalog/schema";
+import { bindsTarget, type ReviewedRule } from "../../src/lib/shared/media-catalog/schema";
 import type { DerivedOption, DerivedRow, Domain } from "./derive";
+import pageReviews from "./sources/page-reviews.json";
+
+const pageDigests = new Map(pageReviews.pages.map((page) => [page.url, page.sha256]));
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /**
  * The documented domain of one option on one operation: a boolean's two values, the listed values
- * of each construct-less rule bound to the row's catalog or REST schema on that field, then the
- * reviewed value overrides.
+ * and bounds of each construct-less rule bound to the row's catalog or REST schema, its model and
+ * the operation on that field, then the reviewed value overrides (a page-sourced one only at its
+ * page's pinned digest).
  */
 export function narrowedDomain(
 	row: Pick<DerivedRow, "model" | "catalog" | "rest">,
@@ -31,29 +35,39 @@ export function narrowedDomain(
 	let domain: Domain =
 		option.kind === "boolean" ? { ...option.domain, values: [false, true] } : option.domain;
 	// A rule kind already projects its rules' values; any other kind takes them here.
-	const listed =
+	const bound =
 		option.kind === "rule"
 			? []
 			: rules.filter(
 					(rule) =>
 						rule.field === option.field &&
-						rule.values &&
-						rule.schemaSha256 === (rule.source === "catalog" ? row.catalog : row.rest),
+						rule.schemaSha256 === (rule.source === "catalog" ? row.catalog : row.rest) &&
+						bindsTarget(rule, { model: row.model, operation }),
 				);
-	if (listed.length && domain.values)
+	const listed = bound.filter((rule) => rule.values);
+	if (listed.length) {
+		const start = domain.values ?? (listed[0].values as Json[]);
 		domain = {
 			...domain,
-			values: domain.values.filter((value) =>
-				listed.every((rule) => rule.values?.includes(value as string)),
+			values: start.filter((value) =>
+				listed.every((rule) => rule.values?.includes(value as string | number)),
 			),
 		};
+	}
+	for (const rule of bound) {
+		if (rule.minimum !== undefined)
+			domain = { ...domain, minimum: Math.max(rule.minimum, domain.minimum ?? rule.minimum) };
+		if (rule.maximum !== undefined)
+			domain = { ...domain, maximum: Math.min(rule.maximum, domain.maximum ?? rule.maximum) };
+	}
 	const excludes = overrides
 		.filter(
 			(override) =>
 				override.model === row.model &&
 				override.operation === operation &&
 				override.field === option.field &&
-				override.schemaSha256 === row.catalog,
+				override.schemaSha256 === row.catalog &&
+				(!override.page || pageDigests.get(override.page.url) === override.page.sha256),
 		)
 		.flatMap(({ excludes }) => excludes);
 	if (!excludes.length || !domain.values) return domain;

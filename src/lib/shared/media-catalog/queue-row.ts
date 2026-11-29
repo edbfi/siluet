@@ -6,15 +6,21 @@ import type { BilledTier } from "./schema";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** The operations a derived Poyo.ai image row can be built for. */
-export type QueueOperation = "text-to-image" | "reference-image-edit" | "image-background-removal";
+/** The operations a derived Poyo.ai image row can be built for; the image composer reads only these. */
+export type ImageQueueOperation =
+	| "text-to-image"
+	| "reference-image-edit"
+	| "image-background-removal";
+
+/** Every operation a derived Poyo.ai row can be built for. */
+export type QueueOperation = ImageQueueOperation | "text-to-video";
 
 /** An exact operation key: provider, model ID, route and operation. */
-export type QueueKey = {
+export type QueueKey<Op extends QueueOperation = QueueOperation> = {
 	readonly provider: "poyo";
 	readonly model: string;
 	readonly route: "POST /api/generate/submit";
-	readonly operation: QueueOperation;
+	readonly operation: Op;
 };
 
 /**
@@ -66,8 +72,8 @@ export type QueueCombination = {
 	readonly refuses: Readonly<Record<string, readonly ValueMatch[]>>;
 };
 
-export type QueueRow = {
-	readonly key: QueueKey;
+export type QueueRow<Op extends QueueOperation = QueueOperation> = {
+	readonly key: QueueKey<Op>;
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.
@@ -108,10 +114,13 @@ export type QueueRow = {
 	readonly contract: string;
 };
 
-export type QueueProjection = {
+/** A derived image row, as the image composer and its server path read it. */
+export type ImageQueueRow = QueueRow<ImageQueueOperation>;
+
+export type QueueProjection<Op extends QueueOperation = QueueOperation> = {
 	/** The pinned catalog revision the rows derive from. */
 	readonly revision: string;
 	/** When Poyo.ai published that revision, as the sources record states it. */
 	readonly publishedAt: string;
-	readonly rows: readonly QueueRow[];
+	readonly rows: readonly QueueRow<Op>[];
 };

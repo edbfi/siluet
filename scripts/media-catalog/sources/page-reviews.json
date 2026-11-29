@@ -214,6 +214,11 @@
 				"veo3.1-fast-official": ["prompt"],
 				"veo3.1-lite-official": ["prompt"],
 				"veo3.1-quality-official": ["prompt"]
+			},
+			"overrides": {
+				"veo3.1-lite-official": {
+					"resolution": "* **resolution**: `720p`, `1080p`, or `4k` where supported; `veo3.1-lite-official` does not support `4k`"
+				}
 			}
 		},
 		{

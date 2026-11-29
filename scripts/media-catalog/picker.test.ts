@@ -56,7 +56,14 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// A row-level pending kind comes first, in one plain sentence; poyo-rows.json keeps its detail.
 	expect(reason("kling-4.0")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	expect(reason("ideogram-v4.6")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
-	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	// G7 reads x-server-validation for text-to-video only: LTX's first operation reads its slice.
+	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+	// Held text keys name their hold, never the output reason.
+	expect(reason("grok-imagine")).toBe("Poyo.ai does not document this model's video frame size");
+	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
+	expect(reason("wan2.2-text-to-video-fast")).toBe(
+		"Poyo.ai documents no maximum duration for Save",
+	);
 	// A fully queued row keeps its slice label, which the picker never shows (ruling 5).
 	expect(picker.find((row) => row.model === "bria-rmbg-3.0")?.queue).toEqual([
 		"image-background-removal",

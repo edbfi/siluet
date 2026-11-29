@@ -10,7 +10,11 @@ import {
 } from "../../../shared/image-studio/derived";
 import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
-import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type {
+	ImageQueueOperation,
+	ImageQueueRow,
+	QueueKey,
+} from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
@@ -24,20 +28,20 @@ export type DerivedLiveRequest = {
 	readonly derived: true;
 	readonly count: 1;
 	readonly retryLimit: 0;
-	readonly key: QueueKey;
+	readonly key: QueueKey<ImageQueueOperation>;
 	draft: DerivedDraft;
 	readonly acceptUnknown: boolean;
 	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
 	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
 	/** Resolved at Review; a submit resolves it only after the replay lookup misses. */
-	readonly row?: QueueRow;
+	readonly row?: ImageQueueRow;
 	readonly request?: DerivedRequest;
 };
 
 /** Where a derived row and its pinned schemas come from: the current projection by default. */
 export type DerivedRows = {
-	readonly row: (key: QueueKey) => QueueRow | undefined;
+	readonly row: (key: QueueKey) => ImageQueueRow | undefined;
 	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
 };
 export const derivedRows: DerivedRows = { row: queueRowFor, schemas: queueSchemas };
@@ -136,7 +140,7 @@ export function derivedShape(
 	)
 		return null;
 	return {
-		key: key as QueueKey,
+		key: key as QueueKey<ImageQueueOperation>,
 		draft: structuredClone(draft) as DerivedDraft,
 		acknowledgeD4: value.acknowledgeD4 === true,
 	};
@@ -175,6 +179,12 @@ export function resolveDerived(live: DerivedLiveRequest, rows: DerivedRows = der
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const request = buildDerivedRequest(row, validated.draft);
-	if (validateBody(schemas, request.body.input, reviewedRules).length) return null;
+	if (
+		validateBody(schemas, request.body.input, reviewedRules, {
+			model: live.key.model,
+			operation: live.key.operation,
+		}).length
+	)
+		return null;
 	return { row, request };
 }

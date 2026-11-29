@@ -9,6 +9,7 @@ import {
 	optionClass,
 	qualifiedClasses,
 	unqualifiedClass,
+	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type {
@@ -20,8 +21,10 @@ import type {
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
+import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
+import { firstHold, holds, videoClass } from "./holds";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-ec73207.json";
 import openapi from "./sources/poyo-openapi-2026-11-26.json";
@@ -107,8 +110,10 @@ function field(
 			preselect: typeof resolved === "boolean" ? resolved : false,
 		};
 	}
-	if (option.kind === "integer") {
-		const { minimum, maximum } = option.domain;
+	// A construct-less rule's listed values project as an enum of those values.
+	const offered = offeredDomain(row, option, operation);
+	if (option.kind === "integer" && !offered.values) {
+		const { minimum, maximum } = offered;
 		return {
 			wire: option.field,
 			kind: "integer",
@@ -120,7 +125,7 @@ function field(
 				: { preselect: (resolved ?? minimum ?? null) as Json }),
 		};
 	}
-	let values = (offeredDomain(row, option, operation).values ?? []) as Json[];
+	let values = (offered.values ?? []) as Json[];
 	// A reviewed preselect names a documented value; otherwise the effective default, else the first.
 	const start = option.preselect ?? resolved;
 	let preselect = values.includes(start as Json) ? (start as Json) : values[0];
@@ -162,13 +167,19 @@ export function queueRow(
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
+	const own = row.operationPending?.[operation];
+	if (own?.length) return own[0];
+	// A frame or Save hold comes before the output reason and any class refusal.
+	const hold = firstHold(holds(row, operation));
+	if (hold) return hold;
 	const output = row.outputPending?.[operation];
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
-	// Text-to-image sends no references; any other operation sends its own.
-	const references = operation === "text-to-image" ? undefined : row.references;
-	if (operation !== "text-to-image" && !references) return "no reference input";
+	// Text-to-image and text-to-video send no references; any other operation sends its own.
+	const text = operation === "text-to-image" || operation === "text-to-video";
+	const references = text ? undefined : row.references;
+	if (!text && !references) return "no reference input";
 	const schemas = rowSchemas(row);
 	const prompt = row.options.find((option) => option.field === "prompt");
 	if (prompt?.kind !== "free-text") return "no prompt field";
@@ -187,9 +198,14 @@ export function queueRow(
 			!option.gap &&
 			!excluded.has(option.field),
 	);
+	const video = row.media === "video";
 	const unqualified = sent
-		.map((option) => optionClass({ ...option, domain: narrowedDomain(row, option, operation) }))
-		.find((name) => !qualifiedClasses.includes(name));
+		.map((option) =>
+			video
+				? videoClass(option, row, operation)
+				: optionClass({ ...option, domain: narrowedDomain(row, option, operation) }),
+		)
+		.find((name) => !(video ? videoQualifiedClasses : qualifiedClasses).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	const fixed: Record<string, Json> = {};
@@ -221,7 +237,11 @@ export function queueRow(
 				// A closed-absent row omits the field (spec, D4); every other row sends `false`.
 				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 			};
-			const errors = validateBody(schemas, body, reviewedRules);
+			const errors = validateBody(schemas, body, reviewedRules, {
+				model: row.model,
+				operation,
+				dispositions: videoDispositions,
+			});
 			if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
 		}
 	const offered = new Set(fields.map((item) => item.wire));

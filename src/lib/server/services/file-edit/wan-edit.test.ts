@@ -12,7 +12,7 @@ import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
-import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -42,7 +42,7 @@ const key: QueueKey = {
 	route: "POST /api/generate/submit",
 	operation: "reference-image-edit",
 };
-const row = queueRowFor(key) as QueueRow;
+const row = queueRowFor(key) as ImageQueueRow;
 
 let now: number;
 let directory: string;
