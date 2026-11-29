@@ -3,6 +3,8 @@
 // server validate the same draft against the same row: strict keys, offered values only, the
 // row's combinations, its prompt limits and its reference range. The server then re-validates
 // the serialized body against both pinned schemas.
+import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
+import { canonicalSize, customSizeError } from "../media-catalog/custom-size";
 import type { QueueField, QueueOperation, QueueRow } from "../media-catalog/queue-row";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
 import { parseReferenceUrl, publicReferenceUrlError } from "./references";
@@ -97,10 +99,17 @@ function referencesOf(
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
-	if (field.kind === "enum")
-		return field.values?.some((offered) => offered === value)
-			? null
+	if (field.kind === "enum") {
+		if (field.values?.some((offered) => offered === value)) return null;
+		// A custom WIDTHxHEIGHT is offered only on a field whose custom range is qualified.
+		if (field.custom && canonicalSize(value))
+			return customSizeError(field.custom, value)
+				? `Use a listed ${label} or a WIDTHxHEIGHT within this model's documented range.`
+				: null;
+		return field.custom
+			? `Choose a listed ${label}, or type WIDTHxHEIGHT as two whole numbers.`
 			: `Choose a ${label} this model offers.`;
+	}
 	if (field.kind === "boolean")
 		return typeof value === "boolean" ? null : `Choose on or off for ${label}.`;
 	const whole =
@@ -155,14 +164,16 @@ export function validateDerivedDraft(row: QueueRow, value: unknown): DerivedVali
 		if (error) errors[field.wire] = error;
 		else chosen[field.wire] = options[field.wire] as Json;
 	}
-	for (const { when, refuses } of row.combinations) {
-		const applies = Object.entries(when).every(([wire, at]) => chosen[wire] === at);
-		if (!applies) continue;
-		for (const [wire, values] of Object.entries(refuses))
-			if (values.some((refused) => refused === chosen[wire]) && !errors[wire]) {
-				const [[whenWire, whenValue]] = Object.entries(when);
+	for (const combination of row.combinations) {
+		if (!combinationApplies(combination, chosen)) continue;
+		for (const [wire, values] of Object.entries(combination.refuses))
+			if (refusedBy(values, chosen[wire]) && !errors[wire]) {
+				const [whenWire] = Object.keys(combination.when);
+				// A field refused whatever its value is named; a refused value is named itself.
+				const anyValue = values.some((value) => matchLabel(value) === "any value");
+				const refused = anyValue ? fieldLabel(wire) : String(chosen[wire]);
 				errors[wire] =
-					`This model does not offer ${String(chosen[wire])} with a ${String(whenValue)} ${fieldLabel(whenWire)}.`;
+					`This model does not offer ${refused} with a ${String(chosen[whenWire])} ${fieldLabel(whenWire)}.`;
 			}
 	}
 	if (Object.keys(errors).length) return { ok: false, errors };
@@ -186,9 +197,10 @@ type DerivedInput = {
 
 /**
  * The exact request template a validated draft sends: the prompt (omitted when optional and
- * empty), its options in field order, `image_urls` in slot order with `slotPlaceholder(n)` for
- * each local file, `n: 1` where the row has a count field, and the D4 field as `false`. No
- * defaults are added.
+ * empty), its options in field order (an empty optional field is left out), the row's fixed values,
+ * `image_urls` in slot order with `slotPlaceholder(n)` for each local file, `n: 1` where the row
+ * has a count field, and the D4 field as `false` unless the row is closed-absent. No defaults are
+ * added.
  */
 export function buildDerivedTemplate(row: QueueRow, draft: DerivedDraft) {
 	const options = Object.fromEntries(
@@ -207,6 +219,7 @@ export function buildDerivedTemplate(row: QueueRow, draft: DerivedDraft) {
 			input: {
 				...((draft.prompt || !row.prompt.optional) && { prompt: draft.prompt }),
 				...options,
+				...row.fixed,
 				...(references && { image_urls: references }),
 				...(row.count === 1 && { n: 1 }),
 				// A closed-absent row omits the field after its acknowledgement (spec, D4).

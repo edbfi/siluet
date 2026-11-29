@@ -3,11 +3,12 @@
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
 import { galleryMegapixels } from "../gallery/limits";
+import { combinationApplies } from "../media-catalog/combination";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
 import { poyoAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
-import type { QueueReferences, QueueRow } from "../media-catalog/queue-row";
+import type { QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
 import { editDisclosure } from "./edit-disclosure";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
@@ -80,12 +81,15 @@ export function derivedWording(row: QueueRow): DerivedWording {
 export const refusalNote = (refusedAt: number) =>
 	`Poyo.ai refused this model for this key on ${new Date(refusedAt).toISOString().slice(0, 10)}.`;
 
-/** The values each field cannot take with the others chosen, under the row's combinations. */
+/**
+ * The values each field cannot take with the others chosen, under the row's combinations: listed
+ * values, a custom-size matcher or `{any: true}`. `refusedBy()` asks whether one value is among them.
+ */
 export function refusedValues(row: QueueRow, options: Readonly<Record<string, unknown>>) {
-	const refused: Record<string, unknown[]> = {};
-	for (const { when, refuses } of row.combinations) {
-		if (!Object.entries(when).every(([wire, value]) => options[wire] === value)) continue;
-		for (const [wire, values] of Object.entries(refuses))
+	const refused: Record<string, ValueMatch[]> = {};
+	for (const combination of row.combinations) {
+		if (!combinationApplies(combination, options)) continue;
+		for (const [wire, values] of Object.entries(combination.refuses))
 			refused[wire] = [...new Set([...(refused[wire] ?? []), ...values])];
 	}
 	return refused;

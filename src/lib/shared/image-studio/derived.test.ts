@@ -3,6 +3,7 @@ import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-11-26.json";
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
+import { customClass } from "../media-catalog/eligibility";
 import projection from "../media-catalog/poyo-queue.json";
 import type { QueueRow } from "../media-catalog/queue-row";
 import { reviewedRules } from "../media-catalog/rules";
@@ -15,6 +16,7 @@ import {
 	fillTemplate,
 	validateDerivedDraft,
 } from "./derived";
+import { refusedValues } from "./derived-review";
 import { slotPlaceholder } from "./file-edit";
 import { createImageReview } from "./review";
 
@@ -441,4 +443,137 @@ test("a catalog-only field fails against a closed REST input", () => {
 		"API: input does not accept resolution",
 	);
 	expect(validateBody(fixed, { prompt })).toEqual([]);
+});
+
+// Fresh fixtures shaped like G6's closed-absent rows (T6 projects the real ones).
+const closedAbsent = (fields: QueueRow["fields"], extra: Partial<QueueRow> = {}): QueueRow => ({
+	...row("seedream-5.0-flash"),
+	key: { ...row("seedream-5.0-flash").key, model: "fixture-g6" },
+	count: null,
+	fields,
+	combinations: [],
+	d4: { d4: "closed-absent", closedBy: "both" },
+	...extra,
+});
+const sizes = ["auto", "1:1", "16:9"];
+const sizeField = (custom?: QueueRow["fields"][number]["custom"]): QueueRow["fields"][number] => ({
+	wire: "size",
+	kind: "enum",
+	values: sizes,
+	preselect: "1:1",
+	...(custom && { custom }),
+});
+
+test("a size field carries its listed values and, once qualified, a custom range sent as canonical WxH", () => {
+	const range = { multipleOf: 16, minSide: 768, maxPixels: 4_194_304 };
+	const open = closedAbsent([sizeField(range)]);
+	const custom = { ...createDerivedDraft(open), prompt, options: { size: "2048x1536" } };
+	const valid = validateDerivedDraft(open, custom);
+	expect(valid.ok).toBe(true);
+	if (valid.ok)
+		expect(buildDerivedRequest(open, valid.draft).body.input).toEqual({
+			prompt,
+			size: "2048x1536",
+		});
+	expect(errors(open, { ...custom, options: { size: "2050x1536" } })).toEqual({
+		size: "Use a listed size or a WIDTHxHEIGHT within this model's documented range.",
+	});
+	expect(errors(open, { ...custom, options: { size: "2048 X 1536" } })).toEqual({
+		size: "Choose a listed size, or type WIDTHxHEIGHT as two whole numbers.",
+	});
+	// While the class is unqualified the row carries no range, and a custom size is refused.
+	const held = closedAbsent([sizeField()]);
+	expect(errors(held, { ...custom, model: "fixture-g6" })).toEqual({
+		size: "Choose a size this model offers.",
+	});
+	expect(customClass({ custom: { range } })).toBe("custom size");
+	expect(customClass({})).toBeNull();
+});
+
+test("each G6 combination is refused before Review and listed by refusedValues", () => {
+	const target = closedAbsent(
+		[
+			sizeField({ minSide: 256, maxSide: 4096, multipleOf: 32 }),
+			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "1K" },
+			{ wire: "quality", kind: "enum", values: ["very_low", "low"], preselect: "low" },
+			{ wire: "background", kind: "enum", values: ["auto", "transparent"], preselect: "auto" },
+			{ wire: "output_format", kind: "enum", values: ["png", "jpeg", "webp"], preselect: "png" },
+			{ wire: "output_compression", kind: "integer", min: 0, max: 100, optional: true },
+			{ wire: "edit_precision", kind: "enum", values: ["regular", "high"], preselect: "regular" },
+		],
+		{
+			combinations: [
+				{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+				{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } },
+				{ when: { output_format: "png" }, refuses: { output_compression: [{ any: true }] } },
+				{ when: { edit_precision: "high" }, refuses: { size: ["1:1", "16:9", { custom: true }] } },
+				{
+					when: { size: { custom: true, pixelsAbove: 4_194_304 } },
+					refuses: { quality: ["very_low"] },
+				},
+			],
+		},
+	);
+	const options = (change: Record<string, unknown>) => ({
+		...createDerivedDraft(target),
+		prompt,
+		options: { ...createDerivedDraft(target).options, ...change },
+	});
+	expect(errors(target, options({ size: "auto", resolution: "2K" }))?.resolution).toBe(
+		"This model does not offer 2K with a auto size.",
+	);
+	expect(
+		errors(target, options({ background: "transparent", output_format: "jpeg" }))?.output_format,
+	).toBe("This model does not offer jpeg with a transparent background.");
+	expect(errors(target, options({ output_compression: 80 }))?.output_compression).toBe(
+		"This model does not offer output compression with a png output format.",
+	);
+	expect(errors(target, options({ output_format: "webp", output_compression: 80 }))).toBeNull();
+	expect(errors(target, options({ edit_precision: "high", size: "2048x2048" }))?.size).toBe(
+		"This model does not offer 2048x2048 with a high edit precision.",
+	);
+	expect(errors(target, options({ edit_precision: "high", size: "auto" }))).toBeNull();
+	expect(errors(target, options({ size: "2080x2048", quality: "very_low" }))?.quality).toBe(
+		"This model does not offer very_low with a 2080x2048 size.",
+	);
+	expect(errors(target, options({ size: "2048x2048", quality: "very_low" }))).toBeNull();
+	expect(
+		refusedValues(target, { size: "2080x2048", output_format: "png", edit_precision: "high" }),
+	).toEqual({
+		quality: ["very_low"],
+		output_compression: [{ any: true }],
+		size: ["1:1", "16:9", { custom: true }],
+	});
+});
+
+test("an empty optional enum or integer is left out of the body, and fixed values are always sent", () => {
+	const target = closedAbsent(
+		[
+			{ wire: "background", kind: "enum", values: ["transparent", "opaque"], optional: true },
+			{ wire: "output_compression", kind: "integer", min: 0, max: 100, optional: true },
+			{ ...sizeField(), optional: true, preselect: undefined },
+		],
+		{ fixed: { enable_sequential: false } },
+	);
+	const start = createDerivedDraft(target);
+	expect(start.options).toEqual({});
+	const valid = validateDerivedDraft(target, { ...start, prompt });
+	expect(valid.ok).toBe(true);
+	if (!valid.ok) return;
+	// A closed-absent row omits the D4 field; the fixed value is sent as the row records it.
+	expect(buildDerivedRequest(target, valid.draft).body.input).toEqual({
+		prompt,
+		enable_sequential: false,
+	});
+	const chosen = validateDerivedDraft(target, {
+		...start,
+		prompt,
+		options: { background: "opaque", size: "16:9" },
+	});
+	expect(chosen.ok && buildDerivedRequest(target, chosen.draft).body.input).toEqual({
+		prompt,
+		background: "opaque",
+		size: "16:9",
+		enable_sequential: false,
+	});
 });

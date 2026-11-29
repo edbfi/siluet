@@ -33,6 +33,13 @@ export function optionClass({ field, kind, domain }: OptionShape) {
 	return kind === "free-text" ? "free text" : kind;
 }
 
+/** The class of a custom `WIDTHxHEIGHT` range beside a size's listed values. */
+export const customSizeClass = "custom size";
+
+/** The class a field's custom range adds, or null when it has none. */
+export const customClass = ({ custom }: { readonly custom?: { readonly range?: unknown } }) =>
+	custom?.range ? customSizeClass : null;
+
 /** The pending reason a row takes when it sends an unqualified class. */
 export const unqualifiedClass = (name: string) => `class not yet qualified: ${name}`;
 
