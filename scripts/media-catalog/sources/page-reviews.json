@@ -1,6 +1,6 @@
 {
 	"accessed": "2026-11-26",
-	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs, and Nano Banana 2.1's (\"generates an image from a prompt\", no count for either mode) on 2026-11-29.",
+	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs, `disputed` records a docs page's side of a combination Poyo.ai's sources dispute (the four gpt-image-2.5/2.6 Flare and Sunburst pages, read 2026-11-28 and re-read at the same SHA-256 on 2026-11-29), and Nano Banana 2.1's page (\"generates an image from a prompt\", no count for either mode) on 2026-11-29.",
 	"pages": [
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
@@ -255,6 +255,50 @@
 			"constraints": {
 				"gpt-image-2": {
 					"size": "* Images with `size` set to `auto` or without a `size` parameter will always use **1K** resolution, regardless of the `resolution` parameter.\n* Custom size (`WIDTHxHEIGHT`) requires `resolution` to be `2K` or `4K`.\n* `4K` applies to `16:9`, `9:16`, `21:9`, or custom sizes with a 3840-pixel edge. All other 4K selections are automatically downgraded to 2K.\n\n### Custom Size Constraints\n\nCustom sizes use `WIDTHxHEIGHT` format (e.g., `2304x1536`) and must meet the following requirements:\n\n* Both dimensions must be divisible by 16\n* Maximum edge length: 3840 pixels\n* Aspect ratio: up to 3:1\n* Total pixels: between 655,360 and 8,294,400"
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-5-flare.md",
+			"sha256": "dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+			"accessed": "2026-11-28",
+			"silent": {},
+			"disputed": {
+				"gpt-image-2.5-flare": {
+					"size": "Explicit `size=auto` lets the model determine the image size (about 1.5 megapixels). It works with any `resolution` and is billed at the `1K` tier."
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-5-sunburst.md",
+			"sha256": "bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+			"accessed": "2026-11-28",
+			"silent": {},
+			"disputed": {
+				"gpt-image-2.5-sunburst": {
+					"size": "Explicit `size=auto` lets the model determine the image size (about 1.5 megapixels). It works with any `resolution` and is billed at the `1K` tier."
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-6-flare.md",
+			"sha256": "e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+			"accessed": "2026-11-28",
+			"silent": {},
+			"disputed": {
+				"gpt-image-2.6-flare": {
+					"size": "Explicit `size=auto` lets the model determine the image size (about 1.5 megapixels). It works with any `resolution` and is billed at the `1K` tier."
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/image-series/gpt-image-2-6-sunburst.md",
+			"sha256": "adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+			"accessed": "2026-11-28",
+			"silent": {},
+			"disputed": {
+				"gpt-image-2.6-sunburst": {
+					"size": "Explicit `size=auto` lets the model determine the image size (about 1.5 megapixels). It works with any `resolution` and is billed at the `1K` tier."
 				}
 			}
 		},

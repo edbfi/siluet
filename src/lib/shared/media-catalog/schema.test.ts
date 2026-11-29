@@ -807,3 +807,246 @@ describe("effective defaults", () => {
 		expect(effectiveDefault(disputed, "a")).toEqual({ state: "unresolved", reason: "disputed" });
 	});
 });
+
+describe("closed-absent image size rules (G6)", () => {
+	const check = (model: string, body: Record<string, unknown>) =>
+		validateBody(row(model), { prompt: "A heron at dawn", ...body }, reviewedRules);
+	const both = (field: string, error: string) => [
+		`catalog: ${field} ${error}`,
+		`API: ${field} ${error}`,
+	];
+	const flareSizes = [
+		"auto",
+		"1:1",
+		"2:3",
+		"3:2",
+		"4:3",
+		"3:4",
+		"4:5",
+		"5:4",
+		"16:9",
+		"9:16",
+		"21:9",
+	];
+	const notListed = "is neither a listed size nor a canonical WIDTHxHEIGHT";
+
+	describe.each([
+		"gpt-image-2.5-flare",
+		"gpt-image-2.5-sunburst",
+		"gpt-image-2.6-flare",
+		"gpt-image-2.6-sunburst",
+	])("%s", (model) => {
+		test("listed sizes pass, and an unlisted one, non-canonical WxH and each failing check fail", () => {
+			for (const size of flareSizes) expect(check(model, { size })).toEqual([]);
+			for (const size of ["2304x1536", "1024x640", "3840x2160", "3840x1280"])
+				expect(check(model, { size })).toEqual([]);
+			expect(check(model, { size: "7:3" })).toEqual(both("size", notListed));
+			expect(check(model, { size: "1024 X 768" })).toEqual(both("size", notListed));
+			expect(check(model, { size: "2300x1536" })).toEqual(
+				both("size", "has a side not divisible by 16"),
+			);
+			expect(check(model, { size: "3856x1088" })).toEqual(
+				both("size", "has a side over 3840 pixels"),
+			);
+			expect(check(model, { size: "2400x784" })).toEqual(
+				both("size", "has an aspect ratio over 3:1"),
+			);
+			expect(check(model, { size: "1008x640" })).toEqual(
+				both("size", "has fewer than 655,360 pixels"),
+			);
+			expect(check(model, { size: "3840x2176" })).toEqual(
+				both("size", "has more than 8,294,400 pixels"),
+			);
+		});
+		test("auto refuses 2K and 4K while the sources disagree, and takes 1K", () => {
+			expect(check(model, { size: "auto", resolution: "1K" })).toEqual([]);
+			for (const resolution of ["2K", "4K"])
+				expect(check(model, { size: "auto", resolution })).toEqual(
+					both(
+						"size",
+						"auto is billed at 1K, and Poyo.ai's sources disagree whether it takes 2K or 4K",
+					),
+				);
+			expect(check(model, { size: "16:9", resolution: "4K" })).toEqual([]);
+		});
+		test("transparent requires png or webp", () => {
+			for (const output_format of ["png", "webp"])
+				expect(check(model, { background: "transparent", output_format })).toEqual([]);
+			expect(check(model, { background: "transparent", output_format: "jpeg" })).toEqual(
+				both("background", "transparent requires png or webp output"),
+			);
+			expect(check(model, { background: "opaque", output_format: "jpeg" })).toEqual([]);
+		});
+	});
+
+	test.each(["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"])(
+		"%s: output_compression is refused unless the format is jpeg or webp",
+		(model) => {
+			for (const output_format of ["jpeg", "webp"])
+				expect(check(model, { output_format, output_compression: 80 })).toEqual([]);
+			expect(check(model, { output_format: "png", output_compression: 80 })).toEqual(
+				both("output_compression", "is allowed only with output_format jpeg or webp"),
+			);
+			expect(check(model, { output_format: "png" })).toEqual([]);
+		},
+	);
+
+	test.each(["mai-image-2.6", "mai-image-2.6-flash"])(
+		"%s: ratios or the documented custom range",
+		(model) => {
+			for (const size of ["1:1", "4:3", "16:9", "1536x1536", "3072x768"])
+				expect(check(model, { size })).toEqual([]);
+			expect(check(model, { size: "21:9" })).toEqual(both("size", notListed));
+			expect(check(model, { size: "1520x1536" })).toEqual(
+				both("size", "has a side not divisible by 32"),
+			);
+			expect(check(model, { size: "736x1024" })).toEqual(
+				both("size", "has a side under 768 pixels"),
+			);
+			expect(check(model, { size: "1568x1568" })).toEqual(
+				both("size", "has more than 2,359,296 pixels"),
+			);
+		},
+	);
+
+	test.each(["mai-image-2.7", "mai-image-2.7-flash"])(
+		"%s: ratios, custom range and transparent",
+		(model) => {
+			for (const size of ["1:1", "9:16", "2048x2048", "3072x1344"])
+				expect(check(model, { size })).toEqual([]);
+			expect(check(model, { size: "2040x2048" })).toEqual(
+				both("size", "has a side not divisible by 16"),
+			);
+			expect(check(model, { size: "752x1024" })).toEqual(
+				both("size", "has a side under 768 pixels"),
+			);
+			expect(check(model, { size: "2064x2048" })).toEqual(
+				both("size", "has more than 4,194,304 pixels"),
+			);
+			expect(check(model, { background: "transparent", output_format: "jpeg" })).toEqual(
+				both("background", "transparent requires png or webp output"),
+			);
+			expect(check(model, { background: "transparent", output_format: "webp" })).toEqual([]);
+		},
+	);
+
+	describe("Ideogram", () => {
+		const image = (urls: string[] = ["https://media.example/a.png"]) => ({ image_urls: urls });
+		test("ideogram-v4.5-edit: auto, the listed sizes and its custom range on a regular unmasked edit", () => {
+			const model = "ideogram-v4.5-edit";
+			const edit = (body: Record<string, unknown>) => check(model, { ...image(), ...body });
+			for (const size of ["auto", "1:1", "1:1 HD", "16:9", "2048x2048", "3072x512"])
+				expect(edit({ size, edit_precision: "regular" })).toEqual([]);
+			expect(edit({ size: "7:3" })).toEqual(both("size", notListed));
+			expect(edit({ size: "1024 X 768" })).toEqual(both("size", notListed));
+			expect(edit({ size: "1000x1024" })).toEqual(both("size", "has a side not divisible by 32"));
+			expect(edit({ size: "224x1024" })).toEqual(both("size", "has a side under 256 pixels"));
+			expect(edit({ size: "2080x2048" })).toEqual(both("size", "has more than 4,194,304 pixels"));
+			expect(edit({ size: "1600x256" })).toEqual(both("size", "has an aspect ratio over 6:1"));
+			// edit_precision high forces auto: listed ratios and custom sizes are both refused.
+			expect(edit({ size: "auto", edit_precision: "high" })).toEqual([]);
+			for (const size of ["16:9", "1024x1024"])
+				expect(edit({ size, edit_precision: "high" })).toEqual(
+					both("input", "allows only size auto with edit_precision high"),
+				);
+			// A mask forces auto and at most three references.
+			const mask = { mask_url: "https://media.example/m.png" };
+			expect(edit({ ...mask, size: "1024x1024" })).toEqual(
+				both("input", "allows only size auto with a mask"),
+			);
+			const four = Array.from({ length: 4 }, (_, i) => `https://media.example/r${i}.png`);
+			expect(edit({ ...mask, reference_image_urls: four })).toEqual(
+				both("input", "allows at most three reference images with a mask"),
+			);
+			expect(edit({ reference_image_urls: four })).toEqual([]);
+			// Only public URLs: a data URI is refused on every URL field (catalog pattern).
+			// The REST input's `format: uri` accepts a data URI; the catalog's pattern rule refuses it.
+			expect(edit({ image_urls: ["data:image/png;base64,AAAA"] })).toEqual([
+				"catalog: image_urls is a data:image URI, which Siluet never sends",
+			]);
+			expect(edit({ mask_url: "data:image/png;base64,AAAA" })).toContain(
+				"catalog: mask_url is a data:image URI, which Siluet never sends",
+			);
+		});
+		test.each(["ideogram-v4.6", "ideogram-v4.6-edit"])("%s: sizes and very_low", (model) => {
+			const edit = model.endsWith("-edit");
+			const body = (extra: Record<string, unknown>) =>
+				check(model, { ...(edit && image()), ...extra });
+			for (const size of ["auto", "1:1", "1:1 HD", "4:3", "16:9", "4096x4096", "4096x704"])
+				expect(body({ size })).toEqual([]);
+			expect(body({ size: "7:3" })).toEqual(both("size", notListed));
+			expect(body({ size: "1024 X 768" })).toEqual(both("size", notListed));
+			expect(body({ size: "1000x1024" })).toEqual(both("size", "has a side not divisible by 32"));
+			expect(body({ size: "224x1024" })).toEqual(both("size", "has a side under 256 pixels"));
+			expect(body({ size: "4128x4096" })).toEqual(both("size", "has a side over 4096 pixels"));
+			expect(body({ size: "4096x640" })).toEqual(both("size", "has an aspect ratio over 6:1"));
+			// very_low follows the documentation: refused only on an explicit size above 4,194,304 px.
+			for (const size of ["auto", "1:1", "1:1 HD", "16:9", "2048x2048"])
+				expect(body({ size, quality: "very_low" })).toEqual([]);
+			expect(body({ size: "2080x2048", quality: "very_low" })).toEqual(
+				both("quality", "very_low is not available above 4,194,304 pixels"),
+			);
+			expect(body({ size: "2080x2048", quality: "low" })).toEqual([]);
+		});
+		test("ideogram-v4.6-edit: high forces auto and refuses background; URLs keep the base64 form", () => {
+			const model = "ideogram-v4.6-edit";
+			const edit = (extra: Record<string, unknown>) => check(model, { ...image(), ...extra });
+			expect(edit({ size: "16:9", edit_precision: "regular", background: "transparent" })).toEqual(
+				[],
+			);
+			for (const size of ["16:9", "1024x1024"])
+				expect(edit({ size, edit_precision: "high" })).toEqual(
+					both("input", "allows only size auto with edit_precision high"),
+				);
+			expect(edit({ edit_precision: "high", background: "opaque" })).toEqual(
+				both("input", "refuses background with edit_precision high"),
+			);
+			expect(edit({ context_window: "auto" })).toEqual(
+				both("input", "needs mask_url and edit_precision high for context_window auto"),
+			);
+			expect(edit({ image_urls: ["data:image/png,AAAA"] })).toEqual(
+				both("image_urls", "does not match the data:image/<type>;base64, form"),
+			);
+			expect(edit({ image_urls: ["data:image/png;base64,AAAA"] })).toEqual(
+				both("image_urls", "is a data:image URI, which Siluet never sends"),
+			);
+			expect(edit({ reference_image_urls: ["data:image/png,AAAA"] })).toEqual(
+				both("reference_image_urls", "does not match the data:image/<type>;base64, form"),
+			);
+		});
+	});
+
+	test("minimax-h3-image: ten ratios, auto and custom sizes up to 20 MP within 1:3–3:1", () => {
+		for (const size of ["auto", "1:1", "21:9", "2560x1440", "5472x3648", "810x810"])
+			expect(check("minimax-h3-image", { size })).toEqual([]);
+		expect(check("minimax-h3-image", { size: "7:3" })).toEqual(both("size", notListed));
+		expect(check("minimax-h3-image", { size: "1024 X 768" })).toEqual(both("size", notListed));
+		expect(check("minimax-h3-image", { size: "800x800" })).toEqual(
+			both("size", "has fewer than 655,360 pixels"),
+		);
+		expect(check("minimax-h3-image", { size: "5480x3650" })).toEqual(
+			both("size", "has more than 20,000,000 pixels"),
+		);
+		expect(check("minimax-h3-image", { size: "3100x1024" })).toEqual(
+			both("size", "has an aspect ratio over 3:1"),
+		);
+	});
+
+	test("kling-4.0-image: enable_sequential true never goes with n: 1", () => {
+		expect(check("kling-4.0-image", { enable_sequential: false, n: 1 })).toEqual([]);
+		expect(check("kling-4.0-image", { enable_sequential: true, n: 1 })).toEqual(
+			both("input", "enable_sequential true needs n from 2 to 10"),
+		);
+		expect(check("kling-4.0-image", { enable_sequential: true, n: 4 })).toEqual([]);
+	});
+
+	test("a stale schema hash uncovers the construct again", () => {
+		const flare = row("gpt-image-2.5-flare");
+		const stale = reviewedRules.map((rule) =>
+			rule.schemaSha256 === flare.catalog.sha256 ? { ...rule, schemaSha256: "f".repeat(64) } : rule,
+		);
+		expect(validateBody(flare, { prompt: "A heron", size: "1:1" }, stale)).toContain(
+			'catalog: size is not offered: pattern "^(?:auto|1:1|2:3|3:2|4:3|3:4|4:5|5:4|16:9|9:16|21:9|\\\\s*\\\\d+\\\\s*[xX]\\\\s*\\\\d+\\\\s*)$"',
+		);
+	});
+});

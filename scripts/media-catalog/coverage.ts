@@ -11,6 +11,7 @@ import {
 	type Domain,
 	deriveRows,
 	envelopeValues,
+	excludedOn,
 	narrowedDomain,
 	undocumentedTierValues,
 } from "./derive";
@@ -334,6 +335,8 @@ export function optionObligations(
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
 	const domain = narrowedDomain(row, option, key.operation);
+	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice.
+	if (option.kind === "boolean" && domain.values?.length === 1) return [];
 	const disputed: CoverageItem[] = disputedTails(option).map(({ values }) => ({
 		...base,
 		values,
@@ -417,7 +420,27 @@ export function optionObligations(
 				reason: undocumentedTiers.reason,
 				question: undocumentedTiers.question,
 			});
-		if (option.custom) items.push({ ...base, values: "custom sizes", ...option.custom });
+		if (option.custom) {
+			const { state, reason, question, envelope: whole } = option.custom;
+			items.push({
+				...base,
+				values: "custom sizes",
+				state,
+				reason,
+				...(question !== undefined && { question }),
+				...(whole && { envelope: true as const }),
+			});
+		}
+		// A pair the sources dispute stays refused, and is unknown with question 8 and both quotes.
+		for (const pair of option.disputedCombinations ?? [])
+			items.push({
+				...base,
+				values: combinationLabel(pair),
+				state: "unknown",
+				reason: "Poyo.ai's sources disagree whether these values combine",
+				question: pair.question,
+				evidence: pair.quotes.join(" | "),
+			});
 		const split = [...withheld, ...stated];
 		const remaining = split.length
 			? { ...domain, values: domain.values?.filter((value) => !split.includes(value)) }
@@ -448,6 +471,22 @@ export function optionObligations(
 	items.push({ ...base, values, state: "pending", reason: `${slice}${note}` });
 	return items;
 }
+
+/** A combination as coverage names it: `size "auto" with resolution "2K", "4K"`. */
+const combinationLabel = ({
+	when,
+	refuses,
+}: NonNullable<DerivedOption["disputedCombinations"]>[number]) =>
+	[
+		Object.entries(when)
+			.map(([field, value]) => `${field} ${JSON.stringify(value)}`)
+			.join(", "),
+		Object.entries(refuses)
+			.map(
+				([field, values]) => `${field} ${values.map((value) => JSON.stringify(value)).join(", ")}`,
+			)
+			.join("; "),
+	].join(" with ");
 
 /** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
 export const elementsFamily = p3("character and object elements");
@@ -493,8 +532,11 @@ export function inputObligations(
 				reason: "G6b: more than 10 references",
 			});
 	}
+	const excluded = excludedOn(row, key.operation);
 	if (row.media === "image")
-		for (const input of row.inputs.filter((name) => /^(kling_)?elements$/.test(name)))
+		for (const input of row.inputs.filter(
+			(name) => /^(kling_)?elements$/.test(name) && !excluded.has(name),
+		))
 			items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
 	return items;
 }
@@ -548,7 +590,9 @@ export function coverage({
 					entry.key.operation === key.operation,
 			)?.offered;
 			const covered = key.verified ? "verified" : eligible ? "contract-covered" : null;
-			for (const option of row.options)
+			// A field a reviewed exclusion removes from this operation is not one of its options.
+			const excluded = excludedOn(row, key.operation);
+			for (const option of row.options.filter(({ field }) => !excluded.has(field)))
 				items.push(...optionObligations(key, row, option, choices, slice, covered));
 			items.push(...inputObligations(key, row, slice, covered));
 		} else if (key.verified)

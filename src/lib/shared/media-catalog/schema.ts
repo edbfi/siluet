@@ -4,6 +4,9 @@
 // required input or the whole schema keeps the row pending. Only a reviewed rule bound to the
 // schema's SHA-256 replaces a construct.
 
+import type { CustomRange } from "./custom-size";
+import type { ValueMatch } from "./queue-row";
+
 export type Schema = { readonly [keyword: string]: unknown };
 export type Body = { readonly [field: string]: unknown };
 
@@ -239,8 +242,13 @@ export type ReviewedRule = {
 	 * the keywords it names; every supported constraint beside them is still checked.
 	 */
 	readonly constructs: readonly string[];
-	/** The provider's words, a substring of the bound field's description. */
+	/**
+	 * The provider's words, a substring of the bound field's description, or of the description
+	 * at `quoteAt` when it is set.
+	 */
 	readonly quote: string;
+	/** Where the quote stands: a top-level property's description, or null for the schema's own. */
+	readonly quoteAt?: string | null;
 	/**
 	 * Further constraints the check applies, quoted from a reviewed model page at its SHA-256.
 	 * Derivation fails unless the page is pinned at that digest and its review records each quote.
@@ -259,11 +267,45 @@ export type ReviewedRule = {
 		readonly state: "pending" | "unknown";
 		readonly reason: string;
 		readonly question?: number;
+		/** The documented range crosses Gallery's limit: one envelope item takes the whole range. */
+		readonly envelope?: true;
+		/** The documented custom range, which the composer offers once the class is qualified. */
+		readonly range?: CustomRange;
 	};
 	/** Pairs the rule refuses together, which the composer disables: `when` one value, `refuses` others. */
 	readonly combinations?: readonly {
-		readonly when: Readonly<Record<string, unknown>>;
-		readonly refuses: Readonly<Record<string, readonly unknown[]>>;
+		readonly when: Readonly<Record<string, ValueMatch>>;
+		readonly refuses: Readonly<Record<string, readonly ValueMatch[]>>;
+		/** Poyo.ai's sources disagree whether the pair combines: refused, and unknown in coverage. */
+		readonly disputed?: DisputedCombination;
+	}[];
+	/** The operations on which the field is omitted when empty, as the provider says it may be. */
+	readonly optional?: readonly string[];
+	/** The documented value the composer starts on where the schemas state no shared default. */
+	readonly preselect?: string;
+};
+
+/**
+ * A combination Poyo.ai's sources dispute (spec, "Disputed domains"): the schema's words on the
+ * rule's own field at the rule's hash, the catalog billing note at the row's price basis, the
+ * pinned docs pages that agree with the schema, and rendered pages recorded without a hash.
+ */
+export type DisputedCombination = {
+	readonly question: 8;
+	readonly schema: string;
+	readonly billing: { readonly sha256: string; readonly quote: string };
+	/** Docs pages pinned in page-reviews.json, each recording the quote under `disputed`. */
+	readonly docs: readonly {
+		readonly model: string;
+		readonly url: string;
+		readonly sha256: string;
+	}[];
+	/** Pages read but not pinned: rendered generation pages and `llms.txt`. */
+	readonly pages: readonly {
+		readonly url: string;
+		readonly accessedAt: string;
+		readonly quote: string;
+		readonly sha256?: string;
 	}[];
 };
 

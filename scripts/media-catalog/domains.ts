@@ -4,21 +4,49 @@
 import {
 	documentedTiers,
 	galleryEnvelope,
+	type ReviewedFieldExclusion,
 	type ReviewedOverride,
+	reviewedFieldExclusions,
 	reviewedOverrides,
+	reviewedRules,
 	undocumentedTiers,
 } from "../../src/lib/shared/media-catalog/rules";
+import type { ReviewedRule } from "../../src/lib/shared/media-catalog/schema";
 import type { DerivedOption, DerivedRow, Domain } from "./derive";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** The documented domain of one option on one operation, after the reviewed value overrides. */
+/**
+ * The documented domain of one option on one operation: a boolean's two values, the listed values
+ * of each construct-less rule bound to the row's catalog or REST schema on that field, then the
+ * reviewed value overrides.
+ */
 export function narrowedDomain(
-	row: Pick<DerivedRow, "model" | "catalog">,
+	row: Pick<DerivedRow, "model" | "catalog" | "rest">,
 	option: DerivedOption,
 	operation: string,
 	overrides: readonly ReviewedOverride[] = reviewedOverrides,
+	rules: readonly ReviewedRule[] = reviewedRules,
 ): Domain {
+	let domain: Domain =
+		option.kind === "boolean" ? { ...option.domain, values: [false, true] } : option.domain;
+	// A rule kind already projects its rules' values; any other kind takes them here.
+	const listed =
+		option.kind === "rule"
+			? []
+			: rules.filter(
+					(rule) =>
+						rule.field === option.field &&
+						rule.values &&
+						rule.schemaSha256 === (rule.source === "catalog" ? row.catalog : row.rest),
+				);
+	if (listed.length && domain.values)
+		domain = {
+			...domain,
+			values: domain.values.filter((value) =>
+				listed.every((rule) => rule.values?.includes(value as string)),
+			),
+		};
 	const excludes = overrides
 		.filter(
 			(override) =>
@@ -28,11 +56,30 @@ export function narrowedDomain(
 				override.schemaSha256 === row.catalog,
 		)
 		.flatMap(({ excludes }) => excludes);
-	if (!excludes.length || !option.domain.values) return option.domain;
-	return {
-		...option.domain,
-		values: option.domain.values.filter((value) => !excludes.includes(value)),
-	};
+	if (!excludes.length || !domain.values) return domain;
+	return { ...domain, values: domain.values.filter((value) => !excludes.includes(value)) };
+}
+
+/**
+ * The fields a reviewed exclusion removes from one operation of a row, bound to its catalog hash.
+ * An exclusion that covers every operation already left the row; one that covers only some stays
+ * in `row.options` or `row.inputs`, and coverage, the queue rows and the cross-check filter it.
+ */
+export function excludedOn(
+	row: Pick<DerivedRow, "model" | "catalog">,
+	operation: string,
+	exclusions: readonly ReviewedFieldExclusion[] = reviewedFieldExclusions,
+) {
+	return new Set(
+		exclusions
+			.filter(
+				(exclusion) =>
+					exclusion.model === row.model &&
+					exclusion.operation === operation &&
+					exclusion.schemaSha256 === row.catalog,
+			)
+			.map(({ field }) => field),
+	);
 }
 
 /** Values of one option that a Siluet envelope withholds until a later slice raises it. */
@@ -82,7 +129,7 @@ export function undocumentedTierValues(
 
 /** What the composer may offer on one operation: the narrowed domain, less envelope values. */
 export function offeredDomain(
-	row: Pick<DerivedRow, "model" | "catalog" | "media">,
+	row: Pick<DerivedRow, "model" | "catalog" | "rest" | "media">,
 	option: DerivedOption,
 	operation: string,
 ): Domain {

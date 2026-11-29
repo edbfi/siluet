@@ -166,10 +166,11 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// undocumented 4K tiers move from the envelope to question 11 (0), and each G13b split adds
 	// an item (+2).
 	expect(result.blocking.envelope).toBe(15 - 14 + 2);
-	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9.
+	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
+	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	expect(result.blocking.withoutPath).toBe(144 + 12 + 6);
-	expect(result.blocking.pending).toBe(1974 - 6);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2);
+	expect(result.blocking.pending).toBe(1974 - 6 - 7);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -880,4 +881,56 @@ test("Kling image rows carry a P3 elements item on each key; video rows wait for
 			"P3 · character and object elements",
 		],
 	]);
+});
+
+test("a disputed pair is one question-8 item, emitted only once its key has a covered path", () => {
+	const flare = rows.find((row) => row.model === "gpt-image-2.5-flare") as DerivedRow;
+	const size = flare.options.find((option) => option.field === "size") as DerivedOption;
+	const key = {
+		provider: "poyo" as const,
+		model: "gpt-image-2.5-flare",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+		verified: false,
+	};
+	// Before the row projects, the size option is one pending item, with no question-8 item.
+	expect(
+		optionObligations(key, flare, size, undefined, "G6").map(({ state, question }) => [
+			state,
+			question,
+		]),
+	).toEqual([["pending", undefined]]);
+	// An injected covered path emits the pair beside the offered values and the custom branch.
+	const offered = { size: { values: size.domain.values ?? [] } };
+	const items = optionObligations(key, flare, size, offered, "G6", "contract-covered");
+	expect(items.map(({ values, state, question }) => [values, state, question])).toEqual([
+		["custom sizes", "pending", undefined],
+		['size "auto" with resolution "2K", "4K"', "unknown", 8],
+		[range(size), "contract-covered", undefined],
+	]);
+	const pair = items.find((item) => item.question === 8);
+	expect(pair?.evidence).toContain("schema: auto lets the model choose the size at any resolution");
+	expect(pair?.evidence).toContain("billing: auto size only supports 1K");
+});
+const range = (option: DerivedOption) =>
+	(option.domain.values ?? []).map((value) => JSON.stringify(value)).join(", ");
+
+test("a boolean narrowed to one value and an excluded option add no obligation on that operation", () => {
+	const kling = result.items.filter(
+		(item) => item.model === "kling-4.0-image" && item.option === "enable_sequential",
+	);
+	expect(kling.map(({ operation }) => operation)).toEqual(["sequential-image-set"]);
+	const excluded = (model: string, option: string) =>
+		result.items.filter(
+			(item) =>
+				item.model === model && item.option === option && item.operation === "reference-image-edit",
+		);
+	expect(excluded("minimax-h3-image", "enable_prompt_expansion")).toEqual([]);
+	expect(excluded("mai-image-2.6", "size")).toEqual([]);
+	expect(excluded("mai-image-2.6-flash", "resolution")).toEqual([]);
+	expect(
+		result.items.filter(
+			(item) => item.model === "minimax-h3-image" && item.option === "enable_prompt_expansion",
+		).length,
+	).toBe(1);
 });

@@ -432,3 +432,59 @@ test("a prompt whose limit still needs its model page read keeps the row pending
 	};
 	expect(queueRow(unread)).toBe("no documented limit: read the model page");
 });
+
+test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit preselects", () => {
+	const derived = (model: string) =>
+		rows.find((candidate) => candidate.model === model) as DerivedRow;
+	// Built from the derived rows directly: closed-absent rows join the projection only in T6.
+	const built = (
+		model: string,
+		operation: "text-to-image" | "reference-image-edit" = "text-to-image",
+	) => {
+		const made = queueRow(derived(model), operation);
+		if (typeof made === "string") throw new Error(`${model} ${operation}: ${made}`);
+		return made;
+	};
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const kling = built("kling-4.0-image", operation);
+		expect(kling.fixed).toEqual({ enable_sequential: false });
+		expect(kling.fields.map(({ wire }) => wire)).not.toContain("enable_sequential");
+	}
+	const flare = built("gpt-image-2.6-flare");
+	const field = (name: string) => flare.fields.find(({ wire }) => wire === name);
+	expect(field("output_compression")).toEqual({
+		wire: "output_compression",
+		kind: "integer",
+		min: 0,
+		max: 100,
+		optional: true,
+	});
+	expect(field("complexity")?.preselect).toBe("high");
+	expect(field("moderation")?.preselect).toBe("auto");
+	expect(flare.combinations).toContainEqual({
+		when: { output_format: "png" },
+		refuses: { output_compression: [{ any: true }] },
+	});
+	expect(built("ideogram-v4.6").fields.find(({ wire }) => wire === "background")).toEqual({
+		wire: "background",
+		kind: "enum",
+		values: ["transparent", "opaque"],
+		optional: true,
+	});
+	expect(built("mai-image-2.7", edit).fields.find(({ wire }) => wire === "size")?.optional).toBe(
+		true,
+	);
+	expect(
+		built("mai-image-2.7").fields.find(({ wire }) => wire === "size")?.optional,
+	).toBeUndefined();
+	// A field an exclusion removes from the edit is never sent there.
+	expect(built("mai-image-2.6", edit).fields.map(({ wire }) => wire)).toEqual([
+		"enable_web_search",
+	]);
+	expect(built("minimax-h3-image", edit).fields.map(({ wire }) => wire)).not.toContain(
+		"enable_prompt_expansion",
+	);
+	// A row without a fixed value carries no `fixed`, so G5's contract digests are unchanged.
+	expect(built("mai-image-2.7").fixed).toBeUndefined();
+	for (const entry of projection.rows) expect(entry.fixed).toBeUndefined();
+});
