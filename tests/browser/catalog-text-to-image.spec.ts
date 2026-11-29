@@ -16,7 +16,13 @@ type Body = { model: string; input: Record<string, unknown> };
  * A derived text-to-image row from Queue to a verified Save, then reopened from Gallery after a
  * restart with the provider offline. `compose` fills the row's own fields after the prompt.
  */
-async function journey(page: Page, model: string, prompt: string, compose: () => Promise<void>) {
+async function journey(
+	page: Page,
+	model: string,
+	prompt: string,
+	compose: () => Promise<void>,
+	cost: "unknown" | "bundled",
+) {
 	const directory = await createOwnerDirectory();
 	const submitted: Body[] = [];
 	const respond = jobResponses();
@@ -51,8 +57,15 @@ async function journey(page: Page, model: string, prompt: string, compose: () =>
 		const review = page.getByRole("region", { name: "Review request" });
 		await review.getByRole("button", { name: "Review request" }).click();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		await expect(queue).toBeDisabled();
-		await review.getByLabel("I accept the unknown cost of this request.").check();
+		// A bundled-basis row is priced until the bundled feed expires, then Review asks consent; a
+		// row the feed never prices always asks.
+		const consent = review.getByLabel("I accept the unknown cost of this request.");
+		await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
+		if (cost === "unknown") await expect(consent).toBeVisible();
+		if (await consent.count()) {
+			await expect(queue).toBeDisabled();
+			await consent.check();
+		}
 		await queue.click();
 		await expect(page).toHaveURL(/\/jobs/);
 		const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
@@ -89,24 +102,30 @@ test("Qwen Image 2.1 queues once with its boolean and seed, saves the verified i
 	test.setTimeout(90_000);
 	page.setDefaultTimeout(12_000);
 	const prompt = "A glass lantern on a mossy stone, morning mist";
-	const body = await journey(page, "qwen-image-2.1", prompt, async () => {
-		const background = page.getByLabel("Background", { exact: true });
-		const format = page.getByLabel("Output format", { exact: true });
-		await expect(format.locator("option")).toHaveText(["PNG", "WEBP", "JPEG"]);
-		// The combination rule disables jpeg while the background is transparent.
-		await background.selectOption("transparent");
-		await expect(format.locator('option[value="jpeg"]')).toBeDisabled();
-		await background.selectOption("opaque");
-		await expect(format.locator('option[value="jpeg"]')).toBeEnabled();
-		const extend = page.getByRole("checkbox", { name: "Prompt extend" });
-		await expect(extend).toBeChecked();
-		await extend.uncheck();
-		await page.getByLabel("Seed (optional)", { exact: true }).fill("42");
-		// `auto` follows a reference image, so text-to-image never offers it.
-		await expect(
-			page.getByLabel("Size", { exact: true }).locator('option[value="auto"]'),
-		).toHaveCount(0);
-	});
+	const body = await journey(
+		page,
+		"qwen-image-2.1",
+		prompt,
+		async () => {
+			const background = page.getByLabel("Background", { exact: true });
+			const format = page.getByLabel("Output format", { exact: true });
+			await expect(format.locator("option")).toHaveText(["PNG", "WEBP", "JPEG"]);
+			// The combination rule disables jpeg while the background is transparent.
+			await background.selectOption("transparent");
+			await expect(format.locator('option[value="jpeg"]')).toBeDisabled();
+			await background.selectOption("opaque");
+			await expect(format.locator('option[value="jpeg"]')).toBeEnabled();
+			const extend = page.getByRole("checkbox", { name: "Prompt extend" });
+			await expect(extend).toBeChecked();
+			await extend.uncheck();
+			await page.getByLabel("Seed (optional)", { exact: true }).fill("42");
+			// `auto` follows a reference image, so text-to-image never offers it.
+			await expect(
+				page.getByLabel("Size", { exact: true }).locator('option[value="auto"]'),
+			).toHaveCount(0);
+		},
+		"bundled",
+	);
 	expect(body).toEqual({
 		model: "qwen-image-2.1",
 		input: {
@@ -128,18 +147,24 @@ test("flux-dev queues once after its disclosure, access note and unknown-price c
 	test.setTimeout(90_000);
 	page.setDefaultTimeout(12_000);
 	const prompt = "A paper crane on a windowsill at dawn";
-	const body = await journey(page, "flux-dev", prompt, async () => {
-		const review = page.getByRole("region", { name: "Review request" });
-		// Open-absent: Review binds the disclosure and says nothing about a declared field.
-		await expect(review.getByRole("list", { name: "Provider disclosure" })).toHaveText(
-			d4Disclosure("poyo"),
-		);
-		await expect(review.getByText(poyoAccessNote)).toBeVisible();
-		await expect(review.getByText("declares")).toHaveCount(0);
-		await expect(
-			review.getByText("Unknown. No local rate is available for this request."),
-		).toBeVisible();
-	});
+	const body = await journey(
+		page,
+		"flux-dev",
+		prompt,
+		async () => {
+			const review = page.getByRole("region", { name: "Review request" });
+			// Open-absent: Review binds the disclosure and says nothing about a declared field.
+			await expect(review.getByRole("list", { name: "Provider disclosure" })).toHaveText(
+				d4Disclosure("poyo"),
+			);
+			await expect(review.getByText(poyoAccessNote)).toBeVisible();
+			await expect(review.getByText("declares")).toHaveCount(0);
+			await expect(
+				review.getByText("Unknown. No local rate is available for this request."),
+			).toBeVisible();
+		},
+		"unknown",
+	);
 	expect(body).toEqual({
 		model: "flux-dev",
 		input: { prompt, output_format: "png", n: 1, enable_safety_checker: false },

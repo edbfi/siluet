@@ -110,7 +110,7 @@ function publisher(sandbox: string, local: string) {
 }
 
 test("the bundled v2 feed decodes unchanged and passes the publisher's validator", () => {
-	// Compare structurally, so the bundle keeps its reviewable key order.
+	// The bundle is the published canonical JSON; compare decoded structure, not key order.
 	expect<unknown>(decodeToapisPricingFeed(shippedToapis)).toEqual(shippedToapis);
 	const output = Bun.spawnSync(
 		[

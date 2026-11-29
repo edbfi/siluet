@@ -169,7 +169,11 @@ function seedV2(feed: unknown, v1 = bundledV1) {
 
 test("bundles snapshots accepted by the shared feed decoders", () => {
 	expect(JSON.stringify(decodePricingFeed(shippedV1))).toBe(JSON.stringify(shippedV1));
-	expect(JSON.stringify(decodePoyoV2Feed(shippedV2))).toBe(JSON.stringify(shippedV2));
+	// The v2 feed is bundled as published: canonical JSON, which the decoder keeps whole.
+	expect(canonicalJson(decodePoyoV2Feed(shippedV2))).toBe(canonicalJson(shippedV2));
+	expect(readFileSync(resolve(import.meta.dir, "../../pricing/v2/poyo.json"), "utf8")).toBe(
+		`${canonicalJson(shippedV2)}\n`,
+	);
 });
 
 describe("PoYo v2 publication", () => {

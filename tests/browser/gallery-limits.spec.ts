@@ -152,8 +152,12 @@ async function queueDerived(page: Page, origin: string, model: string, resolutio
 	await review.getByRole("button", { name: "Review request" }).click();
 	// No request bounds a derived row's output, so Review states Gallery's 20 MP limit.
 	await expect(review.getByText(galleryStatement)).toBeVisible();
-	await review.getByLabel("I accept the unknown cost of this request.").check();
-	await review.getByRole("button", { name: "Queue 1 request" }).click();
+	// The bundled basis prices these rows until the bundled feed expires; then Review asks consent.
+	const queue = review.getByRole("button", { name: "Queue 1 request" });
+	const consent = review.getByLabel("I accept the unknown cost of this request.");
+	await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
+	if (await consent.count()) await consent.check();
+	await queue.click();
 	await expect(page).toHaveURL(/\/jobs/);
 	const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 	await expect(open).toBeVisible({ timeout: 60_000 });
