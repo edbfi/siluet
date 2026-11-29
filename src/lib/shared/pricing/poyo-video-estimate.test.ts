@@ -37,16 +37,28 @@ test("5 s/768p = 80", () => {
 	});
 });
 
+// A feed carrying a 1080p rate, as G7b will publish it; the collector keeps 480p and 768p until then.
+const with1080p = {
+	...h3Feed,
+	rates: {
+		...h3Feed.rates,
+		"h3-max": {
+			kind: "per-second-by-resolution",
+			resolutions: { ...h3Feed.rates["h3-max"].resolutions, "1080p": "32" },
+		},
+	},
+};
+
 test.each([
 	[5, "480p", "50"],
 	[10, "480p", "100"],
 	[10, "768p", "160"],
 	[7, "768p", "112"],
-	// G7: Poyo.ai's documented 11–15 s and 1080p, quoted from the h3-max rate.
+	// G7: Poyo.ai's documented 11–15 s, and 1080p from a feed that carries its rate.
 	[15, "768p", "240"],
 	[10, "1080p", "320"],
 ])("%i s at %s = %s credits", (duration, resolution, credits) => {
-	expect(estimatePrice(h3Feed, withOptions({ duration, resolution }), at)).toMatchObject({
+	expect(estimatePrice(with1080p, withOptions({ duration, resolution }), at)).toMatchObject({
 		status: "known",
 		perRequest: credits,
 	});
@@ -82,6 +94,12 @@ describe("inputs are checked before the clock and the feed", () => {
 				reason: "unsupported-input",
 			});
 	});
+});
+
+test("1080p has no estimate from a feed without its rate", () => {
+	expect(
+		estimatePrice(h3Feed, withOptions({ duration: 10, resolution: "1080p" }), at),
+	).toMatchObject({ status: "unknown" });
 });
 
 test("an unknown total when the feed is missing, v1-only, expired or lacks the rate", () => {

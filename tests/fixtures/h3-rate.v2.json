@@ -22,8 +22,7 @@
 			"kind": "per-second-by-resolution",
 			"resolutions": {
 				"480p": "10",
-				"768p": "16",
-				"1080p": "32"
+				"768p": "16"
 			}
 		}
 	}

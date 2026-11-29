@@ -485,11 +485,20 @@ test("without an h3-max rate the server issues unknown terms that queue once onl
 });
 
 test("the bundled feed quotes 480p and 768p and asks consent at 1080p until a feed carries that rate", async () => {
-	// The bundled v2 feed predates the collector's 1080p rate; the fixture feed carries it.
+	// The bundled v2 feed has no 1080p rate, and nor does the collector until G7b; a feed that
+	// carries one quotes it.
+	const h3 = h3Feed.rates["h3-max"];
+	const with1080p = {
+		...h3Feed,
+		rates: {
+			...h3Feed.rates,
+			"h3-max": { ...h3, resolutions: { ...h3.resolutions, "1080p": "32" } },
+		},
+	};
 	now = Date.parse(bundledPoyoFeed.sourceDate) + 3_600_000;
 	for (const [feed, quoted] of [
 		[bundledPoyoFeed, ["480p", "768p"]],
-		[h3Feed, ["480p", "768p", "1080p"]],
+		[with1080p, ["480p", "768p", "1080p"]],
 	] as const) {
 		const quotes: readonly string[] = quoted;
 		const seen = calls();
