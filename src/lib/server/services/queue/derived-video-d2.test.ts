@@ -212,7 +212,7 @@ test("wan2.5-text-to-video is verified for free text under the 4,000-byte envelo
 		"wan2.5-text-to-video is verified on Poyo.ai for free text options.",
 	);
 	runtime = await open();
-	const over = { ...negative, negative_prompt: "é".repeat(2000) + "x" };
+	const over = { ...negative, negative_prompt: `${"é".repeat(2000)}x` };
 	expect(parseDerivedVideoRequest(request(over), "review")).not.toBeNull();
 	expect(
 		await runtime.queue.review("owner", parseDerivedVideoRequest(request(over), "review") as never),

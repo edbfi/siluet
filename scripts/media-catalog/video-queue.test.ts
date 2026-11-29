@@ -28,9 +28,6 @@ const rows = deriveRows();
 const row = (model: string) => rows.find((candidate) => candidate.model === model) as DerivedRow;
 const projection = queueProjection(rows);
 const queued = projection.rows.filter((entry) => entry.key.operation === "text-to-video");
-const pending = (model: string) =>
-	projection.pending.find((entry) => entry.model === model && entry.operation === "text-to-video")
-		?.reason;
 const derive = (model: string, changes: Partial<RowSources>) =>
 	deriveRow(
 		ledger.providers.poyo.rows.find((candidate) => candidate.ids.includes(model)) as LedgerRow,
