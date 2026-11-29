@@ -698,16 +698,81 @@ describe("fixture rows", () => {
 			expect(clip.outputPending).toBeUndefined();
 			expect(clip.counts).toBeUndefined();
 		});
-		test("mask edits and closed-schema text-to-image are left to their own slices", () => {
+		test("closed-absent text-to-image and edits are evaluated; masks, sets, SVG and GIF are not", () => {
 			const closed = { ...declared, properties: { prompt }, additionalProperties: false };
-			const masked = { ...ledgerRow, operations: ["mask-image-edit"] };
-			expect(deriveRow(masked, "fixture", entry(declared), none).outputPending).toBeUndefined();
-			expect(deriveRow(ledgerRow, "fixture", entry(closed), none).outputPending).toBeUndefined();
-			// Background removal is evaluated even on a closed schema: its row is placed by G5.
+			const missing = "no evidence of one output";
+			expect(deriveRow(both, "fixture", entry(closed), none).outputPending).toEqual({
+				"text-to-image": missing,
+				"reference-image-edit": missing,
+			});
+			for (const operation of [
+				"mask-image-edit",
+				"localized-mask-image-edit",
+				"sequential-image-set",
+				"text-to-svg",
+				"text-to-gif",
+			]) {
+				const later = { ...ledgerRow, operations: [operation] };
+				expect(deriveRow(later, "fixture", entry(closed), none).outputPending).toBeUndefined();
+				expect(deriveRow(later, "fixture", entry(declared), none).outputPending).toBeUndefined();
+			}
 			const removal = { ...ledgerRow, operations: ["image-background-removal"] };
 			expect(deriveRow(removal, "fixture", entry(closed), none).outputPending).toEqual({
-				"image-background-removal": "no evidence of one output",
+				"image-background-removal": missing,
 			});
+		});
+		test("a schema note binds its source's top-level description at that schema's digest", () => {
+			const described = { ...declared, description: "Generate one image, or edit references." };
+			const digest = sha256(canonicalJson(described));
+			const schemaNote = (sha: string, quote = "Generate one image", source = "catalog") => ({
+				model: "fixture",
+				operation: "text-to-image",
+				quote,
+				source: { kind: "schema" as const, source: source as "catalog" | "rest", sha256: sha },
+			});
+			const at = (notes: RowSources["outputNotes"]) =>
+				deriveRow(both, "fixture", entry(described), { ...none, outputNotes: notes });
+			// It qualifies only its own operation.
+			expect(at([schemaNote(digest)]).counts).toEqual({ "text-to-image": null });
+			expect(at([schemaNote(digest)]).outputPending).toEqual({
+				"reference-image-edit": "no evidence of one output",
+			});
+			// A changed schema makes it stale; a quote the description lacks fails.
+			expect(at([schemaNote("c".repeat(64))]).counts).toBeUndefined();
+			expect(() => at([schemaNote(digest, "Generate two images")])).toThrow(
+				"The fixture text-to-image output note quotes text its source lacks",
+			);
+			// A REST note binds the OpenAPI input's digest, never the catalog's.
+			expect(at([schemaNote(digest, undefined, "rest")]).counts).toBeUndefined();
+			const rest = deriveRow(both, "fixture", entry(declared), {
+				...withApi(described),
+				outputNotes: [schemaNote("api", undefined, "rest")],
+			});
+			expect(rest.counts).toEqual({ "text-to-image": null });
+		});
+		test("a billing note binds the catalog entry's billing statement at the row's price basis", () => {
+			const billing = {
+				type: "fixed",
+				formula: "credits per request; each request returns exactly one image",
+			};
+			const basis = sha256(canonicalJson({ billing, input_schema: declared }));
+			const billingNote = (sha: string, quote = "each request returns exactly one image") => ({
+				model: "fixture",
+				operation: "text-to-image",
+				quote,
+				source: { kind: "billing" as const, sha256: sha },
+			});
+			const at = (notes: RowSources["outputNotes"], extra: Partial<CatalogEntry> = { billing }) =>
+				deriveRow(ledgerRow, "fixture", entry(declared, extra), { ...none, outputNotes: notes });
+			expect(at([billingNote(basis)]).counts).toEqual({ "text-to-image": null });
+			expect(at([billingNote(basis)]).basis).toBe(basis);
+			// A changed billing record changes the basis, so the note is stale.
+			expect(
+				at([billingNote(basis)], { billing: { ...billing, credits: 2 } }).outputPending,
+			).toEqual({ "text-to-image": "no evidence of one output" });
+			expect(() => at([billingNote(basis, "returns two images")])).toThrow(
+				"The fixture text-to-image output note quotes text its source lacks",
+			);
 		});
 	});
 	test("a field only one source owns is never found on the other's prototype", () => {
@@ -825,11 +890,71 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		});
 	// Output reasons never enter a row's own pending list.
 	for (const candidate of rows) expect(candidate.pending.join()).not.toContain("one output");
-	// Verified representatives keep their reviewed descriptors; closed-schema rows wait for G6.
-	for (const model of ["z-image", "seedream-5.5", "mai-image-2.7", "gpt-image-2.5-fixed"]) {
+	// Verified representatives keep their reviewed descriptors.
+	for (const model of ["z-image", "seedream-5.5"]) {
 		expect(row(model)?.outputPending).toBeUndefined();
 		expect(row(model)?.counts).toBeUndefined();
 	}
+});
+
+test("closed-absent image rows carry their own one-output evidence per operation (G6)", () => {
+	const row = (model: string) => rows.find((candidate) => candidate.model === model);
+	const edit = "reference-image-edit";
+	// "Number of output images" or a reviewed count note: n: 1 on each mode.
+	for (const model of ["ideogram-v4.5", "ideogram-v4.6"])
+		expect(row(model)?.counts).toEqual({ "text-to-image": 1 });
+	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
+		expect(row(model)?.counts).toEqual({ [edit]: 1 });
+	expect(row("kling-4.0-image")?.counts).toEqual({ "text-to-image": 1, [edit]: 1 });
+	// "generates one image from a prompt" and "Generate one image, or …": generation only. Each
+	// edit is unknown with question 9.
+	for (const version of [
+		"2.5-flare",
+		"2.5-sunburst",
+		"2.6-flare",
+		"2.6-sunburst",
+		"2.5-fixed",
+		"2.6-fixed",
+	]) {
+		expect(row(`gpt-image-${version}`)?.counts).toEqual({ "text-to-image": null });
+		expect(row(`gpt-image-${version}`)?.outputPending).toEqual({
+			[edit]: "no evidence of one output: question 9",
+		});
+	}
+	// "Generate one [PNG] image. With image_urls, edit or combine the reference images." covers both.
+	for (const model of [
+		"mai-image-2.6",
+		"mai-image-2.6-flash",
+		"mai-image-2.7",
+		"mai-image-2.7-flash",
+		"minimax-h3-image",
+	]) {
+		expect(row(model)?.counts).toEqual({ "text-to-image": null, [edit]: null });
+		expect(row(model)?.outputPending).toBeUndefined();
+	}
+	// MAI Image 2.6 states its PNG and has no output_format option.
+	for (const model of ["mai-image-2.6", "mai-image-2.6-flash"])
+		expect(row(model)?.expected).toEqual({ "text-to-image": "png", [edit]: "png" });
+	expect(row("mai-image-2.7")?.expected).toBeUndefined();
+	// Recraft's catalog billing statement, bound by its price basis.
+	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"])
+		expect(row(model)?.counts).toEqual({ "text-to-image": null });
+	// Nano Banana 2.1's page was read and is silent on the count of both modes.
+	const silent = "no evidence of one output (page reviewed, silent)";
+	expect(row("nano-banana-2.1")?.outputPending).toEqual({
+		"text-to-image": silent,
+		[edit]: silent,
+	});
+	// Long images, SVG, GIF, masks and sets are not evaluated.
+	for (const model of [
+		"kling-4.0-long-image",
+		"recraft-v4.1-vector",
+		"ideogram-vector-1.0/text-to-vector",
+	]) {
+		expect(row(model)?.counts).toBeUndefined();
+		expect(row(model)?.outputPending).toBeUndefined();
+	}
+	expect(Object.keys(row("gpt-image-2.6-flare")?.counts ?? {})).toEqual(["text-to-image"]);
 });
 
 describe("model-scoped narrowings", () => {

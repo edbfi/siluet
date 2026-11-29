@@ -350,15 +350,32 @@ const verifiedModels = new Set<string>(
 const queueing = new Set(queueingD4);
 /**
  * The image operations whose output count derive evaluates: text-to-image and reference edits on
- * a queueing D4 state, and background removal whatever its D4 state (G5 places bria-rmbg-3.0;
- * G6 queues it). Mask edits, image sets and other closed-schema rows wait for their own slices.
+ * a queueing D4 state or closed-absent (G6), and background removal whatever its D4 state. Mask
+ * edits, image sets, SVG and GIF wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
 	return (
-		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
+		(operation === "text-to-image" || operation === "reference-image-edit") &&
+		(queueing.has(d4) || d4 === "closed-absent")
 	);
 }
+
+/** Every string at any depth of a catalog entry's billing record. */
+const billingText = (value: unknown): string[] =>
+	typeof value === "string"
+		? [value]
+		: value && typeof value === "object"
+			? Object.values(value).flatMap(billingText)
+			: [];
+
+/** What a one-output note may bind besides the projected specs and pages: the row's own sources. */
+type RowEvidence = {
+	readonly catalog: { readonly schema: Schema; readonly sha256: string } | null;
+	readonly rest: { readonly schema: Schema; readonly sha256: string } | null;
+	readonly basis: string | null;
+	readonly billing: unknown;
+};
 
 /**
  * A schema's top-level `allOf` branches of the form `not {A: one value, B: values}` with both
@@ -401,16 +418,21 @@ function noted(
 	model: string,
 	operation: string,
 	{ outputNotes: notes = [], descriptions = {}, manifest = {}, pages = {} }: RowSources,
+	row: RowEvidence,
 ) {
 	return notes.find((note) => {
 		if (note.model !== model || note.operation !== operation) return false;
 		const { source } = note;
-		const [digest, text] =
+		const [digest, texts]: [string | null | undefined, unknown[]] =
 			source.kind === "openapi-info"
-				? [manifest[source.spec], descriptions[source.spec]]
-				: [pages[source.url]?.sha256, pages[source.url]?.outputs[model]?.[operation]];
+				? [manifest[source.spec], [descriptions[source.spec]]]
+				: source.kind === "page"
+					? [pages[source.url]?.sha256, [pages[source.url]?.outputs[model]?.[operation]]]
+					: source.kind === "schema"
+						? [row[source.source]?.sha256, [row[source.source]?.schema.description]]
+						: [row.basis, billingText(row.billing)];
 		if (digest !== source.sha256) return false;
-		if (typeof text !== "string" || !text.includes(note.quote) || !note.quote)
+		if (!note.quote || !texts.some((text) => typeof text === "string" && text.includes(note.quote)))
 			throw new Error(`The ${model} ${operation} output note quotes text its source lacks.`);
 		return true;
 	});
@@ -639,6 +661,15 @@ export function deriveRow(
 	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
 	// 1, or a note that the mode returns one output. Each evaluated operation without either takes
 	// its own reason, so an edit without evidence never holds back the row's text-to-image.
+	const basis = entry
+		? sha256(canonicalJson({ billing: entry.billing, input_schema: entry.input_schema }))
+		: null;
+	const evidence: RowEvidence = {
+		catalog: catalogSchema && catalogSha ? { schema: catalogSchema, sha256: catalogSha } : null,
+		rest: apiSchema && api ? { schema: apiSchema, sha256: api.input } : null,
+		basis,
+		billing: entry?.billing,
+	};
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
 	const expected: Record<string, "png"> = {};
@@ -652,7 +683,7 @@ export function deriveRow(
 		for (const operation of row.operations) {
 			if (!evaluatesOutput(operation, d4.d4)) continue;
 			const key = `${model} ${operation}`;
-			const note = accepts ? undefined : noted(model, operation, sources);
+			const note = accepts ? undefined : noted(model, operation, sources, evidence);
 			if (note?.expected) expected[operation] = note.expected;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
@@ -701,9 +732,7 @@ export function deriveRow(
 		catalog: catalogSha,
 		rest: api?.input ?? null,
 		spec: api?.spec ?? null,
-		basis: entry
-			? sha256(canonicalJson({ billing: entry.billing, input_schema: entry.input_schema }))
-			: null,
+		basis,
 		d4,
 		pending,
 		...(Object.keys(counts).length && { counts }),

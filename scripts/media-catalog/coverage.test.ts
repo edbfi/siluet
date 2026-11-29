@@ -78,13 +78,16 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(result.tagBlocking).toBe(result.items.length - unblocked);
 	expect(result.blocking.unknownWithoutQuestion).toBe(0);
 	expect(result.blocking.unsupportedWithoutEvidence).toBe(0);
-	// The two question-9 edits, and the four wan3.0-video keys held by an evidence question.
+	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
 	expect(
 		result.items
 			.filter((item) => item.option === undefined && item.state === "unknown")
 			.map(({ model, operation, question }) => [model, operation, question]),
 	).toEqual([
+		...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
+			(version) => [`gpt-image-${version}`, "reference-image-edit", 9],
+		),
 		["qwen-image-2.1", "reference-image-edit", 9],
 		["seedream-5.0-flash-edit", "reference-image-edit", 9],
 		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
@@ -163,8 +166,9 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// undocumented 4K tiers move from the envelope to question 11 (0), and each G13b split adds
 	// an item (+2).
 	expect(result.blocking.envelope).toBe(15 - 14 + 2);
-	expect(result.blocking.withoutPath).toBe(144 + 12);
-	expect(result.blocking.pending).toBe(1974);
+	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9.
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6);
+	expect(result.blocking.pending).toBe(1974 - 6);
 	expect(result.tagBlocking).toBe(2133 - 2 + 2);
 	const kling = (operation: string) =>
 		result.items

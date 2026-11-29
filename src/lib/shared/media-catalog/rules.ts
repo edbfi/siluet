@@ -754,7 +754,15 @@ export type OutputSource =
 	/** The model's OpenAPI spec's `info.description`, at the spec's manifest SHA-256. */
 	| { readonly kind: "openapi-info"; readonly spec: string; readonly sha256: string }
 	/** A model page recorded in page-reviews.json, at its Markdown SHA-256. */
-	| { readonly kind: "page"; readonly url: string; readonly sha256: string };
+	| { readonly kind: "page"; readonly url: string; readonly sha256: string }
+	/** The input schema's own top-level description, at that source's schema digest. */
+	| {
+			readonly kind: "schema";
+			readonly source: "catalog" | "rest";
+			readonly sha256: string;
+	  }
+	/** The catalog entry's billing statement, at the row's price basis (`row.basis`). */
+	| { readonly kind: "billing"; readonly sha256: string };
 
 /**
  * Evidence that one mode of a row without a count field returns one output (spec, "One output
@@ -779,7 +787,110 @@ const gptImage2Page = {
 	url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
 	sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
 } as const;
+// Closed-absent image rows (G6). The gpt Flare and Sunburst specs each say "generates one image
+// from a prompt"; their edits are question 9.
+const flareSunburst = [
+	[
+		"gpt-image-2.5-flare",
+		"The GPT Image 2.5 Flare API generates one image from a prompt",
+		"gpt-image-2-5-flare",
+		"eb55eb22e9175c7c83bb34a0aae4164e83c89d8e80a98b0c6661618a63666e33",
+	],
+	[
+		"gpt-image-2.5-sunburst",
+		"The GPT Image 2.5 Sunburst API generates one image from a prompt",
+		"gpt-image-2-5-sunburst",
+		"aee9105956050aa42167321fb9b2a2b933d73995bf4d004158d82f54c23619d6",
+	],
+	[
+		"gpt-image-2.6-flare",
+		"The GPT Image 2.6 Flare API generates one image from a prompt",
+		"gpt-image-2-6-flare",
+		"baf0974a796185a51a38f38092ac8f3808debd2a35e0ce6b1f41a3dab1ba06b1",
+	],
+	[
+		"gpt-image-2.6-sunburst",
+		"The GPT Image 2.6 Sunburst API generates one image from a prompt",
+		"gpt-image-2-6-sunburst",
+		"fd68e3a9d3dd942a3aa7ca786937c91c3bc0890d12312166f8ecbb376f4cba8d",
+	],
+] as const;
+/** A top-level input description: "Generate one image" belongs to generation (spec, S:57). */
+const inputSchema = (source: "catalog" | "rest", sha256: string) =>
+	({ kind: "schema", source, sha256 }) as const;
+const generateOne = "Generate one image";
+// "Generate one [PNG] image. With image_urls, edit or combine the reference images." covers both
+// modes, as the spec reads minimax-h3-image's. Each pair of IDs shares its REST schema.
+const bothModes = [
+	[
+		"mai-image-2.6",
+		"Generate one PNG image. With image_urls, edit or combine the reference images.",
+		"b2a2c7ef5fe574045dc0f141e1fbacbb020dd3035f7f3960660517784f00f56b",
+	],
+	[
+		"mai-image-2.6-flash",
+		"Generate one PNG image. With image_urls, edit or combine the reference images.",
+		"b2a2c7ef5fe574045dc0f141e1fbacbb020dd3035f7f3960660517784f00f56b",
+	],
+	[
+		"mai-image-2.7",
+		"Generate one image. With image_urls, edit or combine the reference images.",
+		"aeb23db712c2b241261fbb5c22fe3259f3669dab5af5ad661419aa2c803bb7cf",
+	],
+	[
+		"mai-image-2.7-flash",
+		"Generate one image. With image_urls, edit or combine the reference images.",
+		"aeb23db712c2b241261fbb5c22fe3259f3669dab5af5ad661419aa2c803bb7cf",
+	],
+	[
+		"minimax-h3-image",
+		"Generate one image. With image_urls, edit or combine the reference images.",
+		"4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+	],
+] as const;
+// Recraft V4.1 has no OpenAPI spec; each catalog entry's billing statement says so, at its basis.
+const recraftOne = "each request returns exactly one image";
+const recraft = [
+	["recraft-v4.1", "8721ab133d0dc5fd5637a2b8bf0751527279434969e5b6acfdc400aa8691c976"],
+	["recraft-v4.1-flash", "ab417b04f644f556fb11c3d197aac2ddf8c52ee2e46a97054bf312db2df88f5b"],
+	["recraft-v4.1-pro", "6708afc6e5e8743309f4d211f13b9e0b11c8f5d1592a9209404e547a7d52d2d3"],
+] as const;
+
 export const outputNotes: readonly OutputNote[] = [
+	...flareSunburst.map(([model, quote, path, sha256]) => ({
+		model,
+		operation: "text-to-image",
+		quote,
+		source: openapiInfo(path, sha256),
+	})),
+	// The -fixed REST inputs carry no description; the catalog input's "one image" is generation's.
+	...(
+		[
+			["gpt-image-2.5-fixed", "21e7b1d47bd9af442b1f24b651713bc9768578f81a6bb610d36c64da205e4e28"],
+			["gpt-image-2.6-fixed", "a9e3e1e3ff46312f5d4e6e6e39ae730bc9bce9ac1c5d1824b96df8421e1c4d8b"],
+		] as const
+	).map(([model, sha256]) => ({
+		model,
+		operation: "text-to-image",
+		quote: generateOne,
+		source: inputSchema("catalog", sha256),
+	})),
+	...bothModes.flatMap(([model, quote, sha256]) =>
+		(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+			model,
+			operation,
+			quote,
+			source: inputSchema("rest", sha256),
+			// "Generate one PNG image": MAI Image 2.6 has no output_format option.
+			...(quote.includes("PNG") && { expected: "png" as const }),
+		})),
+	),
+	...recraft.map(([model, sha256]) => ({
+		model,
+		operation: "text-to-image",
+		quote: recraftOne,
+		source: { kind: "billing", sha256 } as const,
+	})),
 	...(
 		[
 			["gpt-image-2", "text-to-image"],
@@ -836,4 +947,11 @@ export const outputQuestions: Readonly<Record<string, number>> = {
 	"qwen-image-3-pro reference-image-edit": 6,
 	"qwen-image-2.1 reference-image-edit": 9,
 	"seedream-5.0-flash-edit reference-image-edit": 9,
+	// "Generate one image, or edit reference images when image_urls is non-empty" (2.5-fixed: "or
+	// use reference images"): the one image belongs to generation (spec, S:57).
+	...Object.fromEntries(
+		["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
+			(version) => [`gpt-image-${version} reference-image-edit`, 9],
+		),
+	),
 };
