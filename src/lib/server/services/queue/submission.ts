@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { type DerivedWording, derivedWording } from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
+import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import type { QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
@@ -113,10 +114,11 @@ export async function createSubmissionQueue(
 		};
 	}
 
-	// A derived Review binds its row's D4 wording: the disclosure of an open-absent row, the
-	// acknowledgement of a closed-absent one. Rows reach here only through the projection.
+	// Only the queueing D4 states queue, as the projection's gate says, and a derived Review binds
+	// its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
+	// closed-absent one.
 	const derivedBlocked = (row: QueueRow, bound: DerivedWording) =>
-		queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
+		!queueingD4.includes(row.d4.d4) || queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
 	const derivedCredential = (live: DerivedLiveRequest) =>
 		credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model));
 

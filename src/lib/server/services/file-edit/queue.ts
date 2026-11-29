@@ -16,6 +16,7 @@ import {
 } from "../../../shared/image-studio/file-edit";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
+import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import type { QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
@@ -109,11 +110,12 @@ const filteringBlocked = (live: FileRequest) =>
 	queueEvidenceProblem(live.entry.evidence, live.input.provider) !== null;
 
 /**
- * A derived file Review binds its row's D4 wording: the disclosure of an open-absent row, the
- * acknowledgement of a closed-absent one. Rows reach here only through the projection.
+ * Only the queueing D4 states queue, as the projection's gate says, and a derived file Review
+ * binds its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
+ * closed-absent one.
  */
 const derivedBlocked = (row: QueueRow, bound: DerivedWording) =>
-	queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
+	!queueingD4.includes(row.d4.d4) || queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
 
 /** Each slot as the request template types it: a public URL, or a staged image to upload. */
 const typedSlots = (live: Pick<DerivedFileRequest, "slots">) =>

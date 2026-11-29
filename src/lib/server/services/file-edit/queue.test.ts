@@ -665,6 +665,24 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("a row outside the queueing D4 states never queues, even with its own disclosure bound", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1)];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const fixed = await h.queue({
+				rows: withRow("wan-2.7-image", (row) => ({ ...row, d4: { d4: "open-absent-fixed" } })),
+			});
+			expect(await fixed.review(h.scope, parse(body(wan, slots)))).toEqual({ error: "invalid" });
+			expect(await fixed.submit(h.scope, click(wan, slots, review))).toEqual({ error: "invalid" });
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
 	test("a claimed Review replays after a re-pin removes its row; a new claim on a missing or narrowed row is stale", async () => {
 		const h = await harness();
 		try {

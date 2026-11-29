@@ -1033,12 +1033,13 @@ describe("derived text-to-image rows", () => {
 	});
 
 	test("a derived Review and a new claim refuse every D4 state without reviewed wording", async () => {
-		// Blocking reads only the bound wording (ruling 10): an open-absent-fixed row would bind its
-		// fixed disclosure, and the projection's queueingD4 gate keeps it out (queue.test.ts).
+		// The server keeps the queueing allowlist beside the projection's gate: an open-absent-fixed
+		// row binds its own disclosure, yet no state outside queueingD4 queues.
 		const input = derivedInput("flux-dev");
 		const review = await (await derivedQueue()).review("owner", input);
 		if (!("token" in review)) throw new Error("Expected Review.");
 		const states: FilteringEvidence[] = [
+			{ d4: "open-absent-fixed" },
 			{ d4: "contradiction" },
 			{ d4: "refused" },
 			{ d4: "unknown" },
