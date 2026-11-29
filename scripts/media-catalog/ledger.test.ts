@@ -254,11 +254,12 @@ test.each(providers)(
 			unresolvedIds: provider === "poyo" ? 5 : 21,
 			documentedOperations: provider === "poyo" ? 333 : 330,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
-			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai.
-			review: provider === "poyo" ? 7 : 6,
-			queue: provider === "poyo" ? 7 : 6,
-			partialOptions: provider === "poyo" ? 7 : 6,
-			addedSinceBaseline: provider === "poyo" ? 5 : 4,
+			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, and G7
+			// wan3.0-text-to-video's, verified for boolean and optional seed.
+			review: provider === "poyo" ? 8 : 6,
+			queue: provider === "poyo" ? 8 : 6,
+			partialOptions: provider === "poyo" ? 8 : 6,
+			addedSinceBaseline: provider === "poyo" ? 6 : 4,
 		});
 	},
 );

@@ -28,19 +28,39 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 });
 
 const videos = projection.rows.filter((row) => row.media === "video");
+// From T8 every firm text-to-video row but wan2.5 queues.
 const projected = [
+	"flux-3-max/text-to-video",
+	"flux-3/text-to-video",
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"grok-imagine-video-1.5",
 	"h3-max-turbo",
+	"happy-horse",
+	"happy-horse-1.1",
 	"kling-4.0-flash",
+	"ltx-2.5-fast",
+	"ltx-2.5-pro",
 	"omni-flash",
+	"pixverse-v6-max",
+	"seedance-1.5-pro",
+	"seedance-2",
+	"seedance-2-fast",
+	"seedance-2-mini",
+	"seedance-2.5",
+	"seedance-2.5-flash",
 	"veo3.1-fast",
+	"veo3.1-fast-official",
 	"veo3.1-lite",
+	"veo3.1-lite-official",
 	"veo3.1-quality",
+	"veo3.1-quality-official",
+	"wan2.7-text-to-video",
+	"wan3.0-prime-text-to-video",
+	"wan3.0-text-to-video",
 ];
 
-test("from T7 the projected video rows sit in the Queue group, each labelled with its MP4 output", () => {
+test("the projected video rows sit in the Queue group, each labelled with its MP4 output", () => {
 	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual(projected);
 	for (const row of queueVideoRows) expect(row.queue).toEqual(["text-to-video"]);
 	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);

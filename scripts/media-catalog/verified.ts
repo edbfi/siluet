@@ -12,7 +12,7 @@ import {
 import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-studio/z-image";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
-import type { QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import type { DerivedRow } from "./derive";
@@ -131,11 +131,15 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
 	};
 }
 
-/** What a key verified on the derived path offers. A row that no longer queues offers none. */
-function derivedOffered(rows: readonly DerivedRow[], model: string): Record<string, Offered> {
-	const row = rows.find((candidate) => candidate.model === model);
-	const queued = row && queueRow(row);
-	return !queued || typeof queued === "string" ? {} : queueRowOffered(queued);
+/**
+ * What a key verified on the derived path offers, for its own operation, with a video row's
+ * frame cells. A row that no longer queues offers none.
+ */
+function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
+	const row = rows.find((candidate) => candidate.model === key.model);
+	const queued = row && queueRow(row, key.operation);
+	if (!queued || typeof queued === "string") return { offered: {} };
+	return { offered: queueRowOffered(queued), ...(queued.cells && { cells: queued.cells }) };
 }
 
 /** H3 Max holds three 1080p cells; every other shipped operation is rectangular. */
@@ -154,9 +158,6 @@ export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedO
 			offered: key.provider === "poyo" ? (offered[`${key.model} ${key.operation}`] ?? {}) : {},
 			...shippedCells(key),
 		})),
-		...derivedVerifiedOperations.map(({ key }) => ({
-			key,
-			offered: derivedOffered(rows, key.model),
-		})),
+		...derivedVerifiedOperations.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),
 	];
 }

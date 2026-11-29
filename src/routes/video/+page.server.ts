@@ -1,13 +1,13 @@
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
-import { reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
+import { queueVideoRows, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
 
 const providers = ["poyo", "toapis"] as const;
 const releasedFamilies = ["seedance", "hailuo"];
-// A derived Poyo.ai row is listed once, with its Review-only reason, in its own family group.
-const derived = new Set(reviewOnlyVideoRows.map((row) => row.model));
+// A derived Poyo.ai row is listed once, in its own Queue or Review-only group.
+const derived = new Set([...queueVideoRows, ...reviewOnlyVideoRows].map((row) => row.model));
 
 export const load: PageServerLoad = ({ url }) => {
 	const routes = ledger.families

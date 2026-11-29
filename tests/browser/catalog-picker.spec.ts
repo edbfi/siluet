@@ -114,7 +114,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(prompt).toHaveValue("Fog over a quiet harbour");
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 
-		// Video Studio: Poyo.ai Seedance 2.5 is now a derived row with its reason.
+		// Video Studio: Poyo.ai Seedance 2.5 is a derived row; from T8 its text-to-video queues.
 		await page.goto(`${origin}/video`);
 		const picker = page.getByLabel("Video model and provider");
 		const videoRows = await listed(picker, "Poyo.ai video");
@@ -127,7 +127,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		// The ToAPIs note agrees with the Poyo.ai row's own reason.
 		await expect(
 			page.getByText(
-				"Poyo.ai Seedance 2.5 is Review only: its boolean options are not qualified yet (G7).",
+				"Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: Poyo.ai frames are not verified yet (G8).",
 			),
 		).toBeVisible();
 		await expect(page.getByText(/fixed filtering setting/)).toHaveCount(0);
@@ -139,7 +139,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await start.fill("https://frames.example.test/start.png");
 		await end.fill("https://frames.example.test/end.png");
 		await page.getByLabel("Duration (seconds)").selectOption("7");
-		await picker.selectOption("seedance-2.5");
+		await picker.selectOption("grok-imagine");
 		await expect(start).toBeHidden();
 		await picker.selectOption("seedance-2-5");
 		await expect(page.getByRole("radio", { name: "First and last frame" })).toBeChecked();
@@ -148,12 +148,12 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(page.getByLabel("Duration (seconds)")).toHaveValue("7");
 		await expect(videoPrompt).toHaveValue("A lantern drifts down a canal");
 		await page.getByRole("radio", { name: "Create video" }).check();
-		await picker.selectOption("seedance-2.5");
+		await picker.selectOption("grok-imagine");
 		const videoReview = page.getByRole("region", { name: "Review", exact: true });
 		await expect(videoReview.getByRole("status")).toHaveText(
-			"Review only. Its boolean options are not qualified yet (G7). Siluet sends nothing for this model.",
+			"Review only. Poyo.ai does not document this model's video frame size. Siluet sends nothing for this model.",
 		);
-		await expect(page.getByRole("heading", { name: "seedance-2.5 · Poyo.ai" })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "grok-imagine · Poyo.ai" })).toBeVisible();
 		await expect(page.getByRole("button", { name: /^(Queue|Review request)/ })).toHaveCount(0);
 		await picker.selectOption("h3-max");
 		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();

@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
+import type { VideoQueueRow } from "../../src/lib/shared/media-catalog/video-queue";
+import {
+	createDerivedVideoDraft,
+	selectableValue,
+	validateDerivedVideoDraft,
+} from "../../src/lib/shared/video-studio/derived-video";
 import { modelPages, modelPageUrl, shapeQuote } from "./bind-pages";
 import { coverage } from "./coverage";
 import {
@@ -120,35 +126,92 @@ describe("one output per request: per-row model-page evidence", () => {
 });
 
 describe("the video queue projection", () => {
-	test("rows using only prompt, enum and integer duration queue; the rest name their reason", () => {
+	test("from T8 every firm row but wan2.5 queues: booleans and optional seed qualify on wan3.0", () => {
 		expect(queued.map((entry) => entry.key.model).sort()).toEqual([
+			"flux-3-max/text-to-video",
+			"flux-3/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
 			"grok-imagine-video-1.5",
 			"h3-max-turbo",
+			"happy-horse",
+			"happy-horse-1.1",
 			"kling-4.0-flash",
+			"ltx-2.5-fast",
+			"ltx-2.5-pro",
 			"omni-flash",
+			"pixverse-v6-max",
+			"seedance-1.5-pro",
+			"seedance-2",
+			"seedance-2-fast",
+			"seedance-2-mini",
+			"seedance-2.5",
+			"seedance-2.5-flash",
 			"veo3.1-fast",
+			"veo3.1-fast-official",
 			"veo3.1-lite",
+			"veo3.1-lite-official",
 			"veo3.1-quality",
+			"veo3.1-quality-official",
+			"wan2.7-text-to-video",
+			"wan3.0-prime-text-to-video",
+			"wan3.0-text-to-video",
 		]);
-		expect(pending("ltx-2.5-fast")).toBe("class not yet qualified: boolean");
-		expect(pending("ltx-2.5-pro")).toBe("class not yet qualified: boolean");
-		expect(pending("wan3.0-text-to-video")).toBe("class not yet qualified: boolean");
-		expect(pending("happy-horse")).toBe("class not yet qualified: optional seed");
+		// wan2.5 waits for free text (T9).
 		expect(pending("wan2.5-text-to-video")).toBe("class not yet qualified: free text");
+		// Each class makes rows eligible for its own reason.
+		const sends = (kind: string) =>
+			queued
+				.filter((entry) =>
+					entry.fields.some((field) => field.kind === kind && field.wire !== "seed"),
+				)
+				.map((entry) => entry.key.model);
+		for (const model of [
+			"flux-3/text-to-video",
+			"ltx-2.5-pro",
+			"pixverse-v6-max",
+			"veo3.1-lite-official",
+		])
+			expect(sends("boolean")).toContain(model);
+		for (const model of ["happy-horse", "happy-horse-1.1", "wan2.7-text-to-video"]) {
+			expect(sends("boolean")).not.toContain(model);
+			const seed = queued
+				.find((entry) => entry.key.model === model)
+				?.fields.find(({ wire }) => wire === "seed");
+			expect(seed).toMatchObject({ kind: "integer", optional: true });
+		}
 		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash", "ltx-2.5-fast"])
 			for (const operation of row(model).operations.filter((op) => op !== "text-to-video"))
 				expect(row(model).operationPending?.[operation]).toEqual([
 					"schema uses x-server-validation",
 				]);
 	});
+	test("a held framing default is preselected to an offered value and sent", () => {
+		for (const [model, held] of [
+			["wan3.0-text-to-video", "adaptive"],
+			["wan3.0-prime-text-to-video", "adaptive"],
+			["flux-3/text-to-video", "auto"],
+			["seedance-2.5-flash", "auto"],
+		]) {
+			const entry = queued.find((candidate) => candidate.key.model === model);
+			const ratio = entry?.fields.find(({ wire }) => wire === "aspect_ratio");
+			expect([model, ratio?.preselect]).not.toEqual([model, held]);
+			expect(ratio?.optional).toBeUndefined();
+		}
+	});
 	test("closed-absent text-to-video projects through queueingD4, omitting the D4 field", () => {
 		const closed = queued.filter((entry) => entry.d4.d4 === "closed-absent");
+		// The nine closed-absent rows, after the acknowledgement.
 		expect(closed.map((entry) => entry.key.model).sort()).toEqual([
+			"flux-3-max/text-to-video",
 			"gemini-omni-1.1-flash",
 			"gemini-omni-1.2-flash",
 			"kling-4.0-flash",
+			"ltx-2.5-fast",
+			"ltx-2.5-pro",
+			"pixverse-v6-max",
+			"seedance-2.5",
+			"seedance-2.5-flash",
 		]);
 		expect(
 			projection.rows.filter(
@@ -197,8 +260,8 @@ describe("the video queue projection", () => {
 			);
 			expect(key).toMatchObject({ state: "unknown", question: 11 });
 		}
-		// With a recorded bound, seedance-1.0-pro queues (1080p held over the caps); the other two
-		// stay at their class refusal until T8.
+		// With a recorded bound, each would queue once its classes qualify: seedance-1.0-pro with
+		// 1080p held over the caps, wan2.6 with its booleans and runway with its optional seed (T8).
 		const records = {
 			bounds: [
 				{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
@@ -213,12 +276,8 @@ describe("the video queue projection", () => {
 		expect(
 			typeof seedance === "object" && seedance.cells?.held.map(({ cell }) => cell.resolution),
 		).toEqual(["1080p"]);
-		expect(queueRow(row("wan2.6-text-to-video"), "text-to-video", records)).toBe(
-			"class not yet qualified: boolean",
-		);
-		expect(queueRow(row("runway-gen-4.5"), "text-to-video", records)).toBe(
-			"class not yet qualified: optional seed",
-		);
+		expect(typeof queueRow(row("wan2.6-text-to-video"), "text-to-video", records)).toBe("object");
+		expect(typeof queueRow(row("runway-gen-4.5"), "text-to-video", records)).toBe("object");
 	});
 	test("the projection is written byte for byte and stays out of client chunks", () => {
 		expect(readFileSync(videoQueuePath, "utf8")).toBe(renderVideoQueue(rows));
@@ -248,10 +307,10 @@ describe("the picker with the video composer (T7)", () => {
 			expect(entry.reason).not.toContain("returns one image");
 			expect(entry.reason).not.toContain("(G4)");
 		}
-		expect(reason("ltx-2.5-fast")).toBe("its boolean options are not qualified yet (G7)");
 		// Their other operations keep x-server-validation, which names the reason (R4.4, R5.2).
 		const forms = "Poyo.ai's input schema uses forms Siluet does not read yet";
 		expect(reason("gemini-omni-1.2-flash")).toBe(forms);
+		expect(reason("ltx-2.5-fast")).toBe(forms);
 		expect(reason("kling-4.0-flash")).toBe(forms);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
@@ -307,4 +366,105 @@ test("a re-pin adding 1:1 to veo3.1-lite adds three held items and offers none o
 		["aspect_ratio × resolution", '"1:1" × "4k"', "pending"],
 	]);
 	expect(after.tagBlocking).toBe(before.tagBlocking + 3);
+});
+
+describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
+	const entry = (model: string) => {
+		const found = queued.find((candidate) => candidate.key.model === model);
+		if (!found) throw new Error(`${model} does not queue.`);
+		return found;
+	};
+	const held = (model: string) =>
+		(entry(model).cells?.held ?? []).map((cell) => ({
+			cell: `${cell.cell.resolution} ${cell.cell.aspect_ratio ?? ""}`.trim(),
+			state: cell.state,
+			envelope: cell.state === "pending" && cell.envelope === true,
+			question: cell.state === "unknown" ? cell.question : undefined,
+		}));
+	const envelope = (model: string) =>
+		held(model)
+			.filter((cell) => cell.envelope)
+			.map(({ cell }) => cell)
+			.sort();
+
+	test("test 6: A1 rows are offered, holding only their over-cap cells", () => {
+		// Test 2's stated text cells, plus test 6's own.
+		expect(envelope("ltx-2.5-fast")).toEqual(
+			["1440p 16:9", "1440p 9:16", "1440p auto", "4k 16:9", "4k 9:16", "4k auto"].sort(),
+		);
+		expect(envelope("veo3.1-lite")).toEqual(["4k 16:9"]);
+		expect(envelope("flux-3/text-to-video")).toEqual(
+			["1080p 16:9", "1080p 21:9", "1080p 2:1", "1080p 9:16"].sort(),
+		);
+		expect(envelope("seedance-2")).toEqual(["1080p 21:9", "1080p 3:4", "1080p 4:3"].sort());
+		// LTX text auto is offered at 720p and 1080p, read as 16:9.
+		for (const resolution of ["720p", "1080p"])
+			expect(
+				entry("ltx-2.5-fast").cells?.offered.some(
+					(cell) => cell.resolution === resolution && cell.aspect_ratio === "auto",
+				),
+			).toBe(true);
+		// veo3.1-lite 4k 9:16 has no stated frame: unknown with question 11.
+		expect(held("veo3.1-lite")).toContainEqual({
+			cell: "4k 9:16",
+			state: "unknown",
+			envelope: false,
+			question: 11,
+		});
+		// No other held cell on these rows is an envelope or codec cell outside test 2's and test 6's.
+		expect(
+			held("seedance-2")
+				.filter(({ state, envelope: over }) => state === "pending" && !over)
+				.map(({ cell }) => cell.split(" ")[0]),
+		).toEqual(Array(7).fill("4k"));
+	});
+
+	test("test 7 behaviour: only offered cells are selectable, and a held cell never validates", () => {
+		// The composer reads the projected row, as the browser does.
+		const flux = entry("flux-3/text-to-video") as unknown as VideoQueueRow;
+		expect(flux.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio: "1:1" });
+		expect(held("flux-3/text-to-video")).toContainEqual({
+			cell: "1080p 16:9",
+			state: "pending",
+			envelope: true,
+			question: undefined,
+		});
+		const at1080 = { ...createDerivedVideoDraft(flux).options, resolution: "1080p" };
+		expect(selectableValue(flux, at1080, "aspect_ratio", "1:1")).toBe(true);
+		expect(selectableValue(flux, at1080, "aspect_ratio", "16:9")).toBe(false);
+		const refused = validateDerivedVideoDraft(flux, {
+			...createDerivedVideoDraft(flux, "A kite over dunes"),
+			options: { ...at1080, aspect_ratio: "16:9" },
+		});
+		expect(refused.ok).toBe(false);
+		expect(held("veo3.1-lite")).toEqual([
+			{ cell: "4k 16:9", state: "pending", envelope: true, question: undefined },
+			{ cell: "4k 9:16", state: "unknown", envelope: false, question: 11 },
+		]);
+	});
+
+	test("seedance-1.0-pro text 1080p is held over the caps once its bound makes it offered", () => {
+		const bound = {
+			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
+		};
+		const offered = queueRow(row("seedance-1.0-pro"), "text-to-video", {
+			bounds: [
+				{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
+				{ model: "seedance-1.0-pro", tier: "1080p", edge: 2176, area: 2_088_960, ...bound },
+			],
+		});
+		if (typeof offered === "string") throw new Error(offered);
+		expect(offered.cells?.held).toMatchObject([
+			{ cell: { resolution: "1080p" }, state: "pending", envelope: true },
+		]);
+	});
+});
+
+test("the LTX rows queue their text-to-video once booleans qualify, named by their frame operations", () => {
+	const picker = pickerRows(rows);
+	for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"]) {
+		const listed = picker.find((entry) => entry.model === model);
+		expect(listed?.queue).toEqual(["text-to-video"]);
+		expect(listed?.reason).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	}
 });

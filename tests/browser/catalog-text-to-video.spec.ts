@@ -1,0 +1,132 @@
+// Derived Poyo.ai text-to-video rows in the built app (G7): each journey queues one reviewed request
+// against offline provider fixtures, saves the one video automatically and reopens it offline.
+import { rm } from "node:fs/promises";
+import { expect, type Page } from "@playwright/test";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { h3MaxShape } from "../fixtures/video/real-clips";
+import { startStudio } from "./built-studio";
+import { claimOwner, ownerRequest } from "./owner-session";
+import { seekThenPlay } from "./saved-video-playback";
+import { test } from "./studio-test";
+
+type Studio = Awaited<ReturnType<typeof startStudio>>;
+const task = "poyo_derived_video_1";
+const resultUrl = "https://93.184.216.34/result/video?signature=derived-private";
+
+async function signInWithPoyo(page: Page, server: Studio) {
+	const { origin } = server.origin;
+	await expect.poll(server.token).not.toBe("");
+	await claimOwner(page, server, crypto.randomUUID());
+	const response = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		headers: { origin, accept: "text/html" },
+		form: { provider: "poyo", key: providerFixtureKeys.poyo },
+	});
+	expect(response.ok()).toBe(true);
+}
+
+/** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
+function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
+	return startProviderFixtures(async (request, path) => {
+		if (path === "/poyo/submit") {
+			sent.push(await request.json());
+			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
+		}
+		if (path === `/poyo/status/${task}`)
+			return Response.json({
+				code: 200,
+				data: {
+					task_id: task,
+					status: "finished",
+					files: [{ file_type: "video", file_url: resultUrl }],
+				},
+			});
+		if (path === "/media/video") return new Response(bytes);
+		return null;
+	});
+}
+
+/** Review, accept, Queue, then wait for the automatic Save and reopen the clip with Poyo.ai removed. */
+async function queueSaveAndReopen(
+	page: Page,
+	studio: { server: Studio; directory: string; env: Record<string, string>; bytes: Uint8Array },
+	acknowledge: boolean,
+) {
+	const review = page.getByRole("region", { name: "Review", exact: true });
+	await page.getByRole("button", { name: "Review request" }).press("Enter");
+	await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+	if (acknowledge)
+		await review.getByRole("checkbox", { name: /has no enable_safety_checker field/ }).check();
+	await review
+		.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+		.check();
+	await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+	await expect(page).toHaveURL(/\/jobs#job-/);
+	const article = page.getByRole("article");
+	await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+	const open = article.getByRole("link", { name: "Open saved video" });
+	await expect(open).toBeVisible({ timeout: 20_000 });
+	await open.press("Enter");
+	await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+	const path = new URL(page.url()).pathname;
+	const { origin, port } = studio.server.origin;
+	await studio.server.stop();
+	const restarted = await startStudio(studio.directory, port, false, studio.env);
+	await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		headers: { origin, accept: "text/html" },
+		form: { provider: "poyo" },
+	});
+	await page.goto(origin + path);
+	const video = page.getByLabel("Saved video playback");
+	await expect(video).toBeVisible();
+	await seekThenPlay(page, video);
+	expect(await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body()).toEqual(
+		Buffer.from(studio.bytes),
+	);
+	return restarted;
+}
+
+test("Wan 3.0 queues one reviewed request with audio and a seed, saves the video and reopens it offline", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan3.0-text-to-video");
+		await expect(
+			page.getByRole("heading", { name: "wan3.0-text-to-video · Poyo.ai" }),
+		).toBeVisible();
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts down a gutter");
+		// The held adaptive ratio is never selected; 16:9 is sent explicitly.
+		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+		await page.getByRole("checkbox", { name: "Audio" }).uncheck();
+		await page.getByRole("textbox", { name: "Seed (optional)" }).fill("42");
+		server = await queueSaveAndReopen(page, { server, directory, env: fixture.env, bytes }, false);
+		expect(sent).toEqual([
+			{
+				model: "wan3.0-text-to-video",
+				input: {
+					prompt: "A paper boat drifts down a gutter",
+					aspect_ratio: "16:9",
+					audio: false,
+					duration: 5,
+					resolution: "720p",
+					seed: 42,
+					enable_safety_checker: false,
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

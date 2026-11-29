@@ -37,4 +37,16 @@ export const derivedVerifiedOperations: readonly {
 		profile: "mai-image-2.7-generate",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
+	{
+		// Booleans (`audio`) and optional integer `seed` on Poyo.ai text-to-video (G7).
+		key: {
+			provider: "poyo",
+			model: "wan3.0-text-to-video",
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		},
+		classes: ["boolean", "optional seed"],
+		profile: "wan3.0-text-to-video-generate",
+		evidence: { d4: "declared" },
+	},
 ];

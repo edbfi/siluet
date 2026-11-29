@@ -83,8 +83,9 @@ const g7HeldKeys = [
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
-	// The eleven shipped operations, and qwen-image-2.1 and mai-image-2.7, verified on the derived path.
-	expect(shipped).toHaveLength(13);
+	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7 and wan3.0-text-to-video,
+	// verified on the derived path.
+	expect(shipped).toHaveLength(14);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -127,11 +128,13 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	// H3 Max's 1080p 21:9 cell, and kling-4.0-image's 8K tier, split to G13b on each operation
 	// whose slice offers it. Its image-set operation keeps 8K inside its Phase 3 item.
-	// G7 T7: veo3.1-lite's measured 4k 16:9 frame, held once its key is contract-covered.
-	expect(result.blocking.envelope).toBe(4);
+	// G7: the A1 text cells over the frame caps on the offered keys (§8 tests 2 and 6), from T7 and
+	// T8 when their keys queue, and H3 Max's stated 2200 × 942.
+	expect(result.blocking.envelope).toBe(17);
+	const envelope = result.items.filter((item) => item.envelope);
 	expect(
-		result.items
-			.filter((item) => item.envelope)
+		envelope
+			.filter((item) => item.operation !== "text-to-video")
 			.map(({ model, operation, slice, values, reason }) => [
 				model,
 				operation,
@@ -148,21 +151,39 @@ test("the tag-blocking count matches the ledger", () => {
 			'"8K"',
 			"G13b: 8K is over Gallery's image limits",
 		],
-		[
-			"h3-max",
-			"text-to-video",
-			"G7",
-			'"21:9" × "1080p"',
-			"1080p × 21:9: over Gallery's video frame limits",
-		],
-		[
-			"veo3.1-lite",
-			"text-to-video",
-			"G7",
-			'"16:9" × "4k"',
-			"4k × 16:9: over Gallery's video frame limits",
-		],
 	]);
+	const video = envelope.filter((item) => item.operation === "text-to-video");
+	expect(
+		video.every(
+			(item) => item.slice === "G7" && item.reason?.endsWith("over Gallery's video frame limits"),
+		),
+	).toBe(true);
+	expect(
+		Object.fromEntries(
+			[...new Set(video.map(({ model }) => model))].map((model) => [
+				model,
+				video.filter((item) => item.model === model).map(({ values }) => values),
+			]),
+		),
+	).toEqual({
+		"flux-3/text-to-video": [
+			'"21:9" × "1080p"',
+			'"2:1" × "1080p"',
+			'"16:9" × "1080p"',
+			'"9:16" × "1080p"',
+		],
+		"h3-max": ['"21:9" × "1080p"'],
+		"ltx-2.5-fast": [
+			'"auto" × "1440p"',
+			'"auto" × "4k"',
+			'"16:9" × "1440p"',
+			'"16:9" × "4k"',
+			'"9:16" × "1440p"',
+			'"9:16" × "4k"',
+		],
+		"seedance-2": ['"21:9" × "1080p"', '"4:3" × "1080p"', '"3:4" × "1080p"'],
+		"veo3.1-lite": ['"16:9" × "4k"'],
+	});
 	// The 4K tiers whose output size no source documents are offered with Gallery's statement
 	// and stay without a covered path under question 11, on each text-to-image key and the edit
 	// key that queues beside it.
@@ -215,8 +236,9 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// path. flux-3-klein's documented 4K is covered on text-to-image and edit (-2), twelve
 	// undocumented 4K tiers move from the envelope to question 11 (0), and each G13b split adds
 	// an item (+2).
-	// G7 T7: veo3.1-lite's measured 4k 16:9 frame is held over the caps once its key is covered.
-	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1);
+	// G7 T7: veo3.1-lite's measured 4k 16:9 frame is held over the caps once its key is covered,
+	// and T8 adds the twelve A1 text cells of flux-3, ltx-2.5-fast and seedance-2 that queue then.
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -224,8 +246,9 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
 	// G7 T2: the 19 held text-to-video keys and their frame-bearing options are question 11 (+27).
 	// T4: h3-max holds 1080p 4:3 and 3:4 as an area tier (+2). T7: the nine contract-covered video
-	// keys hold twelve undocumented 4k or 21:9 cells (+12).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2 + 12);
+	// keys hold twelve undocumented 4k or 21:9 cells (+12). T8: the nineteen keys that queue hold
+	// 29 cells without a stated frame (+29).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
 	// gpt-image-2*'s (−19).
@@ -233,8 +256,12 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// keys' items moving to question 11 (−27).
 	// T4: h3-max's duration and resolution are offered in full (−2). T7: nine video keys and their
 	// four options are contract-covered, apart from the three Veo prompts on question 10 (−42).
-	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29);
+	// T8: boolean and optional seed qualify, so nineteen keys and their options leave pending (−114)
+	// and their 21 D6 codec cells join it (+21).
+	expect(result.blocking.pending).toBe(
+		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21,
+	);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -517,8 +544,9 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 });
 
 test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
+	// 28 rows queue from T8; wan3.0-text-to-video is verified, not contract-covered.
 	expect(contractOptions(rows).filter(({ key }) => key.operation === "text-to-video").length).toBe(
-		9,
+		27,
 	);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
@@ -528,11 +556,13 @@ test("from T7 the projected text-to-video keys and their offered options are con
 			state: "contract-covered",
 		});
 	}
-	// Held cells stay their own items; LTX waits on its boolean class.
+	// Held cells stay their own items.
 	expect(
 		items("veo3.1-fast").filter((item) => item.option === "aspect_ratio × resolution"),
 	).not.toHaveLength(0);
-	expect(items("ltx-2.5-fast").find((item) => !item.option)).toMatchObject({ state: "pending" });
+	expect(items("ltx-2.5-fast").find((item) => !item.option)).toMatchObject({
+		state: "contract-covered",
+	});
 });
 
 test("Queue-eligible keys and their fully offered options are contract-covered", () => {
@@ -1109,7 +1139,10 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G7's figure so far: 1973 = 1755 pending / 4 envelope / 214 without a path", () => {
+test("G7's figure so far: 1922 = 1662 pending / 17 envelope / 243 without a path", () => {
+	// T8: boolean and optional seed qualify on wan3.0-text-to-video. Nineteen text keys queue (one
+	// verified) and leave pending with their options (−114); their held cells become items: twelve
+	// over the caps (+13 with T7's one), 21 D6 codec cells (pending) and 29 without a stated frame.
 	// T7: the nine projected text-to-video keys read contract-covered with their composer. Their
 	// keys and options leave pending (−42), and their held cells become items: veo3.1-lite 4k 16:9
 	// on the envelope (+1) and twelve 4k or 21:9 cells on question 11 (+12).
@@ -1119,13 +1152,13 @@ test("G7's figure so far: 1973 = 1755 pending / 4 envelope / 214 without a path"
 	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
 	// of the 19 frame- or Save-held keys to question 11.
 	expect(result.blocking).toEqual({
-		envelope: 4,
-		pending: 1755,
-		withoutPath: 214,
+		envelope: 17,
+		pending: 1662,
+		withoutPath: 243,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(result.tagBlocking).toBe(1973);
+	expect(result.tagBlocking).toBe(1922);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),

@@ -225,7 +225,9 @@ function switchMode(key: string) {
 	edit();
 }
 // The ToAPIs note names why Poyo.ai's Seedance 2.5 is Review-only, in the picker's own words.
-const poyoSeedance = reviewOnlyVideoRows.find((row) => row.model === "seedance-2.5");
+const poyoSeedance = [...queueVideoRows, ...reviewOnlyVideoRows].find(
+	(row) => row.model === "seedance-2.5",
+);
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
@@ -759,7 +761,9 @@ const frame = css({
 					: poyo
 						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
 						: poyoSeedance
-							? `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
+							? poyoSeedance.queue?.length
+								? `Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: ${poyoSeedance.reason}.`
+								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
 							: ""}
 				<a href={`/settings/providers?provider=${derivedRow ? "poyo" : operation.key.provider}`}
 					>{poyo || derivedRow ? "Poyo.ai" : "ToAPIs"} settings</a
