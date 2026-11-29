@@ -10,16 +10,28 @@ import {
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
+import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import {
 	reviewPriceExpiry,
 	reviewPriceReason,
 	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
-import { reviewOnlyFamily, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
+import {
+	queueVideoRows,
+	reviewOnlyFamily,
+	reviewOnlyVideoRows,
+	videoRowLabel,
+} from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
+import { type VideoQueueRow, videoQueueRowFor } from "#lib/shared/media-catalog/video-queue.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
+import {
+	createDerivedVideoDraft,
+	rowPromptLimit,
+	validateDerivedVideoDraft,
+} from "#lib/shared/video-studio/derived-video.ts";
 import {
 	duplicateFrames,
 	type FrameRole,
@@ -78,7 +90,10 @@ function controls(operation: Operation) {
 // Raw: registry entries are compared by identity and never mutated.
 let operation = $state.raw(untrack(() => find(data.initialModel) ?? releasedVideoOperations[0]));
 const current = $derived(controls(operation));
-const poyo = $derived(operation.key.provider === "poyo");
+// A queueable derived row: its composer comes from poyo-video-queue.json.
+let derivedRow = $state.raw<VideoQueueRow | null>(null);
+let derivedOptions = $state<Record<string, string | number | boolean>>({});
+const poyo = $derived(!!derivedRow || operation.key.provider === "poyo");
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
 const modes = $derived(
@@ -125,7 +140,11 @@ let reviewed = $state<{
 	blockers: string[];
 	/** The ToAPIs access line for this exact model; Poyo.ai has none. */
 	access: { state: string; text: string } | null;
+	/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
+	acknowledgement?: string;
 } | null>(null);
+// A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
+let acknowledgedToken = $state<string | null>(null);
 // The access line appears once: it leaves the blocker list, and still blocks Queue.
 const visibleBlockers = $derived(
 	reviewed?.blockers.filter((blocker) => blocker !== reviewed?.access?.text) ?? [],
@@ -168,10 +187,21 @@ let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
 let attempt = $state<string | null>(null);
 const edges = $derived(draft.aspect_ratio.split(":").map(Number));
-const size = $derived(promptSize(current.prompt, draft.prompt));
+const promptLimit = $derived(derivedRow ? rowPromptLimit(derivedRow) : current.prompt);
+const size = $derived(promptSize(promptLimit, draft.prompt));
 const promptError = $derived(
-	promptProblem(current.prompt, draft.prompt) ?? (!size.used ? "Enter a video prompt." : ""),
+	promptProblem(promptLimit, draft.prompt) ?? (!size.used ? "Enter a video prompt." : ""),
 );
+// The row's own checks on the options; the prompt keeps its message above.
+const derivedErrors = $derived.by(() => {
+	if (!derivedRow) return {};
+	const checked = validateDerivedVideoDraft(derivedRow, {
+		...createDerivedVideoDraft(derivedRow, draft.prompt || "x"),
+		options: derivedOptions,
+	});
+	return checked.ok ? {} : checked.errors;
+});
+const derivedError = $derived(Object.values(derivedErrors).find(Boolean) ?? "");
 // A held frame cell is never selected: another resolution moves the ratio to an offered one.
 $effect(() => {
 	if (offersCell(current.cells, draft)) return;
@@ -183,6 +213,7 @@ $effect(() => {
 function edit() {
 	reviewed = null;
 	acceptTerms = false;
+	acknowledgedToken = null;
 	notice = "";
 }
 // Another operation of the same model keeps the prompt and settings and clears the frames.
@@ -195,12 +226,22 @@ function switchMode(key: string) {
 }
 // The ToAPIs note names why Poyo.ai's Seedance 2.5 is Review-only, in the picker's own words.
 const poyoSeedance = reviewOnlyVideoRows.find((row) => row.model === "seedance-2.5");
-// A derived row is Review-only. Choosing it sets the shipped draft aside, so nothing can queue.
+// A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
 function switchModel(id: string) {
 	reviewOnly = reviewOnlyVideoRows.find((row) => row.model === id) ?? null;
-	if (reviewOnly) return edit();
+	const queued = queueVideoRows.find((row) => row.model === id);
+	derivedRow = queued
+		? (videoQueueRowFor({
+				provider: "poyo",
+				model: id,
+				route: "POST /api/generate/submit",
+				operation: "text-to-video",
+			}) ?? null)
+		: null;
+	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
+	if (reviewOnly || derivedRow) return edit();
 	const target = find(id);
 	// The current model, back from a Review-only row, keeps its operation, frames and settings.
 	if (!target || target.key.model === operation.key.model) return;
@@ -254,21 +295,73 @@ $effect(() => {
 		document.removeEventListener("visibilitychange", watch.refresh);
 	};
 });
+type DerivedWording = {
+	samePath: string;
+	d4: string[];
+	save: string | null;
+	output: string;
+	access: string;
+};
+/**
+ * A Review as this page shows it. A derived Review states its wording as disclosures, and a
+ * closed-absent row's acknowledgement becomes its own checkbox.
+ */
+function shown(
+	result: NonNullable<typeof reviewed> & {
+		wording?: DerivedWording;
+		requiresAcknowledgement?: boolean;
+	},
+) {
+	if (!result.wording) return result;
+	const { samePath, d4, save, output, access } = result.wording;
+	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
+	return {
+		...result,
+		frames: [],
+		access: null,
+		acknowledgement,
+		disclosures: [samePath, ...rest, save, output, access].filter((part): part is string => !!part),
+	};
+}
 async function act(queue: boolean, replay?: string) {
 	if (pending || reviewOnly) return;
-	if (replay === undefined && (promptError || frameError || (queue && (!reviewed || !acceptTerms))))
+	const acknowledged = !reviewed?.acknowledgement || acknowledgedToken === reviewed.token;
+	if (
+		replay === undefined &&
+		(promptError ||
+			frameError ||
+			(derivedRow && derivedError) ||
+			(queue && (!reviewed || !acceptTerms || !acknowledged)))
+	)
 		return;
 	pending = true;
 	const body =
 		replay ??
-		JSON.stringify({
-			draft: requestDraft(),
-			operationKey: operation.key,
-			count: 1,
-			retryLimit: 0,
-			acceptTerms,
-			...(queue && { token: reviewed?.token }),
-		});
+		JSON.stringify(
+			derivedRow
+				? {
+						draft: {
+							model: derivedRow.key.model,
+							operation: derivedRow.key.operation,
+							prompt: draft.prompt,
+							options: derivedOptions,
+						},
+						operationKey: derivedRow.key,
+						count: 1,
+						retryLimit: 0,
+						acceptUnknown: queue && acceptTerms,
+						...(queue && { token: reviewed?.token }),
+						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
+					}
+				: {
+						draft: requestDraft(),
+						operationKey: operation.key,
+						count: 1,
+						retryLimit: 0,
+						acceptTerms,
+						...(queue && { token: reviewed?.token }),
+					},
+		);
 	try {
 		const response = await fetch(queue ? "/video/queue" : "/video/review", {
 			method: "POST",
@@ -308,8 +401,9 @@ async function act(queue: boolean, replay?: string) {
 			if (unclaimed && body === attempt) attempt = null;
 			// A stale refusal carries a fresh Review; its terms need consent again.
 			if (refusal?.error === "stale" && refusal.review?.token) {
-				reviewed = refusal.review;
+				reviewed = shown(refusal.review);
 				acceptTerms = false;
+				acknowledgedToken = null;
 				notice = "The terms changed. Check the updated Review before queuing.";
 				return;
 			}
@@ -320,8 +414,9 @@ async function act(queue: boolean, replay?: string) {
 		const result = await response.json();
 		if (queue) await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
 		else {
-			reviewed = result;
+			reviewed = shown(result);
 			acceptTerms = false;
+			acknowledgedToken = null;
 			notice = "Request reviewed.";
 		}
 	} catch {
@@ -368,7 +463,7 @@ const frame = css({
 				><span class={requestLabel}>Video model and provider</span>
 				<select
 					class={requestControl}
-					value={reviewOnly?.model ?? operation.key.model}
+					value={reviewOnly?.model ?? derivedRow?.key.model ?? operation.key.model}
 					disabled={pending}
 					onchange={(event) => switchModel(event.currentTarget.value)}
 				>
@@ -381,6 +476,11 @@ const frame = css({
 							{/each}
 						</optgroup>
 					{/each}
+					<optgroup label={`${reviewOnlyFamily("video")} · Queue`}>
+						{#each queueVideoRows as row (row.model)}
+							<option value={row.model}>{videoRowLabel(row.model)}</option>
+						{/each}
+					</optgroup>
 					<optgroup label={reviewOnlyFamily("video")}>
 						{#each reviewOnlyVideoRows as row (row.model)}
 							<option value={row.model}>{row.model} (Review only: {row.reason})</option>
@@ -388,10 +488,24 @@ const frame = css({
 					</optgroup>
 				</select></label
 			>
-			<p class={style.note}>{reviewOnly ? reviewOnlyFamily(reviewOnly.media) : model?.family}</p>
-			<h2 class={style.heading}>{reviewOnly ? `${reviewOnly.model} · Poyo.ai` : title}</h2>
+			<p class={style.note}>
+				{reviewOnly
+					? reviewOnlyFamily(reviewOnly.media)
+					: derivedRow
+						? reviewOnlyFamily("video")
+						: model?.family}
+			</p>
+			<h2 class={style.heading}>
+				{reviewOnly
+					? `${reviewOnly.model} · Poyo.ai`
+					: derivedRow
+						? `${derivedRow.key.model} · Poyo.ai`
+						: title}
+			</h2>
 			{#if reviewOnly}
 				<!-- The Review panel names why this row cannot queue. -->
+			{:else if derivedRow}
+				<p>Text to video</p>
 			{:else if modes.length > 1}
 				<fieldset class={requestFieldset} disabled={pending}>
 					<legend class={requestLegend}>Operation</legend>
@@ -434,7 +548,13 @@ const frame = css({
 				<p class={style.note} id="prompt-help">
 					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
 				</p>
-				{#if roles.length}
+				{#if derivedRow}
+					<DerivedVideoFields
+						row={derivedRow}
+						bind:options={derivedOptions}
+						errors={derivedErrors}
+					/>
+				{:else if roles.length}
 					<KeyframeFields {roles} bind:values={frames} errors={frameErrors} />
 				{:else}
 					<fieldset class={requestFieldset}>
@@ -462,25 +582,27 @@ const frame = css({
 						Framing · {draft.aspect_ratio}
 					</div>
 				{/if}
-				<div class={requestFields}>
-					{#if !editing}
+				{#if !derivedRow}
+					<div class={requestFields}>
+						{#if !editing}
+							<label class={requestField}
+								>Duration (seconds)<select class={requestControl} bind:value={draft.duration}>
+									{#each current.durations as s (s)}
+										<option value={s}>{s}</option>
+									{/each}
+								</select></label
+							>
+						{/if}
 						<label class={requestField}
-							>Duration (seconds)<select class={requestControl} bind:value={draft.duration}>
-								{#each current.durations as s (s)}
-									<option value={s}>{s}</option>
+							>Resolution<select class={requestControl} bind:value={draft.resolution}>
+								{#each current.resolutions as resolution (resolution)}
+									<option>{resolution}</option>
 								{/each}
 							</select></label
 						>
-					{/if}
-					<label class={requestField}
-						>Resolution<select class={requestControl} bind:value={draft.resolution}>
-							{#each current.resolutions as resolution (resolution)}
-								<option>{resolution}</option>
-							{/each}
-						</select></label
-					>
-				</div>
-				{#if current.audio}
+					</div>
+				{/if}
+				{#if current.audio && !derivedRow}
 					<details>
 						<summary>Advanced options</summary>
 						<label
@@ -491,7 +613,7 @@ const frame = css({
 				<button
 					type="submit"
 					class={studioButton()}
-					disabled={!!promptError || !!frameError}
+					disabled={!!promptError || !!frameError || (!!derivedRow && !!derivedError)}
 					aria-describedby={["prompt-help", ...roles.map((role) => `${role}-help`)].join(" ")}
 				>
 					Review request
@@ -518,7 +640,11 @@ const frame = css({
 				</button>
 			{/if}
 			{#if reviewed}
-				<p>{operation.label} · {title}{poyo ? "" : " · MP4"}</p>
+				<p>
+					{derivedRow
+						? `Text to video · ${videoRowLabel(derivedRow.key.model)} · Poyo.ai`
+						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
+				</p>
 				<p>1 potentially billable submission</p>
 				{#if reviewed.frames.length}
 					<p>One clip, zero retries, zero uploads</p>
@@ -556,7 +682,7 @@ const frame = css({
 				{/if}
 				<details>
 					<summary>Outgoing request</summary>
-					<p>{operation.key.route}</p>
+					<p>{(derivedRow ?? operation).key.route}</p>
 					<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
 				</details>
 				<ul class={style.disclosure}>
@@ -585,6 +711,20 @@ const frame = css({
 					{#each visibleBlockers as blocker (blocker)}
 						<p>{blocker}</p>
 					{/each}
+					{#if reviewed.acknowledgement}
+						<label
+							><input
+								type="checkbox"
+								disabled={pending}
+								checked={acknowledgedToken === reviewed.token}
+								onchange={(event) =>
+									(acknowledgedToken = event.currentTarget.checked
+										? (reviewed?.token ?? null)
+										: null)}
+							>
+							{reviewed.acknowledgement}</label
+						>
+					{/if}
 					<label
 						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
 						{poyo
@@ -601,7 +741,10 @@ const frame = css({
 				<button
 					type="button"
 					class={cx(studioButton(), style.queue)}
-					disabled={pending || !acceptTerms || !!reviewed.blockers.length}
+					disabled={pending ||
+						!acceptTerms ||
+						!!reviewed.blockers.length ||
+						(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
 					aria-describedby={reviewed.access ? "video-access queue-terms" : "queue-terms"}
 					onclick={() => act(true)}
 				>
@@ -611,13 +754,15 @@ const frame = css({
 				<p>Review the prompt and settings before queuing one request.</p>
 			{/if}
 			<p class={style.note}>
-				{poyo
-					? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
-					: poyoSeedance
-						? `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
-						: ""}
-				<a href={`/settings/providers?provider=${operation.key.provider}`}
-					>{poyo ? "Poyo.ai" : "ToAPIs"} settings</a
+				{derivedRow
+					? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
+					: poyo
+						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
+						: poyoSeedance
+							? `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
+							: ""}
+				<a href={`/settings/providers?provider=${derivedRow ? "poyo" : operation.key.provider}`}
+					>{poyo || derivedRow ? "Poyo.ai" : "ToAPIs"} settings</a
 				>
 			</p>
 		</section>

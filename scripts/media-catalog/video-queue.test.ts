@@ -227,18 +227,32 @@ describe("the video queue projection", () => {
 	});
 });
 
-describe("the picker until the composer lands", () => {
+describe("the picker with the video composer (T7)", () => {
 	const picker = pickerRows(rows);
 	const reason = (model: string) => picker.find((entry) => entry.model === model)?.reason;
-	test("no derived video row lists a queue yet, and no video row reads an image reason", () => {
-		expect(picker.filter((entry) => entry.media === "video" && entry.queue)).toEqual([]);
+	test("each projected video row queues its text-to-video, and no video row reads an image reason", () => {
+		expect(
+			picker
+				.filter((entry) => entry.media === "video" && entry.queue)
+				.map(({ model, queue }) => [model, queue]),
+		).toEqual(
+			[
+				...new Set(
+					queueProjection(rows)
+						.rows.filter(({ key }) => key.operation === "text-to-video")
+						.map(({ key }) => key.model),
+				),
+			].map((model) => [model, ["text-to-video"]]),
+		);
 		for (const entry of picker.filter((candidate) => candidate.media === "video")) {
 			expect(entry.reason).not.toContain("returns one image");
 			expect(entry.reason).not.toContain("(G4)");
 		}
 		expect(reason("ltx-2.5-fast")).toBe("its boolean options are not qualified yet (G7)");
-		expect(reason("gemini-omni-1.2-flash")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
-		expect(reason("kling-4.0-flash")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+		// Their other operations keep x-server-validation, which names the reason (R4.4, R5.2).
+		const forms = "Poyo.ai's input schema uses forms Siluet does not read yet";
+		expect(reason("gemini-omni-1.2-flash")).toBe(forms);
+		expect(reason("kling-4.0-flash")).toBe(forms);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);

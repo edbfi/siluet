@@ -23,13 +23,16 @@ import type { Plugin } from "vite";
  * custom-size class (each released range in `poyo-queue.json`, about 50 KB, and the composer's
  * range check) measured 566,906 bytes. The council's composer fixes (cascading resets and the
  * custom-size choice) brought it to 567,437 bytes, and it rose to 557 KiB, the next KiB at least
- * 2 KiB above it.
+ * 2 KiB above it. G7's derived text-to-video composer, its Review wording and acknowledgement, and
+ * the nine text-to-video queue rows it reads (`poyo-video-queue.json`, about 13 KB) measured
+ * 591,597 bytes on 2026-11-29, and the budget rose to 580 KiB, the next KiB at least 2 KiB above
+ * it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 557 * 1024;
+export const clientBudgetBytes = 580 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

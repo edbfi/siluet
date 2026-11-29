@@ -160,7 +160,51 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(videoPrompt).toHaveValue("A lantern drifts down a canal");
 		await expect(page.getByRole("button", { name: "Review request" })).toBeVisible();
 
-		expect(posts).toEqual([]);
+		// From T7 the projected text-to-video rows queue with their own composer.
+		const queueVideo = rows
+			.filter((row) => row.media === "video" && row.queue?.length)
+			.map((row) => ({ value: row.model, text: `${row.model} · MP4`, disabled: false }));
+		expect(queueVideo.length).toBeGreaterThan(8);
+		expect(await listed(picker, "Poyo.ai video · Queue")).toEqual(queueVideo);
+		await picker.selectOption("gemini-omni-1.2-flash");
+		await expect(
+			page.getByRole("heading", { name: "gemini-omni-1.2-flash · Poyo.ai" }),
+		).toBeVisible();
+		await expect(videoPrompt).toHaveValue("A lantern drifts down a canal");
+		// Only offered cells are selectable: both 4k cells are held.
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		await expect(resolution.locator('option[value="4k"]')).toBeDisabled();
+		await expect(resolution.locator('option[value="1080p"]')).toBeEnabled();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(
+			videoReview.getByText(
+				/^Same request path as verified H3 Max on Poyo\.ai\. Options from Poyo\.ai's schema dated 2026-11-26 \(ec73207\)\. This model was not tested individually\.$/,
+			),
+		).toBeVisible();
+		await expect(videoReview.getByText(/MP4 files up to 15 seconds/)).toBeVisible();
+		await expect(
+			videoReview.getByText("Poyo.ai returns one video for this request.", { exact: false }),
+		).toBeVisible();
+		await expect(videoReview.getByText(/^Total unknown\./)).toBeVisible();
+		const consent = videoReview.getByRole("checkbox", {
+			name: "I accept the unknown price and Gallery Save limitations.",
+		});
+		const acknowledgement = videoReview.getByRole("checkbox", {
+			name: /has no enable_safety_checker field .* I understand\.$/,
+		});
+		const queueVideoButton = videoReview.getByRole("button", { name: "Queue 1 request" });
+		await consent.check();
+		await expect(queueVideoButton).toBeDisabled();
+		await acknowledgement.check();
+		await expect(queueVideoButton).toBeEnabled();
+		// A fresh Review clears both.
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(page.getByText("Request reviewed.")).toBeVisible();
+		await expect(acknowledgement).not.toBeChecked();
+		await expect(consent).not.toBeChecked();
+		await expect(queueVideoButton).toBeDisabled();
+
+		expect(posts).toEqual(["/video/review", "/video/review"]);
 		expect(fixture.requests.slice(providerCalls)).toEqual([]);
 	} finally {
 		await server?.stop();

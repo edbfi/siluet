@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { queueImageRows, reviewOnlyImageRows } from "./picker";
+import {
+	queueImageRows,
+	queueVideoRows,
+	reviewOnlyImageRows,
+	reviewOnlyVideoRows,
+	videoRowLabel,
+} from "./picker";
 import projection from "./poyo-picker.json";
 
 const images = projection.rows.filter((row) => row.media === "image");
@@ -19,4 +25,25 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(queued).toContain("bria-rmbg-3.0");
 	expect(reviewOnlyImageRows).toHaveLength(31);
 	expect(queueImageRows.length + reviewOnlyImageRows.length).toBe(images.length);
+});
+
+const videos = projection.rows.filter((row) => row.media === "video");
+const projected = [
+	"gemini-omni-1.1-flash",
+	"gemini-omni-1.2-flash",
+	"grok-imagine-video-1.5",
+	"h3-max-turbo",
+	"kling-4.0-flash",
+	"omni-flash",
+	"veo3.1-fast",
+	"veo3.1-lite",
+	"veo3.1-quality",
+];
+
+test("from T7 the projected video rows sit in the Queue group, each labelled with its MP4 output", () => {
+	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual(projected);
+	for (const row of queueVideoRows) expect(row.queue).toEqual(["text-to-video"]);
+	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);
+	expect(reviewOnlyVideoRows.some(({ model }) => projected.includes(model))).toBe(false);
+	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");
 });

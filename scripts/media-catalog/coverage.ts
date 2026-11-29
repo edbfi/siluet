@@ -207,13 +207,14 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  * contract-covered through its family's verified adapter.
  */
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
-	return (
-		queueProjection(rows)
-			// Video keys wait for their composer before they read contract-covered (T7).
-			.rows.filter(({ key }) => key.operation !== "text-to-video")
-			.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
-			.map((queued) => ({ key: queued.key, offered: queueRowOffered(queued) }))
-	);
+	return queueProjection(rows)
+		.rows.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
+		.map((queued) => ({
+			key: queued.key,
+			offered: queueRowOffered(queued),
+			// A video row's held cells are its own items, not per-field gaps.
+			...(queued.cells && { cells: queued.cells }),
+		}));
 }
 
 /**

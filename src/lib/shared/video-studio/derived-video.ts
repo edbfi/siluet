@@ -161,3 +161,62 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 		},
 	};
 }
+
+/** A frame value as the composer shows it: an explicit `W*H` aspect ratio is a frame. */
+export function frameValueLabel(wire: string, value: Value) {
+	const frame = wire === "aspect_ratio" && /^(\d+)\*(\d+)$/.exec(String(value));
+	return frame ? `${frame[1]}×${frame[2]} frame` : String(value);
+}
+
+const frameFields = (row: VideoQueueRow) => row.cells?.fields ?? [];
+// The ratio follows the other frame fields; any other frame field may be chosen freely.
+const follows = (wire: string) => wire === "aspect_ratio";
+
+/**
+ * Whether the composer offers a value: a ratio only beside the current tier, any other frame value
+ * when some offered cell has it, and every value of a field outside the cells.
+ */
+export function selectableValue(
+	row: VideoQueueRow,
+	options: Readonly<Record<string, unknown>>,
+	wire: string,
+	value: Value,
+) {
+	const cells = row.cells;
+	if (!cells || !frameFields(row).includes(wire)) return true;
+	if (follows(wire)) return offersCell(cells, { ...options, [wire]: value });
+	return cells.offered.some(
+		(cell) =>
+			String(cell[wire]).toLowerCase() === String(value).toLowerCase() && offersCell(cells, cell),
+	);
+}
+
+/** One frame field a choice moved off a cell the row holds or does not offer. */
+export type VideoReset = { readonly wire: string; readonly from: Value; readonly to: Value };
+
+/**
+ * Options after one choice. When the resulting cell is not offered, each following frame field
+ * moves to its first value that makes an offered cell, as the composer then shows it.
+ */
+export function chooseVideoOption(
+	row: VideoQueueRow,
+	options: Readonly<Record<string, Value>>,
+	wire: string,
+	value: Value,
+) {
+	const next: Record<string, Value> = { ...options, [wire]: value };
+	const changes: VideoReset[] = [];
+	if (offersCell(row.cells, next)) return { options: next, changes };
+	for (const field of row.fields.filter(
+		(candidate) => candidate.wire !== wire && frameFields(row).includes(candidate.wire),
+	)) {
+		const to = (field.values ?? []).find((candidate) =>
+			offersCell(row.cells, { ...next, [field.wire]: candidate as Value }),
+		);
+		if (to === undefined) continue;
+		changes.push({ wire: field.wire, from: next[field.wire], to: to as Value });
+		next[field.wire] = to as Value;
+		break;
+	}
+	return { options: next, changes };
+}

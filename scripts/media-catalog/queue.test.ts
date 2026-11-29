@@ -461,8 +461,9 @@ test("the picker separates Queue-eligible operations from Review-only rows", () 
 	expect(flux?.queue).toEqual(["text-to-image", edit]);
 	expect(picker.find(({ model }) => model === "flux-2-pro")?.queue).toBeUndefined();
 	expect(picker.find(({ model }) => model === "nano-banana-2-edit")?.queue).toEqual([edit]);
+	// Image and, from T7, text-to-video rows: every projected model lists its queue.
 	expect(picker.filter(({ queue }) => queue).map(({ model }) => model)).toEqual([
-		...new Set(projection.rows.map(({ key }) => key.model)),
+		...new Set(projected.rows.map(({ key }) => key.model)),
 	]);
 	expect(picker.find(({ model }) => model === "nano-banana-pro")?.queue).toEqual(["text-to-image"]);
 });

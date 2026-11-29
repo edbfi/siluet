@@ -93,6 +93,13 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(picker.find((row) => row.model === "qwen-image-2.1")?.queue).toEqual(["text-to-image"]);
 	// Otherwise the slice that holds the row's first operation, as catalog:coverage assigns it.
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
+	// From T7 the projected video rows queue text-to-video; a row whose other operations still wait
+	// on x-server-validation names that form, from its first operation outside the queue.
+	for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash"]) {
+		expect(picker.find((row) => row.model === model)?.queue).toEqual(["text-to-video"]);
+		expect(reason(model)).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	}
+	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toBeUndefined();
 	// From T5 the projection refuses each video row for its first unqualified class (G7).
 	expect(reason("wan2.5-text-to-video")).toBe("its free text options are not qualified yet (G7)");
 	// Closed-schema image rows queue after the acknowledgement (G6); a gpt edit waits on question 9.

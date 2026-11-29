@@ -1,0 +1,89 @@
+import { expect, test } from "bun:test";
+import type { QueueKey } from "../media-catalog/queue-row";
+import { type VideoQueueRow, videoQueueRowFor, videoQueueRows } from "../media-catalog/video-queue";
+import { offersCell } from "./cells";
+import {
+	buildDerivedVideoBody,
+	chooseVideoOption,
+	createDerivedVideoDraft,
+	frameValueLabel,
+	selectableValue,
+	validateDerivedVideoDraft,
+} from "./derived-video";
+
+const keyOf = (model: string): QueueKey<"text-to-video"> => ({
+	provider: "poyo",
+	model,
+	route: "POST /api/generate/submit",
+	operation: "text-to-video",
+});
+function rowOf(model: string) {
+	const row = videoQueueRowFor(keyOf(model));
+	if (!row) throw new Error(`${model} is not a video queue row.`);
+	return row;
+}
+
+test("every projected row starts on an offered cell and sends each frame field explicitly", () => {
+	for (const row of videoQueueRows) {
+		const draft = createDerivedVideoDraft(row, "A kite over dunes");
+		expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
+		const validated = validateDerivedVideoDraft(row, draft);
+		if (!validated.ok) throw new Error(`${row.key.model}: ${JSON.stringify(validated.errors)}`);
+		const body = buildDerivedVideoBody(row, validated.draft);
+		for (const wire of row.cells?.fields ?? []) expect(body.input).toHaveProperty(wire);
+	}
+});
+
+test("only offered cells are selectable: a held ratio is disabled beside its tier, and a held tier never", () => {
+	const veo = rowOf("veo3.1-fast");
+	const options = createDerivedVideoDraft(veo).options;
+	// Both 4k cells are held, so 4k is never selectable.
+	expect(selectableValue(veo, options, "resolution", "4k")).toBe(false);
+	expect(selectableValue(veo, options, "resolution", "1080p")).toBe(true);
+	const turbo = rowOf("h3-max-turbo");
+	const at1080 = { ...createDerivedVideoDraft(turbo).options, resolution: "1080p" };
+	expect(selectableValue(turbo, at1080, "aspect_ratio", "21:9")).toBe(false);
+	expect(selectableValue(turbo, at1080, "aspect_ratio", "1:1")).toBe(true);
+	// Choosing 1080p on 21:9 moves the ratio to the first one offered at 1080p, and says so.
+	const on21 = {
+		...createDerivedVideoDraft(turbo).options,
+		aspect_ratio: "21:9",
+		resolution: "768p",
+	};
+	const chosen = chooseVideoOption(turbo, on21, "resolution", "1080p");
+	expect(offersCell(turbo.cells, chosen.options)).toBe(true);
+	expect(chosen.options.resolution).toBe("1080p");
+	expect(chosen.changes).toEqual([
+		{ wire: "aspect_ratio", from: "21:9", to: chosen.options.aspect_ratio },
+	]);
+	expect(
+		validateDerivedVideoDraft(turbo, {
+			...createDerivedVideoDraft(turbo, "x"),
+			options: { ...on21, resolution: "1080p" },
+		}),
+	).toMatchObject({
+		ok: false,
+		errors: { aspect_ratio: expect.stringContaining("21:9") },
+	});
+});
+
+test("a non-ratio aspect_ratio value renders as a frame", () => {
+	expect(frameValueLabel("aspect_ratio", "832*480")).toBe("832×480 frame");
+	expect(frameValueLabel("aspect_ratio", "16:9")).toBe("16:9");
+	expect(frameValueLabel("resolution", "1080p")).toBe("1080p");
+});
+
+test("the prompt follows the row's limit, and fields render from the projection", () => {
+	const row: VideoQueueRow = rowOf("veo3.1-fast");
+	const draft = createDerivedVideoDraft(row);
+	expect(Object.keys(draft.options).sort()).toEqual(row.fields.map(({ wire }) => wire).sort());
+	// A silent row keeps Siluet's 4,000-byte envelope.
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "é".repeat(2001) })).toMatchObject({
+		ok: false,
+		errors: { prompt: "Shorten the prompt to 4,000 UTF-8 bytes." },
+	});
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "" })).toMatchObject({ ok: false });
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "é".repeat(2000) })).toMatchObject({
+		ok: true,
+	});
+});

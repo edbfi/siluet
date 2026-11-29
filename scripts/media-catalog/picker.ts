@@ -110,9 +110,8 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 	return rows
 		.filter(({ model }) => !shipped.has(model))
 		.map((row) => {
-			// Video rows join the picker's queue with their composer (T7).
 			const queue = eligible
-				.filter(({ key }) => key.model === row.model && key.operation !== "text-to-video")
+				.filter(({ key }) => key.model === row.model)
 				.map(({ key }) => key.operation);
 			return {
 				model: row.model,
