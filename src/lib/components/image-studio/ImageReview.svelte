@@ -5,6 +5,7 @@ import type { DerivedDraft } from "#lib/shared/image-studio/derived.ts";
 import {
 	type DerivedWording,
 	derivedWording,
+	queueHint,
 	refusalNote,
 } from "#lib/shared/image-studio/derived-review.ts";
 import {
@@ -83,8 +84,16 @@ let {
 	/** The Review or Queue in flight. */
 	pending?: "review" | "queue" | null;
 } = $props();
-// What a derived Review states and binds, shown offline before any Review request.
-const bound = $derived(catalogRow ? derivedWording(catalogRow) : null);
+// What a derived Review states and binds, shown offline before any Review request: with the
+// draft's options, the billed tier and each omitted optional field's default.
+const bound = $derived(
+	catalogRow
+		? derivedWording(
+				catalogRow,
+				"options" in draft ? (draft.options as Record<string, unknown>) : {},
+			)
+		: null,
+);
 // How many references Queue takes: the derived row's own range, or Seedream 5.5's 1–10.
 const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: referenceCap });
 const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
@@ -137,6 +146,8 @@ type ReviewTerms = ReviewedAccess & {
 	token: string;
 	quote: PriceEstimate;
 	requiresConsent: boolean;
+	/** A closed-absent row: Queue needs the D4 acknowledgement beside any consent. */
+	requiresAcknowledgement?: boolean;
 	editDisclosure?: readonly string[];
 	disclosure?: readonly string[];
 	/** What a derived Review bound. */
@@ -209,6 +220,8 @@ const request = $derived.by((): QueueInput | null => {
 let submitted = $state.raw<{ body: object; cleaned: boolean; alternatives: boolean } | null>(null);
 let authorized = $state.raw<{ request: QueueInput; terms: ReviewTerms } | null>(null);
 let acceptedToken = $state<string | null>(null);
+// The closed-absent acknowledgement (D4), ticked for one Review token, as consent is.
+let acknowledgedToken = $state<string | null>(null);
 let feedback = $state.raw<{ request: QueueInput; message: string } | null>(null);
 // The answer to a Retry. It concerns the earlier request, never this form's Review.
 let retryMessage = $state<string | null>(null);
@@ -256,9 +269,13 @@ const disclosure = $derived.by(() => {
 });
 // A ToAPIs Review's access line, shown once; any blocker keeps Queue disabled.
 const access = $derived(reviewAccess(current));
-const canQueue = $derived(
-	current && !access.blocked && (!current.requiresConsent || acceptedToken === current.token),
-);
+const missing = $derived({
+	acknowledgement: !!current?.requiresAcknowledgement && acknowledgedToken !== current.token,
+	cost: !!current?.requiresConsent && acceptedToken !== current.token,
+});
+const canQueue = $derived(current && !access.blocked && !missing.acknowledgement && !missing.cost);
+/** The acknowledgement text the Review bound: its D4 wording's first line. */
+const acknowledgement = $derived(current?.requiresAcknowledgement ? wording?.d4[0] : undefined);
 let checking = $state(false);
 let checkMessage = $state<string | null>(null);
 // Check again records a new snapshot, which the Review's terms bind, so Review runs again.
@@ -318,6 +335,7 @@ $effect(() => {
 	if (authorized && authorized.request !== request) {
 		authorized = null;
 		acceptedToken = null;
+		acknowledgedToken = null;
 	}
 	if (feedback && feedback.request !== request) feedback = null;
 });
@@ -336,6 +354,7 @@ function post(path: string, body: object) {
 function renewFiles(input: QueueInput, positions: readonly number[]) {
 	authorized = null;
 	acceptedToken = null;
+	acknowledgedToken = null;
 	if (positions.length) localCopies?.renew(positions);
 	else
 		feedback = {
@@ -416,6 +435,7 @@ async function inspect() {
 	if (!input || pending) return;
 	pending = "review";
 	acceptedToken = null;
+	acknowledgedToken = null;
 	authorized = null;
 	feedback = null;
 	retryMessage = null;
@@ -555,6 +575,7 @@ async function sendFile(
 			if (!input) return final("The earlier request was not queued. Nothing was sent for it.");
 			authorized = null;
 			acceptedToken = null;
+			acknowledgedToken = null;
 			tell(`Review the ${fileCount === 1 ? "file" : "files"} again before queuing.`);
 			return;
 		}
@@ -595,6 +616,7 @@ async function queue() {
 				},
 				token: current.token,
 				acceptUnknown: acceptedToken === current.token,
+				...(current.requiresAcknowledgement && { acknowledgeD4: true }),
 			},
 			input.files.some(({ stage }) => stage.transform !== "original"),
 			// Only a Seedream edit can switch to ToAPIs; a derived Poyo.ai row has no other provider.
@@ -613,6 +635,7 @@ async function queue() {
 			...wire(input),
 			token,
 			acceptUnknown: acceptedToken === token,
+			...(current.requiresAcknowledgement && { acknowledgeD4: true }),
 		});
 		if (response.status === 429) {
 			const result: { until?: unknown } | null = await response.json().catch(() => null);
@@ -641,6 +664,7 @@ async function queue() {
 			const fresh = result?.review;
 			authorized = null;
 			acceptedToken = null;
+			acknowledgedToken = null;
 			if (!fresh || applyTerms(input, fresh)) {
 				feedback = {
 					request: input,
@@ -676,6 +700,7 @@ $effect(() => {
 		if (reviewed && input && expiresAt !== undefined && time >= expiresAt) {
 			authorized = null;
 			acceptedToken = null;
+			acknowledgedToken = null;
 			feedback = {
 				request: input,
 				message: reviewed.files?.length
@@ -834,6 +859,9 @@ $effect(() => {
 							in Jobs.
 						</p>
 						{#if wording}
+							{#each wording.defaults ?? [] as line (line)}
+								<p class={styles.note} data-studio-default>{line}</p>
+							{/each}
 							<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
 						{/if}
 					</dd>
@@ -841,6 +869,9 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Price</dt>
 					<dd class={styles.detail} data-studio-price aria-live="polite">
+						{#if wording?.tier}
+							<p data-studio-billed-tier>{wording.tier}</p>
+						{/if}
 						{#if request?.files && catalogRow}
 							<!-- A derived edit is unknown-price, so no estimate covers it. -->
 							<p>{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown.</p>
@@ -1006,6 +1037,18 @@ $effect(() => {
 			ToAPIs may use a fallback for eligible accounts and regions. Fallback pricing is unknown.
 		</p>
 	{/if}
+	{#if acknowledgement && current && tabValue === "review"}
+		<label class={styles.consent} for={`${headingId}-acknowledgement`}>
+			<input
+				id={`${headingId}-acknowledgement`}
+				type="checkbox"
+				checked={acknowledgedToken === current.token}
+				onchange={(event) =>
+					(acknowledgedToken = event.currentTarget.checked ? (current?.token ?? null) : null)}
+			>
+			{acknowledgement}
+		</label>
+	{/if}
 	{#if current?.requiresConsent && tabValue === "review"}
 		<label class={styles.consent} for={`${headingId}-consent`}>
 			<input
@@ -1088,7 +1131,7 @@ $effect(() => {
 				? access.blockers.join(" ")
 				: "Queue needs the model access shown under Route evidence."}
 		{:else if current}
-			{canQueue ? "Ready to queue." : "Confirm the unknown cost before queuing."}
+			{canQueue ? "Ready to queue." : queueHint(missing)}
 		{:else}
 			Review the completed request to confirm its current terms.
 		{/if}

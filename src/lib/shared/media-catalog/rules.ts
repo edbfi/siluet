@@ -1,7 +1,10 @@
 // Reviewed rules and overrides, each bound to the SHA-256 of the canonical schema it was checked
 // against. A changed schema makes it stale: the construct it replaced is uncovered again, and
 // the override no longer narrows the row. Overrides may only narrow.
-import type { Body, ReviewedRule } from "./schema";
+import { galleryImageLimits } from "../gallery/limits";
+import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
+import type { ValueMatch } from "./queue-row";
+import type { Body, DisputedCombination, ReviewedRule } from "./schema";
 
 const ratios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"];
 const tier = (longEdge: number) => (longEdge <= 1024 ? "1K" : longEdge <= 2048 ? "2K" : "4K");
@@ -48,7 +51,26 @@ const fluxKlein = (
 	quote: fluxKleinQuote,
 	check: fluxKleinSize,
 	values: ratios,
-	custom: { state: "pending", reason: "class not yet qualified: custom size" },
+	custom: {
+		state: "pending",
+		reason: "class not yet qualified: custom size",
+		range: { minSide: 256, maxSide: 4096, multipleOf: 16 },
+	},
+	// "accompanied by an explicit matching resolution": the long edge selects the tier.
+	combinations: [
+		{
+			when: { size: { custom: true, longEdgeAtMost: 1024 } },
+			refuses: { resolution: ["2K", "4K"] },
+		},
+		{
+			when: { size: { custom: true, longEdgeAbove: 1024, longEdgeAtMost: 2048 } },
+			refuses: { resolution: ["1K", "4K"] },
+		},
+		{
+			when: { size: { custom: true, longEdgeAbove: 2048 } },
+			refuses: { resolution: ["1K", "2K"] },
+		},
+	],
 });
 
 /**
@@ -179,15 +201,621 @@ const gptImage2 = (source: "catalog" | "rest", schemaSha256: string): ReviewedRu
 	},
 	check: gptImage2Size,
 	values: gptImage2Presets,
-	custom: { state: "pending", reason: "class not yet qualified: custom size" },
+	custom: {
+		state: "pending",
+		reason: "class not yet qualified: custom size",
+		range: {
+			multipleOf: 16,
+			maxSide: 3840,
+			maxAspect: 3,
+			minPixels: 655_360,
+			maxPixels: 8_294_400,
+		},
+	},
 	combinations: [
 		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// "Custom size (WIDTHxHEIGHT) requires resolution to be 2K or 4K", and "4K applies to ...
+		// custom sizes with a 3840-pixel edge" (R3.2).
+		{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+		{ when: { size: { custom: true, longEdgeNot: 3840 } }, refuses: { resolution: ["4K"] } },
 		// The composer refuses 4K beside the presets the page does not give it.
 		...gptImage2Presets
 			.filter((size) => size !== "auto" && !gptImage2FourK.includes(size))
 			.map((size) => ({ when: { size }, refuses: { resolution: ["4K"] } })),
 	],
 });
+
+// ── Closed-absent image rows (G6) ───────────────────────────────────────────────────────────
+// Each rule is bound to one schema's SHA-256 on one source. Where two IDs share a schema, the one
+// rule covers both, and its comment names the sibling.
+
+const unqualifiedCustom = "class not yet qualified: custom size";
+/**
+ * A size rule's custom branch until the class is qualified. A documented range whose largest size
+ * is over Gallery's limit is one envelope item for the whole range (G13b raises the split).
+ */
+const customBranch = (range: CustomRange): NonNullable<ReviewedRule["custom"]> =>
+	(rangePixels(range) ?? Number.POSITIVE_INFINITY) > galleryImageLimits.pixels
+		? {
+				state: "pending",
+				reason: "custom sizes cross Gallery's image limits",
+				envelope: true,
+				range,
+			}
+		: { state: "pending", reason: unqualifiedCustom, range };
+
+const patternConstruct = (pattern: string) => `pattern ${JSON.stringify(pattern)}`;
+
+/**
+ * A listed-or-custom size rule: a listed value passes, and any other value must be a canonical
+ * `WIDTHxHEIGHT` within the documented range. `also` adds the rule's cross-field checks.
+ */
+function sizeRule(rule: {
+	id: string;
+	model: string;
+	source: "catalog" | "rest";
+	schemaSha256: string;
+	constructs: readonly string[];
+	quote: string;
+	values: readonly string[];
+	range: CustomRange;
+	also?: (value: string, body: Body) => string | null;
+	combinations?: ReviewedRule["combinations"];
+	optional?: readonly string[];
+	omitted?: string;
+	billedTier?: ReviewedRule["billedTier"];
+}): ReviewedRule {
+	const { range, also, values, ...rest } = rule;
+	return {
+		...rest,
+		field: "size",
+		values,
+		custom: customBranch(range),
+		check: (value, body) => {
+			if (typeof value !== "string") return "must be a string";
+			if (!values.includes(value)) {
+				if (!canonicalSize(value)) return "is neither a listed size nor a canonical WIDTHxHEIGHT";
+				const error = customSizeError(range, value);
+				if (error) return error;
+			}
+			return also?.(value, body) ?? null;
+		},
+	};
+}
+
+/** A construct-less rule: it only adds its check to a typed field, which keeps its kind. */
+const checkRule = (
+	rule: Omit<ReviewedRule, "constructs" | "check"> & {
+		check?: ReviewedRule["check"];
+	},
+): ReviewedRule => ({ constructs: [], check: () => null, ...rule });
+
+// gpt-image-2.5 and 2.6 Flare and Sunburst. Each pair shares its catalog and REST schemas: the
+// 2.5 rules cover gpt-image-2.5-sunburst, and the 2.6 rules gpt-image-2.6-sunburst.
+const flareSizes = [
+	"auto",
+	"1:1",
+	"2:3",
+	"3:2",
+	"4:3",
+	"3:4",
+	"4:5",
+	"5:4",
+	"16:9",
+	"9:16",
+	"21:9",
+];
+const flarePattern =
+	"^(?:auto|1:1|2:3|3:2|4:3|3:4|4:5|5:4|16:9|9:16|21:9|\\s*\\d+\\s*[xX]\\s*\\d+\\s*)$";
+const flareRange: CustomRange = {
+	multipleOf: 16,
+	maxSide: 3840,
+	maxAspect: 3,
+	minPixels: 655_360,
+	maxPixels: 8_294_400,
+};
+const flareQuote =
+	"Custom sizes work at any resolution and need dimensions divisible by 16, max edge 3840, aspect ratio at most 3:1, and total pixels 655360–8294400";
+const flareAutoQuote = "auto lets the model choose the size at any resolution and is billed at 1K";
+const docsPage = (slug: string) => `https://docs.poyo.ai/api-manual/image-series/${slug}.md`;
+const generationPage = (version: "2.5" | "2.6"): DisputedCombination["pages"][number] => ({
+	url: `https://poyo.ai/models/gpt-image-${version.replace(".", "-")}`,
+	accessedAt: "2026-11-28",
+	quote:
+		'Once Size is auto, Resolution shows option "1K" [selected], option "2K" [disabled] and option "4K" [disabled]; a prior 2K resets to 1K.',
+});
+/**
+ * `auto` with 2K or 4K: the docs pages and both schemas allow it ("works with any resolution and
+ * is billed at the 1K tier"), and the catalog billing note and Poyo.ai's generation pages refuse it.
+ * Siluet refuses the pair while they disagree (question 8).
+ */
+const flareDisputed = (
+	version: "2.5" | "2.6",
+	basis: string,
+	docs: DisputedCombination["docs"],
+) => ({
+	question: 8 as const,
+	schema: flareAutoQuote,
+	billing: { sha256: basis, quote: "auto size only supports 1K" },
+	docs,
+	pages: [
+		generationPage(version),
+		...(version === "2.5"
+			? [
+					{
+						url: "https://poyo.ai/models/gpt-image-2-5/llms.txt",
+						accessedAt: "2026-11-28",
+						sha256: "b17a057bb87127f050ec4455ddb5ce11ae6b6de3fba555caaf57bc1c2c1aa0c9",
+						quote: flareAutoQuote,
+					},
+				]
+			: []),
+	],
+});
+const flare = {
+	"2.5": {
+		catalog: "500799cc08895c8a4c8460088293017f4f0d28156aae326bf8d1537d50785b14",
+		rest: "5fde72b19903bce06912be8d95ea787d6558ba8bd38a354bee80bd568a981022",
+		basis: "01e466528dd99dc3eaf54903b141a29b2db65fc1fed50785e84610b82209d171",
+		docs: [
+			{
+				model: "gpt-image-2.5-flare",
+				url: docsPage("gpt-image-2-5-flare"),
+				sha256: "dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+			},
+			{
+				model: "gpt-image-2.5-sunburst",
+				url: docsPage("gpt-image-2-5-sunburst"),
+				sha256: "bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+			},
+		],
+	},
+	"2.6": {
+		catalog: "137c5f6682d15a8181f2f287740779b4ee0017e0edf987efef40fbe9b25f2d6e",
+		rest: "722e20de1fe41ebdd636a8eef58925556a5fb78438388668bf81efca5230e2b7",
+		basis: "f3f9ac385f0139b2807d20008f95ccdd5882c7c492842c227c2233f5ce2f103e",
+		docs: [
+			{
+				model: "gpt-image-2.6-flare",
+				url: docsPage("gpt-image-2-6-flare"),
+				sha256: "e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+			},
+			{
+				model: "gpt-image-2.6-sunburst",
+				url: docsPage("gpt-image-2-6-sunburst"),
+				sha256: "adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+			},
+		],
+	},
+} as const;
+const transparentFormats = (quote: string) => ({
+	quote,
+	check: (value: unknown, body: Body) =>
+		value === "transparent" && body.output_format === "jpeg"
+			? "transparent requires png or webp output"
+			: null,
+	combinations: [{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } }],
+});
+function flareRules(version: "2.5" | "2.6"): ReviewedRule[] {
+	const { basis, docs, ...digests } = flare[version];
+	const model = `gpt-image-${version}-flare`;
+	return (["catalog", "rest"] as const).flatMap((source): ReviewedRule[] => [
+		sizeRule({
+			id: `${model}-size-${source}`,
+			model,
+			source,
+			schemaSha256: digests[source],
+			// The catalog types size by a pattern outside the validator; the REST input by prose.
+			constructs: source === "catalog" ? [patternConstruct(flarePattern)] : [],
+			quote: flareQuote,
+			values: flareSizes,
+			range: flareRange,
+			// "billed at the tier matching total pixels (up to 1572864 is 1K, up to 4194304 is 2K,
+			// larger is 4K), or the selected resolution if it is higher"; auto "is billed at 1K".
+			billedTier: {
+				upTo: [
+					[1_572_864, "1K"],
+					[4_194_304, "2K"],
+				],
+				above: "4K",
+				auto: "1K",
+			},
+			also: (value, body) =>
+				value === "auto" && body.resolution !== undefined && body.resolution !== "1K"
+					? "auto is billed at 1K, and Poyo.ai's sources disagree whether it takes 2K or 4K"
+					: null,
+			combinations: [
+				{
+					when: { size: "auto" },
+					refuses: { resolution: ["2K", "4K"] },
+					disputed: flareDisputed(version, basis, docs),
+				},
+			],
+		}),
+		checkRule({
+			id: `${model}-background-${source}`,
+			model,
+			source,
+			schemaSha256: digests[source],
+			field: "background",
+			...transparentFormats("transparent requires png or webp output."),
+		}),
+	]);
+}
+
+// output_compression on gpt-image-2.6-flare (and -sunburst, which shares both schemas). Optional,
+// and refused unless the format is jpeg or webp.
+const compressionRule = (source: "catalog" | "rest", quote: string): ReviewedRule =>
+	checkRule({
+		id: `gpt-image-2.6-flare-output-compression-${source}`,
+		model: "gpt-image-2.6-flare",
+		source,
+		schemaSha256: flare["2.6"][source],
+		field: "output_compression",
+		quote,
+		optional: ["text-to-image", "reference-image-edit"],
+		omitted: "the upstream default compression applies",
+		check: (_value, body) =>
+			body.output_format === "jpeg" || body.output_format === "webp"
+				? null
+				: "is allowed only with output_format jpeg or webp",
+		combinations: [
+			{ when: { output_format: "png" }, refuses: { output_compression: [{ any: true }] } },
+		],
+	});
+// The catalog's own words for the default each optional enum takes (REST: `default`).
+const flarePreselects: ReviewedRule[] = [
+	["complexity", "high", "Omit to use the default (high)."],
+	["moderation", "auto", "Omit to use the default (auto)."],
+].map(([field, preselect, quote]) =>
+	checkRule({
+		id: `gpt-image-2.6-flare-${field}-catalog`,
+		model: "gpt-image-2.6-flare",
+		source: "catalog",
+		schemaSha256: flare["2.6"].catalog,
+		field,
+		quote,
+		preselect,
+	}),
+);
+
+// MAI Image 2.6 and 2.7, each with its Flash ID on the same schemas.
+const maiRatios = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"];
+const maiPattern = "^(?:1:1|4:3|3:4|3:2|2:3|16:9|9:16|\\s*\\d+\\s*[xX]\\s*\\d+\\s*)$";
+const mai = {
+	"2.6": {
+		catalog: "2c45cd994a35c86c1011bd69c1ebd23b073af9f6fdef44d82c46237da9b39ae8",
+		rest: "b2a2c7ef5fe574045dc0f141e1fbacbb020dd3035f7f3960660517784f00f56b",
+		range: { multipleOf: 32, minSide: 768, maxPixels: 2_359_296 },
+		quote:
+			"Custom sizes need both sides divisible by 32, each side at least 768, and total pixels at most 2359296",
+	},
+	"2.7": {
+		catalog: "7bdd86234c2887f8fa744442f66af8dcb0a219b327b8082b14da1af48491284a",
+		rest: "aeb23db712c2b241261fbb5c22fe3259f3669dab5af5ad661419aa2c803bb7cf",
+		range: { multipleOf: 16, minSide: 768, maxPixels: 4_194_304 },
+		quote:
+			"Custom sizes need both sides divisible by 16, each side at least 768, and total pixels at most 4194304",
+	},
+} as const;
+function maiRules(version: "2.6" | "2.7"): ReviewedRule[] {
+	const { range, quote, ...digests } = mai[version];
+	const model = `mai-image-${version}`;
+	return (["catalog", "rest"] as const).flatMap((source): ReviewedRule[] => [
+		sizeRule({
+			id: `${model}-size-${source}`,
+			model,
+			source,
+			schemaSha256: digests[source],
+			constructs: source === "catalog" ? [patternConstruct(maiPattern)] : [],
+			quote,
+			values: maiRatios,
+			range,
+			// MAI 2.7 edits may leave size out: "With image_urls and no size, the output follows the
+			// aspect ratio of the first reference image at about 1 megapixel."
+			...(version === "2.7" && {
+				optional: ["reference-image-edit"],
+				omitted:
+					"the output follows the aspect ratio of the first reference image at about 1 megapixel",
+			}),
+		}),
+		...(version === "2.7"
+			? [
+					checkRule({
+						id: `${model}-background-${source}`,
+						model,
+						source,
+						schemaSha256: digests[source],
+						field: "background",
+						...transparentFormats("requires output_format png or webp"),
+					}),
+				]
+			: []),
+	]);
+}
+
+// Ideogram v4.5-edit, v4.6 and v4.6-edit: one rule per ID and source.
+const ideogramSizes = ["auto", "1:1", "1:1 HD", "4:3", "3:4", "16:9", "9:16"];
+const ideogramPattern = "^(auto|1:1|1:1 HD|4:3|3:4|16:9|9:16|[0-9]+x[0-9]+)$";
+const ideogramRange: CustomRange = { minSide: 256, maxSide: 4096, multipleOf: 32, maxAspect: 6 };
+const ideogram45EditRange: CustomRange = {
+	minSide: 256,
+	multipleOf: 32,
+	maxPixels: 4_194_304,
+	maxAspect: 6,
+};
+const ideogram = {
+	"ideogram-v4.5-edit": {
+		catalog: "897bea75c6b9964bf69ab93e4d17b9fdae1d9e600936f8e87caba7c6bdcc1d10",
+		rest: "a94479ff18e454b562428e5b8ad0df88d87dfb298f05c11feacacf57856dbe9c",
+	},
+	"ideogram-v4.6": {
+		catalog: "3b382dae71633bb42f146778c2bf0494fa7be2fc4ccb6f962fa7bce0f9030c4a",
+		rest: "839dd045d13b2f59da0267122f5dcd488bec595dc13f7c4630ae74c518114ee9",
+	},
+	"ideogram-v4.6-edit": {
+		catalog: "6d63d0daaccb6b15f7cd61d9fc5d89f972ebc5a27afe21d3ff86c236a2c898bf",
+		rest: "6aeb4e58fff5160b86dd4e5ca76f612c5ae60324d3845f16a2681aa272717ce6",
+	},
+} as const;
+type IdeogramModel = keyof typeof ideogram;
+/** `edit_precision: "high"` forces `size: "auto"`: every listed ratio and custom size is refused. */
+const forcedAuto = [...ideogramSizes.filter((size) => size !== "auto"), { custom: true as const }];
+// "very_low is only available for outputs up to 4,194,304 pixels": auto and the ratio presets are
+// always 2K, so only an explicit size above it refuses very_low (ruling 3).
+const veryLowPixels = 4_194_304;
+const veryLowQuote = {
+	catalog:
+		"very_low is only available for outputs up to 2048x2048 pixels in area (4,194,304 pixels).",
+	rest: "very_low is only available for outputs up to 4,194,304 pixels (2048x2048 in area).",
+} as const;
+const qualityRule = (model: IdeogramModel, source: "catalog" | "rest"): ReviewedRule =>
+	checkRule({
+		id: `${model}-quality-${source}`,
+		model,
+		source,
+		schemaSha256: ideogram[model][source],
+		field: "quality",
+		quote: veryLowQuote[source],
+		check: (value, body) => {
+			const size = canonicalSize(body.size);
+			return value === "very_low" && size && size.width * size.height > veryLowPixels
+				? "very_low is not available above 4,194,304 pixels"
+				: null;
+		},
+		combinations: [
+			{
+				when: { size: { custom: true, pixelsAbove: veryLowPixels } },
+				refuses: { quality: ["very_low"] },
+			},
+		],
+	});
+const ideogramSizeQuote: Record<IdeogramModel, Record<"catalog" | "rest", string>> = {
+	"ideogram-v4.5-edit": {
+		catalog:
+			"Minimum dimension 256; multiples of 32; at most 4194304 pixels; aspect ratio at most 6:1.",
+		rest: "Minimum dimension 256; multiples of 32; at most 4194304 pixels; aspect ratio at most 6:1.",
+	},
+	"ideogram-v4.6": {
+		catalog:
+			"WIDTHxHEIGHT with sides of 256-4096 pixels, multiples of 32, and an aspect ratio within 1:6 and 6:1",
+		rest: "Custom sides must be 256-4096 pixels and multiples of 32, with an aspect ratio within 1:6 and 6:1",
+	},
+	"ideogram-v4.6-edit": {
+		catalog:
+			"WIDTHxHEIGHT (sides of 256-4096 pixels, multiples of 32, aspect ratio within 1:6 and 6:1) are only allowed for regular edits without mask_url",
+		rest: "WIDTHxHEIGHT (sides of 256-4096 pixels, multiples of 32, aspect ratio within 1:6 and 6:1) are only allowed for regular edits without mask_url",
+	},
+};
+/** Siluet sends only public URLs; local files go through Poyo.ai uploads, never a data URI. */
+const ideogramUrlPatterns: Record<IdeogramModel, string | null> = {
+	"ideogram-v4.5-edit": "^(https?://\\S+|data:image/\\S+)$",
+	"ideogram-v4.6": null,
+	"ideogram-v4.6-edit": "^(https?://\\S+|data:image/[A-Za-z0-9.+-]+;base64,\\S+)$",
+};
+function urlError(value: unknown, base64: boolean) {
+	const urls = Array.isArray(value) ? value : [value];
+	for (const url of urls) {
+		if (typeof url !== "string") return "must be a URL";
+		if (/^https?:\/\/\S+$/.test(url)) continue;
+		if (
+			base64 &&
+			/^data:image\//.test(url) &&
+			!/^data:image\/[A-Za-z0-9.+-]+;base64,\S+$/.test(url)
+		)
+			return "does not match the data:image/<type>;base64, form";
+		return /^data:image\//.test(url)
+			? "is a data:image URI, which Siluet never sends"
+			: "does not match its pattern";
+	}
+	return null;
+}
+const ideogramUrlQuotes: Record<string, Record<string, string>> = {
+	"ideogram-v4.5-edit": {
+		image_urls: "Exactly one primary source image.",
+		mask_url: "Same dimensions as the source.",
+		reference_image_urls: "Up to four reference images; at most three when mask_url is provided.",
+	},
+	"ideogram-v4.6-edit": {
+		image_urls: "Exactly one source image",
+		mask_url: "Optional mask with the same dimensions as the source.",
+		reference_image_urls: "Optional reference images",
+	},
+};
+/**
+ * The edit IDs' top-level `allOf`: a mask forces `size: auto` and at most three references, and
+ * `edit_precision: high` forces `size: auto` (and, on v4.6-edit, refuses `background`). On v4.6-edit
+ * `context_window: auto` needs a mask and `high`.
+ */
+function ideogramAllOf(model: IdeogramModel, body: Body) {
+	const explicit = body.size !== undefined && body.size !== "auto";
+	if (body.mask_url !== undefined) {
+		if (explicit) return "allows only size auto with a mask";
+		if (Array.isArray(body.reference_image_urls) && body.reference_image_urls.length > 3)
+			return "allows at most three reference images with a mask";
+	}
+	if (body.edit_precision === "high") {
+		if (explicit) return "allows only size auto with edit_precision high";
+		if (model === "ideogram-v4.6-edit" && body.background !== undefined)
+			return "refuses background with edit_precision high";
+	}
+	if (
+		model === "ideogram-v4.6-edit" &&
+		body.context_window === "auto" &&
+		(body.mask_url === undefined || body.edit_precision !== "high")
+	)
+		return "needs mask_url and edit_precision high for context_window auto";
+	return null;
+}
+function ideogramRules(model: IdeogramModel): ReviewedRule[] {
+	const edit = model !== "ideogram-v4.6";
+	const pattern = ideogramUrlPatterns[model];
+	return (["catalog", "rest"] as const).flatMap((source): ReviewedRule[] => {
+		const schemaSha256 = ideogram[model][source];
+		// ideogram-v4.5-edit's REST input types size and its URLs without a pattern.
+		const patterned = source === "catalog" || model !== "ideogram-v4.5-edit";
+		return [
+			sizeRule({
+				id: `${model}-size-${source}`,
+				model,
+				source,
+				schemaSha256,
+				constructs: patterned ? [patternConstruct(ideogramPattern)] : [],
+				quote: ideogramSizeQuote[model][source],
+				values: ideogramSizes,
+				range: model === "ideogram-v4.5-edit" ? ideogram45EditRange : ideogramRange,
+				...(edit && {
+					combinations: [
+						{
+							when: { edit_precision: "high" },
+							refuses: {
+								size: forcedAuto,
+								...(model === "ideogram-v4.6-edit" && { background: [{ any: true }] }),
+							} as Record<string, readonly ValueMatch[]>,
+						},
+					],
+				}),
+			}),
+			...(model === "ideogram-v4.5-edit" ? [] : [qualityRule(model, source)]),
+			...(model === "ideogram-v4.5-edit"
+				? []
+				: [
+						checkRule({
+							id: `${model}-background-${source}`,
+							model,
+							source,
+							schemaSha256,
+							field: "background",
+							quote:
+								model === "ideogram-v4.6"
+									? "Omit for the model default."
+									: "Optional, regular edits only",
+							optional: [edit ? "reference-image-edit" : "text-to-image"],
+							omitted: "the model chooses the background",
+						}),
+					]),
+			...(edit
+				? [
+						{
+							id: `${model}-allof-${source}`,
+							model,
+							source,
+							schemaSha256,
+							field: null,
+							constructs: ["allOf"],
+							quoteAt: "size",
+							quote:
+								model === "ideogram-v4.5-edit"
+									? "Explicit sizes require an unmasked regular edit."
+									: "are only allowed for regular edits without mask_url",
+							check: (_value: unknown, body: Body) => ideogramAllOf(model, body),
+						} satisfies ReviewedRule,
+					]
+				: []),
+			...(edit && pattern && patterned
+				? ["image_urls", "mask_url", "reference_image_urls"].map(
+						(field): ReviewedRule => ({
+							id: `${model}-${field.replaceAll("_", "-")}-${source}`,
+							model,
+							source,
+							schemaSha256,
+							field,
+							constructs: [patternConstruct(pattern)],
+							quote: ideogramUrlQuotes[model][field],
+							check: (value) => urlError(value, model === "ideogram-v4.6-edit"),
+						}),
+					)
+				: []),
+		];
+	});
+}
+
+// minimax-h3-image: one schema on both sources, whose size is prose. auto applies to editing.
+const minimaxSchema = "4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f";
+const minimaxSizes = [
+	"auto",
+	"1:1",
+	"5:4",
+	"4:5",
+	"4:3",
+	"3:4",
+	"3:2",
+	"2:3",
+	"16:9",
+	"9:16",
+	"21:9",
+];
+const minimaxRules = (["catalog", "rest"] as const).map((source) =>
+	sizeRule({
+		id: `minimax-h3-image-size-${source}`,
+		model: "minimax-h3-image",
+		source,
+		schemaSha256: minimaxSchema,
+		constructs: [],
+		quote:
+			"Custom WIDTHxHEIGHT uses integers with total pixels from 655360 to 20000000 and an aspect ratio between 1:3 and 3:1",
+		values: minimaxSizes,
+		range: { minPixels: 655_360, maxPixels: 20_000_000, maxAspect: 3 },
+	}),
+);
+
+// kling-4.0-image: "When enable_sequential is true: 2–10" images, so true never goes with n: 1.
+const klingSchema = "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c";
+const klingSequential = (["catalog", "rest"] as const).map(
+	(source): ReviewedRule => ({
+		id: `kling-4.0-image-sequential-${source}`,
+		model: "kling-4.0-image",
+		source,
+		schemaSha256: klingSchema,
+		field: null,
+		constructs: [],
+		quoteAt: "n",
+		quote: "When enable_sequential is true: 2–10, default 4.",
+		check: (body) =>
+			(body as Body).enable_sequential === true && (body as Body).n === 1
+				? "enable_sequential true needs n from 2 to 10"
+				: null,
+	}),
+);
+
+/** The G6 rules, in the order their rows sort. */
+const closedAbsentRules: ReviewedRule[] = [
+	...flareRules("2.5"),
+	...flareRules("2.6"),
+	compressionRule("catalog", "Requires output_format jpeg or webp."),
+	compressionRule(
+		"rest",
+		"Only allowed when output_format is jpeg or webp; any other format returns 400.",
+	),
+	...flarePreselects,
+	...ideogramRules("ideogram-v4.5-edit"),
+	...ideogramRules("ideogram-v4.6"),
+	...ideogramRules("ideogram-v4.6-edit"),
+	...klingSequential,
+	...maiRules("2.6"),
+	...maiRules("2.7"),
+	...minimaxRules,
+];
 
 export const reviewedRules: readonly ReviewedRule[] = [
 	fluxKlein(
@@ -239,6 +867,7 @@ export const reviewedRules: readonly ReviewedRule[] = [
 	seedream4Edit("rest"),
 	gptImage2("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
 	gptImage2("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
+	...closedAbsentRules,
 ];
 
 /**
@@ -290,6 +919,18 @@ const kleinTier = (operation: string, schemaSha256: string): DocumentedTier => (
 
 /** flux-3-klein's text-to-image and edit schemas each carry the same 4K quote. */
 export const documentedTiers: readonly DocumentedTier[] = [
+	// minimax-h3-image's resolution lists every 4K size; 3:2's 5024x3360 is the largest.
+	...(["text-to-image", "reference-image-edit"] as const).map(
+		(operation): DocumentedTier => ({
+			model: "minimax-h3-image",
+			operation,
+			field: "resolution",
+			value: "4K",
+			schemaSha256: "4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+			pixels: 5024 * 3360,
+			quote: "3:2 5024x3360",
+		}),
+	),
 	kleinTier("text-to-image", "6b2cc771fdd5b78bc6d461bf3fa7c33fd3414d3843046d43554b4aeb8224593e"),
 	kleinTier(
 		"reference-image-edit",
@@ -383,6 +1024,41 @@ export const reviewedOverrides: readonly ReviewedOverride[] = [
 		excludes: ["auto"],
 		quote: "auto applies to image editing and follows the reference images",
 	},
+	// G6: auto follows reference images, so text-to-image drops it.
+	{
+		model: "minimax-h3-image",
+		operation: "text-to-image",
+		field: "size",
+		schemaSha256: "4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+		excludes: ["auto"],
+		quote: "auto applies to image editing",
+	},
+	{
+		model: "nano-banana-2.1",
+		operation: "text-to-image",
+		field: "size",
+		schemaSha256: "1af616dcccc9daec77cd1818a5f28afdc980bb5975a4cae4fa5f64469c5db009",
+		excludes: ["auto"],
+		quote: "auto is only supported for image editing.",
+	},
+	// context_window auto needs a mask and edit_precision high: a mask edit (Phase 3).
+	{
+		model: "ideogram-v4.6-edit",
+		operation: "reference-image-edit",
+		field: "context_window",
+		schemaSha256: "6d63d0daaccb6b15f7cd61d9fc5d89f972ebc5a27afe21d3ff86c236a2c898bf",
+		excludes: ["auto"],
+		quote: "auto requires mask_url and edit_precision high",
+	},
+	// "When true, generate a coherent image series": that is sequential-image-set (Phase 3).
+	...(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+		model: "kling-4.0-image",
+		operation,
+		field: "enable_sequential",
+		schemaSha256: "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c",
+		excludes: [true],
+		quote: "When true, generate a coherent image series",
+	})),
 	{
 		model: "h3-max",
 		operation: "text-to-video",
@@ -403,6 +1079,8 @@ export type ReviewedFieldExclusion = {
 	readonly field: string;
 	readonly schemaSha256: string;
 	readonly quote: string;
+	/** Where the quote stands: a top-level property, or null for the schema's own description. */
+	readonly quoteAt?: string | null;
 };
 
 const proOnly = "Nano Banana Pro only.";
@@ -426,6 +1104,31 @@ export const reviewedFieldExclusions: readonly ReviewedFieldExclusion[] = [
 			quote: officialOnly,
 		})),
 	),
+	// G6, per operation: these fields do not apply to the edits.
+	{
+		model: "minimax-h3-image",
+		operation: "reference-image-edit",
+		field: "enable_prompt_expansion",
+		schemaSha256: "4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+		quote: "Image editing requests always expand the prompt.",
+	},
+	...["mai-image-2.6", "mai-image-2.6-flash"].flatMap((model) => [
+		{
+			model,
+			operation: "reference-image-edit",
+			field: "size",
+			schemaSha256: "2c45cd994a35c86c1011bd69c1ebd23b073af9f6fdef44d82c46237da9b39ae8",
+			quote: "Ignored when image_urls is provided.",
+		},
+		{
+			model,
+			operation: "reference-image-edit",
+			field: "resolution",
+			schemaSha256: "2c45cd994a35c86c1011bd69c1ebd23b073af9f6fdef44d82c46237da9b39ae8",
+			quote: "Ignored for custom WIDTHxHEIGHT sizes and when image_urls is provided",
+			quoteAt: "resolution",
+		},
+	]),
 ];
 
 /**
@@ -729,6 +1432,15 @@ export const reviewedReferenceNotes: readonly ReferenceNote[] = [
 		catalog: wan27Pro,
 		rest: wan27Pro,
 	}),
+	// G6: each schema is the same in both sources.
+	...ordered("kling-4.0-image", "Images are numbered by their order in the array", {
+		catalog: "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c",
+		rest: "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c",
+	}),
+	...ordered("minimax-h3-image", "Images are numbered by their order in the array", {
+		catalog: "4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+		rest: "4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+	}),
 	{
 		source: "catalog",
 		schemaSha256: nanoBanana2,
@@ -754,7 +1466,15 @@ export type OutputSource =
 	/** The model's OpenAPI spec's `info.description`, at the spec's manifest SHA-256. */
 	| { readonly kind: "openapi-info"; readonly spec: string; readonly sha256: string }
 	/** A model page recorded in page-reviews.json, at its Markdown SHA-256. */
-	| { readonly kind: "page"; readonly url: string; readonly sha256: string };
+	| { readonly kind: "page"; readonly url: string; readonly sha256: string }
+	/** The input schema's own top-level description, at that source's schema digest. */
+	| {
+			readonly kind: "schema";
+			readonly source: "catalog" | "rest";
+			readonly sha256: string;
+	  }
+	/** The catalog entry's billing statement, at the row's price basis (`row.basis`). */
+	| { readonly kind: "billing"; readonly sha256: string };
 
 /**
  * Evidence that one mode of a row without a count field returns one output (spec, "One output
@@ -779,7 +1499,110 @@ const gptImage2Page = {
 	url: "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md",
 	sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
 } as const;
+// Closed-absent image rows (G6). The gpt Flare and Sunburst specs each say "generates one image
+// from a prompt"; their edits are question 9.
+const flareSunburst = [
+	[
+		"gpt-image-2.5-flare",
+		"The GPT Image 2.5 Flare API generates one image from a prompt",
+		"gpt-image-2-5-flare",
+		"eb55eb22e9175c7c83bb34a0aae4164e83c89d8e80a98b0c6661618a63666e33",
+	],
+	[
+		"gpt-image-2.5-sunburst",
+		"The GPT Image 2.5 Sunburst API generates one image from a prompt",
+		"gpt-image-2-5-sunburst",
+		"aee9105956050aa42167321fb9b2a2b933d73995bf4d004158d82f54c23619d6",
+	],
+	[
+		"gpt-image-2.6-flare",
+		"The GPT Image 2.6 Flare API generates one image from a prompt",
+		"gpt-image-2-6-flare",
+		"baf0974a796185a51a38f38092ac8f3808debd2a35e0ce6b1f41a3dab1ba06b1",
+	],
+	[
+		"gpt-image-2.6-sunburst",
+		"The GPT Image 2.6 Sunburst API generates one image from a prompt",
+		"gpt-image-2-6-sunburst",
+		"fd68e3a9d3dd942a3aa7ca786937c91c3bc0890d12312166f8ecbb376f4cba8d",
+	],
+] as const;
+/** A top-level input description: "Generate one image" belongs to generation (spec, S:57). */
+const inputSchema = (source: "catalog" | "rest", sha256: string) =>
+	({ kind: "schema", source, sha256 }) as const;
+const generateOne = "Generate one image";
+// "Generate one [PNG] image. With image_urls, edit or combine the reference images." covers both
+// modes, as the spec reads minimax-h3-image's. Each pair of IDs shares its REST schema.
+const bothModes = [
+	[
+		"mai-image-2.6",
+		"Generate one PNG image. With image_urls, edit or combine the reference images.",
+		"b2a2c7ef5fe574045dc0f141e1fbacbb020dd3035f7f3960660517784f00f56b",
+	],
+	[
+		"mai-image-2.6-flash",
+		"Generate one PNG image. With image_urls, edit or combine the reference images.",
+		"b2a2c7ef5fe574045dc0f141e1fbacbb020dd3035f7f3960660517784f00f56b",
+	],
+	[
+		"mai-image-2.7",
+		"Generate one image. With image_urls, edit or combine the reference images.",
+		"aeb23db712c2b241261fbb5c22fe3259f3669dab5af5ad661419aa2c803bb7cf",
+	],
+	[
+		"mai-image-2.7-flash",
+		"Generate one image. With image_urls, edit or combine the reference images.",
+		"aeb23db712c2b241261fbb5c22fe3259f3669dab5af5ad661419aa2c803bb7cf",
+	],
+	[
+		"minimax-h3-image",
+		"Generate one image. With image_urls, edit or combine the reference images.",
+		"4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
+	],
+] as const;
+// Recraft V4.1 has no OpenAPI spec; each catalog entry's billing statement says so, at its basis.
+const recraftOne = "each request returns exactly one image";
+const recraft = [
+	["recraft-v4.1", "8721ab133d0dc5fd5637a2b8bf0751527279434969e5b6acfdc400aa8691c976"],
+	["recraft-v4.1-flash", "ab417b04f644f556fb11c3d197aac2ddf8c52ee2e46a97054bf312db2df88f5b"],
+	["recraft-v4.1-pro", "6708afc6e5e8743309f4d211f13b9e0b11c8f5d1592a9209404e547a7d52d2d3"],
+] as const;
+
 export const outputNotes: readonly OutputNote[] = [
+	...flareSunburst.map(([model, quote, path, sha256]) => ({
+		model,
+		operation: "text-to-image",
+		quote,
+		source: openapiInfo(path, sha256),
+	})),
+	// The -fixed REST inputs carry no description; the catalog input's "one image" is generation's.
+	...(
+		[
+			["gpt-image-2.5-fixed", "21e7b1d47bd9af442b1f24b651713bc9768578f81a6bb610d36c64da205e4e28"],
+			["gpt-image-2.6-fixed", "a9e3e1e3ff46312f5d4e6e6e39ae730bc9bce9ac1c5d1824b96df8421e1c4d8b"],
+		] as const
+	).map(([model, sha256]) => ({
+		model,
+		operation: "text-to-image",
+		quote: generateOne,
+		source: inputSchema("catalog", sha256),
+	})),
+	...bothModes.flatMap(([model, quote, sha256]) =>
+		(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+			model,
+			operation,
+			quote,
+			source: inputSchema("rest", sha256),
+			// "Generate one PNG image": MAI Image 2.6 has no output_format option.
+			...(quote.includes("PNG") && { expected: "png" as const }),
+		})),
+	),
+	...recraft.map(([model, sha256]) => ({
+		model,
+		operation: "text-to-image",
+		quote: recraftOne,
+		source: { kind: "billing", sha256 } as const,
+	})),
 	...(
 		[
 			["gpt-image-2", "text-to-image"],
@@ -836,4 +1659,11 @@ export const outputQuestions: Readonly<Record<string, number>> = {
 	"qwen-image-3-pro reference-image-edit": 6,
 	"qwen-image-2.1 reference-image-edit": 9,
 	"seedream-5.0-flash-edit reference-image-edit": 9,
+	// "Generate one image, or edit reference images when image_urls is non-empty" (2.5-fixed: "or
+	// use reference images"): the one image belongs to generation (spec, S:57).
+	...Object.fromEntries(
+		["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
+			(version) => [`gpt-image-${version} reference-image-edit`, 9],
+		),
+	),
 };

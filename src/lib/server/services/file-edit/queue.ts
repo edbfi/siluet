@@ -93,7 +93,7 @@ export type FileQueueOptions = {
 	inventory?: Pick<Inventory, "review">;
 	/** Where derived rows resolve, and what their Review binds; tests stand in for a re-pin. */
 	rows?: DerivedRows;
-	wording?: (row: QueueRow) => DerivedWording;
+	wording?: (row: QueueRow, options?: Readonly<Record<string, unknown>>) => DerivedWording;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -110,8 +110,9 @@ const filteringBlocked = (live: FileRequest) =>
 	queueEvidenceProblem(live.entry.evidence, live.input.provider) !== null;
 
 /**
- * Only declared and open-absent derived rows queue in this release. A derived file Review binds
- * its row's D4 wording, so an open-absent row needs its disclosure.
+ * Only the queueing D4 states queue, as the projection's gate says, and a derived file Review
+ * binds its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
+ * closed-absent one.
  */
 const derivedBlocked = (row: QueueRow, bound: DerivedWording) =>
 	!queueingD4.includes(row.d4.d4) || queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
@@ -637,8 +638,10 @@ export async function createFileQueue(
 			return invalid;
 		const resolved = resolveFile(live, rows);
 		if (!resolved) return stale();
-		const bound = wording(resolved.row);
+		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
+		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
+		if (live.acknowledgeD4 !== (resolved.row.d4.d4 === "closed-absent")) return invalid;
 		const format = resolved.template.body.input.output_format;
 		return admit(scope, {
 			id,
@@ -663,7 +666,7 @@ export async function createFileQueue(
 	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
 		const resolved = resolveFile(live, rows);
 		if (!resolved) return invalid;
-		const bound = wording(resolved.row);
+		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		const tooLarge = limit(live);
 		if (tooLarge) return tooLarge;
@@ -715,6 +718,7 @@ export async function createFileQueue(
 			wording: bound,
 			requiresConsent: true,
 			acceptUnknown: false,
+			requiresAcknowledgement: resolved.row.d4.d4 === "closed-absent",
 		};
 	}
 

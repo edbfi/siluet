@@ -7,6 +7,7 @@ import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { derivedWording } from "../../../shared/image-studio/derived-review";
 import { filePlaceholder, type StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
 import type { Schema } from "../../../shared/media-catalog/schema";
@@ -522,6 +523,119 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("a closed-absent row needs the acknowledgement: without it nothing is uploaded; with it the body omits the D4 field", async () => {
+		const closed = withRow("wan-2.7-image", (row) => ({
+			...row,
+			d4: { d4: "closed-absent", closedBy: "both" },
+		}));
+		const h = await harness({ rows: closed });
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect("requiresAcknowledgement" in review && review.requiresAcknowledgement).toBe(true);
+			expect("wording" in review && review.wording.d4).toEqual([d4Acknowledgement("both")]);
+			const reviewedClick = (acknowledgeD4?: true) => {
+				const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+				const live = parseFileRequest(
+					body(
+						wan,
+						slots.map((slot, index) =>
+							typeof slot === "string" ? slot : (staged.get(index + 1) ?? slot),
+						),
+						{ token: review.token, acceptUnknown: true, ...(acknowledgeD4 && { acknowledgeD4 }) },
+					),
+					"submit",
+				);
+				if (!live || "error" in live || !("derived" in live)) throw new Error("Expected a click.");
+				return live;
+			};
+			expect(await h.api.submit(h.scope, reviewedClick())).toEqual({ error: "invalid" });
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+			const claimed = await h.api.submit(h.scope, reviewedClick(true));
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			await h.edited;
+			await h.api.close();
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toHaveLength(1);
+			expect(h.posts[0].body.input).not.toHaveProperty("enable_safety_checker");
+			expect(h.posts[0].body.input).toMatchObject({ prompt, n: 1 });
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("bria-rmbg-3.0 removes the background of one local file: one upload and one acknowledged POST", async () => {
+		const bria = queueRowFor({
+			...keyOf("bria-rmbg-3.0"),
+			operation: "image-background-removal",
+		}) as QueueRow;
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1)];
+			const review = await h.api.review(
+				h.scope,
+				parse({ ...body(bria, slots), draft: { ...body(bria, slots).draft, prompt: "" } }),
+			);
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect("requiresAcknowledgement" in review && review.requiresAcknowledgement).toBe(true);
+			const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+			const clicked = body(
+				bria,
+				slots.map((slot, index) =>
+					typeof slot === "string" ? slot : (staged.get(index + 1) ?? slot),
+				),
+				{ token: review.token, acceptUnknown: true, acknowledgeD4: true },
+			);
+			const live = parseFileRequest(
+				{ ...clicked, draft: { ...clicked.draft, prompt: "" } },
+				"submit",
+			);
+			if (!live || "error" in live || !("derived" in live)) throw new Error("Expected a click.");
+			const claimed = await h.api.submit(h.scope, live);
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			await h.edited;
+			await h.api.close();
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts).toHaveLength(1);
+			expect(h.posts[0].body).toEqual({
+				model: "bria-rmbg-3.0",
+				input: { image_urls: ["https://files.poyo.ai/upload-1.png"] },
+			});
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("the acknowledgement is refused on a Review and on a new claim of a declared row", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1)];
+			expect(parseFileRequest(body(wan, slots, { acknowledgeD4: true }), "review")).toBeNull();
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+			const live = parseFileRequest(
+				body(
+					wan,
+					slots.map((slot, index) =>
+						typeof slot === "string" ? slot : (staged.get(index + 1) ?? slot),
+					),
+					{ token: review.token, acceptUnknown: true, acknowledgeD4: true },
+				),
+				"submit",
+			);
+			if (!live || "error" in live || !("derived" in live)) throw new Error("Expected a click.");
+			expect(await h.api.submit(h.scope, live)).toEqual({ error: "invalid" });
+			expect(h.uploads).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
 	test("Seedream 5.5 file edits still need the key's Seedream check", async () => {
 		const h = await harness();
 		try {
@@ -544,6 +658,24 @@ describe("derived file edits", () => {
 			const bare = await h.queue({ wording: (row) => ({ ...derivedWording(row), d4: [] }) });
 			expect(await bare.review(h.scope, parse(body(wan, slots)))).toEqual({ error: "invalid" });
 			expect(await bare.submit(h.scope, click(wan, slots, review))).toEqual({ error: "invalid" });
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a row outside the queueing D4 states never queues, even with its own disclosure bound", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1)];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const fixed = await h.queue({
+				rows: withRow("wan-2.7-image", (row) => ({ ...row, d4: { d4: "open-absent-fixed" } })),
+			});
+			expect(await fixed.review(h.scope, parse(body(wan, slots)))).toEqual({ error: "invalid" });
+			expect(await fixed.submit(h.scope, click(wan, slots, review))).toEqual({ error: "invalid" });
 			expect(h.uploads).toEqual([]);
 			expect(h.posts).toEqual([]);
 		} finally {

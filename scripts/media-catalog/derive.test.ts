@@ -26,6 +26,7 @@ import {
 	crossCheck,
 	deriveRow,
 	deriveRows,
+	excludedOn,
 	isMedia,
 	narrowedDomain,
 	offeredDomain,
@@ -36,10 +37,34 @@ import {
 	staleBindings,
 } from "./derive";
 import { sha256 } from "./project";
+import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-ec73207.json";
+import openapiSource from "./sources/poyo-openapi-2026-11-26.json";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");
+/** The pinned sources, as derive builds them, for a test that changes one of them. */
+const pinnedSources = (): RowSources => ({
+	models: openapiSource.models as RowSources["models"],
+	schemas: openapiSource.schemas as RowSources["schemas"],
+	rules: reviewedRules,
+	overrides: reviewedOverrides,
+	descriptions: openapiSource.descriptions,
+	manifest: Object.fromEntries(
+		openapiSource.manifest.map(({ path, sha256: digest }) => [path, digest]),
+	),
+	pages: Object.fromEntries(
+		pageReviews.pages.map((page) => [
+			page.url,
+			{
+				sha256: page.sha256,
+				outputs: ("outputs" in page && page.outputs) || {},
+				constraints: ("constraints" in page && page.constraints) || {},
+				disputed: ("disputed" in page && page.disputed) || {},
+			},
+		]),
+	) as RowSources["pages"],
+});
 const rows = deriveRows();
 const root = resolve(import.meta.dir, "../..");
 
@@ -269,10 +294,10 @@ test("derived rows record constructs, contradictions and unknowns, and nothing q
 	});
 	expect(option("flux-3-klein", "size")?.kind).toBe("rule");
 	expect(option("flux-dev", "size")?.gap).toEqual({ state: "pending", reason: "uses oneOf" });
-	expect(option("mai-image-2.7", "size")?.gap?.reason).toStartWith("uses pattern");
-	expect(option("minimax-h3-image", "size")?.gap?.reason).toBe(
-		"domain only in prose: typing rule with G6",
-	);
+	// G6's rules type mai-image-2.7's patterned size and minimax-h3-image's prose size.
+	expect(option("mai-image-2.7", "size")?.kind).toBe("rule");
+	expect(option("minimax-h3-image", "size")?.kind).toBe("rule");
+	expect(option("mai-image-2.7", "size")?.gap).toBeUndefined();
 	expect(option("kling-2.5-turbo-pro", "aspect_ratio")?.gap?.question).toBe(11);
 	expect(option("seedance-2.5", "prompt")?.gap).toMatchObject({ question: 10 });
 	// At ec73207 the catalog lists kling-4.0's dynamic_range and both sources agree on 4k.
@@ -698,16 +723,81 @@ describe("fixture rows", () => {
 			expect(clip.outputPending).toBeUndefined();
 			expect(clip.counts).toBeUndefined();
 		});
-		test("mask edits and closed-schema text-to-image are left to their own slices", () => {
+		test("closed-absent text-to-image and edits are evaluated; masks, sets, SVG and GIF are not", () => {
 			const closed = { ...declared, properties: { prompt }, additionalProperties: false };
-			const masked = { ...ledgerRow, operations: ["mask-image-edit"] };
-			expect(deriveRow(masked, "fixture", entry(declared), none).outputPending).toBeUndefined();
-			expect(deriveRow(ledgerRow, "fixture", entry(closed), none).outputPending).toBeUndefined();
-			// Background removal is evaluated even on a closed schema: its row is placed by G5.
+			const missing = "no evidence of one output";
+			expect(deriveRow(both, "fixture", entry(closed), none).outputPending).toEqual({
+				"text-to-image": missing,
+				"reference-image-edit": missing,
+			});
+			for (const operation of [
+				"mask-image-edit",
+				"localized-mask-image-edit",
+				"sequential-image-set",
+				"text-to-svg",
+				"text-to-gif",
+			]) {
+				const later = { ...ledgerRow, operations: [operation] };
+				expect(deriveRow(later, "fixture", entry(closed), none).outputPending).toBeUndefined();
+				expect(deriveRow(later, "fixture", entry(declared), none).outputPending).toBeUndefined();
+			}
 			const removal = { ...ledgerRow, operations: ["image-background-removal"] };
 			expect(deriveRow(removal, "fixture", entry(closed), none).outputPending).toEqual({
-				"image-background-removal": "no evidence of one output",
+				"image-background-removal": missing,
 			});
+		});
+		test("a schema note binds its source's top-level description at that schema's digest", () => {
+			const described = { ...declared, description: "Generate one image, or edit references." };
+			const digest = sha256(canonicalJson(described));
+			const schemaNote = (sha: string, quote = "Generate one image", source = "catalog") => ({
+				model: "fixture",
+				operation: "text-to-image",
+				quote,
+				source: { kind: "schema" as const, source: source as "catalog" | "rest", sha256: sha },
+			});
+			const at = (notes: RowSources["outputNotes"]) =>
+				deriveRow(both, "fixture", entry(described), { ...none, outputNotes: notes });
+			// It qualifies only its own operation.
+			expect(at([schemaNote(digest)]).counts).toEqual({ "text-to-image": null });
+			expect(at([schemaNote(digest)]).outputPending).toEqual({
+				"reference-image-edit": "no evidence of one output",
+			});
+			// A changed schema makes it stale; a quote the description lacks fails.
+			expect(at([schemaNote("c".repeat(64))]).counts).toBeUndefined();
+			expect(() => at([schemaNote(digest, "Generate two images")])).toThrow(
+				"The fixture text-to-image output note quotes text its source lacks",
+			);
+			// A REST note binds the OpenAPI input's digest, never the catalog's.
+			expect(at([schemaNote(digest, undefined, "rest")]).counts).toBeUndefined();
+			const rest = deriveRow(both, "fixture", entry(declared), {
+				...withApi(described),
+				outputNotes: [schemaNote("api", undefined, "rest")],
+			});
+			expect(rest.counts).toEqual({ "text-to-image": null });
+		});
+		test("a billing note binds the catalog entry's billing statement at the row's price basis", () => {
+			const billing = {
+				type: "fixed",
+				formula: "credits per request; each request returns exactly one image",
+			};
+			const basis = sha256(canonicalJson({ billing, input_schema: declared }));
+			const billingNote = (sha: string, quote = "each request returns exactly one image") => ({
+				model: "fixture",
+				operation: "text-to-image",
+				quote,
+				source: { kind: "billing" as const, sha256: sha },
+			});
+			const at = (notes: RowSources["outputNotes"], extra: Partial<CatalogEntry> = { billing }) =>
+				deriveRow(ledgerRow, "fixture", entry(declared, extra), { ...none, outputNotes: notes });
+			expect(at([billingNote(basis)]).counts).toEqual({ "text-to-image": null });
+			expect(at([billingNote(basis)]).basis).toBe(basis);
+			// A changed billing record changes the basis, so the note is stale.
+			expect(
+				at([billingNote(basis)], { billing: { ...billing, credits: 2 } }).outputPending,
+			).toEqual({ "text-to-image": "no evidence of one output" });
+			expect(() => at([billingNote(basis, "returns two images")])).toThrow(
+				"The fixture text-to-image output note quotes text its source lacks",
+			);
 		});
 	});
 	test("a field only one source owns is never found on the other's prototype", () => {
@@ -811,6 +901,9 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		expect(row(model)?.options.find((option) => option.field === "size")?.gap).toBeUndefined();
 		expect(row(model)?.combinations).toEqual([
 			{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+			// G6: a custom size refuses 1K, and 4K unless its long edge is 3840 (R3.2).
+			{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+			{ when: { size: { custom: true, longEdgeNot: 3840 } }, refuses: { resolution: ["4K"] } },
 			// "4K applies to 16:9, 9:16, 21:9", so every other preset refuses it.
 			...["1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4"].map((size) => ({
 				when: { size },
@@ -825,11 +918,71 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		});
 	// Output reasons never enter a row's own pending list.
 	for (const candidate of rows) expect(candidate.pending.join()).not.toContain("one output");
-	// Verified representatives keep their reviewed descriptors; closed-schema rows wait for G6.
-	for (const model of ["z-image", "seedream-5.5", "mai-image-2.7", "gpt-image-2.5-fixed"]) {
+	// Verified representatives keep their reviewed descriptors.
+	for (const model of ["z-image", "seedream-5.5"]) {
 		expect(row(model)?.outputPending).toBeUndefined();
 		expect(row(model)?.counts).toBeUndefined();
 	}
+});
+
+test("closed-absent image rows carry their own one-output evidence per operation (G6)", () => {
+	const row = (model: string) => rows.find((candidate) => candidate.model === model);
+	const edit = "reference-image-edit";
+	// "Number of output images" or a reviewed count note: n: 1 on each mode.
+	for (const model of ["ideogram-v4.5", "ideogram-v4.6"])
+		expect(row(model)?.counts).toEqual({ "text-to-image": 1 });
+	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
+		expect(row(model)?.counts).toEqual({ [edit]: 1 });
+	expect(row("kling-4.0-image")?.counts).toEqual({ "text-to-image": 1, [edit]: 1 });
+	// "generates one image from a prompt" and "Generate one image, or …": generation only. Each
+	// edit is unknown with question 9.
+	for (const version of [
+		"2.5-flare",
+		"2.5-sunburst",
+		"2.6-flare",
+		"2.6-sunburst",
+		"2.5-fixed",
+		"2.6-fixed",
+	]) {
+		expect(row(`gpt-image-${version}`)?.counts).toEqual({ "text-to-image": null });
+		expect(row(`gpt-image-${version}`)?.outputPending).toEqual({
+			[edit]: "no evidence of one output: question 9",
+		});
+	}
+	// "Generate one [PNG] image. With image_urls, edit or combine the reference images." covers both.
+	for (const model of [
+		"mai-image-2.6",
+		"mai-image-2.6-flash",
+		"mai-image-2.7",
+		"mai-image-2.7-flash",
+		"minimax-h3-image",
+	]) {
+		expect(row(model)?.counts).toEqual({ "text-to-image": null, [edit]: null });
+		expect(row(model)?.outputPending).toBeUndefined();
+	}
+	// MAI Image 2.6 states its PNG and has no output_format option.
+	for (const model of ["mai-image-2.6", "mai-image-2.6-flash"])
+		expect(row(model)?.expected).toEqual({ "text-to-image": "png", [edit]: "png" });
+	expect(row("mai-image-2.7")?.expected).toBeUndefined();
+	// Recraft's catalog billing statement, bound by its price basis.
+	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"])
+		expect(row(model)?.counts).toEqual({ "text-to-image": null });
+	// Nano Banana 2.1's page was read and is silent on the count of both modes.
+	const silent = "no evidence of one output (page reviewed, silent)";
+	expect(row("nano-banana-2.1")?.outputPending).toEqual({
+		"text-to-image": silent,
+		[edit]: silent,
+	});
+	// Long images, SVG, GIF, masks and sets are not evaluated.
+	for (const model of [
+		"kling-4.0-long-image",
+		"recraft-v4.1-vector",
+		"ideogram-vector-1.0/text-to-vector",
+	]) {
+		expect(row(model)?.counts).toBeUndefined();
+		expect(row(model)?.outputPending).toBeUndefined();
+	}
+	expect(Object.keys(row("gpt-image-2.6-flare")?.counts ?? {})).toEqual(["text-to-image"]);
 });
 
 describe("model-scoped narrowings", () => {
@@ -983,8 +1136,10 @@ describe("listed sizes and the Gallery envelope", () => {
 			expect(offered(`${model}-edit`, field)).toContain("4K");
 		}
 	});
-	test("flux-3-klein's 4K tier is documented within Gallery's limit, bound to each schema", () => {
+	test("flux-3-klein's and minimax-h3-image's 4K tiers are documented within Gallery's limit, bound to each schema", () => {
 		expect(documentedTiers.map(({ model, operation }) => [model, operation])).toEqual([
+			["minimax-h3-image", "text-to-image"],
+			["minimax-h3-image", "reference-image-edit"],
 			["flux-3-klein", "text-to-image"],
 			["flux-3-klein-edit", "reference-image-edit"],
 		]);
@@ -995,8 +1150,9 @@ describe("listed sizes and the Gallery envelope", () => {
 				schemaSha256: row(tier.model).catalog,
 			});
 			expect(row(tier.model).operations).toContain(tier.operation);
-			// The long edge is 4096 px, so 4096×4096 at 1:1 is its largest output.
-			expect(tier.pixels).toBe(4096 * 4096);
+			// flux's long edge is 4096 px, so 4096×4096 at 1:1 is its largest output; minimax's
+			// largest listed 4K size is 3:2's 5024x3360 (R2.14).
+			expect(tier.pixels).toBe(tier.model === "minimax-h3-image" ? 5024 * 3360 : 4096 * 4096);
 			expect(tier.pixels).toBeLessThanOrEqual(galleryImageLimits.pixels);
 			const entry = catalogSource.entries.find((item) => item.model_id === tier.model);
 			if (!entry) throw new Error(`${tier.model} has no catalog entry.`);
@@ -1021,6 +1177,7 @@ describe("listed sizes and the Gallery envelope", () => {
 		expect(option("flux-3-klein", "size").custom).toEqual({
 			state: "pending",
 			reason: "class not yet qualified: custom size",
+			range: { minSide: 256, maxSide: 4096, multipleOf: 16 },
 		});
 	});
 });
@@ -1518,5 +1675,228 @@ describe("reference note fixtures", () => {
 			"catalog+rest ee9101813868 properties/reference_image_urls",
 			"catalog+rest ee9101813868 properties/reference_video_urls",
 		]);
+	});
+});
+
+describe("the shared engine pieces G6 lands", () => {
+	const row = (model: string) => {
+		const found = rows.find((candidate) => candidate.model === model);
+		if (!found) throw new Error(`${model} has no derived row.`);
+		return found;
+	};
+	const option = (model: string, field: string) => {
+		const found = row(model).options.find((candidate) => candidate.field === field);
+		if (!found) throw new Error(`${model} has no ${field}.`);
+		return found;
+	};
+	test("a construct-less rule keeps a typed kind, and types a prose field as a rule", () => {
+		// gpt-image-2's size is prose; its construct-less rule types it (G5, unchanged).
+		expect(option("gpt-image-2", "size").kind).toBe("rule");
+		expect(option("minimax-h3-image", "size")).toMatchObject({
+			kind: "rule",
+			domain: {
+				values: ["auto", "1:1", "5:4", "4:5", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16", "21:9"],
+			},
+			custom: { state: "pending", reason: "class not yet qualified: custom size" },
+		});
+		expect(option("minimax-h3-image", "size").gap).toBeUndefined();
+		expect(option("mai-image-2.7", "background").kind).toBe("enum");
+		expect(option("gpt-image-2.6-flare", "output_compression").kind).toBe("integer");
+		expect(option("ideogram-v4.6", "quality").kind).toBe("enum");
+		// A rule that replaces the size pattern types it on both sources.
+		expect(option("gpt-image-2.5-flare", "size")).toMatchObject({ kind: "rule" });
+		expect(option("gpt-image-2.5-flare", "size").gap).toBeUndefined();
+	});
+	test("narrowedDomain overlays a REST-bound rule's values before the overrides", () => {
+		const fixture = {
+			model: "fixture",
+			catalog: "c".repeat(64),
+			rest: "r".repeat(64),
+		};
+		const enumOption = {
+			field: "quality",
+			kind: "enum" as const,
+			domain: { values: ["low", "medium", "high"] },
+			default: { state: "unresolved" as const, reason: "missing" },
+		};
+		const restRule: ReviewedRule = {
+			id: "fixture-quality-rest",
+			model: "fixture",
+			source: "rest",
+			schemaSha256: "r".repeat(64),
+			field: "quality",
+			constructs: [],
+			quote: "quality",
+			check: () => null,
+			values: ["medium", "high"],
+		};
+		expect(narrowedDomain(fixture, enumOption, "text-to-image", [], [restRule]).values).toEqual([
+			"medium",
+			"high",
+		]);
+		// A rule bound to another hash narrows nothing.
+		expect(
+			narrowedDomain(
+				{ ...fixture, rest: "x".repeat(64) },
+				enumOption,
+				"text-to-image",
+				[],
+				[restRule],
+			).values,
+		).toEqual(["low", "medium", "high"]);
+	});
+	test("a boolean's domain is both values; one narrowed to one value is fixed per operation", () => {
+		const sequential = option("kling-4.0-image", "enable_sequential");
+		const kling = row("kling-4.0-image");
+		expect(narrowedDomain(kling, sequential, "text-to-image").values).toEqual([false]);
+		expect(narrowedDomain(kling, sequential, "reference-image-edit").values).toEqual([false]);
+		expect(narrowedDomain(kling, sequential, "sequential-image-set").values).toEqual([false, true]);
+	});
+	test("a partial-operation exclusion keeps the field on the other operations", () => {
+		expect(fieldsOf("minimax-h3-image")).toContain("enable_prompt_expansion");
+		expect([...excludedOn(row("minimax-h3-image"), "reference-image-edit")]).toEqual([
+			"enable_prompt_expansion",
+		]);
+		expect(excludedOn(row("minimax-h3-image"), "text-to-image").size).toBe(0);
+		for (const model of ["mai-image-2.6", "mai-image-2.6-flash"]) {
+			expect(fieldsOf(model)).toEqual(expect.arrayContaining(["size", "resolution"]));
+			expect([...excludedOn(row(model), "reference-image-edit")].sort()).toEqual([
+				"resolution",
+				"size",
+			]);
+		}
+	});
+	const fieldsOf = (model: string) => row(model).options.map(({ field }) => field);
+	test("optional comes from the rule, per operation", () => {
+		expect(option("gpt-image-2.6-flare", "output_compression").optional).toEqual([
+			"reference-image-edit",
+			"text-to-image",
+		]);
+		expect(option("ideogram-v4.6", "background").optional).toEqual(["text-to-image"]);
+		expect(option("ideogram-v4.6-edit", "background").optional).toEqual(["reference-image-edit"]);
+		expect(option("mai-image-2.7", "size").optional).toEqual(["reference-image-edit"]);
+		expect(option("mai-image-2.7", "background").optional).toBeUndefined();
+	});
+	test("complexity and moderation preselect their documented defaults", () => {
+		for (const model of ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"]) {
+			expect(option(model, "complexity").preselect).toBe("high");
+			expect(option(model, "moderation").preselect).toBe("auto");
+		}
+	});
+	test("each narrowing removes only what its quote says does not apply", () => {
+		const offered = (model: string, field: string, operation: string) =>
+			offeredDomain(row(model), option(model, field), operation).values;
+		expect(offered("minimax-h3-image", "size", "text-to-image")).not.toContain("auto");
+		expect(offered("minimax-h3-image", "size", "reference-image-edit")).toContain("auto");
+		expect(offered("nano-banana-2.1", "size", "text-to-image")).not.toContain("auto");
+		expect(offered("nano-banana-2.1", "size", "reference-image-edit")).toContain("auto");
+		expect(offered("ideogram-v4.6-edit", "context_window", "reference-image-edit")).toEqual([
+			"none",
+		]);
+		expect(offered("ideogram-v4.6-edit", "context_window", "mask-image-edit")).toEqual([
+			"none",
+			"auto",
+		]);
+	});
+	test("the gpt Flare and Sunburst auto pair carries the disputed form with both quotes", () => {
+		for (const model of [
+			"gpt-image-2.5-flare",
+			"gpt-image-2.5-sunburst",
+			"gpt-image-2.6-flare",
+			"gpt-image-2.6-sunburst",
+		]) {
+			const [pair, ...others] = option(model, "size").disputedCombinations ?? [];
+			expect(others).toEqual([]);
+			expect(pair).toMatchObject({
+				when: { size: "auto" },
+				refuses: { resolution: ["2K", "4K"] },
+				question: 8,
+			});
+			expect(pair.quotes[0]).toBe(
+				"schema: auto lets the model choose the size at any resolution and is billed at 1K",
+			);
+			expect(pair.quotes[1]).toBe("billing: auto size only supports 1K");
+			expect(pair.quotes.join(" ")).toContain("works with any `resolution`");
+			// The pair stays refused, without its disputed record, in the row's combinations.
+			expect(row(model).combinations).toContainEqual({
+				when: { size: "auto" },
+				refuses: { resolution: ["2K", "4K"] },
+			});
+		}
+		expect(option("gpt-image-2.5-fixed", "size").disputedCombinations).toBeUndefined();
+	});
+	test("the disputed billing quote goes stale with the basis, and the schema quote with the description", () => {
+		const entry = catalogSource.entries.find((item) => item.model_id === "gpt-image-2.5-flare");
+		if (!entry) throw new Error("no gpt-image-2.5-flare entry");
+		const ledgerRow = {
+			media: "image",
+			route: "POST /api/generate/submit",
+			operations: ["text-to-image"],
+		};
+		const changedBilling = {
+			...entry,
+			billing: { ...entry.billing, credits: 1 },
+		} as unknown as CatalogEntry;
+		expect(() => deriveRow(ledgerRow, "gpt-image-2.5-flare", changedBilling)).toThrow(
+			"gpt-image-2.5-flare-size-catalog disputed combination binds a stale billing basis",
+		);
+		// Without the billing quote in the entry, derivation fails too (the basis is re-bound here).
+		const rules = reviewedRules.map((rule) =>
+			rule.id === "gpt-image-2.5-flare-size-catalog"
+				? {
+						...rule,
+						combinations: rule.combinations?.map((pair) => ({
+							...pair,
+							disputed: pair.disputed && { ...pair.disputed, schema: "auto is billed at 2K" },
+						})),
+					}
+				: rule,
+		);
+		const sources = { ...pinnedSources(), rules };
+		expect(() =>
+			deriveRow(ledgerRow, "gpt-image-2.5-flare", entry as unknown as CatalogEntry, sources),
+		).toThrow(
+			"gpt-image-2.5-flare-size-catalog disputed combination quotes text its field's description lacks",
+		);
+	});
+	test("an exclusion's quote binds the property quoteAt names, and a moved quote fails", () => {
+		const entry = catalogSource.entries.find((item) => item.model_id === "mai-image-2.6");
+		if (!entry) throw new Error("no mai-image-2.6 entry");
+		const ledgerRow = {
+			media: "image",
+			route: "POST /api/generate/submit",
+			operations: ["text-to-image", "reference-image-edit"],
+		};
+		const moved = {
+			...pinnedSources(),
+			fieldExclusions: [
+				{
+					model: "mai-image-2.6",
+					operation: "reference-image-edit",
+					field: "resolution",
+					schemaSha256: sha256(canonicalJson(entry.input_schema)),
+					quote: "Ignored when image_urls is provided.",
+					quoteAt: "resolution",
+				},
+			],
+		};
+		expect(() =>
+			deriveRow(ledgerRow, "mai-image-2.6", entry as unknown as CatalogEntry, moved),
+		).toThrow("The mai-image-2.6 resolution exclusion quotes text its field's description lacks");
+		const atSize = {
+			...moved,
+			fieldExclusions: [{ ...moved.fieldExclusions[0], quoteAt: "size" }],
+		};
+		expect(() =>
+			deriveRow(ledgerRow, "mai-image-2.6", entry as unknown as CatalogEntry, atSize),
+		).not.toThrow();
+	});
+	test("minimax-h3-image size has left the prose-only domains", () => {
+		expect(option("minimax-h3-image", "size").gap).toBeUndefined();
+		expect(row("minimax-h3-image").references?.order).toEqual({
+			promised: true,
+			quote: "Images are numbered by their order in the array",
+		});
+		expect(row("kling-4.0-image").references?.order).toMatchObject({ promised: true });
 	});
 });

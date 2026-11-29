@@ -20,7 +20,8 @@ import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
 
 export type Offered =
-	| { readonly values: readonly unknown[] }
+	/** Listed values, and `custom` where a documented custom range is offered beside them. */
+	| { readonly values: readonly unknown[]; readonly custom?: true }
 	| { readonly minimum: number; readonly maximum: number }
 	| { readonly maxCodePoints: number }
 	| { readonly maxBytes: number };
@@ -79,7 +80,7 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
 			queued.fields.map((field): [string, Offered] => [
 				field.wire,
 				field.kind === "enum"
-					? { values: field.values ?? [] }
+					? { values: field.values ?? [], ...(field.custom && { custom: true as const }) }
 					: field.kind === "boolean"
 						? { values: [false, true] }
 						: {

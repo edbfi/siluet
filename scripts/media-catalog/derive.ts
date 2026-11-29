@@ -6,6 +6,8 @@ import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import type { CustomRange } from "../../src/lib/shared/media-catalog/custom-size";
+import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
 	type CatalogSide,
@@ -14,6 +16,7 @@ import {
 	type RestSide,
 } from "../../src/lib/shared/media-catalog/filtering";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import type { ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
 	documentedTiers,
@@ -31,8 +34,10 @@ import {
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
+	type BilledTier,
 	boundRules,
 	type Construct,
+	type DisputedCombination,
 	effectiveDefault,
 	type ReviewedRule,
 	type Schema,
@@ -40,8 +45,15 @@ import {
 	validateBody,
 } from "../../src/lib/shared/media-catalog/schema";
 
-export { envelopeValues, narrowedDomain, offeredDomain, undocumentedTierValues } from "./domains";
+export {
+	envelopeValues,
+	excludedOn,
+	narrowedDomain,
+	offeredDomain,
+	undocumentedTierValues,
+} from "./domains";
 
+import { excludedOn } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ec73207.json";
@@ -76,7 +88,6 @@ const silentPages = new Set(
  * unknown with question 11.
  */
 const proseDomains: Record<string, string> = {
-	"minimax-h3-image size": "typing rule with G6",
 	"poyo-ai/image-translator source_language": "question 6",
 	"poyo-ai/image-translator target_language": "question 6",
 	"wan2.7-edit-video audio_setting": "Phase 3 source-video work",
@@ -119,12 +130,36 @@ export type DerivedOption = {
 	/** Why the option has no covered path beyond its row's slice, if any. */
 	gap?: { state: "pending" | "unknown"; reason: string; question?: number };
 	/** The state of values beyond a reviewed rule's listed set, such as custom sizes. */
-	custom?: { state: "pending" | "unknown"; reason: string; question?: number };
+	custom?: {
+		state: "pending" | "unknown";
+		reason: string;
+		question?: number;
+		envelope?: true;
+		range?: CustomRange;
+	};
+	/** The operations on which a reviewed rule says the field may be omitted. */
+	optional?: string[];
+	/** What the provider does when the optional field is left out. */
+	omitted?: string;
+	/** How Poyo.ai bills the tier of this size. */
+	billedTier?: BilledTier;
+	/** The documented value a reviewed rule says the composer starts on. */
+	preselect?: string;
+	/**
+	 * Pairs a reviewed rule refuses while Poyo.ai's sources dispute them, each unknown with
+	 * question 8 and both quotes once the key has a covered path.
+	 */
+	disputedCombinations?: {
+		when: Record<string, ValueMatch>;
+		refuses: Record<string, ValueMatch[]>;
+		question: 8;
+		quotes: string[];
+	}[];
 };
-/** A pair of values a schema refuses together: `when` one field has a value, `refuses` others. */
+/** A pair of values a schema or rule refuses together: `when` one field matches, `refuses` others. */
 export type Combination = {
-	when: Record<string, Json>;
-	refuses: Record<string, Json[]>;
+	when: Record<string, ValueMatch>;
+	refuses: Record<string, ValueMatch[]>;
 };
 /**
  * How a reference edit sends its ordered `image_urls`: 1 to the documented maximum, at most 10
@@ -185,7 +220,7 @@ const ownDeclaration = (schema: Schema | null, field: string) => {
 };
 
 /** A reviewed quote must be the provider's words in the description it is bound to. */
-function quoted(quote: string, declaration: Schema | undefined, name: string) {
+function quoted(quote: string, declaration: Schema | null | undefined, name: string) {
 	const description = declaration?.description;
 	if (!quote || typeof description !== "string" || !description.includes(quote))
 		throw new Error(`${name} quotes text its field's description lacks.`);
@@ -258,6 +293,45 @@ function kindOf(model: string, field: string, declaration: Schema): DerivedOptio
 	return "construct";
 }
 
+/** Kinds a construct-less rule leaves as they are: it only adds its check to them. */
+const typedKinds = new Set<DerivedOption["kind"]>(["integer", "free-text", "enum", "boolean"]);
+
+/**
+ * The quotes of a combination the sources dispute, each checked where it is bound: the schema's
+ * words on the rule's field at the rule's hash, the billing note at the row's price basis, and each
+ * pinned docs page's recorded words. A changed basis or a missing quote fails derivation until the
+ * combination is reviewed again.
+ */
+function disputedQuotes(
+	rule: ReviewedRule,
+	disputed: DisputedCombination,
+	row: RowEvidence,
+	pages: NonNullable<RowSources["pages"]>,
+	model: string,
+) {
+	const schema = (rule.source === "catalog" ? row.catalog : row.rest)?.schema;
+	quoted(disputed.schema, schema && quoteSite(schema, rule), `${rule.id} disputed combination`);
+	if (row.basis !== disputed.billing.sha256)
+		throw new Error(`${rule.id} disputed combination binds a stale billing basis: re-review it.`);
+	if (!billingText(row.billing).some((text) => text.includes(disputed.billing.quote)))
+		throw new Error(`${rule.id} disputed combination quotes billing text the entry lacks.`);
+	for (const doc of disputed.docs) {
+		if (doc.model !== model) continue;
+		const page = pages[doc.url];
+		const text = rule.field === null ? undefined : page?.disputed?.[model]?.[rule.field];
+		if (page?.sha256 !== doc.sha256 || typeof text !== "string" || !text.length)
+			throw new Error(`${rule.id} disputed combination binds a page review it lacks.`);
+	}
+	return [
+		`schema: ${disputed.schema}`,
+		`billing: ${disputed.billing.quote}`,
+		...disputed.docs
+			.filter((doc) => doc.model === model)
+			.map((doc) => `${doc.url}: ${pages[doc.url]?.disputed?.[model]?.[rule.field as string]}`),
+		...disputed.pages.map((page) => `${page.url} (${page.accessedAt}): ${page.quote}`),
+	];
+}
+
 /** A body of only the required inputs, each with the smallest documented value. */
 function minimalBody(required: string[], properties: Record<string, Schema>) {
 	const body: Record<string, Json> = {};
@@ -300,6 +374,19 @@ export type PageOutputs = Readonly<Record<string, Readonly<Record<string, string
 /** A page review's recorded constraint text, per model and field, for a rule's `page` quotes. */
 export type PageConstraints = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
+/**
+ * Where a reviewed quote stands: `quoteAt` names a top-level property, or null for the schema's
+ * own description; without it, the bound field's own description (the schema's, for a rule on
+ * the whole body).
+ */
+const quoteSite = (
+	schema: Schema,
+	{ field, quoteAt }: { field: string | null; quoteAt?: string | null },
+) => {
+	const at = quoteAt === undefined ? field : quoteAt;
+	return at === null ? schema : ownDeclaration(schema, at);
+};
+
 /** The evidence one row derives from: the OpenAPI projection and the reviewed rules. */
 export type RowSources = {
 	readonly models: Readonly<Record<string, { input: string; spec: string; shared?: true }>>;
@@ -315,7 +402,16 @@ export type RowSources = {
 	 * one-output quote or "silent".
 	 */
 	readonly pages?: Readonly<
-		Record<string, { sha256: string; outputs: PageOutputs; constraints?: PageConstraints }>
+		Record<
+			string,
+			{
+				sha256: string;
+				outputs: PageOutputs;
+				constraints?: PageConstraints;
+				/** Per model and field, the page's side of a combination the sources dispute. */
+				disputed?: PageConstraints;
+			}
+		>
 	>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
@@ -335,6 +431,7 @@ const pinned: RowSources = {
 				sha256: page.sha256,
 				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
 				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
+				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
 			},
 		]),
 	),
@@ -350,8 +447,8 @@ const verifiedModels = new Set<string>(
 const queueing = new Set(queueingD4);
 /**
  * The image operations whose output count derive evaluates: text-to-image and reference edits on
- * a queueing D4 state, and background removal whatever its D4 state (G5 places bria-rmbg-3.0;
- * G6 queues it). Mask edits, image sets and other closed-schema rows wait for their own slices.
+ * a queueing D4 state (closed-absent since G6), and background removal whatever its D4 state. Mask
+ * edits, image sets, SVG and GIF wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
@@ -359,6 +456,22 @@ function evaluatesOutput(operation: string, d4: string) {
 		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
 	);
 }
+
+/** Every string at any depth of a catalog entry's billing record. */
+const billingText = (value: unknown): string[] =>
+	typeof value === "string"
+		? [value]
+		: value && typeof value === "object"
+			? Object.values(value).flatMap(billingText)
+			: [];
+
+/** What a one-output note may bind besides the projected specs and pages: the row's own sources. */
+type RowEvidence = {
+	readonly catalog: { readonly schema: Schema; readonly sha256: string } | null;
+	readonly rest: { readonly schema: Schema; readonly sha256: string } | null;
+	readonly basis: string | null;
+	readonly billing: unknown;
+};
 
 /**
  * A schema's top-level `allOf` branches of the form `not {A: one value, B: values}` with both
@@ -401,16 +514,21 @@ function noted(
 	model: string,
 	operation: string,
 	{ outputNotes: notes = [], descriptions = {}, manifest = {}, pages = {} }: RowSources,
+	row: RowEvidence,
 ) {
 	return notes.find((note) => {
 		if (note.model !== model || note.operation !== operation) return false;
 		const { source } = note;
-		const [digest, text] =
+		const [digest, texts]: [string | null | undefined, unknown[]] =
 			source.kind === "openapi-info"
-				? [manifest[source.spec], descriptions[source.spec]]
-				: [pages[source.url]?.sha256, pages[source.url]?.outputs[model]?.[operation]];
+				? [manifest[source.spec], [descriptions[source.spec]]]
+				: source.kind === "page"
+					? [pages[source.url]?.sha256, [pages[source.url]?.outputs[model]?.[operation]]]
+					: source.kind === "schema"
+						? [row[source.source]?.sha256, [row[source.source]?.schema.description]]
+						: [row.basis, billingText(row.billing)];
 		if (digest !== source.sha256) return false;
-		if (typeof text !== "string" || !text.includes(note.quote) || !note.quote)
+		if (!note.quote || !texts.some((text) => typeof text === "string" && text.includes(note.quote)))
 			throw new Error(`The ${model} ${operation} output note quotes text its source lacks.`);
 		return true;
 	});
@@ -474,11 +592,7 @@ export function deriveRow(
 	for (const { schema, sha256: digest, source } of bindings)
 		for (const rule of allRules)
 			if (rule.source === source && rule.schemaSha256 === digest) {
-				quoted(
-					rule.quote,
-					rule.field === null ? schema : ownDeclaration(schema, rule.field),
-					rule.id,
-				);
+				quoted(rule.quote, quoteSite(schema, rule), rule.id);
 				if (rule.page) pageQuoted(rule, pages[rule.page.url]);
 			}
 	for (const override of overrides)
@@ -488,14 +602,15 @@ export function deriveRow(
 				ownDeclaration(catalogSchema, override.field),
 				`The ${model} ${override.field} override`,
 			);
-	// A field exclusion removes the option from every operation of the row, or derivation fails.
+	// A field exclusion that covers every operation of the row removes the option. One that covers
+	// only some keeps it in the row, and `excludedOn()` filters it on those operations.
 	const excluded = new Set<string>();
 	for (const exclusion of fieldExclusions) {
 		if (exclusion.model !== model || !catalogSchema || exclusion.schemaSha256 !== catalogSha)
 			continue;
 		quoted(
 			exclusion.quote,
-			ownDeclaration(catalogSchema, exclusion.field),
+			quoteSite(catalogSchema, exclusion),
 			`The ${model} ${exclusion.field} exclusion`,
 		);
 		const covered = fieldExclusions.filter(
@@ -504,11 +619,8 @@ export function deriveRow(
 				other.field === exclusion.field &&
 				other.schemaSha256 === catalogSha,
 		);
-		if (
-			!row.operations.every((operation) => covered.some((other) => other.operation === operation))
-		)
-			throw new Error(`The ${model} ${exclusion.field} exclusion does not cover every operation.`);
-		excluded.add(exclusion.field);
+		if (row.operations.every((operation) => covered.some((other) => other.operation === operation)))
+			excluded.add(exclusion.field);
 	}
 	const rules = bindings.flatMap(({ schema, ...binding }) => boundRules(schema, binding));
 	const unsupported = bindings.flatMap(({ schema, ...binding }) => uncovered(schema, binding));
@@ -535,6 +647,15 @@ export function deriveRow(
 	if (d4.d4 === "contradiction" || d4.d4 === "refused" || d4.d4 === "unknown")
 		pending.push(`D4 ${d4.d4}`);
 
+	const basis = entry
+		? sha256(canonicalJson({ billing: entry.billing, input_schema: entry.input_schema }))
+		: null;
+	const evidence: RowEvidence = {
+		catalog: catalogSchema && catalogSha ? { schema: catalogSchema, sha256: catalogSha } : null,
+		rest: apiSchema && api ? { schema: apiSchema, sha256: api.input } : null,
+		basis,
+		billing: entry?.billing,
+	};
 	const catalogProps = propertiesOf(catalogSchema);
 	const apiProps = propertiesOf(apiSchema);
 	const fields = [...new Set([...Object.keys(catalogProps), ...Object.keys(apiProps)])].sort();
@@ -553,18 +674,43 @@ export function deriveRow(
 		// this model's own contract, so such a field is simply not one of its options.
 		if (!inCatalog && api?.shared && catalogSchema?.additionalProperties === false) continue;
 		const found = unsupported.filter((construct) => construct.field === field);
-		const ruled = rules.some((rule) => rule.field === field);
-		const kind = found.length ? "construct" : ruled ? "rule" : kindOf(model, field, declaration);
+		const bound = rules.filter((rule) => rule.field === field);
+		// A rule that replaces a construct types the field. A construct-less rule only adds its check
+		// to a typed field, which keeps its kind; on a prose field it types the field.
+		const own = kindOf(model, field, declaration);
+		const kind = found.length
+			? "construct"
+			: bound.some((rule) => rule.constructs.length) || (bound.length && !typedKinds.has(own))
+				? "rule"
+				: own;
 		const a = domainOf(declaration);
 		const b = inCatalog && inApi ? domainOf(inApi) : undefined;
 		const { domain, disputed } = shared(a, b);
 		// A reviewed rule whose domain is a listed set projects as an enum of those values.
-		const fieldRules = kind === "rule" ? rules.filter((rule) => rule.field === field) : [];
+		const fieldRules = kind === "rule" ? bound : [];
 		if (fieldRules.length && fieldRules.every((rule) => rule.values))
 			domain.values = (fieldRules[0].values as string[]).filter((value) =>
 				fieldRules.every((rule) => rule.values?.includes(value)),
 			);
 		const custom = fieldRules.find((rule) => rule.custom)?.custom;
+		const optional = [...new Set(bound.flatMap((rule) => rule.optional ?? []))];
+		const preselect = bound.find((rule) => rule.preselect !== undefined)?.preselect;
+		const omitted = bound.find((rule) => rule.omitted)?.omitted;
+		const billedTier = bound.find((rule) => rule.billedTier)?.billedTier;
+		const contested = bound.flatMap((rule) =>
+			(rule.combinations ?? []).flatMap((combination) =>
+				combination.disputed
+					? [
+							{
+								when: combination.when as Record<string, ValueMatch>,
+								refuses: combination.refuses as Record<string, ValueMatch[]>,
+								question: 8 as const,
+								quotes: disputedQuotes(rule, combination.disputed, evidence, pages, model),
+							},
+						]
+					: [],
+			),
+		);
 		const resolved = effectiveDefault(schemaSources, field);
 		const option: DerivedOption = {
 			field,
@@ -577,6 +723,14 @@ export function deriveRow(
 		};
 		if (disputed && b) option.disputed = { catalog: a, api: b };
 		if (custom) option.custom = { ...custom };
+		if (optional.length) option.optional = optional.sort();
+		if (preselect !== undefined) option.preselect = preselect;
+		if (omitted) option.omitted = omitted;
+		if (billedTier) option.billedTier = billedTier;
+		if (contested.length)
+			option.disputedCombinations = [
+				...new Map(contested.map((entry) => [canonicalJson(entry), entry])).values(),
+			];
 		const other = inCatalog ? apiSchema : catalogSchema;
 		if (
 			(!inCatalog || !inApi) &&
@@ -652,7 +806,7 @@ export function deriveRow(
 		for (const operation of row.operations) {
 			if (!evaluatesOutput(operation, d4.d4)) continue;
 			const key = `${model} ${operation}`;
-			const note = accepts ? undefined : noted(model, operation, sources);
+			const note = accepts ? undefined : noted(model, operation, sources, evidence);
 			if (note?.expected) expected[operation] = note.expected;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
@@ -672,7 +826,9 @@ export function deriveRow(
 			[
 				...combinationsOf(catalogSchema),
 				...combinationsOf(apiSchema),
-				...rules.flatMap((rule) => (rule.combinations ?? []) as Combination[]),
+				...rules.flatMap((rule) =>
+					(rule.combinations ?? []).map(({ when, refuses }) => ({ when, refuses }) as Combination),
+				),
 			].map((rule) => [canonicalJson(rule), rule]),
 		).values(),
 	];
@@ -701,9 +857,7 @@ export function deriveRow(
 		catalog: catalogSha,
 		rest: api?.input ?? null,
 		spec: api?.spec ?? null,
-		basis: entry
-			? sha256(canonicalJson({ billing: entry.billing, input_schema: entry.input_schema }))
-			: null,
+		basis,
 		d4,
 		pending,
 		...(Object.keys(counts).length && { counts }),
@@ -791,7 +945,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5"]);
+const landedSlices = new Set(["G4", "G5", "G6"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -992,10 +1146,17 @@ export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows))
 		if (key.provider !== "poyo") continue;
 		const row = rows.find(({ model }) => model === key.model);
 		if (!row) throw new Error(`${key.model} has no derived row.`);
-		if (row.d4.d4 !== "declared" || !row.operations.includes(key.operation))
+		// A released operation is declared; a representative verified on the derived path may be any
+		// queueing state, as long as its row's state is the one it was verified with.
+		const derived = derivedVerifiedOperations.find((entry) => entry.key.model === key.model);
+		const expected = derived?.evidence.d4 ?? "declared";
+		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))
 			throw new Error(`${key.model} disagrees with its derived row.`);
+		const excluded = excludedOn(row, key.operation);
 		for (const [field, choice] of Object.entries(offered)) {
-			const option = row.options.find((candidate) => candidate.field === field);
+			const option = excluded.has(field)
+				? undefined
+				: row.options.find((candidate) => candidate.field === field);
 			if (!option) throw new Error(`${key.model} offers undocumented ${field}.`);
 			// A boolean's domain is both values; any other enum lists its own.
 			const domain =

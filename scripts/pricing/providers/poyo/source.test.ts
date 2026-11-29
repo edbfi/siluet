@@ -547,7 +547,9 @@ const derivedRates = (rates: Readonly<Record<string, unknown>>) =>
 	Object.fromEntries(Object.entries(rates).filter(([key]) => !shipped.includes(key)));
 
 test("an edit row's null rate key is never collected, and its model's own key is collected once", () => {
-	const [text] = queueRows;
+	const text = queueRows.find(
+		({ key }) => key.operation === "text-to-image",
+	) as (typeof queueRows)[number];
 	const edit = {
 		...text,
 		key: { ...text.key, operation: "reference-image-edit" as const },
@@ -594,6 +596,7 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 	});
 	const dynamic = "Its price depends on usage that Siluet does not evaluate.";
 	const references = "Its price depends on reference images, which Siluet does not evaluate.";
+	const unfit = "Its billing does not fit a rate kind Siluet quotes.";
 	expect(gaps).toEqual([
 		["flux-dev", dynamic],
 		["flux-schnell", dynamic],
@@ -602,8 +605,28 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 			"gpt-image-2",
 			"Its price depends on quality and billable resolution, which Siluet does not evaluate.",
 		],
+		// G6's closed-absent rows: none fits a rate kind (the fixed/image and parameterized gaps
+		// predate G6 and wait for G7b's price work), so each quotes an unknown price with consent.
+		["gpt-image-2.5-fixed", unfit],
+		["gpt-image-2.5-flare", references],
+		["gpt-image-2.5-sunburst", references],
+		["gpt-image-2.6-fixed", unfit],
+		["gpt-image-2.6-flare", references],
+		["gpt-image-2.6-sunburst", references],
 		["grok-imagine-image-2.0", references],
 		["grok-imagine-image-quality", references],
+		...["ideogram-v4.5", "ideogram-v4.6", "kling-4.0-image"].map((model): [string, string] => [
+			model,
+			unfit,
+		]),
+		...["mai-image-2.6", "mai-image-2.6-flash", "mai-image-2.7", "mai-image-2.7-flash"].map(
+			(model): [string, string] => [model, unfit],
+		),
+		["minimax-h3-image", references],
+		...["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"].map((model): [string, string] => [
+			model,
+			unfit,
+		]),
 	]);
 	// An unchanged entry's digest is the projection's basis, so its rate applies to the row.
 	expect(basis.digests).toEqual(

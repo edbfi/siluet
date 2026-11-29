@@ -131,6 +131,8 @@ export type DerivedFileRequest = {
 	readonly files: { position: number; stage: StageDescriptor }[];
 	readonly input: { readonly provider: "poyo"; readonly model: string };
 	readonly acceptUnknown: boolean;
+	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
+	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
 };
 
@@ -170,9 +172,13 @@ function checkedSlots(
 	return { files };
 }
 
-function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | Duplicate | null {
+function parseDerivedFile(
+	value: Record<string, unknown>,
+	action: "review" | "submit",
+): DerivedFileRequest | Duplicate | null {
 	const shape = derivedShape(
 		value,
+		action,
 		(references) =>
 			Array.isArray(references) && references.length >= 1 && references.length <= referenceCap,
 	);
@@ -204,6 +210,7 @@ function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | 
 		files: checked.files,
 		input: { provider: "poyo", model: shape.key.model },
 		acceptUnknown: value.acceptUnknown as boolean,
+		acknowledgeD4: shape.acknowledgeD4,
 		token: value.token,
 	};
 }
@@ -217,11 +224,12 @@ function parseDerivedFile(value: Record<string, unknown>): DerivedFileRequest | 
  */
 export function parseFileRequest(
 	value: unknown,
+	action: "review" | "submit" = "review",
 ): FileRequest | DerivedFileRequest | Duplicate | null {
 	if (!isRecord(value)) return null;
 	// A Seedream body carries its released key too; only a derived draft names its model.
 	if ("operationKey" in value && isRecord(value.draft) && "model" in value.draft)
-		return parseDerivedFile(value);
+		return parseDerivedFile(value, action);
 	if ("stage" in value) return parseR1bBody(value);
 	const draft = value.draft;
 	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;

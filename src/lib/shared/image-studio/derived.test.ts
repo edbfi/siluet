@@ -3,6 +3,7 @@ import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-11-26.json";
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
+import { customClass } from "../media-catalog/eligibility";
 import projection from "../media-catalog/poyo-queue.json";
 import type { QueueRow } from "../media-catalog/queue-row";
 import { reviewedRules } from "../media-catalog/rules";
@@ -10,11 +11,15 @@ import { type RowSchemas, type Schema, validateBody } from "../media-catalog/sch
 import {
 	buildDerivedRequest,
 	buildDerivedTemplate,
+	chooseOption,
 	createDerivedDraft,
 	type DerivedDraft,
 	fillTemplate,
+	optionalHelp,
+	resetAnnouncement,
 	validateDerivedDraft,
 } from "./derived";
+import { refusedValues } from "./derived-review";
 import { slotPlaceholder } from "./file-edit";
 import { createImageReview } from "./review";
 
@@ -340,7 +345,7 @@ test("a prompt outside its limit in code points is refused, at the 5,000 envelop
 	});
 });
 
-test("a refused combination and a custom flux-3-klein size are refused before Review", () => {
+test("a refused combination and a custom flux-3-klein size at the wrong tier are refused before Review", () => {
 	const base = { ...createDerivedDraft(qwen), prompt };
 	expect(
 		errors(qwen, {
@@ -358,9 +363,21 @@ test("a refused combination and a custom flux-3-klein size are refused before Re
 	expect(
 		errors(row("flux-3-klein"), {
 			...klein,
+			options: { ...klein.options, size: "1536x1024", resolution: "1K" },
+		}),
+	).toEqual({ resolution: "This model does not offer 1K with a 1536x1024 size." });
+	expect(
+		errors(row("flux-3-klein"), {
+			...klein,
 			options: { ...klein.options, size: "1536x1024", resolution: "2K" },
 		}),
-	).toEqual({ size: "Choose a size this model offers." });
+	).toBeNull();
+	expect(
+		errors(row("flux-3-klein"), {
+			...klein,
+			options: { ...klein.options, size: "1530x1024", resolution: "2K" },
+		}),
+	).toEqual({ size: "Use a listed size or a WIDTHxHEIGHT within this model's documented range." });
 });
 
 const pinned = (model: string): RowSchemas => {
@@ -441,4 +458,297 @@ test("a catalog-only field fails against a closed REST input", () => {
 		"API: input does not accept resolution",
 	);
 	expect(validateBody(fixed, { prompt })).toEqual([]);
+});
+
+// Fresh fixtures shaped like G6's closed-absent rows (T6 projects the real ones).
+const closedAbsent = (fields: QueueRow["fields"], extra: Partial<QueueRow> = {}): QueueRow => ({
+	...row("seedream-5.0-flash"),
+	key: { ...row("seedream-5.0-flash").key, model: "fixture-g6" },
+	count: null,
+	fields,
+	combinations: [],
+	d4: { d4: "closed-absent", closedBy: "both" },
+	...extra,
+});
+const sizes = ["auto", "1:1", "16:9"];
+const sizeField = (custom?: QueueRow["fields"][number]["custom"]): QueueRow["fields"][number] => ({
+	wire: "size",
+	kind: "enum",
+	values: sizes,
+	preselect: "1:1",
+	...(custom && { custom }),
+});
+
+test("a size field carries its listed values and, once qualified, a custom range sent as canonical WxH", () => {
+	const range = { multipleOf: 16, minSide: 768, maxPixels: 4_194_304 };
+	const open = closedAbsent([sizeField(range)]);
+	const custom = { ...createDerivedDraft(open), prompt, options: { size: "2048x1536" } };
+	const valid = validateDerivedDraft(open, custom);
+	expect(valid.ok).toBe(true);
+	if (valid.ok)
+		expect(buildDerivedRequest(open, valid.draft).body.input).toEqual({
+			prompt,
+			size: "2048x1536",
+		});
+	expect(errors(open, { ...custom, options: { size: "2050x1536" } })).toEqual({
+		size: "Use a listed size or a WIDTHxHEIGHT within this model's documented range.",
+	});
+	expect(errors(open, { ...custom, options: { size: "2048 X 1536" } })).toEqual({
+		size: "Choose a listed size, or type WIDTHxHEIGHT as two whole numbers.",
+	});
+	// While the class is unqualified the row carries no range, and a custom size is refused.
+	const held = closedAbsent([sizeField()]);
+	expect(errors(held, { ...custom, model: "fixture-g6" })).toEqual({
+		size: "Choose a size this model offers.",
+	});
+	expect(customClass({ custom: { range } })).toBe("custom size");
+	expect(customClass({})).toBeNull();
+});
+
+test("each G6 combination is refused before Review and listed by refusedValues", () => {
+	const target = closedAbsent(
+		[
+			sizeField({ minSide: 256, maxSide: 4096, multipleOf: 32 }),
+			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "1K" },
+			{ wire: "quality", kind: "enum", values: ["very_low", "low"], preselect: "low" },
+			{ wire: "background", kind: "enum", values: ["auto", "transparent"], preselect: "auto" },
+			{ wire: "output_format", kind: "enum", values: ["png", "jpeg", "webp"], preselect: "png" },
+			{ wire: "output_compression", kind: "integer", min: 0, max: 100, optional: true },
+			{ wire: "edit_precision", kind: "enum", values: ["regular", "high"], preselect: "regular" },
+		],
+		{
+			combinations: [
+				{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+				{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } },
+				{ when: { output_format: "png" }, refuses: { output_compression: [{ any: true }] } },
+				{ when: { edit_precision: "high" }, refuses: { size: ["1:1", "16:9", { custom: true }] } },
+				{
+					when: { size: { custom: true, pixelsAbove: 4_194_304 } },
+					refuses: { quality: ["very_low"] },
+				},
+			],
+		},
+	);
+	const options = (change: Record<string, unknown>) => ({
+		...createDerivedDraft(target),
+		prompt,
+		options: { ...createDerivedDraft(target).options, ...change },
+	});
+	expect(errors(target, options({ size: "auto", resolution: "2K" }))?.resolution).toBe(
+		"This model does not offer 2K with a auto size.",
+	);
+	expect(
+		errors(target, options({ background: "transparent", output_format: "jpeg" }))?.output_format,
+	).toBe("This model does not offer jpeg with a transparent background.");
+	expect(errors(target, options({ output_compression: 80 }))?.output_compression).toBe(
+		"This model does not offer output compression with a png output format.",
+	);
+	expect(errors(target, options({ output_format: "webp", output_compression: 80 }))).toBeNull();
+	expect(errors(target, options({ edit_precision: "high", size: "2048x2048" }))?.size).toBe(
+		"This model does not offer 2048x2048 with a high edit precision.",
+	);
+	expect(errors(target, options({ edit_precision: "high", size: "auto" }))).toBeNull();
+	expect(errors(target, options({ size: "2080x2048", quality: "very_low" }))?.quality).toBe(
+		"This model does not offer very_low with a 2080x2048 size.",
+	);
+	expect(errors(target, options({ size: "2048x2048", quality: "very_low" }))).toBeNull();
+	expect(
+		refusedValues(target, { size: "2080x2048", output_format: "png", edit_precision: "high" }),
+	).toEqual({
+		quality: ["very_low"],
+		output_compression: [{ any: true }],
+		size: ["1:1", "16:9", { custom: true }],
+	});
+});
+
+test("an empty optional enum or integer is left out of the body, and fixed values are always sent", () => {
+	const target = closedAbsent(
+		[
+			{ wire: "background", kind: "enum", values: ["transparent", "opaque"], optional: true },
+			{ wire: "output_compression", kind: "integer", min: 0, max: 100, optional: true },
+			{ ...sizeField(), optional: true, preselect: undefined },
+		],
+		{ fixed: { enable_sequential: false } },
+	);
+	const start = createDerivedDraft(target);
+	expect(start.options).toEqual({});
+	const valid = validateDerivedDraft(target, { ...start, prompt });
+	expect(valid.ok).toBe(true);
+	if (!valid.ok) return;
+	// A closed-absent row omits the D4 field; the fixed value is sent as the row records it.
+	expect(buildDerivedRequest(target, valid.draft).body.input).toEqual({
+		prompt,
+		enable_sequential: false,
+	});
+	const chosen = validateDerivedDraft(target, {
+		...start,
+		prompt,
+		options: { background: "opaque", size: "16:9" },
+	});
+	expect(chosen.ok && buildDerivedRequest(target, chosen.draft).body.input).toEqual({
+		prompt,
+		background: "opaque",
+		size: "16:9",
+		enable_sequential: false,
+	});
+});
+
+test("picking a value a combination refuses beside a current choice resets that choice and says so", () => {
+	const target = closedAbsent(
+		[
+			sizeField({ multipleOf: 16, maxPixels: 8_294_400 }),
+			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "1K" },
+			{ wire: "output_format", kind: "enum", values: ["png", "jpeg", "webp"], preselect: "png" },
+			{ wire: "output_compression", kind: "integer", min: 0, max: 100, optional: true },
+		],
+		{
+			combinations: [
+				{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+				{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+				{ when: { output_format: "png" }, refuses: { output_compression: [{ any: true }] } },
+			],
+		},
+	);
+	// Poyo.ai's own page: with Resolution 2K, picking Size auto resets it to 1K.
+	const auto = chooseOption(
+		target,
+		{ size: "1:1", resolution: "2K", output_format: "png" },
+		"size",
+		"auto",
+	);
+	expect(auto.options).toEqual({ size: "auto", resolution: "1K", output_format: "png" });
+	expect(auto.changes.map(resetAnnouncement)).toEqual(["Resolution changed to 1K: auto uses 1K."]);
+	// auto is never disabled by a resolution: picking 2K beside auto is refused by the draft, not
+	// by resetting size.
+	expect(refusedValues(target, { size: "1:1", resolution: "2K" })).toEqual({});
+	// A valid custom size resets a prior 1K to the first tier it allows.
+	const custom = chooseOption(target, { size: "1:1", resolution: "1K" }, "size", "2048x1536");
+	expect(custom.options.resolution).toBe("2K");
+	// An optional field a new choice refuses is left out.
+	const png = chooseOption(
+		target,
+		{ output_format: "jpeg", output_compression: 80 },
+		"output_format",
+		"png",
+	);
+	expect(png.options).toEqual({ output_format: "png" });
+	expect(png.changes.map(resetAnnouncement)).toEqual([
+		"Output compression left out: this model does not offer it with a png output format.",
+	]);
+	expect(
+		chooseOption(target, { size: "1:1", resolution: "1K" }, "resolution", "2K").changes,
+	).toEqual([]);
+});
+
+test("a reset honours every combination that applies, and cascades to what it refuses in turn", () => {
+	// gpt-image-2: 2048x1536 refuses 1K (custom size) and 4K (no 3840-pixel edge), so a prior 4K
+	// moves to 2K, never to the 1K the other combination refuses.
+	const gpt = chooseOption(
+		row("gpt-image-2"),
+		{ size: "16:9", resolution: "4K" },
+		"size",
+		"2048x1536",
+	);
+	expect(gpt.options).toMatchObject({ size: "2048x1536", resolution: "2K" });
+	expect(gpt.changes.map(resetAnnouncement)).toEqual([
+		"Resolution changed to 2K: 2048x1536 uses 2K.",
+	]);
+	// gpt-image-2.6-flare: transparent moves jpeg to png, and png in turn leaves out compression.
+	const flare = chooseOption(
+		row("gpt-image-2.6-flare"),
+		{ background: "auto", output_format: "jpeg", output_compression: 80 },
+		"background",
+		"transparent",
+	);
+	expect(flare.options).toEqual({ background: "transparent", output_format: "png" });
+	expect(flare.changes.map(resetAnnouncement)).toEqual([
+		"Output format changed to png: transparent uses png.",
+		"Output compression left out: this model does not offer it with a png output format.",
+	]);
+});
+
+test("a choice that refuses every custom size resets one still being typed", () => {
+	// ideogram-v4.6-edit: Edit precision high forces auto, so an empty or partial Custom size moves
+	// to auto instead of staying on the disabled Custom option.
+	for (const size of ["", "2048x"]) {
+		const high = chooseOption(
+			row("ideogram-v4.6-edit", "reference-image-edit"),
+			{ size, edit_precision: "regular" },
+			"edit_precision",
+			"high",
+		);
+		expect(high.options).toMatchObject({ size: "auto", edit_precision: "high" });
+	}
+	// A narrowed custom refusal (above 4,194,304 px) leaves a partial size alone: it cannot be judged.
+	expect(
+		chooseOption(
+			row("ideogram-v4.6-edit", "reference-image-edit"),
+			{ size: "2048x" },
+			"quality",
+			"very_low",
+		).options.size,
+	).toBe("2048x");
+});
+
+test("each optional field has its own help, and output_compression has no seed wording", () => {
+	expect(optionalHelp({ wire: "seed", kind: "integer", optional: true })).toBe(
+		"Leave it empty for a random seed.",
+	);
+	expect(
+		optionalHelp({
+			wire: "output_compression",
+			kind: "integer",
+			optional: true,
+			omitted: "the upstream default compression applies",
+		}),
+	).toBe("Leave it empty for the model default: the upstream default compression applies.");
+	expect(
+		optionalHelp({ wire: "background", kind: "enum", values: ["opaque"], optional: true }),
+	).toBe("Leave it empty for the model default.");
+});
+
+test.each([
+	["gpt-image-2", "text-to-image"],
+	["gpt-image-2-edit", "reference-image-edit"],
+] as const)("%s: a custom size needs 2K, or 4K on a 3840-pixel edge (G6)", (model, operation) => {
+	const target = row(model, operation);
+	const references =
+		operation === "text-to-image"
+			? {}
+			: { references: [{ kind: "url", url: "https://media.example.com/a.png" }] };
+	const at = (size: string, resolution: string) =>
+		errors(target, {
+			...createDerivedDraft(target),
+			prompt,
+			...references,
+			options: { ...createDerivedDraft(target).options, size, resolution },
+		});
+	expect(at("2048x1536", "2K")).toBeNull();
+	const valid = validateDerivedDraft(target, {
+		...createDerivedDraft(target),
+		prompt,
+		...references,
+		options: { ...createDerivedDraft(target).options, size: "2048x1536", resolution: "2K" },
+	});
+	expect(valid.ok && buildDerivedRequest(target, valid.draft).body.input).toMatchObject({
+		size: "2048x1536",
+		resolution: "2K",
+	});
+	expect(at("2048x1536", "1K")).toEqual({
+		resolution: "This model does not offer 1K with a 2048x1536 size.",
+	});
+	expect(at("2048x1536", "4K")).toEqual({
+		resolution: "This model does not offer 4K with a 2048x1536 size.",
+	});
+	expect(at("1:1", "4K")).toEqual({ resolution: "This model does not offer 4K with a 1:1 size." });
+	// G13 offers 4K, so a 3840-pixel edge validates at 4K.
+	expect(at("3840x2160", "4K")).toBeNull();
+	// In the composer, a valid custom size resets a prior 1K to 2K.
+	const reset = chooseOption(target, { size: "1:1", resolution: "1K" }, "size", "2048x1536");
+	expect(reset.options.resolution).toBe("2K");
+	expect(refusedValues(target, { size: "2048x1536", resolution: "2K" }).resolution).toEqual([
+		"1K",
+		"4K",
+	]);
+	expect(refusedValues(target, { size: "3840x2160", resolution: "2K" }).resolution).toEqual(["1K"]);
 });

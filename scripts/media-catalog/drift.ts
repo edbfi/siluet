@@ -132,6 +132,16 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// A docs page's side of a combination Poyo.ai's sources dispute (question 8).
+				...("disputed" in page && page.disputed
+					? [
+							`disputed: ${Object.entries(page.disputed)
+								.flatMap(([model, fields]) =>
+									Object.keys(fields).map((field) => `${model} ${field}`),
+								)
+								.join(", ")}`,
+						]
+					: []),
 			].join("; "),
 		}),
 	);

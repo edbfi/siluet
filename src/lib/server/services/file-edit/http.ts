@@ -109,7 +109,7 @@ const statusFor = {
 export async function fileAction(event: RequestEvent, operation: "review" | "submit") {
 	if (event.request.headers.get("content-type")?.split(";")[0] !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });
-	const parsed = parseFileRequest(await event.request.json().catch(() => null));
+	const parsed = parseFileRequest(await event.request.json().catch(() => null), operation);
 	const scope = ownerScope(event);
 	// Positions are answered only to the signed-in owner's session.
 	if (!scope || !parsed) return json({ error: "invalid" }, { status: 400 });

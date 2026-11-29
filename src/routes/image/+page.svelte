@@ -91,7 +91,11 @@ let pending = $state<"review" | "queue" | null>(null);
 // A Queue-eligible derived row for one operation, by its exact model ID.
 const queueRow = (model: string, operation: QueueOperation = "text-to-image") =>
 	queueRowFor({ provider: "poyo", model, route: "POST /api/generate/submit", operation });
-const derivedOperations: readonly QueueOperation[] = ["text-to-image", "reference-image-edit"];
+const derivedOperations: readonly QueueOperation[] = [
+	"text-to-image",
+	"reference-image-edit",
+	"image-background-removal",
+];
 const composerModel = $derived(
 	composer.model === "derived" ? composer.request.model : composer.model,
 );

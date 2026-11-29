@@ -24,4 +24,17 @@ export const derivedVerifiedOperations: readonly {
 		profile: "qwen-image-2.1-generate",
 		evidence: { d4: "declared" },
 	},
+	{
+		// Custom WIDTHxHEIGHT sizes on Poyo.ai images (G6): "used exactly as given", within Gallery's
+		// limit, after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "mai-image-2.7",
+			route: "POST /api/generate/submit",
+			operation: "text-to-image",
+		},
+		classes: ["custom size"],
+		profile: "mai-image-2.7-generate",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
 ];

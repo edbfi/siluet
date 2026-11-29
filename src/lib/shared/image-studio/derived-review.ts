@@ -3,11 +3,14 @@
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
 import { galleryMegapixels } from "../gallery/limits";
+import { combinationApplies } from "../media-catalog/combination";
+import { canonicalSize } from "../media-catalog/custom-size";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
 import { poyoAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
-import type { QueueReferences, QueueRow } from "../media-catalog/queue-row";
+import type { QueueField, QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
+import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
@@ -47,8 +50,15 @@ export function referenceLimitSentence({ min, max, documentedMax }: QueueReferen
 
 export type DerivedWording = {
 	readonly samePath: string;
-	/** The D4 disclosure an open-absent row binds; none for a declared row. */
+	/**
+	 * The D4 wording the row binds: an open-absent row's disclosure, a closed-absent row's
+	 * acknowledgement; none for a declared row.
+	 */
 	readonly d4: readonly string[];
+	/** The tier Poyo.ai bills this draft at, on a row whose size states its billed tier. */
+	readonly tier?: string;
+	/** What the provider does for each optional field the draft leaves out, where it says so. */
+	readonly defaults?: readonly string[];
 	readonly gallery: string;
 	readonly access: string;
 	/** An edit's: what Queue sends and who fetches it, the order and the reference limit. */
@@ -59,11 +69,53 @@ export type DerivedWording = {
 	};
 };
 
-/** Everything a derived Review shows and binds besides the request and its price. */
-export function derivedWording(row: QueueRow): DerivedWording {
+/**
+ * The tier a size is billed at (gpt-image-2.5/2.6 Flare and Sunburst): `auto` at its own tier, a
+ * preset at the selected resolution, a custom size by its pixels or the resolution if higher.
+ */
+export function billedTierSentence(field: QueueField, options: Readonly<Record<string, unknown>>) {
+	const rule = field.billedTier;
+	if (!rule) return undefined;
+	const size = options[field.wire];
+	const resolution = typeof options.resolution === "string" ? options.resolution : undefined;
+	if (size === "auto") return `Poyo.ai bills auto at the ${rule.auto} tier.`;
+	const custom = canonicalSize(size);
+	// A listed preset bills at the resolution; a size still being typed has no tier yet.
+	if (!custom)
+		return resolution && field.values?.some((value) => value === size)
+			? `Poyo.ai bills this size at the ${resolution} tier.`
+			: undefined;
+	const pixels = custom.width * custom.height;
+	const byPixels = rule.upTo.find(([bound]) => pixels <= bound)?.[1] ?? rule.above;
+	const order = [...rule.upTo.map(([, tier]) => tier), rule.above];
+	const tier =
+		resolution && order.indexOf(resolution) > order.indexOf(byPixels) ? resolution : byPixels;
+	return `Poyo.ai bills ${String(size)} at the ${tier} tier: a custom size is billed by its total pixels, or at the selected resolution if that is higher.`;
+}
+
+/**
+ * Everything a derived Review shows and binds besides the request and its price. Given the
+ * draft's options, it also states the billed tier and each omitted optional field's default.
+ */
+export function derivedWording(
+	row: QueueRow,
+	options: Readonly<Record<string, unknown>> = {},
+): DerivedWording {
+	const tier = row.fields
+		.map((field) => billedTierSentence(field, options))
+		.find((sentence) => sentence !== undefined);
+	const defaults = row.fields.flatMap((field) =>
+		field.optional && field.omitted && !Object.hasOwn(options, field.wire)
+			? [
+					`${fieldLabel(field.wire).replace(/^./, (first) => first.toUpperCase())} left out: ${field.omitted}.`,
+				]
+			: [],
+	);
 	return {
 		samePath: verifiedSentence(row) ?? samePathSentence,
 		d4: d4Wording("poyo", row.d4) ?? [],
+		...(tier && { tier }),
+		...(defaults.length && { defaults }),
 		gallery: galleryStatement,
 		access: poyoAccessNote,
 		...(row.references && {
@@ -80,13 +132,27 @@ export function derivedWording(row: QueueRow): DerivedWording {
 export const refusalNote = (refusedAt: number) =>
 	`Poyo.ai refused this model for this key on ${new Date(refusedAt).toISOString().slice(0, 10)}.`;
 
-/** The values each field cannot take with the others chosen, under the row's combinations. */
+/**
+ * The values each field cannot take with the others chosen, under the row's combinations: listed
+ * values, a custom-size matcher or `{any: true}`. `refusedBy()` asks whether one value is among them.
+ */
 export function refusedValues(row: QueueRow, options: Readonly<Record<string, unknown>>) {
-	const refused: Record<string, unknown[]> = {};
-	for (const { when, refuses } of row.combinations) {
-		if (!Object.entries(when).every(([wire, value]) => options[wire] === value)) continue;
-		for (const [wire, values] of Object.entries(refuses))
+	const refused: Record<string, ValueMatch[]> = {};
+	for (const combination of row.combinations) {
+		if (!combinationApplies(combination, options)) continue;
+		for (const [wire, values] of Object.entries(combination.refuses))
 			refused[wire] = [...new Set([...(refused[wire] ?? []), ...values])];
 	}
 	return refused;
+}
+
+/**
+ * The hint under a Queue that cannot queue yet: which confirmation is missing (R3.3). With neither
+ * missing it keeps the shipped cost hint.
+ */
+export function queueHint(missing: { readonly acknowledgement: boolean; readonly cost: boolean }) {
+	if (missing.acknowledgement && missing.cost)
+		return "Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.";
+	if (missing.acknowledgement) return "Confirm that filtering is up to Poyo.ai before queuing.";
+	return "Confirm the unknown cost before queuing.";
 }

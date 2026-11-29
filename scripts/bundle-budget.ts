@@ -14,13 +14,22 @@ import type { Plugin } from "vite";
  * (operations, reference slots and the bound edit wording) 541,458 bytes, so the budget rose to the
  * next KiB. One reference-slot list for both edit composers and a projection without the schema
  * digests and order quotes only the deriver reads (`poyo-queue.json` about 24 KB) brought it to
- * 535,245 bytes on 2026-11-28. `queue-schemas.json` stays server-only.
+ * 535,245 bytes on 2026-11-28. `queue-schemas.json` stays server-only. G6's closed-absent
+ * composer and Review (the D4 acknowledgement, Model default, resets with their announcement, the
+ * custom-size input, the billed tier and the combination matcher) measured 542,838 bytes on
+ * 2026-11-29, so the budget rose to the next KiB above it. Its 25 closed-absent queue rows
+ * (`poyo-queue.json` about 47 KB) measured 564,147 bytes the same day, and the budget rose again;
+ * bria-rmbg-3.0's background removal measured 564,738 bytes, and it rose to the next KiB. The
+ * custom-size class (each released range in `poyo-queue.json`, about 50 KB, and the composer's
+ * range check) measured 566,906 bytes. The council's composer fixes (cascading resets and the
+ * custom-size choice) brought it to 567,437 bytes, and it rose to 557 KiB, the next KiB at least
+ * 2 KiB above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 529 * 1024;
+export const clientBudgetBytes = 557 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

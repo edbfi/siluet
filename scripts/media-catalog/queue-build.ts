@@ -5,6 +5,7 @@
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
+	customSizeClass,
 	optionClass,
 	qualifiedClasses,
 	unqualifiedClass,
@@ -20,7 +21,7 @@ import type {
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { DerivedOption, DerivedRow } from "./derive";
-import { offeredDomain } from "./domains";
+import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-ec73207.json";
 import openapi from "./sources/poyo-openapi-2026-11-26.json";
@@ -80,19 +81,32 @@ function promptOptional(schemas: ReturnType<typeof rowSchemas>) {
 	);
 }
 
-/** One sent option as a composer field, or why it cannot be offered. */
+/**
+ * Whether the request leaves a field out when the creator leaves it empty: `seed` ("Omit to use a
+ * random seed"), and each field a reviewed rule marks optional on this operation.
+ */
+const optionalOn = (option: DerivedOption, operation: QueueOperation) =>
+	option.field === "seed" || !!option.optional?.includes(operation);
+
+/** One sent option as a composer field, a fixed value, or why it cannot be offered. */
 function field(
 	row: DerivedRow,
 	option: DerivedOption,
 	operation: QueueOperation,
-): QueueField | string {
+): QueueField | { fixed: Json } | string {
 	const resolved = option.default.state === "resolved" ? option.default.value : undefined;
-	if (option.kind === "boolean")
+	const optional = optionalOn(option, operation);
+	const omitted = optional && option.omitted ? { omitted: option.omitted } : {};
+	if (option.kind === "boolean") {
+		// A boolean narrowed to one documented value is sent as that value, never offered.
+		const values = narrowedDomain(row, option, operation).values ?? [];
+		if (values.length === 1) return { fixed: values[0] as Json };
 		return {
 			wire: option.field,
 			kind: "boolean",
 			preselect: typeof resolved === "boolean" ? resolved : false,
 		};
+	}
 	if (option.kind === "integer") {
 		const { minimum, maximum } = option.domain;
 		return {
@@ -100,14 +114,16 @@ function field(
 			kind: "integer",
 			...(minimum !== undefined && { min: minimum }),
 			...(maximum !== undefined && { max: maximum }),
-			// "Omit to use a random seed": an empty seed is never sent.
-			...(option.field === "seed"
-				? { optional: true as const }
+			// An optional integer is never sent empty, and starts empty.
+			...(optional
+				? { optional: true as const, ...omitted }
 				: { preselect: (resolved ?? minimum ?? null) as Json }),
 		};
 	}
 	let values = (offeredDomain(row, option, operation).values ?? []) as Json[];
-	let preselect = values.includes(resolved as Json) ? (resolved as Json) : values[0];
+	// A reviewed preselect names a documented value; otherwise the effective default, else the first.
+	const start = option.preselect ?? resolved;
+	let preselect = values.includes(start as Json) ? (start as Json) : values[0];
 	if (option.field === "output_format") {
 		const formats = offeredFormats({
 			values: values as string[],
@@ -118,7 +134,21 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
-	return { wire: option.field, kind: "enum", values, preselect };
+	const tier = option.billedTier ? { billedTier: option.billedTier } : {};
+	// A documented custom range within Gallery's limit is offered once its class is qualified; one
+	// that crosses the limit stays one envelope item, and an undocumented one is never offered.
+	const range = option.custom;
+	if (
+		range?.range &&
+		range.state === "pending" &&
+		!range.envelope &&
+		qualifiedClasses.includes(customSizeClass)
+	)
+		Object.assign(tier, { custom: range.range });
+	// An optional enum starts on "Model default" and is left out until the creator picks a value.
+	if (optional)
+		return { wire: option.field, kind: "enum", values, optional: true, ...omitted, ...tier };
+	return { wire: option.field, kind: "enum", values, preselect, ...tier };
 }
 
 /**
@@ -147,17 +177,27 @@ export function queueRow(
 	// A format Siluet cannot offer refuses the row: dropping it would leave the type to Poyo.ai.
 	const format = row.options.find((option) => option.field === "output_format")?.gap;
 	if (format) return format.reason;
-	// Other options with a gap have no covered path and are not sent; a fixed count is no option.
+	// Other options with a gap have no covered path and are not sent; a fixed count is no option,
+	// and neither is a field a reviewed exclusion removes from this operation.
+	const excluded = excludedOn(row, operation);
 	const sent = row.options.filter(
-		(option) => option.field !== "prompt" && option.kind !== "count" && !option.gap,
+		(option) =>
+			option.field !== "prompt" &&
+			option.kind !== "count" &&
+			!option.gap &&
+			!excluded.has(option.field),
 	);
-	const unqualified = sent.map(optionClass).find((name) => !qualifiedClasses.includes(name));
+	const unqualified = sent
+		.map((option) => optionClass({ ...option, domain: narrowedDomain(row, option, operation) }))
+		.find((name) => !qualifiedClasses.includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
+	const fixed: Record<string, Json> = {};
 	for (const option of sent) {
 		const made = field(row, option, operation);
 		if (typeof made === "string") return made;
-		fields.push(made);
+		if ("fixed" in made) fixed[option.field] = made.fixed;
+		else fields.push(made);
 	}
 	const max = prompt.domain.maxLength ?? imagePromptEnvelope;
 	const min = promptMinLength(schemas);
@@ -173,6 +213,7 @@ export function queueRow(
 				...Object.fromEntries(
 					fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
 				),
+				...fixed,
 				...(length && {
 					image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
 				}),
@@ -197,6 +238,7 @@ export function queueRow(
 		},
 		count,
 		fields,
+		...(Object.keys(fixed).length && { fixed }),
 		combinations: (row.combinations ?? []).filter((rule) =>
 			[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 		),

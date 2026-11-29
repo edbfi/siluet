@@ -20,6 +20,8 @@ import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
+/** Orders tuples by their JSON, independent of the ledger's key order. */
+const byJson = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 const verifiedOptions = optionsOf(rows);
 const result = coverage({ rows });
 const keyOf = (item: CoverageItem) =>
@@ -58,8 +60,8 @@ test("a route alias adds no key", () => {
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
-	// The eleven shipped operations and qwen-image-2.1, verified on the derived path.
-	expect(shipped).toHaveLength(12);
+	// The eleven shipped operations, and qwen-image-2.1 and mai-image-2.7, verified on the derived path.
+	expect(shipped).toHaveLength(13);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -78,13 +80,16 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(result.tagBlocking).toBe(result.items.length - unblocked);
 	expect(result.blocking.unknownWithoutQuestion).toBe(0);
 	expect(result.blocking.unsupportedWithoutEvidence).toBe(0);
-	// The two question-9 edits, and the four wan3.0-video keys held by an evidence question.
+	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
 	expect(
 		result.items
 			.filter((item) => item.option === undefined && item.state === "unknown")
 			.map(({ model, operation, question }) => [model, operation, question]),
 	).toEqual([
+		...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
+			(version) => [`gpt-image-${version}`, "reference-image-edit", 9],
+		),
 		["qwen-image-2.1", "reference-image-edit", 9],
 		["seedream-5.0-flash-edit", "reference-image-edit", 9],
 		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
@@ -139,21 +144,36 @@ test("the tag-blocking count matches the ledger", () => {
 				values,
 				state,
 				question,
-			]),
+			])
+			.sort(byJson),
 	).toEqual(
-		(
-			[
-				["gpt-image-2", "resolution"],
-				["kling-o3-image", "resolution"],
-				["nano-banana-2", "resolution"],
-				["nano-banana-pro", "resolution"],
-				["seedream-4", "resolution"],
-				["seedream-4.5", "size"],
-			] as const
-		).flatMap(([model, option]) => [
-			[model, "text-to-image", option, '"4K"', "unknown", 11],
-			[`${model}-edit`, "reference-image-edit", option, '"4K"', "unknown", 11],
-		]),
+		[
+			...(
+				[
+					["gpt-image-2", "resolution"],
+					["kling-o3-image", "resolution"],
+					["nano-banana-2", "resolution"],
+					["nano-banana-pro", "resolution"],
+					["seedream-4", "resolution"],
+					["seedream-4.5", "size"],
+				] as const
+			).flatMap(([model, option]) => [
+				[model, "text-to-image", option, '"4K"', "unknown", 11],
+				[`${model}-edit`, "reference-image-edit", option, '"4K"', "unknown", 11],
+			]),
+			// G6: the five gpt-image-2.5/2.6 text-to-image keys whose sources give no 4K size, and
+			// kling-4.0-image's 4K, documented only as "5440x3072 at 16:9" (DocumentedTier has no ratio).
+			...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-flare", "2.6-sunburst"].map((version) => [
+				`gpt-image-${version}`,
+				"text-to-image",
+				"resolution",
+				'"4K"',
+				"unknown",
+				11,
+			]),
+			["kling-4.0-image", "text-to-image", "resolution", '"4K"', "unknown", 11],
+			["kling-4.0-image", "reference-image-edit", "resolution", '"4K"', "unknown", 11],
+		].sort(byJson),
 	);
 });
 
@@ -163,9 +183,17 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// undocumented 4K tiers move from the envelope to question 11 (0), and each G13b split adds
 	// an item (+2).
 	expect(result.blocking.envelope).toBe(15 - 14 + 2);
-	expect(result.blocking.withoutPath).toBe(144 + 12);
-	expect(result.blocking.pending).toBe(1974);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2);
+	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
+	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
+	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
+	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
+	// 124 (two of them the Ideogram reference_image_urls items it adds).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7);
+	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
+	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
+	// gpt-image-2*'s (−19).
+	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -181,10 +209,18 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 				reason,
 				envelope,
 			]);
+	// From G6 both keys queue: 2K is offered in full, and 4K is offered with Gallery's statement.
 	for (const operation of ["text-to-image", "reference-image-edit"])
 		expect(kling(operation)).toEqual([
 			["G13b", '"8K"', "pending", "G13b: 8K is over Gallery's image limits", true],
-			["G6", '"2K", "4K"', "pending", "G6", undefined],
+			[
+				"G6",
+				'"4K"',
+				"unknown",
+				"4K: output size not documented; Review states Gallery's limit",
+				undefined,
+			],
+			["G6", '"2K"', "contract-covered", "offered in full", undefined],
 		]);
 	expect(kling("sequential-image-set")).toEqual([
 		[
@@ -304,7 +340,7 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result.items)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(4);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(5);
 });
 
 test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
@@ -313,12 +349,23 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 	// Only an envelope value leaves for its own slice.
 	for (const row of closed)
 		for (const item of result.items.filter((candidate) => candidate.model === row.model))
-			if (/^G[45]$/.test(assignment(item))) expect(item.slice).toBe(item.envelope ? "G13b" : "G6");
+			if (/^G[45]$/.test(assignment(item)))
+				expect(item.slice).toBe(
+					item.envelope ? "G13b" : item.option === "reference_image_urls" ? "G6b" : "G6",
+				);
 	const key = (model: string, operation: string) =>
 		result.items.find(
 			(item) => item.model === model && item.operation === operation && !item.option,
 		);
-	expect(key("gpt-image-2.6-fixed", "text-to-image")).toMatchObject({ slice: "G6", reason: "G6" });
+	expect(key("gpt-image-2.6-fixed", "text-to-image")).toMatchObject({
+		slice: "G6",
+		state: "contract-covered",
+	});
+	expect(key("gpt-image-2.6-fixed", "reference-image-edit")).toMatchObject({
+		slice: "G6",
+		state: "unknown",
+		question: 9,
+	});
 	expect(key("bria-rmbg-3.0", "image-background-removal")).toMatchObject({ slice: "G6" });
 	expect(key("flux-dev", "text-to-image")).toMatchObject({ slice: "G4" });
 	expect(
@@ -338,13 +385,12 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 	).toBe("G7");
 });
 
-test("gpt-image-2's typed size is covered, and its documented custom sizes wait for the class", () => {
+test("gpt-image-2's typed size and its documented custom sizes are covered once the class qualifies", () => {
 	const size = result.items.filter(
 		(item) =>
 			item.model === "gpt-image-2" && item.option === "size" && item.operation === "text-to-image",
 	);
 	expect(size.map(({ values, state, question }) => [values, state, question])).toEqual([
-		["custom sizes", "pending", undefined],
 		[
 			'"auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"',
 			"contract-covered",
@@ -358,7 +404,6 @@ test("gpt-image-2's typed size is covered, and its documented custom sizes wait 
 			item.operation === "reference-image-edit",
 	);
 	expect(edit.map(({ state, reason }) => [state, reason])).toEqual([
-		["pending", "class not yet qualified: custom size"],
 		["contract-covered", "offered in full"],
 	]);
 	// The edit key is eligible, and its references above 10 are unknown under question 11.
@@ -466,13 +511,8 @@ test("Queue-eligible keys and their fully offered options are contract-covered",
 		],
 		['"1K", "2K"', "contract-covered", "offered in full", undefined, undefined],
 	]);
-	expect(option("flux-3-klein", "size")[0]).toEqual([
-		"custom sizes",
-		"pending",
-		"class not yet qualified: custom size",
-		undefined,
-		undefined,
-	]);
+	// Its custom sizes are offered with the class (G6), each with its matching tier.
+	expect(option("flux-3-klein", "size").map(([values]) => values)).not.toContain("custom sizes");
 	// A prompt whose limit no source documents stays unknown under question 10.
 	expect(option("flux-dev", "prompt")[0]?.[3]).toBe(10);
 });
@@ -812,7 +852,28 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(result.items, "nano-banana-edit")).toEqual([
 		["1–…", "pending", "no evidence of one output (page reviewed, silent)", undefined],
 	]);
-	expect(references(result.items, "mai-image-2.7")).toEqual([["1–5", "pending", "G6", undefined]]);
+	// A closed-absent edit covered from G6 offers its documented 1–5 whole: no item.
+	expect(references(result.items, "mai-image-2.7")).toEqual([]);
+	// Ideogram's second-role reference input waits for G6b, one item per edit key.
+	expect(
+		result.items
+			.filter((item) => item.option === "reference_image_urls" && item.provider === "poyo")
+			.map(({ model, operation, slice, state, reason }) => [
+				model,
+				operation,
+				slice,
+				state,
+				reason,
+			]),
+	).toEqual(
+		["ideogram-v4.5-edit", "ideogram-v4.6-edit"].map((model) => [
+			model,
+			"reference-image-edit",
+			"G6b",
+			"pending",
+			"class not yet qualified: second-role reference",
+		]),
+	);
 	// Verified keys offer their documented maximum, and mask edits stay with Phase 3.
 	for (const model of ["seedream-5.5", "z-image"])
 		expect(references(result.items, model)).toEqual([]);
@@ -876,4 +937,158 @@ test("Kling image rows carry a P3 elements item on each key; video rows wait for
 			"P3 · character and object elements",
 		],
 	]);
+});
+
+test("a disputed pair is one question-8 item, emitted only once its key has a covered path", () => {
+	const flare = rows.find((row) => row.model === "gpt-image-2.5-flare") as DerivedRow;
+	const size = flare.options.find((option) => option.field === "size") as DerivedOption;
+	const key = {
+		provider: "poyo" as const,
+		model: "gpt-image-2.5-flare",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+		verified: false,
+	};
+	// Before the row projects, the size option is one pending item, with no question-8 item.
+	expect(
+		optionObligations(key, flare, size, undefined, "G6").map(({ state, question }) => [
+			state,
+			question,
+		]),
+	).toEqual([["pending", undefined]]);
+	// An injected covered path emits the pair beside the offered values and the custom branch.
+	const offered = { size: { values: size.domain.values ?? [] } };
+	const items = optionObligations(key, flare, size, offered, "G6", "contract-covered");
+	expect(items.map(({ values, state, question }) => [values, state, question])).toEqual([
+		["custom sizes", "pending", undefined],
+		['size "auto" with resolution "2K", "4K"', "unknown", 8],
+		[range(size), "contract-covered", undefined],
+	]);
+	const pair = items.find((item) => item.question === 8);
+	expect(pair?.evidence).toContain("schema: auto lets the model choose the size at any resolution");
+	expect(pair?.evidence).toContain("billing: auto size only supports 1K");
+});
+const range = (option: DerivedOption) =>
+	(option.domain.values ?? []).map((value) => JSON.stringify(value)).join(", ");
+
+test("a boolean narrowed to one value and an excluded option add no obligation on that operation", () => {
+	const kling = result.items.filter(
+		(item) => item.model === "kling-4.0-image" && item.option === "enable_sequential",
+	);
+	expect(kling.map(({ operation }) => operation)).toEqual(["sequential-image-set"]);
+	const excluded = (model: string, option: string) =>
+		result.items.filter(
+			(item) =>
+				item.model === model && item.option === option && item.operation === "reference-image-edit",
+		);
+	expect(excluded("minimax-h3-image", "enable_prompt_expansion")).toEqual([]);
+	expect(excluded("mai-image-2.6", "size")).toEqual([]);
+	expect(excluded("mai-image-2.6-flash", "resolution")).toEqual([]);
+	expect(
+		result.items.filter(
+			(item) => item.model === "minimax-h3-image" && item.option === "enable_prompt_expansion",
+		).length,
+	).toBe(1);
+});
+
+test("each gpt Flare and Sunburst text-to-image key, now covered, holds its question-8 auto pair", () => {
+	const pairs = result.items.filter((item) => item.question === 8 && item.option === "size");
+	expect(
+		pairs.map(({ model, operation, values, state }) => [model, operation, values, state]),
+	).toEqual(
+		[
+			"gpt-image-2.5-flare",
+			"gpt-image-2.5-sunburst",
+			"gpt-image-2.6-flare",
+			"gpt-image-2.6-sunburst",
+		].map((model) => [model, "text-to-image", 'size "auto" with resolution "2K", "4K"', "unknown"]),
+	);
+	for (const pair of pairs) {
+		expect(pair.evidence).toContain("billing: auto size only supports 1K");
+		expect(pair.evidence).toContain(
+			"schema: auto lets the model choose the size at any resolution",
+		);
+	}
+});
+
+test("mai-image-2.7 text-to-image is verified for custom sizes, and the released ranges add no item", () => {
+	const key = result.items.find(
+		(item) => item.model === "mai-image-2.7" && item.operation === "text-to-image" && !item.option,
+	);
+	expect(key).toMatchObject({ state: "verified", reason: "shipped operation" });
+	// Only Seedream's undocumented custom sizes remain, unknown under question 11.
+	const custom = result.items.filter(
+		(item) => item.option === "size" && item.values === "custom sizes",
+	);
+	expect(custom.every((item) => item.model.startsWith("seedream-") && item.question === 11)).toBe(
+		true,
+	);
+});
+
+test("G6's end figure: 1992 = 1816 pending / 3 envelope / 173 without a path", () => {
+	// The plan measured 1993 = 1816 / 3 / 174 on a trial merge of G5 and G13 whose baseline had
+	// one more item without a path (157) than main's merged G13 (156); every G6 task moved the
+	// same items as the plan's table.
+	expect(result.blocking).toEqual({
+		envelope: 3,
+		pending: 1816,
+		withoutPath: 173,
+		unsupportedWithoutEvidence: 0,
+		unknownWithoutQuestion: 0,
+	});
+	expect(result.tagBlocking).toBe(1992);
+	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
+	expect(
+		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
+	).toHaveLength(8);
+	// The inventory lists the four disputed auto pairs, each with the schema and billing quotes.
+	const inventory = readFileSync(inventoryPath, "utf8");
+	const section = inventory
+		.split("<!-- catalog:coverage disputed-combinations -->")[1]
+		?.split("<!-- /catalog:coverage -->")[0];
+	const lines = (section ?? "").split("\n").filter((line) => line.startsWith("| `"));
+	expect(lines.map((line) => line.split(" | ")[0].slice(3, -1))).toEqual([
+		"gpt-image-2.5-flare",
+		"gpt-image-2.5-sunburst",
+		"gpt-image-2.6-flare",
+		"gpt-image-2.6-sunburst",
+	]);
+	for (const line of lines) {
+		expect(line).toContain('size "auto" with resolution "2K", "4K"');
+		expect(line).toContain(
+			"schema: auto lets the model choose the size at any resolution and is billed at 1K",
+		);
+		expect(line).toContain("billing: auto size only supports 1K");
+	}
+});
+
+test("a custom range that crosses Gallery's limit is one envelope item for the whole range", () => {
+	const minimax = rows.find((row) => row.model === "minimax-h3-image") as DerivedRow;
+	const size = minimax.options.find((option) => option.field === "size") as DerivedOption;
+	const over: DerivedOption = {
+		...size,
+		custom: {
+			state: "pending",
+			reason: "custom sizes cross Gallery's image limits",
+			envelope: true,
+		},
+	};
+	const key = {
+		provider: "poyo" as const,
+		model: "minimax-h3-image",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+		verified: false,
+	};
+	const items = optionObligations(
+		key,
+		minimax,
+		over,
+		{ size: { values: size.domain.values ?? [] } },
+		"G6",
+		"contract-covered",
+	);
+	const custom = items.find((item) => item.values === "custom sizes");
+	expect(custom).toMatchObject({ state: "pending", envelope: true });
+	expect(tally(items).blocking.envelope).toBe(1);
 });

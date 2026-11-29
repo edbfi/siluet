@@ -1,6 +1,8 @@
 // The shape of one Queue-eligible derived row in poyo-queue.json. `bun run catalog:derive`
 // writes the projection; nothing here reads it.
+import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
+import type { BilledTier } from "./schema";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -39,14 +41,29 @@ export type QueueField = {
 	readonly preselect?: Json;
 	readonly min?: number;
 	readonly max?: number;
-	/** Omitted from the request when empty (`seed`: "Omit to use a random seed"). */
+	/**
+	 * Omitted from the request when empty: `seed` ("Omit to use a random seed") and each field a
+	 * reviewed rule marks optional on this operation, such as an enum's "Model default".
+	 */
 	readonly optional?: true;
+	/** The documented custom `WIDTHxHEIGHT` range offered beside the listed values, once qualified. */
+	readonly custom?: CustomRange;
+	/** What the provider does when this optional field is left out, as Review states it. */
+	readonly omitted?: string;
+	/** How Poyo.ai bills this size's tier; Review states the tier a draft is billed at. */
+	readonly billedTier?: BilledTier;
 };
 
-/** A pair the schemas refuse together: when one field has a value, these values of another. */
+/**
+ * How a combination names a value: a listed value, any canonical custom size (optionally
+ * narrowed), or `{any: true}` for any value of a field that must then be left out.
+ */
+export type ValueMatch = Json | CustomSizeMatch | { readonly any: true };
+
+/** A pair the schemas or a reviewed rule refuse together: when one field matches, these of another. */
 export type QueueCombination = {
-	readonly when: Readonly<Record<string, Json>>;
-	readonly refuses: Readonly<Record<string, readonly Json[]>>;
+	readonly when: Readonly<Record<string, ValueMatch>>;
+	readonly refuses: Readonly<Record<string, readonly ValueMatch[]>>;
 };
 
 export type QueueRow = {
@@ -64,6 +81,8 @@ export type QueueRow = {
 	/** `1`: Siluet sends `n: 1`. `null`: the mode returns one output without a count field. */
 	readonly count: 1 | null;
 	readonly fields: readonly QueueField[];
+	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
+	readonly fixed?: Readonly<Record<string, Json>>;
 	readonly combinations: readonly QueueCombination[];
 	/** The references an edit sends; absent on an operation that sends none. */
 	readonly references?: QueueReferences;

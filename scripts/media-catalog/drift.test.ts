@@ -406,6 +406,40 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
 			note: 'one output: gpt-image-2 text-to-image "Each request returns a single image.", gpt-image-2-edit reference-image-edit "Each request returns a single image."; rule constraints: gpt-image-2 size',
 		},
+		...(
+			[
+				[
+					"gpt-image-2-5-flare",
+					"gpt-image-2.5-flare",
+					"dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+				],
+				[
+					"gpt-image-2-5-sunburst",
+					"gpt-image-2.5-sunburst",
+					"bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+				],
+				[
+					"gpt-image-2-6-flare",
+					"gpt-image-2.6-flare",
+					"e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+				],
+				[
+					"gpt-image-2-6-sunburst",
+					"gpt-image-2.6-sunburst",
+					"adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+				],
+			] as const
+		).map(([slug, model, sha256]) => ({
+			url: `${image}/${slug}.md`,
+			sha256,
+			// G6: each docs page allows auto with any resolution, which the billing note refuses.
+			note: `disputed: ${model} size`,
+		})),
+		{
+			url: `${image}/nano-banana-2-1.md`,
+			sha256: "1e43bf73a635e43f2e638bf247633a9468c742c3d2c329f5340e3bfcbdc164b3",
+			note: "one output: nano-banana-2.1 text-to-image silent, nano-banana-2.1 reference-image-edit silent",
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
 	// baseline date.

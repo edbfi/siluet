@@ -58,16 +58,19 @@ export function acceptedFileBinding(mac: Mac, owner: string, token: string, live
 
 /**
  * The durable binding of an accepted derived file Review: what a submit carries, never the
- * request the current row builds, so a claimed job replays after a re-pin removes its row.
+ * request the current row builds, so a claimed job replays after a re-pin removes its row. With
+ * the closed-absent acknowledgement it is `derived-file-accepted-d4-v1`, so a claim bound before
+ * G6 replays unchanged.
  */
 export function derivedFileBinding(
 	mac: Mac,
 	owner: string,
 	token: string,
-	live: Pick<DerivedFileRequest, "slots" | "key" | "draft" | "acceptUnknown">,
+	live: Pick<DerivedFileRequest, "slots" | "key" | "draft" | "acceptUnknown"> & {
+		readonly acknowledgeD4?: boolean;
+	},
 ) {
-	return mac(
-		"derived-file-accepted-v1",
+	const signed = [
 		owner,
 		token,
 		signedSlots(live.slots),
@@ -76,7 +79,10 @@ export function derivedFileBinding(
 		1,
 		0,
 		live.acceptUnknown,
-	);
+	] as const;
+	return live.acknowledgeD4
+		? mac("derived-file-accepted-d4-v1", ...signed, true)
+		: mac("derived-file-accepted-v1", ...signed);
 }
 
 /**

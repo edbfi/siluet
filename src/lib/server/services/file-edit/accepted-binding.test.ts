@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { acceptedFileBinding, derivedFileBinding, r1bReviewSignature } from "./accepted-binding";
+import {
+	acceptedFileBinding,
+	derivedFileBinding,
+	r1bReviewSignature,
+	signedSlots,
+} from "./accepted-binding";
 import { parseFileRequest } from "./request";
 
 const key = Buffer.alloc(32, 7);
@@ -111,4 +116,34 @@ test("a derived file binding hashes the slots, key, draft and consent, never the
 			draft: { ...live.draft, prompt: "Another scene" },
 		}),
 	).not.toBe(bound);
+	// The D4 acknowledgement binds its own claim; without it the binding is the one G5 stored.
+	expect(live.acknowledgeD4).toBe(false);
+	expect(derivedFileBinding(mac, "creator", body.token, { ...live, acknowledgeD4: false })).toBe(
+		bound,
+	);
+	const acknowledged = derivedFileBinding(mac, "creator", body.token, {
+		...live,
+		acknowledgeD4: true,
+	});
+	expect(acknowledged).not.toBe(bound);
+	expect(acknowledged).toBe(
+		mac(
+			"derived-file-accepted-d4-v1",
+			"creator",
+			body.token,
+			signedSlots(live.slots),
+			live.key,
+			live.draft,
+			1,
+			0,
+			true,
+			true,
+		),
+	);
+	// The action reaches the shape check: a Review never carries it, a submit only as true.
+	expect(parseFileRequest({ ...body, acknowledgeD4: true }, "review")).toBeNull();
+	expect(parseFileRequest({ ...body, acknowledgeD4: false }, "submit")).toBeNull();
+	expect(parseFileRequest({ ...body, acknowledgeD4: true }, "submit")).toMatchObject({
+		acknowledgeD4: true,
+	});
 });

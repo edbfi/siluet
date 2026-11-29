@@ -1,11 +1,23 @@
 <script lang="ts">
-import { type DerivedDraft, fieldLabel } from "#lib/shared/image-studio/derived.ts";
+import {
+	chooseOption,
+	type DerivedDraft,
+	fieldLabel,
+	optionalHelp,
+	resetAnnouncement,
+} from "#lib/shared/image-studio/derived.ts";
 import {
 	orderSentence,
 	referenceLimitSentence,
 	refusedValues,
 } from "#lib/shared/image-studio/derived-review.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
+import { refusedBy } from "#lib/shared/media-catalog/combination.ts";
+import {
+	canonicalSize,
+	customSizeError,
+	isCustomSizeMatch,
+} from "#lib/shared/media-catalog/custom-size.ts";
 import type { QueueField, QueueOperation, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { css } from "#styled-system/css";
 import type { ReferenceDraft } from "./draft-context.ts";
@@ -70,11 +82,51 @@ const hint = $derived(
 const references = $derived(row.references);
 const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 let selectionStatus = $state("");
+// What a choice changed elsewhere: a field it refuses moves to its first allowed value.
+let optionStatus = $state("");
 
-function choose(field: QueueField, text: string) {
-	const value = field.values?.find((offered) => String(offered) === text);
-	if (value !== undefined) draft.options = { ...draft.options, [field.wire]: value };
+/** Sets one field; any other field the choice refuses is reset and announced. */
+function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
+	const { options, changes } = chooseOption(row, draft.options, field.wire, value);
+	draft.options = options;
+	optionStatus = changes.map(resetAnnouncement).join(" ");
 }
+function choose(field: QueueField, text: string) {
+	// An optional field's empty choice is "Model default": the request leaves it out.
+	if (text === "" && field.optional) {
+		const { [field.wire]: _previous, ...rest } = draft.options;
+		draft.options = rest;
+		optionStatus = "";
+		return;
+	}
+	const value = field.values?.find((offered) => String(offered) === text);
+	if (value !== undefined) apply(field, value);
+}
+/** A typed custom size: kept as typed, and applied with its resets once it passes its checks. */
+function enterSize(field: QueueField, text: string) {
+	const typed = text.trim();
+	// Clearing a typed size goes back to Model default on an optional field, else to its preselect.
+	if (typed === "") {
+		if (field.optional) return choose(field, "");
+		const listed = field.preselect ?? field.values?.[0];
+		if (listed !== undefined) apply(field, listed);
+		return;
+	}
+	if (field.custom && canonicalSize(typed) && !customSizeError(field.custom, typed))
+		apply(field, typed);
+	else draft.options = { ...draft.options, [field.wire]: typed };
+}
+/**
+ * Choosing Custom drops the listed value, so the field asks for a size instead of sending it.
+ * Focus stays on the select: arrow keys change a closed select's value (WCAG 3.2.2).
+ */
+function chooseCustom(field: QueueField) {
+	draft.options = { ...draft.options, [field.wire]: "" };
+	optionStatus = "";
+}
+const customRefused = (field: QueueField) => !!refused[field.wire]?.some(isCustomSizeMatch);
+const isListed = (field: QueueField) =>
+	field.values?.some((value) => value === draft.options[field.wire]) ?? false;
 // An empty seed is left out of the request; anything else is checked as a whole number.
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = draft.options;
@@ -172,22 +224,54 @@ function enter(field: QueueField, text: string) {
 		{#each row.fields as field (field.wire)}
 			{#if field.kind === "enum"}
 				<div class={[requestField, requestLabel]}>
-					<label for={`${id}-${field.wire}`}>{sentence(fieldLabel(field.wire))}</label>
+					<label for={`${id}-${field.wire}`}
+						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
+					>
 					<select
 						class={requestControl}
 						id={`${id}-${field.wire}`}
-						value={String(draft.options[field.wire] ?? "")}
+						value={field.custom && !isListed(field) && draft.options[field.wire] !== undefined
+							? "custom"
+							: String(draft.options[field.wire] ?? "")}
 						aria-invalid={!!errors[field.wire]}
-						onchange={(event) => choose(field, event.currentTarget.value)}
+						aria-describedby={field.optional ? `${id}-${field.wire}-help` : undefined}
+						onchange={(event) =>
+							event.currentTarget.value === "custom"
+								? chooseCustom(field)
+								: choose(field, event.currentTarget.value)}
 					>
+						{#if field.optional}
+							<option value="">Model default</option>
+						{/if}
 						{#each field.values ?? [] as value (String(value))}
-							<option value={String(value)} disabled={refused[field.wire]?.includes(value)}>
+							<option value={String(value)} disabled={refusedBy(refused[field.wire], value)}>
 								{valueLabel(field, value)}
 							</option>
 						{/each}
+						{#if field.custom}
+							<option value="custom" disabled={customRefused(field)}>Custom WIDTHxHEIGHT</option>
+						{/if}
 					</select>
+					{#if field.custom}
+						<label class={requestLabel} for={`${id}-${field.wire}-custom`}>
+							Custom {fieldLabel(field.wire)} (WIDTHxHEIGHT)
+						</label>
+						<input
+							class={requestControl}
+							id={`${id}-${field.wire}-custom`}
+							inputmode="text"
+							autocomplete="off"
+							placeholder="2048x1536"
+							disabled={customRefused(field)}
+							value={isListed(field) ? "" : String(draft.options[field.wire] ?? "")}
+							aria-invalid={!!errors[field.wire]}
+							oninput={(event) => enterSize(field, event.currentTarget.value)}
+						>
+					{/if}
 					{#if errors[field.wire]}
 						<p class={requestError} role="status">{errors[field.wire]}</p>
+					{:else if field.optional}
+						<p class={requestHelp} id={`${id}-${field.wire}-help`}>{optionalHelp(field)}</p>
 					{/if}
 				</div>
 			{:else if field.kind === "boolean"}
@@ -215,6 +299,7 @@ function enter(field: QueueField, text: string) {
 						id={`${id}-${field.wire}`}
 						inputmode="numeric"
 						autocomplete="off"
+						disabled={refusedBy(refused[field.wire], 0)}
 						value={String(draft.options[field.wire] ?? "")}
 						aria-invalid={!!errors[field.wire]}
 						oninput={(event) => enter(field, event.currentTarget.value)}
@@ -222,10 +307,17 @@ function enter(field: QueueField, text: string) {
 					{#if errors[field.wire]}
 						<p class={requestError} role="status">{errors[field.wire]}</p>
 					{:else if field.optional}
-						<p class={requestHelp}>Leave it empty for a random seed.</p>
+						<p class={requestHelp}>{optionalHelp(field)}</p>
 					{/if}
 				</div>
 			{/if}
 		{/each}
 	</div>
+	<p
+		class={[requestHelp, css({ _empty: { position: "absolute" } })]}
+		role="status"
+		data-option-status
+	>
+		{optionStatus}
+	</p>
 {/if}

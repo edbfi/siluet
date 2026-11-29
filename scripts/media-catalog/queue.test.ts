@@ -15,6 +15,7 @@ import {
 	renderQueue,
 	renderQueueSchemas,
 } from "./queue";
+import { rowSchemas } from "./queue-build";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();
@@ -44,7 +45,10 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 		expect(`${canonicalJson(JSON.parse(committed))}\n`).toBe(committed);
 		expect(Buffer.byteLength(committed)).toBeLessThan(500 * 1024);
 	}
-	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(32 * 1024);
+	// G6's 25 closed-absent keys measured 48,303 bytes, so the cap rose to the next KiB above it;
+	// bria-rmbg-3.0's row brought it to 48,891 bytes, under it. T8's released custom ranges
+	// measured 51,182 bytes, so it rose to the next KiB above them.
+	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(50 * 1024);
 });
 
 test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
@@ -78,31 +82,67 @@ test("the shipped rows leave out the schema digests and the order quote, which t
 	expect(sha256(canonicalJson(repinned))).not.toBe(contract);
 });
 
-test("eighteen text-to-image rows queue: the plan's firm set and gpt-image-2", () => {
-	expect(text.map(({ key }) => key.model)).toEqual([
-		"flux-3-klein",
-		"flux-dev",
-		"flux-schnell",
-		"gpt-4o-image",
-		"gpt-image-1.5",
-		"gpt-image-2",
-		"grok-imagine-image-2.0",
-		"grok-imagine-image-quality",
-		"kling-o3-image",
-		"nano-banana-2",
-		"nano-banana-pro",
-		"qwen-image-2.1",
-		"seedream-4",
-		"seedream-4.5",
-		"seedream-5.0-flash",
-		"seedream-5.0-lite",
-		"wan-2.7-image",
-		"wan-2.7-image-pro",
-	]);
-	// Five declared and thirteen open-absent.
+const closedAbsentText = [
+	"gpt-image-2.5-fixed",
+	"gpt-image-2.5-flare",
+	"gpt-image-2.5-sunburst",
+	"gpt-image-2.6-fixed",
+	"gpt-image-2.6-flare",
+	"gpt-image-2.6-sunburst",
+	"ideogram-v4.5",
+	"ideogram-v4.6",
+	"kling-4.0-image",
+	"mai-image-2.6",
+	"mai-image-2.6-flash",
+	"mai-image-2.7",
+	"mai-image-2.7-flash",
+	"minimax-h3-image",
+	"recraft-v4.1",
+	"recraft-v4.1-flash",
+	"recraft-v4.1-pro",
+];
+const closedAbsentEdits = [
+	"ideogram-v4.5-edit",
+	"ideogram-v4.6-edit",
+	"kling-4.0-image",
+	"mai-image-2.6",
+	"mai-image-2.6-flash",
+	"mai-image-2.7",
+	"mai-image-2.7-flash",
+	"minimax-h3-image",
+];
+
+test("thirty-five text-to-image rows queue: G4's firm set, gpt-image-2 and G6's seventeen", () => {
+	expect(text.map(({ key }) => key.model)).toEqual(
+		[
+			"flux-3-klein",
+			"flux-dev",
+			"flux-schnell",
+			"gpt-4o-image",
+			"gpt-image-1.5",
+			"gpt-image-2",
+			"grok-imagine-image-2.0",
+			"grok-imagine-image-quality",
+			"kling-o3-image",
+			"nano-banana-2",
+			"nano-banana-pro",
+			"qwen-image-2.1",
+			"seedream-4",
+			"seedream-4.5",
+			"seedream-5.0-flash",
+			"seedream-5.0-lite",
+			"wan-2.7-image",
+			"wan-2.7-image-pro",
+			...closedAbsentText,
+		].sort(),
+	);
+	// Five declared, thirteen open-absent and seventeen closed-absent.
 	const states = text.map(({ d4 }) => d4.d4);
 	expect(states.filter((state) => state === "declared")).toHaveLength(5);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(13);
+	expect(text.filter(({ d4 }) => d4.d4 === "closed-absent").map(({ key }) => key.model)).toEqual(
+		closedAbsentText,
+	);
 	for (const { key } of projection.rows)
 		expect(key).toEqual({
 			provider: "poyo",
@@ -111,36 +151,59 @@ test("eighteen text-to-image rows queue: the plan's firm set and gpt-image-2", (
 			operation: key.operation,
 		});
 	expect([...new Set(projection.rows.map(({ key }) => key.operation))]).toEqual([
+		"image-background-removal",
 		"text-to-image",
 		edit,
 	]);
 });
 
-test("eighteen edit keys queue: the firm count-field set and gpt-image-2-edit", () => {
-	expect(edits.map(({ key }) => key.model)).toEqual([
-		"flux-3-klein-edit",
-		"flux-dev",
-		"gpt-4o-image",
-		"gpt-4o-image-edit",
-		"gpt-image-1.5",
-		"gpt-image-1.5-edit",
-		"gpt-image-2-edit",
-		"grok-imagine-image-2.0",
-		"grok-imagine-image-quality",
-		"kling-o1-image-edit",
-		"kling-o3-image-edit",
-		"nano-banana-2-edit",
-		"nano-banana-pro-edit",
-		"seedream-4-edit",
-		"seedream-4.5-edit",
-		"seedream-5.0-lite-edit",
-		"wan-2.7-image",
-		"wan-2.7-image-pro",
-	]);
-	// Three declared and fifteen open-absent.
+test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and G6's eight", () => {
+	expect(edits.map(({ key }) => key.model)).toEqual(
+		[
+			"flux-3-klein-edit",
+			"flux-dev",
+			"gpt-4o-image",
+			"gpt-4o-image-edit",
+			"gpt-image-1.5",
+			"gpt-image-1.5-edit",
+			"gpt-image-2-edit",
+			"grok-imagine-image-2.0",
+			"grok-imagine-image-quality",
+			"kling-o1-image-edit",
+			"kling-o3-image-edit",
+			"nano-banana-2-edit",
+			"nano-banana-pro-edit",
+			"seedream-4-edit",
+			"seedream-4.5-edit",
+			"seedream-5.0-lite-edit",
+			"wan-2.7-image",
+			"wan-2.7-image-pro",
+			...closedAbsentEdits,
+		].sort(),
+	);
+	// Three declared, fifteen open-absent and eight closed-absent.
 	const states = edits.map(({ d4 }) => d4.d4);
 	expect(states.filter((state) => state === "declared")).toHaveLength(3);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(15);
+	expect(edits.filter(({ d4 }) => d4.d4 === "closed-absent").map(({ key }) => key.model)).toEqual(
+		closedAbsentEdits,
+	);
+	// Nano Banana 2.1's page is silent on both modes, and the six gpt edits wait on question 9.
+	for (const operation of ["text-to-image", edit])
+		expect(pending("nano-banana-2.1", operation)?.reason).toBe(
+			"no evidence of one output (page reviewed, silent)",
+		);
+	for (const version of [
+		"2.5-fixed",
+		"2.5-flare",
+		"2.5-sunburst",
+		"2.6-fixed",
+		"2.6-flare",
+		"2.6-sunburst",
+	])
+		expect(pending(`gpt-image-${version}`, edit)?.reason).toBe(
+			"no evidence of one output: question 9",
+		);
 	for (const entry of edits) {
 		expect(entry.rateKey).toBeNull();
 		expect(entry.references).toBeDefined();
@@ -166,7 +229,6 @@ test("eighteen edit keys queue: the firm count-field set and gpt-image-2-edit", 
 		"no evidence of one output: question 9",
 	);
 	expect(pending("qwen-image-2.1", edit)?.reason).toBe("no evidence of one output: question 9");
-	expect(row("mai-image-2.7", edit)).toBeUndefined();
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {
@@ -177,7 +239,7 @@ test("flux-dev projects both keys with their own contract digests", () => {
 	expect(both[1].references).toMatchObject({ min: 1, max: 1 });
 });
 
-test("bria-rmbg-3.0 builds a contract with D4 skipped, yet never enters the projection", () => {
+test("bria-rmbg-3.0 queues its background removal: an optional prompt, a PNG and the Gallery bound", () => {
 	const bria = rows.find((candidate) => candidate.model === "bria-rmbg-3.0") as DerivedRow;
 	const made = queueRow(bria, "image-background-removal");
 	if (typeof made === "string") throw new Error(made);
@@ -193,8 +255,10 @@ test("bria-rmbg-3.0 builds a contract with D4 skipped, yet never enters the proj
 		references: { min: 1, max: 1, documentedMax: 1 },
 		d4: { d4: "closed-absent" },
 	});
-	expect(projection.rows.some(({ key }) => key.model === "bria-rmbg-3.0")).toBe(false);
+	expect(row("bria-rmbg-3.0", "image-background-removal")).toEqual(made);
 	expect(projection.pending.some(({ model }) => model === "bria-rmbg-3.0")).toBe(false);
+	// The empty prompt is omitted from the request; the contract carries png and the Gallery bound.
+	expect(made.d4).toEqual({ d4: "closed-absent", closedBy: "both" });
 });
 
 test("an unqualified class keeps the row pending with its class", () => {
@@ -238,6 +302,14 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 		kind: "enum",
 		values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
 		preselect: "auto",
+		// G6 qualifies the custom-size class: the pinned page's custom range is offered.
+		custom: {
+			multipleOf: 16,
+			maxSide: 3840,
+			maxAspect: 3,
+			minPixels: 655_360,
+			maxPixels: 8_294_400,
+		},
 	});
 	// G13 offers 4K where it applies, with Gallery's statement.
 	expect(gpt?.fields.find((field) => field.wire === "resolution")?.values).toEqual([
@@ -247,6 +319,9 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 	]);
 	expect(gpt?.combinations).toEqual([
 		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// G6: a custom size refuses 1K, and 4K unless its long edge is 3840 (R3.2).
+		{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+		{ when: { size: { custom: true, longEdgeNot: 3840 } }, refuses: { resolution: ["4K"] } },
 		// "4K applies to 16:9, 9:16, 21:9", so every other preset refuses it.
 		...["1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4"].map((size) => ({
 			when: { size },
@@ -333,6 +408,10 @@ test("each row's preselected body validates against both of its pinned schemas",
 	for (const entry of projection.rows) {
 		const bound = schemas.rows[`${entry.key.model} ${entry.key.operation}`];
 		expect(bound).toEqual(entry.schemas);
+		// The server's projection binds the same digests as rowSchemas(row) (ruling 9).
+		const derived = rows.find((candidate) => candidate.model === entry.key.model) as DerivedRow;
+		const pinned = rowSchemas(derived);
+		expect(bound).toEqual({ catalog: pinned.catalog.sha256, rest: pinned.rest?.sha256 ?? null });
 		// An edit's template validates with its fewest and its most reference placeholders.
 		const counts = entry.references ? [entry.references.min, entry.references.max] : [0];
 		for (const count of counts) {
@@ -346,8 +425,10 @@ test("each row's preselected body validates against both of its pinned schemas",
 				...(count && {
 					image_urls: Array.from({ length: count }, (_, i) => slotPlaceholder(i + 1)),
 				}),
+				...entry.fixed,
 				...(entry.count === 1 && { n: 1 }),
-				enable_safety_checker: false,
+				// A closed-absent row omits the D4 field, as queue-build.ts does (R3.5).
+				...(entry.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 			};
 			const errors = validateBody(
 				{
@@ -431,4 +512,73 @@ test("a prompt whose limit still needs its model page read keeps the row pending
 		),
 	};
 	expect(queueRow(unread)).toBe("no documented limit: read the model page");
+});
+
+test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit preselects", () => {
+	const derived = (model: string) =>
+		rows.find((candidate) => candidate.model === model) as DerivedRow;
+	// Built from the derived rows directly: closed-absent rows join the projection only in T6.
+	const built = (
+		model: string,
+		operation: "text-to-image" | "reference-image-edit" = "text-to-image",
+	) => {
+		const made = queueRow(derived(model), operation);
+		if (typeof made === "string") throw new Error(`${model} ${operation}: ${made}`);
+		return made;
+	};
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const kling = built("kling-4.0-image", operation);
+		expect(kling.fixed).toEqual({ enable_sequential: false });
+		expect(kling.fields.map(({ wire }) => wire)).not.toContain("enable_sequential");
+	}
+	const flare = built("gpt-image-2.6-flare");
+	const field = (name: string) => flare.fields.find(({ wire }) => wire === name);
+	expect(field("output_compression")).toEqual({
+		wire: "output_compression",
+		kind: "integer",
+		min: 0,
+		max: 100,
+		optional: true,
+		omitted: "the upstream default compression applies",
+	});
+	expect(field("complexity")?.preselect).toBe("high");
+	expect(field("moderation")?.preselect).toBe("auto");
+	expect(flare.combinations).toContainEqual({
+		when: { output_format: "png" },
+		refuses: { output_compression: [{ any: true }] },
+	});
+	expect(built("ideogram-v4.6").fields.find(({ wire }) => wire === "background")).toEqual({
+		wire: "background",
+		kind: "enum",
+		values: ["transparent", "opaque"],
+		optional: true,
+		omitted: "the model chooses the background",
+	});
+	expect(
+		built("gpt-image-2.5-flare").fields.find(({ wire }) => wire === "size")?.billedTier,
+	).toEqual({
+		upTo: [
+			[1_572_864, "1K"],
+			[4_194_304, "2K"],
+		],
+		above: "4K",
+		auto: "1K",
+	});
+	expect(built("mai-image-2.7", edit).fields.find(({ wire }) => wire === "size")?.optional).toBe(
+		true,
+	);
+	expect(
+		built("mai-image-2.7").fields.find(({ wire }) => wire === "size")?.optional,
+	).toBeUndefined();
+	// A field an exclusion removes from the edit is never sent there.
+	expect(built("mai-image-2.6", edit).fields.map(({ wire }) => wire)).toEqual([
+		"enable_web_search",
+	]);
+	expect(built("minimax-h3-image", edit).fields.map(({ wire }) => wire)).not.toContain(
+		"enable_prompt_expansion",
+	);
+	// A row without a fixed value carries no `fixed`, so G5's contract digests are unchanged.
+	expect(built("mai-image-2.7").fixed).toBeUndefined();
+	for (const entry of projection.rows)
+		if (entry.key.model !== "kling-4.0-image") expect(entry.fixed).toBeUndefined();
 });

@@ -39,6 +39,12 @@
 			"queue": "one reviewed request with video access and consent to Gallery's 30-second upstream Save limit, zero uploads, zero retries",
 			"optionCoverage": "partial"
 		},
+		"mai-image-2.7-generate": {
+			"addedSinceBaseline": true,
+			"review": "derived closed-absent text-to-image row after the D4 acknowledgement: prompt up to 32,000 code points, background, output format, resolution, and size as a listed ratio or a custom WIDTHxHEIGHT used exactly as given, unknown price",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
+			"optionCoverage": "partial"
+		},
 		"qwen-image-2.1-generate": {
 			"addedSinceBaseline": true,
 			"review": "derived text-to-image row: prompt up to 5,000 code points, background, output format, prompt extension, resolution, optional seed and size, unknown price",
@@ -763,6 +769,7 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["mai-image-2-7"],
+					"support": { "text-to-image": "mai-image-2.7-generate" },
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},
