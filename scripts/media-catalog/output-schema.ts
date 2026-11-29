@@ -4,15 +4,16 @@
 // varies by mode, and no text-mode prose promising several outputs. The binding step records this
 // verdict beside the page's hash, and drift re-checks it on every mirrored page.
 
-const heading = /^#{1,6} /;
+// A level 4–6 subheading, and any example under it, stays inside the section.
+const sectionEnd = /^#{1,3} /;
 const outputHeading = /^### Output Schema\s*$/;
 
-/** The model-level Output Schema section: its heading up to the next heading. */
+/** The model-level Output Schema section: its heading up to the next level 1–3 heading. */
 export function outputSchemaSection(body: string) {
 	const lines = body.split("\n");
 	const start = lines.findIndex((line) => outputHeading.test(line));
 	if (start < 0) return null;
-	const end = lines.findIndex((line, index) => index > start && heading.test(line));
+	const end = lines.findIndex((line, index) => index > start && sectionEnd.test(line));
 	return lines.slice(start, end < 0 ? undefined : end).join("\n");
 }
 
@@ -26,10 +27,22 @@ const textMode = /text-to-video|text input|from text/i;
 const several =
 	/\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:videos|outputs|files)\b|\bbatch of\b/i;
 
+/** Whether the section's first example response lists exactly one video in `data.files`. */
+function oneVideo(section: string) {
+	const example = /```json\n([\s\S]*?)```/.exec(section)?.[1];
+	try {
+		const files = example === undefined ? undefined : JSON.parse(example)?.data?.files;
+		return Array.isArray(files) && files.length === 1 && files[0]?.file_type === "video";
+	} catch {
+		return false;
+	}
+}
+
 /**
  * One problem per condition the body fails: more or fewer than one model-level Output Schema, an
- * output shape that varies by mode, or a text-mode sentence promising several outputs. The third
- * check is lexical: it sees a contradiction within one sentence, not one spread across sentences.
+ * output shape that varies by mode, an example response whose `files` array is not one video, or a
+ * text-mode sentence promising several outputs. The last check is lexical: it sees a
+ * contradiction within one sentence, not one spread across sentences.
  */
 export function outputSchemaProblems(body: string): string[] {
 	const problems: string[] = [];
@@ -44,6 +57,8 @@ export function outputSchemaProblems(body: string): string[] {
 		/^\s*\|/m.test(section) ||
 		modeLabel.test(prose(section));
 	if (byMode) problems.push("the Output Schema varies by mode or holds other than one example");
+	if (!oneVideo(section))
+		problems.push("the example response's files array holds other than one video");
 	const sentences = prose(body)
 		.split(/(?<=[.!?])\s+|\n+/)
 		.filter((sentence) => textMode.test(sentence) && several.test(sentence));

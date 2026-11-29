@@ -17,6 +17,23 @@ test("each other-mode condition fails on its own", () => {
 	expect(outputSchemaProblems(failingModelPages["several outputs"])).toEqual([
 		'text-mode prose promises several outputs: "Text-to-video returns up to 4 videos."',
 	]);
+	// A level 4 subheading stays inside the section, with any example after it.
+	expect(outputSchemaSection(failingModelPages["later subheading"])).toContain(
+		"#### Image-to-video",
+	);
+	expect(outputSchemaProblems(failingModelPages["later subheading"])).toEqual([
+		"the Output Schema varies by mode or holds other than one example",
+	]);
+	expect(outputSchemaProblems(failingModelPages["two files"])).toEqual([
+		"the example response's files array holds other than one video",
+	]);
+	for (const files of [
+		"[]",
+		'[{"file_url": "https://storage.example.test/still.png", "file_type": "image"}]',
+	])
+		expect(
+			outputSchemaProblems(modelPage.replace(/"files": \[[\s\S]*?\n {4}\]/, `"files": ${files}`)),
+		).toEqual(["the example response's files array holds other than one video"]);
 	// A second example response, or a per-mode table, varies the shape too.
 	const second = modelPage.replace("## Usage Examples", "```json\n{}\n```\n\n## Usage Examples");
 	expect(outputSchemaProblems(second)).toEqual([

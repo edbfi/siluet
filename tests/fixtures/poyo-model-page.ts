@@ -39,6 +39,13 @@ Example Response:
 Send one request per clip.
 `;
 
+const exampleFiles = `"files": [
+      {
+        "file_url": "https://storage.example.test/clip.mp4",
+        "file_type": "video"
+      }
+    ]`;
+
 /** Each body fails exactly one condition: two sections, a shape by mode, several text outputs. */
 export const failingModelPages = {
 	"two sections": modelPage.replace(
@@ -52,5 +59,18 @@ export const failingModelPages = {
 	"several outputs": modelPage.replace(
 		"Generate short clips from a prompt.",
 		"Text-to-video returns up to 4 videos.",
+	),
+	/** A per-mode level 4 subheading after the first example, with a second example below it. */
+	"later subheading": modelPage.replace(
+		"## Usage Examples",
+		'#### Image-to-video\n\nExample Response:\n\n```json\n{"code": 200}\n```\n\n## Usage Examples',
+	),
+	/** One example whose `files` array holds two items. */
+	"two files": modelPage.replace(
+		exampleFiles,
+		exampleFiles.replace(
+			"\n    ]",
+			',\n      {\n        "file_url": "https://storage.example.test/second.mp4",\n        "file_type": "video"\n      }\n    ]',
+		),
 	),
 } as const;
