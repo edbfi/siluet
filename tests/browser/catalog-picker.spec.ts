@@ -127,7 +127,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		// The ToAPIs note agrees with the Poyo.ai row's own reason.
 		await expect(
 			page.getByText(
-				"Poyo.ai Seedance 2.5 is Review only: Poyo.ai text-to-video is not verified yet (G7).",
+				"Poyo.ai Seedance 2.5 is Review only: its boolean options are not qualified yet (G7).",
 			),
 		).toBeVisible();
 		await expect(page.getByText(/fixed filtering setting/)).toHaveCount(0);
@@ -151,7 +151,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await picker.selectOption("seedance-2.5");
 		const videoReview = page.getByRole("region", { name: "Review", exact: true });
 		await expect(videoReview.getByRole("status")).toHaveText(
-			"Review only. Poyo.ai text-to-video is not verified yet (G7). Siluet sends nothing for this model.",
+			"Review only. Its boolean options are not qualified yet (G7). Siluet sends nothing for this model.",
 		);
 		await expect(page.getByRole("heading", { name: "seedance-2.5 · Poyo.ai" })).toBeVisible();
 		await expect(page.getByRole("button", { name: /^(Queue|Review request)/ })).toHaveCount(0);
