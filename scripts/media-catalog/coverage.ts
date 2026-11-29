@@ -4,6 +4,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { galleryEnvelope, undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
+import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
 	type DerivedOption,
@@ -401,6 +402,33 @@ const combinationLabel = ({
 			.join("; "),
 	].join(" with ");
 
+/** One item per held frame cell, named by its fields and values; an alias is listed beside its value. */
+export function cellItems(
+	key: Key & { verified: boolean },
+	slice: string,
+	cells: OfferedCells,
+): CoverageItem[] {
+	return cells.held.map((held) => ({
+		...key,
+		slice,
+		option: cells.fields.join(" × "),
+		values: cells.fields
+			.map((field) =>
+				[held.cell[field], ...(held.aliases && field in held.aliases ? [held.aliases[field]] : [])]
+					.map((value) => JSON.stringify(value))
+					.join(", "),
+			)
+			.join(" × "),
+		...(held.state === "unknown"
+			? { state: "unknown" as const, reason: held.reason, question: held.question }
+			: {
+					state: "pending" as const,
+					reason: held.reason,
+					...(held.envelope && { envelope: true as const }),
+				}),
+	}));
+}
+
 /** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
 export const elementsFamily = p3("character and object elements");
 
@@ -554,6 +582,12 @@ export function coverage({
 				);
 			}
 			items.push(...inputObligations(key, row, slice, covered));
+			// A covered key's held frame cells are one item each, after its options.
+			const cells = (eligible ? [eligible] : offered).find((entry) =>
+				sameKey(entry.key, key),
+			)?.cells;
+			if (covered && cells && !keyReasons(row, key.operation).length)
+				items.push(...cellItems(key, slice, cells));
 		} else if (key.verified)
 			items.push({
 				...key,

@@ -2,6 +2,7 @@
 // the queue rows and the picker read this one resolver, so they cannot disagree on which reason
 // a person reads first. A held cell on a key that offers other cells is a cell item, not a hold.
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
+import type { HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import {
 	type Cell,
 	type CellVerdict,
@@ -53,28 +54,81 @@ export function frameOptions(row: DerivedRow, operation: string) {
  */
 export function frameCells(row: DerivedRow, operation: string) {
 	const fields = frameOptions(row, operation);
-	let cells: Cell[] = [{}];
+	let cells: { cell: Cell; aliases: Cell }[] = [{ cell: {}, aliases: {} }];
 	for (const { option, values } of fields) {
-		const seen = new Set<string>();
-		const distinct = values.filter((value) => {
+		const groups = new Map<string, Json[]>();
+		for (const value of values) {
 			const key = String(value).toLowerCase();
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		});
-		cells = cells.flatMap((cell) =>
-			distinct.map((value) => ({ ...cell, [option.field]: value as string | number | boolean })),
+			groups.set(key, [...(groups.get(key) ?? []), value as Json]);
+		}
+		cells = cells.flatMap(({ cell, aliases }) =>
+			[...groups.values()].map(([value, alias]) => ({
+				cell: { ...cell, [option.field]: value as string | number | boolean },
+				aliases:
+					alias === undefined
+						? aliases
+						: { ...aliases, [option.field]: alias as string | number | boolean },
+			})),
 		);
 	}
 	return { fields: fields.map(({ option }) => option.field), cells };
 }
+
+type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** Each cell of one text-to-video key with its verdict. */
 export function cellVerdicts(row: DerivedRow, operation: string, records?: FrameRecords) {
 	const { fields, cells } = frameCells(row, operation);
 	return {
 		fields,
-		cells: cells.map((cell) => ({ cell, verdict: cellVerdict(row.model, cell, records) })),
+		cells: cells.map(({ cell, aliases }) => ({
+			cell,
+			aliases,
+			verdict: cellVerdict(row.model, cell, records),
+		})),
+	};
+}
+
+/**
+ * One text-to-video key's offered and held cells, read from its frame verdicts: a cell within the
+ * caps is offered, a stated frame over them is pending with the envelope, a codec D6 refuses is
+ * pending, and an undocumented frame is unknown with question 11.
+ */
+export function videoCells(
+	row: DerivedRow,
+	operation: string,
+	records?: FrameRecords,
+): OfferedCells {
+	const { fields, cells } = cellVerdicts(row, operation, records);
+	const alias = (aliases: Cell) => (Object.keys(aliases).length ? { aliases } : {});
+	return {
+		fields,
+		offered: cells.filter(({ verdict }) => verdict.state === "offered").map(({ cell }) => cell),
+		held: cells.flatMap(({ cell, aliases, verdict }): HeldCell[] =>
+			verdict.state === "offered"
+				? []
+				: verdict.state === "unknown"
+					? [
+							{
+								cell,
+								state: "unknown",
+								reason: verdict.reason,
+								question: verdict.question,
+								...alias(aliases),
+							},
+						]
+					: verdict.state === "codec"
+						? [{ cell, state: "pending", reason: verdict.reason, ...alias(aliases) }]
+						: [
+								{
+									cell,
+									state: "pending",
+									reason: verdict.reason,
+									envelope: true,
+									...alias(aliases),
+								},
+							],
+		),
 	};
 }
 
@@ -101,8 +155,9 @@ const ownsKey = (row: DerivedRow, operation: string) =>
  */
 export function holds(row: DerivedRow, operation: string, records?: FrameRecords): Holds {
 	if (row.media !== "video" || !ownsKey(row, operation)) return {};
-	const { cells } = cellVerdicts(row, operation, records);
-	const undocumented = cells.every(({ verdict }) => verdict.state === "unknown");
+	// Frame-held: no cell is offered because every frame cell is undocumented.
+	const { offered, held } = videoCells(row, operation, records);
+	const undocumented = !offered.length && held.every((cell) => cell.state === "unknown");
 	return {
 		...(undocumented && { frame: holdSentences.frame }),
 		...(saveSeconds(row, operation) === null && { save: holdSentences.save }),

@@ -56,7 +56,8 @@ export {
 	undocumentedTierValues,
 } from "./domains";
 
-import { excludedOn } from "./domains";
+import { sameCell } from "../../src/lib/shared/video-studio/cells";
+import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ec73207.json";
@@ -1321,7 +1322,7 @@ export function staleBindings(
 
 /** Each verified representative's reviewed choices must lie within its derived row. */
 export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows)) {
-	for (const { key, offered } of verified) {
+	for (const { key, offered, cells } of verified) {
 		if (key.provider !== "poyo") continue;
 		const row = rows.find(({ model }) => model === key.model);
 		if (!row) throw new Error(`${key.model} has no derived row.`);
@@ -1332,14 +1333,28 @@ export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows))
 		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))
 			throw new Error(`${key.model} disagrees with its derived row.`);
 		const excluded = excludedOn(row, key.operation);
-		for (const [field, choice] of Object.entries(offered)) {
+		// Each offered value lies in the narrowed domain: a reviewed override removes it.
+		const narrowed = (field: string) => {
 			const option = excluded.has(field)
 				? undefined
 				: row.options.find((candidate) => candidate.field === field);
 			if (!option) throw new Error(`${key.model} offers undocumented ${field}.`);
-			// A boolean's domain is both values; any other enum lists its own.
-			const domain =
-				option.kind === "boolean" ? { ...option.domain, values: [false, true] } : option.domain;
+			return narrowedDomain(row, option, key.operation);
+		};
+		if (cells) {
+			for (const cell of [...cells.offered, ...cells.held.map((held) => held.cell)])
+				for (const field of cells.fields)
+					if (!narrowed(field).values?.includes(cell[field] as Json))
+						throw new Error(
+							`${key.model} ${field} offers or holds ${JSON.stringify(cell[field])} outside its documented domain.`,
+						);
+			const both = cells.offered.find((cell) =>
+				cells.held.some((held) => sameCell(cells.fields, held.cell, cell)),
+			);
+			if (both) throw new Error(`${key.model} both offers and holds ${JSON.stringify(both)}.`);
+		}
+		for (const [field, choice] of Object.entries(offered)) {
+			const domain = narrowed(field);
 			const outside =
 				"values" in choice
 					? choice.values.filter((value) => !domain.values?.includes(value as Json))

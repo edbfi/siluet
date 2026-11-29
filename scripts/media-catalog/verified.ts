@@ -14,6 +14,7 @@ import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/de
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type { QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
+import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
@@ -29,7 +30,44 @@ export type Offered =
 type Key =
 	| (typeof releasedOperations)[number]["key"]
 	| (typeof derivedVerifiedOperations)[number]["key"];
-export type VerifiedOptions = { readonly key: Key; readonly offered: Record<string, Offered> };
+/**
+ * A verified or contract-covered key's choices: its per-field offer and, on a video key whose frame
+ * cells are not a cross product, the cells it offers and holds.
+ */
+export type VerifiedOptions = {
+	readonly key: Key;
+	readonly offered: Record<string, Offered>;
+	readonly cells?: OfferedCells;
+};
+
+/**
+ * The one accessor for a covered key's frame combinations: its own cells, or the cross product of
+ * its per-field listed values when it has none.
+ */
+export function offeredCombinations(
+	entries: readonly VerifiedOptions[],
+	key: { readonly provider: string; readonly model: string; readonly operation: string },
+	fields: readonly string[] = ["resolution", "aspect_ratio", "dynamic_range"],
+): OfferedCells | undefined {
+	const entry = entries.find(
+		(candidate) =>
+			candidate.key.provider === key.provider &&
+			candidate.key.model === key.model &&
+			candidate.key.operation === key.operation,
+	);
+	if (!entry) return undefined;
+	if (entry.cells) return entry.cells;
+	return rectangular(
+		Object.fromEntries(
+			fields.flatMap((field) => {
+				const choice = entry.offered[field];
+				return choice && "values" in choice
+					? [[field, choice.values as (string | number | boolean)[]]]
+					: [];
+			}),
+		),
+	);
+}
 
 /** The formats a row's own `output_format` offers, as the composer reads them. */
 function rowFormats(rows: readonly DerivedRow[], model: string): Offered {
