@@ -74,8 +74,9 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		const model = page.getByLabel("Model", { exact: true });
 		const imageRows = await listed(model, "Poyo.ai image");
 		expect(imageRows).toEqual(expected("image").map((row) => ({ ...row, disabled: false })));
-		// 51 rows have no operation that can Queue at G5, with no conditional page row qualifying.
-		expect(imageRows.length).toBeGreaterThan(50);
+		// 32 rows have no operation that can Queue at G6, once its 25 closed-absent keys queue and
+		// Nano Banana 2.1's silent page keeps it Review-only.
+		expect(imageRows.length).toBeGreaterThan(31);
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		await expect(model.locator("option").first()).toHaveText("Seedream 5.5");
@@ -98,8 +99,11 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
 		await expect(page.getByRole("button", { name: "Review request" })).toHaveCount(0);
 		await expect(prompt).toHaveCount(0);
-		await model.selectOption("gpt-image-2.6-fixed");
-		await expect(review.getByRole("status")).toContainText("(G6)");
+		// A closed-absent row whose page is silent on its output count stays Review-only (G6).
+		await model.selectOption("nano-banana-2.1");
+		await expect(review.getByRole("status")).toHaveText(
+			"Review only. Poyo.ai does not document that it returns one image. Siluet sends nothing for this model.",
+		);
 		// Format names keep their capitals.
 		await model.selectOption("ideogram-vector-1.0/text-to-vector");
 		await expect(review.getByRole("definition").last()).toHaveText(

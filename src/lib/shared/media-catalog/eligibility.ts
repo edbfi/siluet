@@ -47,5 +47,8 @@ export const unqualifiedClass = (name: string) => `class not yet qualified: ${na
 export const poyoAccessNote =
 	"Poyo.ai does not publish per-key model access. Siluet has checked only that this key works.";
 
-/** The D4 states a derived row may queue in; the server refuses every other (`submission.ts`). */
-export const queueingD4: readonly string[] = ["declared", "open-absent"];
+/**
+ * The D4 states a derived row may queue in: the projection admits only these. A closed-absent row
+ * queues after its acknowledgement (G6), which the server checks at claim (`submission.ts`).
+ */
+export const queueingD4: readonly string[] = ["declared", "open-absent", "closed-absent"];

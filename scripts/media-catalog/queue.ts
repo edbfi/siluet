@@ -62,7 +62,10 @@ export function renderQueueSchemas(rows?: DerivedRow[]) {
 	for (const entry of eligible) {
 		const row = derived.find((candidate) => candidate.model === entry.key.model) as DerivedRow;
 		const pinned = rowSchemas(row);
-		bound[`${entry.key.model} ${entry.key.operation}`] = entry.schemas;
+		bound[`${entry.key.model} ${entry.key.operation}`] = {
+			catalog: pinned.catalog.sha256,
+			rest: pinned.rest?.sha256 ?? null,
+		};
 		schemas[pinned.catalog.sha256] = pinned.catalog.schema;
 		if (pinned.rest) schemas[pinned.rest.sha256] = pinned.rest.schema;
 	}

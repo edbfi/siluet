@@ -532,6 +532,20 @@ export function inputObligations(
 				reason: "G6b: more than 10 references",
 			});
 	}
+	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
+	// documented and offered once its class qualifies (G6b).
+	if (
+		row.media === "image" &&
+		key.operation === "reference-image-edit" &&
+		row.inputs.includes("reference_image_urls")
+	)
+		items.push({
+			...key,
+			slice: "G6b",
+			option: "reference_image_urls",
+			state: "pending",
+			reason: "class not yet qualified: second-role reference",
+		});
 	const excluded = excludedOn(row, key.operation);
 	if (row.media === "image")
 		for (const input of row.inputs.filter(

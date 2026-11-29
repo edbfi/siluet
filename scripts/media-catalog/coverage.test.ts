@@ -20,6 +20,8 @@ import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
+/** Orders tuples by their JSON, independent of the ledger's key order. */
+const byJson = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 const verifiedOptions = optionsOf(rows);
 const result = coverage({ rows });
 const keyOf = (item: CoverageItem) =>
@@ -142,21 +144,36 @@ test("the tag-blocking count matches the ledger", () => {
 				values,
 				state,
 				question,
-			]),
+			])
+			.sort(byJson),
 	).toEqual(
-		(
-			[
-				["gpt-image-2", "resolution"],
-				["kling-o3-image", "resolution"],
-				["nano-banana-2", "resolution"],
-				["nano-banana-pro", "resolution"],
-				["seedream-4", "resolution"],
-				["seedream-4.5", "size"],
-			] as const
-		).flatMap(([model, option]) => [
-			[model, "text-to-image", option, '"4K"', "unknown", 11],
-			[`${model}-edit`, "reference-image-edit", option, '"4K"', "unknown", 11],
-		]),
+		[
+			...(
+				[
+					["gpt-image-2", "resolution"],
+					["kling-o3-image", "resolution"],
+					["nano-banana-2", "resolution"],
+					["nano-banana-pro", "resolution"],
+					["seedream-4", "resolution"],
+					["seedream-4.5", "size"],
+				] as const
+			).flatMap(([model, option]) => [
+				[model, "text-to-image", option, '"4K"', "unknown", 11],
+				[`${model}-edit`, "reference-image-edit", option, '"4K"', "unknown", 11],
+			]),
+			// G6: the five gpt-image-2.5/2.6 text-to-image keys whose sources give no 4K size, and
+			// kling-4.0-image's 4K, documented only as "5440x3072 at 16:9" (DocumentedTier has no ratio).
+			...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-flare", "2.6-sunburst"].map((version) => [
+				`gpt-image-${version}`,
+				"text-to-image",
+				"resolution",
+				'"4K"',
+				"unknown",
+				11,
+			]),
+			["kling-4.0-image", "text-to-image", "resolution", '"4K"', "unknown", 11],
+			["kling-4.0-image", "reference-image-edit", "resolution", '"4K"', "unknown", 11],
+		].sort(byJson),
 	);
 });
 
@@ -168,9 +185,12 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	expect(result.blocking.envelope).toBe(15 - 14 + 2);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6);
-	expect(result.blocking.pending).toBe(1974 - 6 - 7);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7);
+	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
+	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
+	// 124 (two of them the Ideogram reference_image_urls items it adds).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7);
+	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -186,10 +206,18 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 				reason,
 				envelope,
 			]);
+	// From G6 both keys queue: 2K is offered in full, and 4K is offered with Gallery's statement.
 	for (const operation of ["text-to-image", "reference-image-edit"])
 		expect(kling(operation)).toEqual([
 			["G13b", '"8K"', "pending", "G13b: 8K is over Gallery's image limits", true],
-			["G6", '"2K", "4K"', "pending", "G6", undefined],
+			[
+				"G6",
+				'"4K"',
+				"unknown",
+				"4K: output size not documented; Review states Gallery's limit",
+				undefined,
+			],
+			["G6", '"2K"', "contract-covered", "offered in full", undefined],
 		]);
 	expect(kling("sequential-image-set")).toEqual([
 		[
@@ -318,12 +346,23 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 	// Only an envelope value leaves for its own slice.
 	for (const row of closed)
 		for (const item of result.items.filter((candidate) => candidate.model === row.model))
-			if (/^G[45]$/.test(assignment(item))) expect(item.slice).toBe(item.envelope ? "G13b" : "G6");
+			if (/^G[45]$/.test(assignment(item)))
+				expect(item.slice).toBe(
+					item.envelope ? "G13b" : item.option === "reference_image_urls" ? "G6b" : "G6",
+				);
 	const key = (model: string, operation: string) =>
 		result.items.find(
 			(item) => item.model === model && item.operation === operation && !item.option,
 		);
-	expect(key("gpt-image-2.6-fixed", "text-to-image")).toMatchObject({ slice: "G6", reason: "G6" });
+	expect(key("gpt-image-2.6-fixed", "text-to-image")).toMatchObject({
+		slice: "G6",
+		state: "contract-covered",
+	});
+	expect(key("gpt-image-2.6-fixed", "reference-image-edit")).toMatchObject({
+		slice: "G6",
+		state: "unknown",
+		question: 9,
+	});
 	expect(key("bria-rmbg-3.0", "image-background-removal")).toMatchObject({ slice: "G6" });
 	expect(key("flux-dev", "text-to-image")).toMatchObject({ slice: "G4" });
 	expect(
@@ -817,7 +856,28 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(result.items, "nano-banana-edit")).toEqual([
 		["1–…", "pending", "no evidence of one output (page reviewed, silent)", undefined],
 	]);
-	expect(references(result.items, "mai-image-2.7")).toEqual([["1–5", "pending", "G6", undefined]]);
+	// A closed-absent edit covered from G6 offers its documented 1–5 whole: no item.
+	expect(references(result.items, "mai-image-2.7")).toEqual([]);
+	// Ideogram's second-role reference input waits for G6b, one item per edit key.
+	expect(
+		result.items
+			.filter((item) => item.option === "reference_image_urls" && item.provider === "poyo")
+			.map(({ model, operation, slice, state, reason }) => [
+				model,
+				operation,
+				slice,
+				state,
+				reason,
+			]),
+	).toEqual(
+		["ideogram-v4.5-edit", "ideogram-v4.6-edit"].map((model) => [
+			model,
+			"reference-image-edit",
+			"G6b",
+			"pending",
+			"class not yet qualified: second-role reference",
+		]),
+	);
 	// Verified keys offer their documented maximum, and mask edits stay with Phase 3.
 	for (const model of ["seedream-5.5", "z-image"])
 		expect(references(result.items, model)).toEqual([]);
@@ -933,4 +993,24 @@ test("a boolean narrowed to one value and an excluded option add no obligation o
 			(item) => item.model === "minimax-h3-image" && item.option === "enable_prompt_expansion",
 		).length,
 	).toBe(1);
+});
+
+test("each gpt Flare and Sunburst text-to-image key, now covered, holds its question-8 auto pair", () => {
+	const pairs = result.items.filter((item) => item.question === 8 && item.option === "size");
+	expect(
+		pairs.map(({ model, operation, values, state }) => [model, operation, values, state]),
+	).toEqual(
+		[
+			"gpt-image-2.5-flare",
+			"gpt-image-2.5-sunburst",
+			"gpt-image-2.6-flare",
+			"gpt-image-2.6-sunburst",
+		].map((model) => [model, "text-to-image", 'size "auto" with resolution "2K", "4K"', "unknown"]),
+	);
+	for (const pair of pairs) {
+		expect(pair.evidence).toContain("billing: auto size only supports 1K");
+		expect(pair.evidence).toContain(
+			"schema: auto lets the model choose the size at any resolution",
+		);
+	}
 });

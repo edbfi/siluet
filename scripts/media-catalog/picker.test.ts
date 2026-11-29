@@ -75,10 +75,11 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// Otherwise the slice that holds the row's first operation, as catalog:coverage assigns it.
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
 	expect(reason("wan2.5-text-to-video")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
-	// Closed-schema image rows queue only after the acknowledgement lands with G6.
-	expect(reason("gpt-image-2.6-fixed")).toBe(
-		"closed-schema Poyo.ai images are not verified yet (G6)",
-	);
+	// Closed-schema image rows queue after the acknowledgement (G6); a gpt edit waits on question 9.
+	expect(picker.find((row) => row.model === "gpt-image-2.6-fixed")?.queue).toEqual([
+		"text-to-image",
+	]);
+	expect(reason("gpt-image-2.6-fixed")).toBe("Poyo.ai does not document that it returns one image");
 	expect(reason("seedance-2.5")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
 	expect(reason("poyo-ai/image-translator")).toBe("open question: target-language option");
 	expect(reason("kling-4.0-long-image")).toBe("open question: documented output bound");
