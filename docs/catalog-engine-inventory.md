@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 663, of which Poyo.ai 333 (8 verified) and ToAPIs 330 (6 verified). Engine slices hold 487, Phase 3 153 and evidence questions 23. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
+Expanded keys: 663, of which Poyo.ai 333 (9 verified) and ToAPIs 330 (6 verified). Engine slices hold 487, Phase 3 153 and evidence questions 23. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 14, contract-covered 87, pending 531, unsupported 0, unknown 31. Option obligations of the derived Poyo.ai rows: 1707; verified 35, contract-covered 318, pending 1142, unsupported 0, unknown 212. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 15, contract-covered 87, pending 530, unsupported 0, unknown 31. Option obligations of the derived Poyo.ai rows: 1707; verified 38, contract-covered 318, pending 1139, unsupported 0, unknown 212. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 6 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.
 
-**Tag-blocking count: 1922.** Pending pairs and options 1662; documented values a Siluet envelope excludes 17; options or pairs without a covered path, each with its question, 243; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
+**Tag-blocking count: 1918.** Pending pairs and options 1658; documented values a Siluet envelope excludes 17; options or pairs without a covered path, each with its question, 243; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
 <!-- /catalog:coverage -->
 
 Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 (question 11 when undocumented, G6b when documented above 10), any other key its whole range. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.
@@ -27,7 +27,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G6 | Poyo.ai | `text-to-image` | 18 | 1 |
 | G6 | Poyo.ai | `reference-image-edit` | 15 |  |
 | G6 | Poyo.ai | `image-background-removal` | 1 |  |
-| G7 | Poyo.ai | `text-to-video` | 33 | 2 |
+| G7 | Poyo.ai | `text-to-video` | 33 | 3 |
 | G8 | Poyo.ai | `first-frame-to-video` | 54 |  |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 36 |  |
 | G8b | Poyo.ai | `reference-to-video` | 23 |  |

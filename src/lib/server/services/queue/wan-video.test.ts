@@ -1,8 +1,9 @@
-// wan3.0-text-to-video qualifies boolean (`audio`) and optional integer `seed` for the Poyo.ai
-// video family (catalog engine spec, "Families and admission", Check 13; D2 "Verification by
-// contract family"). The row is declared: each D2 case runs a derived video Review and a Queue
-// whose body carries `audio` and, set or left empty, `seed`, through the shipped tracking,
-// automatic Save and Gallery. Every provider response is an offline fixture; no live call is made.
+// wan3.0-text-to-video qualifies boolean (`audio`) and optional integer `seed`, and
+// wan2.5-text-to-video free text (`negative_prompt`), for the Poyo.ai video family (catalog engine
+// spec, "Families and admission", Check 13; D2 "Verification by contract family"). Each D2 case
+// runs a derived video Review and a Queue whose body carries the class, through the shipped
+// tracking, automatic Save and Gallery. Every provider response is an offline fixture; no live call
+// is made.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
@@ -32,19 +33,23 @@ const credential = "fixture-wan-key";
 const taskId = "wan-task-1";
 const resultUrl = "https://cdn.example.net/wan-result.mp4?sig=signed-result-sentinel";
 const prompt = "A paper boat drifts along a rain-filled gutter";
-const key = {
-	provider: "poyo",
-	model: "wan3.0-text-to-video",
-	route: "POST /api/generate/submit",
-	operation: "text-to-video",
-} as const;
+const keyOf = (model: string) =>
+	({
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: "text-to-video",
+	}) as const;
+let key = keyOf("wan3.0-text-to-video");
 const row = () => {
 	const found = videoQueueRowFor(key);
-	if (!found) throw new Error("wan3.0-text-to-video does not queue.");
+	if (!found) throw new Error(`${key.model} does not queue.`);
 	return found;
 };
 const withSeed = { aspect_ratio: "16:9", audio: false, duration: 5, resolution: "720p", seed: 42 };
 const { seed: _seed, ...withoutSeed } = withSeed;
+// wan2.5 sends an explicit frame and free text under Siluet's 4,000-byte envelope (question 10).
+const negative = { aspect_ratio: "1280*720", duration: 5, negative_prompt: "blurry, low contrast" };
 
 let now: number;
 let directory: string;
@@ -86,6 +91,7 @@ const transport: Transport = {
 const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 
 beforeEach(async () => {
+	key = keyOf("wan3.0-text-to-video");
 	now = start;
 	posts = [];
 	reads = 0;
@@ -166,7 +172,7 @@ async function queueOnce(options: Record<string, string | number | boolean> = wi
 	if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
 	return { id: claimed.jobId, click };
 }
-const body = (options: Record<string, unknown> = withSeed) => ({
+const body = (options: Record<string, unknown>) => ({
 	model: key.model,
 	input: { prompt, ...options, enable_safety_checker: false },
 });
@@ -184,10 +190,43 @@ test("wan3.0-text-to-video is verified for boolean and seed: the classes qualify
 	);
 });
 
+test("wan2.5-text-to-video is verified for free text under the 4,000-byte envelope", async () => {
+	key = keyOf("wan2.5-text-to-video");
+	expect(row().d4).toEqual({ d4: "open-absent" });
+	expect(videoQualifiedClasses).toContain("free text");
+	expect(row().fields.find(({ wire }) => wire === "negative_prompt")).toEqual({
+		wire: "negative_prompt",
+		kind: "free-text",
+		maxBytes: 4000,
+		optional: true,
+	});
+	expect(derivedVideoWording(row()).samePath).toStartWith(
+		"wan2.5-text-to-video is verified on Poyo.ai for free text options.",
+	);
+	runtime = await open();
+	const over = { ...negative, negative_prompt: "é".repeat(2000) + "x" };
+	expect(parseDerivedVideoRequest(request(over), "review")).not.toBeNull();
+	expect(
+		await runtime.queue.review("owner", parseDerivedVideoRequest(request(over), "review") as never),
+	).toEqual({ error: "invalid" });
+	const within = { ...negative, negative_prompt: "é".repeat(2000) };
+	expect(
+		await runtime.queue.review(
+			"owner",
+			parseDerivedVideoRequest(request(within), "review") as never,
+		),
+	).toHaveProperty("token");
+	expect(posts).toEqual([]);
+});
+
 describe.each([
-	["seed set", withSeed],
-	["seed empty", withoutSeed],
-])("the seven D2 cases, %s", (_, options) => {
+	["wan3.0, seed set", "wan3.0-text-to-video", withSeed],
+	["wan3.0, seed empty", "wan3.0-text-to-video", withoutSeed],
+	["wan2.5, negative prompt", "wan2.5-text-to-video", negative],
+] as const)("the seven D2 cases, %s", (_, model, options) => {
+	beforeEach(() => {
+		key = keyOf(model);
+	});
 	test("acceptance: one POST, then the completed video saves to Gallery", async () => {
 		runtime = await open();
 		const { id } = await queueOnce(options);

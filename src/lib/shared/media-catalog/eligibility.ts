@@ -19,8 +19,9 @@ export const qualifiedClasses: readonly string[] = [
 
 /**
  * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer
- * `duration`, and `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed` (G7). G7
- * qualifies free text on `wan2.5-text-to-video`; a row that sends any other class stays pending.
+ * `duration`, `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed`, and
+ * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7). A row that sends any
+ * other class stays pending.
  */
 export const videoQualifiedClasses: readonly string[] = [
 	"prompt",
@@ -28,6 +29,7 @@ export const videoQualifiedClasses: readonly string[] = [
 	"integer",
 	"boolean",
 	"optional seed",
+	"free text",
 ];
 
 /** A derived option's field, kind and documented domain. */

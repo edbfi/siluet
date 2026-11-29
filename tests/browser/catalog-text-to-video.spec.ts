@@ -130,3 +130,43 @@ test("Wan 3.0 queues one reviewed request with audio and a seed, saves the video
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves the video and reopens it offline", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan2.5-text-to-video");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("Lanterns float over a dark lake");
+		// Explicit W*H values read as frames.
+		await page.getByRole("radio", { name: "1280×720 frame" }).check();
+		await page.getByRole("textbox", { name: "Negative prompt (optional)" }).fill("blurry");
+		server = await queueSaveAndReopen(page, { server, directory, env: fixture.env, bytes }, false);
+		expect(sent).toEqual([
+			{
+				model: "wan2.5-text-to-video",
+				input: {
+					prompt: "Lanterns float over a dark lake",
+					aspect_ratio: "1280*720",
+					duration: 5,
+					negative_prompt: "blurry",
+					enable_safety_checker: false,
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

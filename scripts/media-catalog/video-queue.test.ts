@@ -22,7 +22,7 @@ import { holdSentences } from "./holds";
 import { pickerRows, reviewOnlyReason } from "./picker";
 import { queueProjection, queueRow, renderVideoQueue, videoQueuePath } from "./queue";
 import catalogSource from "./sources/poyo-ec73207.json";
-import { queueRowOffered } from "./verified";
+import { queueRowOffered, verifiedOptions } from "./verified";
 
 const rows = deriveRows();
 const row = (model: string) => rows.find((candidate) => candidate.model === model) as DerivedRow;
@@ -126,7 +126,7 @@ describe("one output per request: per-row model-page evidence", () => {
 });
 
 describe("the video queue projection", () => {
-	test("from T8 every firm row but wan2.5 queues: booleans and optional seed qualify on wan3.0", () => {
+	test("every firm row queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
 		expect(queued.map((entry) => entry.key.model).sort()).toEqual([
 			"flux-3-max/text-to-video",
 			"flux-3/text-to-video",
@@ -153,12 +153,11 @@ describe("the video queue projection", () => {
 			"veo3.1-lite-official",
 			"veo3.1-quality",
 			"veo3.1-quality-official",
+			"wan2.5-text-to-video",
 			"wan2.7-text-to-video",
 			"wan3.0-prime-text-to-video",
 			"wan3.0-text-to-video",
 		]);
-		// wan2.5 waits for free text (T9).
-		expect(pending("wan2.5-text-to-video")).toBe("class not yet qualified: free text");
 		// Each class makes rows eligible for its own reason.
 		const sends = (kind: string) =>
 			queued
@@ -467,4 +466,28 @@ test("the LTX rows queue their text-to-video once booleans qualify, named by the
 		expect(listed?.queue).toEqual(["text-to-video"]);
 		expect(listed?.reason).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	}
+});
+
+test("wan2.5 is verified for free text: offered alone, its silent fields keep their questions", () => {
+	const entry = verifiedOptions(rows).find(({ key }) => key.model === "wan2.5-text-to-video");
+	expect(entry).toBeDefined();
+	// Its frames are explicit W*H values, a rectangular key, so the entry needs no cells (R1.14).
+	expect(entry && "cells" in entry).toBe(false);
+	expect(entry?.offered.negative_prompt).toEqual({ maxBytes: 4000 });
+	const items = coverage({ rows }).items.filter(
+		(item) => item.model === "wan2.5-text-to-video" && item.operation === "text-to-video",
+	);
+	expect(items.find((item) => !item.option)).toMatchObject({ state: "verified" });
+	expect(items.find((item) => item.option === "negative_prompt")).toMatchObject({
+		state: "unknown",
+		question: 10,
+	});
+	for (const option of ["audio", "seed"])
+		expect(items.find((item) => item.option === option)).toMatchObject({
+			state: "unknown",
+			question: 11,
+		});
+	expect(pickerRows(rows).find((entry) => entry.model === "wan2.5-text-to-video")?.queue).toEqual([
+		"text-to-video",
+	]);
 });

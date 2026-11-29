@@ -28,7 +28,7 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 });
 
 const videos = projection.rows.filter((row) => row.media === "video");
-// From T8 every firm text-to-video row but wan2.5 queues.
+// Every firm text-to-video row queues: from T8, and wan2.5 from T9.
 const projected = [
 	"flux-3-max/text-to-video",
 	"flux-3/text-to-video",
@@ -55,6 +55,7 @@ const projected = [
 	"veo3.1-lite-official",
 	"veo3.1-quality",
 	"veo3.1-quality-official",
+	"wan2.5-text-to-video",
 	"wan2.7-text-to-video",
 	"wan3.0-prime-text-to-video",
 	"wan3.0-text-to-video",

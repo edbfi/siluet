@@ -29,13 +29,14 @@ import type { Plugin } from "vite";
  * it. Qualifying boolean and optional seed queues 28 text-to-video rows (`poyo-video-queue.json`
  * about 49 KB, most of it their offered and held frame cells, which the composer reads; the
  * contract digests, Save limits and D4 states in it are what the server reads). The client measured
- * 625,484 bytes the same day, and the budget rose to 613 KiB.
+ * 625,484 bytes the same day, and the budget rose to 613 KiB. Free text on wan2.5-text-to-video,
+ * its 29th row, measured 626,812 bytes, under 2 KiB below it, so the budget rose to 615 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 613 * 1024;
+export const clientBudgetBytes = 615 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

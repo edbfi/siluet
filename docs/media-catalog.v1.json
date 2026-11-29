@@ -51,6 +51,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
 			"optionCoverage": "partial"
 		},
+		"wan2.5-text-to-video-generate": {
+			"addedSinceBaseline": true,
+			"review": "derived open-absent text-to-video row with its D4 disclosure: prompt up to 1,500 code points, an explicit WIDTH*HEIGHT frame, 5 or 10 seconds, a negative prompt under Siluet's 4,000-byte envelope and an optional seed, unknown price",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
+			"optionCoverage": "partial"
+		},
 		"qwen-image-2.1-generate": {
 			"addedSinceBaseline": true,
 			"review": "derived text-to-image row: prompt up to 5,000 code points, background, output format, prompt extension, resolution, optional seed and size, unknown price",
@@ -1917,6 +1923,7 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["wan2.5-text-to-video"],
+					"support": { "text-to-video": "wan2.5-text-to-video-generate" },
 					"catalogCategory": "video",
 					"d4": "open-absent"
 				},

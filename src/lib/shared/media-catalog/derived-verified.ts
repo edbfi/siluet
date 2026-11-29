@@ -49,4 +49,17 @@ export const derivedVerifiedOperations: readonly {
 		profile: "wan3.0-text-to-video-generate",
 		evidence: { d4: "declared" },
 	},
+	{
+		// Free text (`negative_prompt`) on Poyo.ai text-to-video, under the 4,000-byte envelope where
+		// the page is silent (G7). Open-absent: it sends the D4 field as false with its disclosure.
+		key: {
+			provider: "poyo",
+			model: "wan2.5-text-to-video",
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		},
+		classes: ["free text"],
+		profile: "wan2.5-text-to-video-generate",
+		evidence: { d4: "open-absent" },
+	},
 ];

@@ -83,9 +83,9 @@ const g7HeldKeys = [
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
-	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7 and wan3.0-text-to-video,
-	// verified on the derived path.
-	expect(shipped).toHaveLength(14);
+	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video and
+	// wan2.5-text-to-video, verified on the derived path.
+	expect(shipped).toHaveLength(15);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -257,11 +257,12 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// T4: h3-max's duration and resolution are offered in full (−2). T7: nine video keys and their
 	// four options are contract-covered, apart from the three Veo prompts on question 10 (−42).
 	// T8: boolean and optional seed qualify, so nineteen keys and their options leave pending (−114)
-	// and their 21 D6 codec cells join it (+21).
+	// and their 21 D6 codec cells join it (+21). T9: free text qualifies, and wan2.5's key, frame,
+	// duration and prompt are verified (−4).
 	expect(result.blocking.pending).toBe(
-		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21,
+		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4,
 	);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -1139,7 +1140,9 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G7's figure so far: 1922 = 1662 pending / 17 envelope / 243 without a path", () => {
+test("G7's figure so far: 1918 = 1658 pending / 17 envelope / 243 without a path", () => {
+	// T9: free text qualifies on wan2.5-text-to-video. Its key, frame, duration and prompt are
+	// verified (−4); negative_prompt keeps question 10, and audio and seed question 11.
 	// T8: boolean and optional seed qualify on wan3.0-text-to-video. Nineteen text keys queue (one
 	// verified) and leave pending with their options (−114); their held cells become items: twelve
 	// over the caps (+13 with T7's one), 21 D6 codec cells (pending) and 29 without a stated frame.
@@ -1153,12 +1156,12 @@ test("G7's figure so far: 1922 = 1662 pending / 17 envelope / 243 without a path
 	// of the 19 frame- or Save-held keys to question 11.
 	expect(result.blocking).toEqual({
 		envelope: 17,
-		pending: 1662,
+		pending: 1658,
 		withoutPath: 243,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(result.tagBlocking).toBe(1922);
+	expect(result.tagBlocking).toBe(1918);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),

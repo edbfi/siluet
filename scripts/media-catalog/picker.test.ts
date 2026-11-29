@@ -100,8 +100,10 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 		expect(reason(model)).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	}
 	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual(["text-to-video"]);
-	// From T5 the projection refuses each video row for its first unqualified class (G7).
-	expect(reason("wan2.5-text-to-video")).toBe("its free text options are not qualified yet (G7)");
+	// From T9 wan2.5 queues in full; like bria-rmbg-3.0 it keeps its slice label, never shown.
+	expect(picker.find((row) => row.model === "wan2.5-text-to-video")?.queue).toEqual([
+		"text-to-video",
+	]);
 	// Closed-schema image rows queue after the acknowledgement (G6); a gpt edit waits on question 9.
 	expect(picker.find((row) => row.model === "gpt-image-2.6-fixed")?.queue).toEqual([
 		"text-to-image",

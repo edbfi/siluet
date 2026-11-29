@@ -139,7 +139,11 @@ function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	const row = rows.find((candidate) => candidate.model === key.model);
 	const queued = row && queueRow(row, key.operation);
 	if (!queued || typeof queued === "string") return { offered: {} };
-	return { offered: queueRowOffered(queued), ...(queued.cells && { cells: queued.cells }) };
+	// A rectangular key, such as explicit W*H frames, is its offer alone (R1.14).
+	return {
+		offered: queueRowOffered(queued),
+		...(queued.cells?.held.length && { cells: queued.cells }),
+	};
 }
 
 /** H3 Max holds three 1080p cells; every other shipped operation is rectangular. */
