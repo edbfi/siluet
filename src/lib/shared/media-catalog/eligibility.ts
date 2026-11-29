@@ -4,8 +4,9 @@
 // check D4, the price consent and the key.
 /**
  * The option classes the Poyo.ai image family has qualified on a verified representative (spec,
- * "Families and admission"): Seedream 5.5's prompt, enums and formats, and qwen-image-2.1's
- * boolean (`prompt_extend`) and integer (`seed`). A row that sends any other class stays pending.
+ * "Families and admission"): Seedream 5.5's prompt, enums and formats, qwen-image-2.1's boolean
+ * (`prompt_extend`) and integer (`seed`), and mai-image-2.7's custom `WIDTHxHEIGHT` size (G6). A
+ * row that sends any other class stays pending.
  */
 export const qualifiedClasses: readonly string[] = [
 	"prompt",
@@ -13,6 +14,7 @@ export const qualifiedClasses: readonly string[] = [
 	"output_format",
 	"boolean",
 	"integer",
+	"custom size",
 ];
 
 /** A derived option's field, kind and documented domain. */

@@ -60,8 +60,8 @@ test("a route alias adds no key", () => {
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
-	// The eleven shipped operations and qwen-image-2.1, verified on the derived path.
-	expect(shipped).toHaveLength(12);
+	// The eleven shipped operations, and qwen-image-2.1 and mai-image-2.7, verified on the derived path.
+	expect(shipped).toHaveLength(13);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -189,9 +189,11 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
 	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7);
-	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2).
-	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2);
+	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
+	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
+	// gpt-image-2*'s (−19).
+	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -383,13 +385,12 @@ test("closed-absent image keys are assigned to G6, where their acknowledgement l
 	).toBe("G7");
 });
 
-test("gpt-image-2's typed size is covered, and its documented custom sizes wait for the class", () => {
+test("gpt-image-2's typed size and its documented custom sizes are covered once the class qualifies", () => {
 	const size = result.items.filter(
 		(item) =>
 			item.model === "gpt-image-2" && item.option === "size" && item.operation === "text-to-image",
 	);
 	expect(size.map(({ values, state, question }) => [values, state, question])).toEqual([
-		["custom sizes", "pending", undefined],
 		[
 			'"auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"',
 			"contract-covered",
@@ -403,7 +404,6 @@ test("gpt-image-2's typed size is covered, and its documented custom sizes wait 
 			item.operation === "reference-image-edit",
 	);
 	expect(edit.map(({ state, reason }) => [state, reason])).toEqual([
-		["pending", "class not yet qualified: custom size"],
 		["contract-covered", "offered in full"],
 	]);
 	// The edit key is eligible, and its references above 10 are unknown under question 11.
@@ -511,13 +511,8 @@ test("Queue-eligible keys and their fully offered options are contract-covered",
 		],
 		['"1K", "2K"', "contract-covered", "offered in full", undefined, undefined],
 	]);
-	expect(option("flux-3-klein", "size")[0]).toEqual([
-		"custom sizes",
-		"pending",
-		"class not yet qualified: custom size",
-		undefined,
-		undefined,
-	]);
+	// Its custom sizes are offered with the class (G6), each with its matching tier.
+	expect(option("flux-3-klein", "size").map(([values]) => values)).not.toContain("custom sizes");
 	// A prompt whose limit no source documents stays unknown under question 10.
 	expect(option("flux-dev", "prompt")[0]?.[3]).toBe(10);
 });
@@ -1014,4 +1009,18 @@ test("each gpt Flare and Sunburst text-to-image key, now covered, holds its ques
 			"schema: auto lets the model choose the size at any resolution",
 		);
 	}
+});
+
+test("mai-image-2.7 text-to-image is verified for custom sizes, and the released ranges add no item", () => {
+	const key = result.items.find(
+		(item) => item.model === "mai-image-2.7" && item.operation === "text-to-image" && !item.option,
+	);
+	expect(key).toMatchObject({ state: "verified", reason: "shipped operation" });
+	// Only Seedream's undocumented custom sizes remain, unknown under question 11.
+	const custom = result.items.filter(
+		(item) => item.option === "size" && item.values === "custom sizes",
+	);
+	expect(custom.every((item) => item.model.startsWith("seedream-") && item.question === 11)).toBe(
+		true,
+	);
 });

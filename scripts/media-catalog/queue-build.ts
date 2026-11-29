@@ -5,6 +5,7 @@
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
+	customSizeClass,
 	optionClass,
 	qualifiedClasses,
 	unqualifiedClass,
@@ -134,6 +135,16 @@ function field(
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
 	const tier = option.billedTier ? { billedTier: option.billedTier } : {};
+	// A documented custom range within Gallery's limit is offered once its class is qualified; one
+	// that crosses the limit stays one envelope item, and an undocumented one is never offered.
+	const range = option.custom;
+	if (
+		range?.range &&
+		range.state === "pending" &&
+		!range.envelope &&
+		qualifiedClasses.includes(customSizeClass)
+	)
+		Object.assign(tier, { custom: range.range });
 	// An optional enum starts on "Model default" and is left out until the creator picks a value.
 	if (optional)
 		return { wire: option.field, kind: "enum", values, optional: true, ...omitted, ...tier };

@@ -3,7 +3,15 @@ import { optionClass, poyoAccessNote, qualifiedClasses } from "./eligibility";
 import projection from "./poyo-queue.json";
 
 test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-set rule is an enum", () => {
-	expect(qualifiedClasses).toEqual(["prompt", "enum", "output_format", "boolean", "integer"]);
+	expect(qualifiedClasses).toEqual([
+		"prompt",
+		"enum",
+		"output_format",
+		"boolean",
+		"integer",
+		// mai-image-2.7 qualifies custom WIDTHxHEIGHT sizes (G6).
+		"custom size",
+	]);
 	// Free text and numbers stay unqualified on Poyo.ai images (questions 6 and 3).
 	expect(qualifiedClasses).not.toContain("free text");
 	expect(qualifiedClasses).not.toContain("number");

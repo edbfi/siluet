@@ -345,7 +345,7 @@ test("a prompt outside its limit in code points is refused, at the 5,000 envelop
 	});
 });
 
-test("a refused combination and a custom flux-3-klein size are refused before Review", () => {
+test("a refused combination and a custom flux-3-klein size at the wrong tier are refused before Review", () => {
 	const base = { ...createDerivedDraft(qwen), prompt };
 	expect(
 		errors(qwen, {
@@ -363,9 +363,21 @@ test("a refused combination and a custom flux-3-klein size are refused before Re
 	expect(
 		errors(row("flux-3-klein"), {
 			...klein,
+			options: { ...klein.options, size: "1536x1024", resolution: "1K" },
+		}),
+	).toEqual({ resolution: "This model does not offer 1K with a 1536x1024 size." });
+	expect(
+		errors(row("flux-3-klein"), {
+			...klein,
 			options: { ...klein.options, size: "1536x1024", resolution: "2K" },
 		}),
-	).toEqual({ size: "Choose a size this model offers." });
+	).toBeNull();
+	expect(
+		errors(row("flux-3-klein"), {
+			...klein,
+			options: { ...klein.options, size: "1530x1024", resolution: "2K" },
+		}),
+	).toEqual({ size: "Use a listed size or a WIDTHxHEIGHT within this model's documented range." });
 });
 
 const pinned = (model: string): RowSchemas => {
@@ -643,4 +655,50 @@ test("each optional field has its own help, and output_compression has no seed w
 	expect(
 		optionalHelp({ wire: "background", kind: "enum", values: ["opaque"], optional: true }),
 	).toBe("Leave it empty for the model default.");
+});
+
+test.each([
+	["gpt-image-2", "text-to-image"],
+	["gpt-image-2-edit", "reference-image-edit"],
+] as const)("%s: a custom size needs 2K, or 4K on a 3840-pixel edge (G6)", (model, operation) => {
+	const target = row(model, operation);
+	const references =
+		operation === "text-to-image"
+			? {}
+			: { references: [{ kind: "url", url: "https://media.example.com/a.png" }] };
+	const at = (size: string, resolution: string) =>
+		errors(target, {
+			...createDerivedDraft(target),
+			prompt,
+			...references,
+			options: { ...createDerivedDraft(target).options, size, resolution },
+		});
+	expect(at("2048x1536", "2K")).toBeNull();
+	const valid = validateDerivedDraft(target, {
+		...createDerivedDraft(target),
+		prompt,
+		...references,
+		options: { ...createDerivedDraft(target).options, size: "2048x1536", resolution: "2K" },
+	});
+	expect(valid.ok && buildDerivedRequest(target, valid.draft).body.input).toMatchObject({
+		size: "2048x1536",
+		resolution: "2K",
+	});
+	expect(at("2048x1536", "1K")).toEqual({
+		resolution: "This model does not offer 1K with a 2048x1536 size.",
+	});
+	expect(at("2048x1536", "4K")).toEqual({
+		resolution: "This model does not offer 4K with a 2048x1536 size.",
+	});
+	expect(at("1:1", "4K")).toEqual({ resolution: "This model does not offer 4K with a 1:1 size." });
+	// G13 offers 4K, so a 3840-pixel edge validates at 4K.
+	expect(at("3840x2160", "4K")).toBeNull();
+	// In the composer, a valid custom size resets a prior 1K to 2K.
+	const reset = chooseOption(target, { size: "1:1", resolution: "1K" }, "size", "2048x1536");
+	expect(reset.options.resolution).toBe("2K");
+	expect(refusedValues(target, { size: "2048x1536", resolution: "2K" }).resolution).toEqual([
+		"1K",
+		"4K",
+	]);
+	expect(refusedValues(target, { size: "3840x2160", resolution: "2K" }).resolution).toEqual(["1K"]);
 });

@@ -222,7 +222,8 @@ test.each(providers)(
 		for (const row of ledger.providers[provider].rows) {
 			for (const [operation, profile] of Object.entries(row.support ?? {})) {
 				expect(row.operations).toContain(operation);
-				expect(row.d4).toBe("declared");
+				// mai-image-2.7 is verified closed-absent, after the D4 acknowledgement (G6).
+				expect(row.d4).toBe(row.ids.includes("mai-image-2.7") ? "closed-absent" : "declared");
 				expect("catalogD4" in row).toBe(false);
 				const support = ledger.supportProfiles[profile as keyof typeof ledger.supportProfiles];
 				expect(support.review).toBeTruthy();
@@ -232,7 +233,8 @@ test.each(providers)(
 					shipped.push({
 						key: { provider, model, route: row.route, operation },
 						profile,
-						evidence: { d4: row.d4 },
+						evidence:
+							row.d4 === "closed-absent" ? { d4: row.d4, closedBy: "both" } : { d4: row.d4 },
 					});
 				}
 			}
@@ -252,10 +254,11 @@ test.each(providers)(
 			unresolvedIds: provider === "poyo" ? 5 : 21,
 			documentedOperations: provider === "poyo" ? 333 : 330,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
-			review: 6,
-			queue: 6,
-			partialOptions: 6,
-			addedSinceBaseline: 4,
+			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai.
+			review: provider === "poyo" ? 7 : 6,
+			queue: provider === "poyo" ? 7 : 6,
+			partialOptions: provider === "poyo" ? 7 : 6,
+			addedSinceBaseline: provider === "poyo" ? 5 : 4,
 		});
 	},
 );

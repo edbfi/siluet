@@ -51,7 +51,26 @@ const fluxKlein = (
 	quote: fluxKleinQuote,
 	check: fluxKleinSize,
 	values: ratios,
-	custom: { state: "pending", reason: "class not yet qualified: custom size" },
+	custom: {
+		state: "pending",
+		reason: "class not yet qualified: custom size",
+		range: { minSide: 256, maxSide: 4096, multipleOf: 16 },
+	},
+	// "accompanied by an explicit matching resolution": the long edge selects the tier.
+	combinations: [
+		{
+			when: { size: { custom: true, longEdgeAtMost: 1024 } },
+			refuses: { resolution: ["2K", "4K"] },
+		},
+		{
+			when: { size: { custom: true, longEdgeAbove: 1024, longEdgeAtMost: 2048 } },
+			refuses: { resolution: ["1K", "4K"] },
+		},
+		{
+			when: { size: { custom: true, longEdgeAbove: 2048 } },
+			refuses: { resolution: ["1K", "2K"] },
+		},
+	],
 });
 
 /**
@@ -182,9 +201,23 @@ const gptImage2 = (source: "catalog" | "rest", schemaSha256: string): ReviewedRu
 	},
 	check: gptImage2Size,
 	values: gptImage2Presets,
-	custom: { state: "pending", reason: "class not yet qualified: custom size" },
+	custom: {
+		state: "pending",
+		reason: "class not yet qualified: custom size",
+		range: {
+			multipleOf: 16,
+			maxSide: 3840,
+			maxAspect: 3,
+			minPixels: 655_360,
+			maxPixels: 8_294_400,
+		},
+	},
 	combinations: [
 		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// "Custom size (WIDTHxHEIGHT) requires resolution to be 2K or 4K", and "4K applies to ...
+		// custom sizes with a 3840-pixel edge" (R3.2).
+		{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+		{ when: { size: { custom: true, longEdgeNot: 3840 } }, refuses: { resolution: ["4K"] } },
 		// The composer refuses 4K beside the presets the page does not give it.
 		...gptImage2Presets
 			.filter((size) => size !== "auto" && !gptImage2FourK.includes(size))

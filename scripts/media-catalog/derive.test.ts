@@ -901,6 +901,9 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		expect(row(model)?.options.find((option) => option.field === "size")?.gap).toBeUndefined();
 		expect(row(model)?.combinations).toEqual([
 			{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+			// G6: a custom size refuses 1K, and 4K unless its long edge is 3840 (R3.2).
+			{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+			{ when: { size: { custom: true, longEdgeNot: 3840 } }, refuses: { resolution: ["4K"] } },
 			// "4K applies to 16:9, 9:16, 21:9", so every other preset refuses it.
 			...["1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4"].map((size) => ({
 				when: { size },
@@ -1174,6 +1177,7 @@ describe("listed sizes and the Gallery envelope", () => {
 		expect(option("flux-3-klein", "size").custom).toEqual({
 			state: "pending",
 			reason: "class not yet qualified: custom size",
+			range: { minSide: 256, maxSide: 4096, multipleOf: 16 },
 		});
 	});
 });

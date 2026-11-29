@@ -7,6 +7,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { CustomRange } from "../../src/lib/shared/media-catalog/custom-size";
+import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
 	type CatalogSide,
@@ -1146,7 +1147,11 @@ export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows))
 		if (key.provider !== "poyo") continue;
 		const row = rows.find(({ model }) => model === key.model);
 		if (!row) throw new Error(`${key.model} has no derived row.`);
-		if (row.d4.d4 !== "declared" || !row.operations.includes(key.operation))
+		// A released operation is declared; a representative verified on the derived path may be any
+		// queueing state, as long as its row's state is the one it was verified with.
+		const derived = derivedVerifiedOperations.find((entry) => entry.key.model === key.model);
+		const expected = derived?.evidence.d4 ?? "declared";
+		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))
 			throw new Error(`${key.model} disagrees with its derived row.`);
 		const excluded = excludedOn(row, key.operation);
 		for (const [field, choice] of Object.entries(offered)) {

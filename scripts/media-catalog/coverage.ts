@@ -420,7 +420,9 @@ export function optionObligations(
 				reason: undocumentedTiers.reason,
 				question: undocumentedTiers.question,
 			});
-		if (option.custom) {
+		// A custom range the composer offers is covered with the listed values.
+		const customOffered = !!choice && "values" in choice && choice.custom === true;
+		if (option.custom && !customOffered) {
 			const { state, reason, question, envelope: whole } = option.custom;
 			items.push({
 				...base,

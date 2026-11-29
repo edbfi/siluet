@@ -46,8 +46,9 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 		expect(Buffer.byteLength(committed)).toBeLessThan(500 * 1024);
 	}
 	// G6's 25 closed-absent keys measured 48,303 bytes, so the cap rose to the next KiB above it;
-	// bria-rmbg-3.0's row brings it to 48891 bytes, still under it.
-	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(48 * 1024);
+	// bria-rmbg-3.0's row brought it to 48,891 bytes, under it. T8's released custom ranges
+	// measured 51,182 bytes, so it rose to the next KiB above them.
+	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(50 * 1024);
 });
 
 test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
@@ -301,6 +302,14 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 		kind: "enum",
 		values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
 		preselect: "auto",
+		// G6 qualifies the custom-size class: the pinned page's custom range is offered.
+		custom: {
+			multipleOf: 16,
+			maxSide: 3840,
+			maxAspect: 3,
+			minPixels: 655_360,
+			maxPixels: 8_294_400,
+		},
 	});
 	// G13 offers 4K where it applies, with Gallery's statement.
 	expect(gpt?.fields.find((field) => field.wire === "resolution")?.values).toEqual([
@@ -310,6 +319,9 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 	]);
 	expect(gpt?.combinations).toEqual([
 		{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+		// G6: a custom size refuses 1K, and 4K unless its long edge is 3840 (R3.2).
+		{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+		{ when: { size: { custom: true, longEdgeNot: 3840 } }, refuses: { resolution: ["4K"] } },
 		// "4K applies to 16:9, 9:16, 21:9", so every other preset refuses it.
 		...["1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4"].map((size) => ({
 			when: { size },
