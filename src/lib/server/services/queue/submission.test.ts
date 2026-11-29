@@ -1191,6 +1191,13 @@ describe("derived text-to-image rows", () => {
 			{ wording: (row) => ({ ...derivedWording(row), samePath: "Another sentence." }) },
 			{ wording: (row) => ({ ...derivedWording(row), gallery: "Gallery saves anything." }) },
 			{ wording: (row) => ({ ...derivedWording(row), access: "Another access note." }) },
+			// A changed billed-tier line (gpt-image-2.5/2.6 Flare and Sunburst) is bound the same way.
+			{
+				wording: (row, options) => ({
+					...derivedWording(row, options),
+					tier: "Poyo.ai bills this size at the 4K tier.",
+				}),
+			},
 			{
 				wording: (row) => ({
 					...derivedWording(row),

@@ -95,6 +95,7 @@ function field(
 ): QueueField | { fixed: Json } | string {
 	const resolved = option.default.state === "resolved" ? option.default.value : undefined;
 	const optional = optionalOn(option, operation);
+	const omitted = optional && option.omitted ? { omitted: option.omitted } : {};
 	if (option.kind === "boolean") {
 		// A boolean narrowed to one documented value is sent as that value, never offered.
 		const values = narrowedDomain(row, option, operation).values ?? [];
@@ -114,7 +115,7 @@ function field(
 			...(maximum !== undefined && { max: maximum }),
 			// An optional integer is never sent empty, and starts empty.
 			...(optional
-				? { optional: true as const }
+				? { optional: true as const, ...omitted }
 				: { preselect: (resolved ?? minimum ?? null) as Json }),
 		};
 	}
@@ -132,9 +133,11 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
+	const tier = option.billedTier ? { billedTier: option.billedTier } : {};
 	// An optional enum starts on "Model default" and is left out until the creator picks a value.
-	if (optional) return { wire: option.field, kind: "enum", values, optional: true };
-	return { wire: option.field, kind: "enum", values, preselect };
+	if (optional)
+		return { wire: option.field, kind: "enum", values, optional: true, ...omitted, ...tier };
+	return { wire: option.field, kind: "enum", values, preselect, ...tier };
 }
 
 /**

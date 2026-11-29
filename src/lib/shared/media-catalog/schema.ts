@@ -281,8 +281,23 @@ export type ReviewedRule = {
 	}[];
 	/** The operations on which the field is omitted when empty, as the provider says it may be. */
 	readonly optional?: readonly string[];
+	/** What the provider does when the optional field is left out, as Review states it. */
+	readonly omitted?: string;
+	/** How Poyo.ai bills the tier of a size: by pixels for a custom size, at `auto`'s own tier. */
+	readonly billedTier?: BilledTier;
 	/** The documented value the composer starts on where the schemas state no shared default. */
 	readonly preselect?: string;
+};
+
+/**
+ * The billed tier of a size field (gpt-image-2.5/2.6 Flare and Sunburst): a custom size is billed
+ * at the first tier whose pixel bound holds it, else `above`, or the selected resolution if it is
+ * higher; `auto` at its own tier; a preset at the selected resolution.
+ */
+export type BilledTier = {
+	readonly upTo: readonly (readonly [pixels: number, tier: string])[];
+	readonly above: string;
+	readonly auto: string;
 };
 
 /**

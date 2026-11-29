@@ -263,3 +263,63 @@ export function fillTemplate(
 		body: { ...template.body, input: { ...template.body.input, image_urls: filled } },
 	};
 }
+
+/** One field a new choice moved off a value the row's combinations now refuse. */
+export type ResetChange = {
+	readonly wire: string;
+	readonly from: Json;
+	/** The field's first value not refused, or undefined when an optional field was left out. */
+	readonly to?: Json;
+	/** The choice that refused it. */
+	readonly because: { readonly wire: string; readonly value: Json };
+};
+
+/**
+ * Options after one choice, with every other field the choice refuses moved to its first value
+ * the combinations still allow, or left out when it is optional. Poyo.ai's own page does this:
+ * picking size auto resets a prior 2K to 1K.
+ */
+export function chooseOption(
+	row: QueueRow,
+	options: Readonly<Record<string, Json>>,
+	wire: string,
+	value: Json,
+) {
+	const next: Record<string, Json> = { ...options, [wire]: value };
+	const changes: ResetChange[] = [];
+	for (const combination of row.combinations) {
+		if (!Object.hasOwn(combination.when, wire) || !combinationApplies(combination, next)) continue;
+		for (const [target, refused] of Object.entries(combination.refuses)) {
+			const current = next[target];
+			if (target === wire || !refusedBy(refused, current)) continue;
+			const field = row.fields.find((candidate) => candidate.wire === target);
+			if (!field) continue;
+			const allowed = (field.values ?? []).find((candidate) => !refusedBy(refused, candidate));
+			if (field.optional || allowed === undefined) delete next[target];
+			else next[target] = allowed;
+			changes.push({
+				wire: target,
+				from: current as Json,
+				...(next[target] !== undefined && { to: next[target] }),
+				because: { wire, value },
+			});
+		}
+	}
+	return { options: next, changes };
+}
+
+/** The status line a reset announces, for example "Resolution changed to 1K: auto uses 1K". */
+export function resetAnnouncement({ wire, to, because }: ResetChange) {
+	const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
+	return to === undefined
+		? `${label} left out: this model does not offer it with a ${String(because.value)} ${fieldLabel(because.wire)}.`
+		: `${label} changed to ${String(to)}: ${String(because.value)} uses ${String(to)}.`;
+}
+
+/** The help under an optional field: what leaving it empty does. */
+export function optionalHelp(field: QueueField) {
+	if (field.wire === "seed") return "Leave it empty for a random seed.";
+	return field.omitted
+		? `Leave it empty for the model default: ${field.omitted}.`
+		: "Leave it empty for the model default.";
+}

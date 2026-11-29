@@ -2,6 +2,7 @@
 // writes the projection; nothing here reads it.
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
+import type { BilledTier } from "./schema";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -47,6 +48,10 @@ export type QueueField = {
 	readonly optional?: true;
 	/** The documented custom `WIDTHxHEIGHT` range offered beside the listed values, once qualified. */
 	readonly custom?: CustomRange;
+	/** What the provider does when this optional field is left out, as Review states it. */
+	readonly omitted?: string;
+	/** How Poyo.ai bills this size's tier; Review states the tier a draft is billed at. */
+	readonly billedTier?: BilledTier;
 };
 
 /**

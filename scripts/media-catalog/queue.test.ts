@@ -458,6 +458,7 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 		min: 0,
 		max: 100,
 		optional: true,
+		omitted: "the upstream default compression applies",
 	});
 	expect(field("complexity")?.preselect).toBe("high");
 	expect(field("moderation")?.preselect).toBe("auto");
@@ -470,6 +471,17 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 		kind: "enum",
 		values: ["transparent", "opaque"],
 		optional: true,
+		omitted: "the model chooses the background",
+	});
+	expect(
+		built("gpt-image-2.5-flare").fields.find(({ wire }) => wire === "size")?.billedTier,
+	).toEqual({
+		upTo: [
+			[1_572_864, "1K"],
+			[4_194_304, "2K"],
+		],
+		above: "4K",
+		auto: "1K",
 	});
 	expect(built("mai-image-2.7", edit).fields.find(({ wire }) => wire === "size")?.optional).toBe(
 		true,

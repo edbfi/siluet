@@ -1,13 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { toapisRates } from "../../../../tests/fixtures/toapis-feed";
-import { contractDeclaresField, d4Disclosure } from "../media-catalog/filtering";
+import { contractDeclaresField, d4Acknowledgement, d4Disclosure } from "../media-catalog/filtering";
 import queue from "../media-catalog/poyo-queue.json";
 import type { QueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "../pricing/derived-estimate";
 import type { PricingFeed } from "../pricing/feed";
 import { decodePricingFeeds } from "../pricing/feeds";
 import { buildDerivedRequest, createDerivedDraft, validateDerivedDraft } from "./derived";
-import { derivedWording, refusalNote, refusedValues, samePathSentence } from "./derived-review";
+import {
+	derivedWording,
+	queueHint,
+	refusalNote,
+	refusedValues,
+	samePathSentence,
+} from "./derived-review";
 import { createImageReview, type ReviewReference } from "./review";
 import {
 	estimateReviewPrice,
@@ -475,5 +481,78 @@ describe("derived text-to-image Review", () => {
 			reason: "missing-feed",
 			maxAttempts: 1,
 		});
+	});
+});
+
+describe("closed-absent Review wording (G6)", () => {
+	const base = (queue.rows as unknown as QueueRow[])[0];
+	const flare: QueueRow = {
+		...base,
+		fields: [
+			{
+				wire: "size",
+				kind: "enum",
+				values: ["auto", "1:1", "16:9"],
+				preselect: "1:1",
+				billedTier: {
+					upTo: [
+						[1_572_864, "1K"],
+						[4_194_304, "2K"],
+					],
+					above: "4K",
+					auto: "1K",
+				},
+			},
+			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "1K" },
+		],
+		d4: { d4: "closed-absent", closedBy: "both" },
+	};
+	test("the hint under Queue names what is missing: the acknowledgement, the cost, or both", () => {
+		expect(queueHint({ acknowledgement: true, cost: false })).toBe(
+			"Confirm that filtering is up to Poyo.ai before queuing.",
+		);
+		expect(queueHint({ acknowledgement: false, cost: true })).toBe(
+			"Confirm the unknown cost before queuing.",
+		);
+		expect(queueHint({ acknowledgement: true, cost: true })).toBe(
+			"Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.",
+		);
+	});
+	test("Review states the billed tier: 1K for auto, the resolution for a preset, pixels for a custom size", () => {
+		const tier = (options: Record<string, unknown>) => derivedWording(flare, options).tier;
+		expect(tier({ size: "auto", resolution: "1K" })).toBe(
+			"Poyo.ai bills auto at the 1K tier, whatever resolution is chosen.",
+		);
+		expect(tier({ size: "16:9", resolution: "2K" })).toBe(
+			"Poyo.ai bills this size at the 2K tier.",
+		);
+		expect(tier({ size: "2048x2048", resolution: "1K" })).toContain(
+			"bills 2048x2048 at the 2K tier",
+		);
+		expect(tier({ size: "1024x1024", resolution: "4K" })).toContain("at the 4K tier");
+		expect(tier({ size: "3840x2160", resolution: "2K" })).toContain("at the 4K tier");
+		// A row without a billed-tier rule states none.
+		expect(derivedWording(base, { size: "auto" }).tier).toBeUndefined();
+		// The closed-absent row binds its acknowledgement as its D4 wording.
+		expect(derivedWording(flare).d4).toEqual([d4Acknowledgement("both")]);
+	});
+	test("an optional field left out states the provider's default: MAI 2.7 edits follow the first reference", () => {
+		const mai: QueueRow = {
+			...base,
+			fields: [
+				{
+					wire: "size",
+					kind: "enum",
+					values: ["1:1", "16:9"],
+					optional: true,
+					omitted:
+						"the output follows the aspect ratio of the first reference image at about 1 megapixel",
+				},
+			],
+		};
+		expect(derivedWording(mai, {}).defaults).toEqual([
+			"Size left out: the output follows the aspect ratio of the first reference image at about 1 megapixel.",
+		]);
+		expect(derivedWording(mai, { size: "16:9" }).defaults).toBeUndefined();
 	});
 });

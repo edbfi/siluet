@@ -11,9 +11,12 @@ import { type RowSchemas, type Schema, validateBody } from "../media-catalog/sch
 import {
 	buildDerivedRequest,
 	buildDerivedTemplate,
+	chooseOption,
 	createDerivedDraft,
 	type DerivedDraft,
 	fillTemplate,
+	optionalHelp,
+	resetAnnouncement,
 	validateDerivedDraft,
 } from "./derived";
 import { refusedValues } from "./derived-review";
@@ -576,4 +579,68 @@ test("an empty optional enum or integer is left out of the body, and fixed value
 		size: "16:9",
 		enable_sequential: false,
 	});
+});
+
+test("picking a value a combination refuses beside a current choice resets that choice and says so", () => {
+	const target = closedAbsent(
+		[
+			sizeField({ multipleOf: 16, maxPixels: 8_294_400 }),
+			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "1K" },
+			{ wire: "output_format", kind: "enum", values: ["png", "jpeg", "webp"], preselect: "png" },
+			{ wire: "output_compression", kind: "integer", min: 0, max: 100, optional: true },
+		],
+		{
+			combinations: [
+				{ when: { size: "auto" }, refuses: { resolution: ["2K", "4K"] } },
+				{ when: { size: { custom: true } }, refuses: { resolution: ["1K"] } },
+				{ when: { output_format: "png" }, refuses: { output_compression: [{ any: true }] } },
+			],
+		},
+	);
+	// Poyo.ai's own page: with Resolution 2K, picking Size auto resets it to 1K.
+	const auto = chooseOption(
+		target,
+		{ size: "1:1", resolution: "2K", output_format: "png" },
+		"size",
+		"auto",
+	);
+	expect(auto.options).toEqual({ size: "auto", resolution: "1K", output_format: "png" });
+	expect(auto.changes.map(resetAnnouncement)).toEqual(["Resolution changed to 1K: auto uses 1K."]);
+	// auto is never disabled by a resolution: picking 2K beside auto is refused by the draft, not
+	// by resetting size.
+	expect(refusedValues(target, { size: "1:1", resolution: "2K" })).toEqual({});
+	// A valid custom size resets a prior 1K to the first tier it allows.
+	const custom = chooseOption(target, { size: "1:1", resolution: "1K" }, "size", "2048x1536");
+	expect(custom.options.resolution).toBe("2K");
+	// An optional field a new choice refuses is left out.
+	const png = chooseOption(
+		target,
+		{ output_format: "jpeg", output_compression: 80 },
+		"output_format",
+		"png",
+	);
+	expect(png.options).toEqual({ output_format: "png" });
+	expect(png.changes.map(resetAnnouncement)).toEqual([
+		"Output compression left out: this model does not offer it with a png output format.",
+	]);
+	expect(
+		chooseOption(target, { size: "1:1", resolution: "1K" }, "resolution", "2K").changes,
+	).toEqual([]);
+});
+
+test("each optional field has its own help, and output_compression has no seed wording", () => {
+	expect(optionalHelp({ wire: "seed", kind: "integer", optional: true })).toBe(
+		"Leave it empty for a random seed.",
+	);
+	expect(
+		optionalHelp({
+			wire: "output_compression",
+			kind: "integer",
+			optional: true,
+			omitted: "the upstream default compression applies",
+		}),
+	).toBe("Leave it empty for the model default: the upstream default compression applies.");
+	expect(
+		optionalHelp({ wire: "background", kind: "enum", values: ["opaque"], optional: true }),
+	).toBe("Leave it empty for the model default.");
 });

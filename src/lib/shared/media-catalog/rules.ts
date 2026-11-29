@@ -229,6 +229,8 @@ function sizeRule(rule: {
 	also?: (value: string, body: Body) => string | null;
 	combinations?: ReviewedRule["combinations"];
 	optional?: readonly string[];
+	omitted?: string;
+	billedTier?: ReviewedRule["billedTier"];
 }): ReviewedRule {
 	const { range, also, values, ...rest } = rule;
 	return {
@@ -375,6 +377,16 @@ function flareRules(version: "2.5" | "2.6"): ReviewedRule[] {
 			quote: flareQuote,
 			values: flareSizes,
 			range: flareRange,
+			// "billed at the tier matching total pixels (up to 1572864 is 1K, up to 4194304 is 2K,
+			// larger is 4K), or the selected resolution if it is higher"; auto "is billed at 1K".
+			billedTier: {
+				upTo: [
+					[1_572_864, "1K"],
+					[4_194_304, "2K"],
+				],
+				above: "4K",
+				auto: "1K",
+			},
 			also: (value, body) =>
 				value === "auto" && body.resolution !== undefined && body.resolution !== "1K"
 					? "auto is billed at 1K, and Poyo.ai's sources disagree whether it takes 2K or 4K"
@@ -409,6 +421,7 @@ const compressionRule = (source: "catalog" | "rest", quote: string): ReviewedRul
 		field: "output_compression",
 		quote,
 		optional: ["text-to-image", "reference-image-edit"],
+		omitted: "the upstream default compression applies",
 		check: (_value, body) =>
 			body.output_format === "jpeg" || body.output_format === "webp"
 				? null
@@ -467,7 +480,11 @@ function maiRules(version: "2.6" | "2.7"): ReviewedRule[] {
 			range,
 			// MAI 2.7 edits may leave size out: "With image_urls and no size, the output follows the
 			// aspect ratio of the first reference image at about 1 megapixel."
-			...(version === "2.7" && { optional: ["reference-image-edit"] }),
+			...(version === "2.7" && {
+				optional: ["reference-image-edit"],
+				omitted:
+					"the output follows the aspect ratio of the first reference image at about 1 megapixel",
+			}),
 		}),
 		...(version === "2.7"
 			? [
@@ -661,6 +678,7 @@ function ideogramRules(model: IdeogramModel): ReviewedRule[] {
 									? "Omit for the model default."
 									: "Optional, regular edits only",
 							optional: [edit ? "reference-image-edit" : "text-to-image"],
+							omitted: "the model chooses the background",
 						}),
 					]),
 			...(edit

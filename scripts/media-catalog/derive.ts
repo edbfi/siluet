@@ -33,6 +33,7 @@ import {
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
+	type BilledTier,
 	boundRules,
 	type Construct,
 	type DisputedCombination,
@@ -137,6 +138,10 @@ export type DerivedOption = {
 	};
 	/** The operations on which a reviewed rule says the field may be omitted. */
 	optional?: string[];
+	/** What the provider does when the optional field is left out. */
+	omitted?: string;
+	/** How Poyo.ai bills the tier of this size. */
+	billedTier?: BilledTier;
 	/** The documented value a reviewed rule says the composer starts on. */
 	preselect?: string;
 	/**
@@ -690,6 +695,8 @@ export function deriveRow(
 		const custom = fieldRules.find((rule) => rule.custom)?.custom;
 		const optional = [...new Set(bound.flatMap((rule) => rule.optional ?? []))];
 		const preselect = bound.find((rule) => rule.preselect !== undefined)?.preselect;
+		const omitted = bound.find((rule) => rule.omitted)?.omitted;
+		const billedTier = bound.find((rule) => rule.billedTier)?.billedTier;
 		const contested = bound.flatMap((rule) =>
 			(rule.combinations ?? []).flatMap((combination) =>
 				combination.disputed
@@ -718,6 +725,8 @@ export function deriveRow(
 		if (custom) option.custom = { ...custom };
 		if (optional.length) option.optional = optional.sort();
 		if (preselect !== undefined) option.preselect = preselect;
+		if (omitted) option.omitted = omitted;
+		if (billedTier) option.billedTier = billedTier;
 		if (contested.length)
 			option.disputedCombinations = [
 				...new Map(contested.map((entry) => [canonicalJson(entry), entry])).values(),
