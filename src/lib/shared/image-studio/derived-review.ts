@@ -2,7 +2,12 @@
 // admission", "Gallery size limits" and condition 5). Review shows each part, and the Review
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
-import { galleryMegapixels } from "../gallery/limits";
+import {
+	type GalleryProfile,
+	galleryMegapixels,
+	galleryProfile,
+	largeProfile,
+} from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
@@ -34,6 +39,19 @@ function verifiedSentence(row: QueueRow) {
 
 /** No derived request bounds its output, so Review always states Gallery's limit. */
 export const galleryStatement = `Gallery saves images up to ${galleryMegapixels} megapixels. A completed billable image over that stays with the provider.`;
+
+/** Whole megapixels, rounded down, so Review never states more than Save accepts. */
+const megapixels = (pixels: number) => Math.floor(pixels / 1_000_000);
+/** Review's statement for a profile whose PNG limit differs from JPEG's and WebP's. */
+const formatStatement = (profile: GalleryProfile) =>
+	`Gallery saves PNG images up to ${megapixels(profile.pngPixels)} megapixels and JPEG and WebP images up to ${megapixels(profile.pixels)} megapixels. A completed billable image over its limit stays with the provider.`;
+/** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
+export const largeGalleryStatement = formatStatement(largeProfile);
+/** The statement for the profile the row's jobs save on. */
+const gallerySentence = (row: QueueRow) => {
+	const profile = galleryProfile("poyo", row.key.model, row.key.operation);
+	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
+};
 
 /** Order is promised only on a reviewed quote (spec, "One output per request" and §2.4). */
 export const orderSentence = (references: QueueReferences) =>
@@ -134,7 +152,7 @@ export function derivedWording(
 		d4: d4Wording("poyo", row.d4) ?? [],
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
-		gallery: galleryStatement,
+		gallery: gallerySentence(row),
 		access: poyoAccessNote,
 		...(row.references && {
 			edit: {

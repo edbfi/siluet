@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import pageReviews from "../../../../scripts/media-catalog/sources/page-reviews.json";
-import { galleryStatement } from "../image-studio/derived-review";
+import { galleryStatement, largeGalleryStatement } from "../image-studio/derived-review";
 import {
 	type GalleryProfile,
 	galleryImageLimits,
@@ -16,6 +16,15 @@ test("Review states Gallery's pixel limit in whole megapixels, read from the sha
 	expect(galleryMegapixels).toBe(galleryImageLimits.pixels / 1_000_000);
 	expect(galleryStatement).toBe(
 		"Gallery saves images up to 20 megapixels. A completed billable image over that stays with the provider.",
+	);
+});
+
+test("on the 8K profile, Review states PNG's and JPEG's and WebP's limits in whole megapixels (G13b)", () => {
+	// Rounded down: 67,108,864 px is 67 megapixels, never more than Save accepts.
+	expect(Math.floor(largeProfile.pngPixels / 1_000_000)).toBe(67);
+	expect(Math.floor(largeProfile.pixels / 1_000_000)).toBe(20);
+	expect(largeGalleryStatement).toBe(
+		"Gallery saves PNG images up to 67 megapixels and JPEG and WebP images up to 20 megapixels. A completed billable image over its limit stays with the provider.",
 	);
 });
 
