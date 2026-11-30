@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { duplicateReferenceSlots, stageableReferences } from "./references";
+import {
+	capitalised,
+	duplicateReferenceSlots,
+	labelList,
+	localReferenceCap,
+	maxReferenceSlots,
+	repeatMessage,
+	slotLabel,
+	stageableReferences,
+	uploadLimitMessage,
+} from "./references";
 
 const signed = "https://images.example.org/shot%2fa?sig=first&v=1&v=2#detail";
 const distinct = "https://images.example.org/shot%2fa?sig=second&v=1&v=2#detail";
@@ -65,4 +75,70 @@ test("the same attached file in two slots is a duplicate", () => {
 		duplicateReferenceSlots([shared, { kind: "file", file: new File(["image"], "a.png") }]),
 	).toBeNull();
 	expect(duplicateReferenceSlots([remote(signed), shared, shared])).toEqual([2, 3]);
+});
+
+test("names the upload limit with the files to replace, in S:59's words", () => {
+	expect(localReferenceCap).toBe(10);
+	expect(maxReferenceSlots).toBe(16);
+	expect(uploadLimitMessage(1)).toBe(
+		"Poyo.ai takes at most 10 uploaded files in one request. Replace 1 of them with public image links.",
+	);
+	expect(uploadLimitMessage(6)).toBe(
+		"Poyo.ai takes at most 10 uploaded files in one request. Replace 6 of them with public image links.",
+	);
+});
+
+test("names each slot by its role, and by position without roles", () => {
+	const sources = { references: 1, guides: 4 };
+	expect(slotLabel(1, sources)).toBe("source image");
+	expect(slotLabel(2, sources)).toBe("reference image 1");
+	expect(slotLabel(5, sources)).toBe("reference image 4");
+	// Without sources, every site keeps its text today.
+	expect(slotLabel(3)).toBe("reference 3");
+	expect(slotLabel(3, undefined, "reference image")).toBe("reference image 3");
+	// A malformed value, or a position outside it, falls back to the position.
+	for (const malformed of [
+		{ references: 0, guides: 1 },
+		{ references: 1, guides: 5 },
+		{ references: 1.5, guides: 0 },
+		{ references: 1, guides: -1 },
+		{ references: "1", guides: 0 },
+		null,
+		[],
+	])
+		expect(slotLabel(2, malformed as never)).toBe("reference 2");
+	expect(slotLabel(6, sources)).toBe("reference 6");
+	expect(slotLabel(2, { references: 2, guides: 0 })).toBe("source image 2");
+});
+
+test("lists slots by role, the source image first, and by position without roles", () => {
+	const sources = { references: 1, guides: 3 };
+	expect(labelList([1], sources)).toBe("source image");
+	expect(labelList([3], sources)).toBe("reference image 2");
+	expect(labelList([2, 4], sources)).toBe("reference images 1 and 3");
+	expect(labelList([4, 1, 2, 3], sources)).toBe("source image and reference images 1, 2 and 3");
+	expect(labelList([1])).toBe("reference 1");
+	expect(labelList([1, 2, 3])).toBe("references 1, 2 and 3");
+	expect(labelList([1, 2], undefined, "reference image")).toBe("reference images 1 and 2");
+	expect(labelList([1, 2], { references: 0, guides: 2 } as never)).toBe("references 1 and 2");
+	expect(capitalised("source image · Stored")).toBe("Source image · Stored");
+	expect(capitalised("")).toBe("");
+});
+
+test("one duplicate rule runs across both roles, by global position", () => {
+	const file = { kind: "file" as const, file: new File(["image"], "a.png") };
+	const sources = { references: 1, guides: 3 };
+	expect(duplicateReferenceSlots([remote(signed)], [remote(distinct), remote(signed)])).toEqual([
+		1, 3,
+	]);
+	expect(duplicateReferenceSlots([file], [remote(signed), file])).toEqual([1, 3]);
+	expect(
+		duplicateReferenceSlots([remote(signed)], [remote(distinct), remote(` ${distinct}`)]),
+	).toEqual([2, 3]);
+	expect(duplicateReferenceSlots([remote(signed)], [remote(distinct)])).toBeNull();
+	expect(repeatMessage(1, 3, sources)).toBe("Reference image 2 repeats the source image.");
+	expect(repeatMessage(2, 3, sources)).toBe("Reference image 2 repeats reference image 1.");
+	expect(repeatMessage(1, 2, undefined, "reference image")).toBe(
+		"Reference image 2 repeats reference image 1.",
+	);
 });
