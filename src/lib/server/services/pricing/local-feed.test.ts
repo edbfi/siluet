@@ -9,6 +9,7 @@ import toapisFeed from "../../../../../pricing/v2/toapis.json";
 import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.v2.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
+import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
 import { queueRows } from "../../../shared/media-catalog/image-queue";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { estimatePrice } from "../../../shared/pricing/estimate";
@@ -397,56 +398,42 @@ describe("the Poyo.ai price basis", () => {
 		);
 		// Every rate the basis binds belongs to a pinned image or video row at the same digest.
 		expect(bound.map((row) => row.rateKey).sort()).toEqual(Object.keys(digests).sort());
+		// Each row quotes at its preselected options, with the fewest references it sends.
 		const status = (row: (typeof derived)[number]) => {
 			const options = Object.fromEntries(
 				row.fields.flatMap(({ wire, preselect }) =>
 					preselect === undefined ? [] : [[wire, preselect]],
 				),
 			);
-			return estimateDerivedPrice(studio, row, { ...options, ...row.fixed }, at).status;
+			const references =
+				"references" in row && row.references
+					? {
+							[row.references.wire]: Array.from({ length: row.references.min }, (_, i) =>
+								slotPlaceholder(i + 1),
+							),
+						}
+					: {};
+			return estimateDerivedPrice(studio, row, { ...options, ...references, ...row.fixed }, at)
+				.status;
 		};
-		for (const row of bound) expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
-		// The rest stay unknown with a named disposition (unpriced.ts), except G7c's 29 operations,
-		// whose rates await the post-merge publish and re-bundle; that re-bundle empties this list.
+		// A row whose preselect is billed at most a published amount (Flare's reserve, Ideogram's auto) quotes a maximum; the rest are known.
+		const maximum = bound
+			.filter((row) => status(row) === "maximum")
+			.map(({ key }) => `${key.model} ${key.operation}`);
+		expect(maximum.sort()).toEqual([
+			"gpt-image-2.5-flare text-to-image",
+			"gpt-image-2.5-sunburst text-to-image",
+			"gpt-image-2.6-flare text-to-image",
+			"gpt-image-2.6-sunburst text-to-image",
+			"ideogram-v4.6-edit reference-image-edit",
+		]);
+		for (const row of bound.filter((row) => status(row) !== "maximum"))
+			expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
+		// The rest stay unknown with a named disposition (unpriced.ts).
 		const unquoted = derived
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		const edit = (model: string) => `${model} reference-image-edit`;
-		expect(unquoted.sort()).toEqual(
-			[
-				"gpt-image-2.5-flare text-to-image",
-				"gpt-image-2.5-sunburst text-to-image",
-				"gpt-image-2.6-flare text-to-image",
-				"gpt-image-2.6-sunburst text-to-image",
-				"gpt-image-2 text-to-image",
-				"ideogram-v4.6 text-to-image",
-				"minimax-h3-image text-to-image",
-				"bria-rmbg-3.0 image-background-removal",
-				...[
-					"gpt-4o-image",
-					"gpt-4o-image-edit",
-					"gpt-image-1.5",
-					"gpt-image-1.5-edit",
-					"nano-banana-2-edit",
-					"seedream-4-edit",
-					"seedream-4.5-edit",
-					"seedream-5.0-lite-edit",
-					"wan-2.7-image",
-					"wan-2.7-image-pro",
-					"kling-o1-image-edit",
-					"kling-o3-image-edit",
-					"nano-banana-pro-edit",
-					"flux-3-klein-edit",
-					"ideogram-v4.5-edit",
-					"gpt-image-2-edit",
-					"ideogram-v4.6-edit",
-					"grok-imagine-image-2.0",
-					"grok-imagine-image-quality",
-					"kling-4.0-image",
-					"minimax-h3-image",
-				].map(edit),
-			].sort(),
-		);
+		expect(unquoted).toEqual([]);
 	});
 });

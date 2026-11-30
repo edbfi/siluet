@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import bundledV2 from "../../../../pricing/v2/poyo.json";
 import h3Fixture from "../../../../tests/fixtures/h3-rate.v2.json";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys";
 import { poyoV1Feed, poyoV2Feed } from "../../../../tests/fixtures/poyo-v2-feed";
 import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import { canonicalJson } from "../../server/services/pricing/local-feed";
@@ -357,7 +358,7 @@ describe("an older reader", () => {
 
 describe("G7c's maximum and reference tables", () => {
 	const g7cRates = g7cFixture.rates as Readonly<Record<string, Record<string, unknown>>>;
-	const added = Object.keys(g7cRates).filter((key) => !Object.hasOwn(bundledV2.rates, key));
+	const added = Object.keys(g7cRates).filter((key) => g7cRateKeys.includes(key));
 	const ofKind = (kind: string) => added.filter((key) => g7cRates[key].kind === kind);
 	// `main`'s known kinds at e82bc071 (poyo-feed.ts:174-190): any other kind is unfamiliar there.
 	const mainKinds = [
@@ -469,14 +470,13 @@ describe("G7c's maximum and reference tables", () => {
 			]);
 		}
 		// main's projection (e82bc071) keys every non-text row null, so an older reader never looks
-		// up `<model>:<operation>`; this build's scoped keys never equal a published bare key.
+		// up `<model>:<operation>`.
 		for (const row of queueRows)
 			if (row.key.operation !== "text-to-image") {
 				expect([row.key.model, row.rateKey]).toEqual([
 					row.key.model,
 					`${row.key.model}:${row.key.operation}`,
 				]);
-				expect(Object.hasOwn(bundledV2.rates, row.rateKey as string)).toBe(false);
 			}
 	});
 });

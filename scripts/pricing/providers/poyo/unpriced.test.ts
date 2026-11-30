@@ -65,7 +65,7 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	// 75 quote once published and re-bundled; 12 stay unknown, each named.
+	// 75 quote from the bundle re-bundled on 2026-11-30; 12 stay unknown, each named.
 	expect(queued.filter(collected)).toHaveLength(75);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(12);
 });

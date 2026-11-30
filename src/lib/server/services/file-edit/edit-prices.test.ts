@@ -1,4 +1,4 @@
-// A local-file edit under G7c's published rates (the post-merge feed, here a fixture): the
+// A local-file edit under G7c's published rates (the fixture equals the bundled feed): the
 // edit's quote at the offline, Review and claim estimates, the upload disclosure that follows the
 // quote's state, and the upload consent every file edit keeps. Every provider response is an
 // offline fixture; no live call is made.
@@ -36,7 +36,7 @@ const edit = (model: string): QueueKey => ({
 	operation: "reference-image-edit",
 });
 const rowOf = (model: string) => queueRowFor(edit(model)) as ImageQueueRow;
-/** The published feed and a basis that binds each row's own digest, as after the re-bundle. */
+/** The published feed and a basis that binds each row's own digest, as the bundle does. */
 const feeds: PricingFeeds = {
 	poyo: feed,
 	poyoBasis: {

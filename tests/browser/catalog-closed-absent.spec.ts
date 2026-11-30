@@ -1,7 +1,10 @@
 import { rm } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
+import bundled from "../../pricing/v2/poyo.json";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
+import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -11,12 +14,17 @@ import { test } from "./studio-test";
 
 type Submitted = { model: string; input: Record<string, unknown> };
 
-/** A built studio with Poyo.ai connected through the fixtures, on the Image Studio page. */
+/**
+ * A built studio with Poyo.ai connected through the fixtures, on the Image Studio page. Its pricing
+ * cache holds the bundled pair reconfirmed now, so quotes neither age with the bundle nor read the
+ * host's own cache.
+ */
 async function withConnectedStudio(
 	page: Page,
 	run: (origin: string, submitted: Submitted[]) => Promise<void>,
 ) {
 	const directory = await createOwnerDirectory();
+	const cacheHome = await bundledPricingHome();
 	const submitted: Submitted[] = [];
 	const respond = jobResponses();
 	const fixture = startProviderFixtures(async (request, path) => {
@@ -26,7 +34,10 @@ async function withConnectedStudio(
 	});
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, {
+			...fixture.env,
+			XDG_CACHE_HOME: cacheHome,
+		});
 		const { origin } = server.origin;
 		const outbound: string[] = [];
 		await page.route(/^https?:/, (route) => {
@@ -48,6 +59,7 @@ async function withConnectedStudio(
 		await server?.stop();
 		await fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(cacheHome, { recursive: true, force: true });
 	}
 }
 
@@ -57,7 +69,7 @@ const styleOf = (locator: Locator) =>
 		return { color, fontSize, display, gap, alignItems };
 	});
 
-test("a closed-absent row composes its optional fields and resets, and Queue needs the acknowledgement and the consent", async ({
+test("a closed-absent row composes its optional fields and resets, quotes at most its reserve, and Queue needs only the acknowledgement", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
@@ -100,35 +112,27 @@ test("a closed-absent row composes its optional fields and resets, and Queue nee
 			"Poyo.ai bills auto at the 1K tier.",
 		);
 
-		// Review asks for the acknowledgement beside the consent; the hint names what is missing.
+		// Review quotes the bundled reserve at 1K high as a maximum, so the acknowledgement is the
+		// only checkbox; the hint names it.
 		await review.getByRole("button", { name: "Review request" }).click();
+		const reserve = formatCredits(
+			creditUnits(bundled.rates["gpt-image-2.6-flare"].table["1K"].high),
+		);
+		await expect(review.getByText(`At most ${reserve} Poyo.ai credits per request`)).toBeVisible();
 		const acknowledgement = review.getByLabel(d4Acknowledgement("both"), { exact: true });
-		const consent = review.getByLabel("I accept the unknown cost of this request.");
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		const hint = page.getByText(/^(Confirm|Ready to queue)/);
+		await expect(review.getByRole("checkbox")).toHaveCount(1);
 		await expect(acknowledgement).not.toBeChecked();
 		await expect(queue).toBeDisabled();
-		await expect(hint).toHaveText(
-			"Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.",
-		);
-		await consent.check();
 		await expect(hint).toHaveText("Confirm that filtering is up to Poyo.ai before queuing.");
-		await expect(queue).toBeDisabled();
-		await consent.uncheck();
-		await acknowledgement.check();
-		await expect(hint).toHaveText("Confirm the unknown cost before queuing.");
-		await expect(queue).toBeDisabled();
-		// Both checkboxes take the consent's Panda styles on the built page.
-		expect(await styleOf(acknowledgement.locator(".."))).toEqual(
-			await styleOf(consent.locator("..")),
-		);
 
-		// A fresh Review token clears the acknowledgement, as it clears consent.
+		// A fresh Review token clears the acknowledgement.
+		await acknowledgement.check();
 		await prompt.fill("A lighthouse at dawn");
 		await review.getByRole("button", { name: "Review request" }).click();
 		await expect(acknowledgement).not.toBeChecked();
 		await acknowledgement.check();
-		await consent.check();
 		await expect(hint).toHaveText("Ready to queue.");
 		await queue.click();
 		await page.waitForURL(/\/jobs/);
@@ -202,7 +206,7 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 	});
 });
 
-test("mai-image-2.7 queues a custom 2048x1536 size after both confirmations, saves it and reopens it offline", async ({
+test("mai-image-2.7 asks for the acknowledgement and the consent, queues a custom 2048x1536 size, saves it and reopens it offline", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -253,12 +257,31 @@ test("mai-image-2.7 queues a custom 2048x1536 size after both confirmations, sav
 		await expect(review.locator("[data-studio-contract]")).toContainText(
 			"mai-image-2.7 is verified on Poyo.ai for custom size options.",
 		);
+		// Its price stays unknown, so Review asks for the acknowledgement beside the consent; the
+		// hint names what is missing.
 		await review.getByRole("button", { name: "Review request" }).click();
+		const acknowledgement = review.getByLabel(d4Acknowledgement("both"), { exact: true });
+		const consent = review.getByLabel("I accept the unknown cost of this request.");
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		await review.getByLabel("I accept the unknown cost of this request.").check();
-		// With the acknowledgement unticked, Queue stays disabled.
+		const hint = page.getByText(/^(Confirm|Ready to queue)/);
+		await expect(acknowledgement).not.toBeChecked();
 		await expect(queue).toBeDisabled();
-		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+		await expect(hint).toHaveText(
+			"Confirm that filtering is up to Poyo.ai and the unknown cost before queuing.",
+		);
+		await consent.check();
+		await expect(hint).toHaveText("Confirm that filtering is up to Poyo.ai before queuing.");
+		await expect(queue).toBeDisabled();
+		await consent.uncheck();
+		await acknowledgement.check();
+		await expect(hint).toHaveText("Confirm the unknown cost before queuing.");
+		await expect(queue).toBeDisabled();
+		// Both checkboxes take the consent's Panda styles on the built page.
+		expect(await styleOf(acknowledgement.locator(".."))).toEqual(
+			await styleOf(consent.locator("..")),
+		);
+		await consent.check();
+		await expect(hint).toHaveText("Ready to queue.");
 		await queue.click();
 		await expect(page).toHaveURL(/\/jobs/);
 		const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
