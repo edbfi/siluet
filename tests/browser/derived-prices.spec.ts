@@ -242,7 +242,7 @@ test("a MiniMax edit with a local file quotes its references at Review, and its 
 		await file.setInputFiles(await markedFile("png", 3));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		const review = page.getByRole("region", { name: "Review request", exact: true });
-		// Offline, at 2K: 3.2 credits plus 3 references at 0.5 each.
+		// Offline, at 2K: the bundled tier plus three references at the bundled per-reference rate.
 		await expect(
 			review.getByText(`Estimated ${minimaxEdit} Poyo.ai credits per request`),
 		).toBeVisible();
@@ -293,12 +293,18 @@ test("a priced URL-only edit queues one POST without unknown-price consent and s
 		await expect(
 			review.getByText(`Estimated ${perRequest} Poyo.ai credits per request`),
 		).toBeVisible();
-		// A known price needs no unknown-price consent; only an acknowledgement may remain.
-		await expect(review.getByRole("checkbox", { name: /unknown/ })).toHaveCount(0);
-		for (const box of await review.getByRole("checkbox").all()) await box.check();
-		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		// The server's Review has loaded once it dates its rates.
+		await expect(review.getByText(/^Rates dated/)).toBeVisible();
+		// A known price on an open-absent row needs no checkbox at all, and Queue is ready.
+		await expect(review.getByRole("checkbox")).toHaveCount(0);
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeEnabled();
+		await queue.press("Enter");
 		await page.waitForURL(/\/jobs/);
 		await expect.poll(() => studio.submitted.length).toBe(1);
+		expect(studio.submitted[0]).toMatchObject({
+			input: { image_urls: ["https://media.example.com/desk-1.png"] },
+		});
 		await studio.stopServer();
 		const db = await openInstallation(studio.directory);
 		try {
