@@ -39,13 +39,15 @@ import type { Plugin } from "vite";
  * G7, whose composer projection holds 25 rows, G7b's published prices (the price-table decoder and
  * lookup, the browser's offline quote of the built body, and the two image table rows' price
  * bindings in `poyo-queue.json`) measured 608,047 bytes the same day, 3,281 bytes under it, so the
- * budget stays.
+ * budget stayed. Rebased on the dependency updates of #94–#96 (Svelte, SvelteKit, Vite and Ark UI
+ * patch releases), the same client measured 609,288 bytes, 2,040 bytes under it. G7b ships nothing
+ * the browser leaves unread, so the budget rose to 598 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 597 * 1024;
+export const clientBudgetBytes = 598 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
