@@ -13,9 +13,13 @@ import type {
 } from "../media-catalog/queue-row";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
 import {
+	capitalised,
 	localReferenceCap,
 	parseReferenceUrl,
 	publicReferenceUrlError,
+	repeatMessage,
+	type SlotSources,
+	slotLabel,
 	uploadLimitMessage,
 } from "./references";
 
@@ -32,6 +36,12 @@ export type DerivedDraft = {
 	options: Record<string, Json>;
 	/** The ordered references, on a row that sends them. */
 	references?: DerivedReference[];
+	/**
+	 * The second-role references (Ideogram's `reference_image_urls`), on a row that takes them.
+	 * Their positions run on from the references'. An empty list is never sent, so a draft may leave
+	 * it out.
+	 */
+	guides?: DerivedReference[];
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -61,36 +71,66 @@ export function createDerivedDraft(row: ImageQueueRow, prompt = ""): DerivedDraf
 				.map((field) => [field.wire, field.preselect as Json]),
 		),
 		...(row.references && { references: [] }),
+		...(row.guides && { guides: [] }),
 	};
 }
 
-/** The draft's references, checked against the row's range, or the error Review shows. */
-function referencesOf(
-	row: ImageQueueRow,
-	value: unknown,
-): { ok: true; references: DerivedReference[] } | { ok: false; error: string } {
+/** A draft's role counts on a row with a second-role input, which every label then names. */
+export const draftSources = (
+	row: Pick<ImageQueueRow, "guides">,
+	draft: Pick<DerivedDraft, "references" | "guides">,
+): SlotSources | undefined =>
+	row.guides
+		? { references: draft.references?.length ?? 0, guides: draft.guides?.length ?? 0 }
+		: undefined;
+
+type Checked =
+	| { ok: true; references: DerivedReference[]; guides?: DerivedReference[] }
+	| { ok: false; errors: Errors };
+
+/**
+ * The draft's references and any guides, checked against the row's ranges, or the errors Review
+ * shows: at most 10 local files across both (S:59), each slot a public URL or a file, and no URL
+ * in two slots of either role. With guides, each slot is named by its role.
+ */
+function referencesOf(row: ImageQueueRow, value: unknown, extra: unknown): Checked {
 	const range = row.references as NonNullable<ImageQueueRow["references"]>;
-	const count =
-		range.min === range.max
+	const guides = row.guides;
+	const count = guides
+		? range.min === 1 && range.max === 1
+			? "Add the source image."
+			: `Add ${range.min}–${range.max} source images.`
+		: range.min === range.max
 			? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
 			: `Add ${range.min}–${range.max} reference images.`;
-	if (!Array.isArray(value)) return { ok: false, error: count };
-	if (value.length < range.min || value.length > range.max) return { ok: false, error: count };
+	if (!Array.isArray(value) || value.length < range.min || value.length > range.max)
+		return { ok: false, errors: { references: count } };
+	const second = extra === undefined ? [] : extra;
+	if (
+		guides &&
+		(!Array.isArray(second) || second.length < guides.min || second.length > guides.max)
+	)
+		return { ok: false, errors: { guides: `Add at most ${guides.max} reference images.` } };
+	const extras = Array.isArray(second) ? (second as unknown[]) : [];
+	const slots: unknown[] = [...value, ...extras];
 	// Poyo.ai uploads at most 10 files for one request; the rest must be public URLs (S:59).
-	const files = value.filter((reference) => plain(reference) && reference.kind === "file").length;
+	const files = slots.filter((reference) => plain(reference) && reference.kind === "file").length;
 	if (files > localReferenceCap)
-		return { ok: false, error: uploadLimitMessage(files - localReferenceCap) };
-	const references: DerivedReference[] = [];
+		return { ok: false, errors: { references: uploadLimitMessage(files - localReferenceCap) } };
+	const sources = guides ? { references: value.length, guides: extras.length } : undefined;
+	const group = (position: number) => (position > value.length ? "guides" : "references");
+	const checked: DerivedReference[] = [];
 	const seen = new Map<string, number>();
-	for (const [index, reference] of value.entries()) {
+	for (const [index, reference] of slots.entries()) {
 		const position = index + 1;
+		const label = capitalised(slotLabel(position, sources, "reference image"));
 		const invalid = {
 			ok: false as const,
-			error: `Reference image ${position}. ${publicReferenceUrlError}`,
+			errors: { [group(position)]: `${label}. ${publicReferenceUrlError}` },
 		};
 		if (!plain(reference)) return invalid;
 		if (reference.kind === "file" && Object.keys(reference).length === 1) {
-			references.push({ kind: "file" });
+			checked.push({ kind: "file" });
 			continue;
 		}
 		if (
@@ -103,11 +143,18 @@ function referencesOf(
 		if (!parsed || parsed.hostname === placeholderHost) return invalid;
 		const first = seen.get(parsed.url);
 		if (first !== undefined)
-			return { ok: false, error: `Reference image ${position} repeats reference image ${first}.` };
+			return {
+				ok: false,
+				errors: { [group(position)]: repeatMessage(first, position, sources, "reference image") },
+			};
 		seen.set(parsed.url, position);
-		references.push({ kind: "url", url: parsed.url });
+		checked.push({ kind: "url", url: parsed.url });
 	}
-	return { ok: true, references };
+	return {
+		ok: true,
+		references: checked.slice(0, value.length),
+		...(extra !== undefined && { guides: checked.slice(value.length) }),
+	};
 }
 
 /** Why one field's value is refused, or null. */
@@ -140,10 +187,12 @@ function fieldError(field: QueueField, value: unknown) {
 /** Validates a draft for one queue row, in the browser and on the server alike. */
 export function validateDerivedDraft(row: ImageQueueRow, value: unknown): DerivedValidation {
 	const keys = row.references ? [...draftKeys, "references"] : draftKeys;
+	// Only a row with a second-role input takes guides, and a draft there may leave them out.
+	const allowed = row.guides ? [...keys, "guides"] : keys;
 	if (
 		!plain(value) ||
-		Object.keys(value).length !== keys.length ||
-		Object.keys(value).some((key) => !keys.includes(key)) ||
+		keys.some((key) => !Object.hasOwn(value, key)) ||
+		Object.keys(value).some((key) => !allowed.includes(key)) ||
 		value.model !== row.key.model ||
 		value.operation !== row.key.operation ||
 		typeof value.prompt !== "string" ||
@@ -163,10 +212,11 @@ export function validateDerivedDraft(row: ImageQueueRow, value: unknown): Derive
 	else if (!optional && (!prompt || length < min || length > max))
 		errors.prompt = `Use ${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} characters for this model.`;
 	let references: DerivedReference[] | undefined;
+	let guides: DerivedReference[] | undefined;
 	if (row.references) {
-		const checked = referencesOf(row, value.references);
-		if (checked.ok) references = checked.references;
-		else errors.references = checked.error;
+		const checked = referencesOf(row, value.references, value.guides);
+		if (checked.ok) ({ references, guides } = checked);
+		else Object.assign(errors, checked.errors);
 	}
 	const chosen: Record<string, Json> = {};
 	for (const field of row.fields) {
@@ -199,6 +249,7 @@ export function validateDerivedDraft(row: ImageQueueRow, value: unknown): Derive
 			prompt,
 			options: chosen,
 			...(references && { references }),
+			...(guides && { guides }),
 		},
 	};
 }
@@ -207,12 +258,14 @@ type DerivedInput = {
 	enable_safety_checker?: false;
 	prompt?: string;
 	image_urls?: string[];
+	reference_image_urls?: string[];
 } & Record<string, Json>;
 
 /**
  * The exact request template a validated draft sends: the prompt (omitted when optional and
  * empty), its options in field order (an empty optional field is left out), the row's fixed values,
- * `image_urls` in slot order with `slotPlaceholder(n)` for each local file, `n: 1` where the row
+ * `image_urls` in slot order with `slotPlaceholder(n)` for each local file, then any guides in
+ * `reference_image_urls` by their global positions (left out when empty), `n: 1` where the row
  * has a count field, and the D4 field as `false` unless the row is closed-absent. No defaults are
  * added.
  */
@@ -225,6 +278,10 @@ export function buildDerivedTemplate(row: ImageQueueRow, draft: DerivedDraft) {
 	const references = draft.references?.map((reference, index) =>
 		reference.kind === "url" ? reference.url : slotPlaceholder(index + 1),
 	);
+	const offset = references?.length ?? 0;
+	const guides = draft.guides?.map((reference, index) =>
+		reference.kind === "url" ? reference.url : slotPlaceholder(offset + index + 1),
+	);
 	return {
 		method: "POST",
 		url: submitUrl,
@@ -235,6 +292,7 @@ export function buildDerivedTemplate(row: ImageQueueRow, draft: DerivedDraft) {
 				...options,
 				...row.fixed,
 				...(references && { image_urls: references }),
+				...(guides?.length && { reference_image_urls: guides }),
 				...(row.count === 1 && { n: 1 }),
 				// A closed-absent row omits the field after its acknowledgement (spec, D4).
 				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
@@ -247,34 +305,49 @@ export type DerivedRequest = ReturnType<typeof buildDerivedTemplate>;
 
 /** The exact request of a draft whose references are all public URLs. */
 export function buildDerivedRequest(row: ImageQueueRow, draft: DerivedDraft): DerivedRequest {
-	if (draft.references?.some(({ kind }) => kind === "file"))
+	if ([...(draft.references ?? []), ...(draft.guides ?? [])].some(({ kind }) => kind === "file"))
 		throw new Error("A local reference needs its upload before the request can be built.");
 	return buildDerivedTemplate(row, draft);
 }
 
 /**
  * The template with each file slot's placeholder replaced by its upload's hosted URL, by 1-based
- * slot position, or null when any slot has no URL. The template itself is left unchanged.
+ * global slot position across `image_urls` and then `reference_image_urls`, or null when any slot
+ * has no URL. The template itself is left unchanged.
  */
 export function fillTemplate(
 	template: DerivedRequest,
 	uploads: Readonly<Record<number, string>>,
 ): DerivedRequest | null {
-	const urls = template.body.input.image_urls;
+	const { image_urls: urls, reference_image_urls: guides } = template.body.input;
 	if (!urls) return template;
-	const filled: string[] = [];
-	for (const [index, url] of urls.entries()) {
-		if (url !== slotPlaceholder(index + 1)) {
-			filled.push(url);
-			continue;
+	const fill = (list: readonly string[], offset: number) => {
+		const filled: string[] = [];
+		for (const [index, url] of list.entries()) {
+			const position = offset + index + 1;
+			if (url !== slotPlaceholder(position)) {
+				filled.push(url);
+				continue;
+			}
+			const hosted = uploads[position];
+			if (typeof hosted !== "string") return null;
+			filled.push(hosted);
 		}
-		const hosted = uploads[index + 1];
-		if (typeof hosted !== "string") return null;
-		filled.push(hosted);
-	}
+		return filled;
+	};
+	const image_urls = fill(urls, 0);
+	const reference_image_urls = guides && fill(guides, urls.length);
+	if (!image_urls || reference_image_urls === null) return null;
 	return {
 		...template,
-		body: { ...template.body, input: { ...template.body.input, image_urls: filled } },
+		body: {
+			...template.body,
+			input: {
+				...template.body.input,
+				image_urls,
+				...(reference_image_urls && { reference_image_urls }),
+			},
+		},
 	};
 }
 

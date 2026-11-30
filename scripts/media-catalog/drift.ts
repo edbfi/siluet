@@ -146,6 +146,14 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// A docs page's sentence on what a second-role input does, which a role note quotes (G6b).
+				...("roles" in page && page.roles
+					? [
+							`roles: ${Object.entries(page.roles)
+								.flatMap(([model, wires]) => Object.keys(wires).map((wire) => `${model} ${wire}`))
+								.join(", ")}`,
+						]
+					: []),
 				// A docs page's side of a combination Poyo.ai's sources dispute (question 8).
 				...("disputed" in page && page.disputed
 					? [

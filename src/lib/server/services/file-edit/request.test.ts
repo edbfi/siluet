@@ -178,6 +178,45 @@ describe("derived file requests", () => {
 		expect(parseFileRequest(derived([...files(10), ...urls(7)]))).toBeNull();
 	});
 
+	test("guides follow the references in one position space, and a repeat across roles answers its positions", () => {
+		const ideogram = { ...key, model: "ideogram-v4.6-edit" };
+		const guided = (references: unknown[], guides: unknown[]) => ({
+			...derived(references, { operationKey: ideogram }),
+			draft: { ...derived(references).draft, model: ideogram.model, guides },
+		});
+		const source = stage("a");
+		const second = stage("b");
+		const live = parseFileRequest(
+			guided([file(source)], [url("https://images.example.com/g1.png"), file(second)]),
+		);
+		if (!live || "error" in live || !("derived" in live))
+			throw new Error("Expected a derived request.");
+		expect(live.slots.map(({ kind }) => kind)).toEqual(["file", "url", "file"]);
+		expect(live.files).toEqual([
+			{ position: 1, stage: source },
+			{ position: 3, stage: second },
+		]);
+		expect(live.draft.references).toEqual([{ kind: "file" }]);
+		expect(live.draft.guides).toEqual([
+			{ kind: "url", url: "https://images.example.com/g1.png" },
+			{ kind: "file" },
+		]);
+		// The same file as the source and a guide answers both positions.
+		expect(
+			parseFileRequest(guided([file(source)], [file({ ...source, handle: crypto.randomUUID() })])),
+		).toEqual({
+			error: "duplicate",
+			positions: [1, 2],
+		});
+		// A draft without guides parses as before, with no guides key.
+		const plain = parseFileRequest(derived([file(source)], { operationKey: ideogram }));
+		expect(plain && !("error" in plain) && "derived" in plain && plain.draft).not.toHaveProperty(
+			"guides",
+		);
+		// Guides that are no list never parse.
+		expect(parseFileRequest(guided([file(source)], "x" as never))).toBeNull();
+	});
+
 	test("a Seedream body that carries its released key keeps the Seedream parser", () => {
 		const live = parseFileRequest(
 			body([file()], {

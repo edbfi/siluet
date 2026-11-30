@@ -1027,6 +1027,14 @@ test("each reference edit key carries one reference-count item: its tail when el
 			"class not yet qualified: second-role reference",
 		]),
 	);
+	// Bound by its role notes (T6), the input still waits for its class; once qualified it leaves,
+	// and a row whose notes no longer bind keeps it.
+	const second = (items: readonly CoverageItem[]) =>
+		items.filter((item) => item.option === "reference_image_urls" && item.provider === "poyo");
+	const roles = [...qualifiedClasses(), secondRoleClass];
+	expect(second(coverage({ rows, qualified: roles }).items)).toEqual([]);
+	const unbound = rows.map(({ guides: _guides, ...row }) => row);
+	expect(second(coverage({ rows: unbound, qualified: roles }).items)).toHaveLength(2);
 	// Verified keys offer their documented maximum, and mask edits stay with Phase 3.
 	for (const model of ["seedream-5.5", "z-image"])
 		expect(references(result.items, model)).toEqual([]);

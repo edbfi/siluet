@@ -1,4 +1,4 @@
-import type { DerivedDraft } from "../../../shared/image-studio/derived";
+import type { DerivedDraft, DerivedReference } from "../../../shared/image-studio/derived";
 import {
 	filePlaceholder,
 	type StageDescriptor,
@@ -124,7 +124,8 @@ function parseR1bBody(value: Record<string, unknown>) {
 /**
  * A derived Poyo.ai edit with at least one local file, parsed by shape alone: Review and a new
  * claim resolve its row and template, and a claimed job replays without one. Its draft signs
- * each file slot by position (`{kind: "file"}`); the stages are signed beside it.
+ * each file slot by position (`{kind: "file"}`); the stages are signed beside it. Any guides
+ * follow the references, so `slots` and `files` count positions across both.
  */
 export type DerivedFileRequest = {
 	readonly derived: true;
@@ -183,13 +184,19 @@ function parseDerivedFile(
 	const shape = derivedShape(
 		value,
 		action,
-		(references) =>
-			// The row's range and the local-file cap are checked at Review and Queue, so more files
+		(references, guides = []) =>
+			// The row's ranges and the local-file cap are checked at Review and Queue, so more files
 			// than Poyo.ai uploads in one request still parse and answer `uploads`.
-			Array.isArray(references) && references.length >= 1 && references.length <= maxReferenceSlots,
+			Array.isArray(references) &&
+			Array.isArray(guides) &&
+			references.length >= 1 &&
+			references.length + guides.length <= maxReferenceSlots,
 	);
 	if (!shape) return null;
-	const references = (shape.draft.references ?? []) as unknown[];
+	// Guides follow the references in one position space: slots, files and repeats are global.
+	const own = (shape.draft.references ?? []) as unknown[];
+	const guides = shape.draft.guides as unknown[] | undefined;
+	const references = [...own, ...(guides ?? [])];
 	const slots = orderedSlots(references, ["kind,url"]);
 	if (!slots) return null;
 	// Each URL slot is sent as it stands, so it must already be the public URL the draft checks.
@@ -202,15 +209,18 @@ function parseDerivedFile(
 			return null;
 	const checked = checkedSlots(slots);
 	if (!checked || "error" in checked) return checked;
+	const signed = slots.map(
+		(slot): DerivedReference =>
+			slot.kind === "url" ? { kind: "url", url: slot.url } : { kind: "file" },
+	);
 	return {
 		derived: true,
 		version: 3,
 		key: shape.key,
 		draft: {
 			...shape.draft,
-			references: slots.map((slot) =>
-				slot.kind === "url" ? { kind: "url", url: slot.url } : { kind: "file" },
-			),
+			references: signed.slice(0, own.length),
+			...(guides && { guides: signed.slice(own.length) }),
 		},
 		slots,
 		files: checked.files,

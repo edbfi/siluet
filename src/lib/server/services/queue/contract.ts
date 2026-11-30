@@ -1,5 +1,6 @@
 // The recoverable contract a claimed Poyo.ai job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
+import { type SlotSources, validSources } from "../../../shared/image-studio/references";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
@@ -20,12 +21,15 @@ type OperationKey = {
 
 /**
  * The contract JSON for one image claim. A shipped operation has no projection row, so its row
- * digest is null; a derived row binds its queue row's contract digest.
+ * digest is null; a derived row binds its queue row's contract digest. An edit with a second-role
+ * input also stores its ordered role counts last (G6b), so Jobs names each slot by role; every
+ * other contract stays as it was.
  */
 export function imageJobContract(
 	operationKey: OperationKey,
 	rowDigest: string | null,
 	sentFormat: string | undefined,
+	sources?: SlotSources,
 ) {
 	return JSON.stringify({
 		v: 1,
@@ -36,7 +40,23 @@ export function imageJobContract(
 		statusRoute,
 		result: { envelope: poyoImageAdapter, responseModel: "none" },
 		formats: { sent: sentFormat ?? null, expected: expectedImageType(sentFormat)?.type ?? null },
+		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
 	});
+}
+
+/**
+ * The role counts a stored contract holds, or undefined, never throwing, for a NULL or unreadable
+ * contract, a missing or malformed value, or counts that do not sum to the job's `total`
+ * references (`image_job.file_references`). Jobs then names slots by position.
+ */
+export function contractSources(contract: string | null, total: number | null) {
+	if (contract === null) return undefined;
+	try {
+		const sources = validSources((JSON.parse(contract) as { sources?: unknown } | null)?.sources);
+		return sources && sources.references + sources.guides === total ? sources : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** The contract JSON for one derived video claim, bound to its queue row's contract digest. */

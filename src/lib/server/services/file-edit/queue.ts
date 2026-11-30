@@ -122,13 +122,28 @@ const filteringBlocked = (live: FileRequest) =>
  */
 const derivedBlocked = (row: QueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
 
-/** Each slot as the request template types it: a public URL, or a staged image to upload. */
-const typedSlots = (live: Pick<DerivedFileRequest, "slots">) =>
-	live.slots.map((slot, index) =>
-		slot.kind === "url"
-			? { position: index + 1, kind: "url" }
-			: { position: index + 1, kind: "staged image", mime: slot.stage.mime },
-	);
+/**
+ * Each slot as the request template types it: a public URL, or a staged image to upload. A draft
+ * with guides also names each slot's wire (`image_urls[0]`, `reference_image_urls[k]`); every
+ * other draft binds what it bound before.
+ */
+const typedSlots = (live: Pick<DerivedFileRequest, "slots" | "draft">) => {
+	const own = live.draft.references?.length ?? 0;
+	const named = live.draft.guides !== undefined;
+	return live.slots.map((slot, index) => ({
+		position: index + 1,
+		...(named && {
+			wire: index < own ? `image_urls[${index}]` : `reference_image_urls[${index - own}]`,
+		}),
+		...(slot.kind === "url" ? { kind: "url" } : { kind: "staged image", mime: slot.stage.mime }),
+	}));
+};
+
+/** A second-role row's role counts for the stored contract, 0 guides included (G6b). */
+const roleCounts = (row: QueueRow, live: DerivedFileRequest) =>
+	row.guides
+		? { references: live.draft.references?.length ?? 0, guides: live.draft.guides?.length ?? 0 }
+		: undefined;
 
 /**
  * A derived file request's current row, schemas and template, or null when the row is gone or
@@ -163,6 +178,8 @@ function derivedSend(
 		}).length
 			? request
 			: null;
+	// One global position space: the references' slots, then the guides'.
+	const own = template.body.input.image_urls?.length ?? 0;
 	const withSlot = (position: number, url: string): DerivedRequest => ({
 		...template,
 		body: {
@@ -172,6 +189,11 @@ function derivedSend(
 				image_urls: (template.body.input.image_urls ?? []).map((item, index) =>
 					index === position - 1 ? url : item,
 				),
+				...(template.body.input.reference_image_urls && {
+					reference_image_urls: template.body.input.reference_image_urls.map((item, index) =>
+						index === position - own - 1 ? url : item,
+					),
+				}),
 			},
 		},
 	});
@@ -681,6 +703,7 @@ export async function createFileQueue(
 				resolved.row.key,
 				resolved.row.contract,
 				typeof format === "string" ? format : undefined,
+				roleCounts(resolved.row, live),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),
 		});

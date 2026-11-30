@@ -126,6 +126,56 @@ test("Review preserves the Poyo wire shape and the order of local file and URL d
 	expect(poyoWire.body.input.prompt).toContain("prompt-secret");
 });
 
+test("Review redacts Ideogram's guide URLs by slot and keeps them out of the pricing options", () => {
+	const review = createImageReview(
+		{
+			provider: "poyo",
+			operation: "edit",
+			references: [
+				{
+					kind: "url",
+					url: "https://source.example.test/a?sig=source-secret",
+					hostname: "source.example.test",
+				},
+				{ kind: "file", file: { name: "guide.png" } },
+				{
+					kind: "url",
+					url: "https://guide.example.test/b?sig=guide-secret",
+					hostname: "guide.example.test",
+				},
+			],
+		},
+		{
+			method: "POST",
+			url: "https://api.poyo.ai/api/generate/submit",
+			body: {
+				model: "ideogram-v4.6-edit",
+				input: {
+					prompt: "Restyle the room",
+					size: "auto",
+					image_urls: ["https://source.example.test/a?sig=source-secret"],
+					reference_image_urls: [
+						"https://upload-placeholder.example.org/reference#2",
+						"https://guide.example.test/b?sig=guide-secret",
+					],
+				},
+			},
+		},
+	);
+	expect(review.outgoing.body).toEqual({
+		model: "ideogram-v4.6-edit",
+		input: {
+			prompt: "Restyle the room",
+			size: "auto",
+			image_urls: ["[remote URL hidden]"],
+			reference_image_urls: ["[local image]", "[remote URL hidden]"],
+		},
+	});
+	expect(review.pricing.options).toEqual({ size: "auto" });
+	expect(review.pricing.sourceCount).toBe(1);
+	expect(JSON.stringify(review)).not.toMatch(/source-secret|guide-secret|upload-placeholder/);
+});
+
 test("Review retains ToAPIs top-level fields and generation omits references", () => {
 	const review = createImageReview(toapisInput, toapisWire);
 	expect(review.sources).toEqual([]);

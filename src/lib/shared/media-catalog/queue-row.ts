@@ -53,6 +53,19 @@ export type QueueReferences = {
 	readonly order: { readonly promised: true } | { readonly caveat: true };
 };
 
+/**
+ * The second-role references an edit sends after its own in `reference_image_urls` (G6b): 0 to the
+ * documented maximum, public URLs or local files. Positions run on from the references'. No source
+ * states an order, so Review states the caveat; `role` is the page's sentence on what they do.
+ */
+export type QueueGuides = {
+	readonly wire: "reference_image_urls";
+	readonly min: number;
+	readonly max: number;
+	readonly order: { readonly caveat: true };
+	readonly role?: string;
+};
+
 /** One creator option the composer offers and the request sends. */
 export type QueueField = {
 	readonly wire: string;
@@ -115,6 +128,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly combinations: readonly QueueCombination[];
 	/** The references an edit sends; absent on an operation that sends none. */
 	readonly references?: QueueReferences;
+	/** The second-role references an edit sends after them, on a row that takes them. */
+	readonly guides?: QueueGuides;
 	readonly d4: FilteringEvidence;
 	/** The output formats Gallery saves that the row offers, or null when it has no option. */
 	readonly formats: readonly string[] | null;

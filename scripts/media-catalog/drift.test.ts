@@ -445,6 +445,12 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			sha256: "1e43bf73a635e43f2e638bf247633a9468c742c3d2c329f5340e3bfcbdc164b3",
 			note: "one output: nano-banana-2.1 text-to-image silent, nano-banana-2.1 reference-image-edit silent",
 		},
+		// G6b: the page's sentence on what Ideogram 4.6 Edit's reference images do.
+		{
+			url: `${image}/ideogram-v4-6-edit.md`,
+			sha256: "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
+			note: "roles: ideogram-v4.6-edit reference_image_urls",
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
 	// baseline date.

@@ -1564,6 +1564,55 @@ export const reviewedReferenceNotes: readonly ReferenceNote[] = [
 	),
 ];
 
+/**
+ * A reviewed reading of one edit row's second-role input as reference images that guide the edit
+ * (G6b; spec, "Families and admission"): the engine reads no wire name as a role. It binds its
+ * source, that source's schema digest, the model, the operation and the wire, and its quote must
+ * stand in that source's description of the wire. A note may also bind a model page's role sentence
+ * at the page's reviewed SHA-256, as page-reviews.json records it under `roles`. Derive emits the
+ * input only when a note binds each pinned source; any other note is stale and derivation fails.
+ */
+export type RoleNote = {
+	readonly source: "catalog" | "rest";
+	readonly schemaSha256: string;
+	readonly model: string;
+	readonly operation: "reference-image-edit";
+	readonly wire: "reference_image_urls";
+	readonly quote: string;
+	readonly page?: { readonly url: string; readonly sha256: string; readonly quote: string };
+};
+
+// ideogram-v4.6-edit's page, read anonymously on 2026-11-29 and again on 2026-11-30 at this digest.
+const ideogram46EditPage = {
+	url: "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md",
+	sha256: "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
+	quote: "Reference images guide the style or content",
+} as const;
+
+/**
+ * Ideogram's `reference_image_urls` on its two edit IDs. v4.6-edit's page states the role; v4.5's
+ * page says only "edit one primary image with references", so its note quotes the schema alone.
+ * No source states an order, so Review states the caveat.
+ */
+export const reviewedRoleNotes: readonly RoleNote[] = (
+	[
+		["ideogram-v4.5-edit", "Up to four reference images", undefined],
+		["ideogram-v4.6-edit", "Optional reference images", ideogram46EditPage],
+	] as const
+).flatMap(([model, quote, page]) =>
+	(["catalog", "rest"] as const).map(
+		(source): RoleNote => ({
+			source,
+			schemaSha256: ideogram[model][source],
+			model,
+			operation: "reference-image-edit",
+			wire: "reference_image_urls",
+			quote,
+			...(page && { page }),
+		}),
+	),
+);
+
 /** Where a one-output quote stands, bound to the digest of the source it was read from. */
 export type OutputSource =
 	/** The model's OpenAPI spec's `info.description`, at the spec's manifest SHA-256. */

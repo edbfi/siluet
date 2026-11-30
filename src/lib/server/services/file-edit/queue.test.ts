@@ -546,6 +546,88 @@ describe("derived file edits", () => {
 		}
 	});
 
+	test("Ideogram's guides upload in one position space, and the claim stores the role counts", async () => {
+		const ideogram = queueRowFor(keyOf("ideogram-v4.6-edit")) as ImageQueueRow;
+		const h = await harness();
+		try {
+			const source = await h.staged(1, crypto.randomUUID());
+			const guide = await h.staged(2, crypto.randomUUID());
+			const guided = (slots: Slot[], guides: Slot[] | undefined, extra = {}) => {
+				const value = body(ideogram, slots, extra);
+				return {
+					...value,
+					draft: {
+						...value.draft,
+						...(guides && {
+							guides: guides.map((slot) =>
+								typeof slot === "string"
+									? { kind: "url", url: slot }
+									: { kind: "file", stage: slot },
+							),
+						}),
+					},
+				};
+			};
+			const parsed = (value: unknown, action: "review" | "submit" = "review") => {
+				const live = parseFileRequest(value, action);
+				if (!live || "error" in live || !("derived" in live))
+					throw new Error("Expected a request.");
+				return live;
+			};
+			const claim = async (slots: Slot[], guides: Slot[] | undefined) => {
+				const review = await h.api.review(h.scope, parsed(guided(slots, guides)));
+				if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+				const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+				const swap = (list: Slot[], offset: number) =>
+					list.map((slot, index) =>
+						typeof slot === "string" ? slot : (staged.get(offset + index + 1) ?? slot),
+					);
+				const click = parsed(
+					guided(swap(slots, 0), guides && swap(guides, slots.length), {
+						token: review.token,
+						acceptUnknown: true,
+						acknowledgeD4: true,
+					}),
+					"submit",
+				);
+				const claimed = await h.api.submit(h.scope, click);
+				if (!("jobId" in claimed))
+					throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+				const { job } = await h.settled(claimed.jobId);
+				return job;
+			};
+			// A URL source, a local guide at position 2 and a URL guide at 3.
+			const job = await claim([remote], [guide, `${remote}?guide`]);
+			expect(h.posts.at(-1)?.body.input).toMatchObject({
+				image_urls: [remote],
+				reference_image_urls: ["https://files.poyo.ai/upload-1.png", `${remote}?guide`],
+			});
+			expect(JSON.parse(job.contract ?? "").sources).toEqual({ references: 1, guides: 2 });
+			// No guides at all: the body sends no reference_image_urls, and the claim still stores
+			// the role counts, so Jobs names the source image.
+			const bare = await claim([source], undefined);
+			expect(h.posts.at(-1)?.body.input).not.toHaveProperty("reference_image_urls");
+			expect(JSON.parse(bare.contract ?? "").sources).toEqual({ references: 1, guides: 0 });
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a row without guides stores the contract it stored before", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const claimed = await h.api.submit(h.scope, click(wan, slots, review));
+			if (!("jobId" in claimed)) throw new Error("Expected a claim.");
+			const { job } = await h.settled(claimed.jobId);
+			expect(JSON.parse(job.contract ?? "")).not.toHaveProperty("sources");
+		} finally {
+			await h.close();
+		}
+	});
+
 	test("a balance-verified key claims, uploads in order, fills the template and stores the edit contract", async () => {
 		const h = await harness();
 		try {

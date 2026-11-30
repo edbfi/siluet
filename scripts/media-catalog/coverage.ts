@@ -7,6 +7,7 @@ import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
 	manyReferencesClass,
 	qualifiedClasses,
+	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { galleryEnvelope, undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
@@ -502,11 +503,13 @@ export function inputObligations(
 			});
 	}
 	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
-	// documented and offered once its class qualifies (G6b).
+	// documented, and leaves only once a role note binds it on the row and a registered
+	// representative qualifies its class (G6b).
 	if (
 		row.media === "image" &&
 		key.operation === "reference-image-edit" &&
-		row.inputs.includes("reference_image_urls")
+		row.inputs.includes("reference_image_urls") &&
+		!(row.guides && covered && qualified.includes(secondRoleClass))
 	)
 		items.push({
 			...key,

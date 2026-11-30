@@ -12,8 +12,10 @@ import {
 	type QualifierDisposition,
 	qualifierDispositions,
 	type ReferenceNote,
+	type RoleNote,
 	reviewedOverrides,
 	reviewedReferenceNotes,
+	reviewedRoleNotes,
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
@@ -25,12 +27,14 @@ import {
 	type CatalogEntry,
 	countNotes,
 	crossCheck,
+	type DerivedRow,
 	deriveRow,
 	deriveRows,
 	excludedOn,
 	isMedia,
 	narrowedDomain,
 	offeredDomain,
+	pinned,
 	qualifierProblems,
 	type RowSources,
 	renderRows,
@@ -1551,6 +1555,81 @@ describe("references on edit rows", () => {
 	});
 });
 
+describe("Ideogram's second-role references (G6b)", () => {
+	const row = (model: string) => rows.find((candidate) => candidate.model === model) as DerivedRow;
+	const page = "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-6-edit.md";
+	test("guides appear on both Ideogram edit IDs only, 0–4 with the order caveat", () => {
+		expect(rows.filter((candidate) => candidate.guides).map(({ model }) => model)).toEqual([
+			"ideogram-v4.5-edit",
+			"ideogram-v4.6-edit",
+		]);
+		const guides = {
+			wire: "reference_image_urls" as const,
+			min: 0,
+			max: 4,
+			order: { caveat: true as const },
+		};
+		expect(row("ideogram-v4.5-edit").guides).toEqual(guides);
+		// Only v4.6-edit's page states the role.
+		expect(row("ideogram-v4.6-edit").guides).toEqual({
+			...guides,
+			role: "Reference images guide the style or content",
+		});
+		// Their one source image stays in image_urls.
+		expect(row("ideogram-v4.6-edit").references).toMatchObject({ min: 1, max: 1 });
+	});
+	test("a stale or unbound role note, a re-pinned page or another page sentence stales the input", () => {
+		expect(staleBindings(rows)).toEqual([]);
+		const [note] = reviewedRoleNotes.filter(
+			(entry) => entry.model === "ideogram-v4.6-edit" && entry.source === "catalog",
+		);
+		const stale = (patch: Partial<RoleNote>) =>
+			staleBindings(rows, [], [], [], [], undefined, [{ ...note, ...patch }]);
+		const named = ["ideogram-v4.6-edit reference_image_urls (catalog role note)"];
+		expect(stale({})).toEqual([]);
+		expect(stale({ schemaSha256: "0".repeat(64) })).toEqual(named);
+		expect(stale({ model: "ideogram-v4.6" })).toEqual([
+			"ideogram-v4.6 reference_image_urls (catalog role note)",
+		]);
+		const pages = pinned.pages ?? {};
+		const record = pages[page];
+		// The page's record re-pinned to another digest, or its sentence changed, stales the note.
+		const repinned = { ...pages, [page]: { ...record, sha256: "1".repeat(64) } };
+		expect(staleBindings(rows, [], [], [], [], repinned, [note])).toEqual(named);
+		const reworded = {
+			...pages,
+			[page]: {
+				...record,
+				roles: { "ideogram-v4.6-edit": { reference_image_urls: "Reference images set the style" } },
+			},
+		};
+		expect(staleBindings(rows, [], [], [], [], reworded, [note])).toEqual(named);
+		// Derived from that page, the row carries no guides.
+		const ledgerRow = ledger.providers.poyo.rows.find((candidate) =>
+			candidate.ids.includes("ideogram-v4.6-edit"),
+		) as Parameters<typeof deriveRow>[0];
+		const entry = catalogSource.entries.find(
+			(candidate) => candidate.model_id === "ideogram-v4.6-edit",
+		) as unknown as Parameters<typeof deriveRow>[2];
+		expect(deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, pinned).guides).toBeDefined();
+		expect(
+			deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, { ...pinned, pages: repinned }).guides,
+		).toBeUndefined();
+		expect(
+			deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, { ...pinned, roleNotes: [] }).guides,
+		).toBeUndefined();
+		// A note whose quote its field's description lacks fails derivation.
+		expect(() =>
+			deriveRow(ledgerRow, "ideogram-v4.6-edit", entry, {
+				...pinned,
+				roleNotes: reviewedRoleNotes.map((entry) =>
+					entry.model === "ideogram-v4.6-edit" ? { ...entry, quote: "Guides the style" } : entry,
+				),
+			}),
+		).toThrow("The ideogram-v4.6-edit role note quotes text its field's description lacks.");
+	});
+});
+
 const catalogSchemaOf = (model: string) =>
 	(
 		JSON.parse(readFileSync(new URL("./sources/poyo-ec73207.json", import.meta.url), "utf8")) as {
@@ -1634,7 +1713,9 @@ describe("reference note fixtures", () => {
 		const row = derived(changed, both);
 		expect(row.catalog).toBe(sha256(canonicalJson(catalogSide)));
 		expect(row.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([row], [], both, [], [])).toEqual(["fixture image_urls (rest note)"]);
+		expect(staleBindings([row], [], both, [], [], undefined, [])).toEqual([
+			"fixture image_urls (rest note)",
+		]);
 		expect(derived(restSide, []).references?.order).toEqual({ caveat: true });
 	});
 	test("an edit's reference notes bind only on a row that has the edit operation", () => {
@@ -1646,7 +1727,7 @@ describe("reference note fixtures", () => {
 			sources(restSide, both),
 		);
 		expect(removal.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([removal], [], both, [], [])).toEqual([
+		expect(staleBindings([removal], [], both, [], [], undefined, [])).toEqual([
 			"fixture image_urls (catalog note)",
 			"fixture image_urls (rest note)",
 		]);

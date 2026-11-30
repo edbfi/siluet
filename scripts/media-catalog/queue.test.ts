@@ -55,7 +55,8 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// G6's 25 closed-absent keys measured 48,303 bytes, so the cap rose to the next KiB above it;
 	// bria-rmbg-3.0's row brought it to 48,891 bytes, under it. T8's released custom ranges
 	// measured 51,182 bytes, so it rose to the next KiB above them. G7b's price bindings on the two
-	// image table rows measured 51,253 bytes, so it rose to the next KiB again.
+	// image table rows measured 51,253 bytes, so it rose to the next KiB again. G6b's guides on the
+	// two Ideogram edits brought it to 51,468 bytes, under it.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(51 * 1024);
 });
 
@@ -507,6 +508,41 @@ test("Pro edits with 1–14 references and minimax with 1–16, each valid again
 			reviewedRules,
 		).length,
 	).toBeGreaterThan(0);
+});
+
+test("both Ideogram edits validate with 0 and 4 guides, and refuse 5, a data:image URI or 4 with a mask", () => {
+	const store = JSON.parse(readFileSync(queueSchemasPath, "utf8")) as {
+		schemas: Record<string, Schema>;
+	};
+	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"]) {
+		const entry = row(model, edit);
+		expect(entry?.guides).toMatchObject({ wire: "reference_image_urls", min: 0, max: 4 });
+		const bound = entry?.schemas as { catalog: string; rest: string | null };
+		const pinned = {
+			catalog: { schema: store.schemas[bound.catalog], sha256: bound.catalog },
+			rest: bound.rest ? { schema: store.schemas[bound.rest], sha256: bound.rest } : null,
+		};
+		const guides = (count: number) =>
+			Array.from({ length: count }, (_, i) => `https://media.example/guide-${i}.png`);
+		const body = (extra: Record<string, unknown>) => ({
+			prompt: "Restyle the room",
+			...Object.fromEntries(
+				(entry?.fields ?? []).filter((f) => !f.optional).map((f) => [f.wire, f.preselect]),
+			),
+			image_urls: ["https://media.example/source.png"],
+			...extra,
+		});
+		const errors = (extra: Record<string, unknown>) =>
+			validateBody(pinned, body(extra), reviewedRules, { model, operation: edit });
+		expect([model, errors({})]).toEqual([model, []]);
+		expect([model, errors({ reference_image_urls: guides(4) })]).toEqual([model, []]);
+		for (const refused of [
+			{ reference_image_urls: guides(5) },
+			{ reference_image_urls: ["data:image/png;base64,AAAA"] },
+			{ reference_image_urls: guides(4), mask_url: "https://media.example/mask.png" },
+		])
+			expect([model, errors(refused).length > 0]).toEqual([model, true]);
+	}
 });
 
 test("the picker separates Queue-eligible operations from Review-only rows", () => {

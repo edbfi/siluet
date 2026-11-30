@@ -772,3 +772,108 @@ test.each([
 	]);
 	expect(refusedValues(target, { size: "3840x2160", resolution: "2K" }).resolution).toEqual(["1K"]);
 });
+
+test("Ideogram's guides run on from the source image's position, and an empty list is never sent", () => {
+	const v46 = row("ideogram-v4.6-edit", "reference-image-edit");
+	const source = { kind: "url" as const, url: "https://media.example.com/source.png" };
+	const guide = (index: number) => ({
+		kind: "url" as const,
+		url: `https://media.example.com/guide-${index}.png`,
+	});
+	const base = createDerivedDraft(v46, prompt);
+	expect(base).toMatchObject({ references: [], guides: [] });
+	// G6's draft and body, without guides, stay byte-identical.
+	const g6 = { ...base, references: [source] };
+	const { guides: _none, ...withoutGuides } = g6;
+	const plain = validateDerivedDraft(v46, withoutGuides);
+	const empty = validateDerivedDraft(v46, g6);
+	if (!plain.ok || !empty.ok) throw new Error("Expected valid drafts.");
+	expect(JSON.stringify(buildDerivedRequest(v46, empty.draft))).toBe(
+		JSON.stringify(buildDerivedRequest(v46, plain.draft)),
+	);
+	expect(buildDerivedRequest(v46, plain.draft).body.input).not.toHaveProperty(
+		"reference_image_urls",
+	);
+	// A local source and guides 1 and 3 local: positions 1, 3 and 5.
+	const mixed = validateDerivedDraft(v46, {
+		...base,
+		references: [{ kind: "file" }],
+		guides: [guide(1), { kind: "file" }, guide(3), { kind: "file" }],
+	});
+	if (!mixed.ok) throw new Error(JSON.stringify(mixed.errors));
+	const template = buildDerivedTemplate(v46, mixed.draft);
+	expect(template.body.input.image_urls).toEqual([slotPlaceholder(1)]);
+	expect(template.body.input.reference_image_urls).toEqual([
+		guide(1).url,
+		slotPlaceholder(3),
+		guide(3).url,
+		slotPlaceholder(5),
+	]);
+	expect(() => buildDerivedRequest(v46, mixed.draft)).toThrow();
+	expect(() =>
+		buildDerivedRequest(v46, { ...mixed.draft, references: [source], guides: [{ kind: "file" }] }),
+	).toThrow();
+	const filled = fillTemplate(template, {
+		1: "https://files.poyo.ai/1.png",
+		3: "https://files.poyo.ai/3.png",
+		5: "https://files.poyo.ai/5.png",
+	});
+	expect(filled?.body.input.image_urls).toEqual(["https://files.poyo.ai/1.png"]);
+	expect(filled?.body.input.reference_image_urls).toEqual([
+		guide(1).url,
+		"https://files.poyo.ai/3.png",
+		guide(3).url,
+		"https://files.poyo.ai/5.png",
+	]);
+	expect(fillTemplate(template, { 1: "https://files.poyo.ai/1.png" })).toBeNull();
+	// Guides are offered only on a guide row; a fifth guide is refused.
+	const kling = row("kling-o3-image-edit", "reference-image-edit");
+	expect(
+		errors(kling, {
+			...createDerivedDraft(kling, prompt),
+			references: [source],
+			guides: [],
+		}),
+	).toEqual({ draft: "Choose an image model and its options again." });
+	expect(
+		errors(v46, { ...base, references: [source], guides: [1, 2, 3, 4, 5].map(guide) }),
+	).toEqual({ guides: "Add at most 4 reference images." });
+	// Every body with 0 and 4 guides validates against both pinned schemas.
+	const bound = v46 as ImageQueueRow & { schemas?: never };
+	const pinned = (schemas as unknown as { rows: Record<string, { catalog: string; rest: string }> })
+		.rows[`${bound.key.model} ${bound.key.operation}`];
+	const store = (schemas as unknown as { schemas: Record<string, Schema> }).schemas;
+	const both: RowSchemas = {
+		catalog: { schema: store[pinned.catalog], sha256: pinned.catalog },
+		rest: { schema: store[pinned.rest], sha256: pinned.rest },
+	};
+	for (const count of [0, 4]) {
+		const valid = validateDerivedDraft(v46, {
+			...base,
+			references: [source],
+			guides: Array.from({ length: count }, (_, i) => guide(i + 1)),
+		});
+		if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
+		expect(
+			validateBody(both, buildDerivedRequest(v46, valid.draft).body.input, reviewedRules),
+		).toEqual([]);
+	}
+});
+
+test("one duplicate rule runs across both roles, and more than 10 files across them name the limit", () => {
+	const v46 = row("ideogram-v4.6-edit", "reference-image-edit");
+	const source = { kind: "url" as const, url: "https://media.example.com/source.png" };
+	const base = { ...createDerivedDraft(v46, prompt), references: [source] };
+	expect(errors(v46, { ...base, guides: [source] })).toEqual({
+		guides: "Reference image 1 repeats the source image.",
+	});
+	expect(
+		errors(v46, {
+			...base,
+			guides: [
+				{ kind: "url", url: "https://media.example.com/a.png" },
+				{ kind: "url", url: "https://media.example.com/a.png" },
+			],
+		}),
+	).toEqual({ guides: "Reference image 2 repeats reference image 1." });
+});

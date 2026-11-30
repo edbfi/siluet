@@ -19,7 +19,11 @@ type ReviewInput = Readonly<{
 
 // A background removal may omit its prompt.
 type ImageFields = Readonly<
-	{ prompt?: string; image_urls?: readonly string[] } & Record<string, unknown>
+	{
+		prompt?: string;
+		image_urls?: readonly string[];
+		reference_image_urls?: readonly string[];
+	} & Record<string, unknown>
 >;
 
 type WireBody =
@@ -113,15 +117,16 @@ export function createImageReview(
 	} else {
 		fields = request.body.input;
 	}
-	const { prompt, image_urls: urls, ...options } = fields;
+	// Guide URLs (G6b) are media, like image_urls: redacted by slot and never priced as options.
+	const { prompt, image_urls: urls, reference_image_urls: guides, ...options } = fields;
+	const slot = (index: number) =>
+		references[index]?.kind === "file" ? "[local image]" : "[remote URL hidden]";
+	const offset = urls?.length ?? 0;
 	const safeFields: ImageFields = {
 		...fields,
 		...(prompt !== undefined && { prompt: redactPrompt(prompt) }),
-		...(urls && {
-			image_urls: urls.map((_, index) =>
-				references[index]?.kind === "file" ? "[local image]" : "[remote URL hidden]",
-			),
-		}),
+		...(urls && { image_urls: urls.map((_, index) => slot(index)) }),
+		...(guides && { reference_image_urls: guides.map((_, index) => slot(offset + index)) }),
 	};
 	const body = request.body.input ? { model, input: safeFields } : { model, ...safeFields };
 	const pricing: ReviewPricingInput = {

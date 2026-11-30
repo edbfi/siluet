@@ -417,3 +417,72 @@ describe("derived URL edit requests", () => {
 		}
 	});
 });
+
+describe("derived edits with guides", () => {
+	const key = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	} as const;
+	const row = queueRowFor(key) as ImageQueueRow;
+	const source = { kind: "url", url: "https://media.example.com/source.png" };
+	const guide = (index: number) => ({
+		kind: "url",
+		url: `https://media.example.com/guide-${index}.png`,
+	});
+	const body = (draft: Record<string, unknown>) => ({
+		draft: {
+			...createDerivedDraft(row),
+			prompt: "Restyle the room",
+			references: [source],
+			...draft,
+		},
+		operationKey: key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+
+	test("derivedShape takes an optional guides list by shape alone, and Review checks the row", () => {
+		const four = [1, 2, 3, 4].map(guide);
+		const reviewed = parseDerivedRequest(body({ guides: four }), "review");
+		expect(reviewed?.request?.body.input).toMatchObject({
+			image_urls: [source.url],
+			reference_image_urls: four.map(({ url }) => url),
+		});
+		// No guides key keeps G6's draft; an empty list sends no reference_image_urls.
+		const { guides: _guides, ...bare } = body({}).draft;
+		expect(
+			parseDerivedRequest({ ...body({}), draft: bare }, "review")?.request?.body.input,
+		).not.toHaveProperty("reference_image_urls");
+		expect(
+			parseDerivedRequest(body({ guides: [] }), "review")?.request?.body.input,
+		).not.toHaveProperty("reference_image_urls");
+		// A submit parses by shape: five guides still parse, and Review refuses them on the row.
+		const five = [1, 2, 3, 4, 5].map(guide);
+		expect(parseDerivedRequest(body({ guides: five }), "submit")).not.toBeNull();
+		expect(parseDerivedRequest(body({ guides: five }), "review")).toBeNull();
+		// A file guide, a repeat across roles, a non-list or more than 16 slots never parse here.
+		for (const guides of [
+			[{ kind: "file" }],
+			[source],
+			[guide(1), guide(1)],
+			"https://media.example.com/a.png",
+			Array.from({ length: 16 }, (_, i) => guide(i)),
+		])
+			for (const action of ["review", "submit"] as const)
+				expect([action, guides, parseDerivedRequest(body({ guides }), action)]).toEqual([
+					action,
+					guides,
+					null,
+				]);
+		// A data:image guide is refused by the row's URL rule.
+		expect(
+			parseDerivedRequest(
+				body({ guides: [{ kind: "url", url: "data:image/png;base64,AAAA" }] }),
+				"review",
+			),
+		).toBeNull();
+	});
+});

@@ -258,6 +258,8 @@ export function queueRow(
 	const text = operation === "text-to-image" || operation === "text-to-video";
 	const references = text ? undefined : row.references;
 	if (!text && !references) return "no reference input";
+	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
+	const guides = operation === "reference-image-edit" ? row.guides : undefined;
 	const schemas = rowSchemas(row);
 	const prompt = row.options.find((option) => option.field === "prompt");
 	if (prompt?.kind !== "free-text") return "no prompt field";
@@ -318,28 +320,36 @@ export function queueRow(
 	// an edit's template with its fewest and its most reference placeholders, and an optional
 	// prompt both omitted and given.
 	const prompts = optional ? [undefined, "A".repeat(min)] : ["A".repeat(min)];
+	// With guides, each count again with none and with the most (an empty list is never sent).
+	const guideCounts = guides ? [...new Set([guides.min, guides.max])] : [0];
 	for (const length of references ? [references.min, references.max] : [0])
-		for (const text of prompts) {
-			const body = {
-				...(text !== undefined && { prompt: text }),
-				...Object.fromEntries(
-					fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
-				),
-				...fixed,
-				...(length && {
-					image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
-				}),
-				...(count === 1 && { n: 1 }),
-				// A closed-absent row omits the field (spec, D4); every other row sends `false`.
-				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
-			};
-			const errors = validateBody(schemas, body, reviewedRules, {
-				model: row.model,
-				operation,
-				dispositions: videoDispositions,
-			});
-			if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
-		}
+		for (const extra of guideCounts)
+			for (const text of prompts) {
+				const body = {
+					...(text !== undefined && { prompt: text }),
+					...Object.fromEntries(
+						fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
+					),
+					...fixed,
+					...(length && {
+						image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
+					}),
+					...(extra && {
+						reference_image_urls: Array.from({ length: extra }, (_, index) =>
+							slotPlaceholder(length + index + 1),
+						),
+					}),
+					...(count === 1 && { n: 1 }),
+					// A closed-absent row omits the field (spec, D4); every other row sends `false`.
+					...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+				};
+				const errors = validateBody(schemas, body, reviewedRules, {
+					model: row.model,
+					operation,
+					dispositions: videoDispositions,
+				});
+				if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
+			}
 	const offered = new Set(fields.map((item) => item.wire));
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
@@ -364,6 +374,7 @@ export function queueRow(
 			[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 		),
 		...(references && { references }),
+		...(guides && { guides }),
 		d4: row.d4,
 		formats: formatField ? (formatField.values as string[]) : null,
 		...(expected && { expected }),
