@@ -247,8 +247,9 @@ function switchModel(id: string) {
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
 	if (reviewOnly || derivedRow) return edit();
 	const target = find(id);
-	// The current model, back from a Review-only row, keeps its operation, frames and settings.
-	if (!target || target.key.model === operation.key.model) return;
+	// The current model, back from a Review-only or derived row, keeps its operation, frames and
+	// settings; the Review of the row it leaves never carries over.
+	if (!target || target.key.model === operation.key.model) return edit();
 	operation = target;
 	frames = noFrames();
 	const next = controls(target);

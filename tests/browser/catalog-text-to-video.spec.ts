@@ -261,3 +261,31 @@ test("happy-horse's prompt help shows 2,500 characters once the prompt has a Han
 		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
 	});
 });
+
+test("leaving a reviewed derived row for the released model clears its Review", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		const picker = page.getByLabel("Video model and provider");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await picker.selectOption("wan3.0-text-to-video");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("A paper boat drifts down a gutter");
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+		await expect(review.getByText("wan3.0-text-to-video", { exact: false }).first()).toBeVisible();
+		// Back to the model the page started on: the derived Review, preview and token are gone, even
+		// when only a change event reaches the picker (the form's input handler never runs).
+		await picker.evaluate((select: HTMLSelectElement) => {
+			select.value = "seedance-2-5";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		});
+		await expect(
+			review.getByText("Review the prompt and settings before queuing one request."),
+		).toBeVisible();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
+		await expect(review.getByText("Outgoing request")).toHaveCount(0);
+	});
+});
