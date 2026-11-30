@@ -307,3 +307,22 @@ test("an empty Seedance frame never blocks a derived text-to-video Review", asyn
 		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
 	});
 });
+
+test("a Seedance row's three-character prompt minimum shows in the prompt help", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		await page.getByLabel("Video model and provider").selectOption("seedance-2");
+		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await prompt.fill("ab");
+		await expect(page.locator("#prompt-help")).toHaveText(
+			"Use at least 3 characters for this model.",
+		);
+		await expect(prompt).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+		await prompt.fill("abc");
+		await expect(page.locator("#prompt-help")).toHaveText(/^3 of [\d,]+ /);
+		await expect(prompt).toHaveAttribute("aria-invalid", "false");
+	});
+});

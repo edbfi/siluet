@@ -194,10 +194,7 @@ const promptLimit = $derived(
 	derivedRow ? rowPromptLimit(derivedRow, draft.prompt) : current.prompt,
 );
 const size = $derived(promptSize(promptLimit, draft.prompt));
-const promptError = $derived(
-	promptProblem(promptLimit, draft.prompt) ?? (!size.used ? "Enter a video prompt." : ""),
-);
-// The row's own checks on the options; the prompt keeps its message above.
+// The row's own checks; an empty prompt keeps "Enter a video prompt." below.
 const derivedErrors = $derived.by(() => {
 	if (!derivedRow) return {};
 	const checked = validateDerivedVideoDraft(derivedRow, {
@@ -206,6 +203,11 @@ const derivedErrors = $derived.by(() => {
 	});
 	return checked.ok ? {} : checked.errors;
 });
+// A derived row's prompt minimum, such as the Seedance rows' 3 characters, shows here too.
+const promptError = $derived(
+	promptProblem(promptLimit, draft.prompt) ??
+		(!size.used ? "Enter a video prompt." : (derivedErrors.prompt ?? "")),
+);
 const derivedError = $derived(Object.values(derivedErrors).find(Boolean) ?? "");
 // A held frame cell is never selected: another resolution moves the ratio to an offered one.
 $effect(() => {
