@@ -596,10 +596,10 @@ test("a Poyo.ai kling-4.0-image job saves on the 8K profile and a Seedream job o
 		kling: largeProfile,
 		"kling-edit": largeProfile,
 	});
-	expect(verifies.map(([, profile]) => profile).sort()).toEqual(
-		[standardProfile, largeProfile, largeProfile].sort(),
-	);
+	// One verify on the standard profile and two on the 8K profile, in any order.
+	expect(verifies.filter(([, profile]) => profile === standardProfile)).toHaveLength(1);
 	expect(verifies.filter(([, profile]) => profile === largeProfile)).toHaveLength(2);
+	expect(verifies).toHaveLength(3);
 });
 
 test("a key replaced before publication fences the attempt and keeps the job waiting for its key", async () => {

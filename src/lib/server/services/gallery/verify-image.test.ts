@@ -153,7 +153,7 @@ describe("on the 8K profile (G13b)", () => {
 		60_000,
 	);
 
-	test("the standard profile still holds an 8192² PNG", async () => {
+	test("the standard profile refuses an 8192² PNG with the retrieval outcome", async () => {
 		const bytes = await readFile(bounds.files.png16at67.path);
 		const error = await verifyImage(bytes).catch((reason: unknown) => reason);
 		// Over 25 MP on the standard profile: the retrieval outcome, as G13's over25.

@@ -136,7 +136,7 @@ Amended on 2026-11-30. Poyo.ai `kling-4.0-image`'s `text-to-image` and `referenc
 
 The browser reads a saved image without its job, so `mediaLimits.image` is 257 MiB. The tab's read cap is 594 MiB, two 8K images and one standard image, and downloads pin at most 337 MiB. An image download reserves its saved size, so a held standard download never blocks an 8K one. Video downloads keep their kind's limit until G14.
 
-`budget.test.ts` re-recorded every scenario in CI run 46455669213 on head `1b114a82` with Bun 1.4.5, one run per runner, and its figures replace G13's. Each ceiling is 1.5 × the worse runner, rounded up to 32 MiB.
+`budget.test.ts` re-recorded every scenario in CI run 46455669213 (on the branch's pre-rebase head; the measured code differs from the merged code only in `verifySeconds`, 30 → 13 s) with Bun 1.4.5, one run per runner, and its figures replace G13's. Each ceiling is 1.5 × the worse runner, rounded up to 32 MiB.
 
 | Scenario | Linux arm64 (MiB) | macOS arm64 (MiB) | Ceiling (MiB) |
 | --- | --- | --- | --- |
@@ -184,7 +184,7 @@ The server runs on Linux and macOS; the owner uses any browser. The launcher, se
 
 Every completed result is downloaded into the private Gallery in the data folder. A job's first transition into `completed`, with no hold and no Gallery item, records a durable intent to save. A background worker carries it out from the delivery that the completing status read observed. It adds a status read only for an explicit Retry or to recover work interrupted by a restart or upgrade. It never submits. Signed result links stay in memory and are never persisted or logged. A download that fails or ends incomplete is tried up to three times in all, then Jobs offers Retry download. A completing read without a usable link shows Download failed at once. A save a crash interrupted counts one try; a clean shutdown releases its claims and never counts. Remove records a `removed` hold; only an explicit Download again clears it. Items removed before this version left no record and may download once more after the upgrade, as may a clip refused before it. Installations that upgrade also download completed, unsaved jobs while their links work. Upgrading to the version that accepts C2PA boxes and AAC priming re-arms each completed, unsaved video held outside the profile once. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume. The re-arm costs one status read and no generation, and a clip that is still refused is held again. Upgrading to per-mode Save limits re-arms each completed, unsaved video held outside the profile once, if its operation now has a limit. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume.
 
-Amended on 2026-11-30 by the orchestrator under the owner's delegation, pending the owner's confirmation. Reason: G13b raises a single save's peak about 3×, and a crash during a save would repeat on every boot with no UI lever.
+Amended on 2026-11-30 by the orchestrator under the owner's delegation, pending the owner's confirmation. Reason: G13b raises a single save's peak about 3×, and a crash during a save would repeat on every boot with no UI lever. A clean stop waits for a verification already running, up to 13 s at 8K, so a service manager with a shorter stop grace (Docker's default 10 s) can leave that save's claim to count one try; `saveTryLimit` and Retry bound it.
 
 ## D10 · Cleaning is a standing opt-out
 

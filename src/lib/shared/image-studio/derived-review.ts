@@ -49,7 +49,7 @@ const formatStatement = (profile: GalleryProfile) =>
 export const largeGalleryStatement = formatStatement(largeProfile);
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: QueueRow) => {
-	const profile = galleryProfile("poyo", row.key.model, row.key.operation);
+	const profile = galleryProfile(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
 

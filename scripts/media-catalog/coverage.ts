@@ -332,8 +332,15 @@ export function optionObligations(
 		const offers = (value: unknown) =>
 			!!choice && "values" in choice && choice.values.includes(value as never);
 		// A tier documented at one size is covered there; the other offered sizes are question 11.
-		const scoped = sizeScopedTiers(row, option, key.operation).filter((tier) => offers(tier.value));
 		const sizes = offered?.size;
+		// A tier counts as covered only where its documented size is itself offered.
+		const scoped = sizeScopedTiers(row, option, key.operation).filter(
+			(tier) =>
+				offers(tier.value) &&
+				!!sizes &&
+				"values" in sizes &&
+				sizes.values.includes(tier.size as never),
+		);
 		for (const tier of scoped) {
 			const value = JSON.stringify(tier.value);
 			const others =
