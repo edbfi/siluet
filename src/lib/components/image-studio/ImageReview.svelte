@@ -12,6 +12,7 @@ import {
 	answerPositions,
 	fileAnswerMessage,
 	fileByteLimit,
+	fileLimitMessage,
 	fileUploadRoutes,
 	neutralFilename,
 	type StageDescriptor,
@@ -556,11 +557,12 @@ async function sendFile(
 		if (response.status === 413) {
 			// The words describe the copies this body carries, which a Retry may not share with the form.
 			final(
-				fileAnswerMessage(413, await response.json().catch(() => null), {
-					fileWord: cleaned ? "cleaned copy" : "file",
+				fileLimitMessage(
+					await response.json().catch(() => null),
+					cleaned ? "cleaned copy" : "file",
 					alternatives,
-					sources: sent,
-				}) as string,
+					sent,
+				),
 			);
 			return;
 		}
