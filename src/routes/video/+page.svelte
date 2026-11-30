@@ -127,7 +127,10 @@ const frameErrors = $derived.by(() => {
 		errors.last_frame = duplicateFrames;
 	return errors;
 });
-const frameError = $derived(roles.map((role) => frameErrors[role]).find(Boolean) ?? "");
+// A derived row sends no frames, so a frame mode's empty URL never blocks it.
+const frameError = $derived(
+	derivedRow ? "" : (roles.map((role) => frameErrors[role]).find(Boolean) ?? ""),
+);
 let draft = $state(
 	untrack(() => ({ ...videoDefaults, ...controls(operation).defaults, prompt: "" })),
 );
@@ -619,7 +622,10 @@ const frame = css({
 					type="submit"
 					class={studioButton()}
 					disabled={!!promptError || !!frameError || (!!derivedRow && !!derivedError)}
-					aria-describedby={["prompt-help", ...roles.map((role) => `${role}-help`)].join(" ")}
+					aria-describedby={[
+						"prompt-help",
+						...(derivedRow ? [] : roles.map((role) => `${role}-help`)),
+					].join(" ")}
 				>
 					Review request
 				</button>

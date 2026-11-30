@@ -289,3 +289,21 @@ test("leaving a reviewed derived row for the released model clears its Review", 
 		await expect(review.getByText("Outgoing request")).toHaveCount(0);
 	});
 });
+
+test("an empty Seedance frame never blocks a derived text-to-video Review", async ({ page }) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		const reviewButton = page.getByRole("button", { name: "Review request" });
+		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await prompt.fill("A lighthouse at dusk");
+		// The starting frame is empty, so the frame mode cannot be reviewed.
+		await expect(reviewButton).toBeDisabled();
+		await page.getByLabel("Video model and provider").selectOption("wan3.0-text-to-video");
+		await expect(reviewButton).toBeEnabled();
+		await expect(reviewButton).toHaveAttribute("aria-describedby", "prompt-help");
+		await reviewButton.press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+	});
+});
