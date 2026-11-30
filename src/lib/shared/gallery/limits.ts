@@ -29,6 +29,12 @@ export const galleryImageLimits = {
 	bytes,
 } as const;
 
+/**
+ * The largest encoded image any profile saves: the 8K profile's 257 MiB. The browser reads a
+ * saved image without its job, so it allows this much for every image.
+ */
+export const largestImageBytes = largeBytes;
+
 /** Gallery's pixel limit in megapixels, as Review states it. */
 export const galleryMegapixels = pixels / 1_000_000;
 

@@ -82,6 +82,7 @@ let missing = $state<string | null>(null);
 					src={`${href}/media`}
 					mime={data.image.mime}
 					{kind}
+					size={kind === "image" ? data.image.size : undefined}
 					name={mediaFileName(data.image.jobId, data.image.mime)}
 					label={`Download ${kind}`}
 				/>

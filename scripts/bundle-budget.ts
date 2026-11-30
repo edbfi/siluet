@@ -58,7 +58,9 @@ import type { Plugin } from "vite";
  * measured 624,190 bytes, 1,474 bytes under it, so the budget rose to 612 KiB. These three raises
  * are a recorded exception to the policy below: the image rows' `contract` digests (about 4.8 KB)
  * still ship unread, and moving them to a server-only projection, as G7 did for video, is the
- * follow-up that lowers this budget again.
+ * follow-up that lowers this budget again. Rebased on that, G13b's size-based image download
+ * admission, which the Gallery pages and `private-media.ts` read, measured 624,548 bytes on
+ * 2026-11-30, 2,140 bytes under it, so the budget stayed.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

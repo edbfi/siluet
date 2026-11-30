@@ -23,6 +23,8 @@ const root = (body: string) => body.match(/<section\b[^>]*>/)?.[0] ?? "";
 test("the Gallery grid's root renders the read cap", async () => {
 	const { default: Gallery } = await import("./+page.svelte");
 	const { body } = render(Gallery, { props: { data: { images: [] } } as never });
+	// 594 MiB: two 8K images and one standard image (G13b).
+	expect(root(body)).toContain(`data-read-cap="${594 * 1024 * 1024}"`);
 	expect(root(body)).toContain(`data-read-cap="${readCap}"`);
 });
 

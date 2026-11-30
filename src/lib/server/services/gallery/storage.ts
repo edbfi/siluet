@@ -171,6 +171,8 @@ export function galleryStorage({ directory, use }: Installation) {
 			...(row.mime === "video/mp4" && { duration: row.duration }),
 			width: row.width,
 			height: row.height,
+			/** The saved file's bytes, which an image download reserves in the tab. */
+			size: row.size,
 			available,
 		};
 	}

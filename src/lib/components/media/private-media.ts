@@ -1,5 +1,5 @@
 import type { Attachment } from "svelte/attachments";
-import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
+import { largestImageBytes } from "#lib/shared/gallery/limits.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
 
@@ -10,22 +10,23 @@ import { sessionClient } from "#lib/shared/owner/session-client.ts";
 const MiB = 1024 * 1024;
 export const mediaLimits = {
 	video: 64 * MiB,
-	image: galleryImageLimits.bytes,
+	image: largestImageBytes,
 	staged: 32_000_000,
 } as const;
 export type MediaKind = keyof typeof mediaLimits;
 /** Per tab: reads in flight and bytes held. */
 const maxReads = 4;
 /**
- * The tab's read cap: bytes held and in flight. A measured constant (D5), at least twice the
- * largest kind, so a shown file and a download always fit. Gallery pages render it as
- * `data-read-cap`.
+ * The tab's read cap: bytes held and in flight. A measured constant (D5): two of the largest
+ * images (257 MiB each, the 8K profile's) and one standard 80 MiB image, so a shown file and a
+ * download of the largest kind always fit, and a held standard download never blocks the largest.
+ * Gallery pages render it as `data-read-cap`.
  */
-export const readCap = 240 * MiB;
+export const readCap = 594 * MiB;
 const largestKind = Math.max(...Object.values(mediaLimits));
 /**
  * Shown files keep one read: downloads take at most three, and pin at most the cap less the
- * largest kind (160 MiB), so the largest shown file still fits.
+ * largest kind (337 MiB), so the largest shown file still fits.
  */
 const maxDownloadReads = maxReads - 1;
 export const downloadCap = readCap - largestKind;
@@ -40,7 +41,8 @@ const holders = new Set<Holder>();
 const downloads: Blob[] = [];
 /**
  * Bytes that reads in flight declared and are still streaming, and the share downloads have
- * taken: a reading download holds its kind's limit until it declares its length.
+ * taken: a reading download holds its passed size, or else its kind's limit, until it declares
+ * its length.
  */
 let reserved = 0;
 let downloadReserved = 0;
@@ -58,11 +60,12 @@ const shownWaiting: (() => void)[] = [];
 /** Downloads waiting for their share and, unless they reuse a shown blob, a read: in click order. */
 type Turn = {
 	src: string;
-	kind: MediaKind;
+	/** The share a fresh read takes: the passed size, or else the kind's limit. */
+	share: Share;
 	/** False once the download's session or page is gone; it then leaves the queue. */
 	live: () => boolean;
 	drop: () => void;
-	start: (from: { shown: Blob } | { share: number }) => void;
+	start: (from: { shown: Blob } | { share: Share }) => void;
 };
 const turns: Turn[] = [];
 const shownBlob = (src: string) => [...holders].find((h) => h.src === src && h.blob)?.blob;
@@ -88,7 +91,7 @@ function admit() {
 		}
 		if (turn) {
 			const shown = shownBlob(turn.src);
-			const need = shown ? shown.size : mediaLimits[turn.kind];
+			const need = shown ? shown.size : turn.share.bytes;
 			const fits = (shown && downloads.includes(shown)) || pinned() + need <= downloadCap;
 			// A shown file goes first unless no download is reading, so neither can starve.
 			const read =
@@ -104,7 +107,7 @@ function admit() {
 					reads++;
 					downloadReads++;
 					downloadReserved += need;
-					turn.start({ share: need });
+					turn.start({ share: turn.share });
 				}
 				continue;
 			}
@@ -218,6 +221,18 @@ function declaredLength(headers: Headers) {
 	return value && /^\d+$/.test(value) ? Number(value) : Number.NaN;
 }
 
+/**
+ * A download's share of the downloads' cap: the size the page passed, which a response must not
+ * exceed, or else the kind's limit, which shrinks to the declared length.
+ */
+type Share = { bytes: number; sized: boolean };
+/** The share a passed size reserves: a non-negative safe integer within the kind's limit. */
+function shareOf(kind: MediaKind, size: number | undefined): Share {
+	const sized =
+		size !== undefined && Number.isSafeInteger(size) && size >= 0 && size <= mediaLimits[kind];
+	return sized ? { bytes: size, sized } : { bytes: mediaLimits[kind], sized };
+}
+
 /** The session a read belongs to, captured before it waits for a read. */
 const currentSession = () => sessionClient().bound()?.sessionId;
 
@@ -234,7 +249,7 @@ async function read(
 	signal: AbortSignal,
 	owner: Holder | Blob[] | null,
 	session: string | undefined,
-	share = { bytes: 0 },
+	share: Share = { bytes: 0, sized: false },
 ) {
 	const download = Array.isArray(owner);
 	const holder = download ? null : owner;
@@ -254,7 +269,13 @@ async function read(
 		// A file of unknown or malformed length may use the kind's whole limit.
 		const expected = Number.isFinite(declared) ? declared : limit;
 		if (download) {
-			// The share was the kind's limit; keep only the declared size.
+			// A passed size is the saved file's: a response past it, or without a length, could
+			// take more than the share, so it fails as a read the owner can retry.
+			if (share.sized && !(declared <= share.bytes)) {
+				await body.cancel().catch(() => {});
+				throw new TypeError("The file could not be read.");
+			}
+			// Keep only the declared size.
 			downloadReserved -= share.bytes - expected;
 			share.bytes = expected;
 			released();
@@ -387,11 +408,18 @@ const downloading = new Map<string, Promise<void>>();
 
 /**
  * Download a private file under its Gallery name, reusing a blob already shown on the page.
- * Downloads take their share and read in click order. The temporary link is revoked a minute
+ * Downloads take their share and read in click order: a saved image passes its `size`, and a
+ * download without a valid one takes its kind's limit. The temporary link is revoked a minute
  * after the click; until then its bytes count against the downloads' share. A remount stops a
  * download at once; one whose tab is leaving is dropped before it starts or saves nothing.
  */
-export function downloadPrivate(src: string, mime: string, kind: MediaKind, name: string) {
+export function downloadPrivate(
+	src: string,
+	mime: string,
+	kind: MediaKind,
+	name: string,
+	size?: number,
+) {
 	const client = sessionClient();
 	const started = client.remountKey;
 	const key = `${started}:${src}`;
@@ -409,10 +437,16 @@ export function downloadPrivate(src: string, mime: string, kind: MediaKind, name
 		let linked: Blob | null = null;
 		let url: string | null = null;
 		try {
-			const from = await enqueue<{ shown: Blob } | { share: number }, Turn>(
+			const from = await enqueue<{ shown: Blob } | { share: Share }, Turn>(
 				signal,
 				(start) => {
-					const turn: Turn = { src, kind, live, drop: () => controller.abort(), start };
+					const turn: Turn = {
+						src,
+						share: shareOf(kind, size),
+						live,
+						drop: () => controller.abort(),
+						start,
+					};
 					turns.push(turn);
 					return turn;
 				},
@@ -421,9 +455,7 @@ export function downloadPrivate(src: string, mime: string, kind: MediaKind, name
 			if ("shown" in from) linked = from.shown;
 			else {
 				// The blob joins the link list before the read releases its share, unless it stopped.
-				const blob = await read(src, mime, kind, signal, downloads, session, {
-					bytes: from.share,
-				});
+				const blob = await read(src, mime, kind, signal, downloads, session, from.share);
 				if (downloads.includes(blob)) linked = blob;
 			}
 			if (!linked || !live()) return;

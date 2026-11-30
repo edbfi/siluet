@@ -6,14 +6,25 @@ import {
 } from "#lib/components/media/private-media.ts";
 import { link, download as styles } from "./gallery-styles.ts";
 
-/** A Gallery Download link that reads the authenticated file and says so while it does. */
+/**
+ * A Gallery Download link that reads the authenticated file and says so while it does. An image
+ * passes its saved `size`, which its download reserves instead of the image limit.
+ */
 let {
 	src,
 	mime,
 	kind,
 	name,
 	label,
-}: { src: string; mime: string; kind: MediaKind; name: string; label: string } = $props();
+	size,
+}: {
+	src: string;
+	mime: string;
+	kind: MediaKind;
+	name: string;
+	label: string;
+	size?: number;
+} = $props();
 let phase = $state<"idle" | "pending" | "failed" | "unavailable">("idle");
 // The link itself offers the retry, so focus stays where the owner pressed.
 const text = $derived(
@@ -25,7 +36,7 @@ async function start(event: MouseEvent) {
 	if (phase === "pending") return;
 	phase = "pending";
 	try {
-		await downloadPrivate(src, mime, kind, name);
+		await downloadPrivate(src, mime, kind, name, size);
 		phase = "idle";
 	} catch (error) {
 		phase = error instanceof MediaUnavailable ? "unavailable" : "failed";

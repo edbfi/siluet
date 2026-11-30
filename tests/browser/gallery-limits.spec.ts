@@ -417,7 +417,7 @@ async function recordBrowserMemory() {
 	return peaks.sort((a, b) => b - a);
 }
 
-test("on /gallery, four 80 MiB images stay within the tab's read cap, and a third download waits for its share", async ({
+test("on /gallery, four 80 MiB images fit the tab's read cap, and three downloads read together while a fourth waits for a read", async ({
 	page,
 	browserName,
 }) => {
@@ -438,11 +438,12 @@ test("on /gallery, four 80 MiB images stay within the tab's read cap, and a thir
 			jobs.push(jobId);
 		}
 
-		// (a) Eviction: 320 MiB of tiles against the cap read from the built page.
+		// (a) 320 MiB of tiles against the cap read from the built page: all four fit, so nothing
+		// is evicted. Eviction is journey 4's, with three 8K tiles.
 		await page.addInitScript(watchReads);
 		await page.goto(`${origin}/gallery`);
 		const cap = Number(await page.locator("[data-read-cap]").getAttribute("data-read-cap"));
-		expect(cap).toBe(240 * MiB);
+		expect(cap).toBe(594 * MiB);
 		const tiles = page.getByRole("list", { name: "Saved media" }).locator("img");
 		await expect(tiles).toHaveCount(4);
 		const blobs = () =>
@@ -455,8 +456,8 @@ test("on /gallery, four 80 MiB images stay within the tab's read cap, and a thir
 				const { held, peak, ...counts } = (window as unknown as { __reads: ReadState }).__reads;
 				return { ...counts, held: held.size, peak };
 			});
-		// All four were read, the least recently visible gave way and its URL was revoked, nothing
-		// is still streaming, and three tiles hold their blobs. Only then is the peak final.
+		// All four were read, none gave way or was revoked, nothing is still streaming, and all four
+		// tiles hold their blobs. Only then is the peak final.
 		await expect
 			.poll(
 				async () => {
@@ -465,7 +466,7 @@ test("on /gallery, four 80 MiB images stay within the tab's read cap, and a thir
 				},
 				{ timeout: 60_000 },
 			)
-			.toEqual({ responses: 4, created: 4, revoked: 1, streaming: 0, held: 3, tiles: 3 });
+			.toEqual({ responses: 4, created: 4, revoked: 0, streaming: 0, held: 4, tiles: 4 });
 		expect((await reads()).peak).toBeLessThanOrEqual(cap);
 		if (browserName === "chromium")
 			test.info().annotations.push({
@@ -473,9 +474,8 @@ test("on /gallery, four 80 MiB images stay within the tab's read cap, and a thir
 				description: JSON.stringify(await recordBrowserMemory()),
 			});
 
-		// (b) The download share. Tiles and downloads read the same URL, so every tile read fails
+		// (b) The download reads. Tiles and downloads read the same URL, so every tile read fails
 		// first and its tile unmounts; only then do reads hold, and only later requests count.
-		await page.clock.install();
 		let mode: "fail" | "hold" = "fail";
 		const held: { path: string; release: () => void }[] = [];
 		await page.route(
@@ -491,25 +491,24 @@ test("on /gallery, four 80 MiB images stay within the tab's read cap, and a thir
 		await page.goto(`${origin}/gallery`);
 		await expect(page.getByText("File unavailable")).toHaveCount(4);
 		mode = "hold";
-		const links = jobs
-			.slice(0, 3)
-			.map((jobId) => page.getByRole("link", { name: `Download image ${jobId.slice(0, 8)}` }));
+		const links = jobs.map((jobId) =>
+			page.getByRole("link", { name: `Download image ${jobId.slice(0, 8)}` }),
+		);
 		const first = page.waitForEvent("download");
 		for (const link of links) await link.click();
-		await expect.poll(() => held.length).toBe(2);
-		await expect(links[2]).toHaveAttribute("aria-busy", "true");
-		await expect(page.getByText("Preparing download…")).toHaveCount(3);
+		// Each passes its saved 80 MiB, so three shares (240 MiB) fit the 337 MiB the downloads
+		// may pin, and three read together; the fourth waits for one of the downloads' three reads.
+		await expect.poll(() => held.length).toBe(3);
+		await expect(links[3]).toHaveAttribute("aria-busy", "true");
+		await expect(page.getByText("Preparing download…")).toHaveCount(4);
 		await page.waitForTimeout(1_000);
-		expect(held.map(({ path }) => path)).toEqual([0, 1].map((i) => `/gallery/${jobs[i]}/media`));
+		expect(held.map(({ path }) => path)).toEqual([0, 1, 2].map((i) => `/gallery/${jobs[i]}/media`));
 		held[0]?.release();
 		expect(identity(await readFile(await (await first).path()))).toEqual(expected(encodedBound));
 		await expect(links[0]).not.toHaveAttribute("aria-busy");
-		// Download 1's link still pins its 80 MiB until it is revoked a minute after the click.
-		await page.waitForTimeout(1_000);
-		expect(held).toHaveLength(2);
-		await page.clock.fastForward(60_001);
-		await expect.poll(() => held.length).toBe(3);
-		expect(held[2]?.path).toBe(`/gallery/${jobs[2]}/media`);
+		// Its read is free, and its link's 80 MiB still fits beside the fourth share: it reads now.
+		await expect.poll(() => held.length).toBe(4);
+		expect(held[3]?.path).toBe(`/gallery/${jobs[3]}/media`);
 		for (const read of held) read.release();
 		expect(studio.outbound).toEqual([]);
 	} finally {

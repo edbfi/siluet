@@ -98,6 +98,9 @@ test("a claimed save publishes one original image, then restart and removal stay
 		save_tries: 0,
 	});
 	expect((await gallery.list()).map((entry) => entry.jobId)).toEqual([jobId]);
+	// Each entry carries its saved size, which an image download reserves in the tab.
+	expect(await gallery.list()).toMatchObject([{ jobId, size: referencePng.length }]);
+	expect(await gallery.get(jobId)).toMatchObject({ jobId, size: referencePng.length });
 	expect(await galleryFiles()).toHaveLength(1);
 	await installation.close();
 	installation = await openRuntimeInstallation(directory);

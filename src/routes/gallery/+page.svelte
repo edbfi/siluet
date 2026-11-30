@@ -58,6 +58,7 @@ const unavailable = $state<Record<string, boolean>>({});
 							src={`${href}/media`}
 							mime={image.mime}
 							{kind}
+							size={kind === "image" ? image.size : undefined}
 							name={mediaFileName(image.jobId, image.mime)}
 							label={`Download ${kind} ${image.jobId.slice(0, 8)}`}
 						/>
