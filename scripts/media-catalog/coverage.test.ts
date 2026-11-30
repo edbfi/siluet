@@ -102,8 +102,9 @@ test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
-	// wan2.5-text-to-video and minimax-h3-image's edit, verified on the derived path.
-	expect(shipped).toHaveLength(16);
+	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
+	// derived path.
+	expect(shipped).toHaveLength(17);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -282,11 +283,12 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// duration and prompt are verified (−4). The four WebM rows' sixteen offered options return to
 	// pending with their keys' hold (+16).
 	// G6b T5: minimax-h3-image's edit qualifies more than 10 references, so its 11–16 tail and
-	// nano-banana-pro-edit's 11–14 leave (−2).
+	// nano-banana-pro-edit's 11–14 leave (−2). T8: ideogram-v4.6-edit qualifies second-role
+	// references, so both Ideogram edits' reference_image_urls items leave (−2).
 	expect(result.blocking.pending).toBe(
-		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16 - 2,
+		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16 - 2 - 2,
 	);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2 - 2);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -1007,9 +1009,14 @@ test("each reference edit key carries one reference-count item: its tail when el
 	]);
 	// A closed-absent edit covered from G6 offers its documented 1–5 whole: no item.
 	expect(references(result.items, "mai-image-2.7")).toEqual([]);
-	// Ideogram's second-role reference input waits for G6b, one item per edit key.
+	// Until ideogram-v4.6-edit qualifies it (T8), Ideogram's second-role reference input waits,
+	// one item per edit key.
+	const beforeT8 = coverage({
+		rows,
+		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
+	});
 	expect(
-		result.items
+		beforeT8.items
 			.filter((item) => item.option === "reference_image_urls" && item.provider === "poyo")
 			.map(({ model, operation, slice, state, reason }) => [
 				model,
@@ -1031,8 +1038,9 @@ test("each reference edit key carries one reference-count item: its tail when el
 	// and a row whose notes no longer bind keeps it.
 	const second = (items: readonly CoverageItem[]) =>
 		items.filter((item) => item.option === "reference_image_urls" && item.provider === "poyo");
-	const roles = [...qualifiedClasses(), secondRoleClass];
-	expect(second(coverage({ rows, qualified: roles }).items)).toEqual([]);
+	const roles = qualifiedClasses();
+	expect(roles).toContain(secondRoleClass);
+	expect(second(result.items)).toEqual([]);
 	const unbound = rows.map(({ guides: _guides, ...row }) => row);
 	expect(second(coverage({ rows: unbound, qualified: roles }).items)).toHaveLength(2);
 	// Verified keys offer their documented maximum, and mask edits stay with Phase 3.
@@ -1209,10 +1217,21 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G6b's figure so far: 1930, and without minimax's registration its two tails return", () => {
+test("G6b's figure: 1928, and without each registration its two items return", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
-	expect(result.tagBlocking).toBe(1930);
-	expect(result.blocking).toMatchObject({ pending: 1672, envelope: 17, withoutPath: 241 });
+	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
+	expect(result.tagBlocking).toBe(1928);
+	expect(result.blocking).toMatchObject({ pending: 1670, envelope: 17, withoutPath: 241 });
+	const unqualified = coverage({
+		rows,
+		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
+	});
+	expect(unqualified.tagBlocking).toBe(result.tagBlocking + 2);
+	expect(
+		unqualified.items
+			.filter((item) => item.option === "reference_image_urls" && item.provider === "poyo")
+			.map(({ model }) => model),
+	).toEqual(["ideogram-v4.5-edit", "ideogram-v4.6-edit"]);
 	const unregistered = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== manyReferencesClass),

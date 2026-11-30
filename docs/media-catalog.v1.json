@@ -51,6 +51,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
 			"optionCoverage": "partial"
 		},
+		"ideogram-v4.6-edit-references": {
+			"addedSinceBaseline": true,
+			"review": "derived closed-absent reference edit after the D4 acknowledgement: one source image and 0–4 reference images that guide the style or content, public image URLs or local JPEG and PNG files, prompt, context window, edit precision, quality, size, background and an optional seed, unknown price",
+			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
+			"optionCoverage": "partial"
+		},
 		"wan3.0-text-to-video-generate": {
 			"addedSinceBaseline": true,
 			"review": "derived declared text-to-video row: prompt up to 20,000 code points, aspect ratio (adaptive held), audio, 2–30 seconds, resolution and an optional seed, unknown price",
@@ -685,6 +691,7 @@
 					"operations": ["reference-image-edit", "mask-image-edit", "localized-mask-image-edit"],
 					"contract": "documented",
 					"sources": ["ideogram-v4-6-edit"],
+					"support": { "reference-image-edit": "ideogram-v4.6-edit-references" },
 					"catalogCategory": "image",
 					"d4": "closed-absent",
 					"variant": "Localized mode requires edit_precision: high, context_window: auto and mask_url."

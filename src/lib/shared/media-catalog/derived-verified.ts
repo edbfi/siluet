@@ -53,6 +53,19 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
 	{
+		// A second-role reference input (`reference_image_urls`, 0–4 URLs or local files) beside one
+		// source image on Poyo.ai image edits (G6b), after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "ideogram-v4.6-edit",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["second-role reference"],
+		profile: "ideogram-v4.6-edit-references",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
 		// Booleans (`audio`) and optional integer `seed` on Poyo.ai text-to-video (G7).
 		key: {
 			provider: "poyo",
