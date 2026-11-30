@@ -14,8 +14,9 @@ import h3Contract from "./h3-max-contract.json";
 const numberToken = Symbol("JSON number token");
 const resolutions = ["1K", "1.5K", "2K"] as const;
 const models = ["z-image", "seedream-5.5", "h3-max"] as const;
-// Siluet offers these H3 resolutions. 1080p stays pending qualification.
-const h3Resolutions = ["480p", "768p"] as const;
+// Every H3 Max resolution Poyo.ai bills and Siluet offers. At a revision already published
+// without 1080p, publish.sh keeps the published rate until the next revision.
+const h3Resolutions = ["480p", "768p", "1080p"] as const;
 
 type Model = (typeof models)[number];
 type Unavailable = { kind: "unavailable" };
@@ -241,15 +242,12 @@ function seedreamRate(row: Record<string, unknown>): ModelRate<"seedream-5.5"> {
 }
 
 // Reviewed text-mode rule at the pinned revision: duration × per-second rate, with zero
-// reference tokens outside reference mode. Siluet publishes only the resolutions it offers.
+// reference tokens outside reference mode.
 function h3MaxRate(row: Record<string, unknown>): ModelRate<"h3-max"> {
 	const billing = row.billing;
 	if (!isPricingRecord(billing)) throw new ModelDrift("The catalog H3 Max billing is missing.");
 	const { resolution_credits_per_second: rates, ...rule } = billing;
-	if (
-		!matchesInputSchema(rule, h3Contract.billingRule) ||
-		!hasKeys(rates, [...h3Resolutions, "1080p"])
-	)
+	if (!matchesInputSchema(rule, h3Contract.billingRule) || !hasKeys(rates, h3Resolutions))
 		throw new ModelDrift("The catalog H3 Max per-second billing rule changed.");
 	const resolutions: Record<string, string> = {};
 	for (const resolution of h3Resolutions) resolutions[resolution] = credits(rates[resolution]);

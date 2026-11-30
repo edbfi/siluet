@@ -190,7 +190,7 @@ test("collects the whole supported set with exact decimals and the path commit d
 			},
 			"h3-max": {
 				kind: "per-second-by-resolution",
-				resolutions: { "480p": "10", "768p": "16" },
+				resolutions: { "480p": "10", "768p": "16", "1080p": "32" },
 			},
 		},
 	});

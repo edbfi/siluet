@@ -180,27 +180,46 @@ else
 fi
 
 if [[ $provider == poyo && -n $old_v2 && -n $old_basis ]]; then
-  # Derived rates follow main's queue, but readers refuse a revision that loses a rate. At the
-  # same revision, keep each published rate its paired basis binds and the candidate dropped.
+  # Readers refuse a revision that loses or changes a rate. At the same revision, while the
+  # published basis pairs with the published feed, keep each published rate that
+  # - its basis binds and the candidate dropped (main no longer derives it), with its digest, or
+  # - neither basis binds and the candidate only extends: the same kind, every leaf kept with its
+  #   value, keys only added (h3-max's 1080p waits for the next revision).
+  # Anything else still fails order.jq.
   carried=$(jq -c --slurpfile old "$work/previous-v2.json" \
-    --slurpfile old_basis "$work/previous-basis.json" \
+    --slurpfile old_basis "$work/previous-basis.json" --slurpfile basis "$work/basis.json" \
     --arg old_sha "$(sha256_body "$work/previous-v2.json")" '
+    def extends($old):
+      . as $new
+      | .kind == $old.kind and . != $old
+        and ($old | [paths(scalars)] | all(. as $path
+          | (try ($new | getpath($path)) catch null) == ($old | getpath($path))));
     if .revision == $old[0].revision and $old_basis[0].revision == .revision
       and $old_basis[0].feedSha256 == $old_sha then
-      . as $new
-      | [$old_basis[0].digests | keys[]
-        | select(. as $key | ($new.rates | has($key) | not) and ($old[0].rates | has($key)))]
-    else [] end' "$work/candidate.json")
-  if [[ $carried != '[]' ]]; then
-    jq -c --slurpfile old "$work/previous-v2.json" --argjson keys "$carried" \
+      .rates as $rates | $old[0].rates as $published
+      | $old_basis[0].digests as $bound | $basis[0].digests as $digests
+      | {
+          dropped: [$bound | keys[]
+            | select(. as $key | ($rates | has($key) | not) and ($published | has($key)))],
+          extended: [$published | keys[]
+            | select(. as $key | ($bound | has($key) | not) and ($digests | has($key) | not)
+              and ($rates | has($key)) and ($rates[$key] | extends($published[$key])))]
+        }
+    else {dropped: [], extended: []} end' "$work/candidate.json")
+  keys=$(jq -c '.dropped + .extended' <<<"$carried")
+  if [[ $keys != '[]' ]]; then
+    # Both carries merge before the one feed digest the basis records.
+    jq -c --slurpfile old "$work/previous-v2.json" --argjson keys "$keys" \
       '.rates += ($old[0].rates | with_entries(select(.key as $key | $keys | index($key))))' \
       "$work/candidate.json" | canonical_feed providers/poyo/publish-v2.jq 65536 >"$work/merged.json"
     mv "$work/merged.json" "$work/candidate.json"
-    jq -c --slurpfile old_basis "$work/previous-basis.json" --argjson keys "$carried" \
+    jq -c --slurpfile old_basis "$work/previous-basis.json" --argjson carried "$carried" \
       --arg sha "$(sha256_body "$work/candidate.json")" '
-      .digests += ($old_basis[0].digests | with_entries(select(.key as $key | $keys | index($key))))
+      .digests += ($old_basis[0].digests
+        | with_entries(select(.key as $key | $carried.dropped | index($key))))
       | .feedSha256 = $sha' "$work/basis.json" | canonical_basis >"$work/merged.json"
     mv "$work/merged.json" "$work/basis.json"
+    report "Pricing carried" "PoYo rates kept at the same revision: $(jq -r 'join(", ")' <<<"$keys")."
   fi
 fi
 
