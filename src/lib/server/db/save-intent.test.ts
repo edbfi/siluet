@@ -5,7 +5,7 @@ import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory
 import { type ImageJob, imageJobStore } from "./image-job-store";
 import { type Installation, openInstallation } from "./installation";
 import { providerStore } from "./provider-store";
-import { saveIntentStore } from "./save-intent";
+import { saveBackoff, saveIntentStore, saveTryLimit } from "./save-intent";
 
 let directory: string;
 let installation: Installation;
@@ -176,7 +176,7 @@ test("a worker pass clears only claims that belong to no running attempt", async
 	expect(await row("stale")).toMatchObject({ save_attempt: null, save_due: now });
 });
 
-test("startup clears abandoned attempts and keeps their intent, tries and holds", async () => {
+test("a pass with no running attempt clears every claim and keeps its intent, tries and holds", async () => {
 	const saves = saveIntentStore(installation);
 	await insert(
 		"job",
@@ -184,7 +184,7 @@ test("startup clears abandoned attempts and keeps their intent, tries and holds"
 		sql`UPDATE image_job SET save_due=${now}, save_tries=2 WHERE id='job'`,
 	);
 	await saves.claim("job", "crashed", now);
-	await saves.clearAbandoned();
+	await saves.clearAbandoned([]);
 	expect(await row("job")).toEqual({
 		save_due: now,
 		save_hold: null,
@@ -210,6 +210,113 @@ test("startup clears abandoned attempts and keeps their intent, tries and holds"
 	await saves.claim("expiring", "token", now);
 	expect(await saves.expire("expiring", "token", now)).toBe("done");
 	expect(await row("expiring")).toMatchObject({ save_due: null, save_hold: null });
+});
+
+test("a claim that survives to startup counts one try and defers by the save backoff", async () => {
+	const saves = saveIntentStore(installation);
+	expect(saveBackoff).toEqual([30_000, 120_000]);
+	expect(saveTryLimit).toBe(3);
+	const later = now + 600_000;
+	const cases = {
+		first: sql`UPDATE image_job SET save_due=${now}, save_attempt='a' WHERE id='first'`,
+		second: sql`UPDATE image_job SET save_due=${now}, save_tries=1, save_attempt='b' WHERE id='second'`,
+		// A claim whose intent has no due time still counts and becomes due after the backoff.
+		undue: sql`UPDATE image_job SET save_due=NULL, save_attempt='c' WHERE id='undue'`,
+		// A later due time, such as a Retry-After, is kept.
+		later: sql`UPDATE image_job SET save_due=${later}, save_attempt='d' WHERE id='later'`,
+		unclaimed: sql`UPDATE image_job SET save_due=${now}, save_tries=1 WHERE id='unclaimed'`,
+	};
+	for (const [id, setup] of Object.entries(cases)) await insert(id, "completed", setup);
+	await saves.recoverCrashed(now);
+	expect(await row("first")).toEqual({
+		save_due: now + 30_000,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 1,
+	});
+	expect(await row("second")).toEqual({
+		save_due: now + 120_000,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 2,
+	});
+	expect(await row("undue")).toEqual({
+		save_due: now + 30_000,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 1,
+	});
+	expect(await row("later")).toMatchObject({ save_due: later, save_tries: 1, save_attempt: null });
+	expect(await row("unclaimed")).toEqual({
+		save_due: now,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 1,
+	});
+	// A custom backoff applies in the same way.
+	await run(sql`UPDATE image_job SET save_attempt='e' WHERE id='first'`);
+	await saves.recoverCrashed(now, [5, 7]);
+	expect(await row("first")).toMatchObject({ save_due: now + 30_000, save_tries: 2 });
+	await run(sql`UPDATE image_job SET save_due=${now}, save_attempt='f' WHERE id='unclaimed'`);
+	await saves.recoverCrashed(now, [5, 7]);
+	expect(await row("unclaimed")).toMatchObject({ save_due: now + 7, save_tries: 2 });
+});
+
+test("the third crashed claim shows Download failed, tries never pass the limit, and retry resets them", async () => {
+	const saves = saveIntentStore(installation);
+	await insert("job", "completed", sql`UPDATE image_job SET save_due=${now} WHERE id='job'`);
+	for (const tries of [1, 2]) {
+		expect(await saves.claim("job", `crash-${tries}`, now + 10 ** 6)).toBeTruthy();
+		await saves.recoverCrashed(now);
+		expect(await row("job")).toMatchObject({ save_hold: null, save_tries: tries });
+	}
+	expect(await saves.claim("job", "crash-3", now + 10 ** 6)).toBeTruthy();
+	await saves.recoverCrashed(now);
+	expect(await row("job")).toEqual({
+		save_due: null,
+		save_hold: "failed",
+		save_attempt: null,
+		save_tries: 3,
+	});
+	// A claimed row already at the limit, as the CHECK allows, stays at 3.
+	await insert(
+		"limit",
+		"completed",
+		sql`UPDATE image_job SET save_due=${now}, save_tries=3, save_attempt='x' WHERE id='limit'`,
+	);
+	await saves.recoverCrashed(now);
+	expect(await row("limit")).toEqual({
+		save_due: null,
+		save_hold: "failed",
+		save_attempt: null,
+		save_tries: 3,
+	});
+	expect(await saves.retry("job", now)).toBe(true);
+	expect(await row("job")).toEqual({
+		save_due: now,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
+});
+
+test("a held claim loses its claim at startup and keeps its hold and tries", async () => {
+	const saves = saveIntentStore(installation);
+	for (const hold of ["removed", "unsupported"] as const)
+		await insert(
+			hold,
+			"completed",
+			sql`UPDATE image_job SET save_due=NULL, save_hold=${hold}, save_tries=2, save_attempt='held'
+				WHERE id=${hold}`,
+		);
+	await saves.recoverCrashed(now);
+	for (const hold of ["removed", "unsupported"] as const)
+		expect(await row(hold)).toEqual({
+			save_due: null,
+			save_hold: hold,
+			save_attempt: null,
+			save_tries: 2,
+		});
 });
 
 test("expiry needs both the attempt's token and an expired link", async () => {

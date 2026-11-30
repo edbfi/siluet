@@ -251,7 +251,7 @@ test("a #37 installation upgrades to automatic Save intents and holds, then save
 			});
 			const gallery = galleryStorage(upgraded);
 			await gallery.recover();
-			await saveIntentStore(upgraded).clearAbandoned();
+			await saveIntentStore(upgraded).recoverCrashed(now);
 			await jobs.resume();
 			autoSave = createAutoSave(upgraded, {
 				readForSave: jobs.readForSave,
@@ -644,7 +644,7 @@ test("refused MP4 clips are re-armed once and save with one status read and no P
 					},
 				});
 				await galleryStorage(installation).recover();
-				await saveIntentStore(installation).clearAbandoned();
+				await saveIntentStore(installation).recoverCrashed(now);
 				await jobs.resume();
 				autoSave = createAutoSave(installation, {
 					readForSave: jobs.readForSave,
@@ -970,7 +970,7 @@ function upgradeHarness(
 				},
 			});
 			await galleryStorage(installation).recover();
-			await saveIntentStore(installation).clearAbandoned();
+			await saveIntentStore(installation).recoverCrashed(state.now);
 			await jobs.resume();
 			autoSave = createAutoSave(installation, {
 				readForSave: jobs.readForSave,

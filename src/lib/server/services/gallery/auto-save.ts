@@ -8,7 +8,7 @@ import {
 	type SaveHold,
 } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
-import { saveIntentStore, saveTryLimit } from "../../db/save-intent";
+import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { SaveRead } from "../jobs/tracking";
 import { downloadVideo, type VideoDelivery } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
@@ -72,7 +72,7 @@ export function createAutoSave(
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
 		verify = verifyImage,
-		backoff = [30_000, 120_000],
+		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
 	}: AutoSaveDependencies,
 ) {
@@ -175,7 +175,7 @@ export function createAutoSave(
 		const token = crypto.randomUUID();
 		const done = attempt(job.id, token)
 			// A failed database write gives the claim back so the intent is claimable or retryable
-			// again; startup clears it if this write fails too. It looks again only after a delay,
+			// again; if this write fails too, the next pass clears it, or startup counts it as a try. It looks again only after a delay,
 			// so a failing database is not retried in a loop and a quiet one is not left waiting.
 			.catch(() =>
 				saves
@@ -248,7 +248,7 @@ export function createAutoSave(
 	}
 
 	return {
-		/** Start (or look again) after startup recovery cleared abandoned attempts. */
+		/** Start (or look again) after startup recovery counted crashed attempts. */
 		start() {
 			started = true;
 			wake();

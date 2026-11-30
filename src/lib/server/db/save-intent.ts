@@ -10,6 +10,8 @@ import type { Installation } from "./installation";
 
 /** Failed downloads before a job shows Download failed. */
 export const saveTryLimit = 3;
+/** Delays before the second and third try of a failed download. */
+export const saveBackoff: readonly [number, number] = [30_000, 120_000];
 
 /** An outcome the claimed attempt recorded, or `fenced` when Remove or restart took it back. */
 export type SaveOutcome = "done" | "fenced";
@@ -96,11 +98,34 @@ export function saveIntentStore({ use }: Installation) {
 			return settle(id, token, sql`save_due=save_due`);
 		},
 		/**
-		 * Clear every claim except those of attempts still running in this process. At startup that
-		 * is every claim, since an earlier process's attempts ended with it; each worker pass also
-		 * clears a claim whose release failed.
+		 * Startup: every claim left behind belongs to a process that stopped without releasing it,
+		 * so its save counts one try, as a failed download does (D9). A clean shutdown released its
+		 * claims and counts nothing. A held claim (Remove, or a refused file) only loses its claim.
 		 */
-		clearAbandoned(running: readonly string[] = []) {
+		recoverCrashed(now: number, backoff: readonly [number, number] = saveBackoff) {
+			const tries = sql`MIN(save_tries+1,${saveTryLimit})`;
+			return use((db) =>
+				db.transaction(
+					async (tx) => {
+						await tx.run(sql`UPDATE image_job SET save_attempt=NULL, save_tries=${tries},
+							save_hold=CASE WHEN ${tries}>=${saveTryLimit} THEN 'failed' ELSE NULL END,
+							save_due=CASE WHEN ${tries}>=${saveTryLimit} THEN NULL
+								ELSE MAX(COALESCE(save_due,0),
+									${now}+CASE ${tries} WHEN 1 THEN ${backoff[0]} ELSE ${backoff[1]} END) END
+							WHERE save_attempt IS NOT NULL AND save_hold IS NULL`);
+						await tx.run(
+							sql`UPDATE image_job SET save_attempt=NULL WHERE save_attempt IS NOT NULL`,
+						);
+					},
+					{ behavior: "immediate" },
+				),
+			);
+		},
+		/**
+		 * A worker pass clears every claim except those of attempts still running in this process:
+		 * a claim whose release failed. It never counts a try.
+		 */
+		clearAbandoned(running: readonly string[]) {
 			const keep = running.length
 				? sql` AND save_attempt NOT IN (${sql.join(
 						running.map((token) => sql`${token}`),
