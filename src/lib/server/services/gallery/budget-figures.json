@@ -1,16 +1,86 @@
 {
-	"note": "Each runner's peak RSS in MiB per budget scenario (D5), from the GALLERY-BUDGET lines that budget.test.ts printed in CI run 46160075711 on head a213fe1c, Bun 1.4.5, one run each. budgets.ts sets each ceiling at 1.5 × the worse runner, rounded up to 32 MiB. The x64 runner (checks) runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output and GitHub shows job summaries only to signed-in viewers.",
-	"run": { "id": 46160075711, "head": "a213fe1c", "bun": "1.4.5" },
+	"note": "Each runner's peak RSS in MiB per budget scenario (D5), from the GALLERY-BUDGET lines that budget.test.ts printed in CI run 46160075711 on head a213fe1c, Bun 1.4.5, one run each. budgets.ts sets each ceiling at 1.5 × the worse runner, rounded up to 32 MiB. The x64 runner (checks) runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output and GitHub shows job summaries only to signed-in viewers. G13b added the 8K profile's scenarios and re-pointed reads, combined and verification25; until a CI run records them, each takes its provisional ceiling, twice its local peak, and the runners' figures for those three describe G13's compositions.",
+	"run": {
+		"id": 46160075711,
+		"head": "a213fe1c",
+		"bun": "1.4.5"
+	},
 	"scenarios": {
-		"current": { "scenario": "save", "fixture": "current" },
-		"png20": { "scenario": "save", "fixture": "png20" },
-		"jpeg20": { "scenario": "save", "fixture": "jpeg20" },
-		"webp20": { "scenario": "save", "fixture": "webp20" },
-		"png16": { "scenario": "save", "fixture": "png16" },
-		"verification25": { "scenario": "save", "fixture": "verification25" },
-		"saves": { "scenario": "saves" },
-		"reads": { "scenario": "reads" },
-		"combined": { "scenario": "combined" }
+		"current": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "current"
+		},
+		"png20": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "png20"
+		},
+		"jpeg20": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "jpeg20"
+		},
+		"webp20": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "webp20"
+		},
+		"png16": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "png16"
+		},
+		"verification25": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "jpegVerification25"
+		},
+		"saves": {
+			"scenario": "saves",
+			"profile": "standard",
+			"fixtures": ["webp20", "webp20"]
+		},
+		"png67": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "png67"
+		},
+		"png16at67": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "png16at67"
+		},
+		"adam7at67": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "adam7at67"
+		},
+		"verification84": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "verification84"
+		},
+		"saves67": {
+			"scenario": "saves",
+			"profile": "8k",
+			"fixtures": ["png67", "png67"]
+		},
+		"reads": {
+			"scenario": "reads",
+			"profile": "8k",
+			"fixtures": ["png67"]
+		},
+		"combined": {
+			"scenario": "combined",
+			"profile": "8k",
+			"fixtures": ["png67", "adam7at67", "png67", "cleanupJpeg"]
+		},
+		"combined16": {
+			"scenario": "combined",
+			"profile": "8k",
+			"fixtures": ["png67", "png16at67", "png67", "cleanupJpeg"]
+		}
 	},
 	"runners": {
 		"linux-arm64": {
@@ -40,6 +110,45 @@
 				"reads": 365,
 				"combined": 540
 			}
+		}
+	},
+	"provisional": {
+		"note": "The worse of two local runs of budget.test.ts's scenarios on a shared aarch64 Linux host (8 cores, 11.5 GiB) with Bun 1.4.5 on 2026-11-30; reads measured 883 and 1,390 MiB, depending on when the collector ran. Each provisional ceiling is twice its local peak, until a recorded CI run replaces it.",
+		"localPeakMiB": {
+			"verification25": 137,
+			"png67": 695,
+			"png16at67": 293,
+			"adam7at67": 776,
+			"verification84": 466,
+			"saves67": 978,
+			"reads": 1390,
+			"combined": 1694,
+			"combined16": 1437
+		},
+		"ceilingMiB": {
+			"verification25": 274,
+			"png67": 1390,
+			"png16at67": 586,
+			"adam7at67": 1552,
+			"verification84": 932,
+			"saves67": 1956,
+			"reads": 2780,
+			"combined": 3388,
+			"combined16": 2874
+		}
+	},
+	"verifyMs": {
+		"note": "Each 8K verification's time in ms from the same local runs, the slower of the two: alone (stagesMs.verify) and under contention (verify1, verify2 in order, from the run with the slower verification). The 8K profile's verifySeconds must be at least ⌈3 × the slowest ÷ 1000⌉.",
+		"alone": {
+			"png67": 300,
+			"png16at67": 1596,
+			"adam7at67": 2578,
+			"verification84": 795
+		},
+		"contended": {
+			"saves67": [472, 300],
+			"combined": [819, 4045],
+			"combined16": [2335, 2162]
 		}
 	}
 }

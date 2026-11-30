@@ -5,6 +5,7 @@ import {
 	type GalleryBounds,
 	generateGalleryBounds,
 } from "../../../../../tests/fixtures/gallery-bounds";
+import { largeImageLimits } from "../../../shared/gallery/limits";
 import figures from "./budget-figures.json";
 import { rssCeilingsMiB } from "./budgets";
 
@@ -20,15 +21,19 @@ const fixtures = [
 	"jpeg20",
 	"webp20",
 	"png16",
-	"verification25",
-	"encodedBound",
+	"jpegVerification25",
 	"cleanupJpeg",
+	// G13b's 8K profile.
+	"png67",
+	"png16at67",
+	"adam7at67",
+	"verification84",
 ] as const;
 let bounds: GalleryBounds<(typeof fixtures)[number]>;
 
 beforeAll(async () => {
 	bounds = await generateGalleryBounds(fixtures);
-}, 60_000);
+}, 120_000);
 afterAll(() => bounds?.remove(), 60_000);
 
 // Linux carries a spawning process's peak RSS into a child spawned straight from it, so this
@@ -39,8 +44,13 @@ const isolated = ["sh", "-c", '"$@"; exit $?', "sh"];
 // The harness's one line: this prefix, then the scenario's JSON figures.
 const prefix = "GALLERY-BUDGET ";
 
-async function measure(scenario: string, paths: string[], env: Record<string, string> = {}) {
-	const child = Bun.spawn([...isolated, process.execPath, harness, scenario, ...paths], {
+async function measure(
+	scenario: string,
+	profile: string,
+	paths: string[],
+	env: Record<string, string> = {},
+) {
+	const child = Bun.spawn([...isolated, process.execPath, harness, scenario, profile, ...paths], {
 		// In CI each run also appends its line to the job summary.
 		env: { ...process.env, ...env },
 		stdout: "pipe",
@@ -59,27 +69,48 @@ async function measure(scenario: string, paths: string[], env: Record<string, st
 	return { text, result: JSON.parse(text.slice(prefix.length)) };
 }
 
-test("each ceiling is 1.5 × the worse CI runner's recorded peak, rounded up to 32 MiB", () => {
-	const runners = Object.values(figures.runners);
-	const scenarios = Object.keys(figures.scenarios) as (keyof typeof figures.scenarios)[];
+test("each ceiling is its provisional figure, or 1.5 × the worse CI runner's recorded peak rounded up to 32 MiB", () => {
+	const runners = Object.values(figures.runners).map(
+		(runner) => runner.peakMiB as Record<string, number | undefined>,
+	);
+	const provisional: Record<string, number | undefined> = figures.provisional.ceilingMiB;
+	const scenarios = Object.keys(figures.scenarios);
 	const derived = Object.fromEntries(
 		scenarios.map((scenario) => {
-			const worst = Math.max(...runners.map((runner) => runner.peakMiB[scenario]));
+			// A scenario G13b added or re-pointed is not recorded yet: twice its local peak (G13b T4).
+			const ceiling = provisional[scenario];
+			if (ceiling !== undefined) return [scenario, ceiling];
+			const worst = Math.max(...runners.map((runner) => runner[scenario] ?? Number.NaN));
 			return [scenario, Math.ceil((1.5 * worst) / 32) * 32];
 		}),
 	);
-	for (const runner of runners)
-		expect(Object.keys(runner.peakMiB).sort()).toEqual([...scenarios].sort());
+	for (const [scenario, ceiling] of Object.entries(derived))
+		expect(Number.isInteger(ceiling), scenario).toBe(true);
+	for (const [scenario, peak] of Object.entries(figures.provisional.localPeakMiB))
+		expect(provisional[scenario], scenario).toBe(2 * peak);
+	expect(Object.keys(figures.provisional.ceilingMiB).sort()).toEqual(
+		Object.keys(figures.provisional.localPeakMiB).sort(),
+	);
 	expect<Record<string, number>>(rssCeilingsMiB).toEqual(derived);
+});
+
+test("the 8K profile's verify timeout covers three times its slowest recorded verification", () => {
+	const { alone, contended } = figures.verifyMs;
+	const worst = Math.max(...Object.values(alone), ...Object.values(contended).flat());
+	expect(largeImageLimits.verifySeconds).toBeGreaterThanOrEqual(Math.ceil((3 * worst) / 1000));
+	// Every 8K scenario's verifications are recorded, alone and under contention.
+	expect(Object.keys(alone).sort()).toEqual(["adam7at67", "png16at67", "png67", "verification84"]);
+	expect(Object.keys(contended).sort()).toEqual(["combined", "combined16", "saves67"]);
 });
 
 test("a save at today's bound reports its calibrated peak within the ceiling, and appends it to the job summary", async () => {
 	const summary = join(bounds.directory, "summary.md");
-	const { text, result } = await measure("save", [bounds.files.current.path], {
+	const { text, result } = await measure("save", "standard", [bounds.files.current.path], {
 		GITHUB_STEP_SUMMARY: summary,
 	});
 	expect(result).toMatchObject({
 		scenario: "save",
+		profile: "standard",
 		files: ["current"],
 		outcomes: ["saved"],
 		runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
@@ -99,63 +130,97 @@ test("a save at today's bound reports its calibrated peak within the ceiling, an
 	if (process.env.GITHUB_STEP_SUMMARY) await appendFile(process.env.GITHUB_STEP_SUMMARY, appended);
 }, 60_000);
 
-test("an unknown scenario fails before measuring", async () => {
-	await expect(measure("unknown", [bounds.files.current.path])).rejects.toThrow("Unknown scenario");
+test("an unknown scenario or profile fails before measuring", async () => {
+	await expect(measure("unknown", "standard", [bounds.files.current.path])).rejects.toThrow(
+		"Unknown scenario",
+	);
+	await expect(measure("save", "huge", [bounds.files.current.path])).rejects.toThrow(
+		"Unknown profile",
+	);
 }, 60_000);
 
-// Each scenario at G13's bounds (catalog engine spec, "Gallery size limits"), one at a time.
+// Each save scenario, one at a time: G13's bounds on the standard profile, and G13b's on the
+// 8K profile (catalog engine spec, "Gallery size limits").
 test.each([
-	["png20", "saved"],
-	["jpeg20", "saved"],
-	["webp20", "saved"],
-	["png16", "saved"],
+	["png20", "png20", "standard", "saved"],
+	["jpeg20", "jpeg20", "standard", "saved"],
+	["webp20", "webp20", "standard", "saved"],
+	["png16", "png16", "standard", "saved"],
 	// A complete 25 MP image is classified, then held as unsupported.
-	["verification25", "unsupported"],
+	["verification25", "jpegVerification25", "standard", "unsupported"],
+	["png67", "png67", "8k", "saved"],
+	["png16at67", "png16at67", "8k", "saved"],
+	["adam7at67", "adam7at67", "8k", "saved"],
+	// A complete PNG of 1.25 × 8192² is classified, then held.
+	["verification84", "verification84", "8k", "unsupported"],
 ] as const)(
-	"one save of %s stays within its ceiling",
-	async (fixture, outcome) => {
-		const { result } = await measure("save", [bounds.files[fixture].path]);
+	"one save in the %s scenario stays within its ceiling",
+	async (scenario, fixture, profile, outcome) => {
+		expect(figures.scenarios[scenario]).toMatchObject({ scenario: "save", profile, fixture });
+		const { result } = await measure("save", profile, [bounds.files[fixture].path]);
+		expect(result.profile).toBe(profile);
 		expect(result.files).toEqual([fixture]);
 		expect(result.outcomes).toEqual([outcome]);
-		expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB[fixture]);
+		expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB[scenario]);
 	},
 	60_000,
 );
 
-test("two saves through the worker overlap their transfers and verify one at a time within the ceiling", async () => {
-	const { webp20 } = bounds.files;
-	const { result } = await measure("saves", [webp20.path, webp20.path]);
-	expect(result.outcomes).toEqual(["saved", "saved"]);
-	// The production caps: both transfers ran together, and only one verification at a time.
-	expect(result.concurrency).toEqual({ transfers: 2, verifications: 1 });
-	expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB.saves);
-}, 60_000);
+test.each([
+	["saves", "webp20", "standard"],
+	["saves67", "png67", "8k"],
+] as const)(
+	"two saves through the worker in the %s scenario overlap their transfers and verify one at a time within the ceiling",
+	async (scenario, fixture, profile) => {
+		const file = bounds.files[fixture];
+		const { result } = await measure("saves", profile, [file.path, file.path]);
+		expect(result.outcomes).toEqual(["saved", "saved"]);
+		// The production caps: both transfers ran together, and only one verification at a time.
+		expect(result.concurrency).toEqual({ transfers: 2, verifications: 1 });
+		// Each verification is timed, so verify under contention is measured.
+		expect(Object.keys(result.stagesMs).sort()).toEqual(["saves", "total", "verify1", "verify2"]);
+		expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB[scenario]);
+	},
+	60_000,
+);
 
-test("four Gallery reads of an 80 MiB file hold two buffers within the ceiling", async () => {
-	const { encodedBound } = bounds.files;
-	const { result } = await measure("reads", [encodedBound.path]);
+test("four Gallery reads of a 257 MiB 8K file hold two buffers within the ceiling", async () => {
+	const { png67 } = bounds.files;
+	const { result } = await measure("reads", "8k", [png67.path]);
 	expect(result.outcomes).toEqual(["read", "read", "read", "read"]);
 	expect(result.concurrency).toEqual({ reads: 2 });
 	expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB.reads);
 }, 60_000);
 
-test("two transfers, one verification, two held reads, one cleanup and the buffers of two finished reads stay within the combined ceiling", async () => {
-	const { webp20, encodedBound, cleanupJpeg } = bounds.files;
-	const { result } = await measure("combined", [
-		webp20.path,
-		webp20.path,
-		encodedBound.path,
-		cleanupJpeg.path,
-	]);
-	// Two reads finished before the saves began, and their buffers were left for the collector;
-	// two more were held throughout.
-	expect(result.outcomes).toEqual(["saved", "saved", "read", "read", "read", "read", "prepared"]);
-	// The cleanup decoded while a verification ran and both held read buffers were held.
-	expect(result.concurrency).toEqual({
-		transfers: 2,
-		verifications: 1,
-		reads: 2,
-		overlapped: true,
-	});
-	expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB.combined);
-}, 60_000);
+// `combined` saves an 8K stored PNG and an Adam7 8K PNG; `combined16`, a diagnostic, saves a
+// 16-bit 8K PNG in the Adam7 file's place, so a run shows whether Adam7 alone crosses a line.
+test.each([
+	["combined", "adam7at67"],
+	["combined16", "png16at67"],
+] as const)(
+	"two 8K transfers, one verification, two held 8K reads, one cleanup and two finished reads' buffers stay within the %s ceiling",
+	async (scenario, second) => {
+		const { png67, cleanupJpeg } = bounds.files;
+		const { result } = await measure("combined", "8k", [
+			png67.path,
+			bounds.files[second].path,
+			png67.path,
+			cleanupJpeg.path,
+		]);
+		expect(result.files).toEqual(["png67", second, "png67", "cleanupJpeg"]);
+		// Two reads finished before the saves began, and their buffers were left for the
+		// collector; two more were held throughout.
+		expect(result.outcomes).toEqual(["saved", "saved", "read", "read", "read", "read", "prepared"]);
+		// The cleanup decoded while a verification ran and both held read buffers were held.
+		expect(result.concurrency).toEqual({
+			transfers: 2,
+			verifications: 1,
+			reads: 2,
+			overlapped: true,
+		});
+		expect(result.stagesMs).toHaveProperty("verify1");
+		expect(result.stagesMs).toHaveProperty("verify2");
+		expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB[scenario]);
+	},
+	60_000,
+);
