@@ -159,3 +159,50 @@ test("duplicate positions answer only the signed-in owner's session, before Queu
 		session: "d".repeat(64),
 	});
 });
+
+test("more local files than Poyo.ai uploads in one request answer 400 uploads with the count", async () => {
+	const files = Array.from({ length: 11 }, (_, index) => ({
+		kind: "file",
+		stage: {
+			...descriptor,
+			handle: crypto.randomUUID(),
+			digest: (index + 1).toString(16).padStart(64, "0"),
+		},
+	}));
+	for (const operation of ["review", "submit"] as const) {
+		const answer = { error: "uploads", files: 11 } as const;
+		const response = await fileAction(
+			{
+				request: new Request(`https://studio.test/image/file-${operation}`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({
+						draft: {
+							model: "minimax-h3-image",
+							operation: "reference-image-edit",
+							prompt: "Blend them",
+							options: {},
+							references: files,
+						},
+						operationKey: {
+							provider: "poyo",
+							model: "minimax-h3-image",
+							route: "POST /api/generate/submit",
+							operation: "reference-image-edit",
+						},
+						count: 1,
+						retryLimit: 0,
+						acceptUnknown: false,
+					}),
+				}),
+				locals: {
+					owner: "creator",
+					session: { username: "creator", digest: "d".repeat(64) },
+					studio: { files: { review: async () => answer, submit: async () => answer } },
+				},
+			} as unknown as RequestEvent,
+			operation,
+		);
+		expect([operation, response.status, await response.json()]).toEqual([operation, 400, answer]);
+	}
+});

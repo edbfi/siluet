@@ -14,6 +14,7 @@ import {
 	fileUploadRoutes,
 	neutralFilename,
 } from "../../../shared/image-studio/file-edit";
+import { localReferenceCap } from "../../../shared/image-studio/references";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
@@ -83,6 +84,7 @@ type Answer =
 	| typeof unavailable
 	| ReturnType<typeof stale>
 	| { error: "cooldown"; until: number }
+	| NonNullable<ReturnType<typeof uploads>>
 	| NonNullable<ReturnType<typeof limit>>;
 // At most this many joined contenders re-enter admission after a winner rolled back.
 const admissions = 3;
@@ -187,6 +189,15 @@ function derivedSend(
 		accepts: (position, url) => valid(withSlot(position, url)) !== null,
 	};
 }
+
+/**
+ * More local files than Poyo.ai uploads in one request (S:59), refused before any token, row,
+ * stage or upload is read. `claimFileSlots` never stored more, so no claimed job loses its replay.
+ */
+const uploads = (live: StagedFiles) =>
+	live.files.length > localReferenceCap
+		? ({ error: "uploads", files: live.files.length } as const)
+		: null;
 
 /** The first file slot over the provider's byte limit, refused before anything is sent. */
 function limit(live: StagedFiles & { input: { provider: Provider } }) {
@@ -632,6 +643,8 @@ export async function createFileQueue(
 	 * a missing row or a narrowed schema is stale with zero uploads.
 	 */
 	async function submitDerived(scope: OwnerScope, live: DerivedFileRequest): Promise<Answer> {
+		const tooMany = uploads(live);
+		if (tooMany) return tooMany;
 		if (typeof live.token !== "string") return invalid;
 		const match = /^derived-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
 			live.token,
@@ -674,6 +687,8 @@ export async function createFileQueue(
 	}
 
 	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
+		const tooMany = uploads(live);
+		if (tooMany) return tooMany;
 		const resolved = resolveFile(live, rows);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);

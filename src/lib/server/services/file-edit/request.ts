@@ -4,7 +4,11 @@ import {
 	type StageDescriptor,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
-import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
+import {
+	maxReferenceSlots,
+	parseReferenceUrl,
+	referenceCap,
+} from "../../../shared/image-studio/references";
 import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
@@ -180,7 +184,9 @@ function parseDerivedFile(
 		value,
 		action,
 		(references) =>
-			Array.isArray(references) && references.length >= 1 && references.length <= referenceCap,
+			// The row's range and the local-file cap are checked at Review and Queue, so more files
+			// than Poyo.ai uploads in one request still parse and answer `uploads`.
+			Array.isArray(references) && references.length >= 1 && references.length <= maxReferenceSlots,
 	);
 	if (!shape) return null;
 	const references = (shape.draft.references ?? []) as unknown[];

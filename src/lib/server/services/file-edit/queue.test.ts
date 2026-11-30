@@ -376,17 +376,21 @@ describe("derived file edits", () => {
 		await claimOwner(db, scope.owner, scope.session, clock);
 		const credentials = providerStore(db);
 		await credentials.save("poyo", "balance-key", clock, seedream, 0);
-		const staged = async (seed: number) => {
+		// Each slot's copy has its own draft; one draft holds one stage.
+		const staged = async (seed: number, draft = scope.draft) => {
 			const bytes = new Uint8Array([seed, 2, 7]);
-			return stages.put(scope, {
-				bytes,
-				digest: createHash("sha256").update(bytes).digest("hex"),
-				size: bytes.length,
-				mime: "image/png",
-				transform: "none",
-				revision: 0,
-				rotated: false,
-			});
+			return stages.put(
+				{ ...scope, draft },
+				{
+					bytes,
+					digest: createHash("sha256").update(bytes).digest("hex"),
+					size: bytes.length,
+					mime: "image/png",
+					transform: "none",
+					revision: 0,
+					rotated: false,
+				},
+			);
 		};
 		const uploads: number[] = [];
 		const posts: { body: { model: string; input: Record<string, unknown> } }[] = [];
@@ -443,6 +447,7 @@ describe("derived file edits", () => {
 			api,
 			queue,
 			scope,
+			stages,
 			staged,
 			uploads,
 			posts,
@@ -481,6 +486,61 @@ describe("derived file edits", () => {
 			const five = [stage, remote, `${remote}?2`, `${remote}?3`, `${remote}?4`];
 			expect(await h.api.review(h.scope, parse(body(wan, five)))).toEqual({ error: "invalid" });
 			expect(h.uploads).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("more than 10 local files answer uploads before any stage read, upload or POST", async () => {
+		const minimax = queueRowFor(keyOf("minimax-h3-image")) as ImageQueueRow;
+		const references = minimax.references as NonNullable<ImageQueueRow["references"]>;
+		// A row injected as T4 derives it: minimax's documented 16.
+		const sixteen = withRow("minimax-h3-image", (row) => ({
+			...row,
+			references: { ...references, max: 16 },
+		}));
+		const h = await harness({ rows: sixteen });
+		try {
+			const files: Slot[] = [];
+			for (let seed = 1; seed <= 11; seed++) files.push(await h.staged(seed, crypto.randomUUID()));
+			const slots = [...files, ...Array.from({ length: 5 }, (_, i) => `${remote}?${i}`)];
+			const reads: string[] = [];
+			const stages = h.stages as unknown as Record<string, unknown>;
+			for (const [name, method] of Object.entries(stages))
+				if (typeof method === "function")
+					stages[name] = (...args: unknown[]) => {
+						reads.push(name);
+						return (method as (...args: unknown[]) => unknown).apply(h.stages, args);
+					};
+			const live = parse(body(minimax, slots));
+			expect(await h.api.review(h.scope, live)).toEqual({ error: "uploads", files: 11 });
+			const submitted = (token: unknown) => {
+				const click = parseFileRequest(
+					body(minimax, slots, { token, acceptUnknown: true, acknowledgeD4: true }),
+					"submit",
+				);
+				if (!click || "error" in click || !("derived" in click))
+					throw new Error("Expected a click.");
+				return click;
+			};
+			// The count is checked first: a forged or malformed token answers uploads too.
+			for (const token of [
+				`derived-file1.${crypto.randomUUID()}.${"a".repeat(64)}.${"b".repeat(64)}`,
+				"malformed",
+				42,
+			])
+				expect(await h.api.submit(h.scope, submitted(token))).toEqual({
+					error: "uploads",
+					files: 11,
+				});
+			expect(reads).toEqual([]);
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+			expect(await imageJobStore(h.db).list()).toEqual([]);
+			// Ten files and six URLs review on the same row.
+			const ten = [...files.slice(0, 10), ...Array.from({ length: 6 }, (_, i) => `${remote}?${i}`)];
+			const review = await h.api.review(h.scope, parse(body(minimax, ten)));
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
 		} finally {
 			await h.close();
 		}

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { parseDerivedRequest } from "./derived";
+import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import { type ImageQueueRow, sameQueueKey } from "../../../shared/media-catalog/queue-row";
+import { type DerivedRows, derivedRows, parseDerivedRequest } from "./derived";
 import { parseQueueRequest } from "./request";
 
 const draft = { ...createSeedreamDraft("poyo"), prompt: "a folding screen" };
@@ -340,13 +343,44 @@ describe("derived URL edit requests", () => {
 		expect(parseQueueRequest(body(linked(urls)))).toBeNull();
 	});
 
-	test("a local file, more than ten references, a repeat or a non-public URL is refused on the URL path", () => {
-		const eleven = Array.from({ length: 11 }, (_, i) => `https://media.example.com/${i}.png`);
+	test("16 public URLs parse on a row that takes them, and the row's own range decides the rest", () => {
+		const sixteen = Array.from({ length: 16 }, (_, i) => `https://media.example.com/${i}.png`);
+		const minimax = { ...key, model: "minimax-h3-image" };
+		const row = queueRowFor(minimax) as ImageQueueRow;
+		const references = row.references as NonNullable<ImageQueueRow["references"]>;
+		// A row injected as T4 derives it: minimax's documented 16.
+		const rows: DerivedRows = {
+			row: (asked) =>
+				sameQueueKey(asked, minimax)
+					? { ...row, references: { ...references, max: 16 } }
+					: undefined,
+			schemas: derivedRows.schemas,
+		};
+		const request = (list: readonly string[]) =>
+			body(linked(list), {
+				operationKey: minimax,
+				draft: {
+					...createDerivedDraft(row),
+					prompt: "Combine the pictures",
+					references: linked(list),
+				},
+			});
+		const parsed = parseDerivedRequest(request(sixteen), "review", rows);
+		expect(parsed?.request?.body.input.image_urls).toEqual(sixteen);
+		expect(parseDerivedRequest(request(sixteen), "submit")).not.toBeNull();
+		// The shipped kling row still takes ten: 11 parse by shape on a submit, and Review refuses them.
+		const eleven = linked(sixteen.slice(0, 11));
+		expect(parseDerivedRequest(body(eleven), "review")).toBeNull();
+		expect(parseDerivedRequest(body(eleven), "submit")).not.toBeNull();
+	});
+
+	test("a local file, more than 16 references, a repeat or a non-public URL is refused on the URL path", () => {
+		const seventeen = Array.from({ length: 17 }, (_, i) => `https://media.example.com/${i}.png`);
 		for (const action of ["review", "submit"] as const)
 			for (const references of [
 				[{ kind: "file" }],
 				[...linked(urls), { kind: "file" }],
-				linked(eleven),
+				linked(seventeen),
 				linked([urls[0], urls[0]]),
 				linked(["http://localhost/a.png"]),
 				linked(["https://user:pw@media.example.com/a.png"]),

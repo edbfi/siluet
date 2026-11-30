@@ -1,5 +1,13 @@
 import type { ImageTransform, MediaDescriptor, StageProfile } from "../media-staging/descriptor";
 import { editDisclosure } from "./edit-disclosure";
+import {
+	capitalised,
+	labelInSentence,
+	labelList,
+	localReferenceCap,
+	type SlotSources,
+	uploadLimitMessage,
+} from "./references";
 import { type SeedreamProvider, seedreamProviderNames } from "./seedream-options";
 
 export type StageDescriptor = MediaDescriptor<
@@ -25,7 +33,12 @@ const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
  * refused slot's position and its file's size. Only a Poyo.ai refusal of a Seedream edit can be
  * solved by choosing ToAPIs; a derived Poyo.ai row has no other provider.
  */
-export function fileLimitMessage(answer: unknown, fileWord: string, alternatives = true) {
+export function fileLimitMessage(
+	answer: unknown,
+	fileWord: string,
+	alternatives = true,
+	sources?: SlotSources,
+) {
 	const { provider, size, limit, position } = (answer ?? {}) as Record<string, unknown>;
 	if (
 		(provider !== "poyo" && provider !== "toapis") ||
@@ -38,9 +51,47 @@ export function fileLimitMessage(answer: unknown, fileWord: string, alternatives
 			? "Choose ToAPIs or export a smaller image."
 			: "Export a smaller image.";
 	const refused = Number.isSafeInteger(position)
-		? `the ${fileWord} in reference ${position}`
+		? `the ${fileWord} in ${labelInSentence(position as number, sources)}`
 		: `this ${fileWord}`;
 	return `${seedreamProviderNames[provider]} accepts files up to ${megabytes(limit)}; ${refused} is ${megabytes(size)}. ${advice}`;
+}
+
+/** The positions a duplicate answer names, or none when it names none it can be trusted on. */
+export const answerPositions = (answer: unknown) => {
+	const positions = (answer as { positions?: unknown } | null)?.positions;
+	return Array.isArray(positions) && positions.every((p) => Number.isSafeInteger(p))
+		? (positions as number[])
+		: [];
+};
+
+/** Review's sentence for slots that repeat one file or URL, named by role with `sources`. */
+export function duplicateMessage(positions: readonly number[], sources?: SlotSources) {
+	return positions.length
+		? `${capitalised(labelList(positions, sources))} are the same. Remove the repeat before queuing.`
+		: "Two references are the same. Remove the repeat before queuing.";
+}
+
+/**
+ * Review's sentence for a file Review or Queue answer it can name: a 413 size limit, a 400
+ * duplicate, or a 400 `uploads` with more local files than one request uploads (S:59). Anything
+ * else, a malformed count included, is null, and the caller keeps its own path.
+ */
+export function fileAnswerMessage(
+	status: number,
+	answer: unknown,
+	{
+		fileWord,
+		alternatives = true,
+		sources,
+	}: { fileWord: string; alternatives?: boolean; sources?: SlotSources },
+): string | null {
+	if (status === 413) return fileLimitMessage(answer, fileWord, alternatives, sources);
+	if (status !== 400 || !answer || typeof answer !== "object") return null;
+	const { error, files } = answer as Record<string, unknown>;
+	if (error === "duplicate") return duplicateMessage(answerPositions(answer), sources);
+	if (error === "uploads" && Number.isSafeInteger(files) && (files as number) > localReferenceCap)
+		return uploadLimitMessage((files as number) - localReferenceCap);
+	return null;
 }
 
 /** Shown only with an original whose file declares a rotation (D10). */

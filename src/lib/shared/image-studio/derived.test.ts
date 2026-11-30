@@ -125,6 +125,21 @@ test("an edit draft is strict: its range, at most 10 local files, no duplicates 
 	expect(errors(kleinEdit, editDraft(kleinEdit, files(11)))).toEqual({
 		references: "Add 1–10 reference images.",
 	});
+	// On a 16-reference row, 10 files and 6 URLs fit; an 11th file names the upload limit (S:59).
+	const sixteen = edit(row("flux-3-klein"), "fixture-sixteen-references", 16);
+	expect(errors(sixteen, editDraft(sixteen, [...files(10), ...urls(6)]))).toBeNull();
+	expect(errors(sixteen, editDraft(sixteen, urls(16)))).toBeNull();
+	expect(errors(sixteen, editDraft(sixteen, [...urls(5), ...files(11)]))).toEqual({
+		references:
+			"Poyo.ai takes at most 10 uploaded files in one request. Replace 1 of them with public image links.",
+	});
+	expect(errors(sixteen, editDraft(sixteen, files(16)))).toEqual({
+		references:
+			"Poyo.ai takes at most 10 uploaded files in one request. Replace 6 of them with public image links.",
+	});
+	expect(errors(sixteen, editDraft(sixteen, urls(17)))).toEqual({
+		references: "Add 1–16 reference images.",
+	});
 	for (const bad of [
 		{ kind: "file", name: "x" },
 		{ kind: "url" },

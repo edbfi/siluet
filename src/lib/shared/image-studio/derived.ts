@@ -12,7 +12,12 @@ import type {
 	ValueMatch,
 } from "../media-catalog/queue-row";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
-import { parseReferenceUrl, publicReferenceUrlError } from "./references";
+import {
+	localReferenceCap,
+	parseReferenceUrl,
+	publicReferenceUrlError,
+	uploadLimitMessage,
+} from "./references";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -71,6 +76,10 @@ function referencesOf(
 			: `Add ${range.min}–${range.max} reference images.`;
 	if (!Array.isArray(value)) return { ok: false, error: count };
 	if (value.length < range.min || value.length > range.max) return { ok: false, error: count };
+	// Poyo.ai uploads at most 10 files for one request; the rest must be public URLs (S:59).
+	const files = value.filter((reference) => plain(reference) && reference.kind === "file").length;
+	if (files > localReferenceCap)
+		return { ok: false, error: uploadLimitMessage(files - localReferenceCap) };
 	const references: DerivedReference[] = [];
 	const seen = new Map<string, number>();
 	for (const [index, reference] of value.entries()) {

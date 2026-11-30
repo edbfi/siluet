@@ -100,6 +100,7 @@ const statusFor = {
 	limit: 413,
 	invalid: 400,
 	duplicate: 400,
+	uploads: 400,
 } as const;
 
 /**

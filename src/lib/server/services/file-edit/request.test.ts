@@ -155,6 +155,29 @@ describe("derived file requests", () => {
 		});
 	});
 
+	test("up to 16 references parse by shape, 10 files and 6 URLs or more files than Poyo.ai uploads", () => {
+		const files = (count: number) =>
+			Array.from({ length: count }, (_, index) =>
+				file({ ...stage(), digest: (index + 1).toString(16).padStart(64, "0") }),
+			);
+		const urls = (count: number) =>
+			Array.from({ length: count }, (_, index) => url(`https://images.example.com/${index}.png`));
+		const mixed = parseFileRequest(derived([...files(10), ...urls(6)]));
+		if (!mixed || "error" in mixed || !("derived" in mixed))
+			throw new Error("Expected a derived request.");
+		expect(mixed.slots).toHaveLength(16);
+		expect(mixed.files.map(({ position }) => position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+		// Files at positions 11–16 keep their global positions.
+		const late = parseFileRequest(derived([...urls(6), ...files(10)]));
+		expect(late && !("error" in late) && late.files.map(({ position }) => position)).toEqual([
+			7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+		]);
+		// Eleven files parse, so Review and Queue can name the upload limit; 17 slots never do.
+		const eleven = parseFileRequest(derived(files(11)));
+		expect(eleven && !("error" in eleven) && eleven.files).toHaveLength(11);
+		expect(parseFileRequest(derived([...files(10), ...urls(7)]))).toBeNull();
+	});
+
 	test("a Seedream body that carries its released key keeps the Seedream parser", () => {
 		const live = parseFileRequest(
 			body([file()], {
@@ -181,7 +204,7 @@ describe("derived file requests", () => {
 			derived([url("https://images.example.com/a.png")]),
 			derived([file(), url(filePlaceholder)]),
 			derived([file(), url(`${filePlaceholder}#1`)]),
-			derived(Array.from({ length: 11 }, () => file())),
+			derived(Array.from({ length: 17 }, () => file())),
 			derived([file()], { count: 2 }),
 			derived([file()], { extra: 1 }),
 			derived([file()], { operationKey: { ...key, operation: "text-to-image" } }),

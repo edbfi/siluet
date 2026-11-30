@@ -8,7 +8,7 @@ import {
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
-import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
+import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
 	ImageQueueOperation,
@@ -75,11 +75,12 @@ const scalar = (value: unknown) =>
 	(typeof value === "number" && Number.isFinite(value));
 
 /**
- * An edit's references by shape: at most ten public URLs, none repeated. Local files take the
- * file-edit path, so a file slot is refused here.
+ * An edit's references by shape: at most `maxReferenceSlots` public URLs, none repeated. The row's
+ * own range is checked once it resolves. Local files take the file-edit path, so a file slot is
+ * refused here.
  */
 function urlReferences(value: unknown) {
-	if (!Array.isArray(value) || value.length > referenceCap) return false;
+	if (!Array.isArray(value) || value.length > maxReferenceSlots) return false;
 	const seen = new Set<string>();
 	for (const reference of value) {
 		if (!plain(reference) || !exactly(reference, ["kind", "url"]) || reference.kind !== "url")
