@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import derivedFixture from "../../../../../tests/fixtures/poyo-derived-rates.v2.json";
 import {
 	catalogOnlyNote,
 	d4Acknowledgement,
@@ -10,6 +11,9 @@ import {
 } from "../../../shared/media-catalog/filtering";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { imageJobStore } from "../../db/image-job-store";
@@ -134,7 +138,7 @@ async function studio(seen: Calls, options: DerivedVideoOptions = {}, submit?: (
 		db,
 		createVideoAccess(db, store),
 		tracker.dispatchVideo,
-		{ now: () => now, ...options },
+		{ now: () => now, feeds: async () => ({}), ...options },
 	);
 	return { store, queue, jobs: tracker };
 }
@@ -497,5 +501,71 @@ describe("G6's acknowledgement contract on the video path", () => {
 		now += 2_000;
 		await tracker.refresh(claimed.jobId);
 		expect(seen.reads).toBe(0);
+	});
+});
+
+describe("a derived video's published price", () => {
+	const feed = decodePoyoV2Feed(derivedFixture) as PoyoPricingFeedV2;
+	/** The fixture's feed with a basis that binds h3-max-turbo's own digest. */
+	const priced = async (): Promise<PricingFeeds> => ({
+		poyo: feed,
+		poyoBasis: {
+			revision: feed.revision,
+			feedSha256: "0".repeat(64),
+			digests: { "h3-max-turbo": rowOf("h3-max-turbo").basis },
+		},
+	});
+	const at = () => Date.parse(feed.confirmedAt) + 60_000;
+
+	test("Review quotes the built body and asks no consent; Queue claims without it and stores the quote", async () => {
+		now = at();
+		const seen = calls();
+		const { queue } = await connected(seen, { feeds: priced });
+		const review = await reviewOf(queue, "h3-max-turbo");
+		// The composer starts on 768p for 5 s: 8 credits per second in the pinned table.
+		expect(review.quote).toMatchObject({ status: "known", perRequest: "40" });
+		expect(review.requiresConsent).toBe(false);
+		const claimed = await queue.submit(
+			"owner",
+			click("h3-max-turbo", review.token, { accept: false }),
+		);
+		expect(claimed).toHaveProperty("jobId");
+		expect(seen.posts).toBe(1);
+		const [job] = await imageJobStore(db).list();
+		expect(job).toMatchObject({ accepted_unknown: 0 });
+		expect(JSON.parse(job.quote)).toEqual(review.quote);
+	});
+
+	test("a known price whose feed expires before the claim is stale, with zero POSTs", async () => {
+		now = at();
+		const seen = calls();
+		const { queue } = await connected(seen, { feeds: priced });
+		const review = await reviewOf(queue, "h3-max-turbo");
+		expect(review.quote).toMatchObject({ status: "known" });
+		now = Date.parse(feed.confirmedAt) + pricingMaxAgeMs;
+		const answer = await queue.submit(
+			"owner",
+			click("h3-max-turbo", review.token, { accept: false }),
+		);
+		expect(answer).toMatchObject({ error: "stale" });
+		expect(seen.posts).toBe(0);
+		expect(await imageJobStore(db).list()).toEqual([]);
+	});
+
+	test("an unknown price keeps the consent: refused without it, stored as accepted with it", async () => {
+		const seen = calls();
+		const { queue } = await connected(seen);
+		const review = await reviewOf(queue, "h3-max-turbo");
+		expect(review.quote).toMatchObject({ status: "unknown" });
+		expect(review.requiresConsent).toBe(true);
+		expect(
+			await queue.submit("owner", click("h3-max-turbo", review.token, { accept: false })),
+		).toEqual({
+			error: "invalid",
+		});
+		expect(seen.posts).toBe(0);
+		await queue.submit("owner", click("h3-max-turbo", review.token));
+		expect((await imageJobStore(db).list())[0]).toMatchObject({ accepted_unknown: 1 });
+		expect(seen.posts).toBe(1);
 	});
 });

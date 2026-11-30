@@ -131,7 +131,7 @@ async function open() {
 		installation,
 		createVideoAccess(installation, store),
 		jobs.dispatchVideo,
-		{ now: () => now },
+		{ now: () => now, feeds: async () => ({}) },
 	);
 	await gallery.recover();
 	await saveIntentStore(installation).clearAbandoned();

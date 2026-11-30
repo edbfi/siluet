@@ -12,7 +12,8 @@ import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
-import type { PriceEstimate } from "../../../shared/pricing/estimate";
+import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import {
 	buildDerivedVideoBody,
@@ -30,6 +31,7 @@ import type { Installation } from "../../db/installation";
 import { nextProviderStart } from "../../db/provider-gate";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import {
 	type createVideoAccess,
 	type PoyoVideoAccess,
@@ -164,13 +166,6 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	return { row, body };
 }
 
-// Derived video rows take unknown-price consent until G7b quotes their published prices.
-const unknownPrice: PriceEstimate = {
-	status: "unknown",
-	reason: "unsupported-model",
-	maxAttempts: 1,
-};
-
 /** The outgoing body with any link in the prompt redacted, as a shipped video Review shows it. */
 const redacted = (body: PoyoVideoBody): PoyoVideoBody => ({
 	...body,
@@ -187,6 +182,8 @@ export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
 	readonly wording?: (row: VideoQueueRow) => DerivedVideoWording;
 	readonly now?: () => number;
+	/** The pricing feeds a quote reads: the studio's cached or bundled pair by default. */
+	readonly feeds?: (now: number) => Promise<PricingFeeds>;
 };
 
 export async function createDerivedVideoQueue(
@@ -197,6 +194,7 @@ export async function createDerivedVideoQueue(
 		rows = derivedVideoRows,
 		wording = derivedVideoWording,
 		now = Date.now,
+		feeds = loadStudioPricingFeeds,
 	}: DerivedVideoOptions = {},
 ) {
 	const sign = await reviewSigner(installation);
@@ -207,14 +205,20 @@ export async function createDerivedVideoQueue(
 		sign("derived-video-review-v1", id, terms, owner, live.key, live.draft, 1, 0);
 	/**
 	 * derived-video-terms-v1 binds the exact body, the row's contract digest, its Save limit, every
-	 * bound statement, the key's balance-verified record and the unknown price.
+	 * bound statement, the key's balance-verified record, and the quote of the built body with the
+	 * feed and the price basis it came from: an unknown price asks for consent, and a quote that
+	 * changes or expires before the claim makes the Review stale.
 	 */
 	function terms(
 		row: VideoQueueRow,
 		body: PoyoVideoBody,
 		bound: DerivedVideoWording,
 		record: PoyoVideoAccess | null | undefined,
+		pricing: PricingFeeds,
+		time: number,
 	) {
+		const quote = estimateDerivedPrice(pricing, row, body.input, time);
+		const requiresConsent = quote.status === "unknown";
 		const blockers = [
 			saveLimitProblem({ save: row.save ?? null }),
 			closedAbsentProblem(row.d4, filteringFields.poyo, body.input),
@@ -225,14 +229,17 @@ export async function createDerivedVideoQueue(
 			record?.revision,
 			record?.state ?? "disconnected",
 			record?.checked_at,
-			unknownPrice,
+			quote,
+			requiresConsent,
+			pricing.poyo ?? null,
+			pricing.poyoBasis ?? null,
 			body,
 			row.contract,
 			row.save ?? null,
 			bound,
 			blockers,
 		);
-		return { blockers, digest };
+		return { blockers, digest, quote, requiresConsent };
 	}
 
 	async function review(owner: string, live: DerivedVideoRequest) {
@@ -242,12 +249,20 @@ export async function createDerivedVideoQueue(
 		const bound = wording(row);
 		if (d4Blocked(row.d4, bound.d4)) return invalid;
 		const { record } = await access.current("poyo");
-		const { blockers, digest } = terms(row, body, bound, record);
+		const time = now();
+		const { blockers, digest, quote, requiresConsent } = terms(
+			row,
+			body,
+			bound,
+			record,
+			await feeds(time),
+			time,
+		);
 		const id = crypto.randomUUID();
 		return {
 			token: [id, digest, signature(id, digest, owner, live)].join("."),
-			quote: unknownPrice,
-			requiresConsent: true,
+			quote,
+			requiresConsent,
 			acceptUnknown: false,
 			// A closed-absent row queues only with its own acknowledgement beside the consent.
 			requiresAcknowledgement: requiresAcknowledgement(row.d4),
@@ -277,7 +292,6 @@ export async function createDerivedVideoQueue(
 		if (d4Blocked(row.d4, bound.d4)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
-		if (!live.acceptUnknown) return invalid;
 		const context = await access.current("poyo");
 		const claim = await installation.use((db) =>
 			db.transaction(
@@ -285,9 +299,9 @@ export async function createDerivedVideoQueue(
 					const competing = await tx.get<{ binding: string }>(existing);
 					if (competing) return replay(competing);
 					const time = now();
-					// The key's record and revision are re-read in this transaction.
+					// The key's record and revision, and the feeds, are read again in this transaction.
 					const record = await tx.get<PoyoVideoAccess>(poyoAccessQuery);
-					const current = terms(row, body, bound, record);
+					const current = terms(row, body, bound, record, await feeds(time), time);
 					if (
 						!context.saved ||
 						record?.revision !== context.saved.revision ||
@@ -295,11 +309,13 @@ export async function createDerivedVideoQueue(
 						current.blockers.length
 					)
 						return stale;
+					// Consent is checked after the digest, so an expired known price is stale, not invalid.
+					if (current.requiresConsent && !live.acceptUnknown) return invalid;
 					const until = await nextProviderStart(tx, "poyo", "submit", time);
 					if (until > time) return { error: "cooldown" as const, until };
 					const save = row.save?.seconds ?? null;
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,save_seconds,contract)
-						VALUES(${id},${binding},'poyo',${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(unknownPrice)},1,'submitting',${time},${time + imageJobPollingWindowMs},${JSON.stringify(statements(bound))},${save},${videoJobContract(row.key, row.contract)})`);
+						VALUES(${id},${binding},'poyo',${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + imageJobPollingWindowMs},${JSON.stringify(statements(bound))},${save},${videoJobContract(row.key, row.contract)})`);
 					return { key: context.saved.key };
 				},
 				{ behavior: "immediate" },
