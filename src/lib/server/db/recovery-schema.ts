@@ -6,7 +6,10 @@ import { DirectoryPolicyError } from "./private-directory";
 
 // Fingerprint of the non-internal DDL produced by this release's locked migrations.
 // Opening the exclusive recovery connection in the native recovery test qualifies this value.
-export const currentSchema = "2eba2307354ff7903edfc2ed4d0decc8c466ad4644e72e8aa27a13a3fdecf958";
+// Turso re-serializes a table's DDL after `DROP COLUMN` (G6b's reference slots), so the stored
+// text is Turso 0.8.4's. If a later Turso changes that text, add its fingerprint beside this one
+// and never replace it, so installations upgraded under 0.8.4 still open for recovery.
+export const currentSchema = "1145856e1a41562b5ddb8001eaf80d444885ac01d4fec7f181a3ae167de9778c";
 
 /** SHA-256 of the installation's non-internal DDL. */
 export async function schemaFingerprint(db: StudioDatabase) {

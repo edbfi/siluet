@@ -175,13 +175,30 @@ test("a stop closes, keeps or reads the wallet by what was sent", async () => {
 	);
 });
 
-test("slot positions stay within ten references", async () => {
-	await expect(withJobs({ job: [1, 11] }, async () => {}, 11)).rejects.toThrow();
-	await withJobs({ job: [1] }, async (db) => {
-		await expect(
-			db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',11,'unsent')`).execute()),
-		).rejects.toThrow();
-	});
+test("slot positions stay within 16 references, at most 10 of them files", async () => {
+	// Slot 11 is a reference position like any other; 17 is not, and neither are 11 files.
+	await withJobs(
+		{ job: [1, 11, 16] },
+		async (db) => {
+			expect(await slots(db, "job")).toHaveLength(3);
+			await db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',12,'unsent')`));
+			await expect(
+				db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',17,'unsent')`).execute()),
+			).rejects.toThrow();
+		},
+		16,
+	);
+	await expect(withJobs({ job: [1, 17] }, async () => {}, 17)).rejects.toThrow();
+	await expect(
+		withJobs({ job: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }, async () => {}, 16),
+	).rejects.toThrow();
+	await withJobs(
+		{ job: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16] },
+		async (db) => {
+			expect(await slots(db, "job")).toHaveLength(10);
+		},
+		16,
+	);
 });
 
 test("recovery distinguishes each boundary and preserves unresolved wallets", async () => {

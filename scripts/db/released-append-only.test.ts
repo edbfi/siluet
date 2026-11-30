@@ -47,9 +47,7 @@ test("a new migration that sorts before a released one fails", () => {
 			head,
 			releasedMigrations,
 		),
-	).toEqual([
-		"20261121100000_backdated sorts before the released 20261130120000_toapis_inventory.",
-	]);
+	).toEqual(["20261121100000_backdated sorts before the released 20261201120000_reference_slots."]);
 	const later = { ...installationMigrations, "20991231000000_later": "SELECT 1;" };
 	expect(
 		appendOnlyProblems(

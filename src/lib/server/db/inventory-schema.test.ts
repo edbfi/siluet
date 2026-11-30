@@ -11,6 +11,7 @@ import { openInstallation } from "./installation";
 import { inventoryMigrationName } from "./inventory-schema";
 import { installationMigrations } from "./migrations";
 import { currentSchema, schemaFingerprint } from "./recovery-schema";
+import { referenceSlotMigrationName } from "./reference-slot-schema";
 
 // Only the migrations released before this one, so a later migration cannot run early.
 const released = Object.fromEntries(
@@ -50,7 +51,7 @@ test("the upgrade keeps every credential, access record, job and refusal, and ad
 			const client = await connect(join(directory, "studio.db"));
 			try {
 				const db = drizzle({ client });
-				return await Promise.all(kept.map(async (query) => JSON.stringify(await db.all(query))));
+				return await Promise.all(kept.map((query) => db.all<Record<string, unknown>>(query)));
 			} finally {
 				await client.close();
 			}
@@ -59,8 +60,9 @@ test("the upgrade keeps every credential, access record, job and refusal, and ad
 		try {
 			expect(await upgraded.use((db) => schemaFingerprint(db))).toBe(currentSchema);
 			const after = await upgraded.use((db) =>
-				Promise.all(kept.map(async (query) => JSON.stringify(await db.all(query)))),
+				Promise.all(kept.map((query) => db.all<Record<string, unknown>>(query))),
 			);
+			// Compared as objects: a later rebuild moves columns (G6b's reference slots).
 			expect(after).toEqual(before);
 			expect(await upgraded.use((db) => db.all(sql`SELECT * FROM provider_inventory`))).toEqual([]);
 			expect(
@@ -131,7 +133,8 @@ test("the inventory CHECKs refuse every malformed row", async () => {
 	}
 });
 
-test("the inventory migration sorts after the image contract", () => {
-	expect(Object.keys(installationMigrations).sort().at(-1)).toBe(inventoryMigrationName);
-	expect(inventoryMigrationName > imageContractMigrationName).toBe(true);
+test("the inventory migration sorts after the image contract and before the reference slots", () => {
+	const names = Object.keys(installationMigrations).sort();
+	expect(names.indexOf(inventoryMigrationName)).toBe(names.indexOf(imageContractMigrationName) + 1);
+	expect(inventoryMigrationName < referenceSlotMigrationName).toBe(true);
 });
