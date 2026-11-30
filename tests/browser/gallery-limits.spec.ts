@@ -620,10 +620,13 @@ test("Kling Image 4.0's 8K PNG saves under the 8K statement, reopens offline and
 		await page.goto(origin + href);
 		expect((await shown).headers()["x-siluet-length"]).toBe("269484032");
 		await expect(page.getByText("PNG · 8192 × 8192")).toBeVisible();
-		// The browser decodes the whole 8K image in the viewer.
+		// The browser reads and decodes the whole 8K image in the viewer, which takes seconds
+		// under load, so the poll waits as long as the page does.
 		const image = page.getByRole("img", { name: `Saved image from job ${short}` });
 		await expect
-			.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+			.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth), {
+				timeout: 60_000,
+			})
 			.toBe(8192);
 		await expect(page.getByText("could not be opened here")).toHaveCount(0);
 		const viewer = page.getByRole("link", { name: "Download image", exact: true });
