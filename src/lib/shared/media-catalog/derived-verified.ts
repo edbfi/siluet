@@ -40,6 +40,19 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
 	{
+		// 11–16 ordered references, at most 10 of them local files, on Poyo.ai image edits (G6b),
+		// after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "minimax-h3-image",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["more than 10 references"],
+		profile: "minimax-h3-image-edit",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
 		// Booleans (`audio`) and optional integer `seed` on Poyo.ai text-to-video (G7).
 		key: {
 			provider: "poyo",

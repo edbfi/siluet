@@ -6,7 +6,7 @@ import { galleryMegapixels } from "../gallery/limits";
 import { combinationApplies } from "../media-catalog/combination";
 import { canonicalSize } from "../media-catalog/custom-size";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
-import { poyoAccessNote } from "../media-catalog/eligibility";
+import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type { QueueField, QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
@@ -24,8 +24,11 @@ function verifiedSentence(row: QueueRow) {
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
 	if (!verified) return null;
+	// An input class names what it qualifies itself; an option class reads "… options".
+	const inputs = new Set<string>([manyReferencesClass, secondRoleClass]);
 	const classes = verified.classes.join(" and ");
-	return `${row.key.model} is verified on Poyo.ai for ${classes} options. ${schemaSentence}`;
+	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
+	return `${row.key.model} is verified on Poyo.ai for ${named}. ${schemaSentence}`;
 }
 
 /** No derived request bounds its output, so Review always states Gallery's limit. */

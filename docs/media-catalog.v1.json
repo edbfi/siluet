@@ -45,6 +45,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
 			"optionCoverage": "partial"
 		},
+		"minimax-h3-image-edit": {
+			"addedSinceBaseline": true,
+			"review": "derived closed-absent reference edit after the D4 acknowledgement: 1–16 ordered references, public image URLs or at most 10 local JPEG and PNG files, prompt, output format, resolution and size, unknown price",
+			"queue": "one reviewed request with a balance-checked Poyo key, one upload per local file, zero retries",
+			"optionCoverage": "partial"
+		},
 		"wan3.0-text-to-video-generate": {
 			"addedSinceBaseline": true,
 			"review": "derived declared text-to-video row: prompt up to 20,000 code points, aspect ratio (adaptive held), audio, 2–30 seconds, resolution and an optional seed, unknown price",
@@ -802,6 +808,7 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["minimax-h3-image"],
+					"support": { "reference-image-edit": "minimax-h3-image-edit" },
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},

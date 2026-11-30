@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	manyReferencesClass,
 	qualifiedClasses,
+	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { reviewedOverrides } from "../../src/lib/shared/media-catalog/rules";
 import {
@@ -29,6 +31,10 @@ const rows = deriveRows();
 const byJson = (a: unknown, b: unknown) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1);
 const verifiedOptions = optionsOf(rows);
 const result = coverage({ rows });
+/** The representatives registered before G6b's input classes. */
+const g7Representatives = derivedVerifiedOperations.filter(
+	({ classes }) => !classes.includes(manyReferencesClass) && !classes.includes(secondRoleClass),
+);
 const keyOf = (item: CoverageItem) =>
 	JSON.stringify([item.provider, item.model, item.route, item.operation, item.option, item.values]);
 
@@ -95,9 +101,9 @@ const g7HeldKeys = [
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
-	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video and
-	// wan2.5-text-to-video, verified on the derived path.
-	expect(shipped).toHaveLength(15);
+	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
+	// wan2.5-text-to-video and minimax-h3-image's edit, verified on the derived path.
+	expect(shipped).toHaveLength(16);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -275,10 +281,12 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// and their 21 D6 codec cells join it (+21). T9: free text qualifies, and wan2.5's key, frame,
 	// duration and prompt are verified (−4). The four WebM rows' sixteen offered options return to
 	// pending with their keys' hold (+16).
+	// G6b T5: minimax-h3-image's edit qualifies more than 10 references, so its 11–16 tail and
+	// nano-banana-pro-edit's 11–14 leave (−2).
 	expect(result.blocking.pending).toBe(
-		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16,
+		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16 - 2,
 	);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -928,8 +936,11 @@ test("each reference edit key carries one reference-count item: its tail when el
 	const eligible = ["nano-banana-2-edit", "nano-banana-pro-edit", "flux-3-klein-edit"].map(
 		(model) => ({ key: editKey(model) as CoverageItem & { verified: boolean }, offered: {} }),
 	);
+	// Before minimax's registration (T5) qualifies more than 10 references.
+	const unqualified = qualifiedClasses().filter((name) => name !== manyReferencesClass);
 	const injected = coverage({
 		rows,
+		qualified: unqualified,
 		contract: [
 			...contractOptions(rows),
 			...eligible.map(({ key: { provider, model, route, operation }, offered }) => ({
@@ -958,15 +969,16 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(injected.items, "nano-banana-pro-edit")).toEqual([
 		["11–14", "pending", "G6b: more than 10 references", undefined],
 	]);
-	expect(references(result.items, "minimax-h3-image")).toEqual([
+	const pendingTails = coverage({ rows, qualified: unqualified });
+	expect(references(pendingTails.items, "minimax-h3-image")).toEqual([
 		["11–16", "pending", "G6b: more than 10 references", undefined],
 	]);
-	// Qualified, a bound row's tail leaves; a row still capped below its maximum keeps it.
-	const qualified = [...qualifiedClasses(), manyReferencesClass];
+	// Qualified (T5), a bound row's tail leaves; a row still capped below its maximum keeps it.
+	const qualified = [...unqualified, manyReferencesClass];
 	const leaves = coverage({ rows, qualified });
 	expect(references(leaves.items, "minimax-h3-image")).toEqual([]);
 	expect(references(leaves.items, "nano-banana-pro-edit")).toEqual([]);
-	expect(leaves.tagBlocking).toBe(result.tagBlocking - 2);
+	expect(leaves.tagBlocking).toBe(pendingTails.tagBlocking - 2);
 	const capped = rows.map((row) =>
 		row.model === "minimax-h3-image" && row.references
 			? { ...row, references: { ...row.references, max: 10 } }
@@ -1189,6 +1201,25 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
+test("G6b's figure so far: 1930, and without minimax's registration its two tails return", () => {
+	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
+	expect(result.tagBlocking).toBe(1930);
+	expect(result.blocking).toMatchObject({ pending: 1672, envelope: 17, withoutPath: 241 });
+	const unregistered = coverage({
+		rows,
+		qualified: qualifiedClasses().filter((name) => name !== manyReferencesClass),
+	});
+	expect(unregistered.tagBlocking).toBe(result.tagBlocking + 2);
+	expect(
+		unregistered.items
+			.filter((item) => item.reason === "G6b: more than 10 references")
+			.map(({ model, values }) => [model, values]),
+	).toEqual([
+		["minimax-h3-image", "11–16"],
+		["nano-banana-pro-edit", "11–14"],
+	]);
+});
+
 test("G7's figure so far: 1932 = 1674 pending / 17 envelope / 241 without a path", () => {
 	// The four rows whose bound example output is WebM (omni-flash and the three Veo 3.1 Official
 	// rows) are held: each key moves to question 11 (+4 without a path), their sixteen offered
@@ -1206,14 +1237,16 @@ test("G7's figure so far: 1932 = 1674 pending / 17 envelope / 241 without a path
 	// G6 ended at 1992 = 1816 / 3 / 173. G7 T2 adds the 30 video kling_elements items, narrows
 	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
 	// of the 19 frame- or Save-held keys to question 11.
-	expect(result.blocking).toEqual({
+	// G6b's registrations leave from here (the test above); without them the figure is G7's.
+	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
+	expect(g7.blocking).toEqual({
 		envelope: 17,
 		pending: 1674,
 		withoutPath: 241,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(result.tagBlocking).toBe(1932);
+	expect(g7.tagBlocking).toBe(1932);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
