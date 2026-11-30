@@ -130,7 +130,8 @@ export function reviewBinding(
 		revision: number,
 		time: number,
 	) {
-		const quote = estimateDerivedPrice(feeds, live.row, live.draft.options, time);
+		// The quote prices the exact body sent, with the row's fixed values and `n: 1`.
+		const quote = estimateDerivedPrice(feeds, live.row, request.body.input, time);
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,

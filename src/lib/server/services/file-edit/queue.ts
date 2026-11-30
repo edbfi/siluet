@@ -326,7 +326,7 @@ export async function createFileQueue(
 		modes: readonly StageMode[],
 	) {
 		if (!agrees(setting, live)) return null;
-		const quote = estimateDerivedPrice(feeds, resolved.row, live.draft.options, now());
+		const quote = estimateDerivedPrice(feeds, resolved.row, resolved.template.body.input, now());
 		const files: DisclosedFile[] = live.files.map(({ position, stage }, index) => ({
 			position,
 			transform: stage.transform,

@@ -31,10 +31,9 @@ import {
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import { type ZImageDraft, zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import type { FilteringEvidence } from "#lib/shared/media-catalog/filtering.ts";
-import type { QueueKey, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import type { ImageQueueRow, QueueKey, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { sumAmounts } from "#lib/shared/pricing/decimal.ts";
-import { estimateDerivedPrice } from "#lib/shared/pricing/derived-estimate.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import type { PricingFeeds, PricingProvider } from "#lib/shared/pricing/feeds.ts";
 import { goto } from "$app/navigation";
@@ -42,6 +41,7 @@ import ImageReferenceGuidance from "./ImageReferenceGuidance.svelte";
 import * as styles from "./image-review-styles.ts";
 import LocalCopyDetails from "./LocalCopyDetails.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
+import { derivedOfflineQuote } from "./offline-quote.ts";
 import { type ReviewedAccess, reviewAccess } from "./review-access.ts";
 
 let {
@@ -236,10 +236,11 @@ const offlineQuote = $derived(
 	review &&
 		(catalogRow
 			? // A derived row's composer hands Review its derived draft.
-				estimateDerivedPrice(
+				// Image Review receives only image rows.
+				derivedOfflineQuote(
 					feeds,
-					catalogRow,
-					(draft as DerivedDraft).options,
+					catalogRow as ImageQueueRow,
+					draft as DerivedDraft,
 					browserNow ?? nowMs,
 				)
 			: estimateReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
