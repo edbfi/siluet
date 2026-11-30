@@ -268,16 +268,24 @@ const quoteOf = (
 test.each<[string, Input, string]>([
 	["gemini-omni-1.2-flash", { resolution: "360p", duration: 15 }, "81.9"],
 	["wan3.0-prime-text-to-video", { resolution: "480p", duration: 30 }, "408"],
-	["veo3.1-lite-official", { resolution: "1080p", sound: true, duration: 8 }, "76.8"],
 	["veo3.1-fast", { resolution: "720p", duration: 8 }, "36"],
 	["seedance-2", { resolution: "480p", duration: 5 }, "100"],
 	// Booleans, integers, case and the `*` normalisation reach the table's keys.
 	["seedance-1.5-pro", { generate_audio: true, resolution: "720P", duration: 8 }, "64"],
 	["wan2.5-text-to-video", { aspect_ratio: "832*480", duration: 10 }, "60"],
 ])("%s quotes exact decimals from the body: %o = %s", (model, input, credits) => {
-	if (!videoQueueRows.some(({ key }) => key.model === model)) return;
 	expect(quoteOf(videoRow(model), input)).toMatchObject({ status: "known", perRequest: credits });
 });
+
+// G7 holds veo3.1-lite-official for its WebM example output; this runs again once it queues.
+test.skipIf(!videoQueueRows.some(({ key }) => key.model === "veo3.1-lite-official"))(
+	"veo3.1-lite-official quotes 76.8 for 8 s at 1080p with sound",
+	() => {
+		const row = videoRow("veo3.1-lite-official");
+		const input = { resolution: "1080p", sound: true, duration: 8 };
+		expect(quoteOf(row, input)).toMatchObject({ status: "known", perRequest: "76.8" });
+	},
+);
 
 test("a row's fixed value reaches the quote: the draft lacks it, the built body sends it", () => {
 	const row = videoRow("seedance-2");
@@ -335,11 +343,10 @@ describe("an unknown quote, with its reason", () => {
 		];
 		for (const [bound, expected] of cases)
 			expect(reason(quoteOf(bound, { ...input, size: "1:1" }, feedsFor(bound)))).toBe(expected);
-		const veo = videoQueueRows.find(({ key }) => key.model === "veo3.1-fast");
-		if (veo)
-			expect(
-				reason(quoteOf({ ...veo, price: { dims: ["resolution"], seconds: "duration" } }, input)),
-			).toBe("rate-unavailable");
+		const veo = videoRow("veo3.1-fast");
+		expect(
+			reason(quoteOf({ ...veo, price: { dims: ["resolution"], seconds: "duration" } }, input)),
+		).toBe("rate-unavailable");
 	});
 
 	test.each<[string, Input]>([
