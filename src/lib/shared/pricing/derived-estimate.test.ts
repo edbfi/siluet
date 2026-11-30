@@ -1,9 +1,17 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import publishedFeed from "../../../../pricing/v2/poyo.json";
+import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
-import { createDerivedDraft } from "../image-studio/derived";
+import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
+import {
+	buildDerivedTemplate,
+	createDerivedDraft,
+	validateDerivedDraft,
+} from "../image-studio/derived";
 import { queueRows } from "../media-catalog/image-queue";
-import type { ImageQueueRow } from "../media-catalog/queue-row";
-import { estimateDerivedPrice } from "./derived-estimate";
+import type { ImageQueueRow, QueueField, QueuePrice } from "../media-catalog/queue-row";
+import type { BilledTier } from "../media-catalog/schema";
+import { estimateDerivedPrice, type PricedRow } from "./derived-estimate";
 import { estimatePrice } from "./estimate";
 import { decodePricingFeed, pricingMaxAgeMs } from "./feed";
 import type { PricingFeeds } from "./feeds";
@@ -47,7 +55,7 @@ test("a derived row quotes its exact rate while the basis binds the row's own di
 	expect<unknown>(quote(row("kling-o3-image"), { resolution: "2K" })).toEqual(known("3.5"));
 });
 
-test("a row without a rate key, such as an edit, is unknown-price even beside its model's rate", () => {
+test("a row without a rate key (an older projection) is unknown-price even beside its model's rate", () => {
 	const text = row("gpt-4o-image");
 	const edit: ImageQueueRow = {
 		...text,
@@ -121,4 +129,496 @@ test("a gap, an expired feed and a clock before the source each stay unknown", (
 	expect<unknown>(quote(row("gpt-4o-image"), {}, Date.parse(feed.sourceDate) - 1)).toEqual(
 		unknown("invalid-clock"),
 	);
+});
+
+describe("tier dimensions, references by role and maximums (G7c)", () => {
+	const g7c = decodePoyoV2Feed(g7cFixture);
+	if (!g7c) throw new Error("The G7c fixture must decode.");
+	const at = Date.parse(g7c.confirmedAt) + 1000;
+	const digest = "b".repeat(64);
+	const expires = new Date(Date.parse(g7c.confirmedAt) + pricingMaxAgeMs).toISOString();
+	const flareTier: BilledTier = {
+		preset: "resolution",
+		auto: "1K",
+		custom: {
+			upTo: [
+				[1_572_864, "1K"],
+				[4_194_304, "2K"],
+			],
+			above: "4K",
+			resolution: "higher",
+		},
+		disputed: { resolution: "1K", pixelsAbove: 1_572_864 },
+	};
+	const ideogramTier: BilledTier = {
+		preset: "2K",
+		auto: "2K",
+		custom: { upTo: [[4_194_304, "2K"]], above: "4K", resolution: "ignored" },
+	};
+	const ideogramEditTier: BilledTier = {
+		...ideogramTier,
+		auto: { atMost: "4K", only: { field: "quality", values: ["very_low"], tier: "2K" } },
+	};
+	const minimaxTier: BilledTier = {
+		preset: "resolution",
+		auto: "resolution",
+		custom: { upTo: [[4_500_000, "2K"]], above: "4K", resolution: "ignored" },
+	};
+	const size = (billedTier: BilledTier): QueueField => ({
+		wire: "size",
+		kind: "enum",
+		values: ["auto", "1:1", "16:9"],
+		preselect: "1:1",
+		billedTier,
+	});
+	const priced = (rateKey: string, price: QueuePrice, fields: QueueField[] = []): PricedRow => ({
+		rateKey,
+		basis: digest,
+		price,
+		fields,
+	});
+	const quoteOf = (row: PricedRow, input: Record<string, unknown>, when = at, digests?: object) =>
+		estimateDerivedPrice(
+			{
+				poyo: g7c,
+				poyoBasis: {
+					revision: g7c.revision,
+					feedSha256: "0".repeat(64),
+					digests: (digests ?? { [row.rateKey as string]: digest }) as Record<string, string>,
+				},
+			},
+			row,
+			input,
+			when,
+		);
+	const priceOf = (status: string, perRequest: string) => ({
+		status,
+		unit: "poyo_credit",
+		perRequest,
+		batch: perRequest,
+		maxAttempts: 1,
+		sourceDate: g7c.sourceDate,
+		revision: g7c.revision,
+		expiresAt: expires,
+	});
+	const flare = priced(
+		"gpt-image-2.5-flare",
+		{ dims: [{ tier: "size" }, "quality"], maximum: "reserve" },
+		[size(flareTier)],
+	);
+	const urls = (count: number) =>
+		Array.from({ length: count }, (_, index) => `https://cdn.example.test/${index}.png`);
+
+	test("Flare quotes its reserve as a maximum at the billed tier, and its disputed sizes stay unknown", () => {
+		expect<unknown>(quoteOf(flare, { size: "1:1", resolution: "1K", quality: "high" })).toEqual(
+			priceOf("maximum", "10.58"),
+		);
+		expect<unknown>(
+			quoteOf(flare, { size: "2560x1920", resolution: "2K", quality: "high" }),
+		).toEqual(priceOf("maximum", "35.64"));
+		expect<unknown>(quoteOf(flare, { size: "auto", resolution: "1K", quality: "max" })).toEqual(
+			priceOf("maximum", "42.18"),
+		);
+		expect<unknown>(
+			quoteOf(flare, { size: "2048x2048", resolution: "1K", quality: "high" }),
+		).toEqual(unknown("unsupported-input"));
+		expect<unknown>(quoteOf(flare, { size: "1:1", quality: "high" })).toEqual(
+			unknown("unsupported-input"),
+		);
+	});
+
+	test("a reference table adds its per-reference charge for each counted array's entries", () => {
+		const grok = priced("grok-imagine-image-2.0:reference-image-edit", {
+			dims: ["resolution", "quality"],
+			references: ["image_urls"],
+		});
+		const input = { resolution: "2K", quality: "medium" };
+		expect<unknown>(quoteOf(grok, { ...input, image_urls: urls(3) })).toEqual(
+			priceOf("known", "22"),
+		);
+		// Repeated URLs count; guides in reference_image_urls are not billed.
+		const repeated = [...urls(1), ...urls(1)];
+		expect<unknown>(
+			quoteOf(grok, { ...input, image_urls: repeated, reference_image_urls: urls(4) }),
+		).toEqual(priceOf("known", "20"));
+		expect<unknown>(quoteOf(grok, input)).toEqual(priceOf("known", "16"));
+		expect<unknown>(quoteOf(grok, { ...input, image_urls: "https://cdn.example.test/a" })).toEqual(
+			unknown("unsupported-input"),
+		);
+		const kling = priced("kling-4.0-image:reference-image-edit", {
+			dims: ["resolution"],
+			references: ["image_urls", "kling_elements"],
+		});
+		expect<unknown>(quoteOf(kling, { resolution: "4K", image_urls: urls(10) })).toEqual(
+			priceOf("known", "29"),
+		);
+		expect<unknown>(
+			quoteOf(kling, { resolution: "2K", image_urls: urls(1), kling_elements: [{}, {}] }),
+		).toEqual(priceOf("known", "16"));
+		const minimax = priced(
+			"minimax-h3-image:reference-image-edit",
+			{ dims: [{ tier: "size" }], references: ["image_urls"] },
+			[size(minimaxTier)],
+		);
+		expect<unknown>(
+			quoteOf(minimax, { size: "1:1", resolution: "2K", image_urls: urls(16) }),
+		).toEqual(priceOf("known", "11.2"));
+		expect<unknown>(
+			quoteOf(minimax, { size: "3000x2000", resolution: "1K", image_urls: urls(1) }),
+		).toEqual(priceOf("known", "11.7"));
+	});
+
+	test("ideogram-v4.6-edit quotes auto as at most its 4K cell, except very_low at 2K", () => {
+		const edit = priced(
+			"ideogram-v4.6-edit:reference-image-edit",
+			{ dims: [{ tier: "size" }, "quality"] },
+			[size(ideogramEditTier)],
+		);
+		expect<unknown>(quoteOf(edit, { size: "auto", quality: "high" })).toEqual(
+			priceOf("maximum", "120"),
+		);
+		expect<unknown>(quoteOf(edit, { size: "auto", quality: "very_low" })).toEqual(
+			priceOf("known", "1.6"),
+		);
+		expect<unknown>(
+			quoteOf(edit, { size: "1:1", quality: "medium", reference_image_urls: urls(4) }),
+		).toEqual(priceOf("known", "12"));
+		const text = priced("ideogram-v4.6", { dims: [{ tier: "size" }, "quality"] }, [
+			size(ideogramTier),
+		]);
+		expect<unknown>(quoteOf(text, { size: "2560x2048", quality: "high" })).toEqual(
+			priceOf("known", "40"),
+		);
+		expect<unknown>(quoteOf(text, { size: "2560x2048", quality: "very_low" })).toEqual(
+			unknown("unsupported-input"),
+		);
+	});
+
+	test("a binding that disagrees with its rate's kind is unavailable", () => {
+		const input = { size: "1:1", resolution: "1K", quality: "high", image_urls: urls(1) };
+		const cases: PricedRow[] = [
+			// A maximum binding on an exact table, and a maximum table without one.
+			priced("ideogram-v4.6", { dims: [{ tier: "size" }, "quality"], maximum: "reserve" }, [
+				size(ideogramTier),
+			]),
+			priced("gpt-image-2.5-flare", { dims: [{ tier: "size" }, "quality"] }, [size(flareTier)]),
+			// References without the reference kind, and the reference kind without references.
+			priced("ideogram-v4.6", { dims: [{ tier: "size" }, "quality"], references: ["image_urls"] }, [
+				size(ideogramTier),
+			]),
+			priced("grok-imagine-image-2.0:reference-image-edit", { dims: ["resolution", "quality"] }),
+			// A tier dimension whose field states no billed tier.
+			priced("ideogram-v4.6", { dims: [{ tier: "size" }, "quality"] }),
+			// A row without a binding on any table kind.
+			{ rateKey: "gpt-image-2.5-flare", basis: digest, fields: [size(flareTier)] },
+		];
+		for (const row of cases)
+			expect<unknown>([row.rateKey, quoteOf(row, input)]).toEqual([
+				row.rateKey,
+				unknown("rate-unavailable"),
+			]);
+	});
+
+	test("a stale or foreign basis and an expired feed make a maximum unknown too", () => {
+		const input = { size: "1:1", resolution: "1K", quality: "high" };
+		expect<unknown>(quoteOf(flare, input, at, { "gpt-image-2.5-flare": "f".repeat(64) })).toEqual(
+			unknown("rate-unavailable"),
+		);
+		expect<unknown>(quoteOf(flare, input, at, { "gpt-image-2.6-flare": digest })).toEqual(
+			unknown("rate-unavailable"),
+		);
+		expect<unknown>(quoteOf(flare, input, Date.parse(expires))).toEqual(unknown("expired-feed"));
+	});
+});
+
+// G7c's 29 operations quote, from the request body each builds, what Poyo.ai's pinned billing
+// block computes, at every offered combination. The oracle reads the pinned blocks and imports
+// nothing from the collector's forms or `billed-tier.ts`; each tier text it relies on is copied
+// beside the function that applies it.
+describe("every G7c operation quotes its pinned billing at each offered combination", () => {
+	type Input = Readonly<Record<string, unknown>>;
+	type Expected = { status: "known" | "maximum"; perRequest: string } | undefined;
+	const billingOf = (model: string): unknown =>
+		pinned.entries.find(({ model_id }) => model_id === model)?.billing;
+	const at = (node: unknown, ...keys: unknown[]): unknown =>
+		keys.reduce<unknown>(
+			(value, key) =>
+				value && typeof value === "object"
+					? (value as Record<string, unknown>)[String(key)]
+					: undefined,
+			node,
+		);
+	const scale = 1_000_000n;
+	/** A billing number times a whole count, in millionths of a credit. */
+	const units = (rate: unknown, count: unknown = 1): bigint | undefined => {
+		if (typeof rate !== "number" || typeof count !== "number") return;
+		const [whole, fraction = ""] = String(rate).split(".");
+		return (BigInt(whole) * scale + BigInt(fraction.padEnd(6, "0"))) * BigInt(count);
+	};
+	const text = (value: bigint) => {
+		const whole = value / scale;
+		const fraction = (value % scale).toString().padStart(6, "0").replace(/0+$/, "");
+		return fraction ? `${whole}.${fraction}` : `${whole}`;
+	};
+	const total = (status: "known" | "maximum", ...parts: (bigint | undefined)[]): Expected =>
+		parts.every((part) => part !== undefined)
+			? { status, perRequest: text(parts.reduce<bigint>((sum, part) => sum + (part ?? 0n), 0n)) }
+			: undefined;
+	const pixels = (size: unknown) => {
+		const match = /^(\d+)x(\d+)$/.exec(String(size));
+		return match ? { width: Number(match[1]), height: Number(match[2]) } : undefined;
+	};
+	const count = (input: Input, wire: string) =>
+		Array.isArray(input[wire]) ? (input[wire] as unknown[]).length : 0;
+	const n = (input: Input) => input.n ?? 1;
+	const order = ["1K", "2K", "4K"];
+
+	// Flare and Sunburst docs (gpt-image-2-5-flare.md at dd8d7b91…fc73, read 2026-11-28): "Explicit
+	// `size=auto` … is billed at the `1K` tier." "The billing tier follows total pixels (up to
+	// 1,572,864 is `1K`, up to 4,194,304 is `2K`, larger is `4K`), or the selected `resolution` if
+	// it is higher."
+	const flareDocsTier = (input: Input) => {
+		if (input.size === "auto") return "1K";
+		const size = pixels(input.size);
+		if (!size) return input.resolution;
+		const area = size.width * size.height;
+		const byPixels = area <= 1_572_864 ? "1K" : area <= 4_194_304 ? "2K" : "4K";
+		return order.indexOf(String(input.resolution)) > order.indexOf(byPixels)
+			? input.resolution
+			: byPixels;
+	};
+	// The catalog's billing_resolution: "Uses resolution, except custom WIDTHxHEIGHT at 2K with
+	// more than 4194304 pixels is billed at 4K. Preset aspect ratios use the requested tier.";
+	// resolution: "auto size only supports 1K."
+	const flareCatalogTier = (input: Input) => {
+		if (input.size === "auto") return "1K";
+		const size = pixels(input.size);
+		if (size && input.resolution === "2K" && size.width * size.height > 4_194_304) return "4K";
+		return input.resolution;
+	};
+	// gpt-image-2's schema: `size` "Images with `auto` or without a `size` parameter will always use
+	// 1K resolution."; `resolution` "true 4K billing (4x credits) applies only to `16:9`, `9:16`,
+	// `21:9`, or custom sizes with a 3840-pixel edge; other 4K selections are billed as 2K."
+	const gptBillable = (input: Input) => {
+		if (input.size === undefined || input.size === "auto") return "1K";
+		const size = pixels(input.size);
+		const true4K =
+			["16:9", "9:16", "21:9"].includes(String(input.size)) ||
+			(size !== undefined && Math.max(size.width, size.height) === 3840);
+		return input.resolution === "4K" && !true4K ? "2K" : input.resolution;
+	};
+	// Ideogram v4.6 `size`: "auto and the ratio presets are always 2K. WIDTHxHEIGHT is 2K up to
+	// 4194304 pixels, otherwise 4K." Its edit: "ratio presets are 2K. With auto, very_low is always
+	// 2K; other auto edits … are quoted from the source image area (4K if it cannot be read)", and
+	// "settled on the delivered images, never above the quote".
+	const ideogramTier = (input: Input) => {
+		const size = pixels(input.size);
+		return size && size.width * size.height > 4_194_304 ? "4K" : "2K";
+	};
+	// MiniMax H3 billing_tier: "resolution (defaults to 2K) for ratio or auto size; custom
+	// WIDTHxHEIGHT up to 4,500,000 pixels bills as 2K, larger bills as 4K".
+	const minimaxTier = (input: Input) => {
+		const size = pixels(input.size);
+		if (!size) return input.resolution;
+		return size.width * size.height <= 4_500_000 ? "2K" : "4K";
+	};
+
+	function oracle(model: string, operation: string, input: Input): Expected {
+		const b = billingOf(model);
+		const fixed = () => total("known", units(at(b, "credits")));
+		if (operation === "image-background-removal") return fixed();
+		switch (model) {
+			case "gpt-image-2.5-flare":
+			case "gpt-image-2.5-sunburst":
+			case "gpt-image-2.6-flare":
+			case "gpt-image-2.6-sunburst": {
+				// The catalog and the docs disagree here (question 8): no quote departs from either.
+				const tier = flareDocsTier(input);
+				if (tier !== flareCatalogTier(input)) return;
+				// "The quoted price_table amount is reserved and is the maximum charge."
+				return total(
+					"maximum",
+					units(at(b, "price_table", tier, input.quality)),
+					units(at(b, "input_image_credits"), count(input, "image_urls")),
+				);
+			}
+			case "gpt-image-2":
+			case "gpt-image-2-edit":
+				return total("known", units(at(b, "price_table", input.quality, gptBillable(input))));
+			case "ideogram-v4.6":
+				return total(
+					"known",
+					units(at(b, "size_quality_credits", ideogramTier(input), input.quality), n(input)),
+				);
+			case "ideogram-v4.6-edit": {
+				if (input.size === "auto" && input.quality !== "very_low")
+					return total(
+						"maximum",
+						units(at(b, "size_quality_credits", "4K", input.quality), n(input)),
+					);
+				const tier = input.size === "auto" ? "2K" : ideogramTier(input);
+				return total("known", units(at(b, "size_quality_credits", tier, input.quality), n(input)));
+			}
+			case "minimax-h3-image":
+				return total(
+					"known",
+					units(at(b, "resolution_credits", minimaxTier(input))),
+					units(at(b, "input_image_credits"), count(input, "image_urls")),
+				);
+			case "gpt-4o-image":
+			case "gpt-4o-image-edit":
+			case "gpt-image-1.5":
+			case "gpt-image-1.5-edit":
+			case "nano-banana-2-edit":
+			case "seedream-4-edit":
+			case "seedream-4.5-edit":
+			case "seedream-5.0-lite-edit":
+			case "wan-2.7-image":
+			case "wan-2.7-image-pro":
+				return fixed();
+			case "kling-o1-image-edit":
+			case "kling-o3-image-edit":
+			case "nano-banana-pro-edit":
+				return total("known", units(at(b, "resolution_credits", input.resolution)));
+			case "flux-3-klein-edit":
+				return total("known", units(at(b, "resolution_credits", input.resolution), n(input)));
+			case "ideogram-v4.5-edit":
+				return total("known", units(at(b, "quality_credits", input.quality), n(input)));
+			case "grok-imagine-image-2.0":
+				return total(
+					"known",
+					units(at(b, "price_table", input.resolution, input.quality), n(input)),
+					units(at(b, "input_image_credits"), count(input, "image_urls")),
+				);
+			case "grok-imagine-image-quality": {
+				// The formula's own literal: "… + reference_image_count * 2".
+				const literal = Number(/\* (\d+)$/.exec(String(at(b, "formula")))?.[1]);
+				return total(
+					"known",
+					units(at(b, "resolution_credits", input.resolution), n(input)),
+					units(literal, count(input, "image_urls")),
+				);
+			}
+			case "kling-4.0-image":
+				return total(
+					"known",
+					units(at(b, "resolution_credits", input.resolution), n(input)),
+					units(
+						at(b, "reference_credits"),
+						count(input, "image_urls") + count(input, "kling_elements"),
+					),
+				);
+		}
+		throw new Error(`The oracle has no rule for ${model} ${operation}.`);
+	}
+
+	// Custom sizes at each tier bound, one step either side, and the range ends.
+	const customSizes: Readonly<Record<string, readonly string[]>> = {
+		flare: ["1024x640", "1536x1008", "1536x1024", "1536x1040"].concat([
+			"2048x2032",
+			"2048x2048",
+			"2048x2064",
+			"3840x2160",
+		]),
+		ideogram: ["256x256", "2048x2016", "2048x2048", "2048x2080", "4096x4096"],
+		minimax: ["1024x640", "2999x1500", "3000x1500", "3001x1500", "5000x4000"],
+		gpt: ["1024x640", "2048x2048", "3840x2160", "2160x3840"],
+		// "longest edge <=1024 is 1K, <=2048 is 2K, otherwise 4K", with the matching resolution.
+		klein: ["256x256", "1024x1024", "1040x1024", "2048x2048", "2064x2048", "4096x4096"],
+	};
+	const familyOf = (model: string) =>
+		/^gpt-image-2\.[56]/.test(model)
+			? "flare"
+			: model.startsWith("ideogram")
+				? "ideogram"
+				: model.startsWith("minimax")
+					? "minimax"
+					: model.startsWith("gpt-image-2")
+						? "gpt"
+						: model.startsWith("flux-3-klein")
+							? "klein"
+							: model;
+	function options(row: ImageQueueRow): Record<string, unknown>[] {
+		let drafts: Record<string, unknown>[] = [{}];
+		for (const field of row.fields) {
+			if (field.optional) continue;
+			if (field.custom && !customSizes[familyOf(row.key.model)])
+				throw new Error(`${row.key.model} offers custom sizes the sweep does not name.`);
+			const values =
+				field.kind === "boolean"
+					? [false, true]
+					: field.kind === "enum"
+						? [
+								...(field.values ?? []),
+								...(field.custom ? customSizes[familyOf(row.key.model)] : []),
+							]
+						: [];
+			if (!values.length) continue;
+			drafts = drafts.flatMap((draft) =>
+				values.map((value) => ({ ...draft, [field.wire]: value })),
+			);
+		}
+		return drafts;
+	}
+	const urls = (from: number, length: number) =>
+		Array.from({ length }, (_, index) => ({
+			kind: "url" as const,
+			url: `https://media.example.com/${from + index}.png`,
+		}));
+	const range = (min: number, max: number) =>
+		Array.from({ length: max - min + 1 }, (_, index) => min + index);
+
+	const g7c = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+	const g7cKeys = Object.keys(g7cFixture.rates).filter(
+		(key) => !Object.hasOwn(publishedFeed.rates, key),
+	);
+	const at7c = Date.parse(g7c.confirmedAt) + 1000;
+
+	test("each of the 29 rows quotes the oracle's price and status, from the body it builds", () => {
+		const seen = new Set<string>();
+		let checked = 0;
+		const statuses = new Set<string>();
+		for (const row of queueRows) {
+			if (!row.rateKey || !g7cKeys.includes(row.rateKey)) continue;
+			const feeds: PricingFeeds = {
+				poyo: g7c,
+				poyoBasis: {
+					revision: g7c.revision,
+					feedSha256: "0".repeat(64),
+					digests: { [row.rateKey]: row.basis },
+				},
+			};
+			const start = createDerivedDraft(row, "A".repeat(row.prompt.min));
+			const referenceCounts = row.references ? range(row.references.min, row.references.max) : [0];
+			const guideCounts = row.guides ? range(row.guides.min, row.guides.max) : [0];
+			let offered = 0;
+			for (const chosen of options(row))
+				for (const references of referenceCounts)
+					for (const guides of guideCounts) {
+						const validated = validateDerivedDraft(row, {
+							...start,
+							options: { ...start.options, ...chosen },
+							...(row.references && { references: urls(1, references) }),
+							...(row.guides && { guides: urls(100, guides) }),
+						});
+						if (!validated.ok) continue;
+						offered++;
+						const { input } = buildDerivedTemplate(row, validated.draft).body;
+						const expected = oracle(row.key.model, row.key.operation, input);
+						const quote = estimateDerivedPrice(feeds, row, input, at7c);
+						statuses.add(quote.status);
+						expect([row.rateKey, input, quote]).toMatchObject([
+							row.rateKey,
+							input,
+							expected ?? { status: "unknown", reason: "unsupported-input" },
+						]);
+						checked++;
+					}
+			expect([row.rateKey, offered > 0]).toEqual([row.rateKey, true]);
+			seen.add(row.rateKey);
+		}
+		expect([...seen].sort()).toEqual(g7cKeys.sort());
+		expect(checked).toBeGreaterThan(10_000);
+		expect([...statuses].sort()).toEqual(["known", "maximum", "unknown"]);
+	});
 });

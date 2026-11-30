@@ -1,9 +1,13 @@
 // Reviewed billing forms for derived Poyo.ai rows (catalog engine spec, "Pricing"). Each form
-// matches one pinned billing block exactly and projects it at the operation whose Queue row
-// carries the rate key: text-to-video sends no input video and no references and generates;
-// text-to-image sends no references and one image. The collector emits every billing cell of that
-// operation from the form, and `queue-build.ts` binds the row's `price` from the same form.
+// matches one pinned billing block exactly and projects it at its own operation: text-to-video
+// sends no input video and no references and generates; text-to-image sends no references and one
+// image; an edit sends its references, which a per-reference charge counts by role. The collector
+// emits every billing cell of that operation from the form, and `queue-build.ts` binds the row's
+// `price` from the same form.
 // Billing at https://github.com/PoyoAPI/poyo-devtools/blob/ec7320720913a55f955e1bf6a651e9c38bd356c5/artifacts/capability-catalog.json
+
+import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
+import type { BilledTier } from "../../../../src/lib/shared/media-catalog/schema.ts";
 
 /** Marks a billing number that may take any positive credit value: a price the digest binds. */
 export const price = Object.freeze({ price: true });
@@ -21,23 +25,34 @@ export type FormPage = {
 
 /**
  * One level of the priced billing field, from the outside in: an option the request sends, its
- * billing keys and any map from sent values to billing keys, or a selection the operation fixes.
+ * billing keys and any map from sent values to billing keys; the tier its size field's billed-tier
+ * rule computes; or a selection the operation fixes. `keysBy` names the exact keys under each
+ * parent key where the table is ragged (`very_low` only in the 2K tier); `keys` is their union.
  */
 export type FormStep =
 	| {
 			readonly wire: string;
 			readonly keys: readonly string[];
 			readonly map?: Readonly<Record<string, string>>;
+			readonly keysBy?: Readonly<Record<string, readonly string[]>>;
 	  }
+	| { readonly tier: string; readonly keys: readonly string[] }
 	| { readonly fixed: string; readonly keys: readonly string[] };
+
+/** The operations a form prices besides text, whose rows carry `<model>:<operation>` keys. */
+type ScopedOperation = Exclude<QueueOperation, "text-to-image" | "text-to-video">;
 
 export type PriceForm = {
 	readonly model: string;
+	/** The operation it prices; absent for text-to-image and text-to-video. */
+	readonly operation?: ScopedOperation;
 	readonly kind:
 		| "per-request"
 		| "per-image-by-resolution"
 		| "per-request-table"
-		| "per-second-table";
+		| "per-second-table"
+		| "per-request-maximum-table"
+		| "per-request-reference-table";
 	/** Every billing field but the priced one, exactly: type, unit, formula and parameter texts. */
 	readonly rule: Rule;
 	/** The billing field that holds the prices, and its levels. */
@@ -48,6 +63,10 @@ export type PriceForm = {
 	readonly page?: FormPage;
 	/** The billing parameter whose text a value map rests on. */
 	readonly quote?: string;
+	/** A reference table's per-reference charge: its billing field and the arrays it counts. */
+	readonly references?: { readonly credits: string; readonly wires: readonly string[] };
+	/** The billed-tier rule of a `tier` step, and the billing parameter whose text it rests on. */
+	readonly tier?: { readonly rule: BilledTier; readonly parameter: string };
 };
 
 const pages = {
@@ -91,6 +110,177 @@ const pages = {
 		lines: ["- 480p or 832x480 - 5s: 30 credits ($0.150) per video"],
 	},
 } as const satisfies Record<string, FormPage>;
+
+// Flare's custom sizes bill "by total pixels, or the selected resolution if it is higher", and
+// auto at 1K. The catalog's billing_resolution reads otherwise at 1K (question 8).
+const flarePage = (slug: string, sha256: string): FormPage => ({
+	url: `https://docs.poyo.ai/api-manual/image-series/${slug}.md`,
+	sha256,
+	accessed: "2026-11-28",
+	lines: [
+		"* Explicit `size=auto` lets the model determine the image size (about 1.5 megapixels). It works with any `resolution` and is billed at the `1K` tier.",
+		"* Custom `WIDTHxHEIGHT` sizes work with any `resolution`. Both dimensions must be divisible by 16, the longest edge must not exceed 3840, the aspect ratio must not exceed 3:1, and total pixels must be between 655,360 and 8,294,400. The billing tier follows total pixels (up to 1,572,864 is `1K`, up to 4,194,304 is `2K`, larger is `4K`), or the selected `resolution` if it is higher.",
+	],
+});
+
+const flareTier: BilledTier = {
+	preset: "resolution",
+	auto: "1K",
+	custom: {
+		upTo: [
+			[1_572_864, "1K"],
+			[4_194_304, "2K"],
+		],
+		above: "4K",
+		resolution: "higher",
+	},
+	disputed: { resolution: "1K", pixelsAbove: 1_572_864 },
+};
+
+/** gpt-image-2.5/2.6 Flare and Sunburst: the reserved price_table cell, which is the maximum. */
+function flareForm(model: string, page: FormPage): PriceForm {
+	return {
+		model,
+		kind: "per-request-maximum-table",
+		rule: {
+			credits: null,
+			formula: "price_table[billing_resolution][quality] + len(image_urls) * input_image_credits",
+			input_credits: null,
+			input_image_credits: price,
+			mask_credits: 0,
+			output_credits: null,
+			output_images: 1,
+			parameters: {
+				billing_resolution:
+					"Uses resolution, except custom WIDTHxHEIGHT at 2K with more than 4194304 pixels is billed at 4K. Preset aspect ratios use the requested tier.",
+				image_urls:
+					"Reference image count, including repeated URLs. Defaults to an empty array; at most 16 images.",
+				quality: "Defaults to high. Supported: low, medium, high, xhigh, max.",
+				resolution: "Defaults to 1K. Supported: 1K, 2K, 4K; auto size only supports 1K.",
+			},
+			settlement:
+				"The quoted price_table amount is reserved and is the maximum charge. On success the charge is the lower of that amount and the upstream usage priced at token_credits_per_1m; cached tokens use uncached prices.",
+			token_credits_per_1m: { image_input: price, input: price, output: price },
+			type: "parameterized",
+			unit: "image",
+		},
+		// The text projection sends no references, so the reference term is 0.
+		prices: {
+			field: "price_table",
+			steps: [
+				{ tier: "size", keys: ["1K", "2K", "4K"] },
+				{ wire: "quality", keys: ["high", "low", "max", "medium", "xhigh"] },
+			],
+		},
+		tier: { rule: flareTier, parameter: "billing_resolution" },
+		page,
+	};
+}
+
+// "billable_resolution": `auto` "will always use 1K" and "other 4K selections are billed as 2K".
+// The composer refuses each such cell (rules.ts), so the billed resolution is the one sent.
+const gptImage2Rule = {
+	credits: null,
+	formula: "price_table[quality][billable_resolution]",
+	input_credits: null,
+	output_credits: null,
+	type: "parameterized",
+	unit: "image",
+} as const;
+const gptImage2Prices = {
+	field: "price_table",
+	steps: [
+		{ wire: "quality", keys: ["high", "low", "medium"] },
+		{ wire: "resolution", keys: ["1K", "2K", "4K"] },
+	],
+} as const;
+
+// Ideogram v4.6: "very_low only exists in the 2K tier".
+const ideogramPrices = {
+	field: "size_quality_credits",
+	steps: [
+		{ tier: "size", keys: ["2K", "4K"] },
+		{
+			wire: "quality",
+			keys: ["high", "low", "medium", "very_low"],
+			keysBy: { "2K": ["high", "low", "medium", "very_low"], "4K": ["high", "low", "medium"] },
+		},
+	],
+} as const;
+const ideogramTier: BilledTier = {
+	preset: "2K",
+	auto: "2K",
+	custom: { upTo: [[4_194_304, "2K"]], above: "4K", resolution: "ignored" },
+};
+
+// MiniMax H3: "resolution ... for ratio or auto size; custom WIDTHxHEIGHT up to 4,500,000 pixels
+// bills as 2K, larger bills as 4K".
+const minimaxRule = {
+	credits: null,
+	formula: "resolution_credits[billing_tier] + reference_image_count * input_image_credits",
+	input_credits: null,
+	input_image_credits: price,
+	output_credits: null,
+	parameters: {
+		billing_tier:
+			"resolution (defaults to 2K) for ratio or auto size; custom WIDTHxHEIGHT up to 4,500,000 pixels bills as 2K, larger bills as 4K",
+		reference_image_count: "number of image_urls (0 for text-to-image)",
+	},
+	type: "parameterized",
+	unit: "image",
+} as const;
+const minimaxPrices = {
+	field: "resolution_credits",
+	steps: [{ tier: "size", keys: ["1K", "2K", "4K"] }],
+} as const;
+const minimaxTier = {
+	rule: {
+		preset: "resolution",
+		auto: "resolution",
+		custom: { upTo: [[4_500_000, "2K"]], above: "4K", resolution: "ignored" },
+	},
+	parameter: "billing_tier",
+} as const satisfies PriceForm["tier"];
+
+const grokImageRule = {
+	credits: null,
+	formula:
+		"number_of_images * price_table[resolution][quality] + reference_image_count * input_image_credits",
+	input_credits: null,
+	input_image_credits: price,
+	output_credits: null,
+	type: "parameterized",
+	unit: "image",
+} as const;
+const grokImagePrices = {
+	field: "price_table",
+	steps: [
+		{ wire: "resolution", keys: ["1K", "2K"] },
+		{ wire: "quality", keys: ["low", "medium"] },
+	],
+} as const;
+
+const klingImageRule = {
+	credits: null,
+	formula:
+		"n * resolution_credits[resolution] + reference_credits * (len(image_urls) + len(kling_elements))",
+	input_credits: null,
+	output_credits: null,
+	parameters: {
+		image_urls: "Optional 1-10 reference images. Each adds reference_credits once per task.",
+		kling_elements:
+			"Optional up to 7 elements with image_urls. Each element adds reference_credits once per task.",
+		n: "Output count. 1-9 when enable_sequential is false (defaults to 1); 2-10 when true (defaults to 4).",
+		resolution: "2K, 4K or 8K; defaults to 2K.",
+	},
+	reference_credits: price,
+	type: "parameterized",
+	unit: "image",
+} as const;
+const klingImagePrices = {
+	field: "resolution_credits",
+	steps: [{ wire: "resolution", keys: ["2K", "4K", "8K"] }],
+} as const;
 
 export const priceForms: readonly PriceForm[] = [
 	{
@@ -832,27 +1022,8 @@ export const priceForms: readonly PriceForm[] = [
 	{
 		model: "kling-4.0-image",
 		kind: "per-image-by-resolution",
-		rule: {
-			credits: null,
-			formula:
-				"n * resolution_credits[resolution] + reference_credits * (len(image_urls) + len(kling_elements))",
-			input_credits: null,
-			output_credits: null,
-			parameters: {
-				image_urls: "Optional 1-10 reference images. Each adds reference_credits once per task.",
-				kling_elements:
-					"Optional up to 7 elements with image_urls. Each element adds reference_credits once per task.",
-				n: "Output count. 1-9 when enable_sequential is false (defaults to 1); 2-10 when true (defaults to 4).",
-				resolution: "2K, 4K or 8K; defaults to 2K.",
-			},
-			reference_credits: price,
-			type: "parameterized",
-			unit: "image",
-		},
-		prices: {
-			field: "resolution_credits",
-			steps: [{ wire: "resolution", keys: ["2K", "4K", "8K"] }],
-		},
+		rule: klingImageRule,
+		prices: klingImagePrices,
 	},
 	{
 		model: "grok-imagine-image-quality",
@@ -871,23 +1042,8 @@ export const priceForms: readonly PriceForm[] = [
 	{
 		model: "grok-imagine-image-2.0",
 		kind: "per-request-table",
-		rule: {
-			credits: null,
-			formula:
-				"number_of_images * price_table[resolution][quality] + reference_image_count * input_image_credits",
-			input_credits: null,
-			input_image_credits: price,
-			output_credits: null,
-			type: "parameterized",
-			unit: "image",
-		},
-		prices: {
-			field: "price_table",
-			steps: [
-				{ wire: "resolution", keys: ["1K", "2K"] },
-				{ wire: "quality", keys: ["low", "medium"] },
-			],
-		},
+		rule: grokImageRule,
+		prices: grokImagePrices,
 	},
 	{
 		model: "ideogram-v4.5",
@@ -905,14 +1061,198 @@ export const priceForms: readonly PriceForm[] = [
 			steps: [{ wire: "quality", keys: ["high", "low", "medium"] }],
 		},
 	},
+	// G7c: maximums, billed tiers and edits.
+	flareForm(
+		"gpt-image-2.5-flare",
+		flarePage(
+			"gpt-image-2-5-flare",
+			"dd8d7b91ae605cb2bd09828223b40d642cda73f7f6fd059292109ec71f3dfc73",
+		),
+	),
+	flareForm(
+		"gpt-image-2.5-sunburst",
+		flarePage(
+			"gpt-image-2-5-sunburst",
+			"bc8d1fd5b0369c87aa6f6cab174d8205c831f8569c17450c906aa9afa27c3b42",
+		),
+	),
+	flareForm(
+		"gpt-image-2.6-flare",
+		flarePage(
+			"gpt-image-2-6-flare",
+			"e1882ffaf04e6d800fa08196437703e1b13bd1afacda57d1a00dde1af4503a0d",
+		),
+	),
+	flareForm(
+		"gpt-image-2.6-sunburst",
+		flarePage(
+			"gpt-image-2-6-sunburst",
+			"adce26494ee05a7949b77239e6dd0dd064d3d31f3abad663cd10c2d34b4aef06",
+		),
+	),
+	{ model: "gpt-image-2", kind: "per-request-table", rule: gptImage2Rule, prices: gptImage2Prices },
+	{
+		model: "gpt-image-2-edit",
+		operation: "reference-image-edit",
+		kind: "per-request-table",
+		rule: gptImage2Rule,
+		prices: gptImage2Prices,
+	},
+	{
+		model: "ideogram-v4.6",
+		kind: "per-request-table",
+		rule: {
+			credits: null,
+			formula:
+				"n * size_quality_credits[size_tier][quality]; size_tier is 2K when an output image is at most 4194304 pixels (2048x2048 in area), otherwise 4K",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				n: "Integer 1-8; defaults to 1. Each delivered image is charged; undelivered images are refunded.",
+				quality: "Defaults to medium. very_low only exists in the 2K tier.",
+				size: "auto and the ratio presets are always 2K. WIDTHxHEIGHT is 2K up to 4194304 pixels, otherwise 4K.",
+			},
+			type: "parameterized",
+			unit: "image",
+		},
+		prices: ideogramPrices,
+		tier: { rule: ideogramTier, parameter: "size" },
+	},
+	{
+		model: "ideogram-v4.6-edit",
+		operation: "reference-image-edit",
+		kind: "per-request-table",
+		rule: {
+			credits: null,
+			formula:
+				"n * size_quality_credits[size_tier][quality]; size_tier is 2K when an output image is at most 4194304 pixels (2048x2048 in area), otherwise 4K; settled on the delivered images, never above the quote",
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				n: "Integer 1-8; defaults to 1. Each delivered image is charged; undelivered images are refunded.",
+				quality: "Defaults to medium. very_low only exists in the 2K tier.",
+				size: "WIDTHxHEIGHT is 2K up to 4194304 pixels, otherwise 4K; ratio presets are 2K. With auto, very_low is always 2K; other auto edits (including edit_precision high) keep the source resolution and are quoted from the source image area (4K if it cannot be read), then settled from the delivered image sizes.",
+			},
+			type: "parameterized",
+			unit: "image",
+		},
+		// Guides in `reference_image_urls` appear in no formula, so they are not billed.
+		prices: ideogramPrices,
+		tier: {
+			rule: {
+				...ideogramTier,
+				auto: { atMost: "4K", only: { field: "quality", values: ["very_low"], tier: "2K" } },
+			},
+			parameter: "size",
+		},
+	},
+	{
+		model: "ideogram-v4.5-edit",
+		operation: "reference-image-edit",
+		kind: "per-request-table",
+		rule: {
+			credits: null,
+			formula: "n * quality_credits[quality]",
+			input_credits: null,
+			output_credits: null,
+			type: "parameterized",
+			unit: "image",
+		},
+		prices: {
+			field: "quality_credits",
+			steps: [{ wire: "quality", keys: ["high", "low", "medium", "very_low"] }],
+		},
+	},
+	{
+		model: "minimax-h3-image",
+		kind: "per-request-table",
+		rule: minimaxRule,
+		prices: minimaxPrices,
+		tier: minimaxTier,
+	},
+	{
+		model: "minimax-h3-image",
+		operation: "reference-image-edit",
+		kind: "per-request-reference-table",
+		rule: minimaxRule,
+		prices: minimaxPrices,
+		references: { credits: "input_image_credits", wires: ["image_urls"] },
+		tier: minimaxTier,
+	},
+	{
+		model: "grok-imagine-image-2.0",
+		operation: "reference-image-edit",
+		kind: "per-request-reference-table",
+		rule: grokImageRule,
+		prices: grokImagePrices,
+		references: { credits: "input_image_credits", wires: ["image_urls"] },
+	},
+	{
+		model: "grok-imagine-image-quality",
+		operation: "reference-image-edit",
+		kind: "per-request-reference-table",
+		rule: {
+			credits: null,
+			formula: "number_of_images * resolution_credits[resolution] + reference_image_count * 2",
+			input_credits: null,
+			// The formula's literal charge per reference; a different value gaps the row.
+			input_image_credits: 2,
+			output_credits: null,
+			type: "parameterized",
+			unit: "image",
+		},
+		prices: { field: "resolution_credits", steps: [{ wire: "resolution", keys: ["1K", "2K"] }] },
+		references: { credits: "input_image_credits", wires: ["image_urls"] },
+	},
+	{
+		model: "kling-4.0-image",
+		operation: "reference-image-edit",
+		kind: "per-request-reference-table",
+		rule: klingImageRule,
+		prices: klingImagePrices,
+		// Siluet never sends `kling_elements`, so it counts 0.
+		references: { credits: "reference_credits", wires: ["image_urls", "kling_elements"] },
+	},
+	{
+		model: "bria-rmbg-3.0",
+		operation: "image-background-removal",
+		kind: "per-request",
+		rule: {
+			formula:
+				"credits per request; each request returns exactly one transparent PNG; the prompt does not change the price",
+			input_credits: null,
+			output_credits: null,
+			type: "fixed",
+			unit: "image",
+		},
+		prices: { field: "credits", steps: [] },
+	},
 ];
 
-/** The reviewed form for a rate key, if one exists. */
-export function priceFormFor(model: string): PriceForm | undefined {
-	return priceForms.find((form) => form.model === model);
+const textOperations: readonly QueueOperation[] = ["text-to-image", "text-to-video"];
+
+/**
+ * The reviewed form for one queued operation, if one exists. A form without an operation prices
+ * only text-to-image or text-to-video, so a model's text and edit forms never price each other.
+ */
+export function priceFormFor(model: string, operation: QueueOperation): PriceForm | undefined {
+	return priceForms.find(
+		(form) =>
+			form.model === model &&
+			(form.operation === undefined
+				? textOperations.includes(operation)
+				: form.operation === operation),
+	);
 }
 
-/** The request fields a form's table levels read, outermost first. */
-export function formDims(form: PriceForm): string[] {
-	return form.prices.steps.flatMap((step) => ("wire" in step ? [step.wire] : []));
+/** An operation's feed key: the model for text, `<model>:<operation>` for every other. */
+export function rateKeyFor(model: string, operation: QueueOperation): string {
+	return textOperations.includes(operation) ? model : `${model}:${operation}`;
+}
+
+/** The request fields a form's table levels read, outermost first: a sent field or a tier. */
+export function formDims(form: PriceForm): (string | { tier: string })[] {
+	return form.prices.steps.flatMap<string | { tier: string }>((step) =>
+		"wire" in step ? [step.wire] : "tier" in step ? [{ tier: step.tier }] : [],
+	);
 }

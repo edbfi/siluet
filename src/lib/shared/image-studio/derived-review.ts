@@ -3,13 +3,14 @@
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
 import { galleryMegapixels } from "../gallery/limits";
+import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
-import { canonicalSize } from "../media-catalog/custom-size";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
 import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type { QueueField, QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
+import type { BilledTier } from "../media-catalog/schema";
 import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 
@@ -77,28 +78,37 @@ export type DerivedWording = {
 	};
 };
 
+/** A custom size's tier bounds as Review states them: "2K up to 4,194,304 pixels, otherwise 4K". */
+function boundsText({ custom }: BilledTier) {
+	const bounds = custom.upTo.map(
+		([pixels, tier]) => `${tier} up to ${pixels.toLocaleString("en-US")} pixels`,
+	);
+	return `${bounds.join(", ")}, otherwise ${custom.above}`;
+}
+
 /**
- * The tier a size is billed at (gpt-image-2.5/2.6 Flare and Sunburst): `auto` at its own tier, a
- * preset at the selected resolution, a custom size by its pixels or the resolution if higher.
+ * The tier a size is billed at, from `billed-tier.ts`: `auto` and presets at their own tier or the
+ * selected resolution, a custom size by its pixels (and the resolution if higher), an Ideogram
+ * edit's `auto` as a maximum, and a disputed custom size as unknown.
  */
 export function billedTierSentence(field: QueueField, options: Readonly<Record<string, unknown>>) {
 	const rule = field.billedTier;
-	if (!rule) return undefined;
-	const size = options[field.wire];
-	const resolution = typeof options.resolution === "string" ? options.resolution : undefined;
-	if (size === "auto") return `Poyo.ai bills auto at the ${rule.auto} tier.`;
-	const custom = canonicalSize(size);
-	// A listed preset bills at the resolution; a size still being typed has no tier yet.
-	if (!custom)
-		return resolution && field.values?.some((value) => value === size)
-			? `Poyo.ai bills this size at the ${resolution} tier.`
-			: undefined;
-	const pixels = custom.width * custom.height;
-	const byPixels = rule.upTo.find(([bound]) => pixels <= bound)?.[1] ?? rule.above;
-	const order = [...rule.upTo.map(([, tier]) => tier), rule.above];
-	const tier =
-		resolution && order.indexOf(resolution) > order.indexOf(byPixels) ? resolution : byPixels;
-	return `Poyo.ai bills ${String(size)} at the ${tier} tier: a custom size is billed by its total pixels, or at the selected resolution if that is higher.`;
+	const billed = rule && billedTierOf(field, options);
+	if (!rule || !billed) return undefined;
+	const size = String(options[field.wire]);
+	if ("atMost" in billed)
+		return `Poyo.ai prices auto from the source image's area: ${boundsText(rule)} (${billed.atMost} if Poyo.ai cannot read it), and never charges above its quote.`;
+	if ("disputed" in billed)
+		return `Poyo.ai's catalog bills ${size} at the ${rule.disputed?.resolution} tier and its docs at the ${billed.disputed} tier by its pixels, so the price is unknown.`;
+	if (billed.from === "only" && typeof rule.auto === "object" && rule.auto.only)
+		return `Poyo.ai bills auto with ${String(options[rule.auto.only.field])} at the ${billed.tier} tier.`;
+	if (billed.from === "custom")
+		return rule.custom.resolution === "higher"
+			? `Poyo.ai bills ${size} at the ${billed.tier} tier: a custom size is billed by its total pixels, or at the selected resolution if that is higher.`
+			: `Poyo.ai bills ${size} at the ${billed.tier} tier: ${boundsText(rule)}.`;
+	// A fixed tier names auto; the selected resolution, or a preset's fixed tier, names this size.
+	const fixedAuto = billed.from === "auto" && rule.auto !== "resolution";
+	return `Poyo.ai bills ${fixedAuto ? "auto" : "this size"} at the ${billed.tier} tier.`;
 }
 
 /**

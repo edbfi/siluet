@@ -1,12 +1,13 @@
 // Every queued Poyo.ai derived operation has exactly one price disposition: a collected rate (a
-// shipped-kind rule, or a table form its row binds) or a named entry in unpriced.ts. A queued
-// operation with neither fails here. ToAPIs rows belong to G10 and G11.
+// shipped-kind rule, or a table form its row binds, the binding agreeing with the rate's kind) or a
+// named entry in unpriced.ts. A queued operation with neither fails here. ToAPIs rows belong to
+// G10 and G11.
 import { expect, test } from "bun:test";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type { QueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
-import { derivedRateKeys, normalizeRates } from "./catalog.ts";
+import { derivedOperations, normalizeRates } from "./catalog.ts";
 import { unpriced, unpricedFor } from "./unpriced.ts";
 
 /** The pinned catalog as the collector reads it, padded to its 200-row floor. */
@@ -25,14 +26,27 @@ const catalog = JSON.stringify({
 		})),
 	],
 });
-const { rates } = normalizeRates(catalog, () => {}, derivedRateKeys);
-const tables = ["per-request-table", "per-second-table"];
+const { rates } = normalizeRates(catalog, () => {}, derivedOperations);
+const tables = [
+	"per-request-table",
+	"per-second-table",
+	"per-request-maximum-table",
+	"per-request-reference-table",
+];
 
-/** Whether the collector prices this row: its rate, with a binding exactly when it is a table. */
+/**
+ * Whether the collector prices this row: its rate, with a binding exactly when it is a table, a
+ * reserve exactly on a maximum table and counted references exactly on a reference table.
+ */
 function collected(row: QueueRow) {
 	const rate = row.rateKey === null ? undefined : rates[row.rateKey];
 	if (!rate || rate.kind === "unavailable") return false;
-	return tables.includes(rate.kind) === (row.price !== undefined);
+	const { price } = row;
+	return (
+		tables.includes(rate.kind) === (price !== undefined) &&
+		(rate.kind === "per-request-maximum-table") === (price?.maximum === "reserve") &&
+		(rate.kind === "per-request-reference-table") === (price?.references !== undefined)
+	);
 }
 
 /** The queued operations with no disposition, or with both a rate and a named one. */
@@ -46,14 +60,30 @@ function undisposed(rows: readonly QueueRow[]) {
 const queued: readonly QueueRow[] = [...queueRows, ...videoQueueRows];
 
 test("every queued Poyo.ai operation has exactly one price disposition", () => {
-	expect(queued.length).toBeGreaterThan(0);
+	expect(queued.length).toBe(87);
+	expect(derivedOperations).toHaveLength(87);
 	expect(undisposed(queued)).toEqual([]);
-	// Edits carry no rate key: each is named.
-	for (const row of queued.filter(({ rateKey }) => rateKey === null))
-		expect([row.key.model, unpricedFor(row.key.model, row.key.operation)?.slice]).not.toEqual([
-			row.key.model,
-			undefined,
-		]);
+	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
+	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
+	// 75 quote once published and re-bundled; 12 stay unknown, each named.
+	expect(queued.filter(collected)).toHaveLength(75);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(12);
+});
+
+test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {
+	const maximum = queued.flatMap((row) =>
+		row.price?.maximum === "reserve" ||
+		row.fields.some(({ billedTier }) => typeof billedTier?.auto === "object")
+			? [`${row.key.model} ${row.key.operation}`]
+			: [],
+	);
+	expect(maximum.sort()).toEqual([
+		"gpt-image-2.5-flare text-to-image",
+		"gpt-image-2.5-sunburst text-to-image",
+		"gpt-image-2.6-flare text-to-image",
+		"gpt-image-2.6-sunburst text-to-image",
+		"ideogram-v4.6-edit reference-image-edit",
+	]);
 });
 
 test("a new queued operation without a rate or a named disposition fails the guard", () => {
@@ -62,10 +92,14 @@ test("a new queued operation without a rate or a named disposition fails the gua
 	expect(undisposed([added])).toEqual(["new-model text-to-image"]);
 	const edit = {
 		...text,
-		key: { ...text.key, operation: "reference-image-edit" as const },
-		rateKey: null,
+		key: { ...text.key, model: "new-model", operation: "reference-image-edit" as const },
+		rateKey: "new-model:reference-image-edit",
 	};
-	expect(undisposed([edit])).toEqual([`${text.key.model} reference-image-edit`]);
+	expect(undisposed([edit])).toEqual(["new-model reference-image-edit"]);
+	// A rate whose binding disagrees with its kind is no disposition either.
+	const flare = queueRows.find(({ key }) => key.model === "gpt-image-2.5-flare") as QueueRow;
+	const { maximum: _, ...exact } = flare.price ?? { dims: [] };
+	expect(undisposed([{ ...flare, price: exact }])).toEqual(["gpt-image-2.5-flare text-to-image"]);
 });
 
 test("no named disposition names an operation that is not queued", () => {

@@ -15,6 +15,7 @@ import {
 	poyoV2Feed as bundledV2,
 	sizedPoyoV2Feed,
 } from "../../tests/fixtures/poyo-v2-feed.ts";
+import g7cFixture from "../../tests/fixtures/poyo-v2-g7c.json";
 import { canonicalJson, pricingFeedConflict } from "./local-feed.ts";
 import { refreshPricingFeed } from "./refresh.ts";
 
@@ -888,4 +889,15 @@ test("the unchanged publish-v2.jq accepts the 40-rate fixture as it is", () => {
 	});
 	if (!output.success) throw new Error(output.stderr.toString());
 	expect(output.stdout.toString()).toBe(`${canonicalJson(derivedFixture)}\n`);
+});
+
+test("the unchanged publish-v2.jq accepts G7c's 78-rate fixture as it is", () => {
+	const filter = resolve(import.meta.dir, "providers/poyo/publish-v2.jq");
+	const output = Bun.spawnSync(["jq", "-RsceS", "-L", import.meta.dir, "-f", filter], {
+		stdin: new TextEncoder().encode(JSON.stringify(g7cFixture)),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	if (!output.success) throw new Error(output.stderr.toString());
+	expect(output.stdout.toString()).toBe(`${canonicalJson(g7cFixture)}\n`);
 });

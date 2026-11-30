@@ -1,13 +1,16 @@
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected v2 feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
-import type { QueueRow } from "../media-catalog/queue-row";
+import { billedTierOf } from "../media-catalog/billed-tier";
+import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import {
 	isFixedRate,
+	isMaximumTableRate,
+	isReferenceTableRate,
 	isTableRate,
 	isTierRate,
 	type PoyoRate,
@@ -19,8 +22,8 @@ import {
 } from "./poyo-feed";
 
 type Reason = Extract<PriceEstimate, { status: "unknown" }>["reason"];
-/** What the estimate reads of an image or a video Queue row. */
-export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price">;
+/** What the estimate reads of an image or a video Queue row: its size fields for a billed tier. */
+export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields">;
 /** A derived row queues one request with zero retries. */
 const maxAttempts = 1;
 const unknown = (reason: Reason): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
@@ -47,47 +50,102 @@ function cell<T>(record: Readonly<Record<string, T>>, value: unknown): T | undef
 	return Object.entries(record).find(([key]) => key.toLowerCase() === wanted)?.[1];
 }
 
-/** A table's credits for the sent values, one level per bound field, or undefined. */
-function tableCredits(
-	table: PriceTable,
-	dims: readonly string[],
-	input: Readonly<Record<string, unknown>>,
-) {
+/** A table's credits at the given keys, one per level, or undefined. */
+function tableCredits(table: PriceTable, keys: readonly unknown[]) {
 	let node: string | PriceTable | undefined = table;
-	for (const dim of dims) {
-		if (!isPricingRecord(node) || !Object.hasOwn(input, dim)) return;
-		node = cell(node, input[dim]);
+	for (const key of keys) {
+		if (!isPricingRecord(node)) return;
+		node = cell(node, key);
 	}
 	return typeof node === "string" ? node : undefined;
 }
 
-/** The credits one request costs at its rate, or why the estimate is unknown. */
+type Credits = { readonly credits: bigint; readonly maximum: boolean };
+
+/**
+ * The table key each bound dimension reads: a sent value, or the tier its size field bills at.
+ * A tier priced from a source Siluet cannot read quotes its cell as a maximum.
+ */
+function tableKeys(
+	price: QueuePrice,
+	row: PricedRow,
+	input: Readonly<Record<string, unknown>>,
+): { keys: unknown[]; maximum: boolean } | Reason {
+	const keys: unknown[] = [];
+	let maximum = false;
+	for (const dim of price.dims) {
+		if (typeof dim === "string") {
+			if (!Object.hasOwn(input, dim)) return "unsupported-input";
+			keys.push(input[dim]);
+			continue;
+		}
+		const field = row.fields.find(({ wire }) => wire === dim.tier);
+		if (!field?.billedTier) return "rate-unavailable";
+		const billed = billedTierOf(field, input);
+		if (!billed || "disputed" in billed) return "unsupported-input";
+		if ("atMost" in billed) maximum = true;
+		keys.push("atMost" in billed ? billed.atMost : billed.tier);
+	}
+	return { keys, maximum };
+}
+
+/** How many references the bound arrays hold, repeats included; a present non-array is unknown. */
+function referenceCount(wires: readonly string[], input: Readonly<Record<string, unknown>>) {
+	let count = 0;
+	for (const wire of wires) {
+		if (!Object.hasOwn(input, wire)) continue;
+		const value = input[wire];
+		if (!Array.isArray(value)) return;
+		count += value.length;
+	}
+	return count;
+}
+
+/** The credits one request costs at its rate, and whether they are a maximum, or why unknown. */
 function requestCredits(
 	rate: PoyoRate,
 	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
-): bigint | Reason {
-	// A row's price binding and its rate's kind must agree: a table needs one, other kinds none.
-	if (isTableRate(rate)) {
+): Credits | Reason {
+	// A row's price binding and its rate's kind must agree: a table needs one, other kinds none; a
+	// maximum table needs `maximum`, and a reference table its counted arrays.
+	const table =
+		isTableRate(rate) || isMaximumTableRate(rate) || isReferenceTableRate(rate) ? rate : undefined;
+	if (table) {
 		const { price } = row;
-		const perSecond = rate.kind === "per-second-table";
+		const perSecond = table.kind === "per-second-table";
 		if (!price || perSecond !== (price.seconds !== undefined)) return "rate-unavailable";
-		if (priceTableLevels(rate.table) !== price.dims.length) return "rate-unavailable";
-		const credits = tableCredits(rate.table, price.dims, input);
-		if (credits === undefined) return "unsupported-input";
-		if (!price.seconds) return creditUnits(credits);
+		if ((table.kind === "per-request-maximum-table") !== (price.maximum === "reserve"))
+			return "rate-unavailable";
+		if ((table.kind === "per-request-reference-table") !== (price.references !== undefined))
+			return "rate-unavailable";
+		if (priceTableLevels(table.table) !== price.dims.length) return "rate-unavailable";
+		const resolved = tableKeys(price, row, input);
+		if (typeof resolved === "string") return resolved;
+		const cellCredits = tableCredits(table.table, resolved.keys);
+		if (cellCredits === undefined) return "unsupported-input";
+		let credits = creditUnits(cellCredits);
+		const maximum = resolved.maximum || table.kind === "per-request-maximum-table";
+		if (table.kind === "per-request-reference-table") {
+			const count = referenceCount(price.references ?? [], input);
+			if (count === undefined) return "unsupported-input";
+			credits += BigInt(count) * creditUnits(table.perReference);
+		}
+		if (!price.seconds) return { credits, maximum };
 		const seconds = input[price.seconds];
 		if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0)
 			return "unsupported-input";
-		return creditUnits(credits) * BigInt(seconds);
+		return { credits: credits * BigInt(seconds), maximum };
 	}
 	if (row.price) return "rate-unavailable";
-	if (isFixedRate(rate)) return creditUnits(rate.credits);
+	if (isFixedRate(rate)) return { credits: creditUnits(rate.credits), maximum: false };
 	if (isTierRate(rate)) {
 		// A derived row queues one image per request (`n: 1` or no count field), so a per-image
 		// tier charges once.
 		const credits = cell(rate.resolutions, input.resolution);
-		return credits === undefined ? "unsupported-input" : creditUnits(credits);
+		return credits === undefined
+			? "unsupported-input"
+			: { credits: creditUnits(credits), maximum: false };
 	}
 	return "rate-unavailable";
 }
@@ -112,7 +170,7 @@ export function estimateDerivedPrice(
 	// A v1 feed carries no derived rate, and its basis cannot pair with it.
 	if (feed.version !== 2 || !basis || basis.revision !== feed.revision)
 		return unknown("rate-unavailable");
-	// A row without a rate key (an edit) never quotes: rates are keyed by model.
+	// A row quotes only its own key: the bare model for text, `<model>:<operation>` otherwise.
 	const { rateKey } = row;
 	if (
 		rateKey === null ||
@@ -121,11 +179,11 @@ export function estimateDerivedPrice(
 		!Object.hasOwn(feed.rates, rateKey)
 	)
 		return unknown("rate-unavailable");
-	const credits = requestCredits(feed.rates[rateKey], row, input);
-	if (typeof credits === "string") return unknown(credits);
-	const perRequest = formatCredits(credits);
+	const priced = requestCredits(feed.rates[rateKey], row, input);
+	if (typeof priced === "string") return unknown(priced);
+	const perRequest = formatCredits(priced.credits);
 	return {
-		status: "known",
+		status: priced.maximum ? "maximum" : "known",
 		unit: "poyo_credit",
 		perRequest,
 		batch: perRequest,

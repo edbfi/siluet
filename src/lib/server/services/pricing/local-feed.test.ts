@@ -406,11 +406,47 @@ describe("the Poyo.ai price basis", () => {
 			return estimateDerivedPrice(studio, row, { ...options, ...row.fixed }, at).status;
 		};
 		for (const row of bound) expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
-		// The rest wait on a named slice (unpriced.ts); none is merely missing from the bundle.
+		// The rest stay unknown with a named disposition (unpriced.ts), except G7c's 29 operations,
+		// whose rates await the post-merge publish and re-bundle; that re-bundle empties this list.
 		const unquoted = derived
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		expect(unquoted).toEqual([]);
+		const edit = (model: string) => `${model} reference-image-edit`;
+		expect(unquoted.sort()).toEqual(
+			[
+				"gpt-image-2.5-flare text-to-image",
+				"gpt-image-2.5-sunburst text-to-image",
+				"gpt-image-2.6-flare text-to-image",
+				"gpt-image-2.6-sunburst text-to-image",
+				"gpt-image-2 text-to-image",
+				"ideogram-v4.6 text-to-image",
+				"minimax-h3-image text-to-image",
+				"bria-rmbg-3.0 image-background-removal",
+				...[
+					"gpt-4o-image",
+					"gpt-4o-image-edit",
+					"gpt-image-1.5",
+					"gpt-image-1.5-edit",
+					"nano-banana-2-edit",
+					"seedream-4-edit",
+					"seedream-4.5-edit",
+					"seedream-5.0-lite-edit",
+					"wan-2.7-image",
+					"wan-2.7-image-pro",
+					"kling-o1-image-edit",
+					"kling-o3-image-edit",
+					"nano-banana-pro-edit",
+					"flux-3-klein-edit",
+					"ideogram-v4.5-edit",
+					"gpt-image-2-edit",
+					"ideogram-v4.6-edit",
+					"grok-imagine-image-2.0",
+					"grok-imagine-image-quality",
+					"kling-4.0-image",
+					"minimax-h3-image",
+				].map(edit),
+			].sort(),
+		);
 	});
 });

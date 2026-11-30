@@ -104,8 +104,18 @@ export type QueueCombination = {
 	readonly refuses: Readonly<Record<string, readonly ValueMatch[]>>;
 };
 
-/** Which request fields a table rate reads (catalog engine spec, "Pricing"). */
-export type QueuePrice = { readonly dims: readonly string[]; readonly seconds?: string };
+/**
+ * Which request fields a table rate reads (catalog engine spec, "Pricing"): one dimension per
+ * table level, a sent field or `{tier}`, the tier its size field's billed-tier rule computes; a
+ * per-second rate's billed seconds; the reference arrays a per-reference charge counts; and
+ * `maximum` where the table holds the reserve Poyo.ai charges at most.
+ */
+export type QueuePrice = {
+	readonly dims: readonly (string | { readonly tier: string })[];
+	readonly seconds?: string;
+	readonly references?: readonly string[];
+	readonly maximum?: "reserve";
+};
 
 export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly key: QueueKey<Op>;
@@ -137,8 +147,9 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	/** The type the provider states its one output is, on a row without a format option. */
 	readonly expected?: "png";
 	/**
-	 * The pricing feed's key for this row, or null when no rate can apply: the feed keys rates by
-	 * model, and an edit needs an exact operation match (spec, "Pricing").
+	 * The pricing feed's key for this row: the bare model for text-to-image and text-to-video,
+	 * `<model>:<operation>` for every other operation (spec, "Pricing"). Older projections carry
+	 * null on edits, which never quote.
 	 */
 	readonly rateKey: string | null;
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */

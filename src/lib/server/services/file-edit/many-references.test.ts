@@ -279,7 +279,8 @@ async function reviewed(shape: Shape): Promise<Click> {
 		if (!live) throw new Error("The URL draft does not review.");
 		const review = await runtime.queue.review("owner", live);
 		if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
-		expect(review.wording).toEqual(derivedWording(row));
+		// The MiniMax edit states the tier its size is billed at.
+		expect(review.wording).toEqual(derivedWording(row, live.draft.options));
 		const click = request(urls, { token: review.token, acceptUnknown: true, acknowledgeD4: true });
 		return { kind: "url", value: click };
 	}

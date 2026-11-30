@@ -365,8 +365,11 @@ export async function createFileQueue(
 			transform: stage.transform,
 			rotated: stage.transform === "original" && modes[index].rotated,
 		}));
-		// A second-role row names each slot by role in its bound disclosure (G6b).
-		const disclosure = fileDisclosure("poyo", files, "unknown", roleCounts(resolved.row, live));
+		// A second-role row names each slot by role in its bound disclosure (G6b). The edit's own
+		// price is an estimate once a known rate or a published maximum quotes it; the uploads'
+		// price stays unknown either way.
+		const price = quote.status === "unknown" ? "unknown" : "estimate";
+		const disclosure = fileDisclosure("poyo", files, price, roleCounts(resolved.row, live));
 		return {
 			quote,
 			disclosure,

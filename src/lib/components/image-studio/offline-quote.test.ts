@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import { reviewBinding } from "../../server/services/queue/review-binding";
 import { buildDerivedRequest, createDerivedDraft } from "../../shared/image-studio/derived";
 import { editDisclosure } from "../../shared/image-studio/edit-disclosure";
@@ -48,4 +49,42 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 	// 1K at low quality, one image: 8 credits in the pinned price table.
 	expect(browser).toMatchObject({ status: "known", perRequest: "8" });
 	expect(server.quote).toEqual(browser);
+});
+
+test("an Ideogram v4.6 edit's guides change nothing, and auto at high quotes at most its 4K cell", () => {
+	const g7c = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+	const row = queueRows.find(
+		({ key }) => key.model === "ideogram-v4.6-edit" && key.operation === "reference-image-edit",
+	) as ImageQueueRow;
+	const feeds: PricingFeeds = {
+		poyo: g7c,
+		poyoBasis: {
+			revision: g7c.revision,
+			feedSha256: "0".repeat(64),
+			digests: { [row.rateKey as string]: row.basis },
+		},
+	};
+	const at = Date.parse(g7c.confirmedAt) + 1000;
+	const source = [{ kind: "url" as const, url: "https://media.example.com/source.png" }];
+	const guides = [1, 2, 3, 4].map((index) => ({
+		kind: "url" as const,
+		url: `https://media.example.com/guide-${index}.png`,
+	}));
+	const draft = (quality: string, withGuides: boolean) => ({
+		...createDerivedDraft(row, "Match the guides' palette"),
+		options: { ...createDerivedDraft(row).options, size: "auto", quality },
+		references: source,
+		guides: withGuides ? guides : [],
+	});
+	expect(derivedOfflineQuote(feeds, row, draft("medium", true), at)).toEqual(
+		derivedOfflineQuote(feeds, row, draft("medium", false), at),
+	);
+	expect(derivedOfflineQuote(feeds, row, draft("high", true), at)).toMatchObject({
+		status: "maximum",
+		perRequest: "120",
+	});
+	expect(derivedOfflineQuote(feeds, row, draft("very_low", true), at)).toMatchObject({
+		status: "known",
+		perRequest: "1.6",
+	});
 });

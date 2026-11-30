@@ -8,9 +8,13 @@ import { expect, type Page } from "@playwright/test";
 import bundled from "../../pricing/v2/poyo.json";
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
+import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
+import { markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
+import g7cFixture from "../fixtures/poyo-v2-g7c.json";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
@@ -25,10 +29,21 @@ const credits = (rate: string, seconds = 1) => formatCredits(creditUnits(rate) *
  * the feed alone without `basis`; `shipped` leaves the cache empty and sets the server's clock to
  * the bundle's confirmation, so Review quotes from the pair embedded in the build.
  */
-async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shipped") {
+async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shipped" | "g7c") {
 	const directory = await createOwnerDirectory();
 	const cacheHome = await mkdtemp(join(tmpdir(), "siluet-derived-pricing-"));
-	if (pricing !== "shipped") await writeBundledPricing(cacheHome, { basis: pricing === "cached" });
+	if (pricing === "g7c") {
+		// G7c's rates as their post-merge publish adds them, each bound to its row's digest.
+		const added = Object.entries(g7cFixture.rates).filter(([key]) => !(key in bundled.rates));
+		const rows = [...queueRows].filter(
+			({ rateKey }) => rateKey && added.some(([key]) => key === rateKey),
+		);
+		await writeBundledPricing(cacheHome, {
+			rates: Object.fromEntries(added),
+			digests: Object.fromEntries(rows.map(({ rateKey, basis }) => [rateKey as string, basis])),
+		});
+	} else if (pricing !== "shipped")
+		await writeBundledPricing(cacheHome, { basis: pricing === "cached" });
 	const submitted: unknown[] = [];
 	const fixtures = startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit") {
@@ -155,6 +170,102 @@ test("a refreshed feed without its price basis leaves a derived video's total un
 			review.getByRole("checkbox", {
 				name: "I accept the unknown price and Gallery Save limitations.",
 			}),
+		).toBeVisible();
+		expect(studio.submitted).toEqual([]);
+	} finally {
+		await studio.stop();
+	}
+});
+
+test("Flare's published reserve quotes as at most its cell, needs no consent, and Jobs keeps it", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const studio = await pricedStudio(page, "g7c");
+	try {
+		await page.goto(`${studio.origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-2.5-flare");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A lighthouse at dusk");
+		// The composer starts on 1:1 at 1K, quality high.
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
+		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("1K");
+		await expect(page.getByLabel("Quality", { exact: true })).toHaveValue("high");
+		const review = page.getByRole("region", { name: "Review request" });
+		await review.getByRole("button", { name: "Review request" }).click();
+		await expect(review.getByText("At most 10.58 Poyo.ai credits per request")).toBeVisible();
+		await expect(review.locator("[data-studio-reserve]")).toHaveText(
+			"Poyo.ai reserves this amount when it accepts the request. If the request succeeds, it charges the lower of this amount and the usage it measures.",
+		);
+		await expect(review.getByText(/^Rates dated/)).toBeVisible();
+		// The acknowledgement is the only checkbox: a maximum needs no unknown-price consent.
+		await expect(review.getByRole("checkbox")).toHaveCount(1);
+		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+		await review.getByRole("button", { name: "Queue 1 request" }).click();
+		await page.waitForURL(/\/jobs/);
+		await expect(page.getByText("At most 10.58 Poyo.ai credits")).toBeVisible();
+		await expect.poll(() => studio.submitted.length).toBe(1);
+		await studio.stopServer();
+		const db = await openInstallation(studio.directory);
+		try {
+			const [job] = await imageJobStore(db).list();
+			expect(job).toMatchObject({ model: "gpt-image-2.5-flare", accepted_unknown: 0 });
+			expect(JSON.parse(job.quote)).toMatchObject({ status: "maximum", perRequest: "10.58" });
+		} finally {
+			await db.close();
+		}
+	} finally {
+		await studio.stop();
+	}
+});
+
+test("a MiniMax edit with a local file quotes its references at Review, and its upload stays unknown with consent", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	const studio = await pricedStudio(page, "g7c");
+	try {
+		await page.goto(`${studio.origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("minimax-h3-image");
+		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("Put the lamp from <Picture 2> on the desk in <Picture 1>");
+		for (const slot of [1, 2]) {
+			await page
+				.getByText("Use a URL", { exact: true })
+				.nth(slot - 1)
+				.press("Enter");
+			const field = page.getByRole("textbox", {
+				name: `HTTP or HTTPS URL for reference image ${slot}`,
+			});
+			await field.fill(`https://media.example.com/desk-${slot}.png`);
+			await field.press("Enter");
+		}
+		const file = page.getByLabel("Reference image 3", { exact: true });
+		await file.setInputFiles(await markedFile("png", 3));
+		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		// Offline, at 2K: 3.2 credits plus 3 references at 0.5 each.
+		await expect(review.getByText("Estimated 4.7 Poyo.ai credits per request")).toBeVisible();
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await expect(review.getByText("Estimated 4.7 Poyo.ai credits per request")).toBeVisible();
+		await expect(
+			review.getByText("Upload cost unknown. The estimate below covers the edit."),
+		).toBeVisible();
+		await expect(review.locator("[data-studio-billed-tier]")).toHaveText(
+			"Poyo.ai bills this size at the 2K tier.",
+		);
+		await expect(
+			review.getByText(
+				"The edit estimate excludes the upload. Upload price and settlement time are unknown. Starting again can create another copy and incur charges.",
+			),
+		).toBeVisible();
+		// The upload's price stays unknown, so its consent stays.
+		await expect(
+			review.getByLabel(
+				"I accept the unknown total cost of the upload and edit, the provider access and retention terms above, and that the uploaded copy may stay accessible even if the edit never runs.",
+			),
 		).toBeVisible();
 		expect(studio.submitted).toEqual([]);
 	} finally {

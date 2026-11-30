@@ -265,7 +265,6 @@ function sizeRule(rule: {
 	combinations?: ReviewedRule["combinations"];
 	optional?: readonly string[];
 	omitted?: string;
-	billedTier?: ReviewedRule["billedTier"];
 }): ReviewedRule {
 	const { range, also, values, ...rest } = rule;
 	return {
@@ -412,16 +411,6 @@ function flareRules(version: "2.5" | "2.6"): ReviewedRule[] {
 			quote: flareQuote,
 			values: flareSizes,
 			range: flareRange,
-			// "billed at the tier matching total pixels (up to 1572864 is 1K, up to 4194304 is 2K,
-			// larger is 4K), or the selected resolution if it is higher"; auto "is billed at 1K".
-			billedTier: {
-				upTo: [
-					[1_572_864, "1K"],
-					[4_194_304, "2K"],
-				],
-				above: "4K",
-				auto: "1K",
-			},
 			also: (value, body) =>
 				value === "auto" && body.resolution !== undefined && body.resolution !== "1K"
 					? "auto is billed at 1K, and Poyo.ai's sources disagree whether it takes 2K or 4K"

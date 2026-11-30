@@ -30,10 +30,12 @@ import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.
 import {
 	estimateReviewPrice,
 	maximumReviewAttempts,
+	quotedCredits,
 	reviewBatchCounts,
 	reviewPriceExpiry,
 	reviewPriceReason,
 	reviewReferenceCharge,
+	reviewReserve,
 	reviewRetryLimits,
 	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
@@ -295,6 +297,8 @@ const expiry = $derived.by(() => {
 const expired = $derived(expiry !== undefined && (browserNow ?? nowMs) >= expiry);
 const current = $derived(!expired ? terms : null);
 const quote = $derived(current?.quote ?? offlineQuote);
+// A maximum Poyo.ai reserves states how it settles (G7c).
+const reserve = $derived(reviewReserve(quote, catalogRow?.price));
 // Once authorised, Review shows what the server bound, which is what Queue claims.
 const wording = $derived(bound && (current?.wording ?? bound));
 const disclosure = $derived.by(() => {
@@ -912,8 +916,8 @@ $effect(() => {
 						{#if wording?.tier}
 							<p data-studio-billed-tier>{wording.tier}</p>
 						{/if}
-						{#if request?.files && catalogRow}
-							<!-- A derived edit is unknown-price, so no estimate covers it. -->
+						{#if request?.files && catalogRow && (!quote || quote.status === "unknown")}
+							<!-- A derived edit without a quote has no estimate to cover it. -->
 							<p>{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown.</p>
 						{:else if request?.files}
 							<p>
@@ -940,6 +944,13 @@ $effect(() => {
 									Estimated {sumAmounts([quote.perRequest], maxAttempts)} {providerName} credits if
 									all {maxAttempts} submissions are charged at this rate.
 								</p>
+							{/if}
+							{@render rateDates(quote.sourceDate, quote.expiresAt)}
+						{:else if quote?.status === "maximum"}
+							<!-- A maximum is quoted in Poyo.ai credits only. -->
+							<p>{quotedCredits(quote, "Poyo.ai")} per request</p>
+							{#if reserve}
+								<p class={styles.note} data-studio-reserve>{reserve}</p>
 							{/if}
 							{@render rateDates(quote.sourceDate, quote.expiresAt)}
 						{:else if quote?.status === "unknown"}

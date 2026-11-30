@@ -19,9 +19,11 @@ import { createImageReview, type ReviewReference } from "./review";
 import {
 	estimateReviewPrice,
 	maximumReviewAttempts,
+	quotedCredits,
 	reviewPriceExpiry,
 	reviewPriceReason,
 	reviewReferenceCharge,
+	reviewReserve,
 	watchReviewExpiry,
 } from "./review-price";
 
@@ -361,6 +363,35 @@ test("Review explains missing or expired evidence and retains a verified usage-b
 	expect(reviewPriceReason(usage)).toContain("token usage");
 });
 
+test("a maximum expires like a known quote and has no unknown reason", () => {
+	const maximum = {
+		status: "maximum",
+		unit: "poyo_credit",
+		perRequest: "10.58",
+		batch: "10.58",
+		maxAttempts: 1,
+		sourceDate: "2026-11-29T01:48:11Z",
+		revision: "0".repeat(40),
+		expiresAt: "2026-12-30T07:35:23Z",
+	} as const;
+	expect(reviewPriceExpiry(maximum)).toBe(Date.parse("2026-12-30T07:35:23Z"));
+	expect(reviewPriceReason(maximum)).toBeUndefined();
+	// Review and Jobs say "at most"; a known quote keeps its plain amount.
+	expect(quotedCredits(maximum, "Poyo.ai")).toBe("At most 10.58 Poyo.ai credits");
+	expect(quotedCredits({ ...maximum, status: "known" }, "Poyo.ai")).toBe("10.58 Poyo.ai credits");
+	// The reserve sentence only on a maximum whose row binds Poyo.ai's reserve.
+	const reserve = { dims: [{ tier: "size" }, "quality"], maximum: "reserve" } as const;
+	expect(reviewReserve(maximum, reserve)).toBe(
+		"Poyo.ai reserves this amount when it accepts the request. If the request succeeds, it charges the lower of this amount and the usage it measures.",
+	);
+	expect(reviewReserve(maximum, { dims: [{ tier: "size" }, "quality"] })).toBeUndefined();
+	expect(reviewReserve({ ...maximum, status: "known" }, reserve)).toBeUndefined();
+	expect(
+		reviewReserve({ status: "unknown", reason: "expired-feed", maxAttempts: 1 }, reserve),
+	).toBeUndefined();
+	expect(reviewReserve(undefined, reserve)).toBeUndefined();
+});
+
 test("the open Review clock refreshes at the evidence boundary, including beyond the timer limit", () => {
 	let current = now;
 	let runTimer: (() => void) | undefined;
@@ -562,12 +593,17 @@ describe("closed-absent Review wording (G6)", () => {
 				values: ["auto", "1:1", "16:9"],
 				preselect: "1:1",
 				billedTier: {
-					upTo: [
-						[1_572_864, "1K"],
-						[4_194_304, "2K"],
-					],
-					above: "4K",
+					preset: "resolution",
 					auto: "1K",
+					custom: {
+						upTo: [
+							[1_572_864, "1K"],
+							[4_194_304, "2K"],
+						],
+						above: "4K",
+						resolution: "higher",
+					},
+					disputed: { resolution: "1K", pixelsAbove: 1_572_864 },
 				},
 			},
 			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "1K" },
@@ -591,8 +627,12 @@ describe("closed-absent Review wording (G6)", () => {
 		expect(tier({ size: "16:9", resolution: "2K" })).toBe(
 			"Poyo.ai bills this size at the 2K tier.",
 		);
-		expect(tier({ size: "2048x2048", resolution: "1K" })).toContain(
-			"bills 2048x2048 at the 2K tier",
+		// At 1K the catalog bills a custom size at the resolution and the docs by its pixels.
+		expect(tier({ size: "2048x2048", resolution: "1K" })).toBe(
+			"Poyo.ai's catalog bills 2048x2048 at the 1K tier and its docs at the 2K tier by its pixels, so the price is unknown.",
+		);
+		expect(tier({ size: "2048x2048", resolution: "2K" })).toBe(
+			"Poyo.ai bills 2048x2048 at the 2K tier: a custom size is billed by its total pixels, or at the selected resolution if that is higher.",
 		);
 		expect(tier({ size: "1024x1024", resolution: "4K" })).toContain("at the 4K tier");
 		expect(tier({ size: "3840x2160", resolution: "2K" })).toContain("at the 4K tier");
@@ -603,6 +643,46 @@ describe("closed-absent Review wording (G6)", () => {
 		expect(derivedWording(base, { size: "auto" }).tier).toBeUndefined();
 		// The closed-absent row binds its acknowledgement as its D4 wording.
 		expect(derivedWording(flare).d4).toEqual([d4Acknowledgement("both")]);
+	});
+	test("Review states Ideogram's and MiniMax's billed tiers, and an Ideogram edit's auto maximum", () => {
+		const withTier = (billedTier: NonNullable<ImageQueueRow["fields"][number]["billedTier"]>) => ({
+			...flare,
+			fields: [{ ...flare.fields[0], billedTier }, flare.fields[1]],
+		});
+		const ideogram = withTier({
+			preset: "2K",
+			auto: "2K",
+			custom: { upTo: [[4_194_304, "2K"]], above: "4K", resolution: "ignored" },
+		});
+		const edit = withTier({
+			preset: "2K",
+			auto: { atMost: "4K", only: { field: "quality", values: ["very_low"], tier: "2K" } },
+			custom: { upTo: [[4_194_304, "2K"]], above: "4K", resolution: "ignored" },
+		});
+		const minimax = withTier({
+			preset: "resolution",
+			auto: "resolution",
+			custom: { upTo: [[4_500_000, "2K"]], above: "4K", resolution: "ignored" },
+		});
+		const tier = (row: ImageQueueRow, options: Record<string, unknown>) =>
+			derivedWording(row, options).tier;
+		expect(tier(ideogram, { size: "auto" })).toBe("Poyo.ai bills auto at the 2K tier.");
+		expect(tier(ideogram, { size: "16:9" })).toBe("Poyo.ai bills this size at the 2K tier.");
+		expect(tier(ideogram, { size: "2560x2048" })).toBe(
+			"Poyo.ai bills 2560x2048 at the 4K tier: 2K up to 4,194,304 pixels, otherwise 4K.",
+		);
+		expect(tier(edit, { size: "auto", quality: "very_low" })).toBe(
+			"Poyo.ai bills auto with very_low at the 2K tier.",
+		);
+		expect(tier(edit, { size: "auto", quality: "high" })).toBe(
+			"Poyo.ai prices auto from the source image's area: 2K up to 4,194,304 pixels, otherwise 4K (4K if Poyo.ai cannot read it), and never charges above its quote.",
+		);
+		expect(tier(minimax, { size: "auto", resolution: "4K" })).toBe(
+			"Poyo.ai bills this size at the 4K tier.",
+		);
+		expect(tier(minimax, { size: "3000x2000", resolution: "1K" })).toBe(
+			"Poyo.ai bills 3000x2000 at the 4K tier: 2K up to 4,500,000 pixels, otherwise 4K.",
+		);
 	});
 	test("an optional field left out states the provider's default: MAI 2.7 edits follow the first reference", () => {
 		const mai: ImageQueueRow = {

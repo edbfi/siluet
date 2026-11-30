@@ -653,7 +653,7 @@ describe("price bindings", () => {
 	test("each table-kind row binds its form's levels, and the request always sends each one", () => {
 		expect(queued.length).toBeGreaterThan(0);
 		for (const entry of queued) {
-			const form = priceFormFor(entry.key.model);
+			const form = priceFormFor(entry.key.model, entry.key.operation);
 			if (!form || !tableKinds.includes(form.kind)) {
 				expect([entry.key.model, entry.price]).toEqual([entry.key.model, undefined]);
 				continue;
@@ -663,7 +663,8 @@ describe("price bindings", () => {
 				entry.key.model,
 				{ dims, ...(form.seconds && { seconds: form.seconds }) },
 			]);
-			for (const wire of [...dims, ...(form.seconds ? [form.seconds] : [])])
+			const wires = dims.map((dim) => (typeof dim === "string" ? dim : dim.tier));
+			for (const wire of [...wires, ...(form.seconds ? [form.seconds] : [])])
 				expect([entry.key.model, wire, alwaysSent(entry, wire)]).toEqual([
 					entry.key.model,
 					wire,
@@ -673,17 +674,20 @@ describe("price bindings", () => {
 	});
 
 	test("a level the request may leave out leaves the row unbound, with its reason", () => {
-		const form = priceFormFor("seedance-2") as PriceForm;
+		const form = priceFormFor("seedance-2", "text-to-video") as PriceForm;
 		const fields = [
 			{ wire: "resolution", kind: "enum", values: ["480p"], optional: true },
 		] as const;
-		expect(priceBinding(form, fields, {})).toBe(
+		const key = queued[0].key;
+		expect(priceBinding(form, { key, fields })).toBe(
 			"Its price reads resolution, which the request may leave out.",
 		);
-		expect(priceBinding(form, [{ ...fields[0], optional: undefined }], {})).toBe(
+		expect(priceBinding(form, { key, fields: [{ ...fields[0], optional: undefined }] })).toBe(
 			"Its price reads duration, which the request may leave out.",
 		);
-		expect(priceBinding(form, [], { resolution: "480p", duration: 5 })).toEqual({
+		expect(
+			priceBinding(form, { key, fields: [], fixed: { resolution: "480p", duration: 5 } }),
+		).toEqual({
 			dims: ["resolution"],
 			seconds: "duration",
 		});

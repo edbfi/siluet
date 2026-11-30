@@ -293,21 +293,40 @@ export type ReviewedRule = {
 	readonly optional?: readonly string[];
 	/** What the provider does when the optional field is left out, as Review states it. */
 	readonly omitted?: string;
-	/** How Poyo.ai bills the tier of a size: by pixels for a custom size, at `auto`'s own tier. */
-	readonly billedTier?: BilledTier;
 	/** The documented value the composer starts on where the schemas state no shared default. */
 	readonly preselect?: string;
 };
 
+/** A billed size tier, ordered 1K < 2K < 4K. */
+export type Tier = "1K" | "2K" | "4K";
+
 /**
- * The billed tier of a size field (gpt-image-2.5/2.6 Flare and Sunburst): a custom size is billed
- * at the first tier whose pixel bound holds it, else `above`, or the selected resolution if it is
- * higher; `auto` at its own tier; a preset at the selected resolution.
+ * How Poyo.ai bills a size field's tier (`billed-tier.ts` evaluates it). `"resolution"` is the
+ * selected resolution. `auto` may instead quote at most `atMost`, except where the body's
+ * `only.field` is one of `only.values`, which bills at `only.tier`. A custom size takes the first
+ * `upTo` tier whose pixel bound holds it (inclusive), else `above`, raised to the selected
+ * resolution when `resolution` is `"higher"`. At `disputed.resolution`, a custom size above
+ * `disputed.pixelsAbove` pixels is disputed between Poyo.ai's sources, so its price is unknown.
  */
 export type BilledTier = {
-	readonly upTo: readonly (readonly [pixels: number, tier: string])[];
-	readonly above: string;
-	readonly auto: string;
+	readonly preset: "resolution" | Tier;
+	readonly auto:
+		| "resolution"
+		| Tier
+		| {
+				readonly atMost: Tier;
+				readonly only?: {
+					readonly field: string;
+					readonly values: readonly string[];
+					readonly tier: Tier;
+				};
+		  };
+	readonly custom: {
+		readonly upTo: readonly (readonly [pixels: number, tier: Tier])[];
+		readonly above: Tier;
+		readonly resolution: "higher" | "ignored";
+	};
+	readonly disputed?: { readonly resolution: Tier; readonly pixelsAbove: number };
 };
 
 /**
