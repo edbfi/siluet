@@ -451,6 +451,12 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			sha256: "2ef31917bc26a43b8a076f806a261684b27e6d8ceb9c39ca2c29e4150c92685d",
 			note: "roles: ideogram-v4.6-edit reference_image_urls",
 		},
+		// G13b: Kling Image 4.0's 8K size, PNG output and timing, which the 8K profile rests on.
+		{
+			url: `${image}/kling-4-0-image.md`,
+			sha256: "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
+			note: "rule constraints: kling-4.0-image resolution",
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
 	// baseline date.
@@ -891,6 +897,19 @@ test("drift watches gpt-image-2's page, whose one-output quote and size constrai
 	const url = "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
 	expect(page?.sha256).toBe("a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8");
+});
+
+test("drift watches kling-4.0-image's page, whose 8K output quotes are recorded and no output count", () => {
+	const url = "https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md";
+	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
+	expect(page?.sha256).toBe("a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86");
+	expect(page?.note).toBe("rule constraints: kling-4.0-image resolution");
+	const changed = drift(committedBaseline(), (path) =>
+		path === mirrorPath(url) ? "changed page" : undefined,
+	);
+	expect(changed.findings.find((finding) => finding.subject === url)?.detail).toContain(
+		"rule constraints: kling-4.0-image resolution",
+	);
 });
 
 describe("Poyo.ai model pages (G7)", () => {
