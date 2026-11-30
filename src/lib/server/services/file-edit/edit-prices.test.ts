@@ -43,7 +43,7 @@ const feeds: PricingFeeds = {
 		revision: feed.revision,
 		feedSha256: "0".repeat(64),
 		digests: Object.fromEntries(
-			["minimax-h3-image", "flux-dev"].map((model) => [
+			["minimax-h3-image", "flux-dev", "ideogram-v4.6-edit"].map((model) => [
 				rowOf(model).rateKey as string,
 				rowOf(model).basis,
 			]),
@@ -202,6 +202,24 @@ test("a MiniMax edit with 10 files and 6 URLs at 2K quotes 11.2 offline, at Revi
 	// The upload consent is stored as shipped.
 	expect(job).toMatchObject({ accepted_unknown: 1 });
 	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "11.2" });
+});
+
+test("a local-file Ideogram 4.6 edit at auto quotes at most its 4K price, discloses the estimate and keeps the upload consent", async () => {
+	// The row preselects size auto and quality medium: at most the 4K medium cell.
+	const { reviewed, click } = await review("ideogram-v4.6-edit", 1, [1]);
+	expect(reviewed.quote).toMatchObject({ status: "maximum", perRequest: "40" });
+	expect(reviewed.editDisclosure.at(-1)).toBe(
+		"The edit estimate excludes the upload. Upload price and settlement time are unknown. Starting again can create another copy and incur charges.",
+	);
+	expect(reviewed.requiresConsent).toBe(true);
+	const claimed = await files?.submit(
+		scope,
+		parse(click({ acceptUnknown: true, acknowledgeD4: true }), "submit"),
+	);
+	if (!claimed || !("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
+	const job = await imageJobStore(installation).get(claimed.jobId);
+	expect(job).toMatchObject({ accepted_unknown: 1 });
+	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "maximum", perRequest: "40" });
 });
 
 test("a local-file flux-dev edit, whose price stays unknown, still discloses unknown edit and upload prices", async () => {

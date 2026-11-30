@@ -55,7 +55,7 @@ test("a derived row quotes its exact rate while the basis binds the row's own di
 	expect<unknown>(quote(row("kling-o3-image"), { resolution: "2K" })).toEqual(known("3.5"));
 });
 
-test("a row without a rate key, such as an edit, is unknown-price even beside its model's rate", () => {
+test("a row without a rate key (an older projection) is unknown-price even beside its model's rate", () => {
 	const text = row("gpt-4o-image");
 	const edit: ImageQueueRow = {
 		...text,

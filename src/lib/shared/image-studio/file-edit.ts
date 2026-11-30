@@ -113,9 +113,10 @@ const listed = (positions: readonly number[], sources?: SlotSources) => {
 /**
  * Review's disclosure for the staged files of one edit, in reference order: each slot's
  * preparation (cleaned, re-encoded for rotation, or sent unchanged), the uploads before the
- * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words. A
- * derived edit's price is unknown, so its closing sentence says both prices are. With role counts
- * (G6b), each slot is named by its role.
+ * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words. The
+ * closing sentence follows the edit's quote: an estimate (known or a maximum) excludes the uploads,
+ * and an unknown edit price says both prices are unknown. With role counts (G6b), each slot is
+ * named by its role.
  */
 export function fileDisclosure(
 	provider: SeedreamProvider,
