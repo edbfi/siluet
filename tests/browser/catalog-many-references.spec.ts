@@ -192,7 +192,7 @@ test("Ideogram's source image and reference images compose in two groups named b
 		await guideGroup(page)
 			.getByRole("button", { name: "Move up reference image 2", exact: true })
 			.press("Enter");
-		await expect(page.getByText("Reference C moved to position 1 of 2.")).toBeVisible();
+		await expect(page.getByText("Reference C is now reference image 1 of 2.")).toBeVisible();
 		await expect(
 			guideGroup(page).getByRole("button", { name: /^Reference image \d+$/ }),
 		).toHaveCount(3);
@@ -255,13 +255,15 @@ test("a local source and a rotated local guide: role names in preview, disclosur
 		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const source = page.getByLabel("Source image", { exact: true });
-		await source.setInputFiles(await markedFile("png", 1));
 		const guide = page.getByLabel("Reference image 1", { exact: true });
+		// A guide attached while the source slot is still empty shows its own local copy.
 		await guide.setInputFiles({
 			name: "sideways.jpg",
 			mimeType: "image/jpeg",
 			buffer: await rotatedJpeg(),
 		});
+		await expect(guide).toHaveAccessibleDescription(/Cleaned copy ready\./);
+		await source.setInputFiles(await markedFile("png", 1));
 		await useUrl(guideGroup(page), "reference image 2", link(2));
 		await expect(source).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await expect(guide).toHaveAccessibleDescription(/Cleaned copy ready\./);

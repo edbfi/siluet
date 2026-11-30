@@ -43,11 +43,14 @@ export function setReference(
 
 /** Removes one reference and returns the key of the slot now at its position, if one is left. */
 export function removeReference(state: ReferenceSlots, index: number): number | null {
+	const before = state.slots.length;
 	state.references.splice(index, 1);
 	state.slots.splice(index, 1);
 	keepEmptySlot(state);
 	const count = state.references.length;
-	if (state.preview === index) state.preview = Math.min(index, Math.max(0, count - 1));
+	// A preview past this group (a guide after the source slots) moves by the group's change in slots.
+	if (state.preview >= before) state.preview += state.slots.length - before;
+	else if (state.preview === index) state.preview = Math.min(index, Math.max(0, count - 1));
 	else if (state.preview > index) state.preview--;
 	return state.slots[index]?.key ?? null;
 }

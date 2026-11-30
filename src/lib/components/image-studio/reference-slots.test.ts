@@ -101,3 +101,13 @@ test("source and guide slots draw from one identity counter, so no two share a k
 	expect(removeReference(guide, 0)).toBe(guides[0].key);
 	expect(guide.references).toHaveLength(1);
 });
+
+test("removing the source image keeps a previewed guide when the group keeps its slot count", () => {
+	// A source group of one keeps its empty slot, so a guide previewed after it stays put.
+	const slots = slotsOf(1);
+	setReference(slots, 0, url("source"));
+	slots.preview = 2;
+	removeReference(slots, 0);
+	expect(slots.draft.slots).toHaveLength(1);
+	expect(slots.preview).toBe(2);
+});

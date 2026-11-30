@@ -75,11 +75,19 @@ const editSources = (): readonly SeedreamReference[] | null =>
 		: composer.model === "derived" && composer.request.references
 			? [...composer.sources, ...(composer.request.guides ? composer.guideSources : [])]
 			: null;
-/** The slots behind `editSources()`, in the same order. */
+/**
+ * The slots behind `editSources()`, in the same order. A second-role row lists only each group's
+ * filled slots, so a guide attached beside an empty source slot keeps its own slot's key.
+ */
 const editSlots = () =>
 	composer.model === "z-image"
 		? []
-		: [...composer.references.slots, ...(composer.references.guides ?? [])];
+		: composer.model === "derived" && composer.request.guides
+			? [
+					...composer.references.slots.slice(0, composer.sources.length),
+					...(composer.references.guides ?? []).slice(0, composer.guideSources.length),
+				]
+			: [...composer.references.slots, ...(composer.references.guides ?? [])];
 // A second-role edit's role counts, which name each slot by role (G6b).
 const roleCounts = $derived(
 	composer.model === "derived" && composer.request.guides

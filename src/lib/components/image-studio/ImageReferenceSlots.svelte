@@ -86,7 +86,12 @@ async function remove(index: number) {
 async function move(index: number, by: -1 | 1) {
 	const slot = change((state) => moveReference(state, index, by));
 	if (!slot) return;
-	status = `Reference ${referenceLabel(slot.identity)} moved to position ${index + by + 1} of ${references.length}.`;
+	const moved = `Reference ${referenceLabel(slot.identity)}`;
+	// A role group names the slot by its role; a lone reference group keeps its position.
+	status =
+		group === "reference"
+			? `${moved} moved to position ${index + by + 1} of ${references.length}.`
+			: `${moved} is now ${labelOf(index + by).toLowerCase()} of ${references.length}.`;
 	await tick();
 	const up = document.getElementById(`${fileId(slot.key)}-up`) as HTMLButtonElement | null;
 	const down = document.getElementById(`${fileId(slot.key)}-down`) as HTMLButtonElement | null;
