@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import ledger from "../../docs/media-catalog.v1.json";
-import { qualifierDispositions, reviewedRules } from "../../src/lib/shared/media-catalog/rules";
+import {
+	qualifierDispositions,
+	type ReviewedOverride,
+	reviewedOverrides,
+	reviewedRules,
+} from "../../src/lib/shared/media-catalog/rules";
+import {
+	type OverridePage,
+	videoDispositions,
+} from "../../src/lib/shared/media-catalog/video-rules";
 import { coverage, keyReasons } from "./coverage";
 import {
 	type CatalogEntry,
@@ -341,6 +350,29 @@ describe("each G7 narrowing has a negative fixture", () => {
 				pages: { ...pages, [page]: { ...recorded, overrides: {} } },
 			}),
 		).toThrow("quotes page text its pinned review lacks");
+	});
+	test("a page-sourced override at another page digest, or a disposition binding no row, is stale", () => {
+		expect(staleBindings(rows)).toEqual([]);
+		const lite = reviewedOverrides.find((override) => override.page) as ReviewedOverride;
+		const page = { ...(lite.page as OverridePage), sha256: "0".repeat(64) };
+		expect(staleBindings(rows, [{ ...lite, page }], [], [], [])).toEqual([
+			`${lite.model} ${lite.field} (page ${page.url})`,
+		]);
+		const [disposition] = videoDispositions;
+		expect(staleBindings(rows, [], [], [], [disposition])).toEqual([]);
+		expect(
+			staleBindings(rows, [], [], [], [{ ...disposition, schemaSha256: "0".repeat(64) }]),
+		).toEqual([`${disposition.id} (disposition)`]);
+		// Each named model must carry the digest, not only one of them.
+		expect(
+			staleBindings(
+				rows,
+				[],
+				[],
+				[],
+				[{ ...disposition, models: [...disposition.models, "veo3.1-lite"] }],
+			),
+		).toEqual([`${disposition.id} (disposition)`]);
 	});
 	test("a video rule is stale on a changed quote", () => {
 		const rules = pinned.rules.map((rule) =>

@@ -1559,7 +1559,7 @@ describe("reference note fixtures", () => {
 		const row = derived(changed, both);
 		expect(row.catalog).toBe(sha256(canonicalJson(catalogSide)));
 		expect(row.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([row], [], both, [])).toEqual(["fixture image_urls (rest note)"]);
+		expect(staleBindings([row], [], both, [], [])).toEqual(["fixture image_urls (rest note)"]);
 		expect(derived(restSide, []).references?.order).toEqual({ caveat: true });
 	});
 	test("an edit's reference notes bind only on a row that has the edit operation", () => {
@@ -1571,7 +1571,7 @@ describe("reference note fixtures", () => {
 			sources(restSide, both),
 		);
 		expect(removal.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([removal], [], both, [])).toEqual([
+		expect(staleBindings([removal], [], both, [], [])).toEqual([
 			"fixture image_urls (catalog note)",
 			"fixture image_urls (rest note)",
 		]);

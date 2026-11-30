@@ -1320,7 +1320,7 @@ export function deriveRows(
 		const stale = staleBindings(rows);
 		if (stale.length)
 			throw new Error(
-				`Reviewed overrides, exclusions, notes or rules bind to no row (re-review them): ${stale.join(", ")}`,
+				`Reviewed overrides, exclusions, notes, rules or dispositions bind to no row or page (re-review them): ${stale.join(", ")}`,
 			);
 	}
 	const problems = qualifierProblems();
@@ -1330,21 +1330,28 @@ export function deriveRows(
 }
 
 /**
- * Reviewed overrides, field exclusions, reference notes and rules that bind no derived row. After
- * a re-pin changes a schema, such an entry would silently stop narrowing, typing or checking, so
- * derivation fails until it is re-reviewed. Overrides and exclusions bind their model's catalog
- * hash; a reference note its source's digest, model and operation; a rule its source's digest.
+ * Reviewed overrides, field exclusions, reference notes, rules and construct dispositions that
+ * bind no derived row. After a re-pin changes a schema or a page, such an entry would silently stop
+ * narrowing, typing, checking or clearing, so derivation fails until it is re-reviewed. Overrides
+ * and exclusions bind their model's catalog hash, and a page-sourced override its page's reviewed
+ * digest too; a reference note its source's digest, model and operation; a rule its source's
+ * digest; a disposition its source's digest on every model it names.
  */
 export function staleBindings(
 	rows: readonly DerivedRow[],
-	bound: readonly { model: string; field: string; schemaSha256: string }[] = [
-		...reviewedOverrides,
-		...reviewedFieldExclusions,
-		...documentedTiers,
-	],
+	bound: readonly {
+		model: string;
+		field: string;
+		schemaSha256: string;
+		page?: { url: string; sha256: string };
+	}[] = [...reviewedOverrides, ...reviewedFieldExclusions, ...documentedTiers],
 	notes: readonly ReferenceNote[] = reviewedReferenceNotes,
 	rules: readonly ReviewedRule[] = reviewedRules,
+	dispositions: readonly ConstructDisposition[] = videoDispositions,
+	pages: NonNullable<RowSources["pages"]> = pinned.pages ?? {},
 ) {
+	const digestOf = (row: DerivedRow, source: "catalog" | "rest") =>
+		source === "catalog" ? row.catalog : row.rest;
 	return [
 		...bound
 			.filter(
@@ -1352,6 +1359,19 @@ export function staleBindings(
 					!rows.some((row) => row.model === entry.model && row.catalog === entry.schemaSha256),
 			)
 			.map((entry) => `${entry.model} ${entry.field}`),
+		...bound
+			.filter((entry) => entry.page && pages[entry.page.url]?.sha256 !== entry.page.sha256)
+			.map((entry) => `${entry.model} ${entry.field} (page ${entry.page?.url})`),
+		...dispositions
+			.filter(
+				(entry) =>
+					!entry.models.every((model) =>
+						rows.some(
+							(row) => row.model === model && digestOf(row, entry.source) === entry.schemaSha256,
+						),
+					),
+			)
+			.map((entry) => `${entry.id} (disposition)`),
 		...notes
 			.filter((note) => !rows.some((row) => binds(note, row)))
 			.map((note) => `${note.model} image_urls (${note.source} note)`),
