@@ -1,7 +1,9 @@
 // Derived Poyo.ai text-to-video rows in the built app (G7): each journey queues one reviewed request
-// against offline provider fixtures, saves the one video automatically and reopens it offline.
+// against offline provider fixtures, saves the one video automatically and reopens it offline. Each
+// studio reads the bundled prices reconfirmed now, so Review shows the bundled estimate.
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h3MaxShape } from "../fixtures/video/real-clips";
@@ -23,6 +25,11 @@ async function signInWithPoyo(page: Page, server: Studio) {
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});
 	expect(response.ok()).toBe(true);
+}
+
+/** The fixtures' environment with a cache home holding the bundled prices, reconfirmed now. */
+async function pricedEnv(env: Record<string, string>) {
+	return { ...env, XDG_CACHE_HOME: await bundledPricingHome() };
 }
 
 /** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
@@ -54,11 +61,12 @@ async function queueSaveAndReopen(
 ) {
 	const review = page.getByRole("region", { name: "Review", exact: true });
 	await page.getByRole("button", { name: "Review request" }).press("Enter");
-	await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+	await expect(review.getByText(/Estimated [\d.,]+ Poyo\.ai credits/).first()).toBeVisible();
+	await expect(review.getByText(/^Total unknown\./)).toHaveCount(0);
 	if (acknowledge)
 		await review.getByRole("checkbox", { name: /has no enable_safety_checker field/ }).check();
 	await review
-		.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+		.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 		.check();
 	await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 	await expect(page).toHaveURL(/\/jobs#job-/);
@@ -94,9 +102,10 @@ test("Wan 3.0 queues one reviewed request with audio and a seed, saves the video
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
 	const fixture = poyoFixtures(bytes, sent);
+	const env = await pricedEnv(fixture.env);
 	let server: Studio | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, env);
 		await signInWithPoyo(page, server);
 		await page.goto(`${server.origin.origin}/video`);
 		await page.getByLabel("Video model and provider").selectOption("wan3.0-text-to-video");
@@ -109,7 +118,7 @@ test("Wan 3.0 queues one reviewed request with audio and a seed, saves the video
 		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
 		await page.getByRole("checkbox", { name: "Audio" }).uncheck();
 		await page.getByRole("textbox", { name: "Seed (optional)" }).fill("42");
-		server = await queueSaveAndReopen(page, { server, directory, env: fixture.env, bytes }, false);
+		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false);
 		expect(sent).toEqual([
 			{
 				model: "wan3.0-text-to-video",
@@ -128,6 +137,7 @@ test("Wan 3.0 queues one reviewed request with audio and a seed, saves the video
 		await server?.stop();
 		fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 	}
 });
 
@@ -139,9 +149,10 @@ test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves t
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
 	const fixture = poyoFixtures(bytes, sent);
+	const env = await pricedEnv(fixture.env);
 	let server: Studio | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, env);
 		await signInWithPoyo(page, server);
 		await page.goto(`${server.origin.origin}/video`);
 		await page.getByLabel("Video model and provider").selectOption("wan2.5-text-to-video");
@@ -151,7 +162,7 @@ test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves t
 		// Explicit W*H values read as frames.
 		await page.getByRole("radio", { name: "1280×720 frame" }).check();
 		await page.getByRole("textbox", { name: "Negative prompt (optional)" }).fill("blurry");
-		server = await queueSaveAndReopen(page, { server, directory, env: fixture.env, bytes }, false);
+		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false);
 		expect(sent).toEqual([
 			{
 				model: "wan2.5-text-to-video",
@@ -168,6 +179,7 @@ test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves t
 		await server?.stop();
 		fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 	}
 });
 
@@ -179,9 +191,10 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 	const bytes = h3MaxShape();
 	const sent: unknown[] = [];
 	const fixture = poyoFixtures(bytes, sent);
+	const env = await pricedEnv(fixture.env);
 	let server: Studio | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, env);
 		await signInWithPoyo(page, server);
 		await page.goto(`${server.origin.origin}/video`);
 		await page.getByLabel("Video model and provider").selectOption("ltx-2.5-fast");
@@ -204,7 +217,7 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 				"Siluet read this from Poyo.ai's catalog. This model's API page was not reviewed.",
 			),
 		).toBeVisible();
-		server = await queueSaveAndReopen(page, { server, directory, env: fixture.env, bytes }, true);
+		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, true);
 		expect(sent).toEqual([
 			{
 				model: "ltx-2.5-fast",
@@ -223,6 +236,7 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 		await server?.stop();
 		fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 	}
 });
 
@@ -230,9 +244,10 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 async function withVideoStudio(page: Page, journey: (origin: string) => Promise<void>) {
 	const directory = await createOwnerDirectory();
 	const fixture = poyoFixtures(h3MaxShape(), []);
+	const env = await pricedEnv(fixture.env);
 	let server: Studio | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, env);
 		await signInWithPoyo(page, server);
 		await page.goto(`${server.origin.origin}/video`);
 		await journey(server.origin.origin);
@@ -240,6 +255,7 @@ async function withVideoStudio(page: Page, journey: (origin: string) => Promise<
 		await server?.stop();
 		fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
 	}
 }
 
@@ -274,7 +290,7 @@ test("leaving a reviewed derived row for the released model clears its Review", 
 			.getByRole("textbox", { name: "Prompt", exact: true })
 			.fill("A paper boat drifts down a gutter");
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+		await expect(review.getByText(/Estimated [\d.,]+ Poyo\.ai credits/).first()).toBeVisible();
 		await expect(review.getByText("wan3.0-text-to-video", { exact: false }).first()).toBeVisible();
 		// Back to the model the page started on: the derived Review, preview and token are gone, even
 		// when only a change event reaches the picker (the form's input handler never runs).
@@ -304,7 +320,7 @@ test("an empty Seedance frame never blocks a derived text-to-video Review", asyn
 		await expect(reviewButton).toHaveAttribute("aria-describedby", "prompt-help");
 		await reviewButton.press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
-		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+		await expect(review.getByText(/Estimated [\d.,]+ Poyo\.ai credits/).first()).toBeVisible();
 	});
 });
 

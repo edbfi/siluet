@@ -1,13 +1,15 @@
-// Derived Poyo.ai rows quote Poyo.ai's published prices in the built app (G7b), from a cached feed
-// and price basis pair as a refresh leaves it after the first publish. A priced video queues
-// without unknown-price consent; without the basis, Review asks for it.
+// Derived Poyo.ai rows quote the bundled published prices in the built app (G7b), from the pair
+// embedded in the build and from the bundled pair reconfirmed now. A priced video queues without
+// unknown-price consent; a refreshed feed without its basis leaves Review asking for it.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import bundled from "../../pricing/v2/poyo.json";
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
-import { writeDerivedPricing } from "../fixtures/derived-pricing";
+import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
+import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
@@ -15,12 +17,18 @@ import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 const task = "poyo_priced_video_1";
+/** Credits as Review prints them: a bundled rate times its billed seconds. */
+const credits = (rate: string, seconds = 1) => formatCredits(creditUnits(rate) * BigInt(seconds));
 
-/** A studio on offline Poyo.ai fixtures, signed in, with the cached pricing written first. */
-async function pricedStudio(page: Page, basis: boolean) {
+/**
+ * A studio on offline Poyo.ai fixtures, signed in. `cached` writes the reconfirmed pair first, or
+ * the feed alone without `basis`; `shipped` leaves the cache empty and sets the server's clock to
+ * the bundle's confirmation, so Review quotes from the pair embedded in the build.
+ */
+async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shipped") {
 	const directory = await createOwnerDirectory();
 	const cacheHome = await mkdtemp(join(tmpdir(), "siluet-derived-pricing-"));
-	const written = await writeDerivedPricing(cacheHome, { basis });
+	if (pricing !== "shipped") await writeBundledPricing(cacheHome, { basis: pricing === "cached" });
 	const submitted: unknown[] = [];
 	const fixtures = startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit") {
@@ -34,6 +42,9 @@ async function pricedStudio(page: Page, basis: boolean) {
 	const server = await startStudio(directory, "0", false, {
 		...fixtures.env,
 		XDG_CACHE_HOME: cacheHome,
+		...(pricing === "shipped" && {
+			SILUET_TEST_PROVIDER_TIME: String(Date.parse(bundled.confirmedAt)),
+		}),
 	});
 	const { origin } = server.origin;
 	await expect.poll(server.token).not.toBe("");
@@ -45,7 +56,6 @@ async function pricedStudio(page: Page, basis: boolean) {
 	expect(connected.ok()).toBe(true);
 	return {
 		origin,
-		written,
 		submitted,
 		directory,
 		async stop() {
@@ -69,13 +79,16 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	page,
 }) => {
 	test.setTimeout(120_000);
-	const studio = await pricedStudio(page, true);
+	const studio = await pricedStudio(page, "cached");
 	try {
-		expect(studio.written.added).toBeGreaterThan(30);
+		// The composer starts on 720p, one request.
+		const perRequest = credits(bundled.rates["veo3.1-fast"].table["720p"]);
 		await chooseVideo(page, studio.origin, "veo3.1-fast");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		await expect(review.getByText("Estimated 36 Poyo.ai credits", { exact: false })).toBeVisible();
+		await expect(
+			review.getByText(`Estimated ${perRequest} Poyo.ai credits`, { exact: false }),
+		).toBeVisible();
 		await expect(review.getByText(/^Total unknown\./)).toHaveCount(0);
 		await review
 			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
@@ -88,7 +101,7 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 		try {
 			const [job] = await imageJobStore(db).list();
 			expect(job).toMatchObject({ model: "veo3.1-fast", accepted_unknown: 0 });
-			expect(JSON.parse(job.quote)).toMatchObject({ status: "known", perRequest: "36" });
+			expect(JSON.parse(job.quote)).toMatchObject({ status: "known", perRequest });
 		} finally {
 			await db.close();
 		}
@@ -98,35 +111,41 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	}
 });
 
-test("Seedance 2 at 480p for 5 s and Recraft V4.1 show their published prices", async ({
+test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipped", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
-	const studio = await pricedStudio(page, true);
+	const studio = await pricedStudio(page, "shipped");
 	try {
 		await chooseVideo(page, studio.origin, "seedance-2");
 		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("5");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		await expect(review.getByText("Estimated 100 Poyo.ai credits", { exact: false })).toBeVisible();
+		const seedance = credits(bundled.rates["seedance-2"].table["480p"], 5);
+		await expect(
+			review.getByText(`Estimated ${seedance} Poyo.ai credits`, { exact: false }),
+		).toBeVisible();
 
 		await page.goto(`${studio.origin}/image`);
 		await page.getByLabel("Model", { exact: true }).selectOption("recraft-v4.1");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A lighthouse at dusk");
 		const imageReview = page.getByRole("region", { name: "Review request" });
 		await imageReview.getByRole("button", { name: "Review request" }).click();
-		await expect(imageReview.getByText("Estimated 7 Poyo.ai credits per request")).toBeVisible();
+		const recraft = bundled.rates["recraft-v4.1"].credits;
+		await expect(
+			imageReview.getByText(`Estimated ${recraft} Poyo.ai credits per request`),
+		).toBeVisible();
 		expect(studio.submitted).toEqual([]);
 	} finally {
 		await studio.stop();
 	}
 });
 
-test("without the price basis, a derived video's Review shows an unknown total and asks consent", async ({
+test("a refreshed feed without its price basis leaves a derived video's total unknown and asks consent", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
-	const studio = await pricedStudio(page, false);
+	const studio = await pricedStudio(page, "no-basis");
 	try {
 		await chooseVideo(page, studio.origin, "veo3.1-fast");
 		const review = page.getByRole("region", { name: "Review", exact: true });

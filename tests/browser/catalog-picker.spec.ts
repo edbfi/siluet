@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import projection from "../../src/lib/shared/media-catalog/poyo-picker.json";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { localFilenameMarker, markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -55,9 +56,14 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 	test.setTimeout(90_000);
 	const directory = await createOwnerDirectory();
 	const fixture = startProviderFixtures();
+	// The bundled prices, reconfirmed now, so a queued video row's Review shows its estimate.
+	const cacheHome = await bundledPricingHome();
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, {
+			...fixture.env,
+			XDG_CACHE_HOME: cacheHome,
+		});
 		const { origin } = server.origin;
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
@@ -185,9 +191,10 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(
 			videoReview.getByText("Poyo.ai returns one video for this request.", { exact: false }),
 		).toBeVisible();
-		await expect(videoReview.getByText(/^Total unknown\./)).toBeVisible();
+		await expect(videoReview.getByText(/Estimated [\d.,]+ Poyo\.ai credits/).first()).toBeVisible();
+		await expect(videoReview.getByText(/^Total unknown\./)).toHaveCount(0);
 		const consent = videoReview.getByRole("checkbox", {
-			name: "I accept the unknown price and Gallery Save limitations.",
+			name: "I accept the estimate and Gallery Save limitations.",
 		});
 		const acknowledgement = videoReview.getByRole("checkbox", {
 			name: /has no enable_safety_checker field .* I understand\.$/,
@@ -210,6 +217,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await server?.stop();
 		await fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(cacheHome, { recursive: true, force: true });
 	}
 });
 
