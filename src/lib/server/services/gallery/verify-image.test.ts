@@ -9,7 +9,7 @@ import {
 } from "../../../../../tests/fixtures/gallery-bounds";
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
 import { riffWebp, webpChunks, webpFixtures } from "../../../../../tests/fixtures/webp";
-import { galleryImageLimits } from "../../../shared/gallery/limits";
+import { galleryImageLimits, largeProfile } from "../../../shared/gallery/limits";
 import { verificationPixels, verifyImage } from "./verify-image";
 
 const jpeg = await new Bun.Image(referencePng).jpeg().buffer();
@@ -79,6 +79,98 @@ describe("at G13's bounds", () => {
 		expect(error).toBeInstanceOf(Error);
 		expect(error).not.toHaveProperty("reason");
 	}, 60_000);
+});
+
+describe("on the 8K profile (G13b)", () => {
+	type Name =
+		| "png67"
+		| "typical67"
+		| "png16at67"
+		| "adam7at67"
+		| "over67"
+		| "verification84"
+		| "over84"
+		| "jpegOver20"
+		| "jpegVerification25"
+		| "jpegOver25"
+		| "webpOver20";
+	let bounds: GalleryBounds<Name>;
+	beforeAll(async () => {
+		bounds = await generateGalleryBounds<Name>([
+			"png67",
+			"typical67",
+			"png16at67",
+			"adam7at67",
+			"over67",
+			"verification84",
+			"over84",
+			"jpegOver20",
+			"jpegVerification25",
+			"jpegOver25",
+			"webpOver20",
+		]);
+	}, 120_000);
+	afterAll(() => bounds?.remove(), 60_000);
+
+	test.each(["png67", "typical67", "png16at67", "adam7at67"] as const)(
+		"an 8192² %s PNG saves",
+		async (name) => {
+			const bytes = await readFile(bounds.files[name].path);
+			expect(await verifyImage(bytes, largeProfile)).toEqual({
+				mime: "image/png",
+				width: 8192,
+				height: 8192,
+			});
+		},
+		60_000,
+	);
+
+	test.each([
+		"over67",
+		"verification84",
+		"jpegOver20",
+		"jpegVerification25",
+		"webpOver20",
+	] as const)(
+		"a complete %s image is held as unsupported",
+		async (name) => {
+			const bytes = await readFile(bounds.files[name].path);
+			await expect(verifyImage(bytes, largeProfile)).rejects.toMatchObject({
+				reason: "unsupported-image",
+			});
+		},
+		60_000,
+	);
+
+	test.each(["over84", "jpegOver25"] as const)(
+		"a complete %s image past its classification bound keeps the retrieval outcome",
+		async (name) => {
+			const bytes = await readFile(bounds.files[name].path);
+			const error = await verifyImage(bytes, largeProfile).catch((reason: unknown) => reason);
+			expect(error).toBeInstanceOf(Error);
+			expect(error).not.toHaveProperty("reason");
+		},
+		60_000,
+	);
+
+	test("the standard profile still holds an 8192² PNG", async () => {
+		const bytes = await readFile(bounds.files.png16at67.path);
+		const error = await verifyImage(bytes).catch((reason: unknown) => reason);
+		// Over 25 MP on the standard profile: the retrieval outcome, as G13's over25.
+		expect(error).toBeInstanceOf(Error);
+		expect(error).not.toHaveProperty("reason");
+	}, 60_000);
+
+	test("the 8K profile decodes once, under its verifySeconds timeout", async () => {
+		const prototype = Object.getPrototypeOf(sharp());
+		const timeout = spyOn(prototype, "timeout");
+		try {
+			await verifyImage(referencePng, largeProfile);
+			expect(timeout.mock.calls).toEqual([[{ seconds: largeProfile.verifySeconds }]]);
+		} finally {
+			timeout.mockRestore();
+		}
+	});
 });
 
 test("an image in the Gallery profile decodes once, under the timeout, to one byte a pixel", async () => {

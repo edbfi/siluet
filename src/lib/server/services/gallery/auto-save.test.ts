@@ -6,6 +6,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
 import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { webpFixtures } from "../../../../../tests/fixtures/webp";
+import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -554,6 +555,51 @@ test("a close() during a transfer gives the claim back and counts nothing", asyn
 	await settle();
 	expect((await summary("image"))?.library).toBe("saved");
 	expect(transfers).toEqual(["image"]);
+});
+
+test("a Poyo.ai kling-4.0-image job saves on the 8K profile and a Seedream job on the standard one", async () => {
+	const transfers: [string, unknown][] = [];
+	const verifies: [number, unknown][] = [];
+	runtime = open({
+		transferImage: (url, transport, signal, profile) => {
+			transfers.push([new URL(url).pathname.slice(1), profile]);
+			return downloadImage(url, transport, signal, profile);
+		},
+		verify: (bytes, profile) => {
+			verifies.push([bytes.length, profile]);
+			return verifyImage(bytes, profile);
+		},
+	});
+	await runtime.start();
+	for (const [id, operation] of [
+		["kling", "text-to-image"],
+		["kling-edit", "reference-image-edit"],
+	] as const) {
+		await insert(id);
+		await installation.use((db) =>
+			db.run(
+				sql`UPDATE image_job SET model='kling-4.0-image', operation=${operation} WHERE id=${id}`,
+			),
+		);
+	}
+	await complete("seedream");
+	// Reads on one key are spaced a second apart.
+	for (const id of ["kling", "kling-edit"]) {
+		now += 1_000;
+		await runtime.jobs.refresh(id);
+	}
+	await settle();
+	for (const id of ["seedream", "kling", "kling-edit"])
+		expect((await summary(id))?.library, id).toBe("saved");
+	expect(Object.fromEntries(transfers)).toEqual({
+		seedream: standardProfile,
+		kling: largeProfile,
+		"kling-edit": largeProfile,
+	});
+	expect(verifies.map(([, profile]) => profile).sort()).toEqual(
+		[standardProfile, largeProfile, largeProfile].sort(),
+	);
+	expect(verifies.filter(([, profile]) => profile === largeProfile)).toHaveLength(2);
 });
 
 test("a key replaced before publication fences the attempt and keeps the job waiting for its key", async () => {

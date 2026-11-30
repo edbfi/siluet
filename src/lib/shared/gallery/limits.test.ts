@@ -1,7 +1,16 @@
 import { expect, test } from "bun:test";
 import pageReviews from "../../../../scripts/media-catalog/sources/page-reviews.json";
 import { galleryStatement } from "../image-studio/derived-review";
-import { galleryImageLimits, galleryMegapixels } from "./limits";
+import {
+	type GalleryProfile,
+	galleryImageLimits,
+	galleryMegapixels,
+	galleryProfile,
+	largeImageKeys,
+	largeImageLimits,
+	largeProfile,
+	standardProfile,
+} from "./limits";
 
 test("Review states Gallery's pixel limit in whole megapixels, read from the shared limit", () => {
 	expect(galleryMegapixels).toBe(galleryImageLimits.pixels / 1_000_000);
@@ -35,4 +44,71 @@ test("Poyo.ai's pinned Kling Image 4.0 page states 8K's size, PNG output and tim
 	])
 		expect(resolution).toContain(quote);
 	expect(resolution).toContain("| `resolution` | Example output | Typical PNG file size |");
+});
+
+const MiB = 1024 * 1024;
+
+test("the standard profile is G13's limits, deadlines and decode timeout, for every format", () => {
+	expect(standardProfile).toEqual({
+		pixels: 20_000_000,
+		verificationPixels: 25_000_000,
+		pngPixels: 20_000_000,
+		pngVerificationPixels: 25_000_000,
+		edge: 16_384,
+		bytes: 80 * MiB,
+		headersMs: 30_000,
+		totalMs: 75_000,
+		verifySeconds: 5,
+	} satisfies GalleryProfile);
+	expect(standardProfile).toMatchObject(galleryImageLimits);
+});
+
+test("the 8K profile raises PNG to 8192², the bytes to 257 MiB and the deadline to 241 s (G13b)", () => {
+	expect(largeImageLimits).toEqual({
+		pngPixels: 67_108_864,
+		pngVerificationPixels: 83_886_080,
+		bytes: 269_484_032,
+		totalMs: 241_000,
+		// Provisional until the recorded CI run sets it from the slowest 8K verification.
+		verifySeconds: 30,
+	});
+	expect(largeProfile).toEqual({ ...standardProfile, ...largeImageLimits });
+	// JPEG and WebP keep G13's 20 MP, and the edge stays.
+	expect(largeProfile.pixels).toBe(standardProfile.pixels);
+	expect(largeProfile.verificationPixels).toBe(standardProfile.verificationPixels);
+	expect(largeProfile.edge).toBe(16_384);
+	expect(largeProfile.pngVerificationPixels).toBe(largeProfile.pngPixels * 1.25);
+	// Poyo.ai's pinned page: "| `8K` | 8192×8192 at `1:1` |".
+	const page = pageReviews.pages.find((candidate) => candidate.url.endsWith("/kling-4-0-image.md"));
+	const text = page && "constraints" in page ? JSON.stringify(page.constraints) : "";
+	const [, width, height] = text.match(/`8K` \| (\d+)×(\d+) at `1:1`/) ?? [];
+	expect(Number(width) * Number(height)).toBe(largeProfile.pngPixels);
+});
+
+test("each profile's deadline keeps the floor of 32 MiB in 30 s for its bytes", () => {
+	for (const profile of [standardProfile, largeProfile])
+		expect(profile.totalMs).toBeGreaterThanOrEqual(
+			Math.ceil(profile.bytes / ((32 * MiB) / 30_000)),
+		);
+	expect(Math.ceil(largeProfile.bytes / ((32 * MiB) / 30_000))).toBe(240_938);
+	expect(largeProfile.headersMs).toBe(30_000);
+});
+
+test("only Poyo.ai kling-4.0-image's two operations take the 8K profile", () => {
+	expect(largeImageKeys).toEqual([
+		{ provider: "poyo", model: "kling-4.0-image", operation: "text-to-image" },
+		{ provider: "poyo", model: "kling-4.0-image", operation: "reference-image-edit" },
+	]);
+	for (const operation of ["text-to-image", "reference-image-edit"])
+		expect(galleryProfile("poyo", "kling-4.0-image", operation)).toBe(largeProfile);
+	for (const [provider, model, operation] of [
+		["poyo", "seedream-5.5", "text-to-image"],
+		["poyo", "seedream-5.5", null],
+		["poyo", "kling-4.0-image", null],
+		["poyo", "kling-4.0-image", "sequential-image-set"],
+		["poyo", "kling-4.0-long-image", "text-to-image"],
+		["toapis", "kling-4.0-image", "text-to-image"],
+		["toapis", "kling-image-4.0", "text-to-image"],
+	] as const)
+		expect(galleryProfile(provider, model, operation)).toBe(standardProfile);
 });

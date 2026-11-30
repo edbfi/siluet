@@ -1,5 +1,6 @@
 import { rm } from "node:fs/promises";
 import { basename } from "node:path";
+import { galleryProfile } from "../../../shared/gallery/limits";
 import {
 	type ImageJob,
 	imageJobStore,
@@ -100,8 +101,10 @@ export function createAutoSave(
 	async function publish(job: ImageJob, token: string, delivery: VideoDelivery) {
 		const { signal } = shutdown;
 		if (!isVideoJob(job)) {
-			const bytes = await transferImage(delivery.url, transport, signal);
-			const info = await verification.run(signal, () => verify(bytes));
+			// Poyo.ai kling-4.0-image's 8K profile, or the standard one (G13b).
+			const profile = galleryProfile(job.provider, job.model, job.operation);
+			const bytes = await transferImage(delivery.url, transport, signal, profile);
+			const info = await verification.run(signal, () => verify(bytes, profile));
 			// Shutdown releases a save it stopped during verification, as it does a transfer.
 			signal.throwIfAborted();
 			return storage.publish(job.id, token, bytes, info);

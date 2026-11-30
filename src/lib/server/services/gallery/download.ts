@@ -1,10 +1,10 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
-import { galleryImageLimits } from "../../../shared/gallery/limits";
+import { type GalleryProfile, standardProfile } from "../../../shared/gallery/limits";
 import { parseReferenceUrl } from "../../../shared/image-studio/references";
 
-/** The largest image Gallery accepts, also the browser's limit for reading one back. */
-export const encodedLimit = galleryImageLimits.bytes;
+/** The largest image the standard profile accepts. */
+export const encodedLimit = standardProfile.bytes;
 const invalid = () => new Error("Could not retrieve the image.");
 
 export type Transport = {
@@ -17,13 +17,13 @@ export const direct: Transport = {
 	request: (url, init) => fetch(url, init),
 };
 
-async function readImage(response: Response) {
+async function readImage(response: Response, limit: number) {
 	const length = response.headers.get("content-length");
 	const encoding = response.headers.get("content-encoding");
 	if (
 		response.status !== 200 ||
 		(encoding && encoding.toLowerCase() !== "identity") ||
-		(length !== null && (!/^\d+$/.test(length) || Number(length) > encodedLimit)) ||
+		(length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) ||
 		!response.body
 	) {
 		await response.body?.cancel();
@@ -32,7 +32,7 @@ async function readImage(response: Response) {
 	const reader = response.body.getReader();
 	try {
 		return length === null
-			? await readUndeclared(reader)
+			? await readUndeclared(reader, limit)
 			: await readDeclared(reader, Number(length));
 	} finally {
 		await reader.cancel();
@@ -57,7 +57,7 @@ async function readDeclared(reader: ByteReader, declared: number) {
 }
 
 /** Only an undeclared body grows a sink, up to the encoded limit. */
-async function readUndeclared(reader: ByteReader) {
+async function readUndeclared(reader: ByteReader, limit: number) {
 	const sink = new Bun.ArrayBufferSink();
 	sink.start({});
 	let total = 0;
@@ -65,7 +65,7 @@ async function readUndeclared(reader: ByteReader) {
 		const chunk = await reader.read();
 		if (chunk.done) break;
 		total += chunk.value.byteLength;
-		if (total > encodedLimit) throw invalid();
+		if (total > limit) throw invalid();
 		sink.write(chunk.value);
 	}
 	if (total === 0) throw invalid();
@@ -125,17 +125,23 @@ export async function mediaResponse(source: string, transport: Transport, signal
 }
 
 /**
- * An image transfer's two deadlines, as video's: headers within 30 s, so a dead host fails fast,
- * and the whole body within 75 s, which keeps today's floor of 32 MiB in 30 s at 80 MiB.
+ * The standard profile's two deadlines, as video's: headers within 30 s, so a dead host fails
+ * fast, and the whole body within 75 s, which keeps today's floor of 32 MiB in 30 s at 80 MiB.
  */
-export const imageDeadlines = { headersMs: 30_000, totalMs: 75_000 };
+export const imageDeadlines = {
+	headersMs: standardProfile.headersMs,
+	totalMs: standardProfile.totalMs,
+};
 
-/** Download one image within `deadlines`. A caller `signal` (shutdown) aborts the transfer. */
+/**
+ * Download one image within `profile`'s bytes and deadlines. A caller `signal` (shutdown) aborts
+ * the transfer.
+ */
 export async function downloadImage(
 	source: string,
 	transport = direct,
 	signal?: AbortSignal,
-	deadlines = imageDeadlines,
+	profile: Pick<GalleryProfile, "bytes" | "headersMs" | "totalMs"> = standardProfile,
 ) {
 	const controller = new AbortController();
 	const deadline = Promise.withResolvers<never>();
@@ -143,8 +149,8 @@ export async function downloadImage(
 		controller.abort();
 		deadline.reject(error);
 	};
-	const total = setTimeout(() => stop(invalid()), deadlines.totalMs);
-	const headers = setTimeout(() => stop(invalid()), deadlines.headersMs);
+	const total = setTimeout(() => stop(invalid()), profile.totalMs);
+	const headers = setTimeout(() => stop(invalid()), profile.headersMs);
 	const cancel = () => stop(signal?.reason ?? new Error("The image transfer was aborted."));
 	signal?.addEventListener("abort", cancel, { once: true });
 	try {
@@ -152,7 +158,7 @@ export async function downloadImage(
 		return await Promise.race([
 			mediaResponse(source, transport, controller.signal).then((response) => {
 				clearTimeout(headers);
-				return readImage(response);
+				return readImage(response, profile.bytes);
 			}),
 			deadline.promise,
 		]);
