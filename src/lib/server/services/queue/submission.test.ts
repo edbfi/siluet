@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
+import g7cFixture from "../../../../../tests/fixtures/poyo-v2-g7c.json";
 import { toapisRates } from "../../../../../tests/fixtures/toapis-feed";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { derivedWording } from "../../../shared/image-studio/derived-review";
@@ -25,6 +26,7 @@ import { type PricingFeeds, pricingSourceDate } from "../../../shared/pricing/fe
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import {
 	decodePoyoV2Feed,
+	type PoyoPricingFeedV2,
 	poyoConfirmationMs,
 	poyoFeedExpiryMs,
 } from "../../../shared/pricing/poyo-feed";
@@ -1371,6 +1373,90 @@ describe("derived text-to-image rows", () => {
 			review: { requiresConsent: true, quote: { status: "unknown", reason: "expired-feed" } },
 		});
 		expect(sent).toEqual([]);
+	});
+
+	describe("a published maximum (G7c)", () => {
+		const feed = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+		const flare = rowOf("gpt-image-2.5-flare");
+		const basis = {
+			revision: feed.revision,
+			feedSha256: "0".repeat(64),
+			digests: { [flare.rateKey as string]: flare.basis },
+		};
+		/** The Flare submit click: closed-absent, so it carries the acknowledgement. */
+		const flareClick = (input: ReturnType<typeof derivedInput>, token: string) => {
+			const parsed = parseDerivedRequest(
+				{
+					draft: input.draft,
+					operationKey: input.key,
+					count: 1,
+					retryLimit: 0,
+					acceptUnknown: false,
+					acknowledgeD4: true,
+					token,
+				},
+				"submit",
+			);
+			if (!parsed) throw new Error("Invalid Flare click fixture.");
+			return parsed;
+		};
+		beforeEach(async () => {
+			await providerStore(db).save("poyo", "fixture-poyo", 124, false, 1);
+		});
+
+		test("Flare's reserve needs no unknown-price consent, and the job stores it with accepted_unknown 0", async () => {
+			const time = Date.parse(feed.confirmedAt) + 1000;
+			const api = await derivedQueue(
+				{},
+				() => ({ poyo: feed, poyoBasis: basis }),
+				() => time,
+			);
+			const input = derivedInput("gpt-image-2.5-flare");
+			expect(input.request?.body.input).toMatchObject({
+				size: "1:1",
+				resolution: "1K",
+				quality: "high",
+			});
+			const review = await api.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect(review.quote).toMatchObject({
+				status: "maximum",
+				perRequest: "10.58",
+				maxAttempts: 1,
+			});
+			expect(review.requiresConsent).toBe(false);
+			const claimed = await api.submit("owner", flareClick(input, review.token));
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			expect(sent).toHaveLength(1);
+			const job = await db.use((conn) =>
+				conn.get<{ quote: string; accepted_unknown: number }>(
+					sql`SELECT quote, accepted_unknown FROM image_job WHERE id=${claimed.jobId}`,
+				),
+			);
+			expect(job?.accepted_unknown).toBe(0);
+			expect(job?.quote).toContain('"status":"maximum"');
+			expect(JSON.parse(job?.quote ?? "")).toEqual(review.quote);
+		});
+
+		test("a maximum that expires between Review and Queue goes stale with zero POSTs", async () => {
+			let time = poyoFeedExpiryMs(feed) - 1000;
+			const api = await derivedQueue(
+				{},
+				() => ({ poyo: feed, poyoBasis: basis }),
+				() => time,
+			);
+			const input = derivedInput("gpt-image-2.5-flare");
+			const review = await api.review("owner", input);
+			if (!("token" in review)) throw new Error("Expected Review.");
+			expect(review.quote).toMatchObject({ status: "maximum", perRequest: "10.58" });
+			time += 1000;
+			expect(await api.submit("owner", flareClick(input, review.token))).toMatchObject({
+				error: "stale",
+				review: { requiresConsent: true, quote: { status: "unknown", reason: "expired-feed" } },
+			});
+			expect(sent).toEqual([]);
+		});
 	});
 
 	test("a tampered draft, another owner and a bad signature are refused before the lookup", async () => {

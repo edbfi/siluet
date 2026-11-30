@@ -54,13 +54,14 @@ import type { Plugin } from "vite";
  * the budget rose to 609 KiB, the next KiB at least 2 KiB above it. Binding every queued
  * operation (scoped rate keys, 16 price bindings and 8 billed tiers in `poyo-queue.json`, all read
  * by the browser's offline quote and Review's tier sentence) measured 623,420 bytes the same day,
- * and the budget rose to 611 KiB.
+ * and the budget rose to 611 KiB. Review's and Jobs' "at most" lines and the reserve sentence
+ * measured 624,190 bytes, 1,474 bytes under it, so the budget rose to 612 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 611 * 1024;
+export const clientBudgetBytes = 612 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

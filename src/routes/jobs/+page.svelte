@@ -1,7 +1,7 @@
 <script lang="ts">
 import { tick } from "svelte";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
-import { reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
+import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
@@ -235,8 +235,8 @@ function submit(id: string, action: Action): SubmitFunction {
 							: ""}
 					</dt>
 					<dd>
-						{#if job.quote.status === "known"}
-							{job.quote.perRequest} {provider} credits
+						{#if job.quote.status === "known" || job.quote.status === "maximum"}
+							{quotedCredits(job.quote, provider)}
 							<span class={styles.meta}>(rates dated {job.quote.sourceDate.slice(0, 10)})</span>
 						{:else}
 							Unknown. {reviewPriceReason(job.quote)}

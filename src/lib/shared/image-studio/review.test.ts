@@ -19,9 +19,11 @@ import { createImageReview, type ReviewReference } from "./review";
 import {
 	estimateReviewPrice,
 	maximumReviewAttempts,
+	quotedCredits,
 	reviewPriceExpiry,
 	reviewPriceReason,
 	reviewReferenceCharge,
+	reviewReserve,
 	watchReviewExpiry,
 } from "./review-price";
 
@@ -374,6 +376,20 @@ test("a maximum expires like a known quote and has no unknown reason", () => {
 	} as const;
 	expect(reviewPriceExpiry(maximum)).toBe(Date.parse("2026-12-30T07:35:23Z"));
 	expect(reviewPriceReason(maximum)).toBeUndefined();
+	// Review and Jobs say "at most"; a known quote keeps its plain amount.
+	expect(quotedCredits(maximum, "Poyo.ai")).toBe("At most 10.58 Poyo.ai credits");
+	expect(quotedCredits({ ...maximum, status: "known" }, "Poyo.ai")).toBe("10.58 Poyo.ai credits");
+	// The reserve sentence only on a maximum whose row binds Poyo.ai's reserve.
+	const reserve = { dims: [{ tier: "size" }, "quality"], maximum: "reserve" } as const;
+	expect(reviewReserve(maximum, reserve)).toBe(
+		"Poyo.ai reserves this amount when it accepts the request. If the request succeeds, it charges the lower of this amount and the usage it measures.",
+	);
+	expect(reviewReserve(maximum, { dims: [{ tier: "size" }, "quality"] })).toBeUndefined();
+	expect(reviewReserve({ ...maximum, status: "known" }, reserve)).toBeUndefined();
+	expect(
+		reviewReserve({ status: "unknown", reason: "expired-feed", maxAttempts: 1 }, reserve),
+	).toBeUndefined();
+	expect(reviewReserve(undefined, reserve)).toBeUndefined();
 });
 
 test("the open Review clock refreshes at the evidence boundary, including beyond the timer limit", () => {

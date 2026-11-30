@@ -1,3 +1,4 @@
+import type { QueuePrice } from "../media-catalog/queue-row";
 import {
 	estimatePrice,
 	type PriceEstimate,
@@ -53,6 +54,27 @@ export function reviewReferenceCharge(
 	return count === 1
 		? `Includes 1 reference image at ${rate}.`
 		: `Includes ${count} reference images at ${rate} each.`;
+}
+
+/** A known or maximum quote's per-request credits as Review and Jobs state them. */
+export function quotedCredits(
+	quote: Extract<PriceEstimate, { status: "known" | "maximum" }>,
+	providerName: string,
+) {
+	const credits = `${quote.perRequest} ${providerName} credits`;
+	return quote.status === "maximum" ? `At most ${credits}` : credits;
+}
+
+/**
+ * Review's settlement sentence under a maximum Poyo.ai reserves (gpt-image-2.5/2.6 Flare and
+ * Sunburst): only on a maximum quote whose row binds the reserve.
+ */
+export function reviewReserve(
+	quote: PriceEstimate | null | undefined,
+	price: QueuePrice | undefined,
+): string | undefined {
+	if (quote?.status !== "maximum" || price?.maximum !== "reserve") return;
+	return "Poyo.ai reserves this amount when it accepts the request. If the request succeeds, it charges the lower of this amount and the usage it measures.";
 }
 
 export function reviewPriceExpiry(estimate: PriceEstimate | undefined): number | undefined {
