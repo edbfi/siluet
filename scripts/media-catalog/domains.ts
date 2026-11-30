@@ -1,5 +1,6 @@
 // The documented and offered domains of one derived option on one operation, after the reviewed
-// value overrides. Coverage, the queue rows and the verified options share it. It reads no derived rows and imports no deriver at runtime.
+// value overrides. Coverage, the queue rows and the verified options share it. It reads no
+// derived rows and imports no deriver at runtime.
 import {
 	type DocumentedTier,
 	documentedTiers,

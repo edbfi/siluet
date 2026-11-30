@@ -178,8 +178,9 @@ export function createAutoSave(
 		const token = crypto.randomUUID();
 		const done = attempt(job.id, token)
 			// A failed database write gives the claim back so the intent is claimable or retryable
-			// again; if this write fails too, the next pass clears it, or startup counts it as a try. It looks again only after a delay,
-			// so a failing database is not retried in a loop and a quiet one is not left waiting.
+			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
+			// It looks again only after a delay, so a failing database is not retried in a loop and a
+			// quiet one is not left waiting.
 			.catch(() =>
 				saves
 					.release(job.id, token)

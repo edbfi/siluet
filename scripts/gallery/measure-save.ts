@@ -1,8 +1,9 @@
 // Measures one Gallery scenario's peak memory in this fresh Bun process (D5, catalog engine spec
 // "Gallery size limits"). Usage: bun scripts/gallery/measure-save.ts <scenario> <profile> <paths…>
 // The profile is `standard` or `8k` (G13b): its saves run as a job that takes that profile, a
-// Seedream job or Poyo.ai kling-4.0-image. It takes file paths only: each file streams from disk through an injected transport into the
-// production download, verification and publication, in a temporary data directory. It prints
+// Seedream job or Poyo.ai kling-4.0-image. It takes file paths only: each file streams from
+// disk through an injected transport into the production download, verification and
+// publication, in a temporary data directory. It prints
 // one line, `GALLERY-BUDGET ` and its JSON figures, also appended to $GITHUB_STEP_SUMMARY when
 // set. Times are recorded; only peak RSS is ever gated.
 //
