@@ -1,13 +1,19 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
+import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
 import { decodePoyoV2Feed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
+import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import pageReviews from "../../../media-catalog/sources/page-reviews.json";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
 import { canonicalJson } from "../../local-feed.ts";
-import { derivedRateKeys, rateKeysOf } from "./catalog.ts";
+import { derivedRateKeys, formRate, rateKeysOf } from "./catalog.ts";
+import { priceForms } from "./forms.ts";
 import h3Contract from "./h3-max-contract.json";
 import { collectPoyoPricing } from "./source.ts";
+import { unpriced } from "./unpriced.ts";
 
 const revision = "1234567890abcdef1234567890abcdef12345678";
 const sourceDate = "2026-11-18T14:43:22Z";
@@ -570,7 +576,15 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 	);
 	const perRequest = (credits: string) => ({ kind: "per-request", credits });
 	const derived = derivedRates(feed.rates);
+	// The 13 rates published at 053ca47 stay byte-identical; every queued row with a reviewed form
+	// adds its pinned rate.
+	const fixtureRates = derivedRatesFixture.rates as Readonly<Record<string, unknown>>;
+	const formed = Object.fromEntries(
+		derivedRateKeys.flatMap((key) => (key in fixtureRates ? [[key, fixtureRates[key]]] : [])),
+	);
+	expect(Object.keys(formed).length).toBeGreaterThan(0);
 	expect(derived).toEqual({
+		...formed,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
 			resolutions: { "1K": "1.8", "2K": "2.8", "4K": "7.2" },
@@ -594,44 +608,21 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 		"wan-2.7-image": perRequest("4.2"),
 		"wan-2.7-image-pro": perRequest("10.5"),
 	});
-	const dynamic = "Its price depends on usage that Siluet does not evaluate.";
-	const references = "Its price depends on reference images, which Siluet does not evaluate.";
-	const unfit = "Its billing does not fit a rate kind Siluet quotes.";
-	expect(gaps).toEqual([
-		["flux-dev", dynamic],
-		["flux-schnell", dynamic],
-		// Its billing reads quality and the billable resolution: unknown price with consent.
-		[
-			"gpt-image-2",
-			"Its price depends on quality and billable resolution, which Siluet does not evaluate.",
-		],
-		// G6's closed-absent rows: none fits a rate kind (the fixed/image and parameterized gaps
-		// predate G6 and wait for G7b's price work), so each quotes an unknown price with consent.
-		["gpt-image-2.5-fixed", unfit],
-		["gpt-image-2.5-flare", references],
-		["gpt-image-2.5-sunburst", references],
-		["gpt-image-2.6-fixed", unfit],
-		["gpt-image-2.6-flare", references],
-		["gpt-image-2.6-sunburst", references],
-		["grok-imagine-image-2.0", references],
-		["grok-imagine-image-quality", references],
-		...["ideogram-v4.5", "ideogram-v4.6", "kling-4.0-image"].map((model): [string, string] => [
-			model,
-			unfit,
-		]),
-		...["mai-image-2.6", "mai-image-2.6-flash", "mai-image-2.7", "mai-image-2.7-flash"].map(
-			(model): [string, string] => [model, unfit],
-		),
-		["minimax-h3-image", references],
-		...["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"].map((model): [string, string] => [
-			model,
-			unfit,
-		]),
-	]);
+	// Every other queued row has its named disposition.
+	const byModel = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : 1);
+	expect(gaps.toSorted(byModel)).toEqual(
+		unpriced
+			.flatMap(({ models, slice, reason }) =>
+				models
+					.filter((model) => derivedRateKeys.includes(model))
+					.map((model): [string, string] => [model, `${slice}: ${reason}`]),
+			)
+			.toSorted(byModel),
+	);
 	// An unchanged entry's digest is the projection's basis, so its rate applies to the row.
 	expect(basis.digests).toEqual(
 		Object.fromEntries(
-			queueRows.flatMap(({ rateKey, basis }) =>
+			[...queueRows, ...videoQueueRows].flatMap(({ rateKey, basis }) =>
 				rateKey !== null && rateKey in derived ? [[rateKey, basis]] : [],
 			),
 		),
@@ -679,10 +670,7 @@ test("normalises tier keys and reports every other billing as a gap with its rea
 		["case-tiers", "Two of its resolution tiers normalise to the same key."],
 		["unreviewed-field", unfit],
 		["zero-tier", "The rate is outside the reviewed positive decimal format."],
-		[
-			"gpt-image-2",
-			"Its price depends on quality and billable resolution, which Siluet does not evaluate.",
-		],
+		["gpt-image-2", `G7c: ${unpriced[1].reason}`],
 		["missing-model", "The model is missing from the complete catalog."],
 	]);
 	expect(Object.keys(basis.digests)).toEqual(["star-tiers"]);
@@ -752,4 +740,184 @@ test("refuses a handoff over the environment cap and a basis over its own limit"
 		fits,
 	);
 	expect(Object.keys(basis.digests)).toHaveLength(200);
+});
+
+describe("reviewed price forms", () => {
+	const fixtureRates = derivedRatesFixture.rates as Readonly<Record<string, unknown>>;
+	const formModels = priceForms.map(({ model }) => model);
+	const entryDigest = (model: string) => {
+		const { billing, input_schema } = pinnedEntry(model);
+		return sha256(catalogJson({ billing, input_schema }));
+	};
+	const collect = (entries: readonly object[], keys: readonly string[], gaps?: Gap) =>
+		collectPoyoPricing(source(withEntries(entries)).fetch, license, gaps, clock, "", keys);
+	const gapsOf = async (entries: readonly object[], keys: readonly string[]) => {
+		const gaps: [string, string][] = [];
+		await collect(entries, keys, (model, reason) => gaps.push([model, reason]));
+		return gaps;
+	};
+
+	test("each of the 40 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		expect(formModels).toHaveLength(40);
+		const { feed, basis } = await collect(formModels.map(pinnedEntry), formModels);
+		expect(derivedRates(feed.rates)).toEqual(derivedRates(fixtureRates));
+		expect(basis.digests).toEqual(
+			Object.fromEntries(formModels.map((model) => [model, entryDigest(model)])),
+		);
+		// A queued row's basis is its entry's digest, so its rate applies at once.
+		for (const row of [...queueRows, ...videoQueueRows])
+			if (row.rateKey !== null && formModels.includes(row.rateKey))
+				expect([row.rateKey, basis.digests[row.rateKey]]).toEqual([row.rateKey, row.basis]);
+		// A held cell is published too: releasing it never changes a bound rate.
+		const seedance = videoQueueRows.find(({ key }) => key.model === "seedance-2.5");
+		expect(seedance?.cells?.offered.some((cell) => cell.resolution === "4k")).toBe(false);
+		expect(feed.rates["seedance-2.5"]).toMatchObject({ table: { "4k": "251" } });
+	});
+
+	test("the collector derives the rate keys of the queued image and video rows", () => {
+		const queued = rateKeysOf([...queueRows, ...videoQueueRows]);
+		expect(derivedRateKeys).toEqual(queued);
+		expect(
+			videoQueueRows.every(({ rateKey }) => rateKey === null || queued.includes(rateKey)),
+		).toBe(true);
+	});
+
+	const drifted = (model: string, change: (billing: Record<string, unknown>) => void) => {
+		const entry = structuredClone(pinnedEntry(model)) as { billing: Record<string, unknown> };
+		change(entry.billing);
+		return entry;
+	};
+	const parameters = (billing: Record<string, unknown>) =>
+		billing.parameters as Record<string, string>;
+	const table = (billing: Record<string, unknown>, field: string) =>
+		billing[field] as Record<string, unknown>;
+
+	test.each<[string, string, (billing: Record<string, unknown>) => void, string]>([
+		[
+			"formula",
+			"seedance-2",
+			(billing) => {
+				billing.formula = "duration * credit_rules[resolution][video_input_mode]";
+			},
+			"Its billing formula changed.",
+		],
+		[
+			"parameter text",
+			"seedance-2",
+			(billing) => {
+				parameters(billing).billed_seconds = "output duration";
+			},
+			"Its billing parameter text changed.",
+		],
+		[
+			"unit",
+			"wan2.7-text-to-video",
+			(billing) => {
+				billing.unit = "request";
+			},
+			"Its billing type or unit changed.",
+		],
+		[
+			"an extra key",
+			"veo3.1-fast",
+			(billing) => {
+				billing.audio_credits = 2;
+			},
+			"Its billing has a field the reviewed form does not name.",
+		],
+		[
+			"a changed group quote",
+			"omni-flash",
+			(billing) => {
+				parameters(billing).resolution_group = "4k for 4K output; standard for 720p";
+			},
+			"The parameter text its value map rests on changed.",
+		],
+		[
+			"a missing tier",
+			"veo3.1-fast",
+			(billing) => {
+				delete table(billing, "resolution_credits")["4k"];
+			},
+			"Its billing lacks a tier the reviewed form names.",
+		],
+		[
+			"an extra tier",
+			"seedance-1.5-pro",
+			(billing) => {
+				(table(billing, "price_table").false as Record<string, unknown>)["2k"] = { "4": 50 };
+			},
+			"Its billing has a tier the reviewed form does not name.",
+		],
+	])("a one-field drift (%s) gaps the row with its reason", async (_, model, change, reason) => {
+		expect(await gapsOf([drifted(model, change)], [model])).toEqual([[model, reason]]);
+	});
+
+	test("a page-bound form gaps its row when the reviewed page changes", () => {
+		const form = priceForms.find(({ model }) => model === "happy-horse");
+		if (!form?.page) throw new Error("happy-horse has a page-bound form.");
+		const entry = pinnedEntry("happy-horse");
+		const reviews = pageReviews.pages.map((page) =>
+			page.url === form.page?.url ? { ...page, sha256: "0".repeat(64) } : page,
+		);
+		expect(() => formRate(entry, form, reviews)).toThrow(
+			"The reviewed page its mapping rests on changed.",
+		);
+	});
+
+	test("a form that would need four levels refuses", () => {
+		const level = (wire: string) => ({ wire, keys: ["a"] });
+		const form = {
+			model: "four-levels",
+			kind: "per-request-table",
+			rule: { type: "parameterized", unit: "request" },
+			prices: { field: "table", steps: ["w", "x", "y", "z"].map(level) },
+		} as const;
+		const billing = {
+			type: "parameterized",
+			unit: "request",
+			table: { a: { a: { a: { a: 1 } } } },
+		};
+		expect(() => formRate({ billing }, form)).toThrow(
+			"Its price table would need more than three levels, which older builds reject.",
+		);
+	});
+
+	test("each page-bound form names its page as page-reviews.json records it", () => {
+		const bound = priceForms.filter(({ page }) => page);
+		expect(bound.map(({ model }) => model).sort()).toEqual([
+			"grok-imagine-video-1.5",
+			"happy-horse",
+			"veo3.1-fast-official",
+			"veo3.1-quality-official",
+			"wan2.5-text-to-video",
+		]);
+		for (const { page } of bound) {
+			const review = pageReviews.pages.find(({ url }) => url === page?.url);
+			expect({ url: review?.url, sha256: review?.sha256, accessed: review?.accessed }).toEqual({
+				url: page?.url,
+				sha256: page?.sha256,
+				accessed: "2026-11-29",
+			});
+		}
+	});
+
+	test("each queued row left unpriced reports its named disposition", async () => {
+		const unpricedModels = unpriced.flatMap(({ models }) => models);
+		const gaps = await gapsOf(unpricedModels.map(pinnedEntry), unpricedModels);
+		expect(gaps).toEqual(
+			unpriced.flatMap(({ models, slice, reason }) =>
+				models.map((model): [string, string] => [model, `${slice}: ${reason}`]),
+			),
+		);
+	});
+
+	test("the feed, basis and handoff with every form and the published rates fit their limits", async () => {
+		const keys = [...new Set([...derivedRateKeys, ...formModels])];
+		const { feed, basis } = await collect(keys.map(pinnedEntry), keys);
+		const bytes = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value)}\n`).length;
+		expect(bytes(feed)).toBeLessThan(65_536);
+		expect(bytes(basis)).toBeLessThan(32_768);
+		expect(bytes({ feed, basis })).toBeLessThan(122_880);
+	});
 });
