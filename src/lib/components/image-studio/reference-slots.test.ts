@@ -111,3 +111,15 @@ test("removing the source image keeps a previewed guide when the group keeps its
 	expect(slots.draft.slots).toHaveLength(1);
 	expect(slots.preview).toBe(2);
 });
+
+test("removing a source from a larger source group moves a previewed guide back by one", () => {
+	// No catalog row has more than one source image yet; a group of three loses its spare slot.
+	const slots = slotsOf(3);
+	setReference(slots, 0, url("first"));
+	setReference(slots, 1, url("second"));
+	expect(slots.draft.slots).toHaveLength(3);
+	slots.preview = 4;
+	removeReference(slots, 0);
+	expect(slots.draft.slots).toHaveLength(2);
+	expect(slots.preview).toBe(3);
+});

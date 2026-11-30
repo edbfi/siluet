@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	answerPositions,
 	fileAnswerMessage,
 	fileDisclosure,
 	fileLimitMessage,
@@ -148,4 +149,12 @@ test("with role counts, the disclosure, the size limit and the answers name each
 	expect(fileAnswerMessage(400, { error: "duplicate", positions: [2, 4] }, options)).toBe(
 		"Reference images 1 and 3 are the same. Remove the repeat before queuing.",
 	);
+});
+
+test("a duplicate answer's positions count only when each is a whole position from 1", () => {
+	expect(answerPositions({ error: "duplicate", positions: [1, 3] })).toEqual([1, 3]);
+	expect(answerPositions({ error: "duplicate", positions: [0, 1] })).toEqual([]);
+	expect(answerPositions({ error: "duplicate", positions: [-1] })).toEqual([]);
+	expect(answerPositions({ error: "duplicate", positions: [1.5] })).toEqual([]);
+	expect(answerPositions(null)).toEqual([]);
 });

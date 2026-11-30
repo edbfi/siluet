@@ -121,6 +121,10 @@ test("lists slots by role, the source image first, and by position without roles
 	expect(labelList([1, 2, 3])).toBe("references 1, 2 and 3");
 	expect(labelList([1, 2], undefined, "reference image")).toBe("reference images 1 and 2");
 	expect(labelList([1, 2], { references: 0, guides: 2 } as never)).toBe("references 1 and 2");
+	// A position below 1 or not a whole number is never named by role.
+	expect(labelList([0, 2], sources)).toBe("references 0 and 2");
+	expect(labelList([-1], sources)).toBe("reference -1");
+	expect(labelList([1.5], sources)).toBe("reference 1.5");
 	expect(capitalised("source image · Stored")).toBe("Source image · Stored");
 	expect(capitalised("")).toBe("");
 });
