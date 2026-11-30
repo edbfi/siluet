@@ -389,7 +389,7 @@ Run `bun run --bun test`, `bun run --bun build` and `bun run --bun smoke`.
    - An exact match quotes, `1080P` matches `1080p`, and any other option is unknown.
    - An unchanged-digest re-pin keeps the rate. A derived row quotes after a refresh, after a restart and from the bundled load.
    - A missing basis, a basis for another revision or body, a selected v1 feed, a cached feed beside the bundled basis and an interrupted refresh each make derived rates unknown, while verified representatives still quote.
-   - An older build's decoder fed a `2K` tier and a three-dimension price table (four levels) keeps the feed and treats both as unquotable, and rejects a depth-5 table. `480*832` is published and looked up as `480x832`.
+   - An older build's decoder fed a `2K` tier and a three-dimension price table (four levels) keeps the feed and treats both as unquotable, and rejects a feed holding a depth-5 table. `480*832` is published and looked up as `480x832`.
    - Each table rate quotes, from the built request body, what the pinned billing block computes at every offered combination.
    - A quote that expires between Review and Queue goes stale.
 8. **Claims.** A claimed job whose row a re-pin removed still replays, recovers and saves. A job with a NULL contract takes the shipped path. A stale consent transfers zero bytes. An unusable upload receipt sends no generation request.

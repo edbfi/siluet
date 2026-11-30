@@ -209,8 +209,8 @@ function saveLimit(row: DerivedRow, operation: QueueOperation) {
 
 /**
  * A table rate's binding: the request fields its form's levels read, and a per-second rate's
- * billed seconds. Each must always be sent, preselected or fixed; otherwise the row stays
- * unbound, with the reason, and its price unknown.
+ * billed seconds. Each must always be sent, preselected or fixed; otherwise this returns the
+ * reason, the row stays unbound and its price unknown, and `unpriced.test.ts` fails on it.
  */
 export function priceBinding(
 	form: PriceForm,
