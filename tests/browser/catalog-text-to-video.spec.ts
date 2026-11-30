@@ -326,3 +326,20 @@ test("a Seedance row's three-character prompt minimum shows in the prompt help",
 		await expect(prompt).toHaveAttribute("aria-invalid", "false");
 	});
 });
+
+test("a frame reset's announcement leaves with the row it belongs to", async ({ page }) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		const picker = page.getByLabel("Video model and provider");
+		await picker.selectOption("h3-max-turbo");
+		await page.getByRole("radio", { name: "21:9" }).check();
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
+		const announcement = page.getByText(/^Aspect ratio changed from 21:9 to /);
+		await expect(announcement).toBeVisible();
+		await picker.selectOption("wan3.0-text-to-video");
+		await expect(
+			page.getByRole("heading", { name: "wan3.0-text-to-video · Poyo.ai" }),
+		).toBeVisible();
+		await expect(announcement).toHaveCount(0);
+	});
+});
