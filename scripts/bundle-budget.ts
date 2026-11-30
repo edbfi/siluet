@@ -47,13 +47,17 @@ import type { Plugin } from "vite";
  * the server reads of the image rows is a projection change of its own, so the budget rose to
  * 605 KiB, the next KiB at least 2 KiB above it. Verifying `ideogram-v4.6-edit` adds its entry to
  * `derived-verified.ts`, which Review reads to name the verified model, and the client measured
- * 617,632 bytes, 1,888 bytes under it, so the budget rose to 606 KiB.
+ * 617,632 bytes, 1,888 bytes under it, so the budget rose to 606 KiB. G7c's maximum and reference
+ * tables (their decoders, the billed-tier evaluator the offline quote and Review's tier sentences
+ * share, and the estimator's maximum) measured 621,292 bytes on 2026-11-30. Each is read in the
+ * browser, and what only the server reads of the image rows stays its own projection change, so
+ * the budget rose to 609 KiB, the next KiB at least 2 KiB above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 606 * 1024;
+export const clientBudgetBytes = 609 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

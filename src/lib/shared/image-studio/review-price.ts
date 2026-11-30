@@ -57,7 +57,7 @@ export function reviewReferenceCharge(
 
 export function reviewPriceExpiry(estimate: PriceEstimate | undefined): number | undefined {
 	const expiry =
-		estimate?.status === "known" ? estimate.expiresAt : estimate?.advertisedUnitRate?.expiresAt;
+		estimate?.status === "unknown" ? estimate.advertisedUnitRate?.expiresAt : estimate?.expiresAt;
 	if (expiry !== undefined) return parsePricingInstant(expiry);
 }
 

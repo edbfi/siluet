@@ -67,6 +67,17 @@ export type PriceEstimate =
 			revision: string;
 			expiresAt: string;
 	  }
+	| {
+			/** At most this much: the reserve Poyo.ai charges at most, or a tier it may bill lower. */
+			status: "maximum";
+			unit: "poyo_credit";
+			perRequest: string;
+			batch: string;
+			maxAttempts: number;
+			sourceDate: string;
+			revision: string;
+			expiresAt: string;
+	  }
 	| ({
 			status: "known";
 			unit: "toapis_credit";

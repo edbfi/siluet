@@ -414,13 +414,20 @@ function flareRules(version: "2.5" | "2.6"): ReviewedRule[] {
 			range: flareRange,
 			// "billed at the tier matching total pixels (up to 1572864 is 1K, up to 4194304 is 2K,
 			// larger is 4K), or the selected resolution if it is higher"; auto "is billed at 1K".
+			// The catalog bills a custom size at the resolution instead, so at 1K a custom size
+			// above 1,572,864 px is disputed (question 8).
 			billedTier: {
-				upTo: [
-					[1_572_864, "1K"],
-					[4_194_304, "2K"],
-				],
-				above: "4K",
+				preset: "resolution",
 				auto: "1K",
+				custom: {
+					upTo: [
+						[1_572_864, "1K"],
+						[4_194_304, "2K"],
+					],
+					above: "4K",
+					resolution: "higher",
+				},
+				disputed: { resolution: "1K", pixelsAbove: 1_572_864 },
 			},
 			also: (value, body) =>
 				value === "auto" && body.resolution !== undefined && body.resolution !== "1K"

@@ -655,12 +655,17 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 	expect(
 		built("gpt-image-2.5-flare").fields.find(({ wire }) => wire === "size")?.billedTier,
 	).toEqual({
-		upTo: [
-			[1_572_864, "1K"],
-			[4_194_304, "2K"],
-		],
-		above: "4K",
+		preset: "resolution",
 		auto: "1K",
+		custom: {
+			upTo: [
+				[1_572_864, "1K"],
+				[4_194_304, "2K"],
+			],
+			above: "4K",
+			resolution: "higher",
+		},
+		disputed: { resolution: "1K", pixelsAbove: 1_572_864 },
 	});
 	expect(built("mai-image-2.7", edit).fields.find(({ wire }) => wire === "size")?.optional).toBe(
 		true,
