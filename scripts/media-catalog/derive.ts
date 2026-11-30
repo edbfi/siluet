@@ -4,10 +4,13 @@
 // only cross-checks them and fails on any disagreement.
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
-import { referenceCap } from "../../src/lib/shared/image-studio/references";
+import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { CustomRange } from "../../src/lib/shared/media-catalog/custom-size";
-import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
+import {
+	type DerivedVerifiedOperation,
+	derivedVerifiedOperations,
+} from "../../src/lib/shared/media-catalog/derived-verified";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
 	type CatalogSide,
@@ -1076,6 +1079,10 @@ function referencesOf(
 		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
 	];
 	const documentedMax = documented.length ? Math.min(...documented) : null;
+	if (documentedMax !== null && documentedMax > maxReferenceSlots)
+		throw new Error(
+			`${model} documents up to ${documentedMax} references, above the ${maxReferenceSlots} Siluet stores.`,
+		);
 	const ordered = sides.map(({ source }) =>
 		bound.find((note) => note.order && note.source === source),
 	);
@@ -1083,7 +1090,8 @@ function referencesOf(
 	return {
 		wire: "image_urls",
 		min: Math.max(1, ...numbers("minItems")),
-		max: Math.min(referenceCap, documentedMax ?? referenceCap),
+		// A documented maximum is offered whole (G6b); an undocumented one keeps Siluet's cap.
+		max: documentedMax ?? referenceCap,
 		documentedMax,
 		order: promised
 			? { promised: true, quote: (ordered[0] as ReferenceNote).quote }
@@ -1401,15 +1409,25 @@ export function staleBindings(
 	];
 }
 
-/** Each verified representative's reviewed choices must lie within its derived row. */
-export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows)) {
+/**
+ * Each verified representative's reviewed choices must lie within its derived row. A
+ * representative verified on the derived path is matched by model and operation, so an edit key
+ * is never vouched for by its model's text-to-image entry.
+ */
+export function crossCheck(
+	rows: DerivedRow[],
+	verified = verifiedOptions(rows),
+	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+) {
 	for (const { key, offered, cells } of verified) {
 		if (key.provider !== "poyo") continue;
 		const row = rows.find(({ model }) => model === key.model);
 		if (!row) throw new Error(`${key.model} has no derived row.`);
 		// A released operation is declared; a representative verified on the derived path may be any
 		// queueing state, as long as its row's state is the one it was verified with.
-		const derived = derivedVerifiedOperations.find((entry) => entry.key.model === key.model);
+		const derived = operations.find(
+			(entry) => entry.key.model === key.model && entry.key.operation === key.operation,
+		);
 		const expected = derived?.evidence.d4 ?? "declared";
 		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))
 			throw new Error(`${key.model} disagrees with its derived row.`);

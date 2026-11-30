@@ -170,7 +170,7 @@ function field(
 		range?.range &&
 		range.state === "pending" &&
 		!range.envelope &&
-		qualifiedClasses.includes(customSizeClass)
+		qualifiedClasses().includes(customSizeClass)
 	)
 		Object.assign(tier, { custom: range.range });
 	// An optional enum starts on "Model default" and is left out until the creator picks a value.
@@ -287,7 +287,7 @@ export function queueRow(
 				? videoClass(option, row, operation)
 				: optionClass({ ...option, domain: narrowedDomain(row, option, operation) }),
 		)
-		.find((name) => !(video ? videoQualifiedClasses : qualifiedClasses).includes(name));
+		.find((name) => !(video ? videoQualifiedClasses : qualifiedClasses()).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	const fixed: Record<string, Json> = {};

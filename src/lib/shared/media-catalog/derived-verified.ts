@@ -5,13 +5,15 @@
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
-export const derivedVerifiedOperations: readonly {
+export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
 	/** The option classes this representative is verified for, as its Review names them. */
 	readonly classes: readonly string[];
 	readonly profile: string;
 	readonly evidence: FilteringEvidence;
-}[] = [
+};
+
+export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		// Booleans (`prompt_extend`) and integers (`seed`) on Poyo.ai images (G4).
 		key: {

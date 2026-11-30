@@ -223,8 +223,9 @@ test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and
 		documentedMax: 4,
 		order: { promised: true, quote: "Order matters" },
 	});
+	// Its documented 14 is offered whole (G6b).
 	expect(row("nano-banana-pro-edit", edit)?.references).toMatchObject({
-		max: 10,
+		max: 14,
 		documentedMax: 14,
 	});
 	expect(row("gpt-image-2-edit", edit)?.count).toBeNull();
@@ -454,6 +455,58 @@ test("each row's preselected body validates against both of its pinned schemas",
 			]);
 		}
 	}
+});
+
+test("Pro edits with 1–14 references and minimax with 1–16, each valid against both pinned schemas", () => {
+	const schemas = JSON.parse(readFileSync(queueSchemasPath, "utf8")) as {
+		schemas: Record<string, Schema>;
+	};
+	for (const [model, max] of [
+		["nano-banana-pro-edit", 14],
+		["minimax-h3-image", 16],
+	] as const) {
+		const entry = row(model, edit);
+		expect([model, entry?.references?.min, entry?.references?.max]).toEqual([model, 1, max]);
+		const bound = entry?.schemas as { catalog: string; rest: string | null };
+		const pinned = {
+			catalog: { schema: schemas.schemas[bound.catalog], sha256: bound.catalog },
+			rest: bound.rest ? { schema: schemas.schemas[bound.rest], sha256: bound.rest } : null,
+		};
+		for (const count of [1, max]) {
+			const body = {
+				prompt: "Combine the pictures",
+				...Object.fromEntries(
+					(entry?.fields ?? [])
+						.filter((field) => !field.optional)
+						.map((field) => [field.wire, field.preselect]),
+				),
+				image_urls: Array.from({ length: count }, (_, i) => `https://media.example/${i}.png`),
+				...(entry?.count === 1 && { n: 1 }),
+				...(entry?.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+			};
+			expect([model, count, validateBody(pinned, body, reviewedRules)]).toEqual([model, count, []]);
+		}
+	}
+	// minimax's schemas refuse a seventeenth reference.
+	const minimax = row("minimax-h3-image", edit);
+	const bound = minimax?.schemas as { catalog: string; rest: string | null };
+	const seventeen = {
+		prompt: "Combine the pictures",
+		...Object.fromEntries(
+			(minimax?.fields ?? []).filter((f) => !f.optional).map((f) => [f.wire, f.preselect]),
+		),
+		image_urls: Array.from({ length: 17 }, (_, i) => `https://media.example/${i}.png`),
+	};
+	expect(
+		validateBody(
+			{
+				catalog: { schema: schemas.schemas[bound.catalog], sha256: bound.catalog },
+				rest: bound.rest ? { schema: schemas.schemas[bound.rest], sha256: bound.rest } : null,
+			},
+			seventeen,
+			reviewedRules,
+		).length,
+	).toBeGreaterThan(0);
 });
 
 test("the picker separates Queue-eligible operations from Review-only rows", () => {

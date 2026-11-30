@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import {
+	manyReferencesClass,
+	qualifiedClasses,
+} from "../../src/lib/shared/media-catalog/eligibility";
 import { reviewedOverrides } from "../../src/lib/shared/media-catalog/rules";
 import {
 	assignment,
@@ -949,10 +953,37 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(injected.items, "nano-banana-2-edit")).toEqual([
 		["11–…", "unknown", "Poyo.ai does not document how many references this model accepts", 11],
 	]);
-	// A documented maximum above 10: 11–14 wait for G6b.
+	// A documented maximum above 10 is offered whole, and 11–14 stay pending until a
+	// representative qualifies the class (G6b).
 	expect(references(injected.items, "nano-banana-pro-edit")).toEqual([
 		["11–14", "pending", "G6b: more than 10 references", undefined],
 	]);
+	expect(references(result.items, "minimax-h3-image")).toEqual([
+		["11–16", "pending", "G6b: more than 10 references", undefined],
+	]);
+	// Qualified, a bound row's tail leaves; a row still capped below its maximum keeps it.
+	const qualified = [...qualifiedClasses(), manyReferencesClass];
+	const leaves = coverage({ rows, qualified });
+	expect(references(leaves.items, "minimax-h3-image")).toEqual([]);
+	expect(references(leaves.items, "nano-banana-pro-edit")).toEqual([]);
+	expect(leaves.tagBlocking).toBe(result.tagBlocking - 2);
+	const capped = rows.map((row) =>
+		row.model === "minimax-h3-image" && row.references
+			? { ...row, references: { ...row.references, max: 10 } }
+			: row,
+	);
+	expect(references(coverage({ rows: capped, qualified }).items, "minimax-h3-image")).toEqual([
+		["11–16", "pending", "G6b: more than 10 references", undefined],
+	]);
+	// The nine rows outside G6b's slice keep their whole ranges, pending with their reasons.
+	for (const model of ["gpt-image-2.5-fixed", "gpt-image-2.6-sunburst"])
+		expect(references(result.items, model)).toEqual([
+			["1–16", "pending", "no evidence of one output: question 9", undefined],
+		]);
+	for (const model of ["nano-banana-2-new-edit", "nano-banana-2-official-edit"])
+		expect(references(result.items, model)).toEqual([
+			["1–14", "pending", "no evidence of one output (page reviewed, silent)", undefined],
+		]);
 	// A documented maximum of 10 or less is offered whole: no item.
 	expect(references(injected.items, "flux-3-klein-edit")).toEqual([]);
 	// A key that is not eligible gets one pending item for its range, with its key's reasons.

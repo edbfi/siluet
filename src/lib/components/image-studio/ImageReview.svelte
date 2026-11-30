@@ -9,13 +9,18 @@ import {
 	refusalNote,
 } from "#lib/shared/image-studio/derived-review.ts";
 import {
+	answerPositions,
+	fileAnswerMessage,
 	fileByteLimit,
-	fileLimitMessage,
 	fileUploadRoutes,
 	neutralFilename,
 	type StageDescriptor,
 } from "#lib/shared/image-studio/file-edit.ts";
-import { referenceCap } from "#lib/shared/image-studio/references.ts";
+import {
+	localReferenceCap,
+	referenceCap,
+	uploadLimitMessage,
+} from "#lib/shared/image-studio/references.ts";
 import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import {
@@ -97,6 +102,10 @@ const bound = $derived(
 // How many references Queue takes: the derived row's own range, or Seedream 5.5's 1–10.
 const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: referenceCap });
 const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
+// Every local file the draft holds, counted from the draft itself: the staged copies are empty
+// before they sync and absent with a file that cannot be staged (S:59).
+const localFileTotal = $derived(references.filter((reference) => reference.kind === "file").length);
+const tooManyLocalFiles = $derived(localFileTotal > localReferenceCap);
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
 const tabs = [
@@ -158,6 +167,8 @@ const filtering = $derived(
 	entry && imageReviewFiltering(entry.evidence, entry.key.provider, bound?.d4),
 );
 const unavailable = $derived.by(() => {
+	// More local files than one request uploads: no Review, no Queue, whatever else holds.
+	if (tooManyLocalFiles) return uploadLimitMessage(localFileTotal - localReferenceCap);
 	if (!connected && (modelId === zImageModel.id || catalogRow))
 		return "Connect Poyo.ai in Settings to queue.";
 	if (filtering?.unavailable) return filtering.unavailable;
@@ -321,16 +332,6 @@ const outgoingBody = $derived.by(() => {
 	);
 	return body.input ? { ...body, input: { ...body.input, image_urls } } : { ...body, image_urls };
 });
-const positionsText = (positions: readonly number[]) =>
-	positions.length === 1
-		? `reference ${positions[0]}`
-		: `references ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)}`;
-const positionsOf = (answer: unknown) => {
-	const positions = (answer as { positions?: unknown } | null)?.positions;
-	return Array.isArray(positions) && positions.every((p) => Number.isSafeInteger(p))
-		? (positions as number[])
-		: [];
-};
 
 $effect(() => {
 	if (authorized && authorized.request !== request) {
@@ -450,21 +451,18 @@ async function inspect() {
 		// A response for copies that are no longer current is dropped.
 		if (!mounted || input !== request) return;
 		if (input.files && response.status === 409) {
-			const positions = positionsOf(await response.json().catch(() => null));
+			const positions = answerPositions(await response.json().catch(() => null));
 			// The request may have changed while the body arrived.
 			if (mounted && input === request) renewFiles(input, positions);
 			return;
 		}
 		if (input.files && (response.status === 413 || response.status === 400)) {
-			const answer: unknown = await response.json().catch(() => null);
-			const duplicate = (answer as { error?: unknown } | null)?.error === "duplicate";
-			if (response.status === 413 || duplicate) {
-				feedback = {
-					request: input,
-					message: duplicate
-						? duplicateMessage(positionsOf(answer))
-						: fileLimitMessage(answer, fileWord, !catalogRow),
-				};
+			const message = fileAnswerMessage(response.status, await response.json().catch(() => null), {
+				fileWord,
+				alternatives: !catalogRow,
+			});
+			if (message) {
+				feedback = { request: input, message };
 				return;
 			}
 		}
@@ -483,12 +481,6 @@ async function inspect() {
 	} finally {
 		pending = null;
 	}
-}
-
-function duplicateMessage(positions: readonly number[]) {
-	return positions.length
-		? `${positionsText(positions).replace(/^r/, "R")} are the same. Remove the repeat before queuing.`
-		: "Two references are the same. Remove the repeat before queuing.";
 }
 
 // One file Queue POST. An answer that cannot be read keeps the body for an exact Retry.
@@ -538,11 +530,10 @@ async function sendFile(
 		if (response.status === 413) {
 			// The words describe the copies this body carries, which a Retry may not share with the form.
 			final(
-				fileLimitMessage(
-					await response.json().catch(() => null),
-					cleaned ? "cleaned copy" : "file",
+				fileAnswerMessage(413, await response.json().catch(() => null), {
+					fileWord: cleaned ? "cleaned copy" : "file",
 					alternatives,
-				),
+				}) as string,
 			);
 			return;
 		}
@@ -566,12 +557,17 @@ async function sendFile(
 			if (result?.error !== "stale") throw new Error();
 			if (!input) return final("The earlier request was not queued. Nothing was sent for it.");
 			// An answer about copies that are no longer current is dropped.
-			if (mounted && input === request) renewFiles(input, positionsOf(result));
+			if (mounted && input === request) renewFiles(input, answerPositions(result));
 			return;
 		}
 		if (response.status === 400) {
 			const result: { error?: unknown } | null = await response.json().catch(() => null);
-			if (result?.error === "duplicate") return final(duplicateMessage(positionsOf(result)));
+			// A duplicate or more local files than one request uploads; nothing was sent.
+			const named = fileAnswerMessage(400, result, {
+				fileWord: cleaned ? "cleaned copy" : "file",
+				alternatives,
+			});
+			if (named) return final(named);
 			if (result?.error !== "invalid") throw new Error();
 			if (!input) return final("The earlier request was not queued. Nothing was sent for it.");
 			authorized = null;
@@ -1084,16 +1080,21 @@ $effect(() => {
 				{pending === "review" ? "Reviewing…" : "Review request"}
 			</button>
 		{/if}
-		<button
-			class={styles.queue}
-			type="button"
-			id={`${headingId}-queue`}
-			disabled={!canQueue || !!pending || tabValue !== "review"}
-			onclick={queue}
-			aria-describedby={`${headingId}-exposure ${headingId}-availability`}
-		>
-			{pending === "queue" ? "Queuing…" : `Queue ${count} ${count === 1 ? "request" : "requests"}`}
-		</button>
+		<!-- More local files than one request uploads offer no Queue at all (S:59). -->
+		{#if !tooManyLocalFiles}
+			<button
+				class={styles.queue}
+				type="button"
+				id={`${headingId}-queue`}
+				disabled={!canQueue || !!pending || tabValue !== "review"}
+				onclick={queue}
+				aria-describedby={`${headingId}-exposure ${headingId}-availability`}
+			>
+				{pending === "queue"
+					? "Queuing…"
+					: `Queue ${count} ${count === 1 ? "request" : "requests"}`}
+			</button>
+		{/if}
 		{#if submitted || retryMessage}
 			{#if submitted}
 				<button

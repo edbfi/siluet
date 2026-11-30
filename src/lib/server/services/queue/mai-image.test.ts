@@ -179,7 +179,7 @@ test("mai-image-2.7 is verified for custom sizes: the class is qualified and Rev
 		minSide: 768,
 		maxPixels: 4_194_304,
 	});
-	expect(qualifiedClasses).toContain("custom size");
+	expect(qualifiedClasses()).toContain("custom size");
 	expect(derivedWording(row as ImageQueueRow).samePath).toBe(
 		`mai-image-2.7 is verified on Poyo.ai for custom size options. Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`,
 	);

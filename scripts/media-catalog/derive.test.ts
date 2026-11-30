@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { galleryImageLimits } from "../../src/lib/shared/gallery/limits";
+import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
 import {
@@ -37,10 +38,11 @@ import {
 	staleBindings,
 } from "./derive";
 import { sha256 } from "./project";
+import { queueProjection } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-ec73207.json";
 import openapiSource from "./sources/poyo-openapi-2026-11-26.json";
-import { verifiedOptions as optionsOf } from "./verified";
+import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");
 /** The pinned sources, as derive builds them, for a test that changes one of them. */
@@ -273,6 +275,35 @@ test("verified representatives are cross-checked and never rewritten", () => {
 		row.model === "h3-max" ? { ...row, d4: { d4: "open-absent" as const } } : row,
 	);
 	expect(() => crossCheck(undeclared)).toThrow("h3-max disagrees");
+});
+
+test("a representative is matched by model and operation, and an edit key's offer is its edit row's", () => {
+	const editKey = {
+		provider: "poyo",
+		model: "minimax-h3-image",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	} as const;
+	const textKey = { ...editKey, operation: "text-to-image" } as const;
+	const edit = derivedOffered(rows, editKey).offered;
+	const text = derivedOffered(rows, textKey).offered;
+	// The edit row has no prompt expansion; the text-to-image row does.
+	expect(Object.keys(edit).sort()).toEqual(["output_format", "prompt", "resolution", "size"]);
+	expect(Object.keys(text)).toContain("enable_prompt_expansion");
+	const closed = { d4: "closed-absent", closedBy: "both" } as const;
+	const representative = (key: typeof editKey | typeof textKey) => ({
+		key,
+		classes: [],
+		profile: "fixture",
+		evidence: closed,
+	});
+	const checked = [{ key: editKey, offered: edit }];
+	// Registered for its own operation, the edit cross-checks; a text-to-image entry vouches for
+	// nothing on the edit, which then reads as a declared row and disagrees.
+	expect(() => crossCheck(rows, checked, [representative(editKey)])).not.toThrow();
+	expect(() => crossCheck(rows, checked, [representative(textKey)])).toThrow(
+		"minimax-h3-image disagrees",
+	);
 });
 
 test("derived rows record constructs, contradictions and unknowns, and nothing queues", () => {
@@ -1372,7 +1403,7 @@ describe("references on edit rows", () => {
 		return found;
 	};
 	const caveat = { caveat: true } as const;
-	test("each edit row offers 1 to its documented maximum, at most 10, in a promised or caveated order", () => {
+	test("each edit row offers 1 to its documented maximum, 10 where undocumented, in a promised or caveated order", () => {
 		const expected: Record<string, [min: number, max: number, documentedMax: number | null]> = {
 			"flux-3-klein-edit": [1, 10, 10],
 			"seedream-4.5-edit": [1, 10, 10],
@@ -1391,14 +1422,21 @@ describe("references on edit rows", () => {
 			"gpt-image-1.5-edit": [1, 10, null],
 			"gpt-image-2-edit": [1, 10, null],
 			"nano-banana-2-edit": [1, 10, null],
-			"nano-banana-pro-edit": [1, 10, 14],
-			"nano-banana-2-new-edit": [1, 10, 14],
-			"nano-banana-2-official-edit": [1, 10, 14],
-			"nano-banana-2-lite-edit": [1, 10, 14],
+			"nano-banana-pro-edit": [1, 14, 14],
+			"nano-banana-2-new-edit": [1, 14, 14],
+			"nano-banana-2-official-edit": [1, 14, 14],
+			"nano-banana-2-lite-edit": [1, 14, 14],
 			"flux-2-flex-edit": [1, 8, 8],
 			"flux-kontext-max-edit": [1, 1, 1],
 			"qwen-image-2.1": [1, 10, 10],
-			"minimax-h3-image": [1, 10, 16],
+			"minimax-h3-image": [1, 16, 16],
+			// Outside G6b's slice (question 9): their max rises, and they stay out of the queue.
+			"gpt-image-2.5-fixed": [1, 16, 16],
+			"gpt-image-2.5-flare": [1, 16, 16],
+			"gpt-image-2.5-sunburst": [1, 16, 16],
+			"gpt-image-2.6-fixed": [1, 16, 16],
+			"gpt-image-2.6-flare": [1, 16, 16],
+			"gpt-image-2.6-sunburst": [1, 16, 16],
 		};
 		for (const [model, [min, max, documentedMax]] of Object.entries(expected))
 			expect([model, row(model).references]).toEqual([
@@ -1430,6 +1468,43 @@ describe("references on edit rows", () => {
 			documentedMax: 1,
 			order: caveat,
 		});
+	});
+	test("the eleven rows documented above 10 offer it; the nine outside G6b's slice stay out of the queue", () => {
+		const above = rows
+			.filter((candidate) => (candidate.references?.documentedMax ?? 0) > referenceCap)
+			.map((candidate) => [candidate.model, candidate.references?.max]);
+		expect(above).toEqual([
+			["gpt-image-2.5-fixed", 16],
+			["gpt-image-2.5-flare", 16],
+			["gpt-image-2.5-sunburst", 16],
+			["gpt-image-2.6-fixed", 16],
+			["gpt-image-2.6-flare", 16],
+			["gpt-image-2.6-sunburst", 16],
+			["minimax-h3-image", 16],
+			["nano-banana-2-lite-edit", 14],
+			["nano-banana-2-new-edit", 14],
+			["nano-banana-2-official-edit", 14],
+			["nano-banana-pro-edit", 14],
+		]);
+		const queued = queueProjection(rows).rows.filter(({ key }) =>
+			above.some(([model]) => model === key.model),
+		);
+		// Only minimax's and Pro's edits queue; the others' keys are text-to-image or absent.
+		expect(
+			queued
+				.filter((entry) => entry.references)
+				.map(({ key, references }) => [key.model, references?.max]),
+		).toEqual([
+			["minimax-h3-image", 16],
+			["nano-banana-pro-edit", 14],
+		]);
+		for (const entry of queued)
+			if (!["minimax-h3-image", "nano-banana-pro-edit"].includes(entry.key.model))
+				expect([entry.key.model, entry.key.operation, entry.references]).toEqual([
+					entry.key.model,
+					"text-to-image",
+					undefined,
+				]);
 	});
 	test("the documented maximum of 14 binds to nano-banana-pro-edit only; nano-banana-2-edit stays undocumented", () => {
 		expect(row("nano-banana-pro-edit").catalog).toBe(row("nano-banana-2-edit").catalog);
@@ -1597,7 +1672,7 @@ describe("reference note fixtures", () => {
 			documentedMax: null,
 			order: { caveat: true },
 		});
-		expect(references([fourteen])).toMatchObject({ max: 10, documentedMax: 14 });
+		expect(references([fourteen])).toMatchObject({ max: 14, documentedMax: 14 });
 		// A note for another operation or digest qualifies nothing.
 		expect(references([{ ...fourteen, operation: "text-to-image" }])?.documentedMax).toBeNull();
 		expect(references([{ ...fourteen, schemaSha256: "0".repeat(64) }])?.documentedMax).toBeNull();
@@ -1608,6 +1683,17 @@ describe("reference note fixtures", () => {
 				rules: [],
 			}).references,
 		).toMatchObject({ max: 4, documentedMax: 4 });
+		// A documented maximum above 10 is offered whole, up to the 16 positions Siluet stores.
+		const plain = { models: {}, schemas: {}, rules: [] };
+		expect(
+			deriveRow(ledgerRow, "fixture", entry(urls("Up to 16.", 16)), plain).references,
+		).toMatchObject({
+			max: 16,
+			documentedMax: 16,
+		});
+		expect(() => deriveRow(ledgerRow, "fixture", entry(urls("Up to 17.", 17)), plain)).toThrow(
+			`fixture documents up to 17 references, above the ${maxReferenceSlots} Siluet stores.`,
+		);
 	});
 	test("a documented-max disposition holds only while each named model has a bound note quoting it", () => {
 		const shared = urls("Reference images. Fixture Pro edit supports up to 14 images.");
