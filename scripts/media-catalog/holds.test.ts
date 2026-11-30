@@ -85,11 +85,15 @@ describe("narrowings", () => {
 			narrowedDomain(row("seedance-2"), option("seedance-2", "resolution"), "text-to-video").values,
 		).toEqual(["480p", "720p", "1080p", "4k"]);
 	});
-	test("Veo 3.1 offers only 8 s, and veo3.1-lite-official loses 4k", () => {
+	test("Veo 3.1 offers only 8 s on every operation, and veo3.1-lite-official loses 4k", () => {
+		// The page's 8 seconds binds each mode, as the seedance-2-fast and Lite Official overrides do.
 		for (const model of ["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"])
-			expect(narrowedDomain(row(model), option(model, "duration"), "text-to-video").values).toEqual(
-				[8],
-			);
+			for (const operation of row(model).operations)
+				expect([
+					model,
+					operation,
+					narrowedDomain(row(model), option(model, "duration"), operation).values,
+				]).toEqual([model, operation, [8]]);
 		expect(
 			narrowedDomain(
 				row("veo3.1-lite-official"),

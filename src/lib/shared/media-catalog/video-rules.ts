@@ -319,14 +319,34 @@ export type OverridePage = { readonly url: string; readonly sha256: string };
 
 /** Values text-to-video does not take, each with the provider's words. */
 export const videoOverrides: readonly ReviewedOverride[] = [
-	...["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"].map((model) => ({
-		model,
-		operation: "text-to-video",
-		field: "duration",
-		schemaSha256: veo,
-		excludes: [4, 6],
-		quote: "VEO 3.1 models on this page use 8 seconds.",
-	})),
+	// The page's 8 seconds binds every mode each model offers, not text-to-video alone.
+	...(
+		[
+			[
+				"veo3.1-fast",
+				[
+					"text-to-video",
+					"first-frame-to-video",
+					"first-and-last-frame-to-video",
+					"reference-to-video",
+				],
+			],
+			[
+				"veo3.1-quality",
+				["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+			],
+			["veo3.1-lite", ["text-to-video"]],
+		] as const
+	).flatMap(([model, operations]) =>
+		operations.map((operation) => ({
+			model,
+			operation,
+			field: "duration",
+			schemaSha256: veo,
+			excludes: [4, 6],
+			quote: "VEO 3.1 models on this page use 8 seconds.",
+		})),
+	),
 	...veoOfficialModels.map((model) => ({
 		model,
 		operation: "text-to-video",
