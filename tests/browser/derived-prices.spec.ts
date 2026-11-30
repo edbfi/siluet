@@ -9,12 +9,10 @@ import bundled from "../../pricing/v2/poyo.json";
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
-import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
-import g7cFixture from "../fixtures/poyo-v2-g7c.json";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
@@ -29,21 +27,10 @@ const credits = (rate: string, seconds = 1) => formatCredits(creditUnits(rate) *
  * the feed alone without `basis`; `shipped` leaves the cache empty and sets the server's clock to
  * the bundle's confirmation, so Review quotes from the pair embedded in the build.
  */
-async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shipped" | "g7c") {
+async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shipped") {
 	const directory = await createOwnerDirectory();
 	const cacheHome = await mkdtemp(join(tmpdir(), "siluet-derived-pricing-"));
-	if (pricing === "g7c") {
-		// G7c's rates as their post-merge publish adds them, each bound to its row's digest.
-		const added = Object.entries(g7cFixture.rates).filter(([key]) => !(key in bundled.rates));
-		const rows = [...queueRows].filter(
-			({ rateKey }) => rateKey && added.some(([key]) => key === rateKey),
-		);
-		await writeBundledPricing(cacheHome, {
-			rates: Object.fromEntries(added),
-			digests: Object.fromEntries(rows.map(({ rateKey, basis }) => [rateKey as string, basis])),
-		});
-	} else if (pricing !== "shipped")
-		await writeBundledPricing(cacheHome, { basis: pricing === "cached" });
+	if (pricing !== "shipped") await writeBundledPricing(cacheHome, { basis: pricing === "cached" });
 	const submitted: unknown[] = [];
 	const fixtures = startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit") {
@@ -181,7 +168,7 @@ test("Flare's published reserve quotes as at most its cell, needs no consent, an
 	page,
 }) => {
 	test.setTimeout(120_000);
-	const studio = await pricedStudio(page, "g7c");
+	const studio = await pricedStudio(page, "cached");
 	try {
 		await page.goto(`${studio.origin}/image`);
 		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-2.5-flare");
@@ -223,7 +210,7 @@ test("a MiniMax edit with a local file quotes its references at Review, and its 
 }) => {
 	test.setTimeout(120_000);
 	page.setDefaultTimeout(15_000);
-	const studio = await pricedStudio(page, "g7c");
+	const studio = await pricedStudio(page, "cached");
 	try {
 		await page.goto(`${studio.origin}/image`);
 		await page.getByLabel("Model", { exact: true }).selectOption("minimax-h3-image");

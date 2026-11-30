@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import publishedFeed from "../../../../pricing/v2/poyo.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
+import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys";
 import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import {
 	buildDerivedTemplate,
@@ -569,9 +569,7 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 		Array.from({ length: max - min + 1 }, (_, index) => min + index);
 
 	const g7c = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
-	const g7cKeys = Object.keys(g7cFixture.rates).filter(
-		(key) => !Object.hasOwn(publishedFeed.rates, key),
-	);
+	const g7cKeys = [...g7cRateKeys];
 	const at7c = Date.parse(g7c.confirmedAt) + 1000;
 
 	test("each of the 29 rows quotes the oracle's price and status, from the body it builds", () => {

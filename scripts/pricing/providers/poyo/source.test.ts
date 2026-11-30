@@ -8,6 +8,7 @@ import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.
 import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
 import { decodePoyoV2Feed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
 import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
@@ -564,7 +565,7 @@ const entriesOf = (operations: readonly DerivedOperation[]) =>
 const queuedRows = [...queueRows, ...videoQueueRows];
 /** The 29 rates G7c adds to the published feed (catalog engine spec, "Pricing"). */
 const g7cRates = Object.fromEntries(
-	Object.entries(g7cFixture.rates).filter(([key]) => !Object.hasOwn(bundledFeed.rates, key)),
+	Object.entries(g7cFixture.rates).filter(([key]) => g7cRateKeys.includes(key)),
 ) as Readonly<Record<string, unknown>>;
 /** The 12 queued operations whose price stays unknown, each with its named disposition. */
 const unknownForGood: readonly DerivedOperation[] = [
@@ -832,11 +833,11 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 49 published rates and 46 digests stay byte-identical", async () => {
+	test("the 78 published rates and 75 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(49);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(46);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(78);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(75);
 		for (const [key, rate] of Object.entries(published))
 			expect([key, canonicalJson(feed.rates[key])]).toEqual([key, canonicalJson(rate)]);
 		for (const [key, digest] of Object.entries(bundledBasis.digests))
