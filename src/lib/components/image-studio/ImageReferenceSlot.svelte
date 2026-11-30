@@ -26,6 +26,7 @@ const referenceDetail = css({ color: "muted", fontSize: "0.82rem" });
 let {
 	provider,
 	index,
+	label,
 	slot: slotDraft,
 	reference,
 	localCopy,
@@ -42,6 +43,8 @@ let {
 	/** Null before a provider is connected: only a local JPEG or PNG can be prepared. */
 	provider: SeedreamProvider | null;
 	index: number;
+	/** The slot's visible name: "Reference image 2", or by role ("Source image", "Reference image 1"). */
+	label: string;
 	slot: ReferenceSlotDraft;
 	reference: SeedreamReference | undefined;
 	/** The staged copy of this slot's attached JPEG or PNG, when Siluet prepares one. */
@@ -71,7 +74,6 @@ let replacementIdentity = $state<number>();
 let error = $state("");
 let pending = $state(false);
 let selection = 0;
-const label = $derived(`Reference image ${index + 1}`);
 const identity = $derived(referenceLabel(slotDraft.identity));
 const candidateLabel = $derived(referenceLabel(replacementIdentity ?? slotDraft.identity));
 const cleaning = $derived(

@@ -17,8 +17,11 @@ import {
 	type StageDescriptor,
 } from "#lib/shared/image-studio/file-edit.ts";
 import {
+	capitalised,
 	localReferenceCap,
 	referenceCap,
+	type SlotSources,
+	slotLabel,
 	uploadLimitMessage,
 } from "#lib/shared/image-studio/references.ts";
 import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/review.ts";
@@ -47,6 +50,7 @@ import * as styles from "./image-review-styles.ts";
 import LocalCopyDetails from "./LocalCopyDetails.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import { derivedOfflineQuote } from "./offline-quote.ts";
+import { hostedPreview } from "./outgoing-body.ts";
 import { type ReviewedAccess, reviewAccess } from "./review-access.ts";
 
 let {
@@ -102,9 +106,17 @@ const bound = $derived(
 // How many references Queue takes: the derived row's own range, or Seedream 5.5's 1–10.
 const referenceRange = $derived(catalogRow?.references ?? { min: 1, max: referenceCap });
 const references = $derived(("references" in draft ? draft.references : undefined) ?? []);
+// A second-role edit's guides follow the references in one position space (G6b).
+const guides = $derived(("guides" in draft ? draft.guides : undefined) ?? []);
+const slots = $derived([...references, ...guides]);
+// Its role counts name each slot by role; without them every name is today's.
+const sources = $derived<SlotSources | undefined>(
+	catalogRow?.guides ? { references: references.length, guides: guides.length } : undefined,
+);
+const nameOf = (position: number) => slotLabel(position, sources);
 // Every local file the draft holds, counted from the draft itself: the staged copies are empty
 // before they sync and absent with a file that cannot be staged (S:59).
-const localFileTotal = $derived(references.filter((reference) => reference.kind === "file").length);
+const localFileTotal = $derived(slots.filter((reference) => reference.kind === "file").length);
 const tooManyLocalFiles = $derived(localFileTotal > localReferenceCap);
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
@@ -135,7 +147,10 @@ type QueueInput = {
 	/** The staged files a file edit reviews, in reference order. */
 	files?: { position: number; stage: StageDescriptor }[];
 };
-type FileDraft = Omit<SeedreamDraft, "references"> & { references: FileReference[] };
+type FileDraft = Omit<SeedreamDraft, "references"> & {
+	references: FileReference[];
+	guides?: FileReference[];
+};
 type ReviewedFile = { position: number; stage: StageDescriptor };
 // Set only for attached JPEG and PNG files in a Seedream edit, in reference order.
 const localFiles = $derived(
@@ -181,7 +196,9 @@ const unavailable = $derived.by(() => {
 		const waiting = localFiles.find(({ copy }) => !copy.stage);
 		const status = waiting?.copy.status;
 		if (fileCount === 1) return status || "Preparing the attached file…";
-		return status ? `Reference ${waiting.position}: ${status}` : "Preparing the attached files…";
+		return status
+			? `${capitalised(nameOf(waiting.position))}: ${status}`
+			: "Preparing the attached files…";
 	}
 	if (modelId === zImageModel.id && (count !== 1 || retryLimit !== 0))
 		return "Z-Image Queue supports one request and zero additional attempts.";
@@ -191,7 +208,8 @@ const unavailable = $derived.by(() => {
 		isEdit &&
 		(references.length < referenceRange.min ||
 			references.length > referenceRange.max ||
-			references.some((reference) => reference.kind !== "url"))
+			// A file that cannot be staged, in either role, never reaches the URL-only route.
+			slots.some((reference) => reference.kind !== "url"))
 	) {
 		const range =
 			referenceRange.min === referenceRange.max
@@ -207,18 +225,23 @@ const request = $derived.by((): QueueInput | null => {
 	const snapshot = $state.snapshot(draft as object) as QueueInput["draft"];
 	if (!fileStages || modelId === zImageModel.id)
 		return { operationKey: entry.key, draft: snapshot, count, retryLimit };
-	// Each reference in order: its exact URL, or its file's staged descriptor.
+	// Each reference and guide in order: its exact URL, or its file's staged descriptor.
 	const staged = new Map(fileStages.map(({ position, stage }) => [position, stage]));
+	const withStages = (list: readonly { kind: string; url?: string }[], offset: number) =>
+		list.map((reference, index): FileReference => {
+			const stage = staged.get(offset + index + 1);
+			return stage
+				? { kind: "file", stage }
+				: { kind: "url", url: reference.kind === "url" ? (reference.url ?? "") : "" };
+		});
+	const own = (snapshot as SeedreamDraft).references;
+	const second = "guides" in snapshot ? (snapshot.guides as DerivedDraft["guides"]) : undefined;
 	return {
 		operationKey: entry.key,
 		draft: {
 			...(snapshot as SeedreamDraft),
-			references: (snapshot as SeedreamDraft).references.map((reference, index) => {
-				const stage = staged.get(index + 1);
-				return stage
-					? { kind: "file", stage }
-					: { kind: "url", url: reference.kind === "url" ? reference.url : "" };
-			}),
+			references: withStages(own, 0),
+			...(second && { guides: withStages(second, own.length) }),
 		},
 		count,
 		retryLimit,
@@ -228,7 +251,13 @@ const request = $derived.by((): QueueInput | null => {
 // A file Queue whose response was lost. It may already be claimed and charged, so it
 // survives edits and renewals, and Retry sends exactly this body again. `alternatives` records
 // whether its provider had another one to choose, as its 413 advice says.
-let submitted = $state.raw<{ body: object; cleaned: boolean; alternatives: boolean } | null>(null);
+// It also keeps the role counts of the body it carries, which name that body's slots.
+let submitted = $state.raw<{
+	body: object;
+	cleaned: boolean;
+	alternatives: boolean;
+	sources?: SlotSources;
+} | null>(null);
 let authorized = $state.raw<{ request: QueueInput; terms: ReviewTerms } | null>(null);
 let acceptedToken = $state<string | null>(null);
 // The closed-absent acknowledgement (D4), ticked for one Review token, as consent is.
@@ -318,20 +347,13 @@ const fileWord = $derived(localCopies?.cleaned === false ? "file" : "cleaned cop
 // One upload per file and one edit, each potentially billable.
 const fileRequests = $derived(request?.files ? request.files.length + 1 : 0);
 // The redacted preview body, with each file position naming its hosted upload instead.
-const outgoingBody = $derived.by(() => {
-	const body = review?.outgoing.body;
-	const files = request?.files;
-	if (!body || !files) return body;
-	const hosted = new Set(files.map(({ position }) => position));
-	const image_urls = (body.input ?? body).image_urls?.map((redacted, index) =>
-		!hosted.has(index + 1)
-			? redacted
-			: files.length === 1
-				? "[hosted upload URL]"
-				: `[hosted upload URL for reference ${index + 1}]`,
-	);
-	return body.input ? { ...body, input: { ...body.input, image_urls } } : { ...body, image_urls };
-});
+const outgoingBody = $derived(
+	hostedPreview(
+		review?.outgoing.body,
+		request?.files ? new Set(request.files.map(({ position }) => position)) : null,
+		sources,
+	),
+);
 
 $effect(() => {
 	if (authorized && authorized.request !== request) {
@@ -382,6 +404,8 @@ function applyTerms(input: QueueInput, terms: ReviewTerms) {
 			(!!edit &&
 				filled(edit.disclosure) &&
 				[edit.order, edit.limit].every((text) => typeof text === "string" && text.trim()) &&
+				// A second-role edit also carries its guides' order caveat.
+				(!catalogRow.guides || (typeof edit.guides === "string" && !!edit.guides.trim())) &&
 				(!input.files || filled(terms.editDisclosure)));
 		if (
 			!Array.isArray(lines) ||
@@ -460,6 +484,7 @@ async function inspect() {
 			const message = fileAnswerMessage(response.status, await response.json().catch(() => null), {
 				fileWord,
 				alternatives: !catalogRow,
+				sources,
 			});
 			if (message) {
 				feedback = { request: input, message };
@@ -492,6 +517,7 @@ async function sendFile(
 	cleaned: boolean,
 	alternatives: boolean,
 	input: QueueInput | null,
+	sent?: SlotSources,
 ) {
 	pending = "queue";
 	feedback = null;
@@ -533,6 +559,7 @@ async function sendFile(
 				fileAnswerMessage(413, await response.json().catch(() => null), {
 					fileWord: cleaned ? "cleaned copy" : "file",
 					alternatives,
+					sources: sent,
 				}) as string,
 			);
 			return;
@@ -566,6 +593,7 @@ async function sendFile(
 			const named = fileAnswerMessage(400, result, {
 				fileWord: cleaned ? "cleaned copy" : "file",
 				alternatives,
+				sources: sent,
 			});
 			if (named) return final(named);
 			if (result?.error !== "invalid") throw new Error();
@@ -582,7 +610,7 @@ async function sendFile(
 		submitted = null;
 		if (mounted) await goto(`/jobs#job-${encodeURIComponent(jobId)}`);
 	} catch {
-		submitted = { body, cleaned, alternatives };
+		submitted = { body, cleaned, alternatives, ...(sent && { sources: sent }) };
 		tell("Queue confirmation is unavailable. Check Jobs, or Retry to send the same request again.");
 	} finally {
 		pending = null;
@@ -592,7 +620,7 @@ async function sendFile(
 function retrySubmitted() {
 	const lost = submitted;
 	if (!lost || pending) return;
-	void sendFile(lost.body, lost.cleaned, lost.alternatives, null);
+	void sendFile(lost.body, lost.cleaned, lost.alternatives, null, lost.sources);
 }
 
 async function queue() {
@@ -610,6 +638,12 @@ async function queue() {
 						const stage = reviewed.get(index + 1);
 						return stage ? { kind: "file", stage } : reference;
 					}),
+					...(draft.guides && {
+						guides: draft.guides.map((reference, index) => {
+							const stage = reviewed.get(draft.references.length + index + 1);
+							return stage ? { kind: "file", stage } : reference;
+						}),
+					}),
 				},
 				token: current.token,
 				acceptUnknown: acceptedToken === current.token,
@@ -619,6 +653,7 @@ async function queue() {
 			// Only a Seedream edit can switch to ToAPIs; a derived Poyo.ai row has no other provider.
 			!catalogRow,
 			input,
+			sources,
 		);
 		return;
 	}
@@ -817,7 +852,10 @@ $effect(() => {
 							<ol class={styles.mediaList} role="list">
 								{#each review.sources as source, index}
 									<li>
-										{#if modelId !== zImageModel.id}
+										{#if sources}
+											{capitalised(slotLabel(index + 1, sources, "reference image"))}
+											({referenceLabels[index]}) ·
+										{:else if modelId !== zImageModel.id}
 											{index + 1}. Reference {referenceLabels[index]} ·
 										{/if}
 										{source.label}{source.kind === "url" ? " (URL reference)" : " (local file)"}
@@ -832,6 +870,9 @@ $effect(() => {
 						{#if isEdit && wording?.edit}
 							<p class={styles.note} data-studio-reference-order>{wording.edit.order}</p>
 							<p class={styles.note} data-studio-reference-limit>{wording.edit.limit}</p>
+							{#if wording.edit.guides}
+								<p class={styles.note} data-studio-guides-order>{wording.edit.guides}</p>
+							{/if}
 						{/if}
 						{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
 							<ImageReferenceGuidance
@@ -931,7 +972,7 @@ $effect(() => {
 				<LocalCopyDetails
 					{copy}
 					headingId={`${headingId}-file-${key}`}
-					position={fileCount === 1 ? null : position}
+					label={fileCount === 1 ? null : nameOf(position)}
 				/>
 			{/each}
 			{#if current?.files?.length}
@@ -998,7 +1039,7 @@ $effect(() => {
 							<p>
 								{fileCount === 1
 									? "Upload"
-									: `Upload ${position === request.files[0].position ? "first" : "then"} · reference ${position}`}
+									: `Upload ${position === request.files[0].position ? "first" : "then"} · ${nameOf(position)}`}
 							</p>
 							<p><code>POST {fileUploadRoutes[provider]}</code></p>
 							<p><code>Authorization: Bearer [API key hidden]</code></p>

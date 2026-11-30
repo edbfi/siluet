@@ -104,21 +104,24 @@ export const notCleanedLead = "Not cleaned.";
 /** One staged file slot as Review discloses it: its 1-based reference position and preparation. */
 export type DisclosedFile = { position: number; transform: ImageTransform; rotated: boolean };
 
-const listed = (positions: readonly number[]) =>
-	positions.length === 1
-		? `reference ${positions[0]}`
-		: `references ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)}`;
+/** Slots inside a sentence: "the source image" by role, else "reference 1" or "references 1 and 3". */
+const listed = (positions: readonly number[], sources?: SlotSources) => {
+	const text = labelList(positions, sources);
+	return text.startsWith("source image") ? `the ${text}` : text;
+};
 
 /**
  * Review's disclosure for the staged files of one edit, in reference order: each slot's
  * preparation (cleaned, re-encoded for rotation, or sent unchanged), the uploads before the
  * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words. A
- * derived edit's price is unknown, so its closing sentence says both prices are.
+ * derived edit's price is unknown, so its closing sentence says both prices are. With role counts
+ * (G6b), each slot is named by its role.
  */
 export function fileDisclosure(
 	provider: SeedreamProvider,
 	files: readonly DisclosedFile[],
 	price: "estimate" | "unknown" = "estimate",
+	sources?: SlotSources,
 ) {
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
@@ -141,16 +144,20 @@ export function fileDisclosure(
 			: []),
 		...(original.length
 			? [
-					`${notCleanedLead} Metadata removal is off in Settings, so Siluet sends ${one ? "this file" : listed(positions(original))} to ${name} unchanged, including any location, camera, authorship or AI-source metadata.`,
+					`${notCleanedLead} Metadata removal is off in Settings, so Siluet sends ${one ? "this file" : listed(positions(original), sources)} to ${name} unchanged, including any location, camera, authorship or AI-source metadata.`,
 				]
 			: []),
 		...(original.length < files.length
 			? [
-					`Siluet sends only ${one ? "a cleaned private copy" : "cleaned private copies"}. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials${reencoded.length ? `, and re-encoded the JPEG${one ? "" : ` of ${listed(positions(reencoded))}`} once at quality 95 to apply its rotation` : ""}. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.`,
+					`Siluet sends only ${one ? "a cleaned private copy" : "cleaned private copies"}. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials${reencoded.length ? `, and re-encoded the JPEG${one ? "" : ` of ${listed(positions(reencoded), sources)}`} once at quality 95 to apply its rotation` : ""}. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.`,
 				]
 			: []),
 		...(rotated.length
-			? [one ? originalRotationNote : `${originalRotationNote} This applies to ${listed(rotated)}.`]
+			? [
+					one
+						? originalRotationNote
+						: `${originalRotationNote} This applies to ${listed(rotated, sources)}.`,
+				]
 			: []),
 		one
 			? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."

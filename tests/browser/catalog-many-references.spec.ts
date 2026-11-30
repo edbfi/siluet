@@ -1,5 +1,7 @@
-import { expect, type Page } from "@playwright/test";
-import { markedFile } from "../fixtures/local-image";
+import { expect, type Locator, type Page } from "@playwright/test";
+import sharp from "sharp";
+import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
+import { markedFile, rotatedJpeg } from "../fixtures/local-image";
 import { signedReference } from "../fixtures/reference-edit";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
@@ -141,6 +143,236 @@ test("a routed uploads answer names the limit in Review", async ({ page }) => {
 		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 		await expect(review.getByRole("status")).toHaveText(uploadLimit(3));
 		expect(fixtures.uploads).toHaveLength(0);
+		expect(fixtures.submissions).toHaveLength(0);
+	});
+});
+
+// Ideogram's second-role references (G6b, T7): a source image and up to four reference images,
+// each named by its role in the composer, Review, the preview and Jobs.
+// Ideogram's schemas take only a lowercase `https?://` scheme, so these links use one.
+const link = (index: number) => `https://media.example.com/guide-${index}.png?sig=guide-${index}`;
+const sourceGroup = (page: Page) => page.getByRole("group", { name: "Source image", exact: true });
+const guideGroup = (page: Page) =>
+	page.getByRole("group", { name: "Reference images, up to 4 (optional)", exact: true });
+async function useUrl(group: Locator, name: string, value: string) {
+	await group.getByText("Use a URL", { exact: true }).last().press("Enter");
+	const field = group.getByRole("textbox", { name: `HTTP or HTTPS URL for ${name}` });
+	await field.fill(value);
+	await field.press("Enter");
+}
+
+test("Ideogram's source image and reference images compose in two groups named by role", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
+		const sent = reviewsAndQueues(page);
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await expect(sourceGroup(page)).toBeVisible();
+		await expect(guideGroup(page)).toContainText("Reference images guide the style or content.");
+		await expect(guideGroup(page)).toContainText(
+			"Poyo.ai does not say whether the order of reference images matters.",
+		);
+		// The two first slots have their own accessible names.
+		await expect(page.getByLabel("Source image", { exact: true })).toBeVisible();
+		await expect(page.getByLabel("Reference image 1", { exact: true })).toBeVisible();
+		await useUrl(sourceGroup(page), "source image", link(1));
+		await useUrl(guideGroup(page), "reference image 1", link(2));
+		await useUrl(guideGroup(page), "reference image 2", link(3));
+		// One identity counter: every filled slot has its own letter.
+		const letter = (group: Locator, name: string) =>
+			group.getByRole("strong").filter({ hasText: name });
+		await expect(letter(sourceGroup(page), "Reference A")).toBeVisible();
+		await expect(letter(guideGroup(page), "Reference B")).toBeVisible();
+		await expect(letter(guideGroup(page), "Reference C")).toBeVisible();
+		await guideGroup(page)
+			.getByRole("button", { name: "Move up reference image 2", exact: true })
+			.press("Enter");
+		await expect(page.getByText("Reference C moved to position 1 of 2.")).toBeVisible();
+		await expect(
+			guideGroup(page).getByRole("button", { name: /^Reference image \d+$/ }),
+		).toHaveCount(3);
+		// A guide the draft refuses names its role.
+		await guideGroup(page)
+			.getByRole("button", { name: "Remove reference image 2", exact: true })
+			.press("Enter");
+		await useUrl(
+			guideGroup(page),
+			"reference image 2",
+			"https://upload-placeholder.example.org/x.png",
+		);
+		await expect(guideGroup(page)).toContainText(
+			"Reference image 2. Enter a public HTTP or HTTPS URL without a username or password.",
+		);
+		await guideGroup(page)
+			.getByRole("button", { name: "Remove reference image 2", exact: true })
+			.press("Enter");
+		// The same URL as the source and a guide is one cross-role repeat.
+		await useUrl(guideGroup(page), "reference image 2", link(1));
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await expect(sourceGroup(page)).toContainText("Reference image 2 repeats the source image.");
+		await expect(review.getByRole("status")).toContainText(
+			"Reference image 2 repeats the source image.",
+		);
+		await guideGroup(page)
+			.getByRole("button", { name: "Remove reference image 2", exact: true })
+			.press("Enter");
+		// Review lists each slot by role, and states the guides' order caveat.
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		const media = review.getByRole("list").first();
+		await expect(media).toContainText("Source image (A) · ");
+		await expect(media).toContainText("Reference image 1 (C) · ");
+		await expect(review.locator("[data-studio-guides-order]")).toHaveText(
+			"Poyo.ai does not say whether the order of reference images matters.",
+		);
+		// The draft and both lists survive a round trip through Jobs.
+		await page.getByRole("link", { name: "Jobs", exact: true }).click();
+		await expect(page).toHaveURL(/\/jobs/);
+		await page.getByRole("link", { name: "Image Studio", exact: true }).click();
+		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("ideogram-v4.6-edit");
+		await expect(letter(sourceGroup(page), "Reference A")).toBeVisible();
+		await expect(letter(guideGroup(page), "Reference C")).toBeVisible();
+		await expect(
+			guideGroup(page).getByRole("button", { name: /^Reference image \d+$/ }),
+		).toHaveCount(2);
+		expect(sent).toEqual(["/image/review"]);
+		expect(fixtures.uploads).toHaveLength(0);
+		expect(fixtures.submissions).toHaveLength(0);
+	});
+});
+
+test("a local source and a rotated local guide: role names in preview, disclosure, uploads, Retry and Jobs", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	page.setDefaultTimeout(20_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		const source = page.getByLabel("Source image", { exact: true });
+		await source.setInputFiles(await markedFile("png", 1));
+		const guide = page.getByLabel("Reference image 1", { exact: true });
+		await guide.setInputFiles({
+			name: "sideways.jpg",
+			mimeType: "image/jpeg",
+			buffer: await rotatedJpeg(),
+		});
+		await useUrl(guideGroup(page), "reference image 2", link(2));
+		await expect(source).toHaveAccessibleDescription(/Cleaned copy ready\./);
+		await expect(guide).toHaveAccessibleDescription(/Cleaned copy ready\./);
+		// The preview names the slot it shows.
+		await page.getByRole("button", { name: "Preview source image", exact: true }).press("Enter");
+		await expect(page.getByRole("img", { name: "Source image", exact: true })).toBeVisible();
+		await page
+			.getByRole("button", { name: "Preview reference image 1", exact: true })
+			.press("Enter");
+		await expect(page.getByRole("img", { name: "Reference image 1", exact: true })).toBeVisible();
+
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await expect(review.getByRole("list", { name: "Provider disclosure" })).toContainText(
+			"re-encoded the JPEG of reference image 1 once at quality 95",
+		);
+		await expect(
+			review.getByRole("heading", { name: "Local copy · source image", exact: true }),
+		).toBeVisible();
+		await expect(
+			review.getByRole("heading", { name: "Local copy · reference image 1", exact: true }),
+		).toBeVisible();
+		await review.getByRole("tab", { name: "Outgoing request" }).click();
+		await expect(review.getByText("Upload first · source image", { exact: true })).toBeVisible();
+		await expect(
+			review.getByText("Upload then · reference image 1", { exact: true }),
+		).toBeVisible();
+		const body = review.getByRole("region", { name: "JSON request body" });
+		await expect(body).toContainText("[hosted upload URL for the source image]");
+		await expect(body).toContainText("[hosted upload URL for reference image 1]");
+		await expect(body).toContainText("[remote URL hidden]");
+		await review.getByRole("tab", { name: "Review" }).click();
+		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+		await review
+			.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
+			.check();
+		// A lost Queue answer keeps the body for Retry, whose 413 names the slot's role.
+		await page.route("**/image/file-queue", (route) => route.abort(), { times: 1 });
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await queue.press("Enter");
+		const retry = review.getByRole("button", { name: "Retry", exact: true });
+		await expect(retry).toBeVisible();
+		await page.route(
+			"**/image/file-queue",
+			(route) =>
+				route.fulfill({
+					status: 413,
+					json: {
+						error: "limit",
+						provider: "poyo",
+						limit: 10_000_000,
+						size: 12_000_000,
+						position: 2,
+					},
+				}),
+			{ times: 1 },
+		);
+		await retry.press("Enter");
+		await expect(
+			review.getByText(
+				"Poyo.ai accepts files up to 10.0 MB; the cleaned copy in reference image 1 is 12.0 MB. Export a smaller image.",
+			),
+		).toBeVisible();
+		expect(fixtures.uploads).toHaveLength(0);
+		// Queued for real, Jobs names each slot by role.
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs/);
+		const job = page.getByRole("article").first();
+		await expect(job.getByRole("link", { name: "Open saved image" })).toBeVisible({
+			timeout: 30_000,
+		});
+		await expect(job).toContainText("1 source image · 2 reference images · 2 files");
+		const uploads = job.getByRole("list", { name: "File uploads" });
+		await expect(uploads).toContainText("Source image · ");
+		await expect(uploads).toContainText("Reference image 1 · ");
+		expect(fixtures.uploads).toHaveLength(2);
+		expect(fixtures.submissions).toHaveLength(1);
+		expect(fixtures.submissions[0]).toMatchObject({
+			model: "ideogram-v4.6-edit",
+			input: {
+				image_urls: [fixtures.hostedFor(1)],
+				reference_image_urls: [fixtures.hostedFor(2), link(2)],
+			},
+		});
+	});
+});
+
+test("a guide Siluet cannot stage keeps the draft out of Queue, like a reference", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	page.setDefaultTimeout(15_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
+		const sent = reviewsAndQueues(page);
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await useUrl(sourceGroup(page), "source image", link(1));
+		const webp = await sharp({
+			create: { width: 8, height: 8, channels: 3, background: { r: 1, g: 2, b: 3 } },
+		})
+			.webp()
+			.toBuffer();
+		await page
+			.getByLabel("Reference image 1", { exact: true })
+			.setInputFiles({ name: "guide.webp", mimeType: "image/webp", buffer: webp });
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await expect(review.getByRole("status")).toContainText(
+			"Other formats stay available for offline Review.",
+		);
+		await expect(review.getByRole("button", { name: "Review request" })).toHaveCount(0);
+		expect(sent).toEqual([]);
 		expect(fixtures.submissions).toHaveLength(0);
 	});
 });

@@ -7,6 +7,7 @@ import {
 	resetAnnouncement,
 } from "#lib/shared/image-studio/derived.ts";
 import {
+	guidesCaveat,
 	orderSentence,
 	referenceLimitSentence,
 	refusedValues,
@@ -43,6 +44,7 @@ import {
 let {
 	draft = $bindable(),
 	sources = $bindable(),
+	guideSources = $bindable([]),
 	referenceDraft = $bindable(),
 	previewIndex = $bindable(),
 	row,
@@ -57,6 +59,8 @@ let {
 	draft: DerivedDraft;
 	/** The edit's references as chosen: public URLs and attached files, in order. */
 	sources: SeedreamReference[];
+	/** The second-role references as chosen, on a row that takes them (G6b). */
+	guideSources?: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
 	previewIndex: number;
 	row: ImageQueueRow;
@@ -84,6 +88,10 @@ const hint = $derived(
 	`${row.prompt.min.toLocaleString("en-US")}–${row.prompt.max.toLocaleString("en-US")} characters`,
 );
 const references = $derived(row.references);
+const guides = $derived(row.guides);
+// On a row with guides, each slot is named by its role: "Source image", "Reference image k".
+const sourceLabel = (index: number) =>
+	references && references.max > 1 ? `Source image ${index + 1}` : "Source image";
 const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 let selectionStatus = $state("");
 // What a choice changed elsewhere: a field it refuses moves to its first allowed value.
@@ -180,7 +188,67 @@ function enter(field: QueueField, text: string) {
 		</div>
 	{/if}
 </div>
-{#if references}
+{#if references && guides && referenceDraft.guides}
+	<fieldset class={requestFieldset} aria-describedby={`${id}-source-help`}>
+		<legend class={requestLegend}>Source image</legend>
+		<p class={requestHelp} id={`${id}-source-help`}>
+			Queue edits
+			{references.max === 1
+				? "one source image"
+				: `${references.min}–${references.max} source images`}: a public image URL or a local JPEG
+			or PNG file that Siluet {preparation} before upload.
+		</p>
+		{#if duplicateWarning}
+			<p class={requestError} role="status">{duplicateWarning}</p>
+		{:else if errors.references}
+			<p class={requestError} role="status">{errors.references}</p>
+		{/if}
+		<ImageReferenceSlots
+			provider="poyo"
+			{id}
+			group="source"
+			labelOf={sourceLabel}
+			bind:references={sources}
+			bind:referenceDraft
+			max={references.max}
+			bind:previewIndex
+			bind:status={selectionStatus}
+			{localCopies}
+			{focusPreview}
+		/>
+	</fieldset>
+	<fieldset class={requestFieldset} aria-describedby={`${id}-guide-help`}>
+		<legend class={requestLegend}>Reference images, up to {guides.max} (optional)</legend>
+		<p class={requestHelp} id={`${id}-guide-help`}>
+			{#if guides.role}
+				{guides.role}.
+			{/if}
+			Public image URLs or local JPEG and PNG files, which count toward the 10 files Poyo.ai uploads
+			in one request. {guidesCaveat}
+		</p>
+		{#if !duplicateWarning && errors.guides}
+			<p class={requestError} role="status">{errors.guides}</p>
+		{/if}
+		<ImageReferenceSlots
+			provider="poyo"
+			{id}
+			group="guide"
+			labelOf={(index) => `Reference image ${index + 1}`}
+			bind:references={guideSources}
+			bind:referenceDraft
+			slots={referenceDraft.guides}
+			max={guides.max}
+			offset={referenceDraft.slots.length}
+			bind:previewIndex
+			bind:status={selectionStatus}
+			{localCopies}
+			{focusPreview}
+		/>
+	</fieldset>
+	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
+		{selectionStatus}
+	</p>
+{:else if references}
 	<fieldset class={requestFieldset} aria-describedby={`${id}-reference-help`}>
 		<legend class={requestLegend}>Reference images</legend>
 		<p class={requestHelp} id={`${id}-reference-help`}>

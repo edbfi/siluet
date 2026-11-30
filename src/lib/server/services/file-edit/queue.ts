@@ -365,7 +365,8 @@ export async function createFileQueue(
 			transform: stage.transform,
 			rotated: stage.transform === "original" && modes[index].rotated,
 		}));
-		const disclosure = fileDisclosure("poyo", files, "unknown");
+		// A second-role row names each slot by role in its bound disclosure (G6b).
+		const disclosure = fileDisclosure("poyo", files, "unknown", roleCounts(resolved.row, live));
 		return {
 			quote,
 			disclosure,

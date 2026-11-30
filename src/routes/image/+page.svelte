@@ -3,6 +3,7 @@ import { untrack } from "svelte";
 import DerivedImageFields from "#lib/components/image-studio/DerivedImageFields.svelte";
 import {
 	type ComposerDraft,
+	createGuideDraft,
 	createReferenceDraft,
 	getImageDraftContext,
 	referenceLabel,
@@ -21,7 +22,10 @@ import {
 	validateDerivedDraft,
 } from "#lib/shared/image-studio/derived.ts";
 import {
+	capitalised,
 	duplicateReferenceSlots,
+	labelList,
+	repeatMessage,
 	type SeedreamReference,
 	stageableReferences,
 } from "#lib/shared/image-studio/references.ts";
@@ -61,21 +65,33 @@ let composer = $state<ComposerDraft>(
 			},
 	),
 );
-// The references an edit composer holds, with their files: Seedream 5.5's, or a derived edit's.
+// The references an edit composer holds, with their files, in position order: Seedream 5.5's, or
+// a derived edit's, followed by its guides on a row with a second-role input (G6b).
 const editSources = (): readonly SeedreamReference[] | null =>
 	composer.model === "seedream-5.5"
 		? composer.request.operation === "edit"
 			? composer.request.references
 			: null
 		: composer.model === "derived" && composer.request.references
-			? composer.sources
+			? [...composer.sources, ...(composer.request.guides ? composer.guideSources : [])]
 			: null;
+/** The slots behind `editSources()`, in the same order. */
+const editSlots = () =>
+	composer.model === "z-image"
+		? []
+		: [...composer.references.slots, ...(composer.references.guides ?? [])];
+// A second-role edit's role counts, which name each slot by role (G6b).
+const roleCounts = $derived(
+	composer.model === "derived" && composer.request.guides
+		? { references: composer.sources.length, guides: composer.guideSources.length }
+		: undefined,
+);
 // Siluet cleans each attached local file as soon as it is attached, in its own draft.
 const localCopies = new LocalCopies(
 	() => {
 		const sources = editSources();
 		if (composer.model === "z-image" || !sources || !stageableReferences(sources)) return null;
-		const { slots } = composer.references;
+		const slots = editSlots();
 		return sources.map((reference, index) =>
 			reference.kind === "file" ? { key: slots[index].key, file: reference.file } : null,
 		);
@@ -110,8 +126,9 @@ function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: 
 	return {
 		model: "derived" as const,
 		request: createDerivedDraft(row, prompt),
-		references: createReferenceDraft(),
+		references: row.guides ? createGuideDraft() : createReferenceDraft(),
 		sources: [],
+		guideSources: [],
 	};
 }
 function switchModel(id: string) {
@@ -153,15 +170,18 @@ const derivedOffered = $derived.by(() => {
 	const { model } = composer.request;
 	return derivedOperations.filter((operation) => !!queueRow(model, operation));
 });
-// The derived draft as signed: each reference a public URL, or a file slot by position.
+// The derived draft as signed: each reference and guide a public URL, or a file slot by position.
 const derivedDraft = $derived.by((): DerivedDraft | null => {
 	if (composer.model !== "derived") return null;
 	if (!composer.request.references) return composer.request;
+	const signed = (list: readonly SeedreamReference[]) =>
+		list.map((source): NonNullable<DerivedDraft["references"]>[number] =>
+			source.kind === "url" ? { kind: "url", url: source.url } : { kind: "file" },
+		);
 	return {
 		...composer.request,
-		references: composer.sources.map((source) =>
-			source.kind === "url" ? { kind: "url", url: source.url } : { kind: "file" },
-		),
+		references: signed(composer.sources),
+		...(composer.request.guides && { guides: signed(composer.guideSources) }),
 	};
 });
 const derivedCheck = $derived(
@@ -180,18 +200,24 @@ const poyoModel = $derived(
 const refusedAt = $derived(
 	data.refusals.find((refusal) => refusal.model === poyoModel)?.refusedAt ?? null,
 );
+// One duplicate rule across both roles: a set that includes a source image says which reference
+// image repeats it; any other set names its slots, by role where the row has roles.
 const duplicateWarning = $derived.by(() => {
 	const sources = editSources();
 	if (!sources) return null;
+	const roles = roleCounts;
+	const crosses = (positions: readonly number[]) =>
+		!!roles && positions[0] <= roles.references && (positions.at(-1) ?? 0) > roles.references;
 	const positions = duplicateReferenceSlots(sources);
 	if (positions) {
+		if (crosses(positions)) return repeatMessage(positions[0], positions[1], roles);
 		const kind = sources[positions[0] - 1]?.kind === "file" ? "file" : "URL";
-		return `Reference images ${positions[0]} and ${positions[1]} use the same ${kind}.`;
+		return `${capitalised(labelList(positions, roles, "reference image"))} use the same ${kind}.`;
 	}
 	const same = localCopies.duplicates();
-	return same.length
-		? `Reference images ${same.slice(0, -1).join(", ")} and ${same.at(-1)} are the same file.`
-		: null;
+	if (!same.length) return null;
+	if (crosses(same)) return repeatMessage(same[0], same.at(-1) as number, roles);
+	return `${capitalised(labelList(same, roles, "reference image"))} are the same file.`;
 });
 const seedream = $derived(
 	composer.model === "seedream-5.5"
@@ -206,7 +232,7 @@ const active = $derived.by(() => {
 		// A file slot keeps its placeholder here; Review shows it as a local image.
 		const request = buildDerivedTemplate(derivedRow, derivedCheck.draft);
 		const format = derivedCheck.draft.options.output_format;
-		const sources = derivedRow.references ? composer.sources : [];
+		const sources = derivedRow.references ? (editSources() ?? []) : [];
 		return {
 			entry: { key: derivedRow.key, evidence: derivedRow.d4 },
 			review: createImageReview(
@@ -244,6 +270,19 @@ const active = $derived.by(() => {
 	}
 	return null;
 });
+// The previewed slot: its reference and, on a second-role edit, its name by role. The guide group's
+// positions follow the source slots, filled or not.
+const preview = $derived.by(() => {
+	if (composer.model !== "derived" || !composer.request.guides)
+		return { reference: editSources()?.[previewIndex], name: undefined };
+	const offset = composer.references.slots.length;
+	return previewIndex < offset
+		? { reference: composer.sources[previewIndex], name: "Source image" }
+		: {
+				reference: composer.guideSources[previewIndex - offset],
+				name: `Reference image ${previewIndex - offset + 1}`,
+			};
+});
 $effect(() => {
 	memory.draft = composer;
 });
@@ -263,7 +302,8 @@ $effect(() => {
 	{previewIndex}
 	reference={composer.model === "z-image"
 		? composer.request.references[previewIndex]
-		: editSources()?.[previewIndex]}
+		: preview.reference}
+	previewName={preview.name}
 >
 	{#snippet fields()}
 		<div class={setAside} hidden={!!reviewOnly}>
@@ -283,6 +323,7 @@ $effect(() => {
 				<DerivedImageFields
 					bind:draft={composer.request}
 					bind:sources={composer.sources}
+					bind:guideSources={composer.guideSources}
 					bind:referenceDraft={composer.references}
 					bind:previewIndex
 					row={derivedRow}
@@ -317,9 +358,7 @@ $effect(() => {
 				entry={active?.entry ?? null}
 				review={active?.review ?? null}
 				draft={derivedDraft ?? composer.request}
-				referenceLabels={composer.model === "z-image"
-					? []
-					: composer.references.slots.map((slot) => referenceLabel(slot.identity))}
+				referenceLabels={editSlots().map((slot) => referenceLabel(slot.identity))}
 				{duplicateWarning}
 				{headingId}
 				feeds={data.pricingFeeds}

@@ -51,6 +51,9 @@ export function referenceLimitSentence({ min, max, documentedMax }: QueueReferen
 		: `This model takes ${min}–${max} references.`;
 }
 
+/** Review's caveat under an edit's second-role references: no source states an order (G6b). */
+export const guidesCaveat = "Poyo.ai does not say whether the order of reference images matters.";
+
 export type DerivedWording = {
 	readonly samePath: string;
 	/**
@@ -69,6 +72,8 @@ export type DerivedWording = {
 		readonly disclosure: readonly string[];
 		readonly order: string;
 		readonly limit: string;
+		/** The guides' order caveat, on a row with a second-role input. */
+		readonly guides?: string;
 	};
 };
 
@@ -126,6 +131,7 @@ export function derivedWording(
 				disclosure: editDisclosure("poyo"),
 				order: orderSentence(row.references),
 				limit: referenceLimitSentence(row.references),
+				...(row.guides && { guides: guidesCaveat }),
 			},
 		}),
 	};

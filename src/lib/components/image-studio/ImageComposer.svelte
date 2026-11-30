@@ -33,6 +33,7 @@ let {
 	operation,
 	reference,
 	previewIndex,
+	previewName,
 }: {
 	/** The selected shipped model or derived row. */
 	modelId: string;
@@ -48,6 +49,8 @@ let {
 	operation: SeedreamOperation;
 	reference: SeedreamReference | undefined;
 	previewIndex: number;
+	/** The previewed slot's name by role, on an edit whose composer names them. */
+	previewName?: string;
 } = $props();
 let preview: ReturnType<typeof ImageReferencePreview>;
 export function focusPreview() {
@@ -158,6 +161,7 @@ export function focusPreview() {
 					urlOnly={modelId === zImageModel.id}
 					{operation}
 					index={previewIndex}
+					name={previewName}
 					{reference}
 				/>
 			</div>

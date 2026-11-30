@@ -106,3 +106,46 @@ test("Review's file answer: the upload limit, the duplicate and the size limit, 
 	);
 	expect(fileAnswerMessage(409, { error: "stale" }, options)).toBeNull();
 });
+
+test("with role counts, the disclosure, the size limit and the answers name each slot by role", () => {
+	const sources = { references: 1, guides: 3 };
+	const disclosure = fileDisclosure(
+		"poyo",
+		[
+			{ position: 1, transform: "original", rotated: true },
+			{ position: 3, transform: "original", rotated: false },
+			{ position: 4, transform: "reencoded-rotation", rotated: false },
+		],
+		"unknown",
+		sources,
+	);
+	expect(disclosure.join(" ")).toContain(
+		"Siluet sends the source image and reference image 2 to Poyo.ai unchanged",
+	);
+	expect(disclosure.join(" ")).toContain("re-encoded the JPEG of reference image 3 once");
+	expect(disclosure).toContain(`${originalRotationNote} This applies to the source image.`);
+	// Without roles the words are today's.
+	const plain = fileDisclosure("poyo", [
+		{ position: 1, transform: "original", rotated: true },
+		{ position: 3, transform: "original", rotated: false },
+	]);
+	expect(plain.join(" ")).toContain("Siluet sends references 1 and 3 to Poyo.ai unchanged");
+	expect(plain).toContain(`${originalRotationNote} This applies to reference 1.`);
+	const over = { provider: "poyo", limit: 10_000_000, size: 11_000_000, position: 1 };
+	expect(fileLimitMessage(over, "file", false, sources)).toBe(
+		"Poyo.ai accepts files up to 10.0 MB; the file in the source image is 11.0 MB. Export a smaller image.",
+	);
+	expect(fileLimitMessage({ ...over, position: 3 }, "file", false, sources)).toContain(
+		"the file in reference image 2 is",
+	);
+	const options = { fileWord: "file", alternatives: false, sources };
+	expect(fileAnswerMessage(413, over, options)).toBe(
+		fileLimitMessage(over, "file", false, sources),
+	);
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: [1, 3] }, options)).toBe(
+		"Source image and reference image 2 are the same. Remove the repeat before queuing.",
+	);
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: [2, 4] }, options)).toBe(
+		"Reference images 1 and 3 are the same. Remove the repeat before queuing.",
+	);
+});

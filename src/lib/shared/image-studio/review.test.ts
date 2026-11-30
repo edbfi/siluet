@@ -9,6 +9,7 @@ import { decodePricingFeeds } from "../pricing/feeds";
 import { buildDerivedRequest, createDerivedDraft, validateDerivedDraft } from "./derived";
 import {
 	derivedWording,
+	guidesCaveat,
 	queueHint,
 	refusalNote,
 	refusedValues,
@@ -532,6 +533,22 @@ describe("derived text-to-image Review", () => {
 			maxAttempts: 1,
 		});
 	});
+});
+
+test("an Ideogram edit binds the guides' order caveat and promises no role; other edits bind none", () => {
+	const rowOf = (model: string) =>
+		(queue.rows as unknown as ImageQueueRow[]).find(
+			(row) => row.key.model === model && row.key.operation === "reference-image-edit",
+		) as ImageQueueRow;
+	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
+		expect(derivedWording(rowOf(model)).edit?.guides).toBe(guidesCaveat);
+	expect(guidesCaveat).toBe("Poyo.ai does not say whether the order of reference images matters.");
+	expect(derivedWording(rowOf("minimax-h3-image")).edit).not.toHaveProperty("guides");
+	// The help is the v4.6 page's own sentence; v4.5's page states no role.
+	expect(rowOf("ideogram-v4.6-edit").guides?.role).toBe(
+		"Reference images guide the style or content",
+	);
+	expect(rowOf("ideogram-v4.5-edit").guides).not.toHaveProperty("role");
 });
 
 describe("closed-absent Review wording (G6)", () => {

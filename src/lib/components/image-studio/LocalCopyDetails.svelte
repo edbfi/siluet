@@ -7,12 +7,12 @@ import * as styles from "./local-copy-styles.ts";
 let {
 	copy,
 	headingId,
-	position = null,
+	label = null,
 }: {
 	copy: LocalCopy;
 	headingId: string;
-	/** The reference position this copy fills, named when the edit has several files. */
-	position?: number | null;
+	/** The slot this copy fills, such as "reference 2" or "source image", named when the edit has several files. */
+	label?: string | null;
 } = $props();
 
 const resource = (staged: MediaDescriptor) => `/image/files/${staged.draft}/${staged.handle}`;
@@ -28,7 +28,7 @@ const caption = $derived.by(() => {
 <!-- The reference slot announces the cleaning status and offers Try again. Review repeats it as information. -->
 <section class={styles.section} aria-labelledby={`${headingId}-local-copy`}>
 	<h3 class={styles.heading} id={`${headingId}-local-copy`}>
-		{position === null ? "Local copy" : `Local copy · reference ${position}`}
+		{label === null ? "Local copy" : `Local copy · ${label}`}
 	</h3>
 	<p class={styles.note}>
 		{#if copy.cleaned}

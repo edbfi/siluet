@@ -877,3 +877,28 @@ test("one duplicate rule runs across both roles, and more than 10 files across t
 		}),
 	).toEqual({ guides: "Reference image 2 repeats reference image 1." });
 });
+
+test("on a guide row the add, invalid-URL and repeat messages name each role", () => {
+	const v46 = row("ideogram-v4.6-edit", "reference-image-edit");
+	const base = createDerivedDraft(v46, prompt);
+	const bad = { kind: "url", url: "http://localhost/a.png" };
+	const good = { kind: "url", url: "https://media.example.com/a.png" };
+	expect(errors(v46, base)).toEqual({ references: "Add the source image." });
+	expect(errors(v46, { ...base, references: [bad] })).toEqual({
+		references: "Source image. Enter a public HTTP or HTTPS URL without a username or password.",
+	});
+	expect(errors(v46, { ...base, references: [good], guides: [bad] })).toEqual({
+		guides: "Reference image 1. Enter a public HTTP or HTTPS URL without a username or password.",
+	});
+	expect(errors(v46, { ...base, references: [{ kind: "file" }], guides: [good, good] })).toEqual({
+		guides: "Reference image 2 repeats reference image 1.",
+	});
+	// A row without guides keeps its words.
+	const kling = row("kling-o3-image-edit", "reference-image-edit");
+	const plain = createDerivedDraft(kling, prompt);
+	expect(errors(kling, plain)).toEqual({ references: "Add 1–10 reference images." });
+	expect(errors(kling, { ...plain, references: [good, bad] })).toEqual({
+		references:
+			"Reference image 2. Enter a public HTTP or HTTPS URL without a username or password.",
+	});
+});

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
-import { createReferenceDraft } from "./draft-context.ts";
+import { createGuideDraft, createReferenceDraft } from "./draft-context.ts";
 import {
 	moveReference,
 	type ReferenceSlots,
@@ -13,12 +13,10 @@ const url = (name: string): SeedreamReference => ({
 	url: `https://img.example/${name}.png`,
 	hostname: "img.example",
 });
-const slotsOf = (max: number): ReferenceSlots => ({
-	references: [],
-	draft: createReferenceDraft(),
-	max,
-	preview: 0,
-});
+const slotsOf = (max: number): ReferenceSlots => {
+	const draft = createReferenceDraft();
+	return { references: [], draft, slots: draft.slots, max, preview: 0 };
+};
 
 test("a one-reference row keeps one slot: filling it adds none, and removing it leaves an empty one to focus", () => {
 	const slots = slotsOf(1);
@@ -34,7 +32,11 @@ test("a one-reference row keeps one slot: filling it adds none, and removing it 
 
 test("removing a reference with no slot after it focuses nothing instead of throwing", () => {
 	// A row whose cap is already reached by its references and slots leaves no slot to refill.
-	const slots: ReferenceSlots = { ...slotsOf(0), draft: { slots: [], nextIdentity: 0 } };
+	const slots: ReferenceSlots = {
+		...slotsOf(0),
+		draft: { slots: [], nextIdentity: 0 },
+		slots: [],
+	};
 	expect(removeReference(slots, 0)).toBeNull();
 });
 
@@ -73,4 +75,29 @@ test("replacing a reference gives its slot a new identity, and a move carries th
 	expect(slots.preview).toBe(1);
 	// The last reference cannot move past the empty slot.
 	expect(moveReference(slots, 1, 1)).toBeNull();
+});
+
+test("source and guide slots draw from one identity counter, so no two share a key or letter", () => {
+	const draft = createGuideDraft();
+	expect(draft.slots).toHaveLength(1);
+	expect(draft.guides).toHaveLength(1);
+	const guides = draft.guides ?? [];
+	const source: ReferenceSlots = { references: [], draft, slots: draft.slots, max: 1, preview: 0 };
+	const guide: ReferenceSlots = { references: [], draft, slots: guides, max: 4, preview: 0 };
+	setReference(source, 0, url("source"));
+	setReference(guide, 0, url("g1"));
+	setReference(guide, 1, url("g2"));
+	// The source stays one slot; the guides keep one empty slot until their maximum.
+	expect(draft.slots).toHaveLength(1);
+	expect(guides).toHaveLength(3);
+	const identities = [...draft.slots, ...guides].map(({ identity }) => identity);
+	const keys = [...draft.slots, ...guides].map(({ key }) => key);
+	expect(new Set(identities).size).toBe(identities.length);
+	expect(new Set(keys).size).toBe(keys.length);
+	// Replacing the source takes a fresh identity from the same counter.
+	setReference(source, 0, url("other"));
+	expect(identities).not.toContain(draft.slots[0].identity);
+	expect(moveReference(guide, 0, 1)?.identity).toBe(identities[1]);
+	expect(removeReference(guide, 0)).toBe(guides[0].key);
+	expect(guide.references).toHaveLength(1);
 });
