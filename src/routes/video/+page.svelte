@@ -559,11 +559,14 @@ const frame = css({
 					{promptError || `${size.used} of ${size.of.toLocaleString("en-US")} ${size.unit}`}
 				</p>
 				{#if derivedRow}
-					<DerivedVideoFields
-						row={derivedRow}
-						bind:options={derivedOptions}
-						errors={derivedErrors}
-					/>
+					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
+					{#key derivedRow.key.model}
+						<DerivedVideoFields
+							row={derivedRow}
+							bind:options={derivedOptions}
+							errors={derivedErrors}
+						/>
+					{/key}
 				{:else if roles.length}
 					<KeyframeFields {roles} bind:values={frames} errors={frameErrors} />
 				{:else}

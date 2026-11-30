@@ -341,5 +341,9 @@ test("a frame reset's announcement leaves with the row it belongs to", async ({ 
 			page.getByRole("heading", { name: "wan3.0-text-to-video · Poyo.ai" }),
 		).toBeVisible();
 		await expect(announcement).toHaveCount(0);
+		// Returning to the row starts silent: the old reset does not come back with it.
+		await picker.selectOption("h3-max-turbo");
+		await expect(page.getByRole("heading", { name: "h3-max-turbo · Poyo.ai" })).toBeVisible();
+		await expect(announcement).toHaveCount(0);
 	});
 });

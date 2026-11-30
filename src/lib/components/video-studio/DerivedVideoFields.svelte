@@ -41,9 +41,8 @@ const listed = (field: QueueField) =>
 	field.min !== undefined &&
 	field.max !== undefined &&
 	field.max - field.min <= 120;
-// An announcement belongs to the row it was made on, so another row starts silent.
-let announced = $state.raw<{ row: VideoComposerRow; text: string } | null>(null);
-const status = $derived(announced?.row === row ? announced.text : "");
+// The page keys this component by row, so an announcement never outlives its row.
+let status = $state("");
 
 /** Sets one field; a frame field the choice leaves on a held cell moves and is announced. */
 function choose(field: QueueField, value: Value) {
@@ -55,7 +54,7 @@ function choose(field: QueueField, value: Value) {
 				`${sentence(fieldLabel(change.wire))} changed from ${frameValueLabel(change.wire, change.from)} to ${frameValueLabel(change.wire, change.to)}, which this model offers with ${frameValueLabel(field.wire, value)}.`,
 		)
 		.join(" ");
-	announced = { row, text };
+	status = text;
 }
 /** An optional field left empty is left out of the request. */
 function enter(field: QueueField, text: string) {
