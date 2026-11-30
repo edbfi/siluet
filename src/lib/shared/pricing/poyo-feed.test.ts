@@ -468,9 +468,15 @@ describe("G7c's maximum and reference tables", () => {
 				{ status: "unknown", reason: "rate-unavailable" },
 			]);
 		}
-		// main's projection keys every non-text row null, so it never looks up `<model>:<operation>`.
+		// main's projection (e82bc071) keys every non-text row null, so an older reader never looks
+		// up `<model>:<operation>`; this build's scoped keys never equal a published bare key.
 		for (const row of queueRows)
-			if (row.key.operation !== "text-to-image")
-				expect([row.key.model, row.rateKey]).toEqual([row.key.model, null]);
+			if (row.key.operation !== "text-to-image") {
+				expect([row.key.model, row.rateKey]).toEqual([
+					row.key.model,
+					`${row.key.model}:${row.key.operation}`,
+				]);
+				expect(Object.hasOwn(bundledV2.rates, row.rateKey as string)).toBe(false);
+			}
 	});
 });

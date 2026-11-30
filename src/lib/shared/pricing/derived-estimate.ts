@@ -170,7 +170,7 @@ export function estimateDerivedPrice(
 	// A v1 feed carries no derived rate, and its basis cannot pair with it.
 	if (feed.version !== 2 || !basis || basis.revision !== feed.revision)
 		return unknown("rate-unavailable");
-	// A row without a rate key (an edit) never quotes: rates are keyed by model.
+	// A row quotes only its own key: the bare model for text, `<model>:<operation>` otherwise.
 	const { rateKey } = row;
 	if (
 		rateKey === null ||

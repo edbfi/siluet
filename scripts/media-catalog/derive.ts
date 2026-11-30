@@ -39,7 +39,6 @@ import {
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
-	type BilledTier,
 	bindsTarget,
 	boundRules,
 	type Construct,
@@ -150,8 +149,6 @@ export type DerivedOption = {
 	optional?: string[];
 	/** What the provider does when the optional field is left out. */
 	omitted?: string;
-	/** How Poyo.ai bills the tier of this size. */
-	billedTier?: BilledTier;
 	/** The documented value a reviewed rule says the composer starts on. */
 	preselect?: string;
 	/**
@@ -838,7 +835,6 @@ export function deriveRow(
 		const optional = [...new Set(bound.flatMap((rule) => rule.optional ?? []))];
 		const preselect = bound.find((rule) => rule.preselect !== undefined)?.preselect;
 		const omitted = bound.find((rule) => rule.omitted)?.omitted;
-		const billedTier = bound.find((rule) => rule.billedTier)?.billedTier;
 		const contested = bound.flatMap((rule) =>
 			(rule.combinations ?? []).flatMap((combination) =>
 				combination.disputed
@@ -868,7 +864,6 @@ export function deriveRow(
 		if (optional.length) option.optional = optional.sort();
 		if (preselect !== undefined) option.preselect = preselect;
 		if (omitted) option.omitted = omitted;
-		if (billedTier) option.billedTier = billedTier;
 		if (contested.length)
 			option.disputedCombinations = [
 				...new Map(contested.map((entry) => [canonicalJson(entry), entry])).values(),
@@ -1431,10 +1426,20 @@ function ledgerOperations(): Record<string, readonly string[]> {
 	);
 }
 
+/**
+ * Refuses a pinned model ID holding `:`, which separates a model from its operation in a scoped
+ * rate key (`<model>:<operation>`), so a scoped key can never equal a bare one.
+ */
+export function refuseScopedIds(ids: readonly string[]) {
+	const scoped = ids.find((id) => id.includes(":"));
+	if (scoped) throw new Error(`${scoped} holds ":", which scoped rate keys reserve.`);
+}
+
 /** Every documented Poyo.ai ledger ID, as one derived row per exact ID. */
 export function deriveRows(
 	ledgerRows: typeof ledger.providers.poyo.rows = ledger.providers.poyo.rows,
 ) {
+	refuseScopedIds(catalog.entries.map((entry) => entry.model_id));
 	const entries = new Map(
 		catalog.entries.map((entry) => [entry.model_id, entry as unknown as CatalogEntry]),
 	);

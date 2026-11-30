@@ -51,13 +51,16 @@ import type { Plugin } from "vite";
  * tables (their decoders, the billed-tier evaluator the offline quote and Review's tier sentences
  * share, and the estimator's maximum) measured 621,292 bytes on 2026-11-30. Each is read in the
  * browser, and what only the server reads of the image rows stays its own projection change, so
- * the budget rose to 609 KiB, the next KiB at least 2 KiB above it.
+ * the budget rose to 609 KiB, the next KiB at least 2 KiB above it. Binding every queued
+ * operation (scoped rate keys, 16 price bindings and 8 billed tiers in `poyo-queue.json`, all read
+ * by the browser's offline quote and Review's tier sentence) measured 623,420 bytes the same day,
+ * and the budget rose to 611 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 609 * 1024;
+export const clientBudgetBytes = 611 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

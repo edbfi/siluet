@@ -678,13 +678,16 @@ describe("price bindings", () => {
 		const fields = [
 			{ wire: "resolution", kind: "enum", values: ["480p"], optional: true },
 		] as const;
-		expect(priceBinding(form, fields, {})).toBe(
+		const key = queued[0].key;
+		expect(priceBinding(form, { key, fields })).toBe(
 			"Its price reads resolution, which the request may leave out.",
 		);
-		expect(priceBinding(form, [{ ...fields[0], optional: undefined }], {})).toBe(
+		expect(priceBinding(form, { key, fields: [{ ...fields[0], optional: undefined }] })).toBe(
 			"Its price reads duration, which the request may leave out.",
 		);
-		expect(priceBinding(form, [], { resolution: "480p", duration: 5 })).toEqual({
+		expect(
+			priceBinding(form, { key, fields: [], fixed: { resolution: "480p", duration: 5 } }),
+		).toEqual({
 			dims: ["resolution"],
 			seconds: "duration",
 		});

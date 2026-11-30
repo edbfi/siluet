@@ -4,7 +4,14 @@ import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
-import { type DerivedRow, deriveRows } from "./derive";
+import {
+	formDims,
+	type PriceForm,
+	priceFormFor,
+	priceForms,
+	rateKeyFor,
+} from "../pricing/providers/poyo/forms";
+import { type DerivedRow, deriveRows, refuseScopedIds } from "./derive";
 import { pickerRows } from "./picker";
 import { sha256 } from "./project";
 import {
@@ -15,7 +22,7 @@ import {
 	renderQueue,
 	renderQueueSchemas,
 } from "./queue";
-import { rowSchemas } from "./queue-build";
+import { priceBinding, rowSchemas } from "./queue-build";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();
@@ -56,8 +63,9 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// bria-rmbg-3.0's row brought it to 48,891 bytes, under it. T8's released custom ranges
 	// measured 51,182 bytes, so it rose to the next KiB above them. G7b's price bindings on the two
 	// image table rows measured 51,253 bytes, so it rose to the next KiB again. G6b's guides on the
-	// two Ideogram edits brought it to 51,468 bytes, under it.
-	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(51 * 1024);
+	// two Ideogram edits brought it to 51,468 bytes, under it. G7c's scoped rate keys, its 16 price
+	// bindings and 8 billed tiers measured 54,190 bytes, so it rose to the next KiB above them.
+	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
 });
 
 test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
@@ -214,7 +222,7 @@ test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and
 			"no evidence of one output: question 9",
 		);
 	for (const entry of edits) {
-		expect(entry.rateKey).toBeNull();
+		expect(entry.rateKey).toBe(`${entry.key.model}:${edit}`);
 		expect(entry.references).toBeDefined();
 	}
 	expect(row("wan-2.7-image", edit)?.references).toEqual({
@@ -261,7 +269,7 @@ test("bria-rmbg-3.0 queues its background removal: an optional prompt, a PNG and
 		expected: "png",
 		formats: null,
 		gallery: true,
-		rateKey: null,
+		rateKey: "bria-rmbg-3.0:image-background-removal",
 		references: { min: 1, max: 1, documentedMax: 1 },
 		d4: { d4: "closed-absent" },
 	});
@@ -384,8 +392,12 @@ test("each row carries its prompt limits, formats, combinations, rate key and co
 	expect(row("gpt-4o-image")?.formats).toBeNull();
 	expect(row("kling-o3-image")?.formats).toEqual(["jpeg", "png", "webp"]);
 	for (const entry of projection.rows) {
-		// The feed keys rates by model, so only text-to-image can match one.
-		expect(entry.rateKey).toBe(entry.key.operation === "text-to-image" ? entry.key.model : null);
+		// Text keeps the bare model key; every other operation is scoped, `<model>:<operation>`.
+		expect(entry.rateKey).toBe(
+			entry.key.operation === "text-to-image"
+				? entry.key.model
+				: `${entry.key.model}:${entry.key.operation}`,
+		);
 		expect(entry.gallery).toBe(true);
 		const { contract, ...rest } = entry;
 		expect(contract).toBe(sha256(canonicalJson(rest)));
@@ -686,12 +698,147 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 		if (entry.key.model !== "kling-4.0-image") expect(entry.fixed).toBeUndefined();
 });
 
-test("the two image table rows bind their form's levels, and no other image row is bound", () => {
+test("each image table row binds its own operation's form, and no other image row is bound", () => {
 	const bound = Object.fromEntries(
-		projection.rows.flatMap((row) => (row.price ? [[row.key.model, row.price]] : [])),
+		projection.rows.flatMap((row) =>
+			row.price ? [[`${row.key.model} ${row.key.operation}`, row.price]] : [],
+		),
 	);
+	const sized = [{ tier: "size" }, "quality"];
+	const flare = { dims: sized, maximum: "reserve" as const };
 	expect(bound).toEqual({
-		"grok-imagine-image-2.0": { dims: ["resolution", "quality"] },
-		"ideogram-v4.5": { dims: ["quality"] },
+		"grok-imagine-image-2.0 text-to-image": { dims: ["resolution", "quality"] },
+		"ideogram-v4.5 text-to-image": { dims: ["quality"] },
+		"gpt-image-2.5-flare text-to-image": flare,
+		"gpt-image-2.5-sunburst text-to-image": flare,
+		"gpt-image-2.6-flare text-to-image": flare,
+		"gpt-image-2.6-sunburst text-to-image": flare,
+		"gpt-image-2 text-to-image": { dims: ["quality", "resolution"] },
+		"gpt-image-2-edit reference-image-edit": { dims: ["quality", "resolution"] },
+		"ideogram-v4.6 text-to-image": { dims: sized },
+		"ideogram-v4.6-edit reference-image-edit": { dims: sized },
+		"ideogram-v4.5-edit reference-image-edit": { dims: ["quality"] },
+		"minimax-h3-image text-to-image": { dims: [{ tier: "size" }] },
+		"minimax-h3-image reference-image-edit": {
+			dims: [{ tier: "size" }],
+			references: ["image_urls"],
+		},
+		"grok-imagine-image-2.0 reference-image-edit": {
+			dims: ["resolution", "quality"],
+			references: ["image_urls"],
+		},
+		"grok-imagine-image-quality reference-image-edit": {
+			dims: ["resolution"],
+			references: ["image_urls"],
+		},
+		"kling-4.0-image reference-image-edit": {
+			dims: ["resolution"],
+			references: ["image_urls", "kling_elements"],
+		},
 	});
+	// Each binding is its operation's form, and neither of a model's forms binds the other row.
+	for (const row of projection.rows) {
+		const form = priceFormFor(row.key.model, row.key.operation);
+		if (!row.price) continue;
+		expect([row.key.model, row.key.operation, row.price.dims]).toEqual([
+			row.key.model,
+			row.key.operation,
+			formDims(form as PriceForm),
+		]);
+	}
+	expect(row("minimax-h3-image")?.price).not.toEqual(row("minimax-h3-image", edit)?.price);
+});
+
+test("a billed tier comes from the size field's form, on exactly the rows whose price reads it", () => {
+	const tiered = projection.rows.flatMap((entry) =>
+		entry.fields.some(({ billedTier }) => billedTier)
+			? [`${entry.key.model} ${entry.key.operation}`]
+			: [],
+	);
+	expect(tiered.sort()).toEqual(
+		[
+			"gpt-image-2.5-flare text-to-image",
+			"gpt-image-2.5-sunburst text-to-image",
+			"gpt-image-2.6-flare text-to-image",
+			"gpt-image-2.6-sunburst text-to-image",
+			"ideogram-v4.6 text-to-image",
+			"ideogram-v4.6-edit reference-image-edit",
+			"minimax-h3-image text-to-image",
+			"minimax-h3-image reference-image-edit",
+		].sort(),
+	);
+	for (const entry of projection.rows) {
+		const form = priceFormFor(entry.key.model, entry.key.operation);
+		const size = entry.fields.find(({ wire }) => wire === "size");
+		expect([entry.key.model, size?.billedTier]).toEqual([entry.key.model, form?.tier?.rule]);
+	}
+});
+
+test("a binding the request cannot honour, or a form of another operation, is a named gap", () => {
+	const of = (model: string, operation: Parameters<typeof priceFormFor>[1]) =>
+		priceFormFor(model, operation) as PriceForm;
+	const target = (model: string, operation = "text-to-image") => {
+		const found = row(model, operation);
+		if (!found) throw new Error(`${model} ${operation} is not queued.`);
+		return found;
+	};
+	const flare = target("gpt-image-2.5-flare");
+	const optional = (wire: string) =>
+		flare.fields.map((field) =>
+			field.wire === wire ? { ...field, optional: true as const, preselect: undefined } : field,
+		);
+	expect(priceBinding(of("gpt-image-2.5-flare", "text-to-image"), flare)).toEqual({
+		dims: [{ tier: "size" }, "quality"],
+		maximum: "reserve",
+	});
+	// The tier rule reads the resolution, so it must always be sent; so must the size itself.
+	expect(
+		priceBinding(of("gpt-image-2.5-flare", "text-to-image"), {
+			...flare,
+			fields: optional("resolution"),
+		}),
+	).toBe("Its billed tier reads resolution, which the request may leave out.");
+	expect(
+		priceBinding(of("gpt-image-2.5-flare", "text-to-image"), {
+			...flare,
+			fields: optional("size"),
+		}),
+	).toBe("Its price reads size, which the request may leave out.");
+	// An Ideogram edit's auto reads the quality it bills very_low at.
+	const ideogram = target("ideogram-v4.6-edit", edit);
+	const noQuality = ideogram.fields.map((field) =>
+		field.wire === "quality" ? { ...field, optional: true as const } : field,
+	);
+	expect(priceBinding(of("ideogram-v4.6-edit", edit), { ...ideogram, fields: noQuality })).toBe(
+		"Its price reads quality, which the request may leave out.",
+	);
+	// A form that counts the guides' array as references, which the row sends in another role.
+	const minimaxEdit = target("minimax-h3-image", edit);
+	const counted = {
+		...of("minimax-h3-image", edit),
+		references: { credits: "input_image_credits", wires: ["reference_image_urls"] },
+	};
+	expect(priceBinding(counted, { ...minimaxEdit, guides: ideogram.guides })).toBe(
+		"Its price counts reference_image_urls, which the row sends in another role.",
+	);
+	// A model's text form never binds its edit row, nor its edit form the text row.
+	expect(priceBinding(of("minimax-h3-image", "text-to-image"), minimaxEdit)).toBe(
+		"Its form prices another operation.",
+	);
+	expect(priceBinding(of("minimax-h3-image", edit), target("minimax-h3-image"))).toBe(
+		"Its form prices another operation.",
+	);
+	expect(priceBinding(of("minimax-h3-image", edit), minimaxEdit)).toEqual({
+		dims: [{ tier: "size" }],
+		references: ["image_urls"],
+	});
+	// Derive refuses a pinned model ID with the scope separator, so a scoped key never equals a bare one.
+	expect(() => refuseScopedIds(["gpt-4o-image", "vendor:model"])).toThrow(
+		'vendor:model holds ":", which scoped rate keys reserve.',
+	);
+	expect(() => refuseScopedIds(rows.map(({ model }) => model))).not.toThrow();
+	for (const form of priceForms)
+		expect(rateKeyFor(form.model, form.operation ?? "text-to-image").split(":")[0]).toBe(
+			form.model,
+		);
 });

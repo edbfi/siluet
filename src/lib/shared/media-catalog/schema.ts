@@ -293,8 +293,6 @@ export type ReviewedRule = {
 	readonly optional?: readonly string[];
 	/** What the provider does when the optional field is left out, as Review states it. */
 	readonly omitted?: string;
-	/** How Poyo.ai bills the tier of a size: by pixels for a custom size, at `auto`'s own tier. */
-	readonly billedTier?: BilledTier;
 	/** The documented value the composer starts on where the schemas state no shared default. */
 	readonly preselect?: string;
 };

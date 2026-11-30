@@ -26,8 +26,12 @@ import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rule
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
-import { formDims, type PriceForm, priceFormFor } from "../pricing/providers/poyo/forms";
-import { unpricedFor } from "../pricing/providers/poyo/unpriced";
+import {
+	formDims,
+	type PriceForm,
+	priceFormFor,
+	rateKeyFor,
+} from "../pricing/providers/poyo/forms";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
@@ -163,21 +167,20 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
-	const tier = option.billedTier ? { billedTier: option.billedTier } : {};
 	// A documented custom range within Gallery's limit is offered once its class is qualified; one
 	// that crosses the limit stays one envelope item, and an undocumented one is never offered.
 	const range = option.custom;
-	if (
+	const custom =
 		range?.range &&
 		range.state === "pending" &&
 		!range.envelope &&
 		qualifiedClasses().includes(customSizeClass)
-	)
-		Object.assign(tier, { custom: range.range });
+			? { custom: range.range }
+			: {};
 	// An optional enum starts on "Model default" and is left out until the creator picks a value.
 	if (optional)
-		return { wire: option.field, kind: "enum", values, optional: true, ...omitted, ...tier };
-	return { wire: option.field, kind: "enum", values, preselect, ...tier };
+		return { wire: option.field, kind: "enum", values, optional: true, ...omitted, ...custom };
+	return { wire: option.field, kind: "enum", values, preselect, ...custom };
 }
 
 /**
@@ -208,38 +211,76 @@ function saveLimit(row: DerivedRow, operation: QueueOperation) {
 	return { seconds, basis: "provider" as const, quote };
 }
 
+/** What a price binding reads of a Queue row. */
+type BindingRow = Pick<QueueRow, "key" | "fields" | "references" | "guides"> & {
+	readonly fixed?: Readonly<Record<string, Json>>;
+};
+
+const tableKinds: readonly PriceForm["kind"][] = [
+	"per-request-table",
+	"per-second-table",
+	"per-request-maximum-table",
+	"per-request-reference-table",
+];
+
 /**
- * A table rate's binding: the request fields its form's levels read, and a per-second rate's
- * billed seconds. Each must always be sent, preselected or fixed; otherwise this returns the
- * reason, the row stays unbound and its price unknown, and `unpriced.test.ts` fails on it.
+ * A table rate's binding (decision 4): the request fields its form's levels read, a per-second
+ * rate's billed seconds, the reference arrays a per-reference charge counts, and a maximum's
+ * reserve. The form must price the row's own operation; each level's field, a tier's size
+ * included, must always be sent, preselected or fixed, as must every field its billed-tier rule
+ * reads; and each counted array must be the row's references or one it never sends. Otherwise
+ * this returns the reason, the row stays unbound and its price unknown, and `unpriced.test.ts`
+ * fails on it.
  */
-export function priceBinding(
-	form: PriceForm,
-	fields: readonly QueueField[],
-	fixed: Readonly<Record<string, Json>>,
-): QueuePrice | string {
-	const dims = formDims(form);
+export function priceBinding(form: PriceForm, row: BindingRow): QueuePrice | string {
+	const { operation } = row.key;
+	if (
+		form.operation === undefined
+			? rateKeyFor(form.model, operation) !== form.model
+			: form.operation !== operation
+	)
+		return "Its form prices another operation.";
+	const fixed = row.fixed ?? {};
 	const sent = (wire: string) =>
-		Object.hasOwn(fixed, wire) || fields.some((item) => item.wire === wire && !item.optional);
+		Object.hasOwn(fixed, wire) || row.fields.some((item) => item.wire === wire && !item.optional);
+	const dims = formDims(form);
 	const wires = dims.map((dim) => (typeof dim === "string" ? dim : dim.tier));
 	const unsent = [...wires, ...(form.seconds ? [form.seconds] : [])].find((wire) => !sent(wire));
 	if (unsent) return `Its price reads ${unsent}, which the request may leave out.`;
-	return { dims, ...(form.seconds && { seconds: form.seconds }) };
+	const tier = form.tier?.rule;
+	if (tier) {
+		const { auto } = tier;
+		const resolution =
+			tier.preset === "resolution" ||
+			auto === "resolution" ||
+			tier.custom.resolution === "higher" ||
+			tier.disputed !== undefined;
+		const read = [
+			...(resolution ? ["resolution"] : []),
+			...(typeof auto === "object" && auto.only ? [auto.only.field] : []),
+		].find((wire) => !sent(wire));
+		if (read) return `Its billed tier reads ${read}, which the request may leave out.`;
+	}
+	const own = row.references?.wire;
+	const other = form.references?.wires.find(
+		(wire) =>
+			wire !== own &&
+			(sent(wire) || row.fields.some((item) => item.wire === wire) || row.guides?.wire === wire),
+	);
+	if (other) return `Its price counts ${other}, which the row sends in another role.`;
+	return {
+		dims,
+		...(form.seconds && { seconds: form.seconds }),
+		...(form.references && { references: form.references.wires }),
+		...(form.kind === "per-request-maximum-table" && { maximum: "reserve" as const }),
+	};
 }
 
-/**
- * The price binding of a row whose operation's form reads a table; shipped kinds need none. An
- * operation `unpriced.ts` still names binds none until its rate is bound.
- */
-function tablePrice(
-	{ model, operation }: QueueKey,
-	fields: readonly QueueField[],
-	fixed: Record<string, Json>,
-) {
-	if (unpricedFor(model, operation)) return undefined;
-	const form = priceFormFor(model, operation);
-	if (form?.kind !== "per-request-table" && form?.kind !== "per-second-table") return undefined;
-	const binding = priceBinding(form, fields, fixed);
+/** The price binding of a row whose operation's form reads a table; shipped kinds need none. */
+function tablePrice(row: BindingRow) {
+	const form = priceFormFor(row.key.model, row.key.operation);
+	if (!form || !tableKinds.includes(form.kind)) return undefined;
+	const binding = priceBinding(form, row);
 	return typeof binding === "string" ? undefined : binding;
 }
 
@@ -364,7 +405,11 @@ export function queueRow(
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const expected = row.expected?.[operation];
-	const price = tablePrice(key, fields, fixed);
+	// A size field states the tier its operation's form bills it at (decision 4).
+	const tiered = priceFormFor(row.model, operation)?.tier;
+	const sized = fields.find((item) => item.wire === "size");
+	if (tiered && sized) Object.assign(sized, { billedTier: tiered.rule });
+	const price = tablePrice({ key, fields, fixed, references, guides });
 	const contract = {
 		key,
 		prompt: {
@@ -388,8 +433,8 @@ export function queueRow(
 		d4: row.d4,
 		formats: formatField ? (formatField.values as string[]) : null,
 		...(expected && { expected }),
-		// The feed keys rates by model; an edit needs an exact operation match (spec, "Pricing").
-		rateKey: text ? row.model : null,
+		// Text keeps the bare model key; every other operation is scoped (spec, "Pricing").
+		rateKey: rateKeyFor(row.model, operation),
 		basis: row.basis as string,
 		...(price && { price }),
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
