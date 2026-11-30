@@ -14,7 +14,6 @@ import { catalogOnlyNote, d4Acknowledgement } from "../../../shared/media-catalo
 import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
-	videoQueueRowFor,
 } from "../../../shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
@@ -22,6 +21,7 @@ import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
+import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createAutoSave } from "../gallery/auto-save";
 import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";

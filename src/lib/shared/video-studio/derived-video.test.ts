@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
+import { videoQueueRowFor as serverRowFor } from "../../server/providers/poyo/video-queue";
 import type { QueueKey } from "../media-catalog/queue-row";
-import { type VideoQueueRow, videoQueueRowFor, videoQueueRows } from "../media-catalog/video-queue";
+import {
+	type VideoComposerRow,
+	videoQueueRowFor,
+	videoQueueRows,
+} from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import {
 	buildDerivedVideoBody,
@@ -23,6 +28,12 @@ function rowOf(model: string) {
 	if (!row) throw new Error(`${model} is not a video queue row.`);
 	return row;
 }
+/** The server's whole row, which builds the body. */
+function serverRowOf(model: string) {
+	const row = serverRowFor(keyOf(model));
+	if (!row) throw new Error(`${model} is not a server video queue row.`);
+	return row;
+}
 
 test("every projected row starts on an offered cell and sends each frame field explicitly", () => {
 	for (const row of videoQueueRows) {
@@ -30,7 +41,10 @@ test("every projected row starts on an offered cell and sends each frame field e
 		expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
 		const validated = validateDerivedVideoDraft(row, draft);
 		if (!validated.ok) throw new Error(`${row.key.model}: ${JSON.stringify(validated.errors)}`);
-		const body = buildDerivedVideoBody(row, validated.draft);
+		// The server's whole row accepts the composer's draft unchanged.
+		const server = serverRowOf(row.key.model);
+		expect(validateDerivedVideoDraft(server, draft)).toEqual(validated);
+		const body = buildDerivedVideoBody(server, validated.draft);
 		for (const wire of row.cells?.fields ?? []) expect(body.input).toHaveProperty(wire);
 	}
 });
@@ -75,7 +89,7 @@ test("a non-ratio aspect_ratio value renders as a frame", () => {
 });
 
 test("the prompt follows the row's limit, and fields render from the projection", () => {
-	const row: VideoQueueRow = rowOf("veo3.1-fast");
+	const row: VideoComposerRow = rowOf("veo3.1-fast");
 	const draft = createDerivedVideoDraft(row);
 	expect(Object.keys(draft.options).sort()).toEqual(row.fields.map(({ wire }) => wire).sort());
 	// A silent row keeps Siluet's 4,000-byte envelope.

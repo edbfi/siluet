@@ -9,13 +9,14 @@ import {
 	type FilteringEvidence,
 } from "../../../shared/media-catalog/filtering";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
-import { type VideoQueueRow, videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
+import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
 import { contractReader } from "./contract";

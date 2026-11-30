@@ -24,7 +24,7 @@ import {
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import { type VideoQueueRow, videoQueueRowFor } from "#lib/shared/media-catalog/video-queue.ts";
+import { type VideoComposerRow, videoQueueRowFor } from "#lib/shared/media-catalog/video-queue.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
@@ -91,7 +91,7 @@ function controls(operation: Operation) {
 let operation = $state.raw(untrack(() => find(data.initialModel) ?? releasedVideoOperations[0]));
 const current = $derived(controls(operation));
 // A queueable derived row: its composer comes from poyo-video-queue.json.
-let derivedRow = $state.raw<VideoQueueRow | null>(null);
+let derivedRow = $state.raw<VideoComposerRow | null>(null);
 let derivedOptions = $state<Record<string, string | number | boolean>>({});
 const poyo = $derived(!!derivedRow || operation.key.provider === "poyo");
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));

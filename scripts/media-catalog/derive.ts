@@ -1475,12 +1475,15 @@ if (import.meta.main) {
 		queueSchemasPath,
 		renderQueue,
 		renderQueueSchemas,
+		renderVideoComposer,
 		renderVideoQueue,
+		videoComposerPath,
 		videoQueuePath,
 	} = await import("./queue");
 	for (const [path, text, name] of [
 		[queuePath, renderQueue(), "poyo-queue.json"],
-		[videoQueuePath, renderVideoQueue(), "poyo-video-queue.json"],
+		[videoQueuePath, renderVideoQueue(), "video-queue.json"],
+		[videoComposerPath, renderVideoComposer(), "poyo-video-queue.json"],
 		[queueSchemasPath, renderQueueSchemas(), "queue-schemas.json"],
 	] as const) {
 		writeFileSync(path, text);

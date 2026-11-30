@@ -10,7 +10,7 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
-import { type VideoQueueRow, videoQueueRowFor } from "../../../shared/media-catalog/video-queue";
+import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
@@ -29,6 +29,7 @@ import { imageJobPollingWindowMs } from "../../db/image-job-schema";
 import type { Installation } from "../../db/installation";
 import { nextProviderStart } from "../../db/provider-gate";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import {
 	type createVideoAccess,
 	type PoyoVideoAccess,

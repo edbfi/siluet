@@ -1,11 +1,12 @@
-// The composer draft and wire request of a Queue-eligible derived Poyo.ai text-to-video row
-// (poyo-video-queue.json). The browser and the server validate the same draft against the same
-// row: strict keys, offered values only, the row's combinations and offered frame cells, and its
+// The composer draft and wire request of a Queue-eligible derived Poyo.ai text-to-video row. The
+// browser validates against its composer row (poyo-video-queue.json) and the server against the
+// whole row (providers/poyo/video-queue.json), by the same rules: strict keys, offered values only,
+// the row's combinations and offered frame cells (the server also refuses its held cells), and its
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import type { QueueField } from "../media-catalog/queue-row";
-import type { VideoQueueRow } from "../media-catalog/video-queue";
+import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
@@ -41,7 +42,7 @@ const plain = (value: unknown): value is Record<string, unknown> =>
  * The row's limit for this prompt: Poyo.ai's documented code points, else Siluet's byte envelope.
  * `happy-horse` documents 2,500 code points for a prompt with any Han character (its reviewed rule).
  */
-export function rowPromptLimit(row: VideoQueueRow, prompt: string): PromptLimit {
+export function rowPromptLimit(row: VideoComposerRow, prompt: string): PromptLimit {
 	if (row.key.model === "happy-horse") return documentedPrompt(happyHorsePromptLimit(prompt));
 	const maxBytes = row.prompt.maxBytes ?? row.prompt.max;
 	return row.prompt.documented ? { maxCodePoints: row.prompt.max, maxBytes } : { maxBytes };
@@ -51,7 +52,7 @@ export function rowPromptLimit(row: VideoQueueRow, prompt: string): PromptLimit 
  * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
  * explicitly, so a held provider default never applies (decision 12).
  */
-export function createDerivedVideoDraft(row: VideoQueueRow, prompt = ""): DerivedVideoDraft {
+export function createDerivedVideoDraft(row: VideoComposerRow, prompt = ""): DerivedVideoDraft {
 	return {
 		model: row.key.model,
 		operation: row.key.operation,
@@ -92,7 +93,7 @@ function fieldError(field: QueueField, value: unknown) {
 
 /** Validates a draft for one video queue row, in the browser and on the server alike. */
 export function validateDerivedVideoDraft(
-	row: VideoQueueRow,
+	row: VideoComposerRow,
 	value: unknown,
 ): DerivedVideoValidation {
 	if (
@@ -177,13 +178,13 @@ export function frameValueLabel(wire: string, value: Value) {
 	return frame ? `${frame[1]}×${frame[2]} frame` : String(value);
 }
 
-const frameFields = (row: VideoQueueRow) => row.cells?.fields ?? [];
+const frameFields = (row: VideoComposerRow) => row.cells?.fields ?? [];
 // The ratio follows the other frame fields; any other frame field may be chosen freely.
 const follows = (wire: string) => wire === "aspect_ratio";
 
 /** Whether a value is among those the row's applying combinations refuse beside the others. */
 const refusedBeside = (
-	row: VideoQueueRow,
+	row: VideoComposerRow,
 	options: Readonly<Record<string, unknown>>,
 	wire: string,
 	value: Value,
@@ -201,7 +202,7 @@ const refusedBeside = (
  * every other value of a field outside the cells.
  */
 export function selectableValue(
-	row: VideoQueueRow,
+	row: VideoComposerRow,
 	options: Readonly<Record<string, unknown>>,
 	wire: string,
 	value: Value,
@@ -225,7 +226,7 @@ export type VideoReset = { readonly wire: string; readonly from: Value; readonly
  * cell moves too, as the composer then shows it.
  */
 export function chooseVideoOption(
-	row: VideoQueueRow,
+	row: VideoComposerRow,
 	options: Readonly<Record<string, Value>>,
 	wire: string,
 	value: Value,

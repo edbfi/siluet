@@ -1,21 +1,40 @@
-// The browser's and the server's reader of the derived Poyo.ai text-to-video rows
-// (poyo-video-queue.json). The deriver never imports it: it writes the projection this module
-// reads. H3 Max keeps its registry descriptor; every other video row resolves only here.
+// The browser's reader of the derived Poyo.ai text-to-video rows (poyo-video-queue.json): only what
+// the composer reads. The server reads the whole rows from its own projection
+// (`providers/poyo/video-queue.json`), whose contract digests the deriver took before this one was
+// stripped. The deriver never imports it. H3 Max keeps its registry descriptor.
+import type { OfferedCells } from "../video-studio/cells";
 import projection from "./poyo-video-queue.json";
-import { type QueueKey, type QueueProjection, type QueueRow, sameQueueKey } from "./queue-row";
+import { type QueueKey, type QueueRow, sameQueueKey } from "./queue-row";
 
-/** A derived text-to-video row, as the video composer and its server path read it. */
+/** A derived text-to-video row, as the server's Queue path reads it. */
 export type VideoQueueRow = QueueRow<"text-to-video">;
 
-const queue = projection as unknown as QueueProjection<"text-to-video">;
+/** A row's offered frame cells, as the composer reads them; held cells stay on the server. */
+export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {
+	readonly held?: OfferedCells["held"];
+};
+
+/** A derived text-to-video row, as the video composer reads it. */
+export type VideoComposerRow = Pick<VideoQueueRow, "key" | "prompt" | "fields" | "combinations"> & {
+	readonly cells?: ComposerCells;
+};
+
+/** A projection of video rows: the pinned revision, its publication time and the rows. */
+export type VideoProjection<Row> = {
+	readonly revision: string;
+	readonly publishedAt: string;
+	readonly rows: readonly Row[];
+};
+
+const queue = projection as unknown as VideoProjection<VideoComposerRow>;
 
 /** The pinned catalog revision the video rows derive from. */
 export const videoQueueRevision = queue.revision;
 /** The date Poyo.ai published that revision. */
 export const videoQueueRevisionDate = queue.publishedAt.slice(0, 10);
-export const videoQueueRows: readonly VideoQueueRow[] = queue.rows;
+export const videoQueueRows: readonly VideoComposerRow[] = queue.rows;
 
-/** The current video row for an exact operation key, or undefined when none is eligible. */
+/** The composer's row for an exact operation key, or undefined when none is eligible. */
 export function videoQueueRowFor(key: QueueKey) {
 	return videoQueueRows.find((row) => sameQueueKey(row.key, key));
 }

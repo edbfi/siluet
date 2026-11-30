@@ -37,16 +37,19 @@ const same = (value: unknown, other: unknown) =>
 export const sameCell = (fields: readonly string[], a: Cell, b: Cell) =>
 	fields.every((field) => same(a[field], b[field]));
 
-/** Whether a draft's values form an offered cell; a key without cells offers every combination. */
+/**
+ * Whether a draft's values form an offered cell; a key without cells offers every combination.
+ * The browser's cells omit the held list, which never names an offered cell.
+ */
 export function offersCell(
-	cells: OfferedCells | undefined,
+	cells: (Pick<OfferedCells, "fields" | "offered"> & { held?: OfferedCells["held"] }) | undefined,
 	draft: Readonly<Record<string, unknown>>,
 ) {
 	if (!cells) return true;
 	const cell = Object.fromEntries(cells.fields.map((field) => [field, draft[field]])) as Cell;
 	return (
 		cells.offered.some((offered) => sameCell(cells.fields, offered, cell)) &&
-		!cells.held.some((held) => sameCell(cells.fields, held.cell, cell))
+		!(cells.held ?? []).some((held) => sameCell(cells.fields, held.cell, cell))
 	);
 }
 

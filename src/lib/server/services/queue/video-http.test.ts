@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { RequestEvent } from "@sveltejs/kit";
 import { h3MaxOperation } from "../../../shared/media-catalog/registry";
-import { videoQueueRows } from "../../../shared/media-catalog/video-queue";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { videoQueueRows } from "../../providers/poyo/video-queue";
 import { videoAction } from "./video-http";
 
 const [row] = videoQueueRows;

@@ -11,7 +11,7 @@ import {
 } from "#lib/components/image-studio/request-styles.ts";
 import { fieldLabel } from "#lib/shared/image-studio/derived.ts";
 import type { QueueField } from "#lib/shared/media-catalog/queue-row.ts";
-import type { VideoQueueRow } from "#lib/shared/media-catalog/video-queue.ts";
+import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
 import {
 	chooseVideoOption,
 	frameValueLabel,
@@ -25,7 +25,7 @@ let {
 	options = $bindable(),
 	errors = {},
 }: {
-	row: VideoQueueRow;
+	row: VideoComposerRow;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;
 	errors?: Partial<Record<string, string>>;
@@ -42,7 +42,7 @@ const listed = (field: QueueField) =>
 	field.max !== undefined &&
 	field.max - field.min <= 120;
 // An announcement belongs to the row it was made on, so another row starts silent.
-let announced = $state.raw<{ row: VideoQueueRow; text: string } | null>(null);
+let announced = $state.raw<{ row: VideoComposerRow; text: string } | null>(null);
 const status = $derived(announced?.row === row ? announced.text : "");
 
 /** Sets one field; a frame field the choice leaves on a held cell moves and is announced. */

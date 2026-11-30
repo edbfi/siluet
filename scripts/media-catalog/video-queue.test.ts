@@ -20,7 +20,15 @@ import {
 } from "./derive";
 import { holdSentences } from "./holds";
 import { pickerRows, reviewOnlyReason } from "./picker";
-import { queueProjection, queueRow, renderVideoQueue, videoQueuePath } from "./queue";
+import {
+	composerRow,
+	queueProjection,
+	queueRow,
+	renderVideoComposer,
+	renderVideoQueue,
+	videoComposerPath,
+	videoQueuePath,
+} from "./queue";
 import catalogSource from "./sources/poyo-ec73207.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
@@ -303,8 +311,32 @@ describe("the video queue projection", () => {
 	});
 	test("the projection is written byte for byte and stays out of client chunks", () => {
 		expect(readFileSync(videoQueuePath, "utf8")).toBe(renderVideoQueue(rows));
-		// The browser reads only the projection, never the server's schemas.
+		// The server reads its rows, never the schemas, from this projection.
 		expect(readFileSync(videoQueuePath, "utf8")).not.toContain('"schemas"');
+		expect(videoQueuePath.pathname).toEndWith("/src/lib/server/providers/poyo/video-queue.json");
+	});
+	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
+		expect(readFileSync(videoComposerPath, "utf8")).toBe(renderVideoComposer(rows));
+		const server = JSON.parse(readFileSync(videoQueuePath, "utf8"));
+		const client = JSON.parse(readFileSync(videoComposerPath, "utf8"));
+		expect({ ...client, rows: [] }).toEqual({ ...server, rows: [] });
+		expect(client.rows).toEqual(server.rows.map(composerRow));
+		for (const entry of client.rows) {
+			expect(Object.keys(entry).sort()).toEqual(
+				["cells", "combinations", "fields", "key", "prompt"].filter(
+					(name) => name !== "cells" || entry.cells,
+				),
+			);
+			expect(entry.cells?.held).toBeUndefined();
+		}
+		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
+		for (const entry of server.rows) {
+			const built = queueRow(row(entry.key.model), "text-to-video");
+			expect(typeof built === "object" && built.contract).toBe(entry.contract);
+			expect(entry.save.quote).toBeString();
+			expect(entry.d4).toBeDefined();
+		}
+		expect(server.rows.some((entry: VideoQueueRow) => entry.cells?.held.length)).toBe(true);
 	});
 });
 
