@@ -8,6 +8,7 @@ import {
 	selectableValue,
 	validateDerivedVideoDraft,
 } from "../../src/lib/shared/video-studio/derived-video";
+import { formDims, type PriceForm, priceFormFor } from "../pricing/providers/poyo/forms";
 import { modelPages, modelPageUrl, shapeQuote } from "./bind-pages";
 import { coverage } from "./coverage";
 import {
@@ -29,6 +30,7 @@ import {
 	videoComposerPath,
 	videoQueuePath,
 } from "./queue";
+import { priceBinding } from "./queue-build";
 import catalogSource from "./sources/poyo-ec73207.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
@@ -640,4 +642,50 @@ test("wan2.5 is verified for free text: offered alone, its silent fields keep th
 	expect(pickerRows(rows).find((entry) => entry.model === "wan2.5-text-to-video")?.queue).toEqual([
 		"text-to-video",
 	]);
+});
+
+describe("price bindings", () => {
+	const tableKinds = ["per-request-table", "per-second-table"];
+	const alwaysSent = (entry: (typeof queued)[number], wire: string) =>
+		Object.hasOwn(entry.fixed ?? {}, wire) ||
+		entry.fields.some((field) => field.wire === wire && !field.optional);
+
+	test("each table-kind row binds its form's levels, and the request always sends each one", () => {
+		expect(queued.length).toBeGreaterThan(0);
+		for (const entry of queued) {
+			const form = priceFormFor(entry.key.model);
+			if (!form || !tableKinds.includes(form.kind)) {
+				expect([entry.key.model, entry.price]).toEqual([entry.key.model, undefined]);
+				continue;
+			}
+			const dims = formDims(form);
+			expect([entry.key.model, entry.price]).toEqual([
+				entry.key.model,
+				{ dims, ...(form.seconds && { seconds: form.seconds }) },
+			]);
+			for (const wire of [...dims, ...(form.seconds ? [form.seconds] : [])])
+				expect([entry.key.model, wire, alwaysSent(entry, wire)]).toEqual([
+					entry.key.model,
+					wire,
+					true,
+				]);
+		}
+	});
+
+	test("a level the request may leave out leaves the row unbound, with its reason", () => {
+		const form = priceFormFor("seedance-2") as PriceForm;
+		const fields = [
+			{ wire: "resolution", kind: "enum", values: ["480p"], optional: true },
+		] as const;
+		expect(priceBinding(form, fields, {})).toBe(
+			"Its price reads resolution, which the request may leave out.",
+		);
+		expect(priceBinding(form, [{ ...fields[0], optional: undefined }], {})).toBe(
+			"Its price reads duration, which the request may leave out.",
+		);
+		expect(priceBinding(form, [], { resolution: "480p", duration: 5 })).toEqual({
+			dims: ["resolution"],
+			seconds: "duration",
+		});
+	});
 });

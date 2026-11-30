@@ -367,7 +367,8 @@ async function act(queue: boolean, replay?: string) {
 						operationKey: derivedRow.key,
 						count: 1,
 						retryLimit: 0,
-						acceptUnknown: queue && acceptTerms,
+						// Consent to an unknown price only when the reviewed quote is unknown.
+						acceptUnknown: queue && acceptTerms && reviewed?.quote.status === "unknown",
 						...(queue && { token: reviewed?.token }),
 						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
 					}

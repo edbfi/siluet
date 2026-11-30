@@ -1,13 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import bundledV2 from "../../../../pricing/v2/poyo.json";
 import h3Fixture from "../../../../tests/fixtures/h3-rate.v2.json";
+import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
 import { poyoV1Feed, poyoV2Feed } from "../../../../tests/fixtures/poyo-v2-feed";
+import { canonicalJson } from "../../server/services/pricing/local-feed";
+import { queueRows } from "../media-catalog/image-queue";
+import { estimateDerivedPrice } from "./derived-estimate";
 import { estimatePrice, type PriceInput } from "./estimate";
 import { decodePricingFeed } from "./feed";
 import {
 	decodePoyoPricingFeed,
+	decodePoyoRate,
 	decodePoyoV2Feed,
+	decodeUnfamiliarRate,
 	isPerSecondRate,
+	isTableRate,
 	isTierRate,
 	poyoFeedExpiryMs,
 	poyoTierKey,
@@ -243,4 +250,104 @@ test("resolution tiers decode in their exact shape and anything else stays unquo
 	expect(isTierRate(feed.rates.empty)).toBe(false);
 	expect(isTierRate(feed.rates.extra)).toBe(false);
 	expect(poyoTierKey("480*832")).toBe("480x832");
+});
+
+describe("price tables", () => {
+	const derived = derivedFixture.rates as Readonly<Record<string, { kind: string }>>;
+	const tableKeys = Object.keys(derived).filter((key) => derived[key].kind.endsWith("-table"));
+	const shippedKinds = Object.keys(derived).filter(
+		(key) => !tableKeys.includes(key) && !["z-image", "seedream-5.5"].includes(key),
+	);
+
+	test("the fixture holds 40 derived rates: 34 tables and 6 in shipped kinds", () => {
+		expect(tableKeys).toHaveLength(34);
+		expect(shippedKinds).toHaveLength(6);
+	});
+
+	test("1-, 2- and 3-level tables decode, and the 40-rate feed decodes unchanged", () => {
+		const decoded = decodePoyoV2Feed(derivedFixture);
+		if (!decoded) throw new Error("The 40-rate fixture must decode.");
+		expect(canonicalJson(decoded)).toBe(canonicalJson(derivedFixture));
+		for (const key of ["veo3.1-fast", "pixverse-v6-max", "seedance-1.5-pro"])
+			expect([key, isTableRate(decoded.rates[key])]).toEqual([key, true]);
+		for (const key of tableKeys)
+			expect([key, isTableRate(decoded.rates[key])]).toEqual([key, true]);
+	});
+
+	test("four levels inside a table (depth 5) make the rate, and so the feed, undecodable", () => {
+		const deep = { kind: "per-request-table", table: { a: { b: { c: { d: "1" } } } } };
+		expect(decodePoyoRate(deep)).toBeUndefined();
+		expect(decodeUnfamiliarRate(deep)).toBeUndefined();
+		expect(decodePoyoV2Feed(withRates({ deep }))).toBeUndefined();
+	});
+
+	test.each([
+		["mixed depth", { "720p": "1", "1080p": { "5": "2" } }],
+		["a zero leaf", { "720p": "0" }],
+		["an empty table", {}],
+		["an empty level", { "720p": {} }],
+		["keys that collide under case folding", { "4k": "1", "4K": "2" }],
+	])("%s stays an unfamiliar, unquotable rate", (_, table) => {
+		for (const kind of ["per-request-table", "per-second-table"]) {
+			const rate = { kind, table };
+			const feed = decodePoyoV2Feed(withRates({ rate }));
+			if (!feed) throw new Error("An unfamiliar rate keeps the feed.");
+			expect<unknown>(feed.rates.rate).toEqual(rate);
+			expect(isTableRate(feed.rates.rate)).toBe(false);
+		}
+	});
+
+	test("an extra field beside the table stays unfamiliar", () => {
+		const rate = { kind: "per-second-table", table: { "720p": "1" }, extra: "2" };
+		const feed = decodePoyoV2Feed(withRates({ rate }));
+		expect(feed && isTableRate(feed.rates.rate)).toBe(false);
+	});
+});
+
+describe("an older reader", () => {
+	const derived = derivedFixture.rates as Readonly<Record<string, Record<string, unknown>>>;
+
+	test("keeps each table rate through the unfamiliar-rate grammar, unchanged", () => {
+		const tables = Object.entries(derived).filter(([, rate]) =>
+			String(rate.kind).endsWith("-table"),
+		);
+		expect(tables).toHaveLength(34);
+		for (const [key, rate] of tables)
+			expect<unknown>([key, decodeUnfamiliarRate(rate)]).toEqual([key, rate]);
+		// seedance-1.5-pro's three dimensions sit exactly at the four-level limit.
+		expect<unknown>(decodeUnfamiliarRate(derived["seedance-1.5-pro"])).toEqual(
+			derived["seedance-1.5-pro"],
+		);
+	});
+
+	test("quotes the 6 shipped-kind rates from the draft options it sends, at the pinned prices", () => {
+		const feed = decodePoyoV2Feed(derivedFixture);
+		if (!feed) throw new Error("The 40-rate fixture must decode.");
+		const rows = Object.fromEntries(queueRows.map((row) => [row.rateKey, row]));
+		const now = Date.parse(feed.confirmedAt) + 1000;
+		// The pinned billing blocks at ec73207: credits per request, or the tier at zero references.
+		const expected: [string, Record<string, unknown>, string][] = [
+			["recraft-v4.1", { size: "1:1" }, "7"],
+			["recraft-v4.1-flash", { size: "1:1" }, "1.4"],
+			["recraft-v4.1-pro", { size: "1:1" }, "42"],
+			["gpt-image-2.5-fixed", { resolution: "1K", size: "1:1", version: "flare" }, "1.7"],
+			["gpt-image-2.5-fixed", { resolution: "4K", size: "1:1", version: "flare" }, "8"],
+			["kling-4.0-image", { resolution: "2K", size: "auto" }, "13"],
+			["kling-4.0-image", { resolution: "4K", size: "auto" }, "19"],
+			["grok-imagine-image-quality", { aspect_ratio: "1:1", resolution: "1K" }, "8"],
+			["grok-imagine-image-quality", { aspect_ratio: "1:1", resolution: "2K" }, "11"],
+		];
+		for (const [model, options, credits] of expected) {
+			const row = rows[model];
+			if (!row) throw new Error(`${model} is not a queue row.`);
+			expect(["per-request", "per-image-by-resolution"]).toContain(feed.rates[model].kind);
+			const basis = {
+				revision: feed.revision,
+				feedSha256: "0".repeat(64),
+				digests: { [model]: row.basis },
+			};
+			const quote = estimateDerivedPrice({ poyo: feed, poyoBasis: basis }, row, options, now);
+			expect([model, quote]).toMatchObject([model, { status: "known", perRequest: credits }]);
+		}
+	});
 });

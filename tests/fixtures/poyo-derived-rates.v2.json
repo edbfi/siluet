@@ -1,0 +1,462 @@
+{
+	"version": 2,
+	"provider": "poyo",
+	"revision": "053ca474056180b7423657dc6597cb1aaf5f2c0f",
+	"sourceDate": "2026-11-29T01:48:11Z",
+	"confirmedAt": "2026-11-29T14:27:12Z",
+	"rates": {
+		"z-image": {
+			"credits": "2",
+			"kind": "per-request"
+		},
+		"seedream-5.5": {
+			"kind": "per-image-with-references",
+			"perReference": "1.6",
+			"resolutions": {
+				"1.5K": "4",
+				"1K": "4",
+				"2K": "7"
+			}
+		},
+		"flux-3-max/text-to-video": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "58",
+				"720p": "34"
+			}
+		},
+		"flux-3/text-to-video": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "58",
+				"720p": "34"
+			}
+		},
+		"gemini-omni-1.1-flash": {
+			"kind": "per-request-table",
+			"table": {
+				"360p": {
+					"4": "45",
+					"6": "60",
+					"8": "75",
+					"10": "90"
+				},
+				"720p": {
+					"4": "45",
+					"6": "60",
+					"8": "75",
+					"10": "90"
+				},
+				"1080p": {
+					"4": "45",
+					"6": "60",
+					"8": "75",
+					"10": "90"
+				},
+				"4k": {
+					"4": "105",
+					"6": "120",
+					"8": "135",
+					"10": "150"
+				}
+			}
+		},
+		"gemini-omni-1.2-flash": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "24.58",
+				"360p": "5.46",
+				"4k": "49.14",
+				"720p": "16.38"
+			}
+		},
+		"gpt-image-2.5-fixed": {
+			"kind": "per-image-by-resolution",
+			"resolutions": {
+				"1K": "1.7",
+				"2K": "6",
+				"4K": "8"
+			}
+		},
+		"grok-imagine-image-2.0": {
+			"kind": "per-request-table",
+			"table": {
+				"1K": {
+					"low": "8",
+					"medium": "12"
+				},
+				"2K": {
+					"low": "12",
+					"medium": "16"
+				}
+			}
+		},
+		"grok-imagine-image-quality": {
+			"kind": "per-image-by-resolution",
+			"resolutions": {
+				"1K": "8",
+				"2K": "11"
+			}
+		},
+		"grok-imagine-video-1.5": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "45",
+				"480p": "14.5",
+				"720p": "25"
+			}
+		},
+		"h3-max-turbo": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "16",
+				"480p": "5",
+				"768p": "8"
+			}
+		},
+		"happy-horse": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "32",
+				"720p": "16"
+			}
+		},
+		"happy-horse-1.1": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "28",
+				"720p": "22"
+			}
+		},
+		"ideogram-v4.5": {
+			"kind": "per-request-table",
+			"table": {
+				"high": "44",
+				"low": "6",
+				"medium": "12"
+			}
+		},
+		"kling-4.0-flash": {
+			"kind": "per-second-table",
+			"table": {
+				"720p": "18.8"
+			}
+		},
+		"kling-4.0-image": {
+			"kind": "per-image-by-resolution",
+			"resolutions": {
+				"2K": "13",
+				"4K": "19",
+				"8K": "32"
+			}
+		},
+		"ltx-2.5-fast": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "26",
+				"1440p": "38",
+				"4k": "60",
+				"720p": "18"
+			}
+		},
+		"ltx-2.5-pro": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "34",
+				"720p": "24"
+			}
+		},
+		"omni-flash": {
+			"kind": "per-request-table",
+			"table": {
+				"720p": {
+					"4": "120",
+					"6": "150",
+					"8": "200",
+					"10": "220"
+				},
+				"1080p": {
+					"4": "120",
+					"6": "150",
+					"8": "200",
+					"10": "220"
+				},
+				"4k": {
+					"4": "250",
+					"6": "300",
+					"8": "350",
+					"10": "450"
+				}
+			}
+		},
+		"pixverse-v6-max": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": {
+					"false": "17.6",
+					"true": "22.4"
+				},
+				"360p": {
+					"false": "4.8",
+					"true": "7.2"
+				},
+				"540p": {
+					"false": "7.2",
+					"true": "8.8"
+				},
+				"720p": {
+					"false": "8.8",
+					"true": "12"
+				}
+			}
+		},
+		"recraft-v4.1": {
+			"kind": "per-request",
+			"credits": "7"
+		},
+		"recraft-v4.1-flash": {
+			"kind": "per-request",
+			"credits": "1.4"
+		},
+		"recraft-v4.1-pro": {
+			"kind": "per-request",
+			"credits": "42"
+		},
+		"runway-gen-4.5": {
+			"kind": "per-request-table",
+			"table": {
+				"5": "75",
+				"10": "150"
+			}
+		},
+		"seedance-1.0-pro": {
+			"kind": "per-request-table",
+			"table": {
+				"1080p": {
+					"5": "43",
+					"10": "86"
+				},
+				"720p": {
+					"5": "21",
+					"10": "42"
+				}
+			}
+		},
+		"seedance-1.5-pro": {
+			"kind": "per-request-table",
+			"table": {
+				"false": {
+					"1080p": {
+						"4": "40",
+						"8": "70",
+						"12": "100"
+					},
+					"480p": {
+						"4": "9",
+						"8": "18",
+						"12": "21"
+					},
+					"720p": {
+						"4": "16",
+						"8": "32",
+						"12": "42"
+					}
+				},
+				"true": {
+					"1080p": {
+						"4": "40",
+						"8": "70",
+						"12": "100"
+					},
+					"480p": {
+						"4": "18",
+						"8": "36",
+						"12": "42"
+					},
+					"720p": {
+						"4": "32",
+						"8": "64",
+						"12": "84"
+					}
+				}
+			}
+		},
+		"seedance-2": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "90",
+				"480p": "20",
+				"4k": "200",
+				"720p": "40"
+			}
+		},
+		"seedance-2-fast": {
+			"kind": "per-second-table",
+			"table": {
+				"480p": "14",
+				"720p": "28"
+			}
+		},
+		"seedance-2-mini": {
+			"kind": "per-second-table",
+			"table": {
+				"480p": "10",
+				"720p": "24"
+			}
+		},
+		"seedance-2.5": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "114",
+				"480p": "28",
+				"4k": "251",
+				"720p": "63"
+			}
+		},
+		"seedance-2.5-flash": {
+			"kind": "per-second-table",
+			"table": {
+				"480p": "18.5",
+				"720p": "41"
+			}
+		},
+		"veo3.1-fast": {
+			"kind": "per-request-table",
+			"table": {
+				"1080p": "36",
+				"4k": "60",
+				"720p": "36"
+			}
+		},
+		"veo3.1-fast-official": {
+			"kind": "per-second-table",
+			"table": {
+				"720p": {
+					"false": "10",
+					"true": "15"
+				},
+				"1080p": {
+					"false": "10",
+					"true": "15"
+				},
+				"4k": {
+					"false": "30",
+					"true": "35"
+				}
+			}
+		},
+		"veo3.1-lite": {
+			"kind": "per-request-table",
+			"table": {
+				"1080p": "20",
+				"4k": "30",
+				"720p": "20"
+			}
+		},
+		"veo3.1-lite-official": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": {
+					"false": "6",
+					"true": "9.6"
+				},
+				"720p": {
+					"false": "3.6",
+					"true": "6"
+				}
+			}
+		},
+		"veo3.1-quality": {
+			"kind": "per-request-table",
+			"table": {
+				"1080p": "200",
+				"4k": "400",
+				"720p": "200"
+			}
+		},
+		"veo3.1-quality-official": {
+			"kind": "per-second-table",
+			"table": {
+				"720p": {
+					"false": "24",
+					"true": "48"
+				},
+				"1080p": {
+					"false": "24",
+					"true": "48"
+				},
+				"4k": {
+					"false": "48",
+					"true": "72"
+				}
+			}
+		},
+		"wan2.5-text-to-video": {
+			"kind": "per-request-table",
+			"table": {
+				"1080x1920": {
+					"5": "90",
+					"10": "180"
+				},
+				"1280x720": {
+					"5": "60",
+					"10": "120"
+				},
+				"1920x1080": {
+					"5": "90",
+					"10": "180"
+				},
+				"480x832": {
+					"5": "30",
+					"10": "60"
+				},
+				"720x1280": {
+					"5": "60",
+					"10": "120"
+				},
+				"832x480": {
+					"5": "30",
+					"10": "60"
+				}
+			}
+		},
+		"wan2.6-text-to-video": {
+			"kind": "per-request-table",
+			"table": {
+				"1080p": {
+					"5": "120",
+					"10": "240",
+					"15": "360"
+				},
+				"720p": {
+					"5": "80",
+					"10": "160",
+					"15": "240"
+				}
+			}
+		},
+		"wan2.7-text-to-video": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "18",
+				"720p": "12"
+			}
+		},
+		"wan3.0-prime-text-to-video": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "56",
+				"480p": "13.6",
+				"720p": "28"
+			}
+		},
+		"wan3.0-text-to-video": {
+			"kind": "per-second-table",
+			"table": {
+				"1080p": "40",
+				"480p": "10",
+				"720p": "20"
+			}
+		}
+	}
+}

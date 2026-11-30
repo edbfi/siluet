@@ -1,0 +1,367 @@
+// Every derived table row quotes, from the request body it builds, what Poyo.ai's pinned billing
+// block computes, at every combination the composer offers. The oracle reads the billing blocks of
+// the pinned catalog and nothing of the collector's forms; it holds its own copy only of the three
+// mappings no billing block states, each with the page line it is copied from.
+import { describe, expect, test } from "bun:test";
+import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import { poyoV1Feed } from "../../../../tests/fixtures/poyo-v2-feed";
+import { videoQueueRows } from "../../server/providers/poyo/video-queue";
+import {
+	buildDerivedTemplate,
+	createDerivedDraft,
+	validateDerivedDraft,
+} from "../image-studio/derived";
+import { queueRows } from "../media-catalog/image-queue";
+import type { QueueField, QueueRow } from "../media-catalog/queue-row";
+import {
+	buildDerivedVideoBody,
+	createDerivedVideoDraft,
+	validateDerivedVideoDraft,
+} from "../video-studio/derived-video";
+import { estimateDerivedPrice } from "./derived-estimate";
+import { decodePricingFeed, pricingMaxAgeMs } from "./feed";
+import type { PricingFeeds } from "./feeds";
+import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "./poyo-feed";
+
+type Input = Readonly<Record<string, unknown>>;
+const billing = (model: string): unknown =>
+	pinned.entries.find(({ model_id }) => model_id === model)?.billing;
+/** The value at a path of keys in a billing block, or undefined. */
+const at = (node: unknown, ...keys: unknown[]): unknown =>
+	keys.reduce<unknown>(
+		(value, key) =>
+			value && typeof value === "object"
+				? (value as Record<string, unknown>)[String(key)]
+				: undefined,
+		node,
+	);
+
+// https://poyo.ai/models/veo-3-1-official/llms.txt at SHA-256 6f132d3e…74b6, read 2026-11-29:
+// "- 720p - 1080p - no audio: 10 credits ($0.050) per second"
+// "- 4K - no audio: 30 credits ($0.150) per second"
+const veoGroup: Readonly<Record<string, string>> = {
+	"720p": "standard",
+	"1080p": "standard",
+	"4k": "4k",
+};
+// https://poyo.ai/models/happy-horse/llms.txt at SHA-256 34b220fb…dfae8, read 2026-11-29:
+// "- 720p: 16 credits ($0.080) per second"
+// "- 720p - video edit: 32 credits ($0.160) per second"
+const happyHorseMode = "generate";
+// https://poyo.ai/models/wan-2-5/llms.txt at SHA-256 c6e76aed…2cca, read 2026-11-29:
+// "- 480p or 832x480 - 5s: 30 credits ($0.150) per video": `size` is the `aspect_ratio` preset.
+const wanSize = (input: Input) => input.aspect_ratio;
+
+/** A decimal times a whole count, exactly, as text with no trailing zeros. */
+function times(rate: unknown, count: unknown = 1): string | undefined {
+	if (typeof rate !== "number" || typeof count !== "number") return;
+	const [whole, fraction = ""] = String(rate).split(".");
+	const units = BigInt(whole + fraction) * BigInt(count);
+	const digits = units.toString().padStart(fraction.length + 1, "0");
+	const head = digits.slice(0, digits.length - fraction.length);
+	const tail = digits.slice(digits.length - fraction.length).replace(/0+$/, "");
+	return tail ? `${head}.${tail}` : head;
+}
+
+const perSecondByResolution = [
+	"h3-max-turbo",
+	"happy-horse-1.1",
+	"wan2.7-text-to-video",
+	"wan3.0-text-to-video",
+	"wan3.0-prime-text-to-video",
+	"flux-3/text-to-video",
+	"flux-3-max/text-to-video",
+	"ltx-2.5-fast",
+	"ltx-2.5-pro",
+	"gemini-omni-1.2-flash",
+	"grok-imagine-video-1.5",
+];
+const withoutVideo = [
+	"seedance-2",
+	"seedance-2-fast",
+	"seedance-2-mini",
+	"seedance-2.5",
+	"seedance-2.5-flash",
+	"kling-4.0-flash",
+];
+
+/** What the pinned billing block charges for this text request, or undefined where it has no cell. */
+function oracle(model: string, input: Input): string | undefined {
+	const b = billing(model);
+	const resolution = input.resolution as string;
+	const duration = input.duration as number;
+	// A text request sends no input video and no references.
+	for (const field of ["video_url", "video_urls", "reference_video_urls", "image_urls"])
+		if (Object.hasOwn(input, field)) return;
+	if (perSecondByResolution.includes(model)) {
+		const rates =
+			at(b, "resolution_credits") ??
+			at(b, "resolution_credit_rates") ??
+			at(b, "resolution_credits_per_second");
+		return times(at(rates, resolution), duration);
+	}
+	if (withoutVideo.includes(model))
+		return times(at(b, "credit_rules", resolution, "without_video"), duration);
+	switch (model) {
+		case "happy-horse":
+			return times(at(b, "price_table", happyHorseMode, resolution), duration);
+		case "veo3.1-fast-official":
+		case "veo3.1-quality-official":
+			return times(at(b, "price_table", veoGroup[resolution], input.sound), duration);
+		case "veo3.1-lite-official":
+			return times(at(b, "price_table", resolution, input.sound), duration);
+		case "pixverse-v6-max": {
+			// "false is silent, true is native audio"
+			const audio = input.audio === true ? "audio" : input.audio === false ? "silent" : "";
+			return times(at(b, "audio_resolution_credits_per_second", resolution, audio), duration);
+		}
+		case "veo3.1-fast":
+		case "veo3.1-quality":
+		case "veo3.1-lite":
+			return times(at(b, "resolution_credits", resolution));
+		case "runway-gen-4.5":
+			return times(at(b, "duration_credits", duration));
+		case "seedance-1.0-pro":
+		case "wan2.6-text-to-video":
+			return times(at(b, "price_table", resolution, duration));
+		case "wan2.5-text-to-video":
+			return times(at(b, "price_table", wanSize(input), duration));
+		case "omni-flash":
+		case "gemini-omni-1.1-flash": {
+			// has_video_input is false; "4k for 4K output; standard for … 720p or 1080p".
+			const standard =
+				String(at(b, "parameters", "resolution_group")).split("standard for ")[1] ?? "";
+			const group = resolution === "4k" ? "4k" : standard.includes(resolution) ? "standard" : "";
+			return times(at(b, "price_table", "false", group, duration));
+		}
+		case "seedance-1.5-pro":
+			return times(at(b, "price_table", input.generate_audio, resolution, duration));
+		case "recraft-v4.1":
+		case "recraft-v4.1-flash":
+		case "recraft-v4.1-pro":
+			return times(at(b, "credits"));
+		case "gpt-image-2.5-fixed":
+			// One output image; references are not charged, and a text request sends none.
+			return times(at(b, "price_table", resolution), at(b, "output_images"));
+		case "kling-4.0-image":
+		case "grok-imagine-image-quality":
+			return times(at(b, "resolution_credits", resolution), input.n);
+		case "grok-imagine-image-2.0":
+			return times(at(b, "price_table", resolution, input.quality), input.n);
+		case "ideogram-v4.5":
+			return times(at(b, "quality_credits", input.quality), input.n);
+	}
+	throw new Error(`The oracle has no rule for ${model}.`);
+}
+
+const feed = decodePoyoV2Feed(derivedFixture) as PoyoPricingFeedV2;
+const now = Date.parse(feed.confirmedAt) + 1000;
+const feedsFor = (row: Pick<QueueRow, "rateKey" | "basis">): PricingFeeds => ({
+	poyo: feed,
+	poyoBasis: {
+		revision: feed.revision,
+		feedSha256: "0".repeat(64),
+		digests: row.rateKey ? { [row.rateKey]: row.basis } : {},
+	},
+});
+
+/** Every value of each field the composer offers, crossed: the drafts to try. */
+function combinations(fields: readonly QueueField[]): Record<string, unknown>[] {
+	let drafts: Record<string, unknown>[] = [{}];
+	for (const field of fields) {
+		if (field.optional) continue;
+		const values =
+			field.kind === "boolean"
+				? [false, true]
+				: field.kind === "integer"
+					? Array.from(
+							{ length: (field.max as number) - (field.min as number) + 1 },
+							(_, index) => (field.min as number) + index,
+						)
+					: field.kind === "enum"
+						? [...(field.values ?? [])]
+						: [];
+		if (!values.length) continue;
+		drafts = drafts.flatMap((draft) => values.map((value) => ({ ...draft, [field.wire]: value })));
+	}
+	return drafts;
+}
+
+// The 40 derived rates the fixture holds, read off the pinned billing blocks.
+const tableModels = Object.keys(derivedFixture.rates).filter(
+	(key) => key !== "z-image" && key !== "seedream-5.5",
+);
+
+test("every queued derived table or form row quotes the pinned billing at each offered combination", () => {
+	let checked = 0;
+	const seen = new Set<string>();
+	for (const row of videoQueueRows) {
+		if (!row.rateKey || !tableModels.includes(row.rateKey)) continue;
+		const start = createDerivedVideoDraft(row, "A".repeat(row.prompt.min));
+		let offered = 0;
+		for (const options of combinations(row.fields)) {
+			const validated = validateDerivedVideoDraft(row, {
+				...start,
+				options: { ...start.options, ...options },
+			});
+			if (!validated.ok) continue;
+			offered++;
+			const { input } = buildDerivedVideoBody(row, validated.draft);
+			const expected = oracle(row.key.model, input);
+			const quote = estimateDerivedPrice(feedsFor(row), row, input, now);
+			expect([row.key.model, input, quote]).toMatchObject([
+				row.key.model,
+				input,
+				expected === undefined
+					? { status: "unknown", reason: "unsupported-input" }
+					: { status: "known", perRequest: expected },
+			]);
+			checked++;
+		}
+		expect([row.key.model, offered > 0]).toEqual([row.key.model, true]);
+		seen.add(row.key.model);
+	}
+	for (const row of queueRows) {
+		if (row.key.operation !== "text-to-image" || !row.rateKey || !tableModels.includes(row.rateKey))
+			continue;
+		const start = createDerivedDraft(row, "A".repeat(row.prompt.min));
+		for (const options of combinations(row.fields)) {
+			const validated = validateDerivedDraft(row, {
+				...start,
+				options: { ...start.options, ...options },
+			});
+			if (!validated.ok) continue;
+			const { input } = buildDerivedTemplate(row, validated.draft).body;
+			const expected = oracle(row.key.model, input);
+			const quote = estimateDerivedPrice(feedsFor(row), row, input, now);
+			expect([row.key.model, input, quote]).toMatchObject([
+				row.key.model,
+				input,
+				expected === undefined
+					? { status: "unknown", reason: "unsupported-input" }
+					: { status: "known", perRequest: expected },
+			]);
+			checked++;
+		}
+		seen.add(row.key.model);
+	}
+	expect(checked).toBeGreaterThan(1000);
+	// Every queued row whose rate the fixture holds was checked.
+	const queued = [...videoQueueRows, ...queueRows].flatMap(({ rateKey }) =>
+		rateKey && tableModels.includes(rateKey) ? [rateKey] : [],
+	);
+	expect([...seen].sort()).toEqual([...new Set(queued)].sort());
+});
+
+const videoRow = (model: string) => {
+	const row = videoQueueRows.find(({ key }) => key.model === model);
+	if (!row) throw new Error(`${model} is not a queued video row.`);
+	return row;
+};
+const quoteOf = (
+	row: Parameters<typeof estimateDerivedPrice>[1],
+	input: Input,
+	from = feedsFor(row),
+) => estimateDerivedPrice(from, row, input, now);
+
+test.each<[string, Input, string]>([
+	["gemini-omni-1.2-flash", { resolution: "360p", duration: 15 }, "81.9"],
+	["wan3.0-prime-text-to-video", { resolution: "480p", duration: 30 }, "408"],
+	["veo3.1-fast", { resolution: "720p", duration: 8 }, "36"],
+	["seedance-2", { resolution: "480p", duration: 5 }, "100"],
+	// Booleans, integers, case and the `*` normalisation reach the table's keys.
+	["seedance-1.5-pro", { generate_audio: true, resolution: "720P", duration: 8 }, "64"],
+	["wan2.5-text-to-video", { aspect_ratio: "832*480", duration: 10 }, "60"],
+])("%s quotes exact decimals from the body: %o = %s", (model, input, credits) => {
+	expect(quoteOf(videoRow(model), input)).toMatchObject({ status: "known", perRequest: credits });
+});
+
+// G7 holds veo3.1-lite-official for its WebM example output; this runs again once it queues.
+test.skipIf(!videoQueueRows.some(({ key }) => key.model === "veo3.1-lite-official"))(
+	"veo3.1-lite-official quotes 76.8 for 8 s at 1080p with sound",
+	() => {
+		const row = videoRow("veo3.1-lite-official");
+		const input = { resolution: "1080p", sound: true, duration: 8 };
+		expect(quoteOf(row, input)).toMatchObject({ status: "known", perRequest: "76.8" });
+	},
+);
+
+test("a row's fixed value reaches the quote: the draft lacks it, the built body sends it", () => {
+	const row = videoRow("seedance-2");
+	const fixed = {
+		...row,
+		fields: row.fields.filter(({ wire }) => wire !== "resolution"),
+		fixed: { ...row.fixed, resolution: "720p" },
+	};
+	const draft = { ...createDerivedVideoDraft(fixed, "A lighthouse"), options: { duration: 5 } };
+	expect(draft.options).not.toHaveProperty("resolution");
+	const { input } = buildDerivedVideoBody(fixed, draft);
+	expect(input.resolution).toBe("720p");
+	expect(quoteOf(fixed, input)).toMatchObject({ status: "known", perRequest: "200" });
+	expect(quoteOf(fixed, draft.options)).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-input",
+	});
+});
+
+describe("an unknown quote, with its reason", () => {
+	const row = videoRow("seedance-2");
+	const input = { resolution: "480p", duration: 5 };
+	const reason = (value: ReturnType<typeof estimateDerivedPrice>) =>
+		value.status === "unknown" ? value.reason : value.perRequest;
+
+	test("a stale or foreign basis, a v1 feed and an expired feed", () => {
+		const feeds = feedsFor(row);
+		const basis = feeds.poyoBasis as NonNullable<PricingFeeds["poyoBasis"]>;
+		const stale = {
+			...feeds,
+			poyoBasis: { ...basis, digests: { [row.rateKey as string]: "1".repeat(64) } },
+		};
+		const foreign = { ...feeds, poyoBasis: { ...basis, revision: "a".repeat(40) } };
+		const v1 = { ...feeds, poyo: decodePricingFeed(poyoV1Feed) };
+		expect(reason(quoteOf(row, input, stale))).toBe("rate-unavailable");
+		expect(reason(quoteOf(row, input, foreign))).toBe("rate-unavailable");
+		expect(reason(quoteOf(row, input, v1 as PricingFeeds))).toBe("rate-unavailable");
+		const expired = Date.parse(feed.confirmedAt) + pricingMaxAgeMs;
+		expect(reason(estimateDerivedPrice(feeds, row, input, expired))).toBe("expired-feed");
+	});
+
+	test("a price binding that disagrees with the rate", () => {
+		const recraft = queueRows.find(({ rateKey }) => rateKey === "recraft-v4.1") as QueueRow;
+		const cases: [Parameters<typeof estimateDerivedPrice>[1], string][] = [
+			// A depth mismatch: two bound fields on a one-level table.
+			[
+				{ ...row, price: { dims: ["resolution", "duration"], seconds: "duration" } },
+				"rate-unavailable",
+			],
+			// A table rate with no binding, a per-second table bound per request, and a shipped
+			// kind with a binding.
+			[{ ...row, price: undefined }, "rate-unavailable"],
+			[{ ...row, price: { dims: ["resolution"] } }, "rate-unavailable"],
+			[{ ...recraft, price: { dims: ["size"] } }, "rate-unavailable"],
+		];
+		for (const [bound, expected] of cases)
+			expect(reason(quoteOf(bound, { ...input, size: "1:1" }, feedsFor(bound)))).toBe(expected);
+		const veo = videoRow("veo3.1-fast");
+		expect(
+			reason(quoteOf({ ...veo, price: { dims: ["resolution"], seconds: "duration" } }, input)),
+		).toBe("rate-unavailable");
+	});
+
+	test.each<[string, Input]>([
+		["a non-scalar value", { resolution: { value: "480p" }, duration: 5 }],
+		["an array value", { resolution: ["480p"], duration: 5 }],
+		["NaN", { resolution: Number.NaN, duration: 5 }],
+		["a missing bound field", { duration: 5 }],
+		["an unpublished cell", { resolution: "8k", duration: 5 }],
+		["fractional seconds", { resolution: "480p", duration: 4.5 }],
+		["zero seconds", { resolution: "480p", duration: 0 }],
+		["negative seconds", { resolution: "480p", duration: -5 }],
+		["unsafe seconds", { resolution: "480p", duration: 2 ** 60 }],
+		["seconds as text", { resolution: "480p", duration: "5" }],
+		["missing seconds", { resolution: "480p" }],
+	])("%s is unsupported input", (_, value) => {
+		expect(reason(quoteOf(row, value))).toBe("unsupported-input");
+	});
+});

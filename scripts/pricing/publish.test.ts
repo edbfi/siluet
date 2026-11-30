@@ -9,6 +9,7 @@ import { decodePricingFeed } from "../../src/lib/shared/pricing/feed.ts";
 import { decodePoyoV2Feed } from "../../src/lib/shared/pricing/poyo-feed.ts";
 import h3Fixture from "../../tests/fixtures/h3-rate.v2.json";
 import pair from "../../tests/fixtures/poyo-basis-pair.json";
+import derivedFixture from "../../tests/fixtures/poyo-derived-rates.v2.json";
 import {
 	poyoV1Feed as bundledV1,
 	poyoV2Feed as bundledV2,
@@ -701,6 +702,134 @@ describe("PoYo price basis publication", () => {
 		expect(head()).toBe(published);
 	});
 
+	describe("an undigested rate that only gains keys at the same revision", () => {
+		const shippedH3 = {
+			kind: "per-second-by-resolution",
+			resolutions: { "480p": "10", "768p": "16" },
+		};
+		const collectedH3 = h3Fixture.rates["h3-max"];
+		const boundRate = { kind: "per-request-by-resolution", resolutions: { "1K": "4" } } as const;
+		const boundDigests = { "z-image": "0".repeat(64), "kling-o3-image": "1".repeat(64) };
+		const published = {
+			...v2,
+			confirmedAt: yesterday,
+			rates: { ...v2.rates, "h3-max": shippedH3, "kling-o3-image": boundRate },
+		};
+		/** The branch as the last publish of `published` left it, with a basis that pairs. */
+		function seedPublished(feed: unknown = published, basis = basisFor(feed, boundDigests)) {
+			return seed({
+				[v1Path]: `${JSON.stringify(bundledV1)}\n`,
+				[v1LicensePath]: licenseText,
+				[v2Path]: `${JSON.stringify(feed)}\n`,
+				[v2LicensePath]: licenseText,
+				[basisPath]: `${canonicalJson(basis)}\n`,
+			});
+		}
+
+		test("one run carries a dropped bound rate and h3-max without 1080p, adds new keys, and a rerun publishes nothing", () => {
+			seedPublished();
+			const added = { kind: "per-request-table", table: { "720p": "36" } };
+			const candidate = {
+				...v2,
+				rates: { ...v2.rates, "h3-max": collectedH3, "veo3.1-fast": added },
+			};
+			const candidateDigests = { "z-image": "0".repeat(64), "veo3.1-fast": "2".repeat(64) };
+			const result = publish(candidate, license, basisFor(candidate, candidateDigests));
+			if (!result.success) throw new Error(result.err);
+			const feed = JSON.parse(show(v2Path));
+			expect(feed.rates).toEqual({
+				...v2.rates,
+				"h3-max": shippedH3,
+				"kling-o3-image": boundRate,
+				"veo3.1-fast": added,
+			});
+			const basis = JSON.parse(show(basisPath));
+			expect(basis.digests).toEqual({ ...boundDigests, "veo3.1-fast": "2".repeat(64) });
+			expect(basis.feedSha256).toBe(sha256(show(v2Path).trimEnd()));
+			expect(readFileSync(summary, "utf8")).toContain("h3-max");
+			expect(readFileSync(summary, "utf8")).toContain("kling-o3-image");
+			const decoded = decodePoyoV2Feed(feed);
+			const held = decodePoyoV2Feed(published);
+			if (!decoded || !held) throw new Error("The feeds must decode.");
+			expect(pricingFeedConflict(decoded, held)).toBeUndefined();
+			const head1 = head();
+			expect(publish(candidate, license, basisFor(candidate, candidateDigests)).out).toContain(
+				"PoYo pricing is unchanged.",
+			);
+			expect(head()).toBe(head1);
+		});
+
+		test("a new revision publishes 1080p with no carry", () => {
+			seedPublished();
+			const revised = {
+				...v2,
+				revision: newRevision,
+				sourceDate: newSource,
+				rates: { ...v2.rates, "h3-max": collectedH3 },
+			};
+			const result = publish(revised);
+			if (!result.success) throw new Error(result.err);
+			expect(JSON.parse(show(v2Path)).rates["h3-max"]).toEqual(collectedH3);
+			expect(JSON.parse(show(basisPath)).digests).toEqual(digests);
+		});
+
+		test.each<[string, Record<string, unknown>, Record<string, string>]>([
+			[
+				"a bound rate gaining a key",
+				{
+					"h3-max": shippedH3,
+					"kling-o3-image": { ...boundRate, resolutions: { "1K": "4", "2K": "6" } },
+				},
+				boundDigests,
+			],
+			[
+				"a candidate basis that digests h3-max",
+				{ "h3-max": collectedH3 },
+				{ "h3-max": "3".repeat(64) },
+			],
+			[
+				"a changed leaf",
+				{
+					"h3-max": {
+						kind: "per-second-by-resolution",
+						resolutions: { "480p": "11", "768p": "16", "1080p": "32" },
+					},
+				},
+				{},
+			],
+			[
+				"a dropped leaf",
+				{
+					"h3-max": {
+						kind: "per-second-by-resolution",
+						resolutions: { "480p": "10", "1080p": "32" },
+					},
+				},
+				{},
+			],
+			["h3-max turning unavailable", { "h3-max": { kind: "unavailable" } }, {}],
+			[
+				"a changed kind that keeps every leaf",
+				{ "h3-max": { kind: "per-second-table", resolutions: collectedH3.resolutions } },
+				{},
+			],
+		])("%s carries nothing and fails in order.jq", (_, changes, extra) => {
+			const seeded = seedPublished();
+			const candidate = {
+				...v2,
+				rates: { ...v2.rates, "kling-o3-image": boundRate, ...changes },
+			};
+			const result = publish(
+				candidate,
+				license,
+				basisFor(candidate, { ...boundDigests, ...extra }),
+			);
+			expect(result.success).toBe(false);
+			expect(result.err).toMatch(/changed an existing rate/);
+			expect(head()).toBe(seeded);
+		});
+	});
+
 	test("an invalid published basis stops the publisher", () => {
 		const published = seed({
 			[v1Path]: `${JSON.stringify(bundledV1)}\n`,
@@ -731,6 +860,11 @@ test("the TypeScript decoder and jq agree on v2 rate grammar", () => {
 		{ kind: "unavailable", a: "1" },
 		{ kind: "per-request", credits: "0" },
 		{ kind: "per-request", credits: "1" },
+		// G7b's tables: three levels decode, a fourth (depth 5) is rejected by both.
+		{ kind: "per-request-table", table: { a: { b: { c: "1" } } } },
+		{ kind: "per-request-table", table: { a: { b: { c: { d: "1" } } } } },
+		{ kind: "per-second-table", table: { "720p": "0" } },
+		{ kind: "per-second-table", table: { "720p": "1", "1080p": { "5": "2" } } },
 	];
 	for (const rate of cases) {
 		for (const key of ["h3-max", "kling-2.1/pro", "_bad"]) {
@@ -743,4 +877,15 @@ test("the TypeScript decoder and jq agree on v2 rate grammar", () => {
 			expect([key, rate, output.success]).toEqual([key, rate, Boolean(decodePoyoV2Feed(feed))]);
 		}
 	}
+});
+
+test("the unchanged publish-v2.jq accepts the 40-rate fixture as it is", () => {
+	const filter = resolve(import.meta.dir, "providers/poyo/publish-v2.jq");
+	const output = Bun.spawnSync(["jq", "-RsceS", "-L", import.meta.dir, "-f", filter], {
+		stdin: new TextEncoder().encode(JSON.stringify(derivedFixture)),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	if (!output.success) throw new Error(output.stderr.toString());
+	expect(output.stdout.toString()).toBe(`${canonicalJson(derivedFixture)}\n`);
 });

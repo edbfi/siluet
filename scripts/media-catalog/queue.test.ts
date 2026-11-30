@@ -54,8 +54,9 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	}
 	// G6's 25 closed-absent keys measured 48,303 bytes, so the cap rose to the next KiB above it;
 	// bria-rmbg-3.0's row brought it to 48,891 bytes, under it. T8's released custom ranges
-	// measured 51,182 bytes, so it rose to the next KiB above them.
-	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(50 * 1024);
+	// measured 51,182 bytes, so it rose to the next KiB above them. G7b's price bindings on the two
+	// image table rows measured 51,253 bytes, so it rose to the next KiB again.
+	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(51 * 1024);
 });
 
 test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
@@ -589,4 +590,14 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 	expect(built("mai-image-2.7").fixed).toBeUndefined();
 	for (const entry of projection.rows)
 		if (entry.key.model !== "kling-4.0-image") expect(entry.fixed).toBeUndefined();
+});
+
+test("the two image table rows bind their form's levels, and no other image row is bound", () => {
+	const bound = Object.fromEntries(
+		projection.rows.flatMap((row) => (row.price ? [[row.key.model, row.price]] : [])),
+	);
+	expect(bound).toEqual({
+		"grok-imagine-image-2.0": { dims: ["resolution", "quality"] },
+		"ideogram-v4.5": { dims: ["quality"] },
+	});
 });

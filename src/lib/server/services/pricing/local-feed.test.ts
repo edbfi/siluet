@@ -148,7 +148,10 @@ describe("confirmed PoYo v2 cache", () => {
 		const { "h3-max": _, ...withoutH3 } = current.rates;
 		const changed = {
 			...current.rates,
-			"h3-max": { kind: "per-second-by-resolution", resolutions: { "480p": "11", "768p": "16" } },
+			"h3-max": {
+				kind: "per-second-by-resolution",
+				resolutions: { "480p": "11", "768p": "16", "1080p": "32" },
+			},
 		};
 		expect(pricingFeedConflict({ ...current, rates: withoutH3 }, current)).toBe(
 			"revision conflict",
@@ -173,7 +176,7 @@ describe("confirmed PoYo v2 cache", () => {
 					...h3Fixture,
 					rates: {
 						"h3-max": {
-							resolutions: { "768p": "16", "480p": "10" },
+							resolutions: { "1080p": "32", "768p": "16", "480p": "10" },
 							kind: "per-second-by-resolution",
 						},
 						"seedream-5.5": {

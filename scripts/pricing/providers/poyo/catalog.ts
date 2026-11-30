@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import { isCreditRate } from "../../../../src/lib/shared/pricing/decimal.ts";
@@ -6,16 +7,21 @@ import { isPricingRecord, type PricingFeed } from "../../../../src/lib/shared/pr
 import {
 	type DerivedRate,
 	type PerSecondRate,
+	type PriceTable,
 	poyoRateKey,
 	poyoTierKey,
 } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
+import pageReviews from "../../../media-catalog/sources/page-reviews.json";
+import { type FormPage, type PriceForm, price, priceFormFor } from "./forms.ts";
 import h3Contract from "./h3-max-contract.json";
+import { unpricedFor } from "./unpriced.ts";
 
 const numberToken = Symbol("JSON number token");
 const resolutions = ["1K", "1.5K", "2K"] as const;
 const models = ["z-image", "seedream-5.5", "h3-max"] as const;
-// Siluet offers these H3 resolutions. 1080p stays pending qualification.
-const h3Resolutions = ["480p", "768p"] as const;
+// Every H3 Max resolution Poyo.ai bills and Siluet offers. At a revision already published
+// without 1080p, publish.sh keeps the published rate until the next revision.
+const h3Resolutions = ["480p", "768p", "1080p"] as const;
 
 type Model = (typeof models)[number];
 type Unavailable = { kind: "unavailable" };
@@ -30,8 +36,8 @@ export type ReportGap = (model: string, reason: string) => void;
 export function rateKeysOf(rows: readonly { rateKey: string | null }[]): string[] {
 	return [...new Set(rows.flatMap(({ rateKey }) => (rateKey === null ? [] : [rateKey])))];
 }
-/** The rate keys of the derived Queue rows, which `bun run catalog:derive` writes. */
-export const derivedRateKeys: readonly string[] = rateKeysOf(queueRows);
+/** The rate keys of the derived image and video Queue rows, which `bun run catalog:derive` writes. */
+export const derivedRateKeys: readonly string[] = rateKeysOf([...queueRows, ...videoQueueRows]);
 
 function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
 	return (
@@ -241,15 +247,12 @@ function seedreamRate(row: Record<string, unknown>): ModelRate<"seedream-5.5"> {
 }
 
 // Reviewed text-mode rule at the pinned revision: duration × per-second rate, with zero
-// reference tokens outside reference mode. Siluet publishes only the resolutions it offers.
+// reference tokens outside reference mode.
 function h3MaxRate(row: Record<string, unknown>): ModelRate<"h3-max"> {
 	const billing = row.billing;
 	if (!isPricingRecord(billing)) throw new ModelDrift("The catalog H3 Max billing is missing.");
 	const { resolution_credits_per_second: rates, ...rule } = billing;
-	if (
-		!matchesInputSchema(rule, h3Contract.billingRule) ||
-		!hasKeys(rates, [...h3Resolutions, "1080p"])
-	)
+	if (!matchesInputSchema(rule, h3Contract.billingRule) || !hasKeys(rates, h3Resolutions))
 		throw new ModelDrift("The catalog H3 Max per-second billing rule changed.");
 	const resolutions: Record<string, string> = {};
 	for (const resolution of h3Resolutions) resolutions[resolution] = credits(rates[resolution]);
@@ -343,11 +346,119 @@ function tierCredits(value: unknown): Record<string, string> {
 	return tiers;
 }
 
+type RuleValue = PriceForm["rule"][string];
+
+/** Whether a billing value is what the form reviewed: a price any positive credit value. */
+function reviewed(value: unknown, expected: RuleValue | undefined): boolean {
+	if (expected === price) return isCreditRate(numberSource(value));
+	if (typeof expected === "number") return numberSource(value) === String(expected);
+	if (expected === undefined || expected === null || typeof expected === "string")
+		return value === expected;
+	return (
+		hasKeys(value, Object.keys(expected)) &&
+		Object.entries(expected).every(([key, field]) => reviewed(value[key], field))
+	);
+}
+
+// Three levels keep the table's deepest record at the fourth, as every older reader decodes it.
+const maxTableLevels = 3;
+type PageReview = { readonly url: string; readonly sha256: string; readonly accessed?: string };
+
+/** The billing table a form projects: every cell of its operation, keyed as the lookup reads. */
+function projectTable(node: unknown, steps: PriceForm["prices"]["steps"]): string | PriceTable {
+	const [step, ...rest] = steps;
+	if (!step) return credits(node);
+	if (!isPricingRecord(node)) throw new ModelDrift("Its price table has another shape.");
+	const keys = Object.keys(node);
+	if (step.keys.some((key) => !keys.includes(key)))
+		throw new ModelDrift("Its billing lacks a tier the reviewed form names.");
+	if (keys.some((key) => !step.keys.includes(key)))
+		throw new ModelDrift("Its billing has a tier the reviewed form does not name.");
+	if ("fixed" in step) return projectTable(node[step.fixed], rest);
+	const table: Record<string, string | PriceTable> = Object.create(null);
+	const seen = new Set<string>();
+	const cells = step.map ? Object.entries(step.map) : step.keys.map((key) => [key, key]);
+	for (const [value, key] of cells) {
+		const name = poyoTierKey(value);
+		if (!poyoRateKey.test(name)) throw new ModelDrift("Its tiers have unusable names.");
+		if (seen.has(name.toLowerCase()))
+			throw new ModelDrift("Two of its tiers normalise to the same key.");
+		seen.add(name.toLowerCase());
+		table[name] = projectTable(node[key], rest);
+	}
+	return table;
+}
+
 /**
- * A derived row's rate where its billing fits a kind exactly: a fixed charge per request, or a
- * tier per resolution charged per request or per image. Everything else is a gap with its reason.
+ * A derived row's rate from its reviewed form, or the first way its billing drifted from the
+ * form: type and unit, formula, parameter texts, field set, values, page, then each table level.
+ */
+export function formRate(
+	row: { readonly billing?: unknown },
+	form: PriceForm,
+	reviews: readonly PageReview[] = pageReviews.pages,
+): DerivedRate {
+	const billing = row.billing;
+	if (!isPricingRecord(billing)) throw new ModelDrift(unfit);
+	const { [form.prices.field]: prices, ...rest } = billing;
+	const { rule } = form;
+	if (rest.type !== rule.type || rest.unit !== rule.unit)
+		throw new ModelDrift("Its billing type or unit changed.");
+	if (rest.formula !== rule.formula) throw new ModelDrift("Its billing formula changed.");
+	// The parameter text a value map rests on, such as omni-flash's `resolution_group`.
+	if (form.quote) {
+		const quote = form.quote;
+		const [sent, read] = [rest.parameters, rule.parameters].map((texts) =>
+			isPricingRecord(texts) ? texts[quote] : undefined,
+		);
+		if (read === undefined || sent !== read)
+			throw new ModelDrift("The parameter text its value map rests on changed.");
+	}
+	if (!reviewed(rest.parameters, rule.parameters))
+		throw new ModelDrift("Its billing parameter text changed.");
+	if (prices === undefined || Object.keys(rest).some((key) => !Object.hasOwn(rule, key)))
+		throw new ModelDrift("Its billing has a field the reviewed form does not name.");
+	if (Object.keys(rule).some((key) => !Object.hasOwn(rest, key)))
+		throw new ModelDrift("Its billing lacks a field the reviewed form names.");
+	if (!Object.entries(rule).every(([key, value]) => reviewed(rest[key], value)))
+		throw new ModelDrift("A reviewed billing value changed.");
+	if (form.page && !pageReviewed(form.page, reviews))
+		throw new ModelDrift("The reviewed page its mapping rests on changed.");
+	if (form.prices.steps.filter((step) => "wire" in step).length > maxTableLevels)
+		throw new ModelDrift(
+			"Its price table would need more than three levels, which older builds reject.",
+		);
+	const projected = projectTable(prices, form.prices.steps);
+	if (form.kind === "per-request") {
+		if (typeof projected !== "string") throw new ModelDrift(unfit);
+		return { kind: form.kind, credits: projected };
+	}
+	if (typeof projected === "string") throw new ModelDrift(unfit);
+	if (form.kind === "per-image-by-resolution") {
+		if (Object.values(projected).some((cell) => typeof cell !== "string"))
+			throw new ModelDrift(unfit);
+		return { kind: form.kind, resolutions: projected as Record<string, string> };
+	}
+	return { kind: form.kind, table: projected };
+}
+
+/** Whether `page-reviews.json` still records the page as the form read it. */
+function pageReviewed(page: FormPage, reviews: readonly PageReview[]) {
+	const review = reviews.find(({ url }) => url === page.url);
+	return review?.sha256 === page.sha256 && review.accessed === page.accessed;
+}
+
+/**
+ * A derived row's rate: from its reviewed form, or where its billing fits a shipped kind exactly
+ * (a fixed charge per request, or a tier per resolution charged per request or per image). A
+ * queued row with a named disposition, and everything else, is a gap with its reason.
  */
 function derivedRate(row: Record<string, unknown>): DerivedRate {
+	const model = String(row.model_id);
+	const form = priceFormFor(model);
+	if (form) return formRate(row, form);
+	const disposition = unpricedFor(model, "text-to-image") ?? unpricedFor(model, "text-to-video");
+	if (disposition) throw new ModelDrift(`${disposition.slice}: ${disposition.reason}`);
 	const billing = row.billing;
 	if (!isPricingRecord(billing)) throw new ModelDrift(unfit);
 	const formula = typeof billing.formula === "string" ? billing.formula : "";
