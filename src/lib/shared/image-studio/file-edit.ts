@@ -59,7 +59,7 @@ export function fileLimitMessage(
 /** The positions a duplicate answer names, or none when it names none it can be trusted on. */
 export const answerPositions = (answer: unknown) => {
 	const positions = (answer as { positions?: unknown } | null)?.positions;
-	return Array.isArray(positions) && positions.every((p) => Number.isSafeInteger(p))
+	return Array.isArray(positions) && positions.every((p) => Number.isSafeInteger(p) && p >= 1)
 		? (positions as number[])
 		: [];
 };

@@ -13,7 +13,8 @@ export type SeedreamReference = LocalReference | RemoteReference;
 
 /**
  * Siluet's reference cap: the most references one edit sends, where no larger documented maximum
- * is qualified (D5, G6b). Seedream 5.5 and every derived row take at most this many.
+ * is qualified (D5, G6b). Seedream 5.5 takes at most this many; a derived row takes its documented
+ * maximum, up to 16, with at most this many local files.
  */
 export const referenceCap = 10;
 /**
@@ -81,7 +82,15 @@ export function labelList(
 	const sorted = [...positions].sort((a, b) => a - b);
 	const plain = () =>
 		sorted.length === 1 ? `${unsourced} ${sorted[0]}` : `${unsourced}s ${joined(sorted)}`;
-	if (!roles || sorted.some((position) => position > roles.references + roles.guides))
+	if (
+		!roles ||
+		sorted.some(
+			(position) =>
+				!Number.isSafeInteger(position) ||
+				position < 1 ||
+				position > roles.references + roles.guides,
+		)
+	)
 		return plain();
 	const own = sorted.filter((position) => position <= roles.references);
 	const guides = sorted

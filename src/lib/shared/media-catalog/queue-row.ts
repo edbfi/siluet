@@ -40,7 +40,8 @@ export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
 	a.operation === b.operation;
 
 /**
- * The ordered references an edit sends in `image_urls`: 1 to its documented maximum, at most 10.
+ * The ordered references an edit sends in `image_urls`: 1 to its documented maximum (up to 16),
+ * at most 10 of them local files.
  * Order is promised only on a reviewed quote, which the deriver checks and the contract digest
  * binds; otherwise Review states the caveat.
  */

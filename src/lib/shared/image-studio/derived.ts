@@ -18,7 +18,6 @@ import {
 	parseReferenceUrl,
 	publicReferenceUrlError,
 	repeatMessage,
-	type SlotSources,
 	slotLabel,
 	uploadLimitMessage,
 } from "./references";
@@ -74,15 +73,6 @@ export function createDerivedDraft(row: ImageQueueRow, prompt = ""): DerivedDraf
 		...(row.guides && { guides: [] }),
 	};
 }
-
-/** A draft's role counts on a row with a second-role input, which every label then names. */
-export const draftSources = (
-	row: Pick<ImageQueueRow, "guides">,
-	draft: Pick<DerivedDraft, "references" | "guides">,
-): SlotSources | undefined =>
-	row.guides
-		? { references: draft.references?.length ?? 0, guides: draft.guides?.length ?? 0 }
-		: undefined;
 
 type Checked =
 	| { ok: true; references: DerivedReference[]; guides?: DerivedReference[] }
