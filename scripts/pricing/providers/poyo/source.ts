@@ -11,7 +11,12 @@ import {
 	decodePoyoV2Feed,
 	type PoyoPricingFeedV2,
 } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
-import { derivedRateKeys, normalizeRates, type ReportGap } from "./catalog.ts";
+import {
+	type DerivedOperation,
+	derivedOperations,
+	normalizeRates,
+	type ReportGap,
+} from "./catalog.ts";
 
 const catalogPath = "artifacts/capability-catalog.json";
 // The workflow hands the pair to the publisher in one environment string, which Linux caps at
@@ -68,7 +73,7 @@ export async function collectPoyoPricing(
 	reportGap?: ReportGap,
 	now: () => number = Date.now,
 	githubToken = "",
-	derivedKeys: readonly string[] = derivedRateKeys,
+	operations: readonly DerivedOperation[] = derivedOperations,
 ): Promise<PoyoPricingHandoff> {
 	// This history check is the confirmation, so one clock reading dates both.
 	const checkedMs = Math.floor(now() / 1000) * 1000;
@@ -112,7 +117,7 @@ export async function collectPoyoPricing(
 	const catalog = await getText(fetchSource, rawBase + catalogPath, "catalog", 4 * 1024 * 1024);
 	const license = await getText(fetchSource, `${rawBase}LICENSE`, "license", 8 * 1024);
 	if (license !== expectedLicense) throw new Error("The upstream PoYo license changed.");
-	const { rates, digests } = normalizeRates(catalog, reportGap, derivedKeys);
+	const { rates, digests } = normalizeRates(catalog, reportGap, operations);
 	const feed = decodePoyoV2Feed({
 		version: 2,
 		provider: "poyo",

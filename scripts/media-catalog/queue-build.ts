@@ -27,6 +27,7 @@ import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import { formDims, type PriceForm, priceFormFor } from "../pricing/providers/poyo/forms";
+import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
@@ -220,14 +221,23 @@ export function priceBinding(
 	const dims = formDims(form);
 	const sent = (wire: string) =>
 		Object.hasOwn(fixed, wire) || fields.some((item) => item.wire === wire && !item.optional);
-	const unsent = [...dims, ...(form.seconds ? [form.seconds] : [])].find((wire) => !sent(wire));
+	const wires = dims.map((dim) => (typeof dim === "string" ? dim : dim.tier));
+	const unsent = [...wires, ...(form.seconds ? [form.seconds] : [])].find((wire) => !sent(wire));
 	if (unsent) return `Its price reads ${unsent}, which the request may leave out.`;
 	return { dims, ...(form.seconds && { seconds: form.seconds }) };
 }
 
-/** The price binding of a text row whose form reads a table; shipped kinds need none. */
-function tablePrice(model: string, fields: readonly QueueField[], fixed: Record<string, Json>) {
-	const form = priceFormFor(model);
+/**
+ * The price binding of a row whose operation's form reads a table; shipped kinds need none. An
+ * operation `unpriced.ts` still names binds none until its rate is bound.
+ */
+function tablePrice(
+	{ model, operation }: QueueKey,
+	fields: readonly QueueField[],
+	fixed: Record<string, Json>,
+) {
+	if (unpricedFor(model, operation)) return undefined;
+	const form = priceFormFor(model, operation);
 	if (form?.kind !== "per-request-table" && form?.kind !== "per-second-table") return undefined;
 	const binding = priceBinding(form, fields, fixed);
 	return typeof binding === "string" ? undefined : binding;
@@ -354,7 +364,7 @@ export function queueRow(
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const expected = row.expected?.[operation];
-	const price = text ? tablePrice(row.model, fields, fixed) : undefined;
+	const price = tablePrice(key, fields, fixed);
 	const contract = {
 		key,
 		prompt: {

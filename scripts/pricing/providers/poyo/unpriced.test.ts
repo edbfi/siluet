@@ -6,7 +6,7 @@ import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type { QueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
-import { derivedRateKeys, normalizeRates } from "./catalog.ts";
+import { derivedOperations, normalizeRates } from "./catalog.ts";
 import { unpriced, unpricedFor } from "./unpriced.ts";
 
 /** The pinned catalog as the collector reads it, padded to its 200-row floor. */
@@ -25,8 +25,13 @@ const catalog = JSON.stringify({
 		})),
 	],
 });
-const { rates } = normalizeRates(catalog, () => {}, derivedRateKeys);
-const tables = ["per-request-table", "per-second-table"];
+const { rates } = normalizeRates(catalog, () => {}, derivedOperations);
+const tables = [
+	"per-request-table",
+	"per-second-table",
+	"per-request-maximum-table",
+	"per-request-reference-table",
+];
 
 /** Whether the collector prices this row: its rate, with a binding exactly when it is a table. */
 function collected(row: QueueRow) {

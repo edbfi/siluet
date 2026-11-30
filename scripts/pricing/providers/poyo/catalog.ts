@@ -2,17 +2,23 @@ import { createHash } from "node:crypto";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
+import type {
+	QueueKey,
+	QueueOperation,
+} from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import { isCreditRate } from "../../../../src/lib/shared/pricing/decimal.ts";
 import { isPricingRecord, type PricingFeed } from "../../../../src/lib/shared/pricing/feed.ts";
 import {
 	type DerivedRate,
+	type MaximumTableRate,
 	type PerSecondRate,
 	type PriceTable,
 	poyoRateKey,
 	poyoTierKey,
+	type ReferenceTableRate,
 } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
-import { type FormPage, type PriceForm, price, priceFormFor } from "./forms.ts";
+import { type FormPage, type PriceForm, price, priceFormFor, rateKeyFor } from "./forms.ts";
 import h3Contract from "./h3-max-contract.json";
 import { unpricedFor } from "./unpriced.ts";
 
@@ -26,18 +32,29 @@ const h3Resolutions = ["480p", "768p", "1080p"] as const;
 type Model = (typeof models)[number];
 type Unavailable = { kind: "unavailable" };
 type ShippedRates = PricingFeed["rates"] & { "h3-max": PerSecondRate | Unavailable };
-type Rates = ShippedRates & Record<string, DerivedRate | ShippedRates[Model]>;
+/** A rate the collector emits for a derived operation, including G7c's maximum and reference tables. */
+type CollectedRate = DerivedRate | MaximumTableRate | ReferenceTableRate;
+type Rates = ShippedRates & Record<string, CollectedRate | ShippedRates[Model]>;
 type ModelRate<T extends Model> = Exclude<ShippedRates[T], Unavailable>;
-export type ReportGap = (model: string, reason: string) => void;
-/**
- * The rate keys of some derived Queue rows, once each. A row with no key, such as an edit (rates
- * are keyed by model, and a price needs an exact operation match), is never collected.
- */
-export function rateKeysOf(rows: readonly { rateKey: string | null }[]): string[] {
-	return [...new Set(rows.flatMap(({ rateKey }) => (rateKey === null ? [] : [rateKey])))];
+/** Reports a rate key the collector leaves unpriced, with the reason. */
+export type ReportGap = (rateKey: string, reason: string) => void;
+/** One queued operation the collector prices: its model and operation. */
+export type DerivedOperation = { readonly model: string; readonly operation: QueueOperation };
+/** The queued operations of some derived Queue rows, once each, in row order. */
+function operationsOf(rows: readonly { readonly key: QueueKey }[]): DerivedOperation[] {
+	const seen = new Set<string>();
+	return rows.flatMap(({ key: { model, operation } }) => {
+		const key = rateKeyFor(model, operation);
+		if (seen.has(key)) return [];
+		seen.add(key);
+		return [{ model, operation }];
+	});
 }
-/** The rate keys of the derived image and video Queue rows, which `bun run catalog:derive` writes. */
-export const derivedRateKeys: readonly string[] = rateKeysOf([...queueRows, ...videoQueueRows]);
+/** The derived image and video Queue rows' operations, which `bun run catalog:derive` writes. */
+export const derivedOperations: readonly DerivedOperation[] = operationsOf([
+	...queueRows,
+	...videoQueueRows,
+]);
 
 function hasKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
 	return (
@@ -364,27 +381,42 @@ function reviewed(value: unknown, expected: RuleValue | undefined): boolean {
 const maxTableLevels = 3;
 type PageReview = { readonly url: string; readonly sha256: string; readonly accessed?: string };
 
-/** The billing table a form projects: every cell of its operation, keyed as the lookup reads. */
-function projectTable(node: unknown, steps: PriceForm["prices"]["steps"]): string | PriceTable {
+/**
+ * The billing table a form projects: every cell of its operation, keyed as the lookup reads. A
+ * level with `keysBy` requires the exact keys its parent key names, so a ragged table gaps when a
+ * cell appears or disappears.
+ */
+function projectTable(
+	node: unknown,
+	steps: PriceForm["prices"]["steps"],
+	parent?: string,
+): string | PriceTable {
 	const [step, ...rest] = steps;
 	if (!step) return credits(node);
 	if (!isPricingRecord(node)) throw new ModelDrift("Its price table has another shape.");
 	const keys = Object.keys(node);
-	if (step.keys.some((key) => !keys.includes(key)))
+	const named =
+		"keysBy" in step && step.keysBy
+			? parent !== undefined && Object.hasOwn(step.keysBy, parent)
+				? step.keysBy[parent]
+				: []
+			: step.keys;
+	if (named.some((key) => !keys.includes(key)))
 		throw new ModelDrift("Its billing lacks a tier the reviewed form names.");
-	if (keys.some((key) => !step.keys.includes(key)))
+	if (keys.some((key) => !named.includes(key)))
 		throw new ModelDrift("Its billing has a tier the reviewed form does not name.");
-	if ("fixed" in step) return projectTable(node[step.fixed], rest);
+	if ("fixed" in step) return projectTable(node[step.fixed], rest, step.fixed);
 	const table: Record<string, string | PriceTable> = Object.create(null);
 	const seen = new Set<string>();
-	const cells = step.map ? Object.entries(step.map) : step.keys.map((key) => [key, key]);
+	const cells =
+		"map" in step && step.map ? Object.entries(step.map) : named.map((key) => [key, key]);
 	for (const [value, key] of cells) {
 		const name = poyoTierKey(value);
 		if (!poyoRateKey.test(name)) throw new ModelDrift("Its tiers have unusable names.");
 		if (seen.has(name.toLowerCase()))
 			throw new ModelDrift("Two of its tiers normalise to the same key.");
 		seen.add(name.toLowerCase());
-		table[name] = projectTable(node[key], rest);
+		table[name] = projectTable(node[key], rest, key);
 	}
 	return table;
 }
@@ -397,7 +429,7 @@ export function formRate(
 	row: { readonly billing?: unknown },
 	form: PriceForm,
 	reviews: readonly PageReview[] = pageReviews.pages,
-): DerivedRate {
+): CollectedRate {
 	const billing = row.billing;
 	if (!isPricingRecord(billing)) throw new ModelDrift(unfit);
 	const { [form.prices.field]: prices, ...rest } = billing;
@@ -414,6 +446,15 @@ export function formRate(
 		if (read === undefined || sent !== read)
 			throw new ModelDrift("The parameter text its value map rests on changed.");
 	}
+	// The parameter text a billed-tier rule rests on, such as MiniMax's `billing_tier`.
+	if (form.tier) {
+		const { parameter } = form.tier;
+		const [sent, read] = [rest.parameters, rule.parameters].map((texts) =>
+			isPricingRecord(texts) ? texts[parameter] : undefined,
+		);
+		if (read === undefined || sent !== read)
+			throw new ModelDrift("The parameter text its billed tier rests on changed.");
+	}
 	if (!reviewed(rest.parameters, rule.parameters))
 		throw new ModelDrift("Its billing parameter text changed.");
 	if (prices === undefined || Object.keys(rest).some((key) => !Object.hasOwn(rule, key)))
@@ -424,7 +465,7 @@ export function formRate(
 		throw new ModelDrift("A reviewed billing value changed.");
 	if (form.page && !pageReviewed(form.page, reviews))
 		throw new ModelDrift("The reviewed page its mapping rests on changed.");
-	if (form.prices.steps.filter((step) => "wire" in step).length > maxTableLevels)
+	if (form.prices.steps.filter((step) => !("fixed" in step)).length > maxTableLevels)
 		throw new ModelDrift(
 			"Its price table would need more than three levels, which older builds reject.",
 		);
@@ -439,6 +480,14 @@ export function formRate(
 			throw new ModelDrift(unfit);
 		return { kind: form.kind, resolutions: projected as Record<string, string> };
 	}
+	if (form.kind === "per-request-reference-table") {
+		if (!form.references) throw new ModelDrift(unfit);
+		return {
+			kind: form.kind,
+			table: projected,
+			perReference: credits(billing[form.references.credits]),
+		};
+	}
 	return { kind: form.kind, table: projected };
 }
 
@@ -449,30 +498,12 @@ function pageReviewed(page: FormPage, reviews: readonly PageReview[]) {
 }
 
 /**
- * A derived row's rate: from its reviewed form, or where its billing fits a shipped kind exactly
- * (a fixed charge per request, or a tier per resolution charged per request or per image). A
- * queued row with a named disposition, and everything else, is a gap with its reason.
+ * The rate of a billing block that fits a shipped kind exactly (a fixed charge per request, or a
+ * tier per resolution charged per request or per image), or undefined when its shape fits none.
  */
-function derivedRate(row: Record<string, unknown>): DerivedRate {
-	const model = String(row.model_id);
-	const form = priceFormFor(model);
-	if (form) return formRate(row, form);
-	const disposition = unpricedFor(model, "text-to-image") ?? unpricedFor(model, "text-to-video");
-	if (disposition) throw new ModelDrift(`${disposition.slice}: ${disposition.reason}`);
-	const billing = row.billing;
-	if (!isPricingRecord(billing)) throw new ModelDrift(unfit);
-	const formula = typeof billing.formula === "string" ? billing.formula : "";
-	if (billing.type === "dynamic")
-		throw new ModelDrift("Its price depends on usage that Siluet does not evaluate.");
-	if (/reference_image_count|input_image/.test(formula))
-		throw new ModelDrift("Its price depends on reference images, which Siluet does not evaluate.");
-	if (formula === "price_table[quality][billable_resolution]")
-		throw new ModelDrift(
-			"Its price depends on quality and billable resolution, which Siluet does not evaluate.",
-		);
+function shippedRate(billing: Record<string, unknown>): DerivedRate | undefined {
 	if (billing.type === "fixed" && billing.unit === "request") {
-		if (!billingFields(billing, ["credits"], { input_credits: null, output_credits: null }))
-			throw new ModelDrift(unfit);
+		if (!billingFields(billing, ["credits"], { input_credits: null, output_credits: null })) return;
 		return { kind: "per-request", credits: credits(billing.credits) };
 	}
 	const tier =
@@ -481,7 +512,7 @@ function derivedRate(row: Record<string, unknown>): DerivedRate {
 			: undefined;
 	if (
 		!tier ||
-		formula !== tier[0] ||
+		billing.formula !== tier[0] ||
 		!billingFields(billing, ["formula", "resolution_credits"], {
 			...noCredits,
 			parameters: billing.parameters,
@@ -490,8 +521,32 @@ function derivedRate(row: Record<string, unknown>): DerivedRate {
 			(!isPricingRecord(billing.parameters) ||
 				!Object.values(billing.parameters).every((text) => typeof text === "string")))
 	)
-		throw new ModelDrift(unfit);
+		return;
 	return { kind: tier[1], resolutions: tierCredits(billing.resolution_credits) };
+}
+
+/**
+ * A queued operation's rate: from its operation's reviewed form, or where its billing fits a
+ * shipped kind exactly. Otherwise a named disposition, and then everything else, is a gap with its
+ * reason. No named operation fits a shipped kind: each bills as `dynamic`, `token` or a
+ * `parameterized` table.
+ */
+function derivedRate(row: Record<string, unknown>, operation: QueueOperation): CollectedRate {
+	const model = String(row.model_id);
+	const form = priceFormFor(model, operation);
+	if (form) return formRate(row, form);
+	const billing = row.billing;
+	if (!isPricingRecord(billing)) throw new ModelDrift(unfit);
+	const shipped = shippedRate(billing);
+	if (shipped) return shipped;
+	const disposition = unpricedFor(model, operation);
+	if (disposition) throw new ModelDrift(`${disposition.slice}: ${disposition.reason}`);
+	const formula = typeof billing.formula === "string" ? billing.formula : "";
+	if (billing.type === "dynamic")
+		throw new ModelDrift("Its price depends on usage that Siluet does not evaluate.");
+	if (/reference_image_count|input_image/.test(formula))
+		throw new ModelDrift("Its price depends on reference images, which Siluet does not evaluate.");
+	throw new ModelDrift(unfit);
 }
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -510,13 +565,14 @@ function plainRows(text: string): Map<string, Record<string, unknown>> {
 export function normalizeRates(
 	text: string,
 	reportGap?: ReportGap,
-	derivedKeys: readonly string[] = derivedRateKeys,
+	operations: readonly DerivedOperation[] = derivedOperations,
 ): { rates: Rates; digests: Record<string, string> } {
 	const rows = catalogRows(text);
 	function rateFor<Rate>(
 		model: string,
 		extract: (row: Record<string, unknown>) => Rate,
 		review?: (row: Record<string, unknown>) => void,
+		key = model,
 	): Rate | { kind: "unavailable" } {
 		try {
 			const row = rows.get(model);
@@ -525,7 +581,7 @@ export function normalizeRates(
 			return extract(row);
 		} catch (error) {
 			if (!(error instanceof ModelDrift)) throw error;
-			reportGap?.(model, error.message);
+			reportGap?.(key, error.message);
 			return { kind: "unavailable" };
 		}
 	}
@@ -539,12 +595,13 @@ export function normalizeRates(
 	// A derived rate applies to its row only while this digest equals the row's own basis.
 	const plain = plainRows(text);
 	const digests: Record<string, string> = {};
-	for (const model of new Set(derivedKeys)) {
-		if (Object.hasOwn(rates, model)) continue;
-		const rate = rateFor(model, derivedRate);
+	for (const { model, operation } of operations) {
+		const key = rateKeyFor(model, operation);
+		if (Object.hasOwn(rates, key)) continue;
+		const rate = rateFor(model, (row) => derivedRate(row, operation), undefined, key);
 		if (rate.kind === "unavailable") continue;
-		rates[model] = rate;
-		digests[model] = entryDigest(plain.get(model) as Record<string, unknown>);
+		rates[key] = rate;
+		digests[key] = entryDigest(plain.get(model) as Record<string, unknown>);
 	}
 	return { rates, digests };
 }

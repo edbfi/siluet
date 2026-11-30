@@ -39,7 +39,7 @@ export function billedTierOf(
 			return tier && { tier, from: "auto" };
 		}
 		const { only } = auto;
-		return only && only.values.some((value) => value === input[only.field])
+		return only?.values.some((value) => value === input[only.field])
 			? { tier: only.tier, from: "only" }
 			: { atMost: auto.atMost };
 	}
