@@ -527,12 +527,19 @@ export function coverage({
 		const row = key.provider === "poyo" ? derived.get(key.model) : undefined;
 		const slice = assignment(key, row?.d4.d4);
 		const eligible = key.verified ? undefined : contract.find((entry) => sameKey(entry.key, key));
-		// A G7 key left Review-only only by its frame or Save hold is unknown with question 11.
-		const hold =
-			row && !key.verified && !eligible ? firstHold(holds(row, key.operation)) : undefined;
+		// A G7 key left Review-only only by its frame, Save or output hold is unknown with question 11.
+		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};
+		const hold = firstHold(held);
 		const withoutPath = !!hold && !!row && !countingBlockers(row, key.operation).length;
 		const holdSlice =
-			hold && q(hold === holdSentences.frame ? "documented frame size" : "documented Save bound");
+			hold &&
+			q(
+				held.frame
+					? "documented frame size"
+					: held.save
+						? "documented Save bound"
+						: "documented MP4 output",
+			);
 		if (withoutPath)
 			items.push({
 				...key,

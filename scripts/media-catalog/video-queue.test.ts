@@ -18,7 +18,7 @@ import {
 	pinned,
 	type RowSources,
 } from "./derive";
-import { holdSentences } from "./holds";
+import { holdSentences, holds } from "./holds";
 import { pickerRows, reviewOnlyReason } from "./picker";
 import {
 	composerRow,
@@ -131,7 +131,7 @@ describe("one output per request: per-row model-page evidence", () => {
 });
 
 describe("the video queue projection", () => {
-	test("every firm row queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
+	test("every firm row with an MP4 example queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
 		expect(queued.map((entry) => entry.key.model).sort()).toEqual([
 			"flux-3-max/text-to-video",
 			"flux-3/text-to-video",
@@ -144,7 +144,6 @@ describe("the video queue projection", () => {
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
-			"omni-flash",
 			"pixverse-v6-max",
 			"seedance-1.5-pro",
 			"seedance-2",
@@ -153,11 +152,8 @@ describe("the video queue projection", () => {
 			"seedance-2.5",
 			"seedance-2.5-flash",
 			"veo3.1-fast",
-			"veo3.1-fast-official",
 			"veo3.1-lite",
-			"veo3.1-lite-official",
 			"veo3.1-quality",
-			"veo3.1-quality-official",
 			"wan2.5-text-to-video",
 			"wan2.7-text-to-video",
 			"wan3.0-prime-text-to-video",
@@ -174,7 +170,7 @@ describe("the video queue projection", () => {
 			"flux-3/text-to-video",
 			"ltx-2.5-pro",
 			"pixverse-v6-max",
-			"veo3.1-lite-official",
+			"seedance-2-mini",
 		])
 			expect(sends("boolean")).toContain(model);
 		for (const model of ["happy-horse", "happy-horse-1.1", "wan2.7-text-to-video"]) {
@@ -377,6 +373,105 @@ describe("the picker with the video composer (T7)", () => {
 			outputPending: { "text-to-video": "no evidence of one output" },
 		};
 		expect(reviewOnlyReason(injected)).toBe("Poyo.ai does not document that it returns one video");
+	});
+});
+
+describe("an example output Gallery cannot save holds the row", () => {
+	const webm = [
+		"omni-flash",
+		"veo3.1-fast-official",
+		"veo3.1-lite-official",
+		"veo3.1-quality-official",
+	];
+	const sentence = "Poyo.ai's example output for this model is WebM, which Gallery cannot save yet";
+	/** The file name of the example a row's bound model-page note quotes. */
+	const example = (model: string) =>
+		/"file_url": "([^"]+)"/.exec(
+			outputNotes.find((note) => note.model === model && note.operation === "text-to-video")
+				?.quote ?? "",
+		)?.[1];
+	test("each row reads the container from its bound example's file name", () => {
+		for (const model of webm) {
+			expect(example(model)).toEndWith(".webm");
+			expect(row(model).examples).toEqual({ "text-to-video": "webm" });
+		}
+		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
+	});
+	test("every queued row's bound example is an MP4", () => {
+		expect(queued).toHaveLength(25);
+		for (const entry of queued) {
+			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
+				entry.key.model,
+				true,
+			]);
+			expect(row(entry.key.model).examples?.["text-to-video"]).toBe("mp4");
+		}
+	});
+	test("the four WebM rows are held Review-only with question 11, never for their output count", () => {
+		const items = coverage({ rows }).items;
+		for (const model of webm) {
+			expect(holds(row(model), "text-to-video")).toEqual({ output: sentence });
+			expect(queueRow(row(model), "text-to-video")).toBe(sentence);
+			expect(reviewOnlyReason(row(model))).toBe(sentence);
+			expect(queued.some((entry) => entry.key.model === model)).toBe(false);
+			expect(
+				items.find(
+					(item) => item.model === model && item.operation === "text-to-video" && !item.option,
+				),
+			).toMatchObject({
+				slice: "Q · documented MP4 output",
+				state: "unknown",
+				reason: sentence,
+				question: 11,
+			});
+		}
+		const picker = pickerRows(rows);
+		for (const model of webm)
+			expect(picker.find((entry) => entry.model === model)).toMatchObject({ reason: sentence });
+	});
+	test("the hold moves only the four rows: with MP4 examples the 25 others project unchanged", () => {
+		const mp4 = rows.map((candidate) =>
+			webm.includes(candidate.model)
+				? { ...candidate, examples: { "text-to-video": "mp4" } }
+				: candidate,
+		);
+		const restored = queueProjection(mp4).rows.filter(
+			(entry) => entry.key.operation === "text-to-video",
+		);
+		expect(restored.filter((entry) => !webm.includes(entry.key.model))).toEqual(queued);
+		expect(
+			restored.filter((entry) => webm.includes(entry.key.model)).map(({ key }) => key.model),
+		).toEqual(webm);
+	});
+	test("a negative fixture: wan3.0's page showing a WebM example holds it", () => {
+		const url = modelPageUrl("wan-3-0");
+		const pages = pinned.pages ?? {};
+		const page = pages[url];
+		const model = "wan3.0-text-to-video";
+		const swap = (text: string) => text.replace(".mp4", ".webm");
+		const fixture = derive(model, {
+			pages: {
+				...pages,
+				[url]: {
+					...page,
+					outputs: {
+						...page.outputs,
+						[model]: { "text-to-video": swap(page.outputs[model]["text-to-video"]) },
+					},
+				},
+			},
+			outputNotes: (pinned.outputNotes ?? []).map((note) =>
+				note.model === model ? { ...note, quote: swap(note.quote) } : note,
+			),
+		});
+		expect(fixture.counts).toEqual({ "text-to-video": null });
+		expect(fixture.examples).toEqual({ "text-to-video": "webm" });
+		expect(queueRow(fixture, "text-to-video")).toBe(sentence);
+		expect(reviewOnlyReason(fixture)).toBe(sentence);
+		const others = rows.filter((candidate) => candidate.model !== model);
+		expect(
+			queueProjection([fixture, ...others]).rows.some((entry) => entry.key.model === model),
+		).toBe(false);
 	});
 });
 

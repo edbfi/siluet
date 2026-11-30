@@ -209,6 +209,11 @@ export type DerivedRow = {
 	 * bria-rmbg-3.0's "transparent PNG". Gallery still verifies what arrives.
 	 */
 	expected?: Record<string, "png">;
+	/**
+	 * The container of the example output a bound Poyo.ai model page shows, by operation: the
+	 * lowercase extension of its file name (`mp4`, `webm`). Absent where no page note binds one.
+	 */
+	examples?: Record<string, string>;
 	inputs: string[];
 	options: DerivedOption[];
 	/** The schemas' `not {A, B}` combinations, which the composer disables and Queue refuses. */
@@ -602,6 +607,12 @@ function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages
 	return verdict.problems[0] ?? null;
 }
 
+/** The lowercase extension of the example file a model-page note quotes, or null without one. */
+const exampleContainer = (note: OutputNote) =>
+	note.source.kind === "page" && isModelPage(note.source.url)
+		? (/"file_url": "[^"]*\.([a-z0-9]+)"/i.exec(note.quote)?.[1]?.toLowerCase() ?? null)
+		: null;
+
 /** The condition a row's model-page note fails, as its pending reason names it. */
 function pageCondition(model: string, operation: string, sources: RowSources) {
 	const pages = sources.pages ?? {};
@@ -929,6 +940,7 @@ export function deriveRow(
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
 	const expected: Record<string, "png"> = {};
+	const examples: Record<string, string> = {};
 	if ((row.media === "image" || row.media === "video") && !verifiedModels.has(model)) {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
@@ -941,6 +953,8 @@ export function deriveRow(
 			const key = `${model} ${operation}`;
 			const note = accepts ? undefined : noted(model, operation, sources, evidence);
 			if (note?.expected) expected[operation] = note.expected;
+			const container = note && exampleContainer(note);
+			if (container) examples[operation] = container;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
 			else
@@ -999,6 +1013,7 @@ export function deriveRow(
 		...(Object.keys(counts).length && { counts }),
 		...(Object.keys(outputPending).length && { outputPending }),
 		...(Object.keys(expected).length && { expected }),
+		...(Object.keys(examples).length && { examples }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),

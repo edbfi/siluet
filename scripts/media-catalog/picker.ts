@@ -6,7 +6,7 @@ import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { assignment } from "./coverage";
 import { type DerivedRow, deriveRows } from "./derive";
-import { firstHold, holdSentences, holds } from "./holds";
+import { firstHold, holds } from "./holds";
 import { type PendingQueueRow, queueProjection } from "./queue";
 
 // What each engine slice admits, from the spec's slice table.
@@ -44,8 +44,6 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 		"Siluet cannot read this model's output format option yet",
 	],
 	[/^no prompt field$/, "Poyo.ai's schema has no prompt field for it"],
-	[new RegExp(`^${holdSentences.frame}$`), holdSentences.frame],
-	[new RegExp(`^${holdSentences.save}$`), holdSentences.save],
 	[
 		/^it offers no \S+ value Siluet can send$/,
 		"Siluet cannot send any value of one of its options yet",
@@ -80,6 +78,8 @@ export function reviewOnlyReason(
 		return `its ${unqualified} options are not qualified yet (${video ? "G7" : "G4"})`;
 	const reason = ahead ?? row.outputPending?.[operation] ?? queue?.reason;
 	if (reason) {
+		// A frame, Save or output hold is already its plain sentence.
+		if (reason === hold) return hold;
 		const plain = pendingReasons.find(([kind]) => kind.test(reason));
 		if (!plain) throw new Error(`No plain reason for ${row.model} (${reason}).`);
 		// A video row's output reason names a video, never an image.

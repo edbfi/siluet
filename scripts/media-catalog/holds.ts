@@ -1,6 +1,7 @@
-// The key-level holds of a G7 text-to-video key: no documented frame, or no Save bound. Coverage,
-// the queue rows and the picker read this one resolver, so they cannot disagree on which reason
-// a person reads first. A held cell on a key that offers other cells is a cell item, not a hold.
+// The key-level holds of a G7 text-to-video key: no documented frame, no Save bound, or an example
+// output Gallery cannot save. Coverage, the queue rows and the picker read this one resolver, so
+// they cannot disagree on which reason a person reads first. A held cell on a key that offers
+// other cells is a cell item, not a hold.
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import type { HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import {
@@ -14,12 +15,17 @@ import { assignment } from "./assignment";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain } from "./domains";
 
+/** A container's name as a person reads it; any other reads as its extension in capitals. */
+const containerNames: Record<string, string> = { webm: "WebM" };
+
 /** What a person reads for each hold. */
 export const holdSentences = {
 	frame: "Poyo.ai does not document this model's video frame size",
 	save: "Poyo.ai documents no maximum duration for Save",
+	/** Gallery saves MP4 alone (D6), so a model page's example in another container holds the key. */
+	output: (container: string) =>
+		`Poyo.ai's example output for this model is ${containerNames[container] ?? container.toUpperCase()}, which Gallery cannot save yet`,
 } as const;
-
 /**
  * The classes G7 qualifies after T2: boolean and optional `seed` (T8) and free text (T9). They
  * never count as a held key's blocker, so its W or R state does not move when they qualify.
@@ -142,7 +148,7 @@ export function saveSeconds(row: DerivedRow, operation: string) {
 	return domain.maximum ?? null;
 }
 
-export type Holds = { readonly frame?: string; readonly save?: string };
+export type Holds = { readonly frame?: string; readonly save?: string; readonly output?: string };
 
 /** Whether a key is G7's: holds apply to text-to-video alone, never a later slice's operation. */
 const ownsKey = (row: DerivedRow, operation: string) =>
@@ -150,22 +156,25 @@ const ownsKey = (row: DerivedRow, operation: string) =>
 	"G7";
 
 /**
- * A G7 key's holds: a frame hold when no cell has a documented frame, and a Save hold when no
- * Save bound is documented. Each carries its plain sentence.
+ * A G7 key's holds: a frame hold when no cell has a documented frame, a Save hold when no Save
+ * bound is documented, and an output hold when the bound model page's example output is not an
+ * MP4, the only container Gallery saves. Each carries its plain sentence.
  */
 export function holds(row: DerivedRow, operation: string, records?: FrameRecords): Holds {
 	if (row.media !== "video" || !ownsKey(row, operation)) return {};
 	// Frame-held: no cell is offered because every frame cell is undocumented.
 	const { offered, held } = videoCells(row, operation, records);
 	const undocumented = !offered.length && held.every((cell) => cell.state === "unknown");
+	const container = row.examples?.[operation];
 	return {
 		...(undocumented && { frame: holdSentences.frame }),
 		...(saveSeconds(row, operation) === null && { save: holdSentences.save }),
+		...(container && container !== "mp4" && { output: holdSentences.output(container) }),
 	};
 }
 
 /** The first hold's sentence, or undefined. */
-export const firstHold = (held: Holds) => held.frame ?? held.save;
+export const firstHold = (held: Holds) => held.frame ?? held.save ?? held.output;
 
 /**
  * The blockers that keep a held key R rather than W: the row's or the operation's own pending
