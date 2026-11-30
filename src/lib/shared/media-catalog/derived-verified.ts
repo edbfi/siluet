@@ -5,13 +5,15 @@
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
-export const derivedVerifiedOperations: readonly {
+export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
 	/** The option classes this representative is verified for, as its Review names them. */
 	readonly classes: readonly string[];
 	readonly profile: string;
 	readonly evidence: FilteringEvidence;
-}[] = [
+};
+
+export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		// Booleans (`prompt_extend`) and integers (`seed`) on Poyo.ai images (G4).
 		key: {
@@ -35,6 +37,32 @@ export const derivedVerifiedOperations: readonly {
 		},
 		classes: ["custom size"],
 		profile: "mai-image-2.7-generate",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		// 11–16 ordered references, at most 10 of them local files, on Poyo.ai image edits (G6b),
+		// after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "minimax-h3-image",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["more than 10 references"],
+		profile: "minimax-h3-image-edit",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		// A second-role reference input (`reference_image_urls`, 0–4 URLs or local files) beside one
+		// source image on Poyo.ai image edits (G6b), after the closed-absent acknowledgement.
+		key: {
+			provider: "poyo",
+			model: "ideogram-v4.6-edit",
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		},
+		classes: ["second-role reference"],
+		profile: "ideogram-v4.6-edit-references",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
 	{

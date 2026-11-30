@@ -1,5 +1,13 @@
 import type { ImageTransform, MediaDescriptor, StageProfile } from "../media-staging/descriptor";
 import { editDisclosure } from "./edit-disclosure";
+import {
+	capitalised,
+	labelInSentence,
+	labelList,
+	localReferenceCap,
+	type SlotSources,
+	uploadLimitMessage,
+} from "./references";
 import { type SeedreamProvider, seedreamProviderNames } from "./seedream-options";
 
 export type StageDescriptor = MediaDescriptor<
@@ -25,7 +33,12 @@ const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
  * refused slot's position and its file's size. Only a Poyo.ai refusal of a Seedream edit can be
  * solved by choosing ToAPIs; a derived Poyo.ai row has no other provider.
  */
-export function fileLimitMessage(answer: unknown, fileWord: string, alternatives = true) {
+export function fileLimitMessage(
+	answer: unknown,
+	fileWord: string,
+	alternatives = true,
+	sources?: SlotSources,
+) {
 	const { provider, size, limit, position } = (answer ?? {}) as Record<string, unknown>;
 	if (
 		(provider !== "poyo" && provider !== "toapis") ||
@@ -38,9 +51,47 @@ export function fileLimitMessage(answer: unknown, fileWord: string, alternatives
 			? "Choose ToAPIs or export a smaller image."
 			: "Export a smaller image.";
 	const refused = Number.isSafeInteger(position)
-		? `the ${fileWord} in reference ${position}`
+		? `the ${fileWord} in ${labelInSentence(position as number, sources)}`
 		: `this ${fileWord}`;
 	return `${seedreamProviderNames[provider]} accepts files up to ${megabytes(limit)}; ${refused} is ${megabytes(size)}. ${advice}`;
+}
+
+/** The positions a duplicate answer names, or none when it names none it can be trusted on. */
+export const answerPositions = (answer: unknown) => {
+	const positions = (answer as { positions?: unknown } | null)?.positions;
+	return Array.isArray(positions) && positions.every((p) => Number.isSafeInteger(p) && p >= 1)
+		? (positions as number[])
+		: [];
+};
+
+/** Review's sentence for slots that repeat one file or URL, named by role with `sources`. */
+export function duplicateMessage(positions: readonly number[], sources?: SlotSources) {
+	return positions.length
+		? `${capitalised(labelList(positions, sources))} are the same. Remove the repeat before queuing.`
+		: "Two references are the same. Remove the repeat before queuing.";
+}
+
+/**
+ * Review's sentence for a file Review or Queue answer it can name: a 413 size limit, a 400
+ * duplicate, or a 400 `uploads` with more local files than one request uploads (S:59). Anything
+ * else, a malformed count included, is null, and the caller keeps its own path.
+ */
+export function fileAnswerMessage(
+	status: number,
+	answer: unknown,
+	{
+		fileWord,
+		alternatives = true,
+		sources,
+	}: { fileWord: string; alternatives?: boolean; sources?: SlotSources },
+): string | null {
+	if (status === 413) return fileLimitMessage(answer, fileWord, alternatives, sources);
+	if (status !== 400 || !answer || typeof answer !== "object") return null;
+	const { error, files } = answer as Record<string, unknown>;
+	if (error === "duplicate") return duplicateMessage(answerPositions(answer), sources);
+	if (error === "uploads" && Number.isSafeInteger(files) && (files as number) > localReferenceCap)
+		return uploadLimitMessage((files as number) - localReferenceCap);
+	return null;
 }
 
 /** Shown only with an original whose file declares a rotation (D10). */
@@ -53,21 +104,24 @@ export const notCleanedLead = "Not cleaned.";
 /** One staged file slot as Review discloses it: its 1-based reference position and preparation. */
 export type DisclosedFile = { position: number; transform: ImageTransform; rotated: boolean };
 
-const listed = (positions: readonly number[]) =>
-	positions.length === 1
-		? `reference ${positions[0]}`
-		: `references ${positions.slice(0, -1).join(", ")} and ${positions.at(-1)}`;
+/** Slots inside a sentence: "the source image" by role, else "reference 1" or "references 1 and 3". */
+const listed = (positions: readonly number[], sources?: SlotSources) => {
+	const text = labelList(positions, sources);
+	return text.startsWith("source image") ? `the ${text}` : text;
+};
 
 /**
  * Review's disclosure for the staged files of one edit, in reference order: each slot's
  * preparation (cleaned, re-encoded for rotation, or sent unchanged), the uploads before the
  * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words. A
- * derived edit's price is unknown, so its closing sentence says both prices are.
+ * derived edit's price is unknown, so its closing sentence says both prices are. With role counts
+ * (G6b), each slot is named by its role.
  */
 export function fileDisclosure(
 	provider: SeedreamProvider,
 	files: readonly DisclosedFile[],
 	price: "estimate" | "unknown" = "estimate",
+	sources?: SlotSources,
 ) {
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
@@ -90,16 +144,20 @@ export function fileDisclosure(
 			: []),
 		...(original.length
 			? [
-					`${notCleanedLead} Metadata removal is off in Settings, so Siluet sends ${one ? "this file" : listed(positions(original))} to ${name} unchanged, including any location, camera, authorship or AI-source metadata.`,
+					`${notCleanedLead} Metadata removal is off in Settings, so Siluet sends ${one ? "this file" : listed(positions(original), sources)} to ${name} unchanged, including any location, camera, authorship or AI-source metadata.`,
 				]
 			: []),
 		...(original.length < files.length
 			? [
-					`Siluet sends only ${one ? "a cleaned private copy" : "cleaned private copies"}. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials${reencoded.length ? `, and re-encoded the JPEG${one ? "" : ` of ${listed(positions(reencoded))}`} once at quality 95 to apply its rotation` : ""}. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.`,
+					`Siluet sends only ${one ? "a cleaned private copy" : "cleaned private copies"}. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials${reencoded.length ? `, and re-encoded the JPEG${one ? "" : ` of ${listed(positions(reencoded), sources)}`} once at quality 95 to apply its rotation` : ""}. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.`,
 				]
 			: []),
 		...(rotated.length
-			? [one ? originalRotationNote : `${originalRotationNote} This applies to ${listed(rotated)}.`]
+			? [
+					one
+						? originalRotationNote
+						: `${originalRotationNote} This applies to ${listed(rotated, sources)}.`,
+				]
 			: []),
 		one
 			? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."

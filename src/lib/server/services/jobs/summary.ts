@@ -1,5 +1,11 @@
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
 import {
+	capitalised,
+	labelInSentence,
+	type SlotSources,
+	slotLabel,
+} from "../../../shared/image-studio/references";
+import {
 	seedanceEditOperation,
 	seedanceKeyframeOperations,
 } from "../../../shared/media-catalog/registry";
@@ -16,6 +22,7 @@ import {
 	type StatusNote,
 } from "../../db/image-job-store";
 import type { Rejection, TaskBilling } from "../../providers/image-job";
+import { contractSources } from "../queue/contract";
 
 type JobWallet =
 	| {
@@ -59,8 +66,16 @@ export type JobSummary = {
 	operation: ImageJob["operation"];
 	/** A local-file edit's upload and edit boundary. */
 	filePhase?: NonNullable<ImageJob["file_phase"]>;
-	/** A file edit's references, each file slot's upload, and whether a copy may be hosted. */
-	file?: { references: number; slots: FileSlotSummary[]; hosted: boolean };
+	/**
+	 * A file edit's references, each file slot's upload by its lowercase name, and whether a copy
+	 * may be hosted. A second-role edit's role counts name its slots by role.
+	 */
+	file?: {
+		references: number;
+		sources?: SlotSources;
+		slots: (FileSlotSummary & { label: string })[];
+		hosted: boolean;
+	};
 	state: JobState | "unsent";
 	createdAt: number;
 	updatedAt: number;
@@ -85,13 +100,14 @@ export type JobSummary = {
 
 export type FileSlotSummary = { position: number; outcome: SlotOutcome };
 
-const slotName = (position: number | null) => `reference ${position}`;
-/** Why a file job stopped before its edit, naming the slots it concerns. */
-function fileStopMessage(job: ImageJob) {
+/** Why a file job stopped before its edit, naming the slots it concerns, by role where it has them. */
+function fileStopMessage(job: ImageJob, sources?: SlotSources) {
 	const slot = job.file_stop_slot;
+	const slotName = (position: number | null) =>
+		position === null ? `reference ${position}` : labelInSentence(position, sources);
 	switch (job.file_stop) {
 		case "stage-changed":
-			return `Reference ${slot} changed on this computer after Review, so nothing more was sent.`;
+			return `${capitalised(slot === null ? `reference ${slot}` : slotLabel(slot, sources))} changed on this computer after Review, so nothing more was sent.`;
 		case "duplicate":
 			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the edit was not sent.`;
 		case "expired-link":
@@ -249,6 +265,8 @@ export function summarizeJob(
 	slots: readonly FileSlotSummary[] = [],
 ): JobSummary {
 	const canRefresh = job.task_id !== null && readable;
+	// A second-role edit's role counts, read defensively: anything else names positions.
+	const sources = job.file_phase ? contractSources(job.contract, job.file_references) : undefined;
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
 	const lookupPending = hasCorrelation(job) && job.state === "unknown";
@@ -277,7 +295,7 @@ export function summarizeJob(
 	}
 	if (job.file_stop === "cooldown" && job.retry_at !== null)
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
-	else if (job.file_stop) message = fileStopMessage(job) ?? message;
+	else if (job.file_stop) message = fileStopMessage(job, sources) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
 	else if (job.skipped)
@@ -335,7 +353,8 @@ export function summarizeJob(
 			filePhase: job.file_phase,
 			file: {
 				references: job.file_references ?? slots.length,
-				slots: [...slots],
+				...(sources && { sources }),
+				slots: slots.map((slot) => ({ ...slot, label: slotLabel(slot.position, sources) })),
 				hosted: slots.some(({ outcome }) => outcome !== "unsent" && outcome !== "rejected"),
 			},
 		}),

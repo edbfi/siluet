@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { localReferenceCap, maxReferenceSlots } from "../../shared/image-studio/references";
 import type { Rejection } from "../providers/image-job";
 import type { ImageJob } from "./image-job-store";
 import type { Installation, InstallationTransaction } from "./installation";
@@ -25,13 +26,15 @@ export type FileStop =
 	| "interrupted"
 	| "destination"
 	| "unusable";
-export const maxFileReferences = 10;
 
 type Tx = Pick<InstallationTransaction, "get" | "run" | "all">;
 const live = (id: string, owner: string) =>
 	sql`id=${id} AND file_owner=${owner} AND state='submitting'`;
 
-/** In the claim transaction: one unsent row per file slot, and the reference count. */
+/**
+ * In the claim transaction: one unsent row per file slot, and the reference count. A job holds at
+ * most `maxReferenceSlots` positions, at most `localReferenceCap` of them files.
+ */
 export async function claimFileSlots(
 	tx: Tx,
 	id: string,
@@ -40,7 +43,8 @@ export async function claimFileSlots(
 ) {
 	if (
 		!positions.length ||
-		references > maxFileReferences ||
+		positions.length > localReferenceCap ||
+		references > maxReferenceSlots ||
 		positions.some(
 			(p, i) => !Number.isInteger(p) || p < 1 || p > references || p <= positions[i - 1],
 		)

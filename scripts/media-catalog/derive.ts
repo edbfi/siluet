@@ -4,10 +4,13 @@
 // only cross-checks them and fails on any disagreement.
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
-import { referenceCap } from "../../src/lib/shared/image-studio/references";
+import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { CustomRange } from "../../src/lib/shared/media-catalog/custom-size";
-import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
+import {
+	type DerivedVerifiedOperation,
+	derivedVerifiedOperations,
+} from "../../src/lib/shared/media-catalog/derived-verified";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
 	type CatalogSide,
@@ -28,9 +31,11 @@ import {
 	type ReferenceNote,
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
+	type RoleNote,
 	reviewedFieldExclusions,
 	reviewedOverrides,
 	reviewedReferenceNotes,
+	reviewedRoleNotes,
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
 import {
@@ -178,6 +183,19 @@ export type References = {
 	documentedMax: number | null;
 	order: { promised: true; quote: string } | { caveat: true };
 };
+/**
+ * A second-role input an edit sends beside its references (G6b): Ideogram's `reference_image_urls`,
+ * 0 to its documented maximum, emitted only where a reviewed role note binds each pinned source.
+ * No source states an order, so Review states the caveat. `role` is a bound page's sentence on
+ * what the input does.
+ */
+export type Guides = {
+	wire: "reference_image_urls";
+	min: number;
+	max: number;
+	order: { caveat: true };
+	role?: string;
+};
 export type DerivedRow = {
 	model: string;
 	media: string;
@@ -220,6 +238,8 @@ export type DerivedRow = {
 	combinations?: Combination[];
 	/** The ordered references an edit or a background removal sends, when the row has one. */
 	references?: References;
+	/** The second-role input an edit sends after its references, where a role note binds it. */
+	guides?: Guides;
 };
 
 const isSchema = (value: unknown): value is Schema =>
@@ -457,12 +477,15 @@ export type RowSources = {
 				overrides?: PageConstraints;
 				/** A Poyo.ai model page's `outputSchemaProblems()` verdict, at the body's SHA-256. */
 				outputSchema?: OutputSchemaVerdict;
+				/** Per model and wire, the page's sentence on what a second-role input does (G6b). */
+				roles?: PageConstraints;
 			}
 		>
 	>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 	readonly referenceNotes?: readonly ReferenceNote[];
+	readonly roleNotes?: readonly RoleNote[];
 	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
 	readonly dispositions?: readonly ConstructDisposition[];
 };
@@ -482,6 +505,7 @@ export const pinned: RowSources = {
 				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
 				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
 				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
+				roles: (("roles" in page && page.roles) || {}) as PageConstraints,
 				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
 			},
 		]),
@@ -489,6 +513,7 @@ export const pinned: RowSources = {
 	outputNotes,
 	fieldExclusions: reviewedFieldExclusions,
 	referenceNotes: reviewedReferenceNotes,
+	roleNotes: reviewedRoleNotes,
 	dispositions: videoDispositions,
 };
 
@@ -997,6 +1022,26 @@ export function deriveRow(
 					sources.referenceNotes ?? [],
 				)
 			: undefined;
+	const guides =
+		row.media === "image" &&
+		row.operations.includes("reference-image-edit") &&
+		inputs.includes("reference_image_urls")
+			? guidesOf(
+					model,
+					row.operations,
+					bindings.map(({ schema, sha256: digest, source }) => ({
+						schema,
+						digest: digest as string,
+						source,
+					})),
+					sources.roleNotes ?? [],
+					sources.pages ?? {},
+				)
+			: undefined;
+	if (references && guides && references.max + guides.max > maxReferenceSlots)
+		throw new Error(
+			`${model} takes up to ${references.max + guides.max} reference positions, above the ${maxReferenceSlots} Siluet stores.`,
+		);
 	return {
 		model,
 		media: row.media,
@@ -1018,6 +1063,70 @@ export function deriveRow(
 		options,
 		...(combinations.length && { combinations }),
 		...(references && { references }),
+		...(guides && { guides }),
+	};
+}
+
+/**
+ * A role note binds when its source, digest, model, operation and wire are this row's, and any
+ * page it quotes stands in page-reviews.json at its digest with the same sentence under `roles`.
+ */
+const roleBinds = (
+	note: RoleNote,
+	row: {
+		model: string;
+		operations: readonly string[];
+		catalog: string | null;
+		rest: string | null;
+	},
+	pages: NonNullable<RowSources["pages"]>,
+) =>
+	note.model === row.model &&
+	row.operations.includes(note.operation) &&
+	note.wire === "reference_image_urls" &&
+	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest) &&
+	(!note.page ||
+		(pages[note.page.url]?.sha256 === note.page.sha256 &&
+			pages[note.page.url]?.roles?.[note.model]?.[note.wire] === note.page.quote));
+
+/**
+ * One edit row's second-role input: 0 to its documented maximum, only where a bound role note
+ * quotes each pinned source's description of the wire. A row without them keeps the input unsent.
+ */
+function guidesOf(
+	model: string,
+	operations: readonly string[],
+	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
+	notes: readonly RoleNote[],
+	pages: NonNullable<RowSources["pages"]>,
+): Guides | undefined {
+	const digest = (source: "catalog" | "rest") =>
+		sides.find((side) => side.source === source)?.digest ?? null;
+	const row = { model, operations, catalog: digest("catalog"), rest: digest("rest") };
+	const declared = sides.filter(({ schema }) => ownDeclaration(schema, "reference_image_urls"));
+	const bound = declared.map(({ source }) =>
+		notes.find((note) => note.source === source && roleBinds(note, row, pages)),
+	);
+	if (!declared.length || !bound.every((note) => !!note)) return undefined;
+	for (const [index, { schema }] of declared.entries())
+		quoted(
+			(bound[index] as RoleNote).quote,
+			ownDeclaration(schema, "reference_image_urls"),
+			`The ${model} role note`,
+		);
+	const numbers = (key: "minItems" | "maxItems") =>
+		declared
+			.map(({ schema }) => ownDeclaration(schema, "reference_image_urls")?.[key])
+			.filter((value): value is number => typeof value === "number");
+	const max = numbers("maxItems");
+	if (!max.length) return undefined;
+	const role = bound.find((note) => note?.page)?.page?.quote;
+	return {
+		wire: "reference_image_urls",
+		min: Math.max(0, ...numbers("minItems")),
+		max: Math.min(...max),
+		order: { caveat: true },
+		...(role && { role }),
 	};
 }
 
@@ -1076,6 +1185,10 @@ function referencesOf(
 		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
 	];
 	const documentedMax = documented.length ? Math.min(...documented) : null;
+	if (documentedMax !== null && documentedMax > maxReferenceSlots)
+		throw new Error(
+			`${model} documents up to ${documentedMax} references, above the ${maxReferenceSlots} Siluet stores.`,
+		);
 	const ordered = sides.map(({ source }) =>
 		bound.find((note) => note.order && note.source === source),
 	);
@@ -1083,7 +1196,8 @@ function referencesOf(
 	return {
 		wire: "image_urls",
 		min: Math.max(1, ...numbers("minItems")),
-		max: Math.min(referenceCap, documentedMax ?? referenceCap),
+		// A documented maximum is offered whole (G6b); an undocumented one keeps Siluet's cap.
+		max: documentedMax ?? referenceCap,
 		documentedMax,
 		order: promised
 			? { promised: true, quote: (ordered[0] as ReferenceNote).quote }
@@ -1096,7 +1210,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6", "G7"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -1364,6 +1478,7 @@ export function staleBindings(
 	rules: readonly ReviewedRule[] = reviewedRules,
 	dispositions: readonly ConstructDisposition[] = videoDispositions,
 	pages: NonNullable<RowSources["pages"]> = pinned.pages ?? {},
+	roleNotes: readonly RoleNote[] = reviewedRoleNotes,
 ) {
 	const digestOf = (row: DerivedRow, source: "catalog" | "rest") =>
 		source === "catalog" ? row.catalog : row.rest;
@@ -1390,6 +1505,9 @@ export function staleBindings(
 		...notes
 			.filter((note) => !rows.some((row) => binds(note, row)))
 			.map((note) => `${note.model} image_urls (${note.source} note)`),
+		...roleNotes
+			.filter((note) => !rows.some((row) => roleBinds(note, row, pages)))
+			.map((note) => `${note.model} ${note.wire} (${note.source} role note)`),
 		...rules
 			.filter(
 				(rule) =>
@@ -1401,15 +1519,25 @@ export function staleBindings(
 	];
 }
 
-/** Each verified representative's reviewed choices must lie within its derived row. */
-export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows)) {
+/**
+ * Each verified representative's reviewed choices must lie within its derived row. A
+ * representative verified on the derived path is matched by model and operation, so an edit key
+ * is never vouched for by its model's text-to-image entry.
+ */
+export function crossCheck(
+	rows: DerivedRow[],
+	verified = verifiedOptions(rows),
+	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+) {
 	for (const { key, offered, cells } of verified) {
 		if (key.provider !== "poyo") continue;
 		const row = rows.find(({ model }) => model === key.model);
 		if (!row) throw new Error(`${key.model} has no derived row.`);
 		// A released operation is declared; a representative verified on the derived path may be any
 		// queueing state, as long as its row's state is the one it was verified with.
-		const derived = derivedVerifiedOperations.find((entry) => entry.key.model === key.model);
+		const derived = operations.find(
+			(entry) => entry.key.model === key.model && entry.key.operation === key.operation,
+		);
 		const expected = derived?.evidence.d4 ?? "declared";
 		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))
 			throw new Error(`${key.model} disagrees with its derived row.`);

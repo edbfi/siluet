@@ -1,12 +1,13 @@
 <script lang="ts">
 import { tick } from "svelte";
+import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
-import { fileStateLabel } from "./file-state.ts";
+import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
 let { data, form }: PageProps = $props();
@@ -201,15 +202,11 @@ function submit(id: string, action: Action): SubmitFunction {
 				</p>
 			{/if}
 			{#if job.file}
-				<p class={styles.meta}>
-					{job.file.references}
-					{job.file.references === 1 ? "reference" : "references"} · {job.file.slots.length}
-					{job.file.slots.length === 1 ? "file" : "files"}
-				</p>
+				<p class={styles.meta}>{fileCountLabel(job.file)}</p>
 				<!-- biome-ignore lint/a11y/noRedundantRoles: Safari needs an explicit role when list markers are hidden. -->
 				<ul class={styles.slots} role="list" aria-label="File uploads">
 					{#each job.file.slots as slot (slot.position)}
-						<li>Reference {slot.position} · {slotStates[slot.outcome]}</li>
+						<li>{capitalised(slot.label)} · {slotStates[slot.outcome]}</li>
 					{/each}
 				</ul>
 			{/if}

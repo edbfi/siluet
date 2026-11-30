@@ -3,6 +3,12 @@
 // `--write` regenerates the generated sections of docs/catalog-engine-inventory.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { referenceCap } from "../../src/lib/shared/image-studio/references";
+import {
+	manyReferencesClass,
+	qualifiedClasses,
+	secondRoleClass,
+} from "../../src/lib/shared/media-catalog/eligibility";
 import { galleryEnvelope, undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
 import { assignment, type Key, p3, q } from "./assignment";
@@ -460,6 +466,7 @@ export function inputObligations(
 	row: DerivedRow,
 	slice: string,
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
+	qualified: readonly string[] = qualifiedClasses(),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
 	const { references } = row;
@@ -482,20 +489,27 @@ export function inputObligations(
 				reason: "Poyo.ai does not document how many references this model accepts",
 				question: 11,
 			});
-		else if (documentedMax > max)
+		else if (
+			documentedMax > referenceCap &&
+			(max < documentedMax || !qualified.includes(manyReferencesClass))
+		)
+			// The tail above Siluet's cap leaves only once the row offers it whole and a registered
+			// representative qualifies the class (G6b).
 			items.push({
 				...base,
-				values: `${max + 1}–${documentedMax}`,
+				values: `${referenceCap + 1}–${documentedMax}`,
 				state: "pending",
 				reason: "G6b: more than 10 references",
 			});
 	}
 	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
-	// documented and offered once its class qualifies (G6b).
+	// documented, and leaves only once a role note binds it on the row and a registered
+	// representative qualifies its class (G6b).
 	if (
 		row.media === "image" &&
 		key.operation === "reference-image-edit" &&
-		row.inputs.includes("reference_image_urls")
+		row.inputs.includes("reference_image_urls") &&
+		!(row.guides && covered && qualified.includes(secondRoleClass))
 	)
 		items.push({
 			...key,
@@ -516,8 +530,11 @@ export function coverage({
 	rows = deriveRows(),
 	offered = verifiedOptions(rows),
 	contract = contractOptions(rows),
+	qualified = qualifiedClasses(),
 }: {
 	rows?: DerivedRow[];
+	/** The image family's qualified classes; tests stand in for a registration. */
+	qualified?: readonly string[];
 	offered?: readonly VerifiedOptions[];
 	contract?: readonly VerifiedOptions[];
 } = {}) {
@@ -616,7 +633,7 @@ export function coverage({
 						: made),
 				);
 			}
-			items.push(...inputObligations(key, row, slice, covered));
+			items.push(...inputObligations(key, row, slice, covered, qualified));
 			// Each held cell is one item, and so is each documented cell the composer leaves out.
 			if (celled) {
 				items.push(...cellItems(key, slice, celled));

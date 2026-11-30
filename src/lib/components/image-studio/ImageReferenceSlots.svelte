@@ -2,7 +2,7 @@
 import { tick } from "svelte";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamProvider } from "#lib/shared/image-studio/seedream-options.ts";
-import { type ReferenceDraft, referenceLabel } from "./draft-context.ts";
+import { type ReferenceDraft, type ReferenceSlotDraft, referenceLabel } from "./draft-context.ts";
 import ImageReferenceSlot from "./ImageReferenceSlot.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
@@ -18,33 +18,54 @@ let {
 	id,
 	references = $bindable(),
 	referenceDraft = $bindable(),
+	slots,
 	max,
 	previewIndex = $bindable(),
 	status = $bindable(),
 	localCopies,
 	focusPreview,
+	offset = 0,
+	group = "reference",
+	labelOf = (index: number) => `Reference image ${index + 1}`,
 }: {
 	/** Null before a provider is connected: only a local JPEG or PNG can be prepared. */
 	provider: SeedreamProvider | null;
-	/** The fields' own ID: each slot's file input is `${id}-reference-${key}`, described by `${id}-reference-help`. */
+	/** The fields' own ID: each slot's file input is `${id}-${group}-${key}`, described by `${id}-${group}-help`. */
 	id: string;
-	/** The edit's references as chosen: public URLs and attached files, in order. */
+	/** The group's references as chosen: public URLs and attached files, in order. */
 	references: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
-	/** The row's reference maximum. */
+	/** The slots this group works on: the references' by default, or the guides'. */
+	slots?: ReferenceSlotDraft[];
+	/** The group's maximum. */
 	max: number;
+	/** The previewed position across every group. */
 	previewIndex: number;
 	/** The announced result of the last selection change. */
 	status: string;
 	localCopies: LocalCopies;
 	focusPreview: () => void;
+	/** How many positions come before this group: a guide group follows the source images. */
+	offset?: number;
+	/** The group's name in its DOM IDs: `reference`, or `source` and `guide` on a second-role row. */
+	group?: string;
+	/** Each slot's visible name, by its index in the group. */
+	labelOf?: (index: number) => string;
 } = $props();
 
-const fileId = (key: number) => `${id}-reference-${key}`;
+const fileId = (key: number) => `${id}-${group}-${key}`;
+const groupSlots = $derived(slots ?? referenceDraft.slots);
 function change<T>(apply: (state: ReferenceSlots) => T): T {
-	const state = { references, draft: referenceDraft, max, preview: previewIndex };
+	// The preview is global; this group sees it by its own index.
+	const state = {
+		references,
+		draft: referenceDraft,
+		slots: groupSlots,
+		max,
+		preview: previewIndex - offset,
+	};
 	const result = apply(state);
-	previewIndex = state.preview;
+	previewIndex = state.preview + offset;
 	return result;
 }
 function select(
@@ -62,14 +83,19 @@ async function remove(index: number) {
 	await tick();
 	if (key !== null) document.getElementById(fileId(key))?.focus({ preventScroll: true });
 }
-async function move(index: number, offset: -1 | 1) {
-	const slot = change((state) => moveReference(state, index, offset));
+async function move(index: number, by: -1 | 1) {
+	const slot = change((state) => moveReference(state, index, by));
 	if (!slot) return;
-	status = `Reference ${referenceLabel(slot.identity)} moved to position ${index + offset + 1} of ${references.length}.`;
+	const moved = `Reference ${referenceLabel(slot.identity)}`;
+	// A role group names the slot by its role; a lone reference group keeps its position.
+	status =
+		group === "reference"
+			? `${moved} moved to position ${index + by + 1} of ${references.length}.`
+			: `${moved} is now ${labelOf(index + by).toLowerCase()} of ${references.length}.`;
 	await tick();
 	const up = document.getElementById(`${fileId(slot.key)}-up`) as HTMLButtonElement | null;
 	const down = document.getElementById(`${fileId(slot.key)}-down`) as HTMLButtonElement | null;
-	const [preferred, alternate] = offset === -1 ? [up, down] : [down, up];
+	const [preferred, alternate] = by === -1 ? [up, down] : [down, up];
 	const focus =
 		preferred && !preferred.disabled
 			? preferred
@@ -77,18 +103,19 @@ async function move(index: number, offset: -1 | 1) {
 	focus?.focus();
 }
 async function show(index: number) {
-	previewIndex = index;
+	previewIndex = index + offset;
 	await tick();
 	focusPreview();
 }
 </script>
-{#each referenceDraft.slots as slot, index (slot.key)}
+{#each groupSlots as slot, index (slot.key)}
 	<ImageReferenceSlot
 		{provider}
 		{index}
+		label={labelOf(index)}
 		{slot}
 		fileId={fileId(slot.key)}
-		helpId={`${id}-reference-help`}
+		helpId={`${id}-${group}-help`}
 		reference={references[index]}
 		localCopy={localCopies.forSlot(slot.key)}
 		canMoveDown={index < references.length - 1}

@@ -34,7 +34,7 @@ export function fileStateLabel(
 		case "uploading":
 			return current < 0
 				? fileStates.uploading
-				: `Uploading reference ${slots[current].position} · file ${current + 1} of ${total}`;
+				: `Uploading ${slots[current].label} · file ${current + 1} of ${total}`;
 		case "uploaded":
 			return waiting
 				? `${uploaded} of ${total} files uploaded`
@@ -44,4 +44,25 @@ export function fileStateLabel(
 		default:
 			return fileStates[phase];
 	}
+}
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/**
+ * A file job's count line: its source and reference images by role, or its references without
+ * roles, then its files.
+ */
+export function fileCountLabel(file: {
+	readonly references: number;
+	readonly slots: readonly unknown[];
+	readonly sources?: { readonly references: number; readonly guides: number };
+}) {
+	const files = plural(file.slots.length, "file");
+	if (!file.sources) return `${plural(file.references, "reference")} · ${files}`;
+	const { references, guides } = file.sources;
+	return [
+		plural(references, "source image"),
+		...(guides ? [plural(guides, "reference image")] : []),
+		files,
+	].join(" · ");
 }

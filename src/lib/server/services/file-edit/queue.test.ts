@@ -376,17 +376,21 @@ describe("derived file edits", () => {
 		await claimOwner(db, scope.owner, scope.session, clock);
 		const credentials = providerStore(db);
 		await credentials.save("poyo", "balance-key", clock, seedream, 0);
-		const staged = async (seed: number) => {
+		// Each slot's copy has its own draft; one draft holds one stage.
+		const staged = async (seed: number, draft = scope.draft) => {
 			const bytes = new Uint8Array([seed, 2, 7]);
-			return stages.put(scope, {
-				bytes,
-				digest: createHash("sha256").update(bytes).digest("hex"),
-				size: bytes.length,
-				mime: "image/png",
-				transform: "none",
-				revision: 0,
-				rotated: false,
-			});
+			return stages.put(
+				{ ...scope, draft },
+				{
+					bytes,
+					digest: createHash("sha256").update(bytes).digest("hex"),
+					size: bytes.length,
+					mime: "image/png",
+					transform: "none",
+					revision: 0,
+					rotated: false,
+				},
+			);
 		};
 		const uploads: number[] = [];
 		const posts: { body: { model: string; input: Record<string, unknown> } }[] = [];
@@ -443,6 +447,7 @@ describe("derived file edits", () => {
 			api,
 			queue,
 			scope,
+			stages,
 			staged,
 			uploads,
 			posts,
@@ -481,6 +486,143 @@ describe("derived file edits", () => {
 			const five = [stage, remote, `${remote}?2`, `${remote}?3`, `${remote}?4`];
 			expect(await h.api.review(h.scope, parse(body(wan, five)))).toEqual({ error: "invalid" });
 			expect(h.uploads).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("more than 10 local files answer uploads before any stage read, upload or POST", async () => {
+		const minimax = queueRowFor(keyOf("minimax-h3-image")) as ImageQueueRow;
+		const references = minimax.references as NonNullable<ImageQueueRow["references"]>;
+		// A row injected as T4 derives it: minimax's documented 16.
+		const sixteen = withRow("minimax-h3-image", (row) => ({
+			...row,
+			references: { ...references, max: 16 },
+		}));
+		const h = await harness({ rows: sixteen });
+		try {
+			const files: Slot[] = [];
+			for (let seed = 1; seed <= 11; seed++) files.push(await h.staged(seed, crypto.randomUUID()));
+			const slots = [...files, ...Array.from({ length: 5 }, (_, i) => `${remote}?${i}`)];
+			const reads: string[] = [];
+			const stages = h.stages as unknown as Record<string, unknown>;
+			for (const [name, method] of Object.entries(stages))
+				if (typeof method === "function")
+					stages[name] = (...args: unknown[]) => {
+						reads.push(name);
+						return (method as (...args: unknown[]) => unknown).apply(h.stages, args);
+					};
+			const live = parse(body(minimax, slots));
+			expect(await h.api.review(h.scope, live)).toEqual({ error: "uploads", files: 11 });
+			const submitted = (token: unknown) => {
+				const click = parseFileRequest(
+					body(minimax, slots, { token, acceptUnknown: true, acknowledgeD4: true }),
+					"submit",
+				);
+				if (!click || "error" in click || !("derived" in click))
+					throw new Error("Expected a click.");
+				return click;
+			};
+			// The count is checked first: a forged or malformed token answers uploads too.
+			for (const token of [
+				`derived-file1.${crypto.randomUUID()}.${"a".repeat(64)}.${"b".repeat(64)}`,
+				"malformed",
+				42,
+			])
+				expect(await h.api.submit(h.scope, submitted(token))).toEqual({
+					error: "uploads",
+					files: 11,
+				});
+			expect(reads).toEqual([]);
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+			expect(await imageJobStore(h.db).list()).toEqual([]);
+			// Ten files and six URLs review on the same row.
+			const ten = [...files.slice(0, 10), ...Array.from({ length: 6 }, (_, i) => `${remote}?${i}`)];
+			const review = await h.api.review(h.scope, parse(body(minimax, ten)));
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("Ideogram's guides upload in one position space, and the claim stores the role counts", async () => {
+		const ideogram = queueRowFor(keyOf("ideogram-v4.6-edit")) as ImageQueueRow;
+		const h = await harness();
+		try {
+			const source = await h.staged(1, crypto.randomUUID());
+			const guide = await h.staged(2, crypto.randomUUID());
+			const guided = (slots: Slot[], guides: Slot[] | undefined, extra = {}) => {
+				const value = body(ideogram, slots, extra);
+				return {
+					...value,
+					draft: {
+						...value.draft,
+						...(guides && {
+							guides: guides.map((slot) =>
+								typeof slot === "string"
+									? { kind: "url", url: slot }
+									: { kind: "file", stage: slot },
+							),
+						}),
+					},
+				};
+			};
+			const parsed = (value: unknown, action: "review" | "submit" = "review") => {
+				const live = parseFileRequest(value, action);
+				if (!live || "error" in live || !("derived" in live))
+					throw new Error("Expected a request.");
+				return live;
+			};
+			const claim = async (slots: Slot[], guides: Slot[] | undefined) => {
+				const review = await h.api.review(h.scope, parsed(guided(slots, guides)));
+				if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+				const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
+				const swap = (list: Slot[], offset: number) =>
+					list.map((slot, index) =>
+						typeof slot === "string" ? slot : (staged.get(offset + index + 1) ?? slot),
+					);
+				const click = parsed(
+					guided(swap(slots, 0), guides && swap(guides, slots.length), {
+						token: review.token,
+						acceptUnknown: true,
+						acknowledgeD4: true,
+					}),
+					"submit",
+				);
+				const claimed = await h.api.submit(h.scope, click);
+				if (!("jobId" in claimed))
+					throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+				const { job } = await h.settled(claimed.jobId);
+				return job;
+			};
+			// A URL source, a local guide at position 2 and a URL guide at 3.
+			const job = await claim([remote], [guide, `${remote}?guide`]);
+			expect(h.posts.at(-1)?.body.input).toMatchObject({
+				image_urls: [remote],
+				reference_image_urls: ["https://files.poyo.ai/upload-1.png", `${remote}?guide`],
+			});
+			expect(JSON.parse(job.contract ?? "").sources).toEqual({ references: 1, guides: 2 });
+			// No guides at all: the body sends no reference_image_urls, and the claim still stores
+			// the role counts, so Jobs names the source image.
+			const bare = await claim([source], undefined);
+			expect(h.posts.at(-1)?.body.input).not.toHaveProperty("reference_image_urls");
+			expect(JSON.parse(bare.contract ?? "").sources).toEqual({ references: 1, guides: 0 });
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("a row without guides stores the contract it stored before", async () => {
+		const h = await harness();
+		try {
+			const slots: Slot[] = [await h.staged(1), remote];
+			const review = await h.api.review(h.scope, parse(body(wan, slots)));
+			if (!("token" in review)) throw new Error("Expected Review.");
+			const claimed = await h.api.submit(h.scope, click(wan, slots, review));
+			if (!("jobId" in claimed)) throw new Error("Expected a claim.");
+			const { job } = await h.settled(claimed.jobId);
+			expect(JSON.parse(job.contract ?? "")).not.toHaveProperty("sources");
 		} finally {
 			await h.close();
 		}

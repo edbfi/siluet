@@ -8,7 +8,7 @@ import {
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
-import { parseReferenceUrl, referenceCap } from "../../../shared/image-studio/references";
+import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
 	ImageQueueOperation,
@@ -75,13 +75,16 @@ const scalar = (value: unknown) =>
 	(typeof value === "number" && Number.isFinite(value));
 
 /**
- * An edit's references by shape: at most ten public URLs, none repeated. Local files take the
- * file-edit path, so a file slot is refused here.
+ * An edit's references and any guides by shape: at most `maxReferenceSlots` public URLs across
+ * both, and no URL in two slots of either role. The row's own ranges are checked once it resolves.
+ * Local files take the file-edit path, so a file slot is refused here.
  */
-function urlReferences(value: unknown) {
-	if (!Array.isArray(value) || value.length > referenceCap) return false;
+function urlReferences(value: unknown, guides: unknown = []) {
+	if (!Array.isArray(value) || !Array.isArray(guides)) return false;
+	const slots: unknown[] = [...value, ...guides];
+	if (slots.length > maxReferenceSlots) return false;
 	const seen = new Set<string>();
-	for (const reference of value) {
+	for (const reference of slots) {
 		if (!plain(reference) || !exactly(reference, ["kind", "url"]) || reference.kind !== "url")
 			return false;
 		const parsed = typeof reference.url === "string" && parseReferenceUrl(reference.url);
@@ -100,7 +103,7 @@ function urlReferences(value: unknown) {
 export function derivedShape(
 	value: Record<string, unknown>,
 	action: "review" | "submit",
-	references: (value: unknown) => boolean = urlReferences,
+	references: (value: unknown, guides?: unknown) => boolean = urlReferences,
 ) {
 	const acknowledgeD4 = parseAcknowledgement(value, action);
 	if (
@@ -128,10 +131,13 @@ export function derivedShape(
 	)
 		return null;
 	const edit = key.operation !== "text-to-image";
+	// An edit may carry a guides list beside its references; only its row decides whether it may.
+	const keys = edit ? [...draftKeys, "references"] : draftKeys;
+	const guided = edit && plain(draft) && Object.hasOwn(draft, "guides");
 	if (
 		!plain(draft) ||
-		!exactly(draft, edit ? [...draftKeys, "references"] : draftKeys) ||
-		(edit && !references(draft.references)) ||
+		!exactly(draft, guided ? [...keys, "guides"] : keys) ||
+		(edit && !references(draft.references, guided ? draft.guides : undefined)) ||
 		draft.model !== key.model ||
 		draft.operation !== key.operation ||
 		typeof draft.prompt !== "string" ||

@@ -49,9 +49,7 @@ test("the upgrade keeps every job, batch and Gallery row, and adds the contract 
 			const client = await connect(join(directory, "studio.db"));
 			try {
 				const db = drizzle({ client });
-				return await Promise.all(
-					snapshot.map(async (query) => JSON.stringify(await db.all(query))),
-				);
+				return await Promise.all(snapshot.map((query) => db.all<Record<string, unknown>>(query)));
 			} finally {
 				await client.close();
 			}
@@ -68,9 +66,10 @@ test("the upgrade keeps every job, batch and Gallery row, and adds the contract 
 				expect(contract).toBeNull();
 				return job;
 			});
-			expect(JSON.stringify(jobs)).toBe(before[0]);
-			expect(JSON.stringify(after[1])).toBe(before[1]);
-			expect(JSON.stringify(after[2])).toBe(before[2]);
+			// Compared as objects: a later rebuild moves columns (G6b's reference slots).
+			expect(jobs).toEqual(before[0]);
+			expect(after[1]).toEqual(before[1]);
+			expect(after[2]).toEqual(before[2]);
 			expect(await upgraded.use((db) => db.all(sql`SELECT * FROM model_refusal`))).toEqual([]);
 			// One refusal per provider, model and credential revision.
 			await upgraded.use((db) =>

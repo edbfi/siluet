@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test";
-import { optionClass, poyoAccessNote, qualifiedClasses } from "./eligibility";
+import { derivedVerifiedOperations } from "./derived-verified";
+import {
+	manyReferencesClass,
+	optionClass,
+	poyoAccessNote,
+	qualifiedClasses,
+	secondRoleClass,
+} from "./eligibility";
 import projection from "./poyo-queue.json";
 
 test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-set rule is an enum", () => {
-	expect(qualifiedClasses).toEqual([
+	expect(qualifiedClasses(fixed)).toEqual([
 		"prompt",
 		"enum",
 		"output_format",
@@ -13,8 +20,8 @@ test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-se
 		"custom size",
 	]);
 	// Free text and numbers stay unqualified on Poyo.ai images (questions 6 and 3).
-	expect(qualifiedClasses).not.toContain("free text");
-	expect(qualifiedClasses).not.toContain("number");
+	expect(qualifiedClasses(fixed)).not.toContain("free text");
+	expect(qualifiedClasses(fixed)).not.toContain("number");
 	expect(optionClass({ field: "prompt", kind: "free-text", domain: {} })).toBe("prompt");
 	expect(optionClass({ field: "negative_prompt", kind: "free-text", domain: {} })).toBe(
 		"free text",
@@ -26,6 +33,36 @@ test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-se
 	expect(optionClass({ field: "size", kind: "rule", domain: {} })).toBe("rule");
 	expect(optionClass({ field: "seed", kind: "integer", domain: {} })).toBe("integer");
 	expect(optionClass({ field: "web", kind: "boolean", domain: {} })).toBe("boolean");
+});
+
+// The image representatives registered before G6b, whose classes are all fixed ones.
+const fixed = derivedVerifiedOperations.filter(
+	({ classes }) => !classes.includes(manyReferencesClass) && !classes.includes(secondRoleClass),
+);
+
+test("a registered image representative adds its input class; video representatives add none", () => {
+	const edit = {
+		provider: "poyo",
+		model: "minimax-h3-image",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	} as const;
+	const registered = {
+		key: edit,
+		classes: [manyReferencesClass],
+		profile: "fixture",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	} as const;
+	expect(qualifiedClasses(fixed)).toHaveLength(6);
+	expect(qualifiedClasses([...fixed, registered])).toEqual([
+		...qualifiedClasses(fixed),
+		manyReferencesClass,
+	]);
+	// Deduplicated, and a text-to-video representative's free text never qualifies an image row.
+	expect(qualifiedClasses([...fixed, registered, registered])).toHaveLength(7);
+	expect(qualifiedClasses(fixed)).not.toContain("optional seed");
+	expect(manyReferencesClass).toBe("more than 10 references");
+	expect(secondRoleClass).toBe("second-role reference");
 });
 
 test("the access note says what Siluet checked and what Poyo.ai does not publish", () => {

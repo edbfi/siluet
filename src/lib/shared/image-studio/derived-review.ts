@@ -6,7 +6,7 @@ import { galleryMegapixels } from "../gallery/limits";
 import { combinationApplies } from "../media-catalog/combination";
 import { canonicalSize } from "../media-catalog/custom-size";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
-import { poyoAccessNote } from "../media-catalog/eligibility";
+import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type { QueueField, QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
@@ -24,8 +24,11 @@ function verifiedSentence(row: QueueRow) {
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
 	if (!verified) return null;
+	// An input class names what it qualifies itself; an option class reads "… options".
+	const inputs = new Set<string>([manyReferencesClass, secondRoleClass]);
 	const classes = verified.classes.join(" and ");
-	return `${row.key.model} is verified on Poyo.ai for ${classes} options. ${schemaSentence}`;
+	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
+	return `${row.key.model} is verified on Poyo.ai for ${named}. ${schemaSentence}`;
 }
 
 /** No derived request bounds its output, so Review always states Gallery's limit. */
@@ -48,6 +51,9 @@ export function referenceLimitSentence({ min, max, documentedMax }: QueueReferen
 		: `This model takes ${min}–${max} references.`;
 }
 
+/** Review's caveat under an edit's second-role references: no source states an order (G6b). */
+export const guidesCaveat = "Poyo.ai does not say whether the order of reference images matters.";
+
 export type DerivedWording = {
 	readonly samePath: string;
 	/**
@@ -66,6 +72,8 @@ export type DerivedWording = {
 		readonly disclosure: readonly string[];
 		readonly order: string;
 		readonly limit: string;
+		/** The guides' order caveat, on a row with a second-role input. */
+		readonly guides?: string;
 	};
 };
 
@@ -123,6 +131,7 @@ export function derivedWording(
 				disclosure: editDisclosure("poyo"),
 				order: orderSentence(row.references),
 				limit: referenceLimitSentence(row.references),
+				...(row.guides && { guides: guidesCaveat }),
 			},
 		}),
 	};

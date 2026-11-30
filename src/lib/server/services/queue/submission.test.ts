@@ -1517,8 +1517,12 @@ describe("derived URL edits", () => {
 		expect(derivedWording(rowOf("nano-banana-2-edit")).edit?.limit).toBe(
 			"Poyo.ai does not document how many references this model accepts. Siluet sends 1–10.",
 		);
+		// A documented maximum above 10 is offered whole (G6b).
 		expect(derivedWording(rowOf("nano-banana-pro-edit")).edit?.limit).toBe(
-			"Poyo.ai documents up to 14 references for this model. Siluet sends at most 10 until more are qualified.",
+			"This model takes 1–14 references.",
+		);
+		expect(derivedWording(rowOf("minimax-h3-image")).edit?.limit).toBe(
+			"This model takes 1–16 references.",
 		);
 		expect(derivedWording(rowOf("flux-dev")).edit?.limit).toBe(
 			"This model takes exactly 1 reference.",

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
-import { parseDerivedRequest } from "./derived";
+import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import { type ImageQueueRow, sameQueueKey } from "../../../shared/media-catalog/queue-row";
+import { type DerivedRows, derivedRows, parseDerivedRequest } from "./derived";
 import { parseQueueRequest } from "./request";
 
 const draft = { ...createSeedreamDraft("poyo"), prompt: "a folding screen" };
@@ -340,13 +343,44 @@ describe("derived URL edit requests", () => {
 		expect(parseQueueRequest(body(linked(urls)))).toBeNull();
 	});
 
-	test("a local file, more than ten references, a repeat or a non-public URL is refused on the URL path", () => {
-		const eleven = Array.from({ length: 11 }, (_, i) => `https://media.example.com/${i}.png`);
+	test("16 public URLs parse on a row that takes them, and the row's own range decides the rest", () => {
+		const sixteen = Array.from({ length: 16 }, (_, i) => `https://media.example.com/${i}.png`);
+		const minimax = { ...key, model: "minimax-h3-image" };
+		const row = queueRowFor(minimax) as ImageQueueRow;
+		const references = row.references as NonNullable<ImageQueueRow["references"]>;
+		// A row injected as T4 derives it: minimax's documented 16.
+		const rows: DerivedRows = {
+			row: (asked) =>
+				sameQueueKey(asked, minimax)
+					? { ...row, references: { ...references, max: 16 } }
+					: undefined,
+			schemas: derivedRows.schemas,
+		};
+		const request = (list: readonly string[]) =>
+			body(linked(list), {
+				operationKey: minimax,
+				draft: {
+					...createDerivedDraft(row),
+					prompt: "Combine the pictures",
+					references: linked(list),
+				},
+			});
+		const parsed = parseDerivedRequest(request(sixteen), "review", rows);
+		expect(parsed?.request?.body.input.image_urls).toEqual(sixteen);
+		expect(parseDerivedRequest(request(sixteen), "submit")).not.toBeNull();
+		// The shipped kling row still takes ten: 11 parse by shape on a submit, and Review refuses them.
+		const eleven = linked(sixteen.slice(0, 11));
+		expect(parseDerivedRequest(body(eleven), "review")).toBeNull();
+		expect(parseDerivedRequest(body(eleven), "submit")).not.toBeNull();
+	});
+
+	test("a local file, more than 16 references, a repeat or a non-public URL is refused on the URL path", () => {
+		const seventeen = Array.from({ length: 17 }, (_, i) => `https://media.example.com/${i}.png`);
 		for (const action of ["review", "submit"] as const)
 			for (const references of [
 				[{ kind: "file" }],
 				[...linked(urls), { kind: "file" }],
-				linked(eleven),
+				linked(seventeen),
 				linked([urls[0], urls[0]]),
 				linked(["http://localhost/a.png"]),
 				linked(["https://user:pw@media.example.com/a.png"]),
@@ -381,5 +415,74 @@ describe("derived URL edit requests", () => {
 				),
 			).toBeNull();
 		}
+	});
+});
+
+describe("derived edits with guides", () => {
+	const key = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	} as const;
+	const row = queueRowFor(key) as ImageQueueRow;
+	const source = { kind: "url", url: "https://media.example.com/source.png" };
+	const guide = (index: number) => ({
+		kind: "url",
+		url: `https://media.example.com/guide-${index}.png`,
+	});
+	const body = (draft: Record<string, unknown>) => ({
+		draft: {
+			...createDerivedDraft(row),
+			prompt: "Restyle the room",
+			references: [source],
+			...draft,
+		},
+		operationKey: key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+
+	test("derivedShape takes an optional guides list by shape alone, and Review checks the row", () => {
+		const four = [1, 2, 3, 4].map(guide);
+		const reviewed = parseDerivedRequest(body({ guides: four }), "review");
+		expect(reviewed?.request?.body.input).toMatchObject({
+			image_urls: [source.url],
+			reference_image_urls: four.map(({ url }) => url),
+		});
+		// No guides key keeps G6's draft; an empty list sends no reference_image_urls.
+		const { guides: _guides, ...bare } = body({}).draft;
+		expect(
+			parseDerivedRequest({ ...body({}), draft: bare }, "review")?.request?.body.input,
+		).not.toHaveProperty("reference_image_urls");
+		expect(
+			parseDerivedRequest(body({ guides: [] }), "review")?.request?.body.input,
+		).not.toHaveProperty("reference_image_urls");
+		// A submit parses by shape: five guides still parse, and Review refuses them on the row.
+		const five = [1, 2, 3, 4, 5].map(guide);
+		expect(parseDerivedRequest(body({ guides: five }), "submit")).not.toBeNull();
+		expect(parseDerivedRequest(body({ guides: five }), "review")).toBeNull();
+		// A file guide, a repeat across roles, a non-list or more than 16 slots never parse here.
+		for (const guides of [
+			[{ kind: "file" }],
+			[source],
+			[guide(1), guide(1)],
+			"https://media.example.com/a.png",
+			Array.from({ length: 16 }, (_, i) => guide(i)),
+		])
+			for (const action of ["review", "submit"] as const)
+				expect([action, guides, parseDerivedRequest(body({ guides }), action)]).toEqual([
+					action,
+					guides,
+					null,
+				]);
+		// A data:image guide is refused by the row's URL rule.
+		expect(
+			parseDerivedRequest(
+				body({ guides: [{ kind: "url", url: "data:image/png;base64,AAAA" }] }),
+				"review",
+			),
+		).toBeNull();
 	});
 });

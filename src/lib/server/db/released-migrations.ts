@@ -72,6 +72,10 @@ const released = [
 		"36da23ac580026f7be64d82c0e4b29bb6a2ba8ddec5d69a69ebf12ab18d7ec5d",
 		"20261130120000_toapis_inventory",
 	],
+	[
+		"95a5ba73c01642174649d344f70b274a4375803449537830c28235729f7c1ad4",
+		"20261201120000_reference_slots",
+	],
 ] as const;
 
 /** Released migration name → SQL digest. */

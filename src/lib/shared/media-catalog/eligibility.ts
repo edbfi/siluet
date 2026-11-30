@@ -2,20 +2,45 @@
 // deriver checks the static conditions when it writes the queue projection; the server's derived
 // Review and Queue (services/queue/submission.ts) and the browser's Review (ImageReview.svelte)
 // check D4, the price consent and the key.
+import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
+
+/** The input class G6b qualifies on minimax-h3-image's edit: 11–16 ordered references. */
+export const manyReferencesClass = "more than 10 references";
+/** The input class G6b qualifies on ideogram-v4.6-edit: `reference_image_urls` as guides. */
+export const secondRoleClass = "second-role reference";
+
+const imageOperations = new Set([
+	"text-to-image",
+	"reference-image-edit",
+	"image-background-removal",
+]);
+
 /**
  * The option classes the Poyo.ai image family has qualified on a verified representative (spec,
  * "Families and admission"): Seedream 5.5's prompt, enums and formats, qwen-image-2.1's boolean
- * (`prompt_extend`) and integer (`seed`), and mai-image-2.7's custom `WIDTHxHEIGHT` size (G6). A
- * row that sends any other class stays pending.
+ * (`prompt_extend`) and integer (`seed`), and mai-image-2.7's custom `WIDTHxHEIGHT` size (G6),
+ * plus each class a registered image representative names, such as G6b's input classes. A video
+ * representative's classes qualify only the video family. A row that sends any other class stays
+ * pending.
  */
-export const qualifiedClasses: readonly string[] = [
-	"prompt",
-	"enum",
-	"output_format",
-	"boolean",
-	"integer",
-	"custom size",
-];
+export function qualifiedClasses(
+	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+): readonly string[] {
+	const registered = operations
+		.filter(({ key }) => imageOperations.has(key.operation))
+		.flatMap(({ classes }) => classes);
+	return [
+		...new Set([
+			"prompt",
+			"enum",
+			"output_format",
+			"boolean",
+			"integer",
+			"custom size",
+			...registered,
+		]),
+	];
+}
 
 /**
  * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer

@@ -6,7 +6,15 @@ import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
 
 export type ReferenceSlotDraft = { key: number; identity: number; privateName: string };
-export type ReferenceDraft = { slots: ReferenceSlotDraft[]; nextIdentity: number };
+/**
+ * An edit's slots: the references', and on a row with a second-role input the guides' after them.
+ * Both draw from one `nextIdentity`, so no two slots share a key, letter or move status.
+ */
+export type ReferenceDraft = {
+	slots: ReferenceSlotDraft[];
+	guides?: ReferenceSlotDraft[];
+	nextIdentity: number;
+};
 
 export type ComposerDraft =
 	| { model: "seedream-5.5"; request: SeedreamDraft; references: ReferenceDraft }
@@ -20,6 +28,8 @@ export type ComposerDraft =
 			request: DerivedDraft;
 			references: ReferenceDraft;
 			sources: SeedreamReference[];
+			/** The second-role references as chosen, on a row that takes them (G6b). */
+			guideSources: SeedreamReference[];
 	  };
 
 export type ImageDraftMemory = {
@@ -28,6 +38,15 @@ export type ImageDraftMemory = {
 
 export function createReferenceDraft(): ReferenceDraft {
 	return { slots: [{ key: 0, identity: 0, privateName: "" }], nextIdentity: 1 };
+}
+
+/** Slots for an edit with a second-role input: one empty slot in each group. */
+export function createGuideDraft(): ReferenceDraft {
+	return {
+		slots: [{ key: 0, identity: 0, privateName: "" }],
+		guides: [{ key: 1, identity: 1, privateName: "" }],
+		nextIdentity: 2,
+	};
 }
 
 export function referenceLabel(identity: number): string {

@@ -26,11 +26,14 @@ let {
 	operation,
 	reference,
 	index,
+	name,
 }: {
 	urlOnly?: boolean;
 	operation: SeedreamOperation;
 	reference: SeedreamReference | undefined;
 	index: number;
+	/** The previewed slot's own name, such as "Source image", where the composer names roles. */
+	name?: string;
 } = $props();
 
 let objectUrl = $state<string>();
@@ -43,7 +46,7 @@ let label = $derived(
 		: reference
 			? urlOnly
 				? "Reference image"
-				: `Reference image ${index + 1}`
+				: (name ?? `Reference image ${index + 1}`)
 			: "Source preview",
 );
 let title = $derived(

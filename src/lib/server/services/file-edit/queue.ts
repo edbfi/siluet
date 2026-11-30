@@ -14,6 +14,7 @@ import {
 	fileUploadRoutes,
 	neutralFilename,
 } from "../../../shared/image-studio/file-edit";
+import { localReferenceCap } from "../../../shared/image-studio/references";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
@@ -83,6 +84,7 @@ type Answer =
 	| typeof unavailable
 	| ReturnType<typeof stale>
 	| { error: "cooldown"; until: number }
+	| NonNullable<ReturnType<typeof uploads>>
 	| NonNullable<ReturnType<typeof limit>>;
 // At most this many joined contenders re-enter admission after a winner rolled back.
 const admissions = 3;
@@ -120,13 +122,28 @@ const filteringBlocked = (live: FileRequest) =>
  */
 const derivedBlocked = (row: QueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
 
-/** Each slot as the request template types it: a public URL, or a staged image to upload. */
-const typedSlots = (live: Pick<DerivedFileRequest, "slots">) =>
-	live.slots.map((slot, index) =>
-		slot.kind === "url"
-			? { position: index + 1, kind: "url" }
-			: { position: index + 1, kind: "staged image", mime: slot.stage.mime },
-	);
+/**
+ * Each slot as the request template types it: a public URL, or a staged image to upload. A draft
+ * with guides also names each slot's wire (`image_urls[0]`, `reference_image_urls[k]`); every
+ * other draft binds what it bound before.
+ */
+const typedSlots = (live: Pick<DerivedFileRequest, "slots" | "draft">) => {
+	const own = live.draft.references?.length ?? 0;
+	const named = live.draft.guides !== undefined;
+	return live.slots.map((slot, index) => ({
+		position: index + 1,
+		...(named && {
+			wire: index < own ? `image_urls[${index}]` : `reference_image_urls[${index - own}]`,
+		}),
+		...(slot.kind === "url" ? { kind: "url" } : { kind: "staged image", mime: slot.stage.mime }),
+	}));
+};
+
+/** A second-role row's role counts for the stored contract, 0 guides included (G6b). */
+const roleCounts = (row: QueueRow, live: DerivedFileRequest) =>
+	row.guides
+		? { references: live.draft.references?.length ?? 0, guides: live.draft.guides?.length ?? 0 }
+		: undefined;
 
 /**
  * A derived file request's current row, schemas and template, or null when the row is gone or
@@ -161,6 +178,8 @@ function derivedSend(
 		}).length
 			? request
 			: null;
+	// One global position space: the references' slots, then the guides'.
+	const own = template.body.input.image_urls?.length ?? 0;
 	const withSlot = (position: number, url: string): DerivedRequest => ({
 		...template,
 		body: {
@@ -170,6 +189,11 @@ function derivedSend(
 				image_urls: (template.body.input.image_urls ?? []).map((item, index) =>
 					index === position - 1 ? url : item,
 				),
+				...(template.body.input.reference_image_urls && {
+					reference_image_urls: template.body.input.reference_image_urls.map((item, index) =>
+						index === position - own - 1 ? url : item,
+					),
+				}),
 			},
 		},
 	});
@@ -187,6 +211,15 @@ function derivedSend(
 		accepts: (position, url) => valid(withSlot(position, url)) !== null,
 	};
 }
+
+/**
+ * More local files than Poyo.ai uploads in one request (S:59), refused before any token, row,
+ * stage or upload is read. `claimFileSlots` never stored more, so no claimed job loses its replay.
+ */
+const uploads = (live: StagedFiles) =>
+	live.files.length > localReferenceCap
+		? ({ error: "uploads", files: live.files.length } as const)
+		: null;
 
 /** The first file slot over the provider's byte limit, refused before anything is sent. */
 function limit(live: StagedFiles & { input: { provider: Provider } }) {
@@ -332,7 +365,8 @@ export async function createFileQueue(
 			transform: stage.transform,
 			rotated: stage.transform === "original" && modes[index].rotated,
 		}));
-		const disclosure = fileDisclosure("poyo", files, "unknown");
+		// A second-role row names each slot by role in its bound disclosure (G6b).
+		const disclosure = fileDisclosure("poyo", files, "unknown", roleCounts(resolved.row, live));
 		return {
 			quote,
 			disclosure,
@@ -632,6 +666,8 @@ export async function createFileQueue(
 	 * a missing row or a narrowed schema is stale with zero uploads.
 	 */
 	async function submitDerived(scope: OwnerScope, live: DerivedFileRequest): Promise<Answer> {
+		const tooMany = uploads(live);
+		if (tooMany) return tooMany;
 		if (typeof live.token !== "string") return invalid;
 		const match = /^derived-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
 			live.token,
@@ -668,12 +704,15 @@ export async function createFileQueue(
 				resolved.row.key,
 				resolved.row.contract,
 				typeof format === "string" ? format : undefined,
+				roleCounts(resolved.row, live),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),
 		});
 	}
 
 	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
+		const tooMany = uploads(live);
+		if (tooMany) return tooMany;
 		const resolved = resolveFile(live, rows);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);

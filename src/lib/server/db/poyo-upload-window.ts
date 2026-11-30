@@ -1,9 +1,11 @@
 import { sql } from "drizzle-orm";
+import { localReferenceCap } from "../../shared/image-studio/references";
 import type { InstallationTransaction } from "./installation";
 
 // https://docs.poyo.ai/api-manual/file-series/upload-stream
 const windowMs = 60_000;
-const limit = 10;
+// One request uploads at most this many local files: the whole window.
+const limit = localReferenceCap;
 export const poyoUploadWindowSchema = "CREATE TABLE poyo_upload_start (started INTEGER NOT NULL)";
 
 /** When `needed` more uploads (1–10) fit the account's rolling window; 0 when they fit now. */

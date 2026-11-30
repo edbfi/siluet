@@ -9,6 +9,7 @@ import { decodePricingFeeds } from "../pricing/feeds";
 import { buildDerivedRequest, createDerivedDraft, validateDerivedDraft } from "./derived";
 import {
 	derivedWording,
+	guidesCaveat,
 	queueHint,
 	refusalNote,
 	refusedValues,
@@ -124,6 +125,56 @@ test("Review preserves the Poyo wire shape and the order of local file and URL d
 		/reference-secret|prompt-secret|media-secret|local\/path|private\.example/,
 	);
 	expect(poyoWire.body.input.prompt).toContain("prompt-secret");
+});
+
+test("Review redacts Ideogram's guide URLs by slot and keeps them out of the pricing options", () => {
+	const review = createImageReview(
+		{
+			provider: "poyo",
+			operation: "edit",
+			references: [
+				{
+					kind: "url",
+					url: "https://source.example.test/a?sig=source-secret",
+					hostname: "source.example.test",
+				},
+				{ kind: "file", file: { name: "guide.png" } },
+				{
+					kind: "url",
+					url: "https://guide.example.test/b?sig=guide-secret",
+					hostname: "guide.example.test",
+				},
+			],
+		},
+		{
+			method: "POST",
+			url: "https://api.poyo.ai/api/generate/submit",
+			body: {
+				model: "ideogram-v4.6-edit",
+				input: {
+					prompt: "Restyle the room",
+					size: "auto",
+					image_urls: ["https://source.example.test/a?sig=source-secret"],
+					reference_image_urls: [
+						"https://upload-placeholder.example.org/reference#2",
+						"https://guide.example.test/b?sig=guide-secret",
+					],
+				},
+			},
+		},
+	);
+	expect(review.outgoing.body).toEqual({
+		model: "ideogram-v4.6-edit",
+		input: {
+			prompt: "Restyle the room",
+			size: "auto",
+			image_urls: ["[remote URL hidden]"],
+			reference_image_urls: ["[local image]", "[remote URL hidden]"],
+		},
+	});
+	expect(review.pricing.options).toEqual({ size: "auto" });
+	expect(review.pricing.sourceCount).toBe(1);
+	expect(JSON.stringify(review)).not.toMatch(/source-secret|guide-secret|upload-placeholder/);
 });
 
 test("Review retains ToAPIs top-level fields and generation omits references", () => {
@@ -482,6 +533,22 @@ describe("derived text-to-image Review", () => {
 			maxAttempts: 1,
 		});
 	});
+});
+
+test("an Ideogram edit binds the guides' order caveat and promises no role; other edits bind none", () => {
+	const rowOf = (model: string) =>
+		(queue.rows as unknown as ImageQueueRow[]).find(
+			(row) => row.key.model === model && row.key.operation === "reference-image-edit",
+		) as ImageQueueRow;
+	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
+		expect(derivedWording(rowOf(model)).edit?.guides).toBe(guidesCaveat);
+	expect(guidesCaveat).toBe("Poyo.ai does not say whether the order of reference images matters.");
+	expect(derivedWording(rowOf("minimax-h3-image")).edit).not.toHaveProperty("guides");
+	// The help is the v4.6 page's own sentence; v4.5's page states no role.
+	expect(rowOf("ideogram-v4.6-edit").guides?.role).toBe(
+		"Reference images guide the style or content",
+	);
+	expect(rowOf("ideogram-v4.5-edit").guides).not.toHaveProperty("role");
 });
 
 describe("closed-absent Review wording (G6)", () => {

@@ -135,7 +135,7 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
  * What a key verified on the derived path offers, for its own operation, with a video row's
  * frame cells. A row that no longer queues offers none.
  */
-function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
+export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	const row = rows.find((candidate) => candidate.model === key.model);
 	const queued = row && queueRow(row, key.operation);
 	if (!queued || typeof queued === "string") return { offered: {} };

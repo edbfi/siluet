@@ -192,9 +192,13 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveCount(0);
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveCount(0);
-		// A single-reference Ideogram edit keeps one reference slot.
+		// An Ideogram edit keeps one source image slot, and its reference images in their own group.
 		await model.selectOption("ideogram-v4.6-edit");
-		await expect(page.getByText(/Queue supports\s+1\s+reference/)).toBeVisible();
+		await expect(page.getByRole("group", { name: "Source image", exact: true })).toBeVisible();
+		await expect(page.getByLabel("Source image", { exact: true })).toBeVisible();
+		await expect(
+			page.getByRole("group", { name: "Reference images, up to 4 (optional)", exact: true }),
+		).toBeVisible();
 	});
 });
 

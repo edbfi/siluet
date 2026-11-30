@@ -222,10 +222,13 @@ test.each(providers)(
 		for (const row of ledger.providers[provider].rows) {
 			for (const [operation, profile] of Object.entries(row.support ?? {})) {
 				expect(row.operations).toContain(operation);
-				// mai-image-2.7 is verified closed-absent, after the D4 acknowledgement (G6), and
-				// wan2.5-text-to-video open-absent, with its D4 disclosure (G7).
+				// mai-image-2.7 (G6) and minimax-h3-image's edit (G6b) are verified closed-absent,
+				// after the D4 acknowledgement, and wan2.5-text-to-video open-absent, with its D4
+				// disclosure (G7).
 				expect(row.d4).toBe(
-					row.ids.includes("mai-image-2.7")
+					["mai-image-2.7", "minimax-h3-image", "ideogram-v4.6-edit"].some((id) =>
+						row.ids.includes(id),
+					)
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video")
 							? "open-absent"
@@ -261,13 +264,14 @@ test.each(providers)(
 			unresolvedIds: provider === "poyo" ? 5 : 21,
 			documentedOperations: provider === "poyo" ? 333 : 330,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
-			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, and G7
+			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
-			// wan2.5-text-to-video's, for free text.
-			review: provider === "poyo" ? 9 : 6,
-			queue: provider === "poyo" ? 9 : 6,
-			partialOptions: provider === "poyo" ? 9 : 6,
-			addedSinceBaseline: provider === "poyo" ? 7 : 4,
+			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than
+			// 10 references, and ideogram-v4.6-edit's, for second-role references.
+			review: provider === "poyo" ? 11 : 6,
+			queue: provider === "poyo" ? 11 : 6,
+			partialOptions: provider === "poyo" ? 11 : 6,
+			addedSinceBaseline: provider === "poyo" ? 9 : 4,
 		});
 	},
 );

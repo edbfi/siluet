@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { contractReader, imageJobContract, videoJobContract } from "./contract";
+import { contractReader, contractSources, imageJobContract, videoJobContract } from "./contract";
 
 const key = (operation: string) => ({
 	provider: "poyo",
@@ -31,4 +31,41 @@ test("contractReader reads image and video contracts separately and holds any ot
 		"not json",
 	])
 		expect(contractReader(unknown, "video")).toBe("held");
+});
+
+test("an edit with a second-role input stores its role counts last; contractSources reads them defensively", () => {
+	const plain = imageJobContract(key("reference-image-edit"), "c".repeat(64), "png");
+	const guided = imageJobContract(key("reference-image-edit"), "c".repeat(64), "png", {
+		references: 1,
+		guides: 0,
+	});
+	// Without sources the contract is byte-identical to today's; with them they come last.
+	expect(guided).toBe(`${plain.slice(0, -1)},"sources":{"references":1,"guides":0}}`);
+	expect(contractSources(guided, 1)).toEqual({ references: 1, guides: 0 });
+	const four = imageJobContract(key("reference-image-edit"), "c".repeat(64), "png", {
+		references: 1,
+		guides: 4,
+	});
+	expect(contractSources(four, 5)).toEqual({ references: 1, guides: 4 });
+	const withSources = (sources: unknown) => JSON.stringify({ ...JSON.parse(plain), sources });
+	for (const [contract, total] of [
+		[null, 1],
+		["not json", 1],
+		["null", 1],
+		[plain, 1],
+		[withSources("1,0"), 1],
+		[withSources([1, 0]), 1],
+		[withSources({ references: 1.5, guides: 0 }), 1],
+		[withSources({ references: 1, guides: -1 }), 0],
+		[withSources({ references: "1", guides: 0 }), 1],
+		[withSources({ references: 0, guides: 1 }), 1],
+		[withSources({ references: 1, guides: 5 }), 6],
+		[four, 4],
+		[four, 6],
+	] as const)
+		expect([contract, total, contractSources(contract, total)]).toEqual([
+			contract,
+			total,
+			undefined,
+		]);
 });

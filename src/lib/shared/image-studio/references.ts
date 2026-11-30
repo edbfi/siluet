@@ -13,9 +13,127 @@ export type SeedreamReference = LocalReference | RemoteReference;
 
 /**
  * Siluet's reference cap: the most references one edit sends, where no larger documented maximum
- * is qualified (D5, G6b). Seedream 5.5 and every derived row take at most this many.
+ * is qualified (D5, G6b). Seedream 5.5 takes at most this many; a derived row takes its documented
+ * maximum, up to 16, with at most this many local files.
  */
 export const referenceCap = 10;
+/**
+ * The most local files one Poyo.ai request uploads: one full window of Poyo.ai's 10 uploads per
+ * 60 seconds, which Siluet reads as a rolling window (spec, "More than 10 Poyo.ai references").
+ */
+export const localReferenceCap = 10;
+/** The most reference positions one edit stores and sends, across every role (G6b). */
+export const maxReferenceSlots = 16;
+
+/** Review's sentence for a request with more than `localReferenceCap` local files (S:59). */
+export const uploadLimitMessage = (replace: number) =>
+	`Poyo.ai takes at most ${localReferenceCap} uploaded files in one request. Replace ${replace} of them with public image links.`;
+
+/**
+ * The ordered count of each role's references on an edit with a second-role input: the source
+ * images in `image_urls`, then the guides (Ideogram's `reference_image_urls`). Positions run over
+ * both, 1…references for the sources, then the guides.
+ */
+export type SlotSources = { readonly references: number; readonly guides: number };
+
+/** The most guides a second-role input documents (Ideogram: "Up to four reference images"). */
+export const maxGuides = 4;
+
+const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** A well-formed `SlotSources`, or undefined for anything else. Never throws. */
+export function validSources(value: unknown): SlotSources | undefined {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	const { references, guides } = value as Record<string, unknown>;
+	if (!count(references) || !count(guides)) return undefined;
+	if ((references as number) < 1 || (guides as number) > maxGuides) return undefined;
+	return { references: references as number, guides: guides as number };
+}
+
+/**
+ * One slot's lowercase name: "source image" and "reference image k" by role with `sources`, or
+ * `${unsourced} ${position}` without it, with a malformed value or outside it, as every site
+ * reads today ("reference 3", or "reference image 3" in the composer).
+ */
+export function slotLabel(position: number, sources?: unknown, unsourced = "reference") {
+	const roles = validSources(sources);
+	if (!roles || !Number.isSafeInteger(position) || position < 1) return `${unsourced} ${position}`;
+	if (position <= roles.references)
+		return roles.references === 1 ? "source image" : `source image ${position}`;
+	if (position <= roles.references + roles.guides)
+		return `reference image ${position - roles.references}`;
+	return `${unsourced} ${position}`;
+}
+
+const joined = (items: readonly (string | number)[]) =>
+	items.length === 1 ? `${items[0]}` : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+/**
+ * Several slots' lowercase names: by role, the source image first, then "reference image k" or
+ * "reference images k, l and m"; without `sources`, "reference 1" or "references 1, 2 and 3"
+ * (or "reference images 1 and 2" with `unsourced = "reference image"`).
+ */
+export function labelList(
+	positions: readonly number[],
+	sources?: unknown,
+	unsourced = "reference",
+) {
+	const roles = validSources(sources);
+	const sorted = [...positions].sort((a, b) => a - b);
+	const plain = () =>
+		sorted.length === 1 ? `${unsourced} ${sorted[0]}` : `${unsourced}s ${joined(sorted)}`;
+	if (
+		!roles ||
+		sorted.some(
+			(position) =>
+				!Number.isSafeInteger(position) ||
+				position < 1 ||
+				position > roles.references + roles.guides,
+		)
+	)
+		return plain();
+	const own = sorted.filter((position) => position <= roles.references);
+	const guides = sorted
+		.filter((position) => position > roles.references)
+		.map((position) => position - roles.references);
+	const parts = [
+		...(own.length
+			? [
+					roles.references === 1
+						? "source image"
+						: own.length === 1
+							? `source image ${own[0]}`
+							: `source images ${joined(own)}`,
+				]
+			: []),
+		...(guides.length
+			? [
+					guides.length === 1
+						? `reference image ${guides[0]}`
+						: `reference images ${joined(guides)}`,
+				]
+			: []),
+	];
+	return parts.join(" and ");
+}
+
+/** The text with its first character uppercased, for a label at the start of a sentence. */
+export const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A slot's name inside a sentence: "the source image", otherwise as `slotLabel` gives it. */
+export const labelInSentence = (position: number, sources?: unknown, unsourced = "reference") => {
+	const label = slotLabel(position, sources, unsourced);
+	return label.startsWith("source image") ? `the ${label}` : label;
+};
+
+/** The sentence for a repeated slot, by role: "Reference image 2 repeats the source image." */
+export const repeatMessage = (
+	first: number,
+	duplicate: number,
+	sources?: unknown,
+	unsourced = "reference",
+) =>
+	`${capitalised(slotLabel(duplicate, sources, unsourced))} repeats ${labelInSentence(first, sources, unsourced)}.`;
 export const publicReferenceUrlError =
 	"Enter a public HTTP or HTTPS URL without a username or password.";
 
@@ -38,12 +156,17 @@ export function stageableReferences(
 	return files.length && files.every(({ file }) => isStageable(file)) ? files : null;
 }
 
+/**
+ * The first repeated slot by global position, over the references and then the guides: the same
+ * trimmed URL, or the same attached file, in either role (G6b's one cross-role rule).
+ */
 export function duplicateReferenceSlots(
 	references: readonly SeedreamReference[],
+	guides: readonly SeedreamReference[] = [],
 ): [first: number, duplicate: number] | null {
 	const seen = new Map<string, number>();
 	const files = new Map<File, number>();
-	for (const [index, reference] of references.entries()) {
+	for (const [index, reference] of [...references, ...guides].entries()) {
 		const slot = index + 1;
 		if (reference.kind === "file") {
 			const first = files.get(reference.file);

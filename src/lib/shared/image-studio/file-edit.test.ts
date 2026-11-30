@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+	answerPositions,
+	fileAnswerMessage,
 	fileDisclosure,
 	fileLimitMessage,
 	notCleanedLead,
@@ -67,4 +69,92 @@ test("a derived edit has no ToAPIs alternative, and its disclosure says both pri
 		"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create other copies and incur charges.",
 	);
 	expect(fileDisclosure("poyo", files).at(-1)).toContain("The edit estimate excludes the uploads.");
+});
+
+test("Review's file answer: the upload limit, the duplicate and the size limit, or null", () => {
+	const options = { fileWord: "file", alternatives: false };
+	expect(fileAnswerMessage(400, { error: "uploads", files: 11 }, options)).toBe(
+		"Poyo.ai takes at most 10 uploaded files in one request. Replace 1 of them with public image links.",
+	);
+	expect(fileAnswerMessage(400, { error: "uploads", files: 16 }, options)).toBe(
+		"Poyo.ai takes at most 10 uploaded files in one request. Replace 6 of them with public image links.",
+	);
+	for (const answer of [
+		{ error: "uploads", files: 10 },
+		{ error: "uploads", files: "11" },
+		{ error: "uploads", files: 11.5 },
+		{ error: "uploads" },
+		{ error: "invalid" },
+		null,
+	])
+		expect(fileAnswerMessage(400, answer, options)).toBeNull();
+	// Today's duplicate and size sentences, byte for byte.
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: [1, 3] }, options)).toBe(
+		"References 1 and 3 are the same. Remove the repeat before queuing.",
+	);
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: [2, 4, 5] }, options)).toBe(
+		"References 2, 4 and 5 are the same. Remove the repeat before queuing.",
+	);
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: "1" }, options)).toBe(
+		"Two references are the same. Remove the repeat before queuing.",
+	);
+	const over = { provider: "poyo", limit: 10_000_000, size: 11_000_000, position: 3 };
+	expect(fileAnswerMessage(413, over, { fileWord: "cleaned copy", alternatives: true })).toBe(
+		fileLimitMessage(over, "cleaned copy", true),
+	);
+	expect(fileAnswerMessage(413, over, options)).toBe(
+		"Poyo.ai accepts files up to 10.0 MB; the file in reference 3 is 11.0 MB. Export a smaller image.",
+	);
+	expect(fileAnswerMessage(409, { error: "stale" }, options)).toBeNull();
+});
+
+test("with role counts, the disclosure, the size limit and the answers name each slot by role", () => {
+	const sources = { references: 1, guides: 3 };
+	const disclosure = fileDisclosure(
+		"poyo",
+		[
+			{ position: 1, transform: "original", rotated: true },
+			{ position: 3, transform: "original", rotated: false },
+			{ position: 4, transform: "reencoded-rotation", rotated: false },
+		],
+		"unknown",
+		sources,
+	);
+	expect(disclosure.join(" ")).toContain(
+		"Siluet sends the source image and reference image 2 to Poyo.ai unchanged",
+	);
+	expect(disclosure.join(" ")).toContain("re-encoded the JPEG of reference image 3 once");
+	expect(disclosure).toContain(`${originalRotationNote} This applies to the source image.`);
+	// Without roles the words are today's.
+	const plain = fileDisclosure("poyo", [
+		{ position: 1, transform: "original", rotated: true },
+		{ position: 3, transform: "original", rotated: false },
+	]);
+	expect(plain.join(" ")).toContain("Siluet sends references 1 and 3 to Poyo.ai unchanged");
+	expect(plain).toContain(`${originalRotationNote} This applies to reference 1.`);
+	const over = { provider: "poyo", limit: 10_000_000, size: 11_000_000, position: 1 };
+	expect(fileLimitMessage(over, "file", false, sources)).toBe(
+		"Poyo.ai accepts files up to 10.0 MB; the file in the source image is 11.0 MB. Export a smaller image.",
+	);
+	expect(fileLimitMessage({ ...over, position: 3 }, "file", false, sources)).toContain(
+		"the file in reference image 2 is",
+	);
+	const options = { fileWord: "file", alternatives: false, sources };
+	expect(fileAnswerMessage(413, over, options)).toBe(
+		fileLimitMessage(over, "file", false, sources),
+	);
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: [1, 3] }, options)).toBe(
+		"Source image and reference image 2 are the same. Remove the repeat before queuing.",
+	);
+	expect(fileAnswerMessage(400, { error: "duplicate", positions: [2, 4] }, options)).toBe(
+		"Reference images 1 and 3 are the same. Remove the repeat before queuing.",
+	);
+});
+
+test("a duplicate answer's positions count only when each is a whole position from 1", () => {
+	expect(answerPositions({ error: "duplicate", positions: [1, 3] })).toEqual([1, 3]);
+	expect(answerPositions({ error: "duplicate", positions: [0, 1] })).toEqual([]);
+	expect(answerPositions({ error: "duplicate", positions: [-1] })).toEqual([]);
+	expect(answerPositions({ error: "duplicate", positions: [1.5] })).toEqual([]);
+	expect(answerPositions(null)).toEqual([]);
 });

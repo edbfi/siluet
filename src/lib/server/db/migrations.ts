@@ -11,6 +11,7 @@ import { imageJobOperationMigration } from "./image-job-operation-migration";
 import { imageJobSchema } from "./image-job-schema";
 import { inventoryMigration } from "./inventory-schema";
 import { orderedFileMigration } from "./ordered-file-schema";
+import { referenceSlotMigration } from "./reference-slot-schema";
 import { saveIntentMigration } from "./save-intent-schema";
 import { videoProfileRearmMigration } from "./video-profile-rearm";
 import { videoSaveLimitMigration } from "./video-save-limit-schema";
@@ -70,6 +71,7 @@ export const installationMigrations = {
 	"20261128120000_gallery_webp": galleryWebpMigration,
 	"20261129120000_image_contract": imageContractMigration,
 	"20261130120000_toapis_inventory": inventoryMigration,
+	"20261201120000_reference_slots": referenceSlotMigration,
 };
 
 export async function migrateInstallation(

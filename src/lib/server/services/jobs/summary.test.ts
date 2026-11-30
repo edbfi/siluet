@@ -249,8 +249,8 @@ test("a file job reports each file slot, its stop and the hosted-copy warning", 
 	expect(job.file).toEqual({
 		references: 3,
 		slots: [
-			{ position: 1, outcome: "stored" },
-			{ position: 3, outcome: "unsent" },
+			{ position: 1, outcome: "stored", label: "reference 1" },
+			{ position: 3, outcome: "unsent", label: "reference 3" },
 		],
 		hosted: true,
 	});
@@ -279,6 +279,77 @@ test("a file job reports each file slot, its stop and the hosted-copy warning", 
 		],
 	);
 	expect(unknown.file?.hosted).toBeTrue();
+});
+
+test("a second-role job names each slot by role, and a contract it cannot read names positions", () => {
+	const contract = (sources: unknown) =>
+		JSON.stringify({ v: 1, adapter: "poyo-image-v1", ...(sources !== undefined && { sources }) });
+	const ideogram = (sources: unknown, overrides: Partial<ImageJob> = {}) =>
+		summarizeJob(
+			fileJob({ model: "ideogram-v4.6-edit", contract: contract(sources), ...overrides }),
+			false,
+			now,
+			null,
+			[
+				{ position: 1, outcome: "stored" },
+				{ position: 3, outcome: "unsent" },
+			],
+		);
+	const roles = ideogram(
+		{ references: 1, guides: 2 },
+		{
+			file_stop: "duplicate",
+			file_stop_slot: 3,
+			file_other_slot: 1,
+		},
+	);
+	expect(roles.file).toEqual({
+		references: 3,
+		sources: { references: 1, guides: 2 },
+		slots: [
+			{ position: 1, outcome: "stored", label: "source image" },
+			{ position: 3, outcome: "unsent", label: "reference image 2" },
+		],
+		hosted: true,
+	});
+	expect(roles.message).toBe(
+		"The upload for reference image 2 returned the same link as the source image, so the edit was not sent.",
+	);
+	const changed = ideogram(
+		{ references: 1, guides: 2 },
+		{
+			file_phase: "unsent",
+			file_stop: "stage-changed",
+			file_stop_slot: 1,
+		},
+	);
+	expect(changed.message).toBe(
+		"Source image changed on this computer after Review, so nothing more was sent.",
+	);
+	// No sources, a malformed value, or counts that miss file_references: positions, never a throw.
+	for (const sources of [
+		undefined,
+		"1,2",
+		{ references: 1, guides: 1 },
+		{ references: 0, guides: 3 },
+		{ references: 1, guides: 9 },
+	]) {
+		const job = ideogram(sources, {
+			file_stop: "duplicate",
+			file_stop_slot: 3,
+			file_other_slot: 1,
+		});
+		expect(job.file?.sources).toBeUndefined();
+		expect(job.file?.slots.map(({ label }) => label)).toEqual(["reference 1", "reference 3"]);
+		expect(job.message).toBe(
+			"The upload for reference 3 returned the same link as reference 1, so the edit was not sent.",
+		);
+	}
+	expect(
+		summarizeJob(fileJob({ contract: "not json" }), false, now, null, [
+			{ position: 1, outcome: "stored" },
+		]).file?.slots,
+	).toEqual([{ position: 1, outcome: "stored", label: "reference 1" }]);
 });
 
 test("a cooldown stop, including an R1b one, reports the next allowed time", () => {
