@@ -713,14 +713,15 @@ describe("fixture rows", () => {
 					.outputPending,
 			).toEqual({ "reference-image-edit": "no evidence of one output (page reviewed, silent)" });
 		});
-		test("an image row without either is pending per operation, and a video row is never asked", () => {
+		test("an image row without either is pending per operation, and so is a video row's text-to-video", () => {
 			const row = deriveRow(ledgerRow, "fixture", entry(declared), none);
 			expect(row.pending).toEqual([]);
 			expect(row.outputPending).toEqual({ "text-to-image": "no evidence of one output" });
 			const video = { ...ledgerRow, media: "video", operations: ["text-to-video"] };
 			const clip = deriveRow(video, "fixture", entry(declared), none);
 			expect(clip.pending).toEqual([]);
-			expect(clip.outputPending).toBeUndefined();
+			// G7 evaluates text-to-video; the other video modes wait for their slices.
+			expect(clip.outputPending).toEqual({ "text-to-video": "no evidence of one output" });
 			expect(clip.counts).toBeUndefined();
 		});
 		test("closed-absent text-to-image and edits are evaluated; masks, sets, SVG and GIF are not", () => {
@@ -1558,7 +1559,7 @@ describe("reference note fixtures", () => {
 		const row = derived(changed, both);
 		expect(row.catalog).toBe(sha256(canonicalJson(catalogSide)));
 		expect(row.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([row], [], both, [])).toEqual(["fixture image_urls (rest note)"]);
+		expect(staleBindings([row], [], both, [], [])).toEqual(["fixture image_urls (rest note)"]);
 		expect(derived(restSide, []).references?.order).toEqual({ caveat: true });
 	});
 	test("an edit's reference notes bind only on a row that has the edit operation", () => {
@@ -1570,7 +1571,7 @@ describe("reference note fixtures", () => {
 			sources(restSide, both),
 		);
 		expect(removal.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([removal], [], both, [])).toEqual([
+		expect(staleBindings([removal], [], both, [], [])).toEqual([
 			"fixture image_urls (catalog note)",
 			"fixture image_urls (rest note)",
 		]);

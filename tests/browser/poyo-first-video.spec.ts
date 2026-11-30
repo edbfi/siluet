@@ -18,6 +18,9 @@ import { seekThenPlay } from "./saved-video-playback";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
+/** The Review's status line; the composer has its own for a frame change. */
+const reviewStatus = (page: Page) =>
+	page.getByRole("region", { name: "Review", exact: true }).getByRole("status");
 const prompt = "Waves move past a painted pier.";
 const h3Draft = { prompt, duration: 5, resolution: "768p", aspect_ratio: "16:9" };
 const h3Input = {
@@ -251,7 +254,7 @@ test("a dropped Queue response stays retryable after the rates expire and replay
 		await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
 		await page.clock.fastForward(Date.parse(quote.expiresAt) - rates.observedMs);
 		// The pending retry, not a fresh Review, is the safe next step.
-		await expect(page.getByRole("status")).toHaveText(
+		await expect(reviewStatus(page)).toHaveText(
 			"The reviewed rates expired. Retry the interrupted request or check Jobs before reviewing again.",
 		);
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
@@ -305,7 +308,7 @@ test("a refused retry of a request that never arrived keeps the newer Review", a
 		const consent = page.getByRole("checkbox", { name: /I accept/ });
 		await consent.check();
 		await page.getByRole("button", { name: "Retry the interrupted request" }).press("Enter");
-		await expect(page.getByRole("status")).toHaveText(
+		await expect(reviewStatus(page)).toHaveText(
 			"The interrupted request was never queued. Nothing was sent.",
 		);
 		await expect(page.getByRole("button", { name: "Retry the interrupted request" })).toHaveCount(
@@ -358,7 +361,7 @@ test("a refused retry of the displayed Review clears it, and an unauthenticated 
 			}),
 		);
 		await retry.press("Enter");
-		await expect(page.getByRole("status")).toHaveText(
+		await expect(reviewStatus(page)).toHaveText(
 			"The retry could not be confirmed. Sign in again if needed, then check Jobs before queuing.",
 		);
 		await expect(retry).toBeVisible();
@@ -366,7 +369,7 @@ test("a refused retry of the displayed Review clears it, and an unauthenticated 
 		// The withdrawn rate makes the unclaimed token stale; it is the displayed Review's token.
 		await writeReviewPricing(cache, 0);
 		await retry.press("Enter");
-		await expect(page.getByRole("status")).toHaveText(
+		await expect(reviewStatus(page)).toHaveText(
 			"The interrupted request was never queued. Nothing was sent. Review the request again before queuing.",
 		);
 		await expect(retry).toHaveCount(0);

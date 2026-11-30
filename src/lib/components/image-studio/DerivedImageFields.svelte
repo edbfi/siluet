@@ -18,7 +18,11 @@ import {
 	customSizeError,
 	isCustomSizeMatch,
 } from "#lib/shared/media-catalog/custom-size.ts";
-import type { QueueField, QueueOperation, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import type {
+	ImageQueueOperation,
+	ImageQueueRow,
+	QueueField,
+} from "#lib/shared/media-catalog/queue-row.ts";
 import { css } from "#styled-system/css";
 import type { ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
@@ -55,10 +59,10 @@ let {
 	sources: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
 	previewIndex: number;
-	row: QueueRow;
+	row: ImageQueueRow;
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
-	operations: readonly QueueOperation[];
-	onOperation: (operation: QueueOperation) => void;
+	operations: readonly ImageQueueOperation[];
+	onOperation: (operation: ImageQueueOperation) => void;
 	connected: boolean;
 	localCopies: LocalCopies;
 	duplicateWarning: string | null;
@@ -66,7 +70,7 @@ let {
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
-const operationNames: Record<QueueOperation, string> = {
+const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
 	"image-background-removal": "Remove background",
@@ -162,7 +166,7 @@ function enter(field: QueueField, text: string) {
 				class={requestControl}
 				id={`${id}-operation`}
 				value={row.key.operation}
-				onchange={(event) => onOperation(event.currentTarget.value as QueueOperation)}
+				onchange={(event) => onOperation(event.currentTarget.value as ImageQueueOperation)}
 			>
 				{#each operations as operation (operation)}
 					<option value={operation}>{operationNames[operation]}</option>

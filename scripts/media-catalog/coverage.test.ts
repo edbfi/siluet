@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { reviewedOverrides } from "../../src/lib/shared/media-catalog/rules";
@@ -17,6 +17,7 @@ import {
 	tally,
 } from "./coverage";
 import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
+import { pickerRows } from "./picker";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
@@ -57,11 +58,42 @@ test("a route alias adds no key", () => {
 	expect(expandKeys().some((key) => key.route === "POST /v1/midjourney/generations")).toBe(false);
 });
 
+/**
+ * G7's text-to-video keys left Review-only only by an undocumented frame, a missing Save bound or a
+ * WebM example output.
+ */
+const g7HeldKeys = [
+	"grok-imagine",
+	"hailuo-02",
+	"hailuo-02-pro",
+	"hailuo-03",
+	"hailuo-2.3",
+	"kling-2.5-turbo-pro",
+	"kling-2.6",
+	"kling-3.0-turbo/pro",
+	"kling-3.0-turbo/standard",
+	"kling-3.0/4K",
+	"kling-3.0/pro",
+	"kling-3.0/standard",
+	"kling-o3/4K",
+	"kling-o3/pro",
+	"kling-o3/standard",
+	"omni-flash",
+	"runway-gen-4.5",
+	"seedance-1.0-pro",
+	"veo3.1-fast-official",
+	"veo3.1-quality-official",
+	"veo3.1-lite-official",
+	"wan2.2-text-to-video-fast",
+	"wan2.6-text-to-video",
+];
+
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
-	// The eleven shipped operations, and qwen-image-2.1 and mai-image-2.7, verified on the derived path.
-	expect(shipped).toHaveLength(13);
+	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video and
+	// wan2.5-text-to-video, verified on the derived path.
+	expect(shipped).toHaveLength(15);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -92,6 +124,9 @@ test("the tag-blocking count matches the ledger", () => {
 		),
 		["qwen-image-2.1", "reference-image-edit", 9],
 		["seedream-5.0-flash-edit", "reference-image-edit", 9],
+		// G7: text-to-video keys held only by an undocumented frame or Save bound, or a WebM example
+		// output (question 11).
+		...g7HeldKeys.map((model) => [model, "text-to-video", 11]),
 		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
 			["file-reference-to-video", "webpage-reference-to-video"].map((operation) => [
 				model,
@@ -100,12 +135,15 @@ test("the tag-blocking count matches the ledger", () => {
 			]),
 		),
 	]);
-	// H3 Max's prompt envelope, and kling-4.0-image's 8K tier, split to G13b on each operation
+	// H3 Max's 1080p 21:9 cell, and kling-4.0-image's 8K tier, split to G13b on each operation
 	// whose slice offers it. Its image-set operation keeps 8K inside its Phase 3 item.
-	expect(result.blocking.envelope).toBe(3);
+	// G7: the A1 text cells over the frame caps on the offered keys (§8 tests 2 and 6), from T7 and
+	// T8 when their keys queue, and H3 Max's stated 2200 × 942.
+	expect(result.blocking.envelope).toBe(17);
+	const envelope = result.items.filter((item) => item.envelope);
 	expect(
-		result.items
-			.filter((item) => item.envelope)
+		envelope
+			.filter((item) => item.operation !== "text-to-video")
 			.map(({ model, operation, slice, values, reason }) => [
 				model,
 				operation,
@@ -122,14 +160,39 @@ test("the tag-blocking count matches the ledger", () => {
 			'"8K"',
 			"G13b: 8K is over Gallery's image limits",
 		],
-		[
-			"h3-max",
-			"text-to-video",
-			"G7",
-			"up to 50000 characters",
-			"Siluet's 4000-byte envelope excludes the documented 50000 characters",
-		],
 	]);
+	const video = envelope.filter((item) => item.operation === "text-to-video");
+	expect(
+		video.every(
+			(item) => item.slice === "G7" && item.reason?.endsWith("over Gallery's video frame limits"),
+		),
+	).toBe(true);
+	expect(
+		Object.fromEntries(
+			[...new Set(video.map(({ model }) => model))].map((model) => [
+				model,
+				video.filter((item) => item.model === model).map(({ values }) => values),
+			]),
+		),
+	).toEqual({
+		"flux-3/text-to-video": [
+			'"21:9" × "1080p"',
+			'"2:1" × "1080p"',
+			'"16:9" × "1080p"',
+			'"9:16" × "1080p"',
+		],
+		"h3-max": ['"21:9" × "1080p"'],
+		"ltx-2.5-fast": [
+			'"auto" × "1440p"',
+			'"auto" × "4k"',
+			'"16:9" × "1440p"',
+			'"16:9" × "4k"',
+			'"9:16" × "1440p"',
+			'"9:16" × "4k"',
+		],
+		"seedance-2": ['"21:9" × "1080p"', '"4:3" × "1080p"', '"3:4" × "1080p"'],
+		"veo3.1-lite": ['"16:9" × "4k"'],
+	});
 	// The 4K tiers whose output size no source documents are offered with Gallery's statement
 	// and stay without a covered path under question 11, on each text-to-image key and the edit
 	// key that queues beside it.
@@ -182,18 +245,36 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// path. flux-3-klein's documented 4K is covered on text-to-image and edit (-2), twelve
 	// undocumented 4K tiers move from the envelope to question 11 (0), and each G13b split adds
 	// an item (+2).
-	expect(result.blocking.envelope).toBe(15 - 14 + 2);
+	// G7 T7: veo3.1-lite's measured 4k 16:9 frame is held over the caps once its key is covered,
+	// and T8 adds the twelve A1 text cells of flux-3, ltx-2.5-fast and seedance-2 that queue then.
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
 	// question-8 auto pair (+4) and seven offered 4K tiers are question 11 (+7); pending falls by
 	// 124 (two of them the Ideogram reference_image_urls items it adds).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7);
+	// G7 T2: the 19 held text-to-video keys and their frame-bearing options are question 11 (+27).
+	// T4: h3-max holds 1080p 4:3 and 3:4 as an area tier (+2). T7: the nine contract-covered video
+	// keys hold twelve undocumented 4k or 21:9 cells (+12). T8: the nineteen keys that queue hold
+	// 29 cells without a stated frame (+29). The four rows whose example output is WebM are held
+	// keys on question 11 (+4), and their six 4k cells without a stated frame leave with their
+	// composer (−6).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
 	// gpt-image-2*'s (−19).
-	expect(result.blocking.pending).toBe(1974 - 6 - 7 - 124 - 2 - 19);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19);
+	// G7 T2: 30 video kling_elements items (+30), 20 text-to-video narrowings (−20) and the held
+	// keys' items moving to question 11 (−27).
+	// T4: h3-max's duration and resolution are offered in full (−2). T7: nine video keys and their
+	// four options are contract-covered, apart from the three Veo prompts on question 10 (−42).
+	// T8: boolean and optional seed qualify, so nineteen keys and their options leave pending (−114)
+	// and their 21 D6 codec cells join it (+21). T9: free text qualifies, and wan2.5's key, frame,
+	// duration and prompt are verified (−4). The four WebM rows' sixteen offered options return to
+	// pending with their keys' hold (+16).
+	expect(result.blocking.pending).toBe(
+		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16,
+	);
+	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -305,6 +386,11 @@ test("D4's fixed false, a pinned n: 1 and a fixed sentinel never block", () => {
 	// A fixed sentinel is a value, not a choice: a domain of only the sentinel the composer
 	// sends leaves nothing to offer.
 	expect(offerGap({ values: [-1] }, { values: [-1] })).toBeNull();
+	// A video frame field's case-only alias is offered with its first spelling; elsewhere it is not.
+	expect(offerGap({ values: ["1080p", "1080P"] }, { values: ["1080p"] }, "enum", true)).toBeNull();
+	expect(offerGap({ values: ["1080p", "1080P"] }, { values: ["1080p"] }, "enum")).toBe(
+		'composer omits "1080P"',
+	);
 	// A boolean's domain is both values, though its schema lists none.
 	expect(offerGap({}, { values: [false] }, "boolean")).toBe("composer omits true");
 	expect(offerGap({}, { values: [false, true] }, "boolean")).toBeNull();
@@ -473,6 +559,29 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 			"G4",
 		),
 	).toHaveLength(1);
+});
+
+test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
+	// 25 rows queue: the 29 from T9 less the four whose example output is WebM, and wan3.0- and
+	// wan2.5-text-to-video are verified, not contract-covered.
+	expect(contractOptions(rows).filter(({ key }) => key.operation === "text-to-video").length).toBe(
+		23,
+	);
+	const items = (model: string) =>
+		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
+	for (const model of ["h3-max-turbo", "gemini-omni-1.2-flash", "veo3.1-fast"]) {
+		expect(items(model).find((item) => !item.option)).toMatchObject({ state: "contract-covered" });
+		expect(items(model).find((item) => item.option === "duration")).toMatchObject({
+			state: "contract-covered",
+		});
+	}
+	// Held cells stay their own items.
+	expect(
+		items("veo3.1-fast").filter((item) => item.option === "aspect_ratio × resolution"),
+	).not.toHaveLength(0);
+	expect(items("ltx-2.5-fast").find((item) => !item.option)).toMatchObject({
+		state: "contract-covered",
+	});
 });
 
 test("Queue-eligible keys and their fully offered options are contract-covered", () => {
@@ -733,10 +842,11 @@ test("verified composer facts: Z-Image edit offers size, and H3 Max text mode ex
 		stale.items.find(
 			(item) =>
 				item.model === "h3-max" &&
-				item.option === "aspect_ratio" &&
-				item.operation === "text-to-video",
-		)?.values,
-	).toContain('"adaptive"');
+				item.option === "aspect_ratio × resolution" &&
+				item.operation === "text-to-video" &&
+				item.values?.startsWith('"adaptive"'),
+		)?.reason,
+	).toBe("not offered by the composer");
 });
 
 test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligations", () => {
@@ -881,10 +991,33 @@ test("each reference edit key carries one reference-count item: its tail when el
 	expect(references(result.items, "flux-3-klein", "text-to-image")).toEqual([]);
 });
 
-test("Kling image rows carry a P3 elements item on each key; video rows wait for their slices", () => {
-	const elements = result.items.filter(
+test("Kling rows carry a P3 elements item on each key, but none on the eight narrowed text keys", () => {
+	const all = result.items.filter(
 		(item) => item.option === "elements" || item.option === "kling_elements",
 	);
+	const elements = all.filter(
+		(item) => item.model.endsWith("-image") || item.model.endsWith("-image-edit"),
+	);
+	const video = all.filter((item) => !elements.includes(item));
+	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
+	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
+	expect(video).toHaveLength(30);
+	expect(
+		video.every(
+			(item) => item.state === "pending" && item.reason === "P3 · character and object elements",
+		),
+	).toBe(true);
+	expect([...new Set(video.map((item) => item.model))].sort()).toEqual([
+		"kling-3.0-motion-control",
+		"kling-3.0/4K",
+		"kling-3.0/pro",
+		"kling-3.0/standard",
+		"kling-4.0",
+		"kling-4.0-flash",
+		"kling-o3/4K",
+		"kling-o3/pro",
+		"kling-o3/standard",
+	]);
 	expect(
 		elements.map(({ model, operation, option, state, reason }) => [
 			model,
@@ -1025,18 +1158,31 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G6's end figure: 1992 = 1816 pending / 3 envelope / 173 without a path", () => {
-	// The plan measured 1993 = 1816 / 3 / 174 on a trial merge of G5 and G13 whose baseline had
-	// one more item without a path (157) than main's merged G13 (156); every G6 task moved the
-	// same items as the plan's table.
+test("G7's figure so far: 1932 = 1674 pending / 17 envelope / 241 without a path", () => {
+	// The four rows whose bound example output is WebM (omni-flash and the three Veo 3.1 Official
+	// rows) are held: each key moves to question 11 (+4 without a path), their sixteen offered
+	// options return to pending (+16), and their six 4k cells without a stated frame leave (−6).
+	// T9: free text qualifies on wan2.5-text-to-video. Its key, frame, duration and prompt are
+	// verified (−4); negative_prompt keeps question 10, and audio and seed question 11.
+	// T8: boolean and optional seed qualify on wan3.0-text-to-video. Nineteen text keys queue (one
+	// verified) and leave pending with their options (−114); their held cells become items: twelve
+	// over the caps (+13 with T7's one), 21 D6 codec cells (pending) and 29 without a stated frame.
+	// T7: the nine projected text-to-video keys read contract-covered with their composer. Their
+	// keys and options leave pending (−42), and their held cells become items: veo3.1-lite 4k 16:9
+	// on the envelope (+1) and twelve 4k or 21:9 cells on question 11 (+12).
+	// T4: h3-max offers Poyo.ai's documented 5–15 s, 1080p and 50,000 characters. Its prompt
+	// envelope item becomes the held 1080p 21:9 cell (envelope), and 4:3 and 3:4 are question 11.
+	// G6 ended at 1992 = 1816 / 3 / 173. G7 T2 adds the 30 video kling_elements items, narrows
+	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
+	// of the 19 frame- or Save-held keys to question 11.
 	expect(result.blocking).toEqual({
-		envelope: 3,
-		pending: 1816,
-		withoutPath: 173,
+		envelope: 17,
+		pending: 1674,
+		withoutPath: 241,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(result.tagBlocking).toBe(1992);
+	expect(result.tagBlocking).toBe(1932);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
@@ -1091,4 +1237,193 @@ test("a custom range that crosses Gallery's limit is one envelope item for the w
 	const custom = items.find((item) => item.values === "custom sizes");
 	expect(custom).toMatchObject({ state: "pending", envelope: true });
 	expect(tally(items).blocking.envelope).toBe(1);
+});
+
+describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, Appendix A3)", () => {
+	const text = (model: string) =>
+		result.items.filter(
+			(item) =>
+				item.provider === "poyo" && item.model === model && item.operation === "text-to-video",
+		);
+	const cell = (ratio: string | null, tier: string) =>
+		ratio ? `"${ratio}" × "${tier}"` : `"${tier}"`;
+	/** A3's bucket for one item: E, P (the D6 codec reason), R (another pending reason) or W. */
+	const bucket = (item: CoverageItem | undefined) => {
+		if (!item) return "none";
+		if (item.state === "unknown" && item.question === 11) return "W";
+		if (item.state !== "pending") return item.state;
+		if (item.envelope) return "E";
+		return item.reason?.startsWith("D6 codec") ? "P" : "R";
+	};
+	const cells = (model: string, pairs: readonly (readonly [string | null, string])[]) =>
+		pairs.map(([ratio, tier]) =>
+			bucket(
+				text(model).find(
+					(item) =>
+						item.option === (ratio ? "aspect_ratio × resolution" : "resolution") &&
+						item.values?.startsWith(cell(ratio, tier)),
+				),
+			),
+		);
+	const every = (ratios: readonly string[], tiers: readonly string[]) =>
+		tiers.flatMap((tier) => ratios.map((ratio) => [ratio, tier] as const));
+	const all = ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
+
+	test("test 2: stated frames over D6 count as envelope", () => {
+		expect(
+			cells("flux-3/text-to-video", every(["16:9", "9:16", "21:9", "2:1"], ["1080p"])),
+		).toEqual(Array(4).fill("E"));
+		expect(cells("seedance-2", every(["4:3", "3:4"], ["1080p"]))).toEqual(["E", "E"]);
+	});
+
+	test("test 3: D6 codec cells are pending with the codec reason, never envelope or unknown", () => {
+		expect(cells("seedance-2.5", every(all, ["1080p", "4k"]))).toEqual(Array(14).fill("P"));
+		expect(cells("seedance-2", every(all, ["4k"]))).toEqual(Array(7).fill("P"));
+		// kling-4.0's dynamic range stays pending on its schema until the row clears.
+		expect(text("kling-4.0").find((item) => item.option === "dynamic_range")).toMatchObject({
+			state: "pending",
+			reason: expect.stringContaining("schema uses oneOf"),
+		});
+	});
+
+	test("test 7: each A3 line reports its After G8b bucket on the text operation", () => {
+		// Lines 1, 3, 4 and 5: over the frame caps, envelope.
+		expect(cells("ltx-2.5-fast", every(["16:9", "9:16", "auto"], ["4k", "1440p"]))).toEqual(
+			Array(6).fill("E"),
+		);
+		expect(cells("veo3.1-lite", [["16:9", "4k"]])).toEqual(["E"]);
+		expect(cells("seedance-2", every(["21:9"], ["1080p"]))).toEqual(["E"]);
+		// Lines 6 and 7: codec cells (test 3). Lines 8 and 9: kling-4.0 stays R on its schema.
+		expect(bucket(text("kling-4.0").find((item) => !item.option))).toBe("R");
+		// Lines 10 to 13: no stated 4K frame, W; line 13's text cells are W once G7's disposition
+		// clears the text key.
+		expect(cells("veo3.1-lite", [["9:16", "4k"]])).toEqual(["W"]);
+		for (const model of [
+			"veo3.1-fast",
+			"veo3.1-quality",
+			"gemini-omni-1.1-flash",
+			"gemini-omni-1.2-flash",
+		])
+			expect([model, ...cells(model, every(["16:9", "9:16"], ["4k"]))]).toEqual([model, "W", "W"]);
+		// The rows whose example output is WebM are held at the key, so their cells carry no item.
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official", "omni-flash"]) {
+			expect([model, ...cells(model, every(["16:9", "9:16"], ["4k"]))]).toEqual([
+				model,
+				"none",
+				"none",
+			]);
+			expect(bucket(text(model).find((item) => !item.option))).toBe("W");
+		}
+		// Line 14: the 4K rows have no documented frame: a key-level unknown and the ratio item.
+		for (const model of ["kling-3.0/4K", "kling-o3/4K"])
+			expect(text(model).find((item) => !item.option)).toMatchObject({
+				state: "unknown",
+				question: 11,
+			});
+		expect(bucket(text("kling-o3/4K").find((item) => item.option === "aspect_ratio"))).toBe("W");
+		// Line 15: hailuo-03's 2K is not found.
+		expect(bucket(text("hailuo-03").find((item) => item.option === "resolution"))).toBe("W");
+		// Line 17a: without its recorded 1.0-series bound, seedance-1.0-pro's text key is frame-held.
+		expect(bucket(text("seedance-1.0-pro").find((item) => item.option === "resolution"))).toBe("W");
+		// Lines 18 to 20: no stated frame.
+		expect(cells("flux-3-max/text-to-video", every(["21:9", "2:1"], ["1080p"]))).toEqual([
+			"W",
+			"W",
+		]);
+		expect(cells("h3-max-turbo", [["21:9", "1080p"]])).toEqual(["W"]);
+		expect(
+			text("h3-max-turbo").find((item) => item.values?.startsWith('"21:9" × "1080p"'))?.values,
+		).toBe('"21:9" × "1080p", "1080P"');
+		expect(cells("h3-max", [["21:9", "1080p"]])).toEqual(["E"]);
+		expect(cells("h3-max", every(["4:3", "3:4"], ["1080p"]))).toEqual(["W", "W"]);
+		expect(cells("happy-horse-1.1", every(["21:9", "9:21"], ["1080p"]))).toEqual(["W", "W"]);
+		expect(cells("pixverse-v6-max", [["21:9", "1080p"]])).toEqual(["W"]);
+		expect(cells("seedance-1.5-pro", [["21:9", "1080p"]])).toEqual(["W"]);
+		// Line 21: auto and adaptive without a text-16:9 note; text auto read as 16:9 is offered.
+		expect(cells("seedance-2", every(["auto"], ["480p", "720p", "1080p"]))).toEqual([
+			"W",
+			"W",
+			"W",
+		]);
+		expect(cells("wan3.0-text-to-video", every(["adaptive"], ["480p", "720p", "1080p"]))).toEqual([
+			"W",
+			"W",
+			"W",
+		]);
+		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro", "kling-4.0-flash"])
+			expect([model, ...cells(model, every(["auto"], ["720p", "1080p"]))]).toEqual([
+				model,
+				"none",
+				"none",
+			]);
+		// Lines 23 and 23a: excluded by reviewed overrides, no item.
+		expect(cells("seedance-2-fast", every(all, ["1080p", "4k"]))).toEqual(Array(14).fill("none"));
+		expect(cells("veo3.1-lite-official", every(["16:9", "9:16"], ["4k"]))).toEqual([
+			"none",
+			"none",
+		]);
+	});
+
+	test("held keys: W only when the hold is the only blocker, R for kling-1.6, and no offered key holds", () => {
+		for (const model of [
+			"grok-imagine",
+			"kling-2.6",
+			"wan2.2-text-to-video-fast",
+			"kling-2.5-turbo-pro",
+		])
+			expect(text(model).find((item) => !item.option)).toMatchObject({
+				state: "unknown",
+				question: 11,
+			});
+		for (const model of ["kling-1.6/pro", "kling-1.6/standard"])
+			for (const item of text(model)) {
+				expect(item).toMatchObject({ state: "pending", reason: "G7" });
+				expect(item.reason).not.toContain("no evidence of one output");
+			}
+		const offered = new Set(
+			contractOptions(rows)
+				.filter(({ key }) => key.operation === "text-to-video")
+				.map(({ key }) => key.model),
+		);
+		for (const model of offered)
+			expect([model, text(model).find((item) => !item.option)?.state]).toEqual([
+				model,
+				"contract-covered",
+			]);
+	});
+
+	test("holds stay on text-to-video: later slices keep their own state", () => {
+		for (const model of ["pixverse-v6-max", "seedance-1.0-pro"])
+			expect(
+				result.items.find(
+					(item) =>
+						item.model === model && item.operation === "first-frame-to-video" && !item.option,
+				),
+			).toMatchObject({ state: "pending", reason: "G8" });
+		for (const model of ["grok-imagine", "kling-2.6", "kling-2.5-turbo-pro"])
+			for (const item of result.items.filter(
+				(candidate) =>
+					candidate.model === model && candidate.operation !== "text-to-video" && !candidate.option,
+			))
+				expect(item.question).toBeUndefined();
+		const pixverse = pickerRows(rows).find((entry) => entry.model === "pixverse-v6-max");
+		expect(pixverse).toMatchObject({
+			queue: ["text-to-video"],
+			reason: "Poyo.ai frames are not verified yet (G8)",
+		});
+		expect(pickerRows(rows).find((entry) => entry.model === "kling-1.6/pro")?.reason).toBe(
+			"Poyo.ai does not document this model's video frame size",
+		);
+	});
+
+	test("exactly 30 video kling_elements items, none on the eight narrowed text keys", () => {
+		const elements = result.items.filter(
+			(item) => item.option === "kling_elements" && item.operation !== "text-to-image",
+		);
+		const video = elements.filter(
+			(item) => rows.find((row) => row.model === item.model)?.media === "video",
+		);
+		expect(video).toHaveLength(30);
+		expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
+	});
 });

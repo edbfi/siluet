@@ -1,0 +1,643 @@
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import ledger from "../../docs/media-catalog.v1.json";
+import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
+import type { VideoQueueRow } from "../../src/lib/shared/media-catalog/video-queue";
+import {
+	createDerivedVideoDraft,
+	selectableValue,
+	validateDerivedVideoDraft,
+} from "../../src/lib/shared/video-studio/derived-video";
+import { modelPages, modelPageUrl, shapeQuote } from "./bind-pages";
+import { coverage } from "./coverage";
+import {
+	type DerivedRow,
+	deriveRow,
+	deriveRows,
+	type LedgerRow,
+	pinned,
+	type RowSources,
+} from "./derive";
+import { holdSentences, holds } from "./holds";
+import { pickerRows, reviewOnlyReason } from "./picker";
+import {
+	composerRow,
+	queueProjection,
+	queueRow,
+	renderVideoComposer,
+	renderVideoQueue,
+	videoComposerPath,
+	videoQueuePath,
+} from "./queue";
+import catalogSource from "./sources/poyo-ec73207.json";
+import { queueRowOffered, verifiedOptions } from "./verified";
+
+const rows = deriveRows();
+const row = (model: string) => rows.find((candidate) => candidate.model === model) as DerivedRow;
+const projection = queueProjection(rows);
+const queued = projection.rows.filter((entry) => entry.key.operation === "text-to-video");
+const derive = (model: string, changes: Partial<RowSources>) =>
+	deriveRow(
+		ledger.providers.poyo.rows.find((candidate) => candidate.ids.includes(model)) as LedgerRow,
+		model,
+		catalogSource.entries.find((entry) => entry.model_id === model) as never,
+		{ ...pinned, ...changes },
+	);
+
+describe("one output per request: per-row model-page evidence", () => {
+	const pages = pinned.pages ?? {};
+	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
+	test("33 page entries on 27 pages, 32 notes quoting one section verbatim", () => {
+		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
+			models.map((model) => ({ url: modelPageUrl(slug), model })),
+		);
+		expect(Object.keys(modelPages)).toHaveLength(27);
+		expect(entries).toHaveLength(33);
+		expect(notes).toHaveLength(32);
+		for (const { url, model } of entries) {
+			const section = pages[url]?.outputs[model]?.["text-to-video"];
+			expect(pages[url]?.outputSchema).toEqual({ sha256: pages[url]?.sha256, problems: [] });
+			if (model === "h3-max") {
+				expect(notes.some((note) => note.model === model)).toBe(false);
+				continue;
+			}
+			const note = notes.find((candidate) => candidate.model === model);
+			expect(note?.shape).toBe(shapeQuote);
+			expect(section).toContain(note?.quote as string);
+			expect(section).toContain(shapeQuote);
+			expect(note?.quote).toMatch(/^"files": \[\s*\{[^\]]*"file_type": "video"\s*\}\s*\]$/);
+			expect(row(model).counts?.["text-to-video"]).toBeNull();
+		}
+	});
+	test("h3-max keeps its shipped one-output path, with its page entry and no note", () => {
+		expect(row("h3-max").counts).toBeUndefined();
+		expect(row("h3-max").outputPending).toBeUndefined();
+		expect(pages[modelPageUrl("minimax-h3-max")]?.outputs["h3-max"]).toBeDefined();
+	});
+	test("a changed page, a note without shape or a failed or stale verdict leaves the row pending", () => {
+		const url = modelPageUrl("wan-3-0");
+		const page = pages[url];
+		const model = "wan3.0-text-to-video";
+		const reason = (changes: Partial<RowSources>) =>
+			derive(model, changes).outputPending?.["text-to-video"];
+		expect(reason({})).toBeUndefined();
+		expect(reason({ pages: { ...pages, [url]: { ...page, sha256: "0".repeat(64) } } })).toBe(
+			"no evidence of one output",
+		);
+		expect(
+			reason({
+				outputNotes: (pinned.outputNotes ?? []).map((note) =>
+					note.model === model ? { ...note, shape: undefined } : note,
+				),
+			}),
+		).toBe("no evidence of one output: the note quotes no response shape from its section");
+		expect(
+			reason({
+				pages: {
+					...pages,
+					[url]: { ...page, outputSchema: { sha256: page.sha256, problems: ["x"] } },
+				},
+			}),
+		).toBe("no evidence of one output: x");
+		expect(
+			reason({
+				pages: {
+					...pages,
+					[url]: { ...page, outputSchema: { sha256: "1".repeat(64), problems: [] } },
+				},
+			}),
+		).toBe("no evidence of one output: the page's Output Schema is not checked at its pinned hash");
+		const { outputSchema: _, ...unchecked } = page;
+		expect(reason({ pages: { ...pages, [url]: unchecked } })).toBe(
+			"no evidence of one output: the page's Output Schema is not checked at its pinned hash",
+		);
+	});
+	test("the nine closed-absent rows are evaluated on text-to-video", () => {
+		for (const model of [
+			"flux-3-max/text-to-video",
+			"gemini-omni-1.1-flash",
+			"gemini-omni-1.2-flash",
+			"kling-4.0-flash",
+			"ltx-2.5-fast",
+			"ltx-2.5-pro",
+			"pixverse-v6-max",
+			"seedance-2.5",
+			"seedance-2.5-flash",
+		]) {
+			expect(row(model).d4.d4).toBe("closed-absent");
+			expect(row(model).counts?.["text-to-video"]).toBeNull();
+		}
+	});
+});
+
+describe("the video queue projection", () => {
+	test("every firm row with an MP4 example queues: booleans and optional seed qualify on wan3.0 (T8), free text on wan2.5 (T9)", () => {
+		expect(queued.map((entry) => entry.key.model).sort()).toEqual([
+			"flux-3-max/text-to-video",
+			"flux-3/text-to-video",
+			"gemini-omni-1.1-flash",
+			"gemini-omni-1.2-flash",
+			"grok-imagine-video-1.5",
+			"h3-max-turbo",
+			"happy-horse",
+			"happy-horse-1.1",
+			"kling-4.0-flash",
+			"ltx-2.5-fast",
+			"ltx-2.5-pro",
+			"pixverse-v6-max",
+			"seedance-1.5-pro",
+			"seedance-2",
+			"seedance-2-fast",
+			"seedance-2-mini",
+			"seedance-2.5",
+			"seedance-2.5-flash",
+			"veo3.1-fast",
+			"veo3.1-lite",
+			"veo3.1-quality",
+			"wan2.5-text-to-video",
+			"wan2.7-text-to-video",
+			"wan3.0-prime-text-to-video",
+			"wan3.0-text-to-video",
+		]);
+		// Each class makes rows eligible for its own reason.
+		const sends = (kind: string) =>
+			queued
+				.filter((entry) =>
+					entry.fields.some((field) => field.kind === kind && field.wire !== "seed"),
+				)
+				.map((entry) => entry.key.model);
+		for (const model of [
+			"flux-3/text-to-video",
+			"ltx-2.5-pro",
+			"pixverse-v6-max",
+			"seedance-2-mini",
+		])
+			expect(sends("boolean")).toContain(model);
+		for (const model of ["happy-horse", "happy-horse-1.1", "wan2.7-text-to-video"]) {
+			expect(sends("boolean")).not.toContain(model);
+			const seed = queued
+				.find((entry) => entry.key.model === model)
+				?.fields.find(({ wire }) => wire === "seed");
+			expect(seed).toMatchObject({ kind: "integer", optional: true });
+		}
+		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash", "ltx-2.5-fast"])
+			for (const operation of row(model).operations.filter((op) => op !== "text-to-video"))
+				expect(row(model).operationPending?.[operation]).toEqual([
+					"schema uses x-server-validation",
+				]);
+	});
+	test("a held framing default is preselected to an offered value and sent", () => {
+		for (const [model, held] of [
+			["wan3.0-text-to-video", "adaptive"],
+			["wan3.0-prime-text-to-video", "adaptive"],
+			["flux-3/text-to-video", "auto"],
+			["seedance-2.5-flash", "auto"],
+		]) {
+			const entry = queued.find((candidate) => candidate.key.model === model);
+			const ratio = entry?.fields.find(({ wire }) => wire === "aspect_ratio");
+			expect([model, ratio?.preselect]).not.toEqual([model, held]);
+			expect(ratio?.optional).toBeUndefined();
+		}
+	});
+	test("closed-absent text-to-video projects through queueingD4, omitting the D4 field", () => {
+		const closed = queued.filter((entry) => entry.d4.d4 === "closed-absent");
+		// The nine closed-absent rows, after the acknowledgement.
+		expect(closed.map((entry) => entry.key.model).sort()).toEqual([
+			"flux-3-max/text-to-video",
+			"gemini-omni-1.1-flash",
+			"gemini-omni-1.2-flash",
+			"kling-4.0-flash",
+			"ltx-2.5-fast",
+			"ltx-2.5-pro",
+			"pixverse-v6-max",
+			"seedance-2.5",
+			"seedance-2.5-flash",
+		]);
+		expect(
+			projection.rows.filter(
+				(entry) =>
+					entry.d4.d4 === "closed-absent" &&
+					entry.key.operation.endsWith("video") &&
+					entry.key.operation !== "text-to-video",
+			),
+		).toEqual([]);
+	});
+	test("a text-to-video row sends no references and carries its Save limit, prompt and cells", () => {
+		for (const entry of queued) {
+			expect(entry.references).toBeUndefined();
+			expect(entry.gallery).toBeUndefined();
+			expect(entry.save?.basis).toBe("provider");
+			expect(entry.prompt.maxBytes).toBeGreaterThanOrEqual(entry.prompt.max);
+		}
+		const veo = queued.find((entry) => entry.key.model === "veo3.1-lite");
+		expect(veo?.save?.seconds).toBe(8);
+		expect(veo?.prompt).toMatchObject({ max: 4000, maxBytes: 4000, documented: false });
+		expect(
+			veo?.cells?.held.map(({ cell, state }) => [cell.resolution, cell.aspect_ratio, state]),
+		).toEqual([
+			["4k", "16:9", "pending"],
+			["4k", "9:16", "unknown"],
+		]);
+	});
+	test("a frame field projects one value per case-only alias, as its cells count it", () => {
+		const turbo = queued.find((entry) => entry.key.model === "h3-max-turbo");
+		expect(turbo?.fields.find((field) => field.wire === "resolution")?.values).toEqual([
+			"480p",
+			"768p",
+			"1080p",
+		]);
+		// Offering 1080p offers its alias 1080P too, so the field stays offered in full.
+		expect(
+			coverage({ rows }).items.find(
+				(item) =>
+					item.model === "h3-max-turbo" &&
+					item.operation === "text-to-video" &&
+					item.option === "resolution",
+			),
+		).toMatchObject({ state: "contract-covered", reason: "offered in full" });
+		for (const entry of queued)
+			for (const field of entry.fields.filter((item) => entry.cells?.fields.includes(item.wire))) {
+				const lowered = (field.values ?? []).map((value) => String(value).toLowerCase());
+				expect([entry.key.model, field.wire, new Set(lowered).size]).toEqual([
+					entry.key.model,
+					field.wire,
+					lowered.length,
+				]);
+			}
+	});
+	test("a free-text field maps to its byte limit", () => {
+		expect(
+			queueRowOffered({
+				...queued[0],
+				fields: [{ wire: "negative_prompt", kind: "free-text", maxBytes: 4000, optional: true }],
+			}).negative_prompt,
+		).toEqual({ maxBytes: 4000 });
+	});
+	test("each conditional row stays frame-held without a recorded vendor bound", () => {
+		const bound = {
+			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
+		};
+		for (const model of ["runway-gen-4.5", "wan2.6-text-to-video", "seedance-1.0-pro"]) {
+			expect(queueRow(row(model), "text-to-video")).toBe(holdSentences.frame);
+			expect(reviewOnlyReason(row(model))).toBe(holdSentences.frame);
+			expect(queued.some((entry) => entry.key.model === model)).toBe(false);
+			const key = coverage({ rows }).items.find(
+				(item) => item.model === model && item.operation === "text-to-video" && !item.option,
+			);
+			expect(key).toMatchObject({ state: "unknown", question: 11 });
+		}
+		// With a recorded bound, each would queue once its classes qualify: seedance-1.0-pro with
+		// 1080p held over the caps, wan2.6 with its booleans and runway with its optional seed (T8).
+		const records = {
+			bounds: [
+				{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
+				{ model: "seedance-1.0-pro", tier: "1080p", edge: 2176, area: 2_088_960, ...bound },
+				{ model: "wan2.6-text-to-video", tier: "720p", edge: 1280, area: 921_600, ...bound },
+				{ model: "wan2.6-text-to-video", tier: "1080p", edge: 1920, area: 2_073_600, ...bound },
+				{ model: "runway-gen-4.5", tier: null, edge: 1584, area: 921_600, ...bound },
+			],
+		};
+		const seedance = queueRow(row("seedance-1.0-pro"), "text-to-video", records);
+		expect(typeof seedance).toBe("object");
+		expect(
+			typeof seedance === "object" && seedance.cells?.held.map(({ cell }) => cell.resolution),
+		).toEqual(["1080p"]);
+		expect(typeof queueRow(row("wan2.6-text-to-video"), "text-to-video", records)).toBe("object");
+		expect(typeof queueRow(row("runway-gen-4.5"), "text-to-video", records)).toBe("object");
+	});
+	test("the projection is written byte for byte and stays out of client chunks", () => {
+		expect(readFileSync(videoQueuePath, "utf8")).toBe(renderVideoQueue(rows));
+		// The server reads its rows, never the schemas, from this projection.
+		expect(readFileSync(videoQueuePath, "utf8")).not.toContain('"schemas"');
+		expect(videoQueuePath.pathname).toEndWith("/src/lib/server/providers/poyo/video-queue.json");
+	});
+	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
+		expect(readFileSync(videoComposerPath, "utf8")).toBe(renderVideoComposer(rows));
+		const server = JSON.parse(readFileSync(videoQueuePath, "utf8"));
+		const client = JSON.parse(readFileSync(videoComposerPath, "utf8"));
+		expect({ ...client, rows: [] }).toEqual({ ...server, rows: [] });
+		expect(client.rows).toEqual(server.rows.map(composerRow));
+		for (const entry of client.rows) {
+			expect(Object.keys(entry).sort()).toEqual(
+				["cells", "combinations", "fields", "key", "prompt"].filter(
+					(name) => name !== "cells" || entry.cells,
+				),
+			);
+			expect(entry.cells?.held).toBeUndefined();
+		}
+		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
+		for (const entry of server.rows) {
+			const built = queueRow(row(entry.key.model), "text-to-video");
+			expect(typeof built === "object" && built.contract).toBe(entry.contract);
+			expect(entry.save.quote).toBeString();
+			expect(entry.d4).toBeDefined();
+		}
+		expect(server.rows.some((entry: VideoQueueRow) => entry.cells?.held.length)).toBe(true);
+	});
+});
+
+describe("the picker with the video composer (T7)", () => {
+	const picker = pickerRows(rows);
+	const reason = (model: string) => picker.find((entry) => entry.model === model)?.reason;
+	test("each projected video row queues its text-to-video, and no video row reads an image reason", () => {
+		expect(
+			picker
+				.filter((entry) => entry.media === "video" && entry.queue)
+				.map(({ model, queue }) => [model, queue]),
+		).toEqual(
+			[
+				...new Set(
+					queueProjection(rows)
+						.rows.filter(({ key }) => key.operation === "text-to-video")
+						.map(({ key }) => key.model),
+				),
+			].map((model) => [model, ["text-to-video"]]),
+		);
+		for (const entry of picker.filter((candidate) => candidate.media === "video")) {
+			expect(entry.reason).not.toContain("returns one image");
+			expect(entry.reason).not.toContain("(G4)");
+		}
+		// Their other operations keep x-server-validation, which names the reason (R4.4, R5.2).
+		const forms = "Poyo.ai's input schema uses forms Siluet does not read yet";
+		expect(reason("gemini-omni-1.2-flash")).toBe(forms);
+		expect(reason("ltx-2.5-fast")).toBe(forms);
+		expect(reason("kling-4.0-flash")).toBe(forms);
+		expect(reason("grok-imagine")).toBe(holdSentences.frame);
+		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
+		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
+	});
+	test("a video row without one-output evidence and without a hold reads 'returns one video'", () => {
+		const injected = {
+			...row("veo3.1-fast"),
+			counts: undefined,
+			outputPending: { "text-to-video": "no evidence of one output" },
+		};
+		expect(reviewOnlyReason(injected)).toBe("Poyo.ai does not document that it returns one video");
+	});
+});
+
+describe("an example output Gallery cannot save holds the row", () => {
+	const webm = [
+		"omni-flash",
+		"veo3.1-fast-official",
+		"veo3.1-lite-official",
+		"veo3.1-quality-official",
+	];
+	const sentence = "Poyo.ai's example output for this model is WebM, which Gallery cannot save yet";
+	/** The file name of the example a row's bound model-page note quotes. */
+	const example = (model: string) =>
+		/"file_url": "([^"]+)"/.exec(
+			outputNotes.find((note) => note.model === model && note.operation === "text-to-video")
+				?.quote ?? "",
+		)?.[1];
+	test("each row reads the container from its bound example's file name", () => {
+		for (const model of webm) {
+			expect(example(model)).toEndWith(".webm");
+			expect(row(model).examples).toEqual({ "text-to-video": "webm" });
+		}
+		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
+	});
+	test("every queued row's bound example is an MP4", () => {
+		expect(queued).toHaveLength(25);
+		for (const entry of queued) {
+			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
+				entry.key.model,
+				true,
+			]);
+			expect(row(entry.key.model).examples?.["text-to-video"]).toBe("mp4");
+		}
+	});
+	test("the four WebM rows are held Review-only with question 11, never for their output count", () => {
+		const items = coverage({ rows }).items;
+		for (const model of webm) {
+			expect(holds(row(model), "text-to-video")).toEqual({ output: sentence });
+			expect(queueRow(row(model), "text-to-video")).toBe(sentence);
+			expect(reviewOnlyReason(row(model))).toBe(sentence);
+			expect(queued.some((entry) => entry.key.model === model)).toBe(false);
+			expect(
+				items.find(
+					(item) => item.model === model && item.operation === "text-to-video" && !item.option,
+				),
+			).toMatchObject({
+				slice: "Q · documented MP4 output",
+				state: "unknown",
+				reason: sentence,
+				question: 11,
+			});
+		}
+		const picker = pickerRows(rows);
+		for (const model of webm)
+			expect(picker.find((entry) => entry.model === model)).toMatchObject({ reason: sentence });
+	});
+	test("the hold moves only the four rows: with MP4 examples the 25 others project unchanged", () => {
+		const mp4 = rows.map((candidate) =>
+			webm.includes(candidate.model)
+				? { ...candidate, examples: { "text-to-video": "mp4" } }
+				: candidate,
+		);
+		const restored = queueProjection(mp4).rows.filter(
+			(entry) => entry.key.operation === "text-to-video",
+		);
+		expect(restored.filter((entry) => !webm.includes(entry.key.model))).toEqual(queued);
+		expect(
+			restored.filter((entry) => webm.includes(entry.key.model)).map(({ key }) => key.model),
+		).toEqual(webm);
+	});
+	test("a negative fixture: wan3.0's page showing a WebM example holds it", () => {
+		const url = modelPageUrl("wan-3-0");
+		const pages = pinned.pages ?? {};
+		const page = pages[url];
+		const model = "wan3.0-text-to-video";
+		const swap = (text: string) => text.replace(".mp4", ".webm");
+		const fixture = derive(model, {
+			pages: {
+				...pages,
+				[url]: {
+					...page,
+					outputs: {
+						...page.outputs,
+						[model]: { "text-to-video": swap(page.outputs[model]["text-to-video"]) },
+					},
+				},
+			},
+			outputNotes: (pinned.outputNotes ?? []).map((note) =>
+				note.model === model ? { ...note, quote: swap(note.quote) } : note,
+			),
+		});
+		expect(fixture.counts).toEqual({ "text-to-video": null });
+		expect(fixture.examples).toEqual({ "text-to-video": "webm" });
+		expect(queueRow(fixture, "text-to-video")).toBe(sentence);
+		expect(reviewOnlyReason(fixture)).toBe(sentence);
+		const others = rows.filter((candidate) => candidate.model !== model);
+		expect(
+			queueProjection([fixture, ...others]).rows.some((entry) => entry.key.model === model),
+		).toBe(false);
+	});
+});
+
+test("a re-pin adding 1:1 to veo3.1-lite adds three held items and offers none of them", () => {
+	const offered = (candidate: DerivedRow[]) => {
+		const projected = queueProjection(candidate).rows.filter(
+			(entry) => entry.key.operation === "text-to-video",
+		);
+		return projected.map((entry) => ({
+			key: entry.key,
+			offered: queueRowOffered(entry),
+			cells: entry.cells,
+		}));
+	};
+	const fixture = rows.map((candidate) =>
+		candidate.model === "veo3.1-lite"
+			? {
+					...candidate,
+					options: candidate.options.map((option) =>
+						option.field === "aspect_ratio"
+							? { ...option, domain: { values: [...(option.domain.values ?? []), "1:1"] } }
+							: option,
+					),
+				}
+			: candidate,
+	);
+	// The composer is unchanged: the re-pin documents values it does not offer.
+	const contract = offered(rows);
+	const before = coverage({ rows, contract });
+	const after = coverage({ rows: fixture, contract });
+	const veo = (result: typeof before) =>
+		result.items.filter(
+			(item) => item.model === "veo3.1-lite" && item.operation === "text-to-video",
+		);
+	const added = veo(after).filter(
+		(item) => !veo(before).some((other) => JSON.stringify(other) === JSON.stringify(item)),
+	);
+	expect(added.map(({ option, values, state }) => [option, values, state])).toEqual([
+		["aspect_ratio × resolution", '"1:1" × "720p"', "pending"],
+		["aspect_ratio × resolution", '"1:1" × "1080p"', "pending"],
+		["aspect_ratio × resolution", '"1:1" × "4k"', "pending"],
+	]);
+	expect(after.tagBlocking).toBe(before.tagBlocking + 3);
+});
+
+describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
+	const entry = (model: string) => {
+		const found = queued.find((candidate) => candidate.key.model === model);
+		if (!found) throw new Error(`${model} does not queue.`);
+		return found;
+	};
+	const held = (model: string) =>
+		(entry(model).cells?.held ?? []).map((cell) => ({
+			cell: `${cell.cell.resolution} ${cell.cell.aspect_ratio ?? ""}`.trim(),
+			state: cell.state,
+			envelope: cell.state === "pending" && cell.envelope === true,
+			question: cell.state === "unknown" ? cell.question : undefined,
+		}));
+	const envelope = (model: string) =>
+		held(model)
+			.filter((cell) => cell.envelope)
+			.map(({ cell }) => cell)
+			.sort();
+
+	test("test 6: A1 rows are offered, holding only their over-cap cells", () => {
+		// Test 2's stated text cells, plus test 6's own.
+		expect(envelope("ltx-2.5-fast")).toEqual(
+			["1440p 16:9", "1440p 9:16", "1440p auto", "4k 16:9", "4k 9:16", "4k auto"].sort(),
+		);
+		expect(envelope("veo3.1-lite")).toEqual(["4k 16:9"]);
+		expect(envelope("flux-3/text-to-video")).toEqual(
+			["1080p 16:9", "1080p 21:9", "1080p 2:1", "1080p 9:16"].sort(),
+		);
+		expect(envelope("seedance-2")).toEqual(["1080p 21:9", "1080p 3:4", "1080p 4:3"].sort());
+		// LTX text auto is offered at 720p and 1080p, read as 16:9.
+		for (const resolution of ["720p", "1080p"])
+			expect(
+				entry("ltx-2.5-fast").cells?.offered.some(
+					(cell) => cell.resolution === resolution && cell.aspect_ratio === "auto",
+				),
+			).toBe(true);
+		// veo3.1-lite 4k 9:16 has no stated frame: unknown with question 11.
+		expect(held("veo3.1-lite")).toContainEqual({
+			cell: "4k 9:16",
+			state: "unknown",
+			envelope: false,
+			question: 11,
+		});
+		// No other held cell on these rows is an envelope or codec cell outside test 2's and test 6's.
+		expect(
+			held("seedance-2")
+				.filter(({ state, envelope: over }) => state === "pending" && !over)
+				.map(({ cell }) => cell.split(" ")[0]),
+		).toEqual(Array(7).fill("4k"));
+	});
+
+	test("test 7 behaviour: only offered cells are selectable, and a held cell never validates", () => {
+		// The composer reads the projected row, as the browser does.
+		const flux = entry("flux-3/text-to-video") as unknown as VideoQueueRow;
+		expect(flux.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio: "1:1" });
+		expect(held("flux-3/text-to-video")).toContainEqual({
+			cell: "1080p 16:9",
+			state: "pending",
+			envelope: true,
+			question: undefined,
+		});
+		const at1080 = { ...createDerivedVideoDraft(flux).options, resolution: "1080p" };
+		expect(selectableValue(flux, at1080, "aspect_ratio", "1:1")).toBe(true);
+		expect(selectableValue(flux, at1080, "aspect_ratio", "16:9")).toBe(false);
+		const refused = validateDerivedVideoDraft(flux, {
+			...createDerivedVideoDraft(flux, "A kite over dunes"),
+			options: { ...at1080, aspect_ratio: "16:9" },
+		});
+		expect(refused.ok).toBe(false);
+		expect(held("veo3.1-lite")).toEqual([
+			{ cell: "4k 16:9", state: "pending", envelope: true, question: undefined },
+			{ cell: "4k 9:16", state: "unknown", envelope: false, question: 11 },
+		]);
+	});
+
+	test("seedance-1.0-pro text 1080p is held over the caps once its bound makes it offered", () => {
+		const bound = {
+			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
+		};
+		const offered = queueRow(row("seedance-1.0-pro"), "text-to-video", {
+			bounds: [
+				{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
+				{ model: "seedance-1.0-pro", tier: "1080p", edge: 2176, area: 2_088_960, ...bound },
+			],
+		});
+		if (typeof offered === "string") throw new Error(offered);
+		expect(offered.cells?.held).toMatchObject([
+			{ cell: { resolution: "1080p" }, state: "pending", envelope: true },
+		]);
+	});
+});
+
+test("the LTX rows queue their text-to-video once booleans qualify, named by their frame operations", () => {
+	const picker = pickerRows(rows);
+	for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"]) {
+		const listed = picker.find((entry) => entry.model === model);
+		expect(listed?.queue).toEqual(["text-to-video"]);
+		expect(listed?.reason).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	}
+});
+
+test("wan2.5 is verified for free text: offered alone, its silent fields keep their questions", () => {
+	const entry = verifiedOptions(rows).find(({ key }) => key.model === "wan2.5-text-to-video");
+	expect(entry).toBeDefined();
+	// Its frames are explicit W*H values, a rectangular key, so the entry needs no cells (R1.14).
+	expect(entry && "cells" in entry).toBe(false);
+	expect(entry?.offered.negative_prompt).toEqual({ maxBytes: 4000 });
+	const items = coverage({ rows }).items.filter(
+		(item) => item.model === "wan2.5-text-to-video" && item.operation === "text-to-video",
+	);
+	expect(items.find((item) => !item.option)).toMatchObject({ state: "verified" });
+	expect(items.find((item) => item.option === "negative_prompt")).toMatchObject({
+		state: "unknown",
+		question: 10,
+	});
+	for (const option of ["audio", "seed"])
+		expect(items.find((item) => item.option === option)).toMatchObject({
+			state: "unknown",
+			question: 11,
+		});
+	expect(pickerRows(rows).find((entry) => entry.model === "wan2.5-text-to-video")?.queue).toEqual([
+		"text-to-video",
+	]);
+});

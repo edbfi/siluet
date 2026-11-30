@@ -1,21 +1,43 @@
 // The shape of one Queue-eligible derived row in poyo-queue.json. `bun run catalog:derive`
-// writes the projection; nothing here reads it.
+// writes the projection; nothing here reads it beyond comparing keys.
+
+import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
 import type { BilledTier } from "./schema";
 
+/** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
+export type QueueSave = {
+	readonly seconds: number;
+	readonly basis: "provider";
+	readonly quote: string;
+};
+
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** The operations a derived Poyo.ai image row can be built for. */
-export type QueueOperation = "text-to-image" | "reference-image-edit" | "image-background-removal";
+/** The operations a derived Poyo.ai image row can be built for; the image composer reads only these. */
+export type ImageQueueOperation =
+	| "text-to-image"
+	| "reference-image-edit"
+	| "image-background-removal";
+
+/** Every operation a derived Poyo.ai row can be built for. */
+export type QueueOperation = ImageQueueOperation | "text-to-video";
 
 /** An exact operation key: provider, model ID, route and operation. */
-export type QueueKey = {
+export type QueueKey<Op extends QueueOperation = QueueOperation> = {
 	readonly provider: "poyo";
 	readonly model: string;
 	readonly route: "POST /api/generate/submit";
-	readonly operation: QueueOperation;
+	readonly operation: Op;
 };
+
+/** Whether two operation keys name the same exact operation. */
+export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
+	a.provider === b.provider &&
+	a.model === b.model &&
+	a.route === b.route &&
+	a.operation === b.operation;
 
 /**
  * The ordered references an edit sends in `image_urls`: 1 to its documented maximum, at most 10.
@@ -34,7 +56,9 @@ export type QueueReferences = {
 /** One creator option the composer offers and the request sends. */
 export type QueueField = {
 	readonly wire: string;
-	readonly kind: "enum" | "boolean" | "integer";
+	readonly kind: "enum" | "boolean" | "integer" | "free-text";
+	/** Free text's UTF-8 byte limit: 4 bytes per documented code point, else the 4,000-byte envelope. */
+	readonly maxBytes?: number;
 	/** An enum's offered values, in schema order and sent verbatim. */
 	readonly values?: readonly Json[];
 	/** The value the composer starts on: the effective default, or the first offered value. */
@@ -66,8 +90,8 @@ export type QueueCombination = {
 	readonly refuses: Readonly<Record<string, readonly ValueMatch[]>>;
 };
 
-export type QueueRow = {
-	readonly key: QueueKey;
+export type QueueRow<Op extends QueueOperation = QueueOperation> = {
+	readonly key: QueueKey<Op>;
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.
@@ -77,6 +101,8 @@ export type QueueRow = {
 		readonly max: number;
 		readonly documented: boolean;
 		readonly optional?: true;
+		/** On a video row, the UTF-8 byte limit: 4 bytes per documented code point, else 4,000. */
+		readonly maxBytes?: number;
 	};
 	/** `1`: Siluet sends `n: 1`. `null`: the mode returns one output without a count field. */
 	readonly count: 1 | null;
@@ -98,8 +124,12 @@ export type QueueRow = {
 	readonly rateKey: string | null;
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */
 	readonly basis: string;
-	/** Review shows the Gallery size statement: no derived request bounds its output. */
-	readonly gallery: true;
+	/** Review shows the Gallery size statement: no derived image request bounds its output. Image rows only. */
+	readonly gallery?: true;
+	/** A video row's Save limit (D6): the documented maximum duration, with the provider's words. */
+	readonly save?: QueueSave;
+	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
+	readonly cells?: OfferedCells;
 	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the
@@ -108,10 +138,13 @@ export type QueueRow = {
 	readonly contract: string;
 };
 
-export type QueueProjection = {
+/** A derived image row, as the image composer and its server path read it. */
+export type ImageQueueRow = QueueRow<ImageQueueOperation>;
+
+export type QueueProjection<Op extends QueueOperation = QueueOperation> = {
 	/** The pinned catalog revision the rows derive from. */
 	readonly revision: string;
 	/** When Poyo.ai published that revision, as the sources record states it. */
 	readonly publishedAt: string;
-	readonly rows: readonly QueueRow[];
+	readonly rows: readonly QueueRow<Op>[];
 };

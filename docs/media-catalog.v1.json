@@ -11,7 +11,7 @@
 	"supportProfiles": {
 		"h3-max-generate": {
 			"addedSinceBaseline": true,
-			"review": "Poyo video family representative: one prompt up to 4,000 UTF-8 bytes, six fixed ratios, 5–10 seconds at 480p or 768p",
+			"review": "Poyo video family representative: one prompt up to 50,000 code points and 200,000 UTF-8 bytes, six fixed ratios, 5–15 seconds at 480p, 768p or 1080p, with three 1080p cells held",
 			"queue": "one reviewed request with a balance-checked Poyo key",
 			"optionCoverage": "partial"
 		},
@@ -42,6 +42,18 @@
 		"mai-image-2.7-generate": {
 			"addedSinceBaseline": true,
 			"review": "derived closed-absent text-to-image row after the D4 acknowledgement: prompt up to 32,000 code points, background, output format, resolution, and size as a listed ratio or a custom WIDTHxHEIGHT used exactly as given, unknown price",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
+			"optionCoverage": "partial"
+		},
+		"wan3.0-text-to-video-generate": {
+			"addedSinceBaseline": true,
+			"review": "derived declared text-to-video row: prompt up to 20,000 code points, aspect ratio (adaptive held), audio, 2–30 seconds, resolution and an optional seed, unknown price",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
+			"optionCoverage": "partial"
+		},
+		"wan2.5-text-to-video-generate": {
+			"addedSinceBaseline": true,
+			"review": "derived open-absent text-to-video row with its D4 disclosure: prompt up to 1,500 code points, an explicit WIDTH*HEIGHT frame, 5 or 10 seconds, a negative prompt under Siluet's 4,000-byte envelope and an optional seed, unknown price",
 			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
 			"optionCoverage": "partial"
 		},
@@ -1911,6 +1923,7 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["wan2.5-text-to-video"],
+					"support": { "text-to-video": "wan2.5-text-to-video-generate" },
 					"catalogCategory": "video",
 					"d4": "open-absent"
 				},
@@ -2047,6 +2060,7 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["wan-3-0-video"],
+					"support": { "text-to-video": "wan3.0-text-to-video-generate" },
 					"catalogCategory": "video",
 					"d4": "declared"
 				}

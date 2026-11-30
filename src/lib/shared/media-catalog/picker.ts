@@ -21,4 +21,10 @@ export const queueImageRows = rows.filter((row) => row.media === "image" && row.
 export const reviewOnlyImageRows = rows.filter(
 	(row) => row.media === "image" && !row.queue?.length,
 );
-export const reviewOnlyVideoRows = rows.filter((row) => row.media === "video");
+/** Derived video rows whose text-to-video can Queue, with the video composer. */
+export const queueVideoRows = rows.filter((row) => row.media === "video" && row.queue?.length);
+export const reviewOnlyVideoRows = rows.filter(
+	(row) => row.media === "video" && !row.queue?.length,
+);
+/** A queueable derived video row as the picker lists it: its model and its MP4 output. */
+export const videoRowLabel = (model: string) => `${model} · MP4`;

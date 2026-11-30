@@ -231,6 +231,13 @@ export function constructs(schema: Schema): Construct[] {
 export type ReviewedRule = {
 	readonly id: string;
 	readonly model: string;
+	/**
+	 * The models the rule binds on its hash. Without it, the rule binds `model` alone; a sibling
+	 * that shares the hash is named here.
+	 */
+	readonly models?: readonly string[];
+	/** The operations the rule binds; without it, every operation of each bound model. */
+	readonly operations?: readonly string[];
 	readonly source: "catalog" | "rest";
 	/** SHA-256 of the canonical schema the rule was checked against. */
 	readonly schemaSha256: string;
@@ -261,7 +268,10 @@ export type ReviewedRule = {
 	/** Checks the field's value, or the whole body for a schema-level rule. */
 	readonly check: (value: unknown, body: Body) => string | null;
 	/** The listed values the rule accepts, when its domain is a listed set (an enum class). */
-	readonly values?: readonly string[];
+	readonly values?: readonly (string | number)[];
+	/** The bounds a construct-less rule gives an integer field whose schema states none. */
+	readonly minimum?: number;
+	readonly maximum?: number;
 	/** The state of the values beyond the listed set, such as custom sizes, until qualified. */
 	readonly custom?: {
 		readonly state: "pending" | "unknown";
@@ -333,12 +343,44 @@ const covers = (rule: ReviewedRule, { field, construct, within }: Construct) =>
 		? field === null && within !== undefined && rule.constructs.includes(within)
 		: rule.field === field && within === undefined && rule.constructs.includes(construct);
 
-/** Which reviewed rules may apply to one schema: its source, its SHA-256 and its rules. */
+/**
+ * Which reviewed rules may apply to one schema: its source, its SHA-256 and its rules, and the
+ * model and operation the body is for. Without a model or operation, a rule is not told apart by it.
+ */
 export type Binding = {
 	readonly sha256?: string | null;
 	readonly source?: "catalog" | "rest";
 	readonly rules?: readonly ReviewedRule[];
+	readonly model?: string;
+	readonly operation?: string;
+	readonly dispositions?: readonly ConstructDisposition[];
 };
+
+/**
+ * A reviewed reading of a top-level construct, such as `x-server-validation`, on one exact schema:
+ * it no longer keeps the named operations pending, and each of its keys records whether it applies
+ * there. Other operations keep the construct until their slices review it.
+ */
+export type ConstructDisposition = {
+	readonly id: string;
+	readonly models: readonly string[];
+	readonly source: "catalog" | "rest";
+	readonly schemaSha256: string;
+	readonly construct: string;
+	readonly operations: readonly string[];
+	/** Each key of the construct and its effect on those operations, with the provider's words. */
+	readonly effects: Readonly<
+		Record<string, { readonly applies: boolean; readonly reason: string; readonly quote?: string }>
+	>;
+};
+
+/** Whether a rule binds this model and operation, when the binding names them. */
+export const bindsTarget = (
+	rule: Pick<ReviewedRule, "model" | "models" | "operations">,
+	{ model, operation }: Pick<Binding, "model" | "operation">,
+) =>
+	(model === undefined || (rule.models ?? [rule.model]).includes(model)) &&
+	(operation === undefined || !rule.operations || rule.operations.includes(operation));
 
 /**
  * The rules bound to this schema: reviewed for its source, at its SHA-256, and naming only
@@ -346,13 +388,15 @@ export type Binding = {
  * rule naming no construct only adds its check: on a field the schema declares, or on the whole
  * body. Any other rule is refused and covers nothing.
  */
-export function boundRules(schema: Schema, { sha256, source, rules = [] }: Binding) {
+export function boundRules(schema: Schema, binding: Binding) {
+	const { sha256, source, rules = [] } = binding;
 	const found = constructs(schema);
 	const properties = isSchema(schema.properties) ? schema.properties : {};
 	return rules.filter(
 		(rule) =>
 			rule.source === source &&
 			rule.schemaSha256 === sha256 &&
+			bindsTarget(rule, binding) &&
 			(rule.constructs.length > 0 ||
 				rule.field === null ||
 				isSchema(own(properties, rule.field))) &&
@@ -367,7 +411,22 @@ export function boundRules(schema: Schema, { sha256, source, rules = [] }: Bindi
 /** The constructs no rule bound to this schema replaces. */
 export function uncovered(schema: Schema, binding: Binding) {
 	const bound = boundRules(schema, binding);
-	return constructs(schema).filter((found) => !bound.some((rule) => covers(rule, found)));
+	const disposed = (binding.dispositions ?? []).filter(
+		(entry) =>
+			entry.source === binding.source &&
+			entry.schemaSha256 === binding.sha256 &&
+			binding.model !== undefined &&
+			entry.models.includes(binding.model) &&
+			binding.operation !== undefined &&
+			entry.operations.includes(binding.operation),
+	);
+	return constructs(schema).filter(
+		(found) =>
+			!bound.some((rule) => covers(rule, found)) &&
+			!disposed.some(
+				(entry) => found.field === null && !found.within && found.construct === entry.construct,
+			),
+	);
 }
 
 /**
@@ -546,18 +605,21 @@ export function validateBody(
 	schemas: RowSchemas,
 	body: Body,
 	rules: readonly ReviewedRule[] = [],
+	target: Pick<Binding, "model" | "operation" | "dispositions"> = {},
 ): string[] {
 	return [
 		...validateInput(schemas.catalog.schema, body, {
 			sha256: schemas.catalog.sha256,
 			source: "catalog",
 			rules,
+			...target,
 		}).map((error) => `catalog: ${error}`),
 		...(schemas.rest
 			? validateInput(schemas.rest.schema, body, {
 					sha256: schemas.rest.sha256,
 					source: "rest",
 					rules,
+					...target,
 				}).map((error) => `API: ${error}`)
 			: []),
 	];

@@ -3,8 +3,9 @@
 // `--write` regenerates the generated sections of docs/catalog-engine-inventory.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
-import type { D4State } from "../../src/lib/shared/media-catalog/filtering";
 import { galleryEnvelope, undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
+import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
+import { assignment, type Key, p3, q } from "./assignment";
 import {
 	type DerivedOption,
 	type DerivedRow,
@@ -15,6 +16,10 @@ import {
 	narrowedDomain,
 	undocumentedTierValues,
 } from "./derive";
+import { countingBlockers, firstHold, frameCells, holdSentences, holds } from "./holds";
+
+export { assignment };
+
 import { queueProjection } from "./queue";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
@@ -63,7 +68,7 @@ export function catalogCoverage(provider: Provider) {
 	};
 }
 
-export type Key = { provider: Provider; model: string; route: string; operation: string };
+export type { Key };
 
 /** Every documented (provider, exact ID, primary route, operation). */
 export function expandKeys(): (Key & { verified: boolean })[] {
@@ -83,108 +88,6 @@ export function expandKeys(): (Key & { verified: boolean })[] {
 			);
 		}),
 	);
-}
-
-const p3 = (family: string) => `P3 · ${family}`;
-const q = (question: string) => `Q · ${question}`;
-// Where each documented operation is assigned, as the inventory records it.
-const assignments: Record<Provider, Record<string, string>> = {
-	poyo: {
-		"text-to-image": "G4",
-		"text-to-long-image": "G4 within G13's 20 MP, else a later slice · Q: documented output bound",
-		"reference-image-edit": "G5",
-		"image-translation": "G5 · Q: target-language option",
-		"image-background-removal": "G5",
-		"reference-guided-long-image-generation":
-			"G5 within G13's 20 MP, else a later slice · Q: documented output bound",
-		"text-to-video": "G7",
-		"first-frame-to-video": "G8",
-		"first-and-last-frame-to-video": "G8",
-		"reference-to-video": "G8b",
-		"image-reference-to-video": "G8b",
-		"image-and-driving-audio-to-avatar-video": p3("audio and avatar inputs"),
-		"character-video-and-driving-audio-to-avatar-video": p3("audio and avatar inputs"),
-		"public-avatar-and-driving-audio-to-video": p3("audio and avatar inputs"),
-		"public-avatar-and-text-to-video": p3("audio and avatar inputs"),
-		"driving-audio-to-video": p3("audio and avatar inputs"),
-		"text-to-gif": p3("GIF and SVG output"),
-		"image-to-svg": p3("GIF and SVG output"),
-		"text-to-svg": p3("GIF and SVG output"),
-		"reference-guided-text-to-svg": p3("GIF and SVG output"),
-		"image-layer-decomposition": p3("layer decomposition"),
-		"mask-image-edit": p3("mask, markup and localized edits"),
-		"localized-mask-image-edit": p3("mask, markup and localized edits"),
-		"sequential-image-set": p3("multi-output and image sets"),
-		"multi-shot-video-generation": p3("multi-shot"),
-		"music-task-to-cover-image": p3("music and parent-task prerequisites"),
-		"music-track-to-video": p3("music and parent-task prerequisites"),
-		"positioned-keyframes-to-video": p3("positioned, last-frame and multi keyframes"),
-		"last-frame-to-video": p3("positioned, last-frame and multi keyframes"),
-		"video-edit": p3("source-video operations on Poyo.ai"),
-		"image-and-motion-video-to-video": p3("source-video operations on Poyo.ai"),
-		"video-to-video": p3("source-video operations on Poyo.ai"),
-		"video-background-removal": p3("source-video operations on Poyo.ai"),
-		"video-dubbing-and-subtitle-translation": p3("source-video operations on Poyo.ai"),
-		"video-upscaling": p3("source-video operations on Poyo.ai"),
-		"video-character-replacement": p3("source-video operations on Poyo.ai"),
-		"video-extension": p3("video extension"),
-	},
-	toapis: {
-		"text-to-image": "G10a",
-		"text-to-webpage-image":
-			"G10a within G13's 20 MP, else a later slice · Q: documented output bound",
-		"reference-image-edit": "G10b",
-		"reference-guided-webpage-image":
-			"G10b within G13's 20 MP, else a later slice · Q: documented output bound",
-		"reference-guided-ecommerce-image":
-			"G10b within G13's 20 MP, else a later slice · Q: documented output bound",
-		"text-to-video": "G11a",
-		"first-frame-to-video": "G11b",
-		"first-and-last-frame-to-video": "G11b",
-		"image-to-video": "G11b",
-		"image-reference-to-video": "G11c",
-		"video-reference-to-video": "G11c",
-		"frame-and-image-reference-to-video": "G11c",
-		"video-edit": "G11d",
-		"file-reference-to-video": q("file and webpage references (accepted types, who fetches)"),
-		"webpage-reference-to-video": q("file and webpage references (accepted types, who fetches)"),
-		"draft-video-generation": p3("draft and draft-to-final chain"),
-		"draft-to-final-video": p3("draft and draft-to-final chain"),
-		"text-to-gif": p3("GIF and SVG output"),
-		"image-to-gif": p3("GIF and SVG output"),
-		"text-to-svg": p3("GIF and SVG output"),
-		"image-layer-decomposition": p3("layer decomposition"),
-		"mask-image-edit": p3("mask, markup and localized edits"),
-		"markup-guided-image-edit": p3("mask, markup and localized edits"),
-		"sequential-image-set": p3("multi-output and image sets"),
-		"keyframes-to-video": p3("positioned, last-frame and multi keyframes"),
-		"character-reference-to-video": p3("subjects and non-URL characters"),
-		"subjects-to-video": p3("subjects and non-URL characters"),
-		"video-extension": p3("video extension"),
-		"multimodal-reference-to-video": p3("video or audio references"),
-		"subject-and-media-reference-to-video": p3("video or audio references"),
-		"image-and-video-reference-to-video": p3("video or audio references"),
-		"subject-and-motion-reference-to-video": p3("video or audio references"),
-		"image-and-audio-reference-to-video": p3("video or audio references"),
-	},
-};
-
-/**
- * The slice, Phase 3 family or evidence question that holds one key. A closed-absent Poyo.ai
- * image row queues only after the acknowledgement, which lands with G6.
- */
-export function assignment({ provider, route, operation }: Key, d4?: D4State) {
-	if (provider === "toapis" && route.startsWith("POST /v1/midjourney/"))
-		return p3("Midjourney actions");
-	if (
-		provider === "toapis" &&
-		route.startsWith("POST /v1/videos") &&
-		!route.startsWith("POST /v1/videos/generations")
-	)
-		return p3("ToAPIs /v1/videos envelope, remix and extend");
-	const label = assignments[provider][operation];
-	if (!label) throw new Error(`No assignment for ${provider} ${operation}.`);
-	return provider === "poyo" && d4 === "closed-absent" && /^G[45]$/.test(label) ? "G6" : label;
 }
 
 export const coverageStates = [
@@ -225,11 +128,18 @@ export function offerGap(
 	domain: Domain,
 	offered: Offered | undefined,
 	kind?: DerivedOption["kind"],
+	/** A video frame field: offering one spelling offers its case-only alias (`1080P` is `1080p`). */
+	aliases = false,
 ) {
 	if (!offered) return "not offered by the composer";
 	if ("values" in offered) {
 		const values = kind === "boolean" ? [false, true] : (domain.values ?? []);
-		const missing = values.filter((value) => !offered.values.includes(value));
+		const lower = (value: unknown) => String(value).toLowerCase();
+		const missing = values.filter(
+			(value) =>
+				!offered.values.includes(value) &&
+				!(aliases && offered.values.some((other) => lower(other) === lower(value))),
+		);
 		return missing.length
 			? `composer omits ${missing.map((v) => JSON.stringify(v)).join(", ")}`
 			: null;
@@ -306,14 +216,28 @@ function disputedTails(option: DerivedOption): { values: string }[] {
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
 	return queueProjection(rows)
 		.rows.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
-		.map((queued) => ({ key: queued.key, offered: queueRowOffered(queued) }));
+		.map((queued) => ({
+			key: queued.key,
+			offered: queueRowOffered(queued),
+			// A video row's held cells are its own items, not per-field gaps.
+			...(queued.cells && { cells: queued.cells }),
+		}));
 }
 
-/** The reasons one key of a row is pending: the row's own, then its operation's output reason. */
-const keyReasons = (row: DerivedRow, operation: string) => [
+/**
+ * The reasons one key of a row is pending: the row's own, then its operation's, then its output
+ * reason. A key held by its frame or Save bound never reads the output reason.
+ */
+export const keyReasons = (row: DerivedRow, operation: string) => [
 	...row.pending,
-	...(row.outputPending?.[operation] ? [row.outputPending[operation]] : []),
+	...(row.operationPending?.[operation] ?? []),
+	...(row.outputPending?.[operation] && !firstHold(holds(row, operation))
+		? [row.outputPending[operation]]
+		: []),
 ];
+
+/** Frame-bearing options, whose items a frame-held key reports unknown with question 11. */
+const frameBearing = new Set(["resolution", "aspect_ratio", "dynamic_range"]);
 
 const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
 	a.provider === b.provider &&
@@ -384,8 +308,8 @@ export function optionObligations(
 		return items;
 	}
 	// An integer with no documented maximum is unknown, as a count without one is, even when the
-	// composer offers it (question 11).
-	if (option.kind === "integer" && domain.maximum === undefined) {
+	// composer offers it (question 11). Listed values bound it.
+	if (option.kind === "integer" && domain.maximum === undefined && !domain.values) {
 		items.push({
 			...base,
 			values,
@@ -448,7 +372,12 @@ export function optionObligations(
 			? { ...domain, values: domain.values?.filter((value) => !split.includes(value)) }
 			: domain;
 		const listed = range(remaining);
-		const gap = offerGap(remaining, choice, option.kind);
+		const gap = offerGap(
+			remaining,
+			choice,
+			option.kind,
+			row.media === "video" && frameBearing.has(option.field),
+		);
 		items.push(
 			gap
 				? {
@@ -489,6 +418,33 @@ const combinationLabel = ({
 			)
 			.join("; "),
 	].join(" with ");
+
+/** One item per held frame cell, named by its fields and values; an alias is listed beside its value. */
+export function cellItems(
+	key: Key & { verified: boolean },
+	slice: string,
+	cells: OfferedCells,
+): CoverageItem[] {
+	return cells.held.map((held) => ({
+		...key,
+		slice,
+		option: cells.fields.join(" × "),
+		values: cells.fields
+			.map((field) =>
+				[held.cell[field], ...(held.aliases && field in held.aliases ? [held.aliases[field]] : [])]
+					.map((value) => JSON.stringify(value))
+					.join(", "),
+			)
+			.join(" × "),
+		...(held.state === "unknown"
+			? { state: "unknown" as const, reason: held.reason, question: held.question }
+			: {
+					state: "pending" as const,
+					reason: held.reason,
+					...(held.envelope && { envelope: true as const }),
+				}),
+	}));
+}
 
 /** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
 export const elementsFamily = p3("character and object elements");
@@ -549,11 +505,10 @@ export function inputObligations(
 			reason: "class not yet qualified: second-role reference",
 		});
 	const excluded = excludedOn(row, key.operation);
-	if (row.media === "image")
-		for (const input of row.inputs.filter(
-			(name) => /^(kling_)?elements$/.test(name) && !excluded.has(name),
-		))
-			items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
+	for (const input of row.inputs.filter(
+		(name) => /^(kling_)?elements$/.test(name) && !excluded.has(name),
+	))
+		items.push({ ...key, slice, option: input, state: "pending", reason: elementsFamily });
 	return items;
 }
 
@@ -572,7 +527,29 @@ export function coverage({
 		const row = key.provider === "poyo" ? derived.get(key.model) : undefined;
 		const slice = assignment(key, row?.d4.d4);
 		const eligible = key.verified ? undefined : contract.find((entry) => sameKey(entry.key, key));
-		if (key.verified) items.push({ ...key, slice, state: "verified", reason: "shipped operation" });
+		// A G7 key left Review-only only by its frame, Save or output hold is unknown with question 11.
+		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};
+		const hold = firstHold(held);
+		const withoutPath = !!hold && !!row && !countingBlockers(row, key.operation).length;
+		const holdSlice =
+			hold &&
+			q(
+				held.frame
+					? "documented frame size"
+					: held.save
+						? "documented Save bound"
+						: "documented MP4 output",
+			);
+		if (withoutPath)
+			items.push({
+				...key,
+				slice: holdSlice as string,
+				state: "unknown",
+				reason: hold,
+				question: 11,
+			});
+		else if (key.verified)
+			items.push({ ...key, slice, state: "verified", reason: "shipped operation" });
 		else if (eligible)
 			items.push({
 				...key,
@@ -608,9 +585,51 @@ export function coverage({
 			const covered = key.verified ? "verified" : eligible ? "contract-covered" : null;
 			// A field a reviewed exclusion removes from this operation is not one of its options.
 			const excluded = excludedOn(row, key.operation);
-			for (const option of row.options.filter(({ field }) => !excluded.has(field)))
-				items.push(...optionObligations(key, row, option, choices, slice, covered));
+			// A covered key with frame cells names each documented combination it does not offer by
+			// the cell, so its frame fields carry no per-field gap item.
+			const cells = (eligible ? [eligible] : offered).find((entry) =>
+				sameKey(entry.key, key),
+			)?.cells;
+			const celled = covered && cells && !keyReasons(row, key.operation).length ? cells : undefined;
+			for (const option of row.options.filter(({ field }) => !excluded.has(field))) {
+				const made = optionObligations(key, row, option, choices, slice, covered).filter(
+					(item) =>
+						!celled?.fields.includes(option.field) ||
+						item.state === "verified" ||
+						item.state === "contract-covered",
+				);
+				// A frame-held key's frame-bearing items have no path either (question 11).
+				items.push(
+					...(withoutPath && hold === holdSentences.frame && frameBearing.has(option.field)
+						? made.map(
+								(item): CoverageItem =>
+									item.state === "unknown"
+										? item
+										: {
+												...item,
+												slice: holdSlice as string,
+												state: "unknown",
+												reason: hold,
+												question: 11,
+											},
+							)
+						: made),
+				);
+			}
 			items.push(...inputObligations(key, row, slice, covered));
+			// Each held cell is one item, and so is each documented cell the composer leaves out.
+			if (celled) {
+				items.push(...cellItems(key, slice, celled));
+				const named = [...celled.offered, ...celled.held.map((held) => held.cell)];
+				for (const { cell } of frameCells(row, key.operation).cells)
+					if (!named.some((other) => sameCell(celled.fields, other, cell)))
+						items.push(
+							...cellItems(key, slice, {
+								...celled,
+								held: [{ cell, state: "pending", reason: "not offered by the composer" }],
+							}),
+						);
+			}
 		} else if (key.verified)
 			items.push({
 				...key,

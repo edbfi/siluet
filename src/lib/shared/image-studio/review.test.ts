@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { toapisRates } from "../../../../tests/fixtures/toapis-feed";
 import { contractDeclaresField, d4Acknowledgement, d4Disclosure } from "../media-catalog/filtering";
 import queue from "../media-catalog/poyo-queue.json";
-import type { QueueRow } from "../media-catalog/queue-row";
+import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "../pricing/derived-estimate";
 import type { PricingFeed } from "../pricing/feed";
 import { decodePricingFeeds } from "../pricing/feeds";
@@ -387,11 +387,11 @@ test("Review shows the type the request's output format asks for, or none when i
 });
 
 describe("derived text-to-image Review", () => {
-	const rows = queue.rows as unknown as QueueRow[];
+	const rows = queue.rows as unknown as ImageQueueRow[];
 	const row = (model: string, operation = "text-to-image") =>
 		rows.find(
 			(entry) => entry.key.model === model && entry.key.operation === operation,
-		) as QueueRow;
+		) as ImageQueueRow;
 
 	test("Review names the verified path, the schema revision and date, and that the model was not tested", () => {
 		expect(samePathSentence).toBe(
@@ -443,7 +443,7 @@ describe("derived text-to-image Review", () => {
 				{ wire: "output_format", kind: "enum", values: ["png", "jpeg"], preselect: "png" },
 			],
 			combinations: [{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } }],
-		} as QueueRow;
+		} as ImageQueueRow;
 		expect(refusedValues(fixture, { background: "opaque", output_format: "png" })).toEqual({});
 		expect(refusedValues(fixture, { background: "transparent", output_format: "png" })).toEqual({
 			output_format: ["jpeg"],
@@ -485,8 +485,8 @@ describe("derived text-to-image Review", () => {
 });
 
 describe("closed-absent Review wording (G6)", () => {
-	const base = (queue.rows as unknown as QueueRow[])[0];
-	const flare: QueueRow = {
+	const base = (queue.rows as unknown as ImageQueueRow[])[0];
+	const flare: ImageQueueRow = {
 		...base,
 		fields: [
 			{
@@ -538,7 +538,7 @@ describe("closed-absent Review wording (G6)", () => {
 		expect(derivedWording(flare).d4).toEqual([d4Acknowledgement("both")]);
 	});
 	test("an optional field left out states the provider's default: MAI 2.7 edits follow the first reference", () => {
-		const mai: QueueRow = {
+		const mai: ImageQueueRow = {
 			...base,
 			fields: [
 				{

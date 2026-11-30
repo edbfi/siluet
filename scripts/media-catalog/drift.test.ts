@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
 	changedPaths,
@@ -349,9 +350,13 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 	const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
 	const reviews = read("./sources/page-reviews.json");
 	const rest = baseline.pages.filter((page) => page.kind === "rest");
-	expect(rest.map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
+	const models = baseline.pages.filter((page) => page.kind === "poyo-model");
+	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
+	// G7: the 27 Poyo.ai model pages behind the text-to-video rows' one-output evidence.
+	expect(models).toHaveLength(27);
+	expect(models.every((page) => new URL(page.url).host === "poyo.ai")).toBe(true);
 	expect(rest.find((page) => page.url.endsWith("/flux-3-klein.md"))?.note).toBe(
 		"question 10: flux-3-klein prompt, flux-3-klein-edit prompt",
 	);
@@ -446,7 +451,9 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
 	expect(toapis.accessed).toBe("2026-11-28");
-	expect(baseline.pages.filter((page) => page.kind !== "rest")).toEqual([
+	expect(
+		baseline.pages.filter((page) => page.kind !== "rest" && page.kind !== "poyo-model"),
+	).toEqual([
 		{ ...toapis.pages[0], kind: "toapis-model-list", url: `${ledger.keyList}.md` },
 		{ ...toapis.pages[1], kind: "toapis-catalog", url: `${ledger.snapshot}.md` },
 	]);
@@ -878,4 +885,39 @@ test("drift watches gpt-image-2's page, whose one-output quote and size constrai
 	const url = "https://docs.poyo.ai/api-manual/image-series/gpt-image-2.md";
 	const page = committedBaseline().pages.find((candidate) => candidate.url === url);
 	expect(page?.sha256).toBe("a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8");
+});
+
+describe("Poyo.ai model pages (G7)", () => {
+	const baseline = committedBaseline();
+	const page = baseline.pages.find((entry) => entry.url.endsWith("/models/wan-3-0/llms.txt"));
+	const body = modelPage;
+	test("a model page is watched as its own kind, and only its exact path is accepted", () => {
+		expect(page?.kind).toBe("poyo-model");
+		expect(mirrorPath("https://poyo.ai/models/wan-3-0/llms.txt")).toBe(
+			"pages/poyo.ai/models/wan-3-0/llms.txt",
+		);
+		for (const url of [
+			"https://poyo.ai/models/wan-3-0",
+			"https://poyo.ai/pricing",
+			"https://poyo.ai/models/wan-3-0/llms.txt?x=1",
+			"https://poyo.ai/models/../llms.txt",
+			"https://www.poyo.ai/models/wan-3-0/llms.txt",
+			"http://poyo.ai/models/wan-3-0/llms.txt",
+		])
+			expect(() => mirrorPath(url)).toThrow("Refusing unsafe page URL");
+	});
+	test("a changed body is a finding, and so is each failed condition at an unchanged hash", () => {
+		if (!page) throw new Error("no wan-3-0 page");
+		const findings = (text: string, recorded = page.sha256) =>
+			drift({ ...baseline, pages: [{ ...page, sha256: recorded }] }, (path) =>
+				path === mirrorPath(page.url) ? text : undefined,
+			).findings.filter((finding) => finding.subject === page.url);
+		expect(findings(body, sha256(body))).toEqual([]);
+		expect(findings("changed")[0]?.change).toBe("changed");
+		for (const fixture of Object.values(failingModelPages)) {
+			const found = findings(fixture, sha256(fixture));
+			expect(found).toHaveLength(1);
+			expect(found[0].source).toBe("Poyo.ai model page");
+		}
+	});
 });

@@ -12,9 +12,9 @@ import {
 import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-studio/z-image";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
-import type { QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
-import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
+import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
@@ -29,7 +29,44 @@ export type Offered =
 type Key =
 	| (typeof releasedOperations)[number]["key"]
 	| (typeof derivedVerifiedOperations)[number]["key"];
-export type VerifiedOptions = { readonly key: Key; readonly offered: Record<string, Offered> };
+/**
+ * A verified or contract-covered key's choices: its per-field offer and, on a video key whose frame
+ * cells are not a cross product, the cells it offers and holds.
+ */
+export type VerifiedOptions = {
+	readonly key: Key;
+	readonly offered: Record<string, Offered>;
+	readonly cells?: OfferedCells;
+};
+
+/**
+ * The one accessor for a covered key's frame combinations: its own cells, or the cross product of
+ * its per-field listed values when it has none.
+ */
+export function offeredCombinations(
+	entries: readonly VerifiedOptions[],
+	key: { readonly provider: string; readonly model: string; readonly operation: string },
+	fields: readonly string[] = ["resolution", "aspect_ratio", "dynamic_range"],
+): OfferedCells | undefined {
+	const entry = entries.find(
+		(candidate) =>
+			candidate.key.provider === key.provider &&
+			candidate.key.model === key.model &&
+			candidate.key.operation === key.operation,
+	);
+	if (!entry) return undefined;
+	if (entry.cells) return entry.cells;
+	return rectangular(
+		Object.fromEntries(
+			fields.flatMap((field) => {
+				const choice = entry.offered[field];
+				return choice && "values" in choice
+					? [[field, choice.values as (string | number | boolean)[]]]
+					: [];
+			}),
+		),
+	);
+}
 
 /** The formats a row's own `output_format` offers, as the composer reads them. */
 function rowFormats(rows: readonly DerivedRow[], model: string): Offered {
@@ -64,7 +101,7 @@ function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string,
 			size: { values: zImageSizes },
 		},
 		"h3-max text-to-video": {
-			prompt: { maxBytes: videoPromptBytes },
+			prompt: { maxCodePoints: h3MaxOperation.descriptor.prompt.maxCodePoints },
 			duration: { minimum: fields.duration.min, maximum: fields.duration.max },
 			resolution: { values: fields.resolution.values },
 			aspect_ratio: { values: fields.aspect_ratio.values },
@@ -81,23 +118,40 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
 				field.wire,
 				field.kind === "enum"
 					? { values: field.values ?? [], ...(field.custom && { custom: true as const }) }
-					: field.kind === "boolean"
-						? { values: [false, true] }
-						: {
-								minimum: field.min ?? Number.MIN_SAFE_INTEGER,
-								maximum: field.max ?? Number.MAX_SAFE_INTEGER,
-							},
+					: field.kind === "free-text"
+						? { maxBytes: field.maxBytes ?? 0 }
+						: field.kind === "boolean"
+							? { values: [false, true] }
+							: {
+									minimum: field.min ?? Number.MIN_SAFE_INTEGER,
+									maximum: field.max ?? Number.MAX_SAFE_INTEGER,
+								},
 			]),
 		),
 	};
 }
 
-/** What a key verified on the derived path offers. A row that no longer queues offers none. */
-function derivedOffered(rows: readonly DerivedRow[], model: string): Record<string, Offered> {
-	const row = rows.find((candidate) => candidate.model === model);
-	const queued = row && queueRow(row);
-	return !queued || typeof queued === "string" ? {} : queueRowOffered(queued);
+/**
+ * What a key verified on the derived path offers, for its own operation, with a video row's
+ * frame cells. A row that no longer queues offers none.
+ */
+function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
+	const row = rows.find((candidate) => candidate.model === key.model);
+	const queued = row && queueRow(row, key.operation);
+	if (!queued || typeof queued === "string") return { offered: {} };
+	// A rectangular key, such as explicit W*H frames, is its offer alone (R1.14).
+	return {
+		offered: queueRowOffered(queued),
+		...(queued.cells?.held.length && { cells: queued.cells }),
+	};
 }
+
+/** H3 Max holds three 1080p cells; every other shipped operation is rectangular. */
+const shippedCells = (operation: Key) =>
+	operation.model === h3MaxOperation.descriptor.model &&
+	operation.operation === h3MaxOperation.descriptor.operation
+		? { cells: h3MaxOperation.descriptor.cells }
+		: {};
 
 /** Each verified operation's composer choices, given the derived rows they are checked against. */
 export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedOptions[] {
@@ -106,10 +160,8 @@ export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedO
 		...releasedOperations.map(({ key }) => ({
 			key,
 			offered: key.provider === "poyo" ? (offered[`${key.model} ${key.operation}`] ?? {}) : {},
+			...shippedCells(key),
 		})),
-		...derivedVerifiedOperations.map(({ key }) => ({
-			key,
-			offered: derivedOffered(rows, key.model),
-		})),
+		...derivedVerifiedOperations.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),
 	];
 }

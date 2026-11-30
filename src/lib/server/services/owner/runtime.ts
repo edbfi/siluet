@@ -23,6 +23,7 @@ import { createProviderConnections } from "../providers/connections";
 import { createInventory } from "../providers/inventory";
 import { inventorySection } from "../providers/inventory-settings";
 import { createVideoAccess } from "../providers/video-access";
+import { createDerivedVideoQueue } from "../queue/derived-video";
 import { createSubmissionQueue } from "../queue/submission";
 import { createVideoQueue } from "../queue/video";
 import { createOwnerAccess, rotationMs } from "./access";
@@ -107,13 +108,19 @@ async function openOwner(dev: boolean) {
 			readability: store.jobReadability,
 		});
 		const inventory = createInventory(installation, store);
+		const videoAccess = createVideoAccess(installation, store);
 		const videoQueue = await createVideoQueue(
 			installation,
-			createVideoAccess(installation, store),
+			videoAccess,
 			jobs.dispatchVideo,
 			undefined,
 			undefined,
 			inventory,
+		);
+		const derivedVideoQueue = await createDerivedVideoQueue(
+			installation,
+			videoAccess,
+			jobs.dispatchVideo,
 		);
 		const gallery = createGallery(installation);
 		const queue = await createSubmissionQueue(
@@ -229,6 +236,7 @@ async function openOwner(dev: boolean) {
 			inventory,
 			inventorySection: (scope: InventoryScope) => inventorySection(inventory, scope),
 			videoQueue,
+			derivedVideoQueue,
 			jobs,
 			gallery,
 			autoSave,

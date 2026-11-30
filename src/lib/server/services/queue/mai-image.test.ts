@@ -16,7 +16,7 @@ import {
 	queueRevisionDate,
 	queueRowFor,
 } from "../../../shared/media-catalog/image-queue";
-import type { QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -149,7 +149,7 @@ const settle = async () => {
 	await runtime?.autoSave.idle();
 };
 const request = (token?: string) => ({
-	draft: { ...createDerivedDraft(queueRowFor(key) as QueueRow, prompt), options },
+	draft: { ...createDerivedDraft(queueRowFor(key) as ImageQueueRow, prompt), options },
 	operationKey: key,
 	count: 1,
 	retryLimit: 0,
@@ -180,15 +180,15 @@ test("mai-image-2.7 is verified for custom sizes: the class is qualified and Rev
 		maxPixels: 4_194_304,
 	});
 	expect(qualifiedClasses).toContain("custom size");
-	expect(derivedWording(row as QueueRow).samePath).toBe(
+	expect(derivedWording(row as ImageQueueRow).samePath).toBe(
 		`mai-image-2.7 is verified on Poyo.ai for custom size options. Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`,
 	);
 	// A size outside the documented range never reaches Queue.
 	const draft = {
-		...createDerivedDraft(row as QueueRow, prompt),
+		...createDerivedDraft(row as ImageQueueRow, prompt),
 		options: { ...options, size: "2050x1536" },
 	};
-	expect(validateDerivedDraft(row as QueueRow, draft).ok).toBe(false);
+	expect(validateDerivedDraft(row as ImageQueueRow, draft).ok).toBe(false);
 });
 
 test("without the acknowledgement Queue sends nothing", async () => {

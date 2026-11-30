@@ -5,6 +5,8 @@ import { galleryImageLimits } from "../gallery/limits";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
 import type { ValueMatch } from "./queue-row";
 import type { Body, DisputedCombination, ReviewedRule } from "./schema";
+import videoNotes from "./video-output-notes.json";
+import { videoExclusions, videoOverrides, videoRules } from "./video-rules";
 
 const ratios = ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"];
 const tier = (longEdge: number) => (longEdge <= 1024 ? "1K" : longEdge <= 2048 ? "2K" : "4K");
@@ -817,7 +819,27 @@ const closedAbsentRules: ReviewedRule[] = [
 	...minimaxRules,
 ];
 
-export const reviewedRules: readonly ReviewedRule[] = [
+/**
+ * The models each image rule binds on its hash. A rule binds its own model alone unless it names
+ * the sibling that shares the hash (G7).
+ */
+const hashSiblings: Readonly<Record<string, readonly string[]>> = {
+	"seedream-4.5": ["seedream-4.5", "seedream-4.5-edit"],
+	"seedream-5.0-lite": ["seedream-5.0-lite", "seedream-5.0-lite-edit"],
+	// A seedream-4 text-to-image body sends no image_urls, so the check never fires there.
+	"seedream-4-edit": ["seedream-4-edit", "seedream-4"],
+	"gpt-image-2": ["gpt-image-2", "gpt-image-2-edit"],
+	"gpt-image-2.5-flare": ["gpt-image-2.5-flare", "gpt-image-2.5-sunburst"],
+	"gpt-image-2.6-flare": ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"],
+	"mai-image-2.6": ["mai-image-2.6", "mai-image-2.6-flash"],
+	"mai-image-2.7": ["mai-image-2.7", "mai-image-2.7-flash"],
+};
+const named = (rule: ReviewedRule): ReviewedRule =>
+	!rule.models && Object.hasOwn(hashSiblings, rule.model)
+		? { ...rule, models: hashSiblings[rule.model] }
+		: rule;
+
+const imageRules: readonly ReviewedRule[] = [
 	fluxKlein(
 		"flux-3-klein",
 		"catalog",
@@ -869,6 +891,8 @@ export const reviewedRules: readonly ReviewedRule[] = [
 	gptImage2("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
 	...closedAbsentRules,
 ];
+
+export const reviewedRules: readonly ReviewedRule[] = [...imageRules.map(named), ...videoRules];
 
 /**
  * Option values over Gallery's image limits (spec, "Gallery size limits"): `kling-4.0-image`'s
@@ -947,6 +971,11 @@ export type ReviewedOverride = {
 	/** Values removed from the documented domain, because the provider says they do not apply. */
 	readonly excludes: readonly unknown[];
 	readonly quote: string;
+	/**
+	 * A docs page whose review records the quote under `overrides`, at the SHA-256 it was read at;
+	 * without it, the quote stands in the field's catalog description.
+	 */
+	readonly page?: { readonly url: string; readonly sha256: string };
 };
 
 const nanoBanana2 = "08d834071d42fee8adfe8b1e46f4b35b5ba499025ddb2f59dc3e8d6bff6800b4";
@@ -1067,6 +1096,7 @@ export const reviewedOverrides: readonly ReviewedOverride[] = [
 		excludes: ["adaptive"],
 		quote: "Text mode defaults to 16:9 and does not accept adaptive.",
 	},
+	...videoOverrides,
 ];
 
 /**
@@ -1129,6 +1159,7 @@ export const reviewedFieldExclusions: readonly ReviewedFieldExclusion[] = [
 			quoteAt: "resolution",
 		},
 	]),
+	...videoExclusions,
 ];
 
 /**
@@ -1147,8 +1178,28 @@ export type QualifierDisposition = {
 		/** A reference maximum that applies only to the named models, each with its bound note. */
 		| { readonly to: "documented-max"; readonly models: readonly string[] }
 		| { readonly to: "every-model"; readonly reason: string }
-		| { readonly to: "slice"; readonly slice: string; readonly reason: string };
+		| { readonly to: "slice"; readonly slice: string; readonly reason: string }
+		/**
+		 * A cross-field rule states the clause: one rule per source on the same hash, binding every
+		 * operation this disposition scopes and exactly these models. The reason says why the clause
+		 * does not apply to the other models on the hash.
+		 */
+		| {
+				readonly to: "ruled";
+				readonly rules: { readonly catalog?: string; readonly rest?: string };
+				readonly models: readonly string[];
+				readonly reason: string;
+		  };
+	/** The operations the disposition covers; without it, every operation of each sharing model. */
+	readonly operations?: readonly string[];
 };
+
+const scoped = (
+	operations: readonly string[],
+	disposition: QualifierDisposition,
+): QualifierDisposition => ({ ...disposition, operations });
+const frameModes = ["first-frame-to-video", "first-and-last-frame-to-video"];
+const referenceModes = ["reference-to-video", "image-reference-to-video"];
 
 const narrowed = (
 	schemaSha256: string,
@@ -1262,7 +1313,31 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"applies to image-to-vector",
 	),
 	// Video (G7 and later own these operations).
-	later(veoOfficial, "properties/duration", "supports 8 seconds only", "G7", "per-mode durations"),
+	// Text-to-video: the 1080p clause names only veo3.1-lite-official, and the image_urls clauses
+	// are the frame and reference modes'.
+	scoped(["text-to-video"], {
+		schemaSha256: veoOfficial,
+		path: "properties/duration",
+		quote: "supports 8 seconds only",
+		applies: {
+			to: "ruled",
+			rules: {
+				catalog: "veo3.1-lite-official-1080p-duration-catalog",
+				rest: "veo3.1-lite-official-1080p-duration-rest",
+			},
+			models: ["veo3.1-lite-official"],
+			reason:
+				"The 1080p clause names only veo3.1-lite-official, so in text mode it does not apply to veo3.1-fast-official or veo3.1-quality-official, and neither do the two image_urls clauses.",
+		},
+	}),
+	scoped(
+		frameModes,
+		later(veoOfficial, "properties/duration", "supports 8 seconds only", "G8", "two image_urls"),
+	),
+	scoped(
+		["reference-to-video"],
+		later(veoOfficial, "properties/duration", "supports 8 seconds only", "G8b", "three image_urls"),
+	),
 	later(veoOfficial, "properties/image_urls", "supports duration 8 only", "G8", "frame modes"),
 	later(
 		"41083bcfaca4aca4ee5f3bf539ba70708ffadecc236288458f26dead7166add8",
@@ -1292,12 +1367,31 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"G8",
 		"applies to first-and-last-frame video",
 	),
-	later(
-		"9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225",
-		"properties/kling_elements",
-		"Only allowed in `reference-to-video`",
-		"G8b",
-		"applies to reference-to-video",
+	...(
+		[
+			[["text-to-video"], null],
+			[frameModes, "G8"],
+			[referenceModes, "G8b"],
+			[["multi-shot-video-generation"], "P3 · multi-shot"],
+		] as const
+	).map(([operations, slice]) =>
+		scoped(
+			operations,
+			slice
+				? later(
+						"9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225",
+						"properties/kling_elements",
+						"Only allowed in `reference-to-video`",
+						slice,
+						"applies to reference-to-video",
+					)
+				: narrowed(
+						"9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225",
+						"properties/kling_elements",
+						"Only allowed in `reference-to-video`",
+						["kling-o3/4K", "kling-o3/pro", "kling-o3/standard"],
+					),
+		),
 	),
 	every(
 		"9c7e19355c63b53b8ea70530cca46d6069ae7787a2d3b0a832ee1ac345b307a3",
@@ -1361,14 +1455,13 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"a reference limit both Seedance 2 IDs share",
 		),
 	),
-	later(
+	narrowed(
 		"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
 		"properties/resolution",
 		"`seedance-2-fast` supports `480p` and `720p` only",
-		"G7",
-		"narrows seedance-2-fast",
+		["seedance-2-fast"],
 	),
-	later(hailuo02, "properties/duration", "(hailuo-02 only)", "G7", "narrows hailuo-02-pro"),
+	narrowed(hailuo02, "properties/duration", "(hailuo-02 only)", ["hailuo-02-pro"]),
 	later(
 		hailuo02,
 		"properties/end_image_url",
@@ -1376,12 +1469,22 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"G8",
 		"applies to first-and-last-frame video",
 	),
-	later(
-		hailuo02,
-		"properties/resolution",
-		"(hailuo-02 image-to-video only)",
-		"G8",
-		"applies to image-to-video",
+	scoped(
+		["text-to-video"],
+		narrowed(hailuo02, "properties/resolution", "(hailuo-02 image-to-video only)", [
+			"hailuo-02",
+			"hailuo-02-pro",
+		]),
+	),
+	scoped(
+		frameModes,
+		later(
+			hailuo02,
+			"properties/resolution",
+			"(hailuo-02 image-to-video only)",
+			"G8",
+			"applies to image-to-video",
+		),
 	),
 ];
 
@@ -1487,6 +1590,11 @@ export type OutputNote = {
 	readonly source: OutputSource;
 	/** The output type the quote states, for a mode with no `output_format` option. */
 	readonly expected?: "png";
+	/**
+	 * The sentence that states the page's one response shape, from the same Output Schema section
+	 * as `quote`. A note bound to a Poyo.ai model page (`poyo.ai/models/<slug>/llms.txt`) needs it.
+	 */
+	readonly shape?: string;
 };
 
 const openapiInfo = (path: string, sha256: string) =>
@@ -1568,7 +1676,14 @@ const recraft = [
 	["recraft-v4.1-pro", "6708afc6e5e8743309f4d211f13b9e0b11c8f5d1592a9209404e547a7d52d2d3"],
 ] as const;
 
+/**
+ * G7: each derived text-to-video row's own model page shows one `files` item and states the one
+ * response shape (spec, "A model page's result example"). `bind-pages.ts` writes them.
+ */
+const videoOutputNotes = videoNotes as readonly OutputNote[];
+
 export const outputNotes: readonly OutputNote[] = [
+	...videoOutputNotes,
 	...flareSunburst.map(([model, quote, path, sha256]) => ({
 		model,
 		operation: "text-to-image",

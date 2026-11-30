@@ -56,7 +56,15 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// A row-level pending kind comes first, in one plain sentence; poyo-rows.json keeps its detail.
 	expect(reason("kling-4.0")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	expect(reason("ideogram-v4.6")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
+	// G7 reads x-server-validation for text-to-video only: from T8 LTX's text-to-video queues, and
+	// its frame operations name the form they still wait on.
 	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	// Held text keys name their hold, never the output reason.
+	expect(reason("grok-imagine")).toBe("Poyo.ai does not document this model's video frame size");
+	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
+	expect(reason("wan2.2-text-to-video-fast")).toBe(
+		"Poyo.ai documents no maximum duration for Save",
+	);
 	// A fully queued row keeps its slice label, which the picker never shows (ruling 5).
 	expect(picker.find((row) => row.model === "bria-rmbg-3.0")?.queue).toEqual([
 		"image-background-removal",
@@ -85,13 +93,24 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(picker.find((row) => row.model === "qwen-image-2.1")?.queue).toEqual(["text-to-image"]);
 	// Otherwise the slice that holds the row's first operation, as catalog:coverage assigns it.
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
-	expect(reason("wan2.5-text-to-video")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+	// From T7 the projected video rows queue text-to-video; a row whose other operations still wait
+	// on x-server-validation names that form, from its first operation outside the queue.
+	for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash"]) {
+		expect(picker.find((row) => row.model === model)?.queue).toEqual(["text-to-video"]);
+		expect(reason(model)).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+	}
+	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual(["text-to-video"]);
+	// From T9 wan2.5 queues in full; like bria-rmbg-3.0 it keeps its slice label, never shown.
+	expect(picker.find((row) => row.model === "wan2.5-text-to-video")?.queue).toEqual([
+		"text-to-video",
+	]);
 	// Closed-schema image rows queue after the acknowledgement (G6); a gpt edit waits on question 9.
 	expect(picker.find((row) => row.model === "gpt-image-2.6-fixed")?.queue).toEqual([
 		"text-to-image",
 	]);
 	expect(reason("gpt-image-2.6-fixed")).toBe("Poyo.ai does not document that it returns one image");
-	expect(reason("seedance-2.5")).toBe("Poyo.ai text-to-video is not verified yet (G7)");
+	// From T8 Seedance 2.5's text-to-video queues; its frame operations wait for G8.
+	expect(reason("seedance-2.5")).toBe("Poyo.ai frames are not verified yet (G8)");
 	expect(reason("poyo-ai/image-translator")).toBe("open question: target-language option");
 	expect(reason("kling-4.0-long-image")).toBe("open question: documented output bound");
 	expect(reason("create-music-video")).toBe(

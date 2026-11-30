@@ -114,7 +114,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(prompt).toHaveValue("Fog over a quiet harbour");
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 
-		// Video Studio: Poyo.ai Seedance 2.5 is now a derived row with its reason.
+		// Video Studio: Poyo.ai Seedance 2.5 is a derived row; from T8 its text-to-video queues.
 		await page.goto(`${origin}/video`);
 		const picker = page.getByLabel("Video model and provider");
 		const videoRows = await listed(picker, "Poyo.ai video");
@@ -127,7 +127,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		// The ToAPIs note agrees with the Poyo.ai row's own reason.
 		await expect(
 			page.getByText(
-				"Poyo.ai Seedance 2.5 is Review only: Poyo.ai text-to-video is not verified yet (G7).",
+				"Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: Poyo.ai frames are not verified yet (G8).",
 			),
 		).toBeVisible();
 		await expect(page.getByText(/fixed filtering setting/)).toHaveCount(0);
@@ -139,7 +139,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await start.fill("https://frames.example.test/start.png");
 		await end.fill("https://frames.example.test/end.png");
 		await page.getByLabel("Duration (seconds)").selectOption("7");
-		await picker.selectOption("seedance-2.5");
+		await picker.selectOption("grok-imagine");
 		await expect(start).toBeHidden();
 		await picker.selectOption("seedance-2-5");
 		await expect(page.getByRole("radio", { name: "First and last frame" })).toBeChecked();
@@ -148,19 +148,63 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(page.getByLabel("Duration (seconds)")).toHaveValue("7");
 		await expect(videoPrompt).toHaveValue("A lantern drifts down a canal");
 		await page.getByRole("radio", { name: "Create video" }).check();
-		await picker.selectOption("seedance-2.5");
+		await picker.selectOption("grok-imagine");
 		const videoReview = page.getByRole("region", { name: "Review", exact: true });
 		await expect(videoReview.getByRole("status")).toHaveText(
-			"Review only. Poyo.ai text-to-video is not verified yet (G7). Siluet sends nothing for this model.",
+			"Review only. Poyo.ai does not document this model's video frame size. Siluet sends nothing for this model.",
 		);
-		await expect(page.getByRole("heading", { name: "seedance-2.5 · Poyo.ai" })).toBeVisible();
+		await expect(page.getByRole("heading", { name: "grok-imagine · Poyo.ai" })).toBeVisible();
 		await expect(page.getByRole("button", { name: /^(Queue|Review request)/ })).toHaveCount(0);
 		await picker.selectOption("h3-max");
 		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
 		await expect(videoPrompt).toHaveValue("A lantern drifts down a canal");
 		await expect(page.getByRole("button", { name: "Review request" })).toBeVisible();
 
-		expect(posts).toEqual([]);
+		// From T7 the projected text-to-video rows queue with their own composer.
+		const queueVideo = rows
+			.filter((row) => row.media === "video" && row.queue?.length)
+			.map((row) => ({ value: row.model, text: `${row.model} · MP4`, disabled: false }));
+		expect(queueVideo.length).toBeGreaterThan(8);
+		expect(await listed(picker, "Poyo.ai video · Queue")).toEqual(queueVideo);
+		await picker.selectOption("gemini-omni-1.2-flash");
+		await expect(
+			page.getByRole("heading", { name: "gemini-omni-1.2-flash · Poyo.ai" }),
+		).toBeVisible();
+		await expect(videoPrompt).toHaveValue("A lantern drifts down a canal");
+		// Only offered cells are selectable: both 4k cells are held.
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		await expect(resolution.locator('option[value="4k"]')).toBeDisabled();
+		await expect(resolution.locator('option[value="1080p"]')).toBeEnabled();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(
+			videoReview.getByText(
+				/^Same request path as verified H3 Max on Poyo\.ai\. Options from Poyo\.ai's schema dated 2026-11-26 \(ec73207\)\. This model was not tested individually\.$/,
+			),
+		).toBeVisible();
+		await expect(videoReview.getByText(/MP4 files up to 15 seconds/)).toBeVisible();
+		await expect(
+			videoReview.getByText("Poyo.ai returns one video for this request.", { exact: false }),
+		).toBeVisible();
+		await expect(videoReview.getByText(/^Total unknown\./)).toBeVisible();
+		const consent = videoReview.getByRole("checkbox", {
+			name: "I accept the unknown price and Gallery Save limitations.",
+		});
+		const acknowledgement = videoReview.getByRole("checkbox", {
+			name: /has no enable_safety_checker field .* I understand\.$/,
+		});
+		const queueVideoButton = videoReview.getByRole("button", { name: "Queue 1 request" });
+		await consent.check();
+		await expect(queueVideoButton).toBeDisabled();
+		await acknowledgement.check();
+		await expect(queueVideoButton).toBeEnabled();
+		// A fresh Review clears both.
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(page.getByText("Request reviewed.")).toBeVisible();
+		await expect(acknowledgement).not.toBeChecked();
+		await expect(consent).not.toBeChecked();
+		await expect(queueVideoButton).toBeDisabled();
+
+		expect(posts).toEqual(["/video/review", "/video/review"]);
 		expect(fixture.requests.slice(providerCalls)).toEqual([]);
 	} finally {
 		await server?.stop();

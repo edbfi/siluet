@@ -23,20 +23,35 @@ import type { Plugin } from "vite";
  * custom-size class (each released range in `poyo-queue.json`, about 50 KB, and the composer's
  * range check) measured 566,906 bytes. The council's composer fixes (cascading resets and the
  * custom-size choice) brought it to 567,437 bytes, and it rose to 557 KiB, the next KiB at least
- * 2 KiB above it.
+ * 2 KiB above it. G7's derived text-to-video composer, its Review wording and acknowledgement, and
+ * the nine text-to-video queue rows it reads (`poyo-video-queue.json`, about 13 KB) measured
+ * 591,597 bytes on 2026-11-29, and the budget rose to 580 KiB, the next KiB at least 2 KiB above
+ * it. Qualifying boolean and optional seed queues 28 text-to-video rows (`poyo-video-queue.json`
+ * about 49 KB, most of it their offered and held frame cells, which the composer reads; the
+ * contract digests, Save limits and D4 states in it are what the server reads). The client measured
+ * 625,484 bytes the same day, and the budget rose to 613 KiB. Free text on wan2.5-text-to-video,
+ * its 29th row, measured 626,812 bytes, under 2 KiB below it, so the budget rose to 615 KiB.
+ * The browser then stopped shipping what only the server reads of those rows: their held cells,
+ * Save limits, D4 states, fixed values, rate keys and contract digests now stay in the server-only
+ * `providers/poyo/video-queue.json`, and `poyo-video-queue.json` (about 30 KB) keeps what the
+ * composer reads. With the council's composer fixes the client measured 608,797 bytes on
+ * 2026-11-30, and the budget fell to 597 KiB, the next KiB at least 2 KiB above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 557 * 1024;
+export const clientBudgetBytes = 597 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
 	| { type: "asset"; source: string | Uint8Array };
 
 /** Generated projections only the server reads. The browser must never bundle them. */
-const serverOnly = ["src/lib/server/providers/poyo/queue-schemas.json"];
+const serverOnly = [
+	"src/lib/server/providers/poyo/queue-schemas.json",
+	"src/lib/server/providers/poyo/video-queue.json",
+];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */
 export function clientBytes(bundle: Record<string, Output>) {

@@ -9,6 +9,7 @@ import {
 	optionClass,
 	qualifiedClasses,
 	unqualifiedClass,
+	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type {
@@ -20,8 +21,13 @@ import type {
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
+import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
+import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
+import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
+import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
+import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-ec73207.json";
 import openapi from "./sources/poyo-openapi-2026-11-26.json";
@@ -97,6 +103,16 @@ function field(
 	const resolved = option.default.state === "resolved" ? option.default.value : undefined;
 	const optional = optionalOn(option, operation);
 	const omitted = optional && option.omitted ? { omitted: option.omitted } : {};
+	// Free text other than the prompt is optional and left out when empty; a silent page keeps the
+	// video envelope (question 10).
+	if (option.kind === "free-text")
+		return {
+			wire: option.field,
+			kind: "free-text",
+			maxBytes:
+				option.domain.maxLength === undefined ? videoPromptBytes : 4 * option.domain.maxLength,
+			optional: true,
+		};
 	if (option.kind === "boolean") {
 		// A boolean narrowed to one documented value is sent as that value, never offered.
 		const values = narrowedDomain(row, option, operation).values ?? [];
@@ -107,8 +123,10 @@ function field(
 			preselect: typeof resolved === "boolean" ? resolved : false,
 		};
 	}
-	if (option.kind === "integer") {
-		const { minimum, maximum } = option.domain;
+	// A construct-less rule's listed values project as an enum of those values.
+	const offered = offeredDomain(row, option, operation);
+	if (option.kind === "integer" && !offered.values) {
+		const { minimum, maximum } = offered;
 		return {
 			wire: option.field,
 			kind: "integer",
@@ -120,7 +138,15 @@ function field(
 				: { preselect: (resolved ?? minimum ?? null) as Json }),
 		};
 	}
-	let values = (offeredDomain(row, option, operation).values ?? []) as Json[];
+	let values = (offered.values ?? []) as Json[];
+	// A video frame field offers one value per case-only alias (`1080P` is `1080p`), as its cells
+	// count it; the first spelling is sent.
+	if (row.media === "video" && (frameFields as readonly string[]).includes(option.field))
+		values = values.filter(
+			(value, index) =>
+				values.findIndex((other) => String(other).toLowerCase() === String(value).toLowerCase()) ===
+				index,
+		);
 	// A reviewed preselect names a documented value; otherwise the effective default, else the first.
 	const start = option.preselect ?? resolved;
 	let preselect = values.includes(start as Json) ? (start as Json) : values[0];
@@ -152,6 +178,34 @@ function field(
 }
 
 /**
+ * The offered cell a video composer starts on: the one matching most of the fields' preselects,
+ * in the cells' own order on a tie.
+ */
+function startingCell(cells: OfferedCells, fields: readonly QueueField[]) {
+	const score = (cell: OfferedCells["offered"][number]) =>
+		cells.fields.filter(
+			(name) => fields.find((item) => item.wire === name)?.preselect === cell[name],
+		).length;
+	return cells.offered.reduce((best, cell) => (score(cell) > score(best) ? cell : best));
+}
+
+/** A video row's Save limit: the documented maximum duration and the words that state it. */
+function saveLimit(row: DerivedRow, operation: QueueOperation) {
+	const seconds = saveSeconds(row, operation);
+	if (seconds === null) return undefined;
+	const typed = reviewedRules.find(
+		(rule) =>
+			rule.field === "duration" &&
+			rule.schemaSha256 === row.catalog &&
+			(rule.models ?? [rule.model]).includes(row.model) &&
+			(!rule.operations || rule.operations.includes(operation)),
+	);
+	const declared = (rowSchemas(row).catalog.schema.properties as Record<string, Schema>).duration;
+	const quote = typed?.quote ?? (declared?.description as string | undefined) ?? "";
+	return { seconds, basis: "provider" as const, quote };
+}
+
+/**
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
  * the projection admits only queueing states.
@@ -159,16 +213,23 @@ function field(
 export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
+	records?: FrameRecords,
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
+	const own = row.operationPending?.[operation];
+	if (own?.length) return own[0];
+	// A frame or Save hold comes before the output reason and any class refusal.
+	const hold = firstHold(holds(row, operation, records));
+	if (hold) return hold;
 	const output = row.outputPending?.[operation];
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
-	// Text-to-image sends no references; any other operation sends its own.
-	const references = operation === "text-to-image" ? undefined : row.references;
-	if (operation !== "text-to-image" && !references) return "no reference input";
+	// Text-to-image and text-to-video send no references; any other operation sends its own.
+	const text = operation === "text-to-image" || operation === "text-to-video";
+	const references = text ? undefined : row.references;
+	if (!text && !references) return "no reference input";
 	const schemas = rowSchemas(row);
 	const prompt = row.options.find((option) => option.field === "prompt");
 	if (prompt?.kind !== "free-text") return "no prompt field";
@@ -180,16 +241,25 @@ export function queueRow(
 	// Other options with a gap have no covered path and are not sent; a fixed count is no option,
 	// and neither is a field a reviewed exclusion removes from this operation.
 	const excluded = excludedOn(row, operation);
+	// A video row also sends free text whose page is silent (question 10) under the 4,000-byte
+	// envelope, once its class is qualified.
+	const enveloped = (option: DerivedOption) =>
+		row.media === "video" && option.kind === "free-text" && option.gap?.question === 10;
 	const sent = row.options.filter(
 		(option) =>
 			option.field !== "prompt" &&
 			option.kind !== "count" &&
-			!option.gap &&
+			(!option.gap || enveloped(option)) &&
 			!excluded.has(option.field),
 	);
+	const video = row.media === "video";
 	const unqualified = sent
-		.map((option) => optionClass({ ...option, domain: narrowedDomain(row, option, operation) }))
-		.find((name) => !qualifiedClasses.includes(name));
+		.map((option) =>
+			video
+				? videoClass(option, row, operation)
+				: optionClass({ ...option, domain: narrowedDomain(row, option, operation) }),
+		)
+		.find((name) => !(video ? videoQualifiedClasses : qualifiedClasses).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	const fixed: Record<string, Json> = {};
@@ -199,9 +269,23 @@ export function queueRow(
 		if ("fixed" in made) fixed[option.field] = made.fixed;
 		else fields.push(made);
 	}
-	const max = prompt.domain.maxLength ?? imagePromptEnvelope;
+	// A video row offers only its offered frame cells, and starts on one: a held default is never
+	// preselected, so its frame fields are sent explicitly (decision 12).
+	const cells = video ? videoCells(row, operation, records) : undefined;
+	if (cells?.fields.length) {
+		if (!cells.offered.length) return "no offered cell";
+		const start = startingCell(cells, fields);
+		for (const item of fields)
+			if (cells.fields.includes(item.wire))
+				Object.assign(item, { preselect: start[item.wire] as Json });
+	}
+	const save = video ? saveLimit(row, operation) : undefined;
+	if (video && !save) return "no Save bound";
+	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
+	const max = prompt.domain.maxLength ?? (video ? videoPromptBytes : imagePromptEnvelope);
 	const min = promptMinLength(schemas);
-	const optional = promptOptional(schemas);
+	// Text-to-video always sends its prompt, which three rows require only inside `allOf`.
+	const optional = !video && promptOptional(schemas);
 	// The request Review starts from must validate against both schemas, with no defaults added:
 	// an edit's template with its fewest and its most reference placeholders, and an optional
 	// prompt both omitted and given.
@@ -221,7 +305,11 @@ export function queueRow(
 				// A closed-absent row omits the field (spec, D4); every other row sends `false`.
 				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 			};
-			const errors = validateBody(schemas, body, reviewedRules);
+			const errors = validateBody(schemas, body, reviewedRules, {
+				model: row.model,
+				operation,
+				dispositions: videoDispositions,
+			});
 			if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
 		}
 	const offered = new Set(fields.map((item) => item.wire));
@@ -235,6 +323,10 @@ export function queueRow(
 			max,
 			documented: prompt.domain.maxLength !== undefined,
 			...(optional && { optional: true as const }),
+			...(video && {
+				maxBytes:
+					prompt.domain.maxLength === undefined ? videoPromptBytes : 4 * prompt.domain.maxLength,
+			}),
 		},
 		count,
 		fields,
@@ -247,10 +339,10 @@ export function queueRow(
 		formats: formatField ? (formatField.values as string[]) : null,
 		...(expected && { expected }),
 		// The feed keys rates by model; an edit needs an exact operation match (spec, "Pricing").
-		rateKey: operation === "text-to-image" ? row.model : null,
+		rateKey: text ? row.model : null,
 		basis: row.basis as string,
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
-		gallery: true as const,
+		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
 	};
 	return { ...contract, contract: sha256(canonicalJson(contract)) };
 }

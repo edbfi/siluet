@@ -100,15 +100,23 @@ test("an upstream basis says unverified on this route, and no limit states none"
 
 describe("H3 input boundaries", () => {
 	const bytes = (count: number) => `${"a".repeat(count - 4)}🌲`;
+	// Poyo.ai documents 50,000 characters: 50,000 four-byte code points are 200,000 bytes.
+	const trees = (count: number) => "🌲".repeat(count);
 	test.each([
 		[{ duration: 5 }, true],
 		[{ duration: 10 }, true],
+		[{ duration: 15 }, true],
 		[{ duration: 4 }, false],
-		[{ duration: 11 }, false],
+		[{ duration: 16 }, false],
 		[{ duration: 5.5 }, false],
 		[{ duration: "5" }, false],
 		[{ resolution: "480p" }, true],
-		[{ resolution: "1080p" }, false],
+		[{ resolution: "1080p" }, true],
+		[{ resolution: "1080p", aspect_ratio: "1:1" }, true],
+		// Held cells: 21:9 over the frame caps, 4:3 and 3:4 an area tier.
+		[{ resolution: "1080p", aspect_ratio: "21:9" }, false],
+		[{ resolution: "1080p", aspect_ratio: "4:3" }, false],
+		[{ resolution: "1080p", aspect_ratio: "3:4" }, false],
 		[{ aspect_ratio: "21:9" }, true],
 		[{ aspect_ratio: "4:3" }, true],
 		[{ aspect_ratio: "1:1" }, true],
@@ -119,8 +127,9 @@ describe("H3 input boundaries", () => {
 		[{ image_urls: [] }, false],
 		[{ enable_safety_checker: false }, false],
 		[{ callback_url: "https://example.test/" }, false],
-		[{ prompt: bytes(4000) }, true],
-		[{ prompt: bytes(4001) }, false],
+		[{ prompt: bytes(4001) }, true],
+		[{ prompt: trees(50_000) }, true],
+		[{ prompt: trees(50_001) }, false],
 		[{ prompt: "   " }, false],
 	] as const)("%j accepted: %p", (change, accepted) => {
 		const input = parseVideo({ ...raw, draft: { ...draft, ...change } });
@@ -377,4 +386,16 @@ describe("Seedance source-video edit", () => {
 			video_with_roles: [{ url: "Source clip · media.example.com", role: "reference_video" }],
 		});
 	});
+});
+
+test("ToAPIs Seedance keeps its 4,000-byte envelope while H3 Max takes Poyo.ai's limit", () => {
+	const seedance = (prompt: string) =>
+		parseVideo({
+			...raw,
+			operationKey: seedanceOperation.key,
+			draft: { ...videoDefaults, prompt },
+		});
+	expect(seedance("a".repeat(4000))).not.toBeNull();
+	expect(seedance("a".repeat(4001))).toBeNull();
+	expect(parseVideo({ ...raw, draft: { ...draft, prompt: "a".repeat(10_000) } })).not.toBeNull();
 });

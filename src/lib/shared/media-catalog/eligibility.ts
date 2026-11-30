@@ -17,6 +17,21 @@ export const qualifiedClasses: readonly string[] = [
 	"custom size",
 ];
 
+/**
+ * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer
+ * `duration`, `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed`, and
+ * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7). A row that sends any
+ * other class stays pending.
+ */
+export const videoQualifiedClasses: readonly string[] = [
+	"prompt",
+	"enum",
+	"integer",
+	"boolean",
+	"optional seed",
+	"free text",
+];
+
 /** A derived option's field, kind and documented domain. */
 export type OptionShape = {
 	readonly field: string;

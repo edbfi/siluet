@@ -1,3 +1,5 @@
+import { type OfferedCells, offersCell } from "./cells";
+import type { PromptLimit } from "./prompt-limit";
 import type { SaveLimit } from "./save-profile";
 
 // One Poyo.ai `POST /api/generate/submit` video contract: Bearer JSON `{model, input}`.
@@ -22,6 +24,10 @@ export type PoyoVideoDescriptor = Readonly<{
 	save: SaveLimit | null;
 	/** The model's entry in the Poyo v2 rate feed. */
 	rateKey: string;
+	/** The prompt limit Poyo.ai documents; without it, Siluet's byte envelope applies. */
+	prompt?: PromptLimit;
+	/** The frame cells the composer offers and holds, where they are not a cross product. */
+	cells?: OfferedCells;
 }>;
 
 export type PoyoVideoBody = { model: string; input: Record<string, PoyoInputValue> };
@@ -47,6 +53,8 @@ export function poyoVideoOptions(descriptor: PoyoVideoDescriptor, draft: object)
 		if (!accepts(descriptor.fields[name], value)) return null;
 		options[name] = value as PoyoInputValue;
 	}
+	// A held frame cell never reaches a body.
+	if (!offersCell(descriptor.cells, options)) return null;
 	options[descriptor.d4Field] = false;
 	return options;
 }

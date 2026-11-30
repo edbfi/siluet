@@ -16,7 +16,6 @@ import {
 } from "../../../shared/image-studio/file-edit";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
-import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
 import type { QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
@@ -51,6 +50,11 @@ import {
 } from "../media-staging/stages";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
+import {
+	acknowledgementMatches,
+	d4Blocked,
+	requiresAcknowledgement,
+} from "../queue/acknowledgement";
 import { imageJobContract } from "../queue/contract";
 import { type DerivedRows, derivedRows } from "../queue/derived";
 import {
@@ -114,8 +118,7 @@ const filteringBlocked = (live: FileRequest) =>
  * binds its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
  * closed-absent one.
  */
-const derivedBlocked = (row: QueueRow, bound: DerivedWording) =>
-	!queueingD4.includes(row.d4.d4) || queueEvidenceProblem(row.d4, "poyo", bound.d4) !== null;
+const derivedBlocked = (row: QueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
 
 /** Each slot as the request template types it: a public URL, or a staged image to upload. */
 const typedSlots = (live: Pick<DerivedFileRequest, "slots">) =>
@@ -136,7 +139,8 @@ function resolveFile(live: DerivedFileRequest, rows: DerivedRows) {
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const template = buildDerivedTemplate(row, validated.draft);
-	if (validateBody(schemas, template.body.input, reviewedRules).length) return null;
+	const target = { model: live.key.model, operation: live.key.operation };
+	if (validateBody(schemas, template.body.input, reviewedRules, target).length) return null;
 	return { row, schemas, template };
 }
 
@@ -150,7 +154,13 @@ function derivedSend(
 	template: DerivedRequest,
 ): FileDispatch {
 	const valid = (request: DerivedRequest | null) =>
-		request && !validateBody(schemas, request.body.input, reviewedRules).length ? request : null;
+		request &&
+		!validateBody(schemas, request.body.input, reviewedRules, {
+			model: live.key.model,
+			operation: live.key.operation,
+		}).length
+			? request
+			: null;
 	const withSlot = (position: number, url: string): DerivedRequest => ({
 		...template,
 		body: {
@@ -641,7 +651,7 @@ export async function createFileQueue(
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
-		if (live.acknowledgeD4 !== (resolved.row.d4.d4 === "closed-absent")) return invalid;
+		if (!acknowledgementMatches(live.acknowledgeD4, resolved.row.d4)) return invalid;
 		const format = resolved.template.body.input.output_format;
 		return admit(scope, {
 			id,
@@ -718,7 +728,7 @@ export async function createFileQueue(
 			wording: bound,
 			requiresConsent: true,
 			acceptUnknown: false,
-			requiresAcknowledgement: resolved.row.d4.d4 === "closed-absent",
+			requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 		};
 	}
 

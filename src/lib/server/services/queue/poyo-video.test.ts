@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
+import bundledPoyoFeed from "../../../../../pricing/v2/poyo.json";
 import h3Feed from "../../../../../tests/fixtures/h3-rate.v2.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h3MaxOperation } from "../../../shared/media-catalog/registry";
@@ -481,6 +482,46 @@ test("without an h3-max rate the server issues unknown terms that queue once onl
 	expect(await queue.submit("owner", click)).toEqual(result);
 	expect((await imageJobStore(db).list())[0]).toMatchObject({ accepted_unknown: 1 });
 	expect(seen.posts).toBe(1);
+});
+
+test("the bundled feed quotes 480p and 768p and asks consent at 1080p until a feed carries that rate", async () => {
+	// The bundled v2 feed has no 1080p rate, and nor does the collector until G7b; a feed that
+	// carries one quotes it.
+	const h3 = h3Feed.rates["h3-max"];
+	const with1080p = {
+		...h3Feed,
+		rates: {
+			...h3Feed.rates,
+			"h3-max": { ...h3, resolutions: { ...h3.resolutions, "1080p": "32" } },
+		},
+	};
+	now = Date.parse(bundledPoyoFeed.sourceDate) + 3_600_000;
+	for (const [feed, quoted] of [
+		[bundledPoyoFeed, ["480p", "768p"]],
+		[with1080p, ["480p", "768p", "1080p"]],
+	] as const) {
+		const quotes: readonly string[] = quoted;
+		const seen = calls();
+		const { store, queue } = await studio(poyo(seen, accepted), {
+			feeds: async () => decodePricingFeeds(feed),
+		});
+		await store.save("poyo", "balance-only", now, false, 0);
+		for (const resolution of ["480p", "768p", "1080p"]) {
+			const { review, click } = await reviewAndClick(queue, request(5, resolution));
+			expect(review.blockers).toEqual([]);
+			if (quotes.includes(resolution)) {
+				expect(review.quote).toMatchObject({ status: "known", revision: feed.revision });
+				continue;
+			}
+			expect(review.quote).toMatchObject({ status: "unknown" });
+			expect(await queue.submit("owner", { ...click, acceptTerms: false })).toEqual({
+				error: "invalid",
+			});
+		}
+		expect(seen.posts + seen.balances).toBe(0);
+		jobs?.close();
+		jobs = undefined;
+	}
 });
 
 test("P-01: racing claims of one Review return one job and send one POST", async () => {

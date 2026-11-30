@@ -11,6 +11,7 @@
 // overall deadline, into a directory outside the repository. Fetched files are untrusted data:
 // they are hashed and parsed as JSON or text, never executed. Nothing here calls a provider API
 // or reads a credential.
+
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -24,6 +25,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
 	inScope,
@@ -42,7 +44,7 @@ const short = (digest: string) => `${digest.slice(0, 12)}…`;
 type SourceRecord = typeof sourceRecord;
 /** A page whose digest a reviewed state depends on. */
 export type WatchedPage = {
-	kind: "rest" | "toapis-descriptor" | "toapis-model-list" | "toapis-catalog";
+	kind: "rest" | "poyo-model" | "toapis-descriptor" | "toapis-model-list" | "toapis-catalog";
 	url: string;
 	sha256: string;
 	note: string;
@@ -75,6 +77,7 @@ export type Mirror = (path: string) => string | undefined;
 
 const pageSources: Record<WatchedPage["kind"], string> = {
 	rest: "Poyo.ai REST page",
+	"poyo-model": "Poyo.ai model page",
 	"toapis-descriptor": "ToAPIs descriptor page",
 	"toapis-model-list": "ToAPIs model list",
 	"toapis-catalog": "ToAPIs public catalog",
@@ -92,7 +95,8 @@ export function committedBaseline(): Baseline {
 		readFileSync(new URL(`./sources/${file}`, import.meta.url), "utf8");
 	const rest = pageReviews.pages.map(
 		(page): WatchedPage => ({
-			kind: "rest",
+			// A site model page carries a text-to-video row's one-output evidence (G7).
+			kind: new URL(page.url).host === "poyo.ai" ? "poyo-model" : "rest",
 			url: page.url,
 			sha256: page.sha256,
 			note: [
@@ -132,6 +136,16 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// A docs page's words a reviewed override quotes.
+				...("overrides" in page && page.overrides
+					? [
+							`overrides: ${Object.entries(page.overrides)
+								.flatMap(([model, fields]) =>
+									Object.keys(fields).map((field) => `${model} ${field}`),
+								)
+								.join(", ")}`,
+						]
+					: []),
 				// A docs page's side of a combination Poyo.ai's sources dispute (question 8).
 				...("disputed" in page && page.disputed
 					? [
@@ -164,6 +178,8 @@ export function committedBaseline(): Baseline {
 
 const segment = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const pageHosts = new Set(["docs.poyo.ai", "docs.toapis.com"]);
+/** The only path a `poyo.ai` page may have: one model's agent-readable page. */
+const modelPage = /^\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/;
 const safePath = (path: string) =>
 	path.startsWith("/") &&
 	path
@@ -181,7 +197,10 @@ export function mirrorPath(url: string) {
 		parsed.protocol !== "https:" ||
 		parsed.username ||
 		parsed.password ||
-		!pageHosts.has(parsed.host) ||
+		!(
+			pageHosts.has(parsed.host) ||
+			(parsed.host === "poyo.ai" && modelPage.test(parsed.pathname))
+		) ||
 		parsed.search ||
 		parsed.hash ||
 		!safePath(parsed.pathname) ||
@@ -506,6 +525,10 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 				subject: page.url,
 				detail: `sha256 ${short(page.sha256)} → ${short(sha256(text))}; reviewed for ${page.note}`,
 			});
+		// A model page must still meet the one-output conditions, even at an unchanged hash.
+		if (text !== undefined && page.kind === "poyo-model")
+			for (const problem of outputSchemaProblems(text))
+				findings.push({ source, change: "changed", subject: page.url, detail: problem });
 	}
 
 	return {

@@ -9,7 +9,7 @@ import { filePlaceholder, type StageDescriptor } from "../../../shared/image-stu
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
-import type { QueueKey, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { Schema } from "../../../shared/media-catalog/schema";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { readFileSlots } from "../../db/file-attempt";
@@ -323,11 +323,11 @@ describe("derived file edits", () => {
 		route: "POST /api/generate/submit",
 		operation: "reference-image-edit",
 	});
-	const wan = queueRowFor(keyOf("wan-2.7-image")) as QueueRow;
+	const wan = queueRowFor(keyOf("wan-2.7-image")) as ImageQueueRow;
 	const prompt = "Fold the crane and the boat into one scene";
 	const remote = "https://media.example.com/boat.png";
 	type Slot = StageDescriptor | string;
-	const body = (row: QueueRow, slots: Slot[], extra: Record<string, unknown> = {}) => ({
+	const body = (row: ImageQueueRow, slots: Slot[], extra: Record<string, unknown> = {}) => ({
 		draft: {
 			...createDerivedDraft(row),
 			prompt,
@@ -348,7 +348,7 @@ describe("derived file edits", () => {
 		return live;
 	};
 	type Reviewed = { files: { position: number; stage: StageDescriptor }[]; token: string };
-	const click = (row: QueueRow, slots: Slot[], review: Reviewed) => {
+	const click = (row: ImageQueueRow, slots: Slot[], review: Reviewed) => {
 		const staged = new Map(review.files.map(({ position, stage }) => [position, stage]));
 		return parse(
 			body(
@@ -456,10 +456,10 @@ describe("derived file edits", () => {
 			},
 		};
 	}
-	const withRow = (model: string, change: (row: QueueRow) => QueueRow | undefined) => ({
+	const withRow = (model: string, change: (row: ImageQueueRow) => ImageQueueRow | undefined) => ({
 		row: (key: QueueKey) =>
 			key.model === model && key.operation === "reference-image-edit"
-				? change(queueRowFor(key) as QueueRow)
+				? change(queueRowFor(key) as ImageQueueRow)
 				: queueRowFor(key),
 		schemas: derivedRows.schemas,
 	});
@@ -571,7 +571,7 @@ describe("derived file edits", () => {
 		const bria = queueRowFor({
 			...keyOf("bria-rmbg-3.0"),
 			operation: "image-background-removal",
-		}) as QueueRow;
+		}) as ImageQueueRow;
 		const h = await harness();
 		try {
 			const slots: Slot[] = [await h.staged(1)];

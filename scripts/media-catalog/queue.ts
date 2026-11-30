@@ -1,22 +1,34 @@
 // The Queue projections of the derived Poyo.ai rows. `bun run catalog:derive` writes
-// src/lib/shared/media-catalog/poyo-queue.json, the rows the browser's composer and Review read
-// (without the fields only the deriver reads), and
-// src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
+// src/lib/shared/media-catalog/poyo-queue.json, the image rows the browser's composer and Review
+// read (without the fields only the deriver reads); src/lib/server/providers/poyo/video-queue.json,
+// the whole text-to-video rows the server reads, and
+// src/lib/shared/media-catalog/poyo-video-queue.json, only what the video composer reads of them;
+// and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
-import type { QueueProjection } from "../../src/lib/shared/media-catalog/queue-row";
+import type { QueueProjection, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import type { Schema } from "../../src/lib/shared/media-catalog/schema";
+import type { VideoComposerRow } from "../../src/lib/shared/media-catalog/video-queue";
 import { type DerivedRow, deriveRows } from "./derive";
 import { type BuiltQueueRow, queueRow, rowSchemas, shippedRow } from "./queue-build";
 import record from "./sources/sources.json";
 
 export { imagePromptEnvelope, queueRow } from "./queue-build";
 
-/** The operations the projection offers: text-to-image (G4), reference edits (G5) and background removal (G6). */
-const operations = ["text-to-image", "reference-image-edit", "image-background-removal"] as const;
+/**
+ * The operations the projection offers: text-to-image (G4), reference edits (G5), background
+ * removal (G6) and text-to-video (G7).
+ */
+const operations = [
+	"text-to-image",
+	"reference-image-edit",
+	"image-background-removal",
+	"text-to-video",
+] as const;
+const video = (row: { key: { operation: string } }) => row.key.operation === "text-to-video";
 // Each released Poyo.ai model keeps its reviewed descriptor and shipped Queue path.
 const verified = new Set<string>(
 	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
@@ -30,7 +42,12 @@ export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 	const eligible: BuiltQueueRow[] = [];
 	const pending: PendingQueueRow[] = [];
 	for (const row of rows) {
-		if (row.media !== "image" || !queueing.has(row.d4.d4) || verified.has(row.model)) continue;
+		if (
+			(row.media !== "image" && row.media !== "video") ||
+			!queueing.has(row.d4.d4) ||
+			verified.has(row.model)
+		)
+			continue;
 		for (const operation of operations) {
 			if (!row.operations.includes(operation)) continue;
 			const made = queueRow(row, operation);
@@ -46,11 +63,56 @@ export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 	};
 }
 
-/** Canonical compact JSON of the browser's queue rows, with one final newline. */
+/** Canonical compact JSON of the browser's image queue rows, with one final newline. */
 export function renderQueue(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: eligible } = queueProjection(rows);
-	const projection: QueueProjection = { revision, publishedAt, rows: eligible.map(shippedRow) };
+	const projection: QueueProjection = {
+		revision,
+		publishedAt,
+		rows: eligible.filter((row) => !video(row)).map(shippedRow),
+	};
 	return `${canonicalJson(projection)}\n`;
+}
+
+function videoProjection(rows?: DerivedRow[]): QueueProjection<"text-to-video"> {
+	const { revision, publishedAt, rows: eligible } = queueProjection(rows);
+	return {
+		revision,
+		publishedAt,
+		rows: eligible.filter(video).map(shippedRow) as QueueProjection<"text-to-video">["rows"],
+	};
+}
+
+/** Canonical compact JSON of the server's whole text-to-video queue rows, with one final newline. */
+export function renderVideoQueue(rows?: DerivedRow[]) {
+	return `${canonicalJson(videoProjection(rows))}\n`;
+}
+
+/**
+ * A server row as the browser's composer reads it: its key, prompt, fields, combinations and
+ * offered cells. The held cells, Save limit, D4 state, fixed values, rate keys and contract digest
+ * stay on the server; the digest was taken over the whole row.
+ */
+export function composerRow({
+	key,
+	prompt,
+	fields,
+	combinations,
+	cells,
+}: QueueRow<"text-to-video">): VideoComposerRow {
+	return {
+		key,
+		prompt,
+		fields,
+		combinations,
+		...(cells && { cells: { fields: cells.fields, offered: cells.offered } }),
+	};
+}
+
+/** Canonical compact JSON of the browser's text-to-video composer rows, with one final newline. */
+export function renderVideoComposer(rows?: DerivedRow[]) {
+	const projection = videoProjection(rows);
+	return `${canonicalJson({ ...projection, rows: projection.rows.map(composerRow) })}\n`;
 }
 
 /** Canonical compact JSON of the server's schemas for each queue row, with one final newline. */
@@ -74,6 +136,14 @@ export function renderQueueSchemas(rows?: DerivedRow[]) {
 
 export const queuePath = new URL(
 	"../../src/lib/shared/media-catalog/poyo-queue.json",
+	import.meta.url,
+);
+export const videoQueuePath = new URL(
+	"../../src/lib/server/providers/poyo/video-queue.json",
+	import.meta.url,
+);
+export const videoComposerPath = new URL(
+	"../../src/lib/shared/media-catalog/poyo-video-queue.json",
 	import.meta.url,
 );
 export const queueSchemasPath = new URL(

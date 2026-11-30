@@ -40,7 +40,7 @@ test("a client bundle over its budget fails the build; the server bundle is not 
 });
 
 test("the derived rows would exceed the client budget, which the build enforces", () => {
-	expect(clientBudgetBytes).toBe(570_368);
+	expect(clientBudgetBytes).toBe(611_328);
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);
@@ -63,6 +63,18 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"The client bundle includes the server-only src/lib/server/providers/poyo/queue-schemas.json.",
 	);
 	expect(run(10_000, "ssr", leaked)).toEqual([]);
+	// The whole text-to-video rows are the server's too; the browser reads their composer projection.
+	const rows = {
+		...bundle,
+		"_app/immutable/chunks/video.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/src/lib/server/providers/poyo/video-queue.json"],
+		},
+	};
+	expect(() => run(10_000, "client", rows)).toThrow(
+		"The client bundle includes the server-only src/lib/server/providers/poyo/video-queue.json.",
+	);
 	const browser = {
 		...bundle,
 		"_app/immutable/chunks/queue.js": {

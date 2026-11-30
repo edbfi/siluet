@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { queueImageRows, reviewOnlyImageRows } from "./picker";
+import {
+	queueImageRows,
+	queueVideoRows,
+	reviewOnlyImageRows,
+	reviewOnlyVideoRows,
+	videoRowLabel,
+} from "./picker";
 import projection from "./poyo-picker.json";
 
 const images = projection.rows.filter((row) => row.media === "image");
@@ -19,4 +25,54 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(queued).toContain("bria-rmbg-3.0");
 	expect(reviewOnlyImageRows).toHaveLength(31);
 	expect(queueImageRows.length + reviewOnlyImageRows.length).toBe(images.length);
+});
+
+const videos = projection.rows.filter((row) => row.media === "video");
+// Every firm text-to-video row whose example output is an MP4 queues: from T8, and wan2.5 from T9.
+const projected = [
+	"flux-3-max/text-to-video",
+	"flux-3/text-to-video",
+	"gemini-omni-1.1-flash",
+	"gemini-omni-1.2-flash",
+	"grok-imagine-video-1.5",
+	"h3-max-turbo",
+	"happy-horse",
+	"happy-horse-1.1",
+	"kling-4.0-flash",
+	"ltx-2.5-fast",
+	"ltx-2.5-pro",
+	"pixverse-v6-max",
+	"seedance-1.5-pro",
+	"seedance-2",
+	"seedance-2-fast",
+	"seedance-2-mini",
+	"seedance-2.5",
+	"seedance-2.5-flash",
+	"veo3.1-fast",
+	"veo3.1-lite",
+	"veo3.1-quality",
+	"wan2.5-text-to-video",
+	"wan2.7-text-to-video",
+	"wan3.0-prime-text-to-video",
+	"wan3.0-text-to-video",
+];
+
+test("the projected video rows sit in the Queue group, each labelled with its MP4 output", () => {
+	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual(projected);
+	for (const row of queueVideoRows) expect(row.queue).toEqual(["text-to-video"]);
+	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);
+	expect(reviewOnlyVideoRows.some(({ model }) => projected.includes(model))).toBe(false);
+	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");
+});
+
+test("a row whose example output is WebM is Review-only with its plain reason", () => {
+	for (const model of [
+		"omni-flash",
+		"veo3.1-fast-official",
+		"veo3.1-lite-official",
+		"veo3.1-quality-official",
+	])
+		expect(reviewOnlyVideoRows.find((row) => row.model === model)?.reason).toBe(
+			"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
+		);
 });

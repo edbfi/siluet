@@ -35,8 +35,10 @@ import {
 } from "../../src/lib/shared/media-catalog/rules";
 import {
 	type BilledTier,
+	bindsTarget,
 	boundRules,
 	type Construct,
+	type ConstructDisposition,
 	type DisputedCombination,
 	effectiveDefault,
 	type ReviewedRule,
@@ -44,6 +46,7 @@ import {
 	uncovered,
 	validateBody,
 } from "../../src/lib/shared/media-catalog/schema";
+import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 
 export {
 	envelopeValues,
@@ -53,7 +56,8 @@ export {
 	undocumentedTierValues,
 } from "./domains";
 
-import { excludedOn } from "./domains";
+import { sameCell } from "../../src/lib/shared/video-studio/cells";
+import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-ec73207.json";
@@ -189,6 +193,11 @@ export type DerivedRow = {
 	/** Reasons the whole row is pending, whatever its slice. */
 	pending: string[];
 	/**
+	 * Reasons only some operations are pending: a construct a reviewed disposition covers on the
+	 * other operations, or an operation without a valid minimal request.
+	 */
+	operationPending?: Record<string, string[]>;
+	/**
 	 * How each evaluated operation sends one output: `1` where a documented count field accepts
 	 * 1, `null` where a reviewed note shows that mode returns one output. Absent when none is.
 	 */
@@ -200,6 +209,11 @@ export type DerivedRow = {
 	 * bria-rmbg-3.0's "transparent PNG". Gallery still verifies what arrives.
 	 */
 	expected?: Record<string, "png">;
+	/**
+	 * The container of the example output a bound Poyo.ai model page shows, by operation: the
+	 * lowercase extension of its file name (`mp4`, `webm`). Absent where no page note binds one.
+	 */
+	examples?: Record<string, string>;
 	inputs: string[];
 	options: DerivedOption[];
 	/** The schemas' `not {A, B}` combinations, which the composer disables and Queue refuses. */
@@ -332,6 +346,28 @@ function disputedQuotes(
 	];
 }
 
+/**
+ * The field sets one operation's minimal request tries: text-to-video its required inputs and the
+ * prompt, text-to-image its required inputs, an edit or background removal its references too.
+ * An operation no landed slice maps tries the required inputs alone and with each media input.
+ */
+function minimalAttempts(
+	operation: string,
+	required: string[],
+	inputs: string[],
+	properties: Record<string, Schema>,
+) {
+	if (operation === "text-to-video")
+		return [Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required];
+	if (operation === "text-to-image") return [required];
+	if (
+		(operation === "reference-image-edit" || operation === "image-background-removal") &&
+		inputs.includes("image_urls")
+	)
+		return [[...required, "image_urls"]];
+	return [required, ...inputs.map((input) => [...required, input])];
+}
+
 /** A body of only the required inputs, each with the smallest documented value. */
 function minimalBody(required: string[], properties: Record<string, Schema>) {
 	const body: Record<string, Json> = {};
@@ -368,6 +404,13 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 	if (restSide === "open") return { d4: "open-absent" };
 	return { d4: "unknown" };
 }
+
+/** The Output Schema conditions a bound model page's body met, at the SHA-256 checked. */
+export type OutputSchemaVerdict = { readonly sha256: string; readonly problems: readonly string[] };
+
+/** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
+export const isModelPage = (url: string) =>
+	/^https:\/\/poyo\.ai\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/.test(url);
 
 /** A page review's one-output findings: per model, per operation, a quote or "silent". */
 export type PageOutputs = Readonly<Record<string, Readonly<Record<string, string>>>>;
@@ -410,14 +453,20 @@ export type RowSources = {
 				constraints?: PageConstraints;
 				/** Per model and field, the page's side of a combination the sources dispute. */
 				disputed?: PageConstraints;
+				/** Per model and field, the page words a reviewed override quotes. */
+				overrides?: PageConstraints;
+				/** A Poyo.ai model page's `outputSchemaProblems()` verdict, at the body's SHA-256. */
+				outputSchema?: OutputSchemaVerdict;
 			}
 		>
 	>;
 	readonly outputNotes?: readonly OutputNote[];
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 	readonly referenceNotes?: readonly ReferenceNote[];
+	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
+	readonly dispositions?: readonly ConstructDisposition[];
 };
-const pinned: RowSources = {
+export const pinned: RowSources = {
 	models: openapi.models as RowSources["models"],
 	schemas: openapi.schemas as RowSources["schemas"],
 	rules: reviewedRules,
@@ -432,12 +481,15 @@ const pinned: RowSources = {
 				outputs: (("outputs" in page && page.outputs) || {}) as PageOutputs,
 				constraints: (("constraints" in page && page.constraints) || {}) as PageConstraints,
 				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
+				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
+				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
 			},
 		]),
 	),
 	outputNotes,
 	fieldExclusions: reviewedFieldExclusions,
 	referenceNotes: reviewedReferenceNotes,
+	dispositions: videoDispositions,
 };
 
 // Verified representatives keep their reviewed descriptors (spec, "Families and admission").
@@ -446,14 +498,18 @@ const verifiedModels = new Set<string>(
 );
 const queueing = new Set(queueingD4);
 /**
- * The image operations whose output count derive evaluates: text-to-image and reference edits on
- * a queueing D4 state (closed-absent since G6), and background removal whatever its D4 state. Mask
- * edits, image sets, SVG and GIF wait for their own slices.
+ * The operations whose output count derive evaluates: text-to-image, reference edits and
+ * text-to-video (G7) on a queueing D4 state (closed-absent since G6), and background removal
+ * whatever its D4 state. Mask edits, image sets, SVG, GIF and the other video modes wait for their
+ * own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
 	return (
-		(operation === "text-to-image" || operation === "reference-image-edit") && queueing.has(d4)
+		(operation === "text-to-image" ||
+			operation === "reference-image-edit" ||
+			operation === "text-to-video") &&
+		queueing.has(d4)
 	);
 }
 
@@ -530,8 +586,44 @@ function noted(
 		if (digest !== source.sha256) return false;
 		if (!note.quote || !texts.some((text) => typeof text === "string" && text.includes(note.quote)))
 			throw new Error(`The ${model} ${operation} output note quotes text its source lacks.`);
-		return true;
+		return source.kind !== "page" || modelPageProblem(note, pages) === null;
 	});
+}
+
+/**
+ * Why a note bound to a Poyo.ai model page is not evidence of one output, or null: it needs the
+ * response-shape sentence beside its example in the same recorded section, and the page's
+ * Output Schema verdict, checked at the page's pinned SHA-256, must be clean.
+ */
+function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages"]>) {
+	if (note.source.kind !== "page" || !isModelPage(note.source.url)) return null;
+	const page = pages[note.source.url];
+	const text = page?.outputs[note.model]?.[note.operation];
+	if (!note.shape || typeof text !== "string" || !text.includes(note.shape))
+		return "the note quotes no response shape from its section";
+	const verdict = page?.outputSchema;
+	if (!verdict || verdict.sha256 !== page.sha256)
+		return "the page's Output Schema is not checked at its pinned hash";
+	return verdict.problems[0] ?? null;
+}
+
+/** The lowercase extension of the example file a model-page note quotes, or null without one. */
+const exampleContainer = (note: OutputNote) =>
+	note.source.kind === "page" && isModelPage(note.source.url)
+		? (/"file_url": "[^"]*\.([a-z0-9]+)"/i.exec(note.quote)?.[1]?.toLowerCase() ?? null)
+		: null;
+
+/** The condition a row's model-page note fails, as its pending reason names it. */
+function pageCondition(model: string, operation: string, sources: RowSources) {
+	const pages = sources.pages ?? {};
+	for (const note of sources.outputNotes ?? []) {
+		if (note.model !== model || note.operation !== operation || note.source.kind !== "page")
+			continue;
+		if (pages[note.source.url]?.sha256 !== note.source.sha256) continue;
+		const problem = modelPageProblem(note, pages);
+		if (problem) return problem;
+	}
+	return null;
 }
 
 /**
@@ -596,12 +688,21 @@ export function deriveRow(
 				if (rule.page) pageQuoted(rule, pages[rule.page.url]);
 			}
 	for (const override of overrides)
-		if (override.model === model && catalogSchema && override.schemaSha256 === catalogSha)
-			quoted(
-				override.quote,
-				ownDeclaration(catalogSchema, override.field),
-				`The ${model} ${override.field} override`,
-			);
+		if (override.model === model && catalogSchema && override.schemaSha256 === catalogSha) {
+			const name = `The ${model} ${override.field} override`;
+			// A page-sourced override's words stand in that page's review, at its pinned digest.
+			if (override.page) {
+				const page = pages[override.page.url];
+				const text = page?.overrides?.[model]?.[override.field];
+				if (
+					page?.sha256 !== override.page.sha256 ||
+					typeof text !== "string" ||
+					!override.quote ||
+					!text.includes(override.quote)
+				)
+					throw new Error(`${name} quotes page text its pinned review lacks.`);
+			} else quoted(override.quote, ownDeclaration(catalogSchema, override.field), name);
+		}
 	// A field exclusion that covers every operation of the row removes the option. One that covers
 	// only some keeps it in the row, and `excludedOn()` filters it on those operations.
 	const excluded = new Set<string>();
@@ -622,8 +723,16 @@ export function deriveRow(
 		if (row.operations.every((operation) => covered.some((other) => other.operation === operation)))
 			excluded.add(exclusion.field);
 	}
-	const rules = bindings.flatMap(({ schema, ...binding }) => boundRules(schema, binding));
-	const unsupported = bindings.flatMap(({ schema, ...binding }) => uncovered(schema, binding));
+	const dispositions = sources.dispositions ?? [];
+	const rules = bindings.flatMap(({ schema, ...binding }) =>
+		boundRules(schema, { ...binding, model }),
+	);
+	// Constructs on any operation; a reviewed disposition clears a construct on its operations only.
+	const uncoveredOn = (operation?: string) =>
+		bindings.flatMap(({ schema, ...binding }) =>
+			uncovered(schema, { ...binding, model, operation, dispositions }),
+		);
+	const unsupported = uncoveredOn();
 	const required = [
 		...new Set(
 			schemaSources.flatMap((schema) => (Array.isArray(schema.required) ? schema.required : [])),
@@ -633,13 +742,21 @@ export function deriveRow(
 	if (!entry) pending.push("not in the pinned catalog");
 	if (entry && (entry.service_type !== "generate" || entry.execution_mode !== "async"))
 		pending.push(`service ${entry.service_type}/${entry.execution_mode}`);
-	const whole = unsupported.filter(({ field }) => field === null);
-	if (whole.length) pending.push(`schema uses ${constructNames(whole).join(", ")}`);
-	const onRequired = unsupported.filter(({ field }) => field !== null && required.includes(field));
-	if (onRequired.length)
-		pending.push(
-			`required input uses ${[...new Set(onRequired.map(({ field, construct }) => `${field} ${construct}`))].join(", ")}`,
-		);
+	// Each operation's schema reasons; those every operation shares keep the whole row pending.
+	const schemaReasons = (found: Construct[]) => {
+		const reasons: string[] = [];
+		const whole = found.filter(({ field }) => field === null);
+		if (whole.length) reasons.push(`schema uses ${constructNames(whole).join(", ")}`);
+		const onRequired = found.filter(({ field }) => field !== null && required.includes(field));
+		if (onRequired.length)
+			reasons.push(
+				`required input uses ${[...new Set(onRequired.map(({ field, construct }) => `${field} ${construct}`))].join(", ")}`,
+			);
+		return reasons;
+	};
+	const perOperation = new Map(
+		row.operations.map((operation) => [operation, schemaReasons(uncoveredOn(operation))]),
+	);
 	const d4 = filtering(
 		catalogSchema ? (side(catalogSchema) as CatalogSide) : null,
 		side(apiSchema),
@@ -775,19 +892,46 @@ export function deriveRow(
 		options.push(option);
 	}
 
-	// A row with no valid minimal request stays pending: its required inputs, alone or with one
-	// media input, and no defaults added.
+	// An operation with no valid minimal request stays pending: its own required inputs, with no
+	// defaults added. Text-to-video adds the prompt, an edit its references; an operation no landed
+	// slice maps tries the required inputs alone or with one media input.
 	if (!pending.length && catalogSchema && catalogSha) {
 		const properties = { ...apiProps, ...catalogProps };
 		const schemas = {
 			catalog: { schema: catalogSchema, sha256: catalogSha },
 			rest: apiSchema && api ? { schema: apiSchema, sha256: api.input } : null,
 		};
-		const attempts = [required, ...inputs.map((input) => [...required, input])].map((fields) =>
-			validateBody(schemas, minimalBody([...new Set(fields)], properties), rules),
-		);
-		if (attempts.every((errors) => errors.length))
-			pending.push(`no valid minimal request: ${attempts[0][0]}`);
+		for (const operation of row.operations) {
+			const reasons = perOperation.get(operation) as string[];
+			if (reasons.length) continue;
+			// A construct-less rule's smallest value stands for a field whose schema states none.
+			const floors = Object.fromEntries(
+				rules
+					.filter((rule) => rule.field !== null && bindsTarget(rule, { model, operation }))
+					.flatMap((rule) => {
+						const least = rule.minimum ?? rule.values?.[0];
+						return least === undefined ? [] : [[rule.field as string, least]];
+					}),
+			);
+			const attempts = minimalAttempts(operation, required, inputs, properties).map((fields) => {
+				const body = minimalBody([...new Set(fields)], properties);
+				for (const field of Object.keys(body))
+					if (Object.hasOwn(floors, field)) body[field] = floors[field];
+				return validateBody(schemas, body, allRules, { model, operation, dispositions });
+			});
+			if (attempts.every((errors) => errors.length))
+				reasons.push(`no valid minimal request: ${attempts[0][0]}`);
+		}
+	}
+	const everywhere = [...perOperation.values()].reduce<string[] | null>(
+		(common, reasons) => (common ? common.filter((reason) => reasons.includes(reason)) : reasons),
+		null,
+	);
+	pending.push(...(everywhere ?? []));
+	const operationPending: Record<string, string[]> = {};
+	for (const [operation, reasons] of perOperation) {
+		const own = reasons.filter((reason) => !pending.includes(reason));
+		if (own.length) operationPending[operation] = own;
 	}
 
 	// One output per request (spec), per operation: `n: 1` where a documented count field accepts
@@ -796,7 +940,8 @@ export function deriveRow(
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
 	const expected: Record<string, "png"> = {};
-	if (row.media === "image" && !verifiedModels.has(model)) {
+	const examples: Record<string, string> = {};
+	if ((row.media === "image" || row.media === "video") && !verifiedModels.has(model)) {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
 			field &&
@@ -808,6 +953,8 @@ export function deriveRow(
 			const key = `${model} ${operation}`;
 			const note = accepts ? undefined : noted(model, operation, sources, evidence);
 			if (note?.expected) expected[operation] = note.expected;
+			const container = note && exampleContainer(note);
+			if (container) examples[operation] = container;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
 			else
@@ -817,7 +964,9 @@ export function deriveRow(
 								(page) => page.outputs[model]?.[operation] === "silent",
 							)
 						? "no evidence of one output (page reviewed, silent)"
-						: "no evidence of one output";
+						: pageCondition(model, operation, sources)
+							? `no evidence of one output: ${pageCondition(model, operation, sources)}`
+							: "no evidence of one output";
 		}
 	}
 
@@ -860,9 +1009,11 @@ export function deriveRow(
 		basis,
 		d4,
 		pending,
+		...(Object.keys(operationPending).length && { operationPending }),
 		...(Object.keys(counts).length && { counts }),
 		...(Object.keys(outputPending).length && { outputPending }),
 		...(Object.keys(expected).length && { expected }),
+		...(Object.keys(examples).length && { examples }),
 		inputs,
 		options,
 		...(combinations.length && { combinations }),
@@ -945,7 +1096,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G7"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -974,6 +1125,7 @@ export function qualifierProblems({
 	overrides = reviewedOverrides,
 	notes = reviewedReferenceNotes,
 	operations = ledgerOperations(),
+	rules = reviewedRules,
 }: {
 	entries?: readonly CatalogEntry[];
 	openapi?: Pick<RowSources, "models" | "schemas">;
@@ -983,6 +1135,7 @@ export function qualifierProblems({
 	notes?: readonly ReferenceNote[];
 	/** Each documented ID's operations, as the ledger lists them. */
 	operations?: Readonly<Record<string, readonly string[]>>;
+	rules?: readonly ReviewedRule[];
 } = {}) {
 	const catalogSha = new Map(
 		entries.map((entry) => [entry.model_id, sha256(canonicalJson(entry.input_schema))]),
@@ -1005,64 +1158,152 @@ export function qualifierProblems({
 		const label = `${[...sources].sort().join("+")} ${digest.slice(0, 12)}`;
 		for (const [path, description] of descriptions(schema)) {
 			if (!qualifier.test(description)) continue;
-			const disposition = dispositions.find(
+			const found = dispositions.filter(
 				(candidate) =>
 					candidate.schemaSha256 === digest &&
 					candidate.path === path &&
 					!!candidate.quote &&
 					description.includes(candidate.quote),
 			);
-			if (!disposition) {
+			if (!found.length) {
 				problems.push(
 					`${label} ${path} (${[...models].sort().join(", ")}): ${JSON.stringify(description)}`,
 				);
 				continue;
 			}
-			if (disposition.applies.to === "slice" && landedSlices.has(disposition.applies.slice))
+			// Operation-scoped dispositions must together cover every operation of each sharing model.
+			if (found.some((entry) => entry.operations)) {
+				const covered = new Set(found.flatMap((entry) => entry.operations ?? []));
+				for (const model of [...models].sort())
+					for (const operation of operations[model] ?? [])
+						if (!covered.has(operation))
+							problems.push(`${label} ${path}: ${model} ${operation} has no disposition`);
+			}
+			for (const disposition of found)
 				problems.push(
-					`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
+					...dispositionProblems(disposition, {
+						label,
+						path,
+						digest,
+						sources,
+						models,
+						description,
+						catalogSha,
+						projected,
+						exclusions,
+						overrides,
+						notes,
+						operations,
+						rules,
+					}),
 				);
-			if (disposition.applies.to === "documented-max") {
-				for (const model of disposition.applies.models) {
-					const row = {
-						model,
-						operations: operations[model] ?? [],
-						catalog: catalogSha.get(model) ?? null,
-						rest: projected.models[model]?.input ?? null,
-					};
-					const bound = notes.some(
-						(note) =>
-							models.has(model) &&
-							note.documentedMax !== undefined &&
-							binds(note, row) &&
-							note.schemaSha256 === digest &&
-							description.includes(note.quote) &&
-							note.quote.includes(disposition.quote),
-					);
-					if (!bound)
-						problems.push(
-							`${label} ${path}: ${model} has no reference note quoting ${JSON.stringify(disposition.quote)}`,
-						);
-				}
-				continue;
-			}
-			if (disposition.applies.to !== "narrowed") continue;
-			for (const model of disposition.applies.models) {
-				const bound = [...exclusions, ...overrides].some(
-					(exclusion) =>
-						exclusion.model === model &&
-						models.has(model) &&
-						exclusion.schemaSha256 === catalogSha.get(model) &&
-						description.includes(exclusion.quote),
-				);
-				if (!bound)
-					problems.push(
-						`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
-					);
-			}
 		}
 	}
 	return problems.sort(byCodeUnit);
+}
+
+/** What one disposition of a qualifier is checked against. */
+type DispositionContext = {
+	label: string;
+	path: string;
+	digest: string;
+	sources: Set<string>;
+	models: Set<string>;
+	description: string;
+	catalogSha: Map<string, string>;
+	projected: Pick<RowSources, "models" | "schemas">;
+	exclusions: readonly { model: string; schemaSha256: string; quote: string }[];
+	overrides: readonly { model: string; schemaSha256: string; quote: string }[];
+	notes: readonly ReferenceNote[];
+	operations: Readonly<Record<string, readonly string[]>>;
+	rules: readonly ReviewedRule[];
+};
+
+/** Why one disposition does not resolve its qualifier, if it does not. */
+function dispositionProblems(
+	disposition: QualifierDisposition,
+	{
+		label,
+		path,
+		digest,
+		sources,
+		models,
+		description,
+		catalogSha,
+		projected,
+		exclusions,
+		overrides,
+		notes,
+		operations,
+		rules,
+	}: DispositionContext,
+): string[] {
+	const problems: string[] = [];
+	if (disposition.applies.to === "ruled") {
+		const { rules: ids, models: ruledModels, reason } = disposition.applies;
+		if (!reason) problems.push(`${label} ${path}: its ruled disposition gives no reason`);
+		const scope = disposition.operations;
+		for (const source of [...sources].sort()) {
+			const id = ids[source as "catalog" | "rest"];
+			const rule = rules.find((candidate) => candidate.id === id);
+			const bound = rule?.models ?? (rule ? [rule.model] : []);
+			if (
+				!rule ||
+				rule.source !== source ||
+				rule.schemaSha256 !== digest ||
+				(scope && rule.operations && !scope.every((op) => rule.operations?.includes(op))) ||
+				bound.length !== ruledModels.length ||
+				!ruledModels.every((model) => bound.includes(model))
+			)
+				problems.push(
+					`${label} ${path}: no ${source} rule states the clause for ${ruledModels.join(", ")}`,
+				);
+		}
+		return problems;
+	}
+	if (disposition.applies.to === "slice" && landedSlices.has(disposition.applies.slice))
+		problems.push(
+			`${label} ${path} waits for ${disposition.applies.slice}, which has landed: resolve it`,
+		);
+	if (disposition.applies.to === "documented-max") {
+		for (const model of disposition.applies.models) {
+			const row = {
+				model,
+				operations: operations[model] ?? [],
+				catalog: catalogSha.get(model) ?? null,
+				rest: projected.models[model]?.input ?? null,
+			};
+			const bound = notes.some(
+				(note) =>
+					models.has(model) &&
+					note.documentedMax !== undefined &&
+					binds(note, row) &&
+					note.schemaSha256 === digest &&
+					description.includes(note.quote) &&
+					note.quote.includes(disposition.quote),
+			);
+			if (!bound)
+				problems.push(
+					`${label} ${path}: ${model} has no reference note quoting ${JSON.stringify(disposition.quote)}`,
+				);
+		}
+		return problems;
+	}
+	if (disposition.applies.to !== "narrowed") return problems;
+	for (const model of disposition.applies.models) {
+		const bound = [...exclusions, ...overrides].some(
+			(exclusion) =>
+				exclusion.model === model &&
+				models.has(model) &&
+				exclusion.schemaSha256 === catalogSha.get(model) &&
+				description.includes(exclusion.quote),
+		);
+		if (!bound)
+			problems.push(
+				`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
+			);
+	}
+	return problems;
 }
 
 const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -1094,7 +1335,7 @@ export function deriveRows(
 		const stale = staleBindings(rows);
 		if (stale.length)
 			throw new Error(
-				`Reviewed overrides, exclusions, notes or rules bind to no row (re-review them): ${stale.join(", ")}`,
+				`Reviewed overrides, exclusions, notes, rules or dispositions bind to no row or page (re-review them): ${stale.join(", ")}`,
 			);
 	}
 	const problems = qualifierProblems();
@@ -1104,21 +1345,28 @@ export function deriveRows(
 }
 
 /**
- * Reviewed overrides, field exclusions, reference notes and rules that bind no derived row. After
- * a re-pin changes a schema, such an entry would silently stop narrowing, typing or checking, so
- * derivation fails until it is re-reviewed. Overrides and exclusions bind their model's catalog
- * hash; a reference note its source's digest, model and operation; a rule its source's digest.
+ * Reviewed overrides, field exclusions, reference notes, rules and construct dispositions that
+ * bind no derived row. After a re-pin changes a schema or a page, such an entry would silently stop
+ * narrowing, typing, checking or clearing, so derivation fails until it is re-reviewed. Overrides
+ * and exclusions bind their model's catalog hash, and a page-sourced override its page's reviewed
+ * digest too; a reference note its source's digest, model and operation; a rule its source's
+ * digest; a disposition its source's digest on every model it names.
  */
 export function staleBindings(
 	rows: readonly DerivedRow[],
-	bound: readonly { model: string; field: string; schemaSha256: string }[] = [
-		...reviewedOverrides,
-		...reviewedFieldExclusions,
-		...documentedTiers,
-	],
+	bound: readonly {
+		model: string;
+		field: string;
+		schemaSha256: string;
+		page?: { url: string; sha256: string };
+	}[] = [...reviewedOverrides, ...reviewedFieldExclusions, ...documentedTiers],
 	notes: readonly ReferenceNote[] = reviewedReferenceNotes,
 	rules: readonly ReviewedRule[] = reviewedRules,
+	dispositions: readonly ConstructDisposition[] = videoDispositions,
+	pages: NonNullable<RowSources["pages"]> = pinned.pages ?? {},
 ) {
+	const digestOf = (row: DerivedRow, source: "catalog" | "rest") =>
+		source === "catalog" ? row.catalog : row.rest;
 	return [
 		...bound
 			.filter(
@@ -1126,6 +1374,19 @@ export function staleBindings(
 					!rows.some((row) => row.model === entry.model && row.catalog === entry.schemaSha256),
 			)
 			.map((entry) => `${entry.model} ${entry.field}`),
+		...bound
+			.filter((entry) => entry.page && pages[entry.page.url]?.sha256 !== entry.page.sha256)
+			.map((entry) => `${entry.model} ${entry.field} (page ${entry.page?.url})`),
+		...dispositions
+			.filter(
+				(entry) =>
+					!entry.models.every((model) =>
+						rows.some(
+							(row) => row.model === model && digestOf(row, entry.source) === entry.schemaSha256,
+						),
+					),
+			)
+			.map((entry) => `${entry.id} (disposition)`),
 		...notes
 			.filter((note) => !rows.some((row) => binds(note, row)))
 			.map((note) => `${note.model} image_urls (${note.source} note)`),
@@ -1142,7 +1403,7 @@ export function staleBindings(
 
 /** Each verified representative's reviewed choices must lie within its derived row. */
 export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows)) {
-	for (const { key, offered } of verified) {
+	for (const { key, offered, cells } of verified) {
 		if (key.provider !== "poyo") continue;
 		const row = rows.find(({ model }) => model === key.model);
 		if (!row) throw new Error(`${key.model} has no derived row.`);
@@ -1153,14 +1414,28 @@ export function crossCheck(rows: DerivedRow[], verified = verifiedOptions(rows))
 		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))
 			throw new Error(`${key.model} disagrees with its derived row.`);
 		const excluded = excludedOn(row, key.operation);
-		for (const [field, choice] of Object.entries(offered)) {
+		// Each offered value lies in the narrowed domain: a reviewed override removes it.
+		const narrowed = (field: string) => {
 			const option = excluded.has(field)
 				? undefined
 				: row.options.find((candidate) => candidate.field === field);
 			if (!option) throw new Error(`${key.model} offers undocumented ${field}.`);
-			// A boolean's domain is both values; any other enum lists its own.
-			const domain =
-				option.kind === "boolean" ? { ...option.domain, values: [false, true] } : option.domain;
+			return narrowedDomain(row, option, key.operation);
+		};
+		if (cells) {
+			for (const cell of [...cells.offered, ...cells.held.map((held) => held.cell)])
+				for (const field of cells.fields)
+					if (!narrowed(field).values?.includes(cell[field] as Json))
+						throw new Error(
+							`${key.model} ${field} offers or holds ${JSON.stringify(cell[field])} outside its documented domain.`,
+						);
+			const both = cells.offered.find((cell) =>
+				cells.held.some((held) => sameCell(cells.fields, held.cell, cell)),
+			);
+			if (both) throw new Error(`${key.model} both offers and holds ${JSON.stringify(both)}.`);
+		}
+		for (const [field, choice] of Object.entries(offered)) {
+			const domain = narrowed(field);
 			const outside =
 				"values" in choice
 					? choice.values.filter((value) => !domain.values?.includes(value as Json))
@@ -1210,9 +1485,20 @@ if (import.meta.main) {
 	const formats = renderFormats();
 	writeFileSync(formatsPath, formats);
 	console.log(`poyo-formats.json ${sha256(formats)} (${formats.length} bytes)`);
-	const { queuePath, queueSchemasPath, renderQueue, renderQueueSchemas } = await import("./queue");
+	const {
+		queuePath,
+		queueSchemasPath,
+		renderQueue,
+		renderQueueSchemas,
+		renderVideoComposer,
+		renderVideoQueue,
+		videoComposerPath,
+		videoQueuePath,
+	} = await import("./queue");
 	for (const [path, text, name] of [
 		[queuePath, renderQueue(), "poyo-queue.json"],
+		[videoQueuePath, renderVideoQueue(), "video-queue.json"],
+		[videoComposerPath, renderVideoComposer(), "poyo-video-queue.json"],
 		[queueSchemasPath, renderQueueSchemas(), "queue-schemas.json"],
 	] as const) {
 		writeFileSync(path, text);
