@@ -1,8 +1,9 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { markedFile, rotatedJpeg } from "../fixtures/local-image";
-import { signedReference } from "../fixtures/reference-edit";
+import { editedPng, signedReference } from "../fixtures/reference-edit";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
@@ -375,4 +376,151 @@ test("a guide Siluet cannot stage keeps the draft out of Queue, like a reference
 		expect(sent).toEqual([]);
 		expect(fixtures.submissions).toHaveLength(0);
 	});
+});
+
+// Built-app journeys (G6b, T9): from Queue to a verified Save, an offline reopen and the original
+// bytes downloaded, on fixtures only.
+async function downloaded(page: Page) {
+	const link = page.getByRole("link", { name: "Download image", exact: true });
+	const [file] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
+	return readFile(await file.path());
+}
+async function reopenOffline(
+	page: Page,
+	origin: string,
+	gallery: string,
+	restart: () => Promise<unknown>,
+	newSession: () => Promise<void>,
+	calls: () => number,
+) {
+	await restart();
+	await newSession();
+	const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		headers: { origin, accept: "text/html" },
+		form: { provider: "poyo" },
+	});
+	expect(removed.ok()).toBe(true);
+	const before = calls();
+	await page.goto(origin + gallery);
+	await expect(page.getByText("PNG · ")).toBeVisible();
+	expect(await downloaded(page)).toEqual(editedPng);
+	expect(calls()).toBe(before);
+}
+
+test("minimax queues 16 references with files at 11 and 16, saves, reopens offline and downloads the original", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	page.setDefaultTimeout(20_000);
+	await withEditStudio(
+		page,
+		"poyo",
+		"completed",
+		async ({ origin, fixtures, restart, newSession, assertPrivate }) => {
+			await page.goto(`${origin}/image`);
+			await editWith(page, "minimax-h3-image");
+			for (let slot = 1; slot <= 16; slot++)
+				if (slot === 11 || slot === 16)
+					await page
+						.getByLabel(`Reference image ${slot}`, { exact: true })
+						.setInputFiles(await markedFile("png", slot));
+				else await chooseUrl(page, slot, url(slot));
+			for (const slot of [11, 16])
+				await expect(
+					page.getByLabel(`Reference image ${slot}`, { exact: true }),
+				).toHaveAccessibleDescription(/Cleaned copy ready\./);
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+			await review
+				.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+			await expect(page).toHaveURL(/\/jobs/);
+			const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
+			await expect(open).toBeVisible({ timeout: 60_000 });
+			// Two uploads, then one POST with every reference in its slot.
+			expect(fixtures.uploads).toHaveLength(2);
+			expect(fixtures.submissions).toHaveLength(1);
+			const sent = Array.from({ length: 16 }, (_, index) =>
+				index === 10
+					? fixtures.hostedFor(1)
+					: index === 15
+						? fixtures.hostedFor(2)
+						: url(index + 1),
+			);
+			expect(fixtures.submissions[0]).toMatchObject({
+				model: "minimax-h3-image",
+				input: { image_urls: sent },
+			});
+			expect(fixtures.submissions[0]).not.toHaveProperty("input.enable_safety_checker");
+			const gallery = (await open.getAttribute("href")) ?? "";
+			await assertPrivate();
+			await reopenOffline(
+				page,
+				origin,
+				gallery,
+				restart,
+				newSession,
+				() => fixtures.requests.length,
+			);
+			expect(fixtures.submissions).toHaveLength(1);
+		},
+	);
+});
+
+test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs names its role", async ({
+	page,
+}) => {
+	test.setTimeout(180_000);
+	page.setDefaultTimeout(20_000);
+	await withEditStudio(
+		page,
+		"poyo",
+		"completed",
+		async ({ origin, fixtures, restart, newSession, assertPrivate }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await useUrl(sourceGroup(page), "source image", link(1));
+			const guide = page.getByLabel("Reference image 1", { exact: true });
+			await guide.setInputFiles(await markedFile("png", 3));
+			await expect(guide).toHaveAccessibleDescription(/Cleaned copy ready\./);
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+			await expect(
+				review.getByText(/ideogram-v4\.6-edit is verified on Poyo\.ai for second-role reference\./),
+			).toBeVisible();
+			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+			await review
+				.getByRole("checkbox", { name: /unknown total cost of the upload and edit/ })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+			await expect(page).toHaveURL(/\/jobs/);
+			const job = page.getByRole("article").first();
+			const open = job.getByRole("link", { name: "Open saved image" });
+			await expect(open).toBeVisible({ timeout: 60_000 });
+			await expect(job).toContainText("1 source image · 1 reference image · 1 file");
+			await expect(job.getByRole("list", { name: "File uploads" })).toContainText(
+				"Reference image 1 · ",
+			);
+			expect(fixtures.uploads).toHaveLength(1);
+			expect(fixtures.submissions).toHaveLength(1);
+			expect(fixtures.submissions[0]).toMatchObject({
+				model: "ideogram-v4.6-edit",
+				input: { image_urls: [link(1)], reference_image_urls: [fixtures.hostedFor(1)] },
+			});
+			const gallery = (await open.getAttribute("href")) ?? "";
+			await assertPrivate();
+			await reopenOffline(
+				page,
+				origin,
+				gallery,
+				restart,
+				newSession,
+				() => fixtures.requests.length,
+			);
+			expect(fixtures.submissions).toHaveLength(1);
+		},
+	);
 });
