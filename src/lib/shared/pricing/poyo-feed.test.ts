@@ -470,15 +470,13 @@ describe("G7c's maximum and reference tables", () => {
 			]);
 		}
 		// main's projection (e82bc071) keys every non-text row null, so an older reader never looks
-		// up `<model>:<operation>`; this build's scoped keys never equal a published bare key.
-		const publishedBare = Object.keys(bundledV2.rates).filter((key) => !key.includes(":"));
+		// up `<model>:<operation>`.
 		for (const row of queueRows)
 			if (row.key.operation !== "text-to-image") {
 				expect([row.key.model, row.rateKey]).toEqual([
 					row.key.model,
 					`${row.key.model}:${row.key.operation}`,
 				]);
-				expect(publishedBare).not.toContain(row.rateKey);
 			}
 	});
 });

@@ -4,6 +4,7 @@ import sharp from "sharp";
 import bundled from "../../pricing/v2/poyo.json";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -13,12 +14,17 @@ import { test } from "./studio-test";
 
 type Submitted = { model: string; input: Record<string, unknown> };
 
-/** A built studio with Poyo.ai connected through the fixtures, on the Image Studio page. */
+/**
+ * A built studio with Poyo.ai connected through the fixtures, on the Image Studio page. Its pricing
+ * cache holds the bundled pair reconfirmed now, so quotes neither age with the bundle nor read the
+ * host's own cache.
+ */
 async function withConnectedStudio(
 	page: Page,
 	run: (origin: string, submitted: Submitted[]) => Promise<void>,
 ) {
 	const directory = await createOwnerDirectory();
+	const cacheHome = await bundledPricingHome();
 	const submitted: Submitted[] = [];
 	const respond = jobResponses();
 	const fixture = startProviderFixtures(async (request, path) => {
@@ -28,7 +34,10 @@ async function withConnectedStudio(
 	});
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
-		server = await startStudio(directory, "0", false, fixture.env);
+		server = await startStudio(directory, "0", false, {
+			...fixture.env,
+			XDG_CACHE_HOME: cacheHome,
+		});
 		const { origin } = server.origin;
 		const outbound: string[] = [];
 		await page.route(/^https?:/, (route) => {
@@ -50,6 +59,7 @@ async function withConnectedStudio(
 		await server?.stop();
 		await fixture.stop();
 		await rm(directory, { recursive: true, force: true });
+		await rm(cacheHome, { recursive: true, force: true });
 	}
 }
 

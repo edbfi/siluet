@@ -416,7 +416,7 @@ describe("the Poyo.ai price basis", () => {
 			return estimateDerivedPrice(studio, row, { ...options, ...references, ...row.fixed }, at)
 				.status;
 		};
-		// A row whose preselect bills the reserve Poyo.ai holds quotes a maximum; the rest are known.
+		// A row whose preselect is billed at most a published amount (Flare's reserve, Ideogram's auto) quotes a maximum; the rest are known.
 		const maximum = bound
 			.filter((row) => status(row) === "maximum")
 			.map(({ key }) => `${key.model} ${key.operation}`);
