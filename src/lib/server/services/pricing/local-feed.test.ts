@@ -6,6 +6,7 @@ import poyoFeed from "../../../../../pricing/v1/feed.json";
 import poyoV2Bundle from "../../../../../pricing/v2/poyo.json";
 import poyoBasisBundle from "../../../../../pricing/v2/poyo-basis.json";
 import toapisFeed from "../../../../../pricing/v2/toapis.json";
+import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.v2.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import { queueRows } from "../../../shared/media-catalog/image-queue";
@@ -13,6 +14,7 @@ import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoV2Feed } from "../../../shared/pricing/poyo-feed";
+import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
 	poyoBasisPairs,
@@ -382,29 +384,33 @@ describe("the Poyo.ai price basis", () => {
 		expect(studio.poyoBasis).toEqual(decoded);
 	});
 
-	test("the bundled pair quotes each derived row whose digest it binds", async () => {
+	test("the bundled pair quotes every derived row without a named disposition", async () => {
 		const at = Date.parse(poyoV2Bundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
-		const bound = queueRows.filter(
+		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
+		const derived = [...queueRows, ...videoQueueRows];
+		const bound = derived.filter(
 			(row) =>
 				row.rateKey !== null &&
-				Object.hasOwn(poyoBasisBundle.digests, row.rateKey) &&
-				poyoBasisBundle.digests[row.rateKey as keyof typeof poyoBasisBundle.digests] === row.basis,
+				Object.hasOwn(digests, row.rateKey) &&
+				digests[row.rateKey] === row.basis,
 		);
-		// Every rate the basis binds belongs to a pinned row at the same digest.
-		expect(bound.map((row) => row.rateKey).sort()).toEqual(
-			Object.keys(poyoBasisBundle.digests).sort(),
-		);
-		for (const row of bound) {
+		// Every rate the basis binds belongs to a pinned image or video row at the same digest.
+		expect(bound.map((row) => row.rateKey).sort()).toEqual(Object.keys(digests).sort());
+		const status = (row: (typeof derived)[number]) => {
 			const options = Object.fromEntries(
 				row.fields.flatMap(({ wire, preselect }) =>
 					preselect === undefined ? [] : [[wire, preselect]],
 				),
 			);
-			expect([row.rateKey, estimateDerivedPrice(studio, row, options, at).status]).toEqual([
-				row.rateKey,
-				"known",
-			]);
-		}
+			return estimateDerivedPrice(studio, row, { ...options, ...row.fixed }, at).status;
+		};
+		for (const row of bound) expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
+		// The rest wait on a named slice (unpriced.ts); none is merely missing from the bundle.
+		const unquoted = derived
+			.filter((row) => !bound.includes(row))
+			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
+			.map(({ key }) => `${key.model} ${key.operation}`);
+		expect(unquoted).toEqual([]);
 	});
 });
