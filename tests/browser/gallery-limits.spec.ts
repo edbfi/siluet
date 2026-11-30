@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { galleryStatement } from "../../src/lib/shared/image-studio/derived-review";
+import {
+	galleryStatement,
+	largeGalleryStatement,
+} from "../../src/lib/shared/image-studio/derived-review";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
+import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import {
 	type GalleryBounds,
 	type GalleryFixture,
@@ -16,18 +20,30 @@ import { test } from "./studio-test";
 
 // G13's raised Gallery limits in the built app (catalog engine spec, "Gallery size limits";
 // D5): 20 MP and 80 MiB images save from one transfer, reopen offline, download unchanged and
-// stay within the tab's read cap. Each worker generates the fixtures into a temporary directory
-// before its first test here and removes them after its last, so listing or filtering the specs
-// leaves nothing behind; they are never committed, and no provider is called.
+// stay within the tab's read cap. G13b's 8K profile does the same for Poyo.ai kling-4.0-image's
+// 8192² PNG at 257 MiB. Each worker generates the fixtures into a temporary directory before its
+// first test here and removes them after its last, so listing or filtering the specs leaves
+// nothing behind; they are never committed, and no provider is called.
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
 const MiB = 1024 * 1024;
-const fixtures = ["png20", "flux4k", "encodedBound", "over20", "verification25"] as const;
+const fixtures = [
+	"png20",
+	"flux4k",
+	"encodedBound",
+	"over20",
+	"verification25",
+	// G13b's 8K profile.
+	"png67",
+	"over67",
+	"verification84",
+	"jpegOver20",
+] as const;
 let bounds: GalleryBounds<(typeof fixtures)[number]>;
 // The directory is registered before generation, so a timed-out beforeAll still removes it.
 let fixtureDirectory: Awaited<ReturnType<typeof galleryBoundsDirectory>> | undefined;
 test.beforeAll(async () => {
-	test.setTimeout(120_000);
+	test.setTimeout(180_000);
 	fixtureDirectory = await galleryBoundsDirectory();
 	bounds = await fixtureDirectory.generate(fixtures);
 });
@@ -41,10 +57,11 @@ const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest(
 const identity = (bytes: Uint8Array) => ({ sha256: digest(bytes), size: bytes.length });
 const expected = (fixture: GalleryFixture) => ({ sha256: fixture.sha256, size: fixture.size });
 
-type Media = { bytes: Uint8Array<ArrayBuffer>; paced?: true };
+/** One job's image: its bytes and type, and for a paced body the milliseconds per MiB. */
+type Media = { bytes: Uint8Array<ArrayBuffer>; pace?: number; type?: string };
 /**
  * Poyo.ai's submit, status and result link for any number of jobs, each with its own image.
- * A paced body streams 1 MiB every 500 ms (2 MiB/s), under Bun.serve's 10 s idle timeout.
+ * A paced body streams 1 MiB at a time with `pace` ms between, under Bun.serve's 10 s idle timeout.
  */
 function galleryProvider() {
 	const media = new Map<string, Media>();
@@ -76,13 +93,17 @@ function galleryProvider() {
 		if (path === "/media/image") {
 			const image = media.get(new URL(request.url).searchParams.get("job") ?? "");
 			if (!image) return new Response(null, { status: 404 });
-			const headers = { "content-type": "image/png", "content-length": String(image.bytes.length) };
-			if (!image.paced) return new Response(image.bytes, { headers });
+			const headers = {
+				"content-type": image.type ?? "image/png",
+				"content-length": String(image.bytes.length),
+			};
+			if (!image.pace) return new Response(image.bytes, { headers });
+			const { pace } = image;
 			let offset = 0;
 			const body = new ReadableStream<Uint8Array>({
 				async pull(controller) {
 					if (offset >= image.bytes.length) return controller.close();
-					if (offset) await Bun.sleep(500);
+					if (offset) await Bun.sleep(pace);
 					controller.enqueue(image.bytes.subarray(offset, offset + MiB));
 					offset += MiB;
 				},
@@ -162,6 +183,30 @@ async function queueDerived(page: Page, origin: string, model: string, resolutio
 	const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
 	await expect(open).toBeVisible({ timeout: 60_000 });
 	return ((await open.getAttribute("href")) ?? "").split("/").at(-1) ?? "";
+}
+
+/**
+ * Queue kling-4.0-image at 8K and 1:1 from the composer: Review states the 8K profile's limits,
+ * and Queue takes the D4 acknowledgement and, while no price is known, the consent. Returns the
+ * job Jobs opens on.
+ */
+async function queueKling8K(page: Page, origin: string) {
+	await page.goto(`${origin}/image`);
+	await page.getByLabel("Model", { exact: true }).selectOption("kling-4.0-image");
+	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A glacier at noon.");
+	await page.getByLabel("Resolution", { exact: true }).selectOption("8K");
+	await page.getByLabel("Size", { exact: true }).selectOption("1:1");
+	const review = page.getByRole("region", { name: "Review request" });
+	await review.getByRole("button", { name: "Review request" }).click();
+	await expect(review.getByText(largeGalleryStatement)).toBeVisible();
+	await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+	const queue = review.getByRole("button", { name: "Queue 1 request" });
+	const consent = review.getByLabel("I accept the unknown cost of this request.");
+	await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
+	if (await consent.count()) await consent.check();
+	await queue.click();
+	await page.waitForURL(/\/jobs#job-/);
+	return new URL(page.url()).hash.slice("#job-".length);
 }
 
 /** Wait until Jobs shows `jobId`'s library state. */
@@ -292,7 +337,8 @@ test("an 80 MiB image arriving at 2 MiB/s, past the old 30 s deadline, saves fro
 	page.setDefaultTimeout(30_000);
 	const { encodedBound } = bounds.files;
 	const provider = galleryProvider();
-	provider.deliver({ bytes: await bytesOf(encodedBound), paced: true });
+	// 1 MiB every 500 ms is 2 MiB/s.
+	provider.deliver({ bytes: await bytesOf(encodedBound), pace: 500 });
 	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
 	try {
 		studio = await openStudio(page, provider);
@@ -539,6 +585,243 @@ test("complete images over 20 MP, up to 25 MP, are held as unsupported, never as
 		await expect(page.getByText("Download failed")).toHaveCount(0);
 		// Each was read once and classified, not retried as a failed download.
 		expect(provider.transfers()).toBe(2);
+		expect(studio.outbound).toEqual([]);
+	} finally {
+		await cleanup(studio, provider);
+	}
+});
+
+// G13b: Poyo.ai kling-4.0-image's 8K tier, saved on the 8K profile. These journeys are the
+// browser gate: Chromium and Firefox must show and download an 8192² PNG of 257 MiB.
+
+test("Kling Image 4.0's 8K PNG saves under the 8K statement, reopens offline and downloads unchanged", async ({
+	page,
+}) => {
+	test.setTimeout(300_000);
+	page.setDefaultTimeout(60_000);
+	const { png67 } = bounds.files;
+	expect(png67.size).toBe(257 * MiB);
+	const provider = galleryProvider();
+	provider.deliver({ bytes: await bytesOf(png67) });
+	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
+	try {
+		studio = await openStudio(page, provider);
+		const { origin } = studio;
+		const jobId = await queueKling8K(page, origin);
+		const short = jobId.slice(0, 8);
+		await library(page, origin, jobId, "Saved", 120_000);
+		expect(provider.transfers()).toBe(1);
+		await restartOffline(studio, provider);
+
+		const href = `/gallery/${jobId}`;
+		const shown = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === `${href}/media`,
+		);
+		await page.goto(origin + href);
+		expect((await shown).headers()["x-siluet-length"]).toBe("269484032");
+		await expect(page.getByText("PNG · 8192 × 8192")).toBeVisible();
+		// The browser decodes the whole 8K image in the viewer.
+		const image = page.getByRole("img", { name: `Saved image from job ${short}` });
+		await expect
+			.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+			.toBe(8192);
+		await expect(page.getByText("could not be opened here")).toHaveCount(0);
+		const viewer = page.getByRole("link", { name: "Download image", exact: true });
+		expect(await download(page, viewer)).toEqual(expected(png67));
+		await page.goto(`${origin}/gallery`);
+		const tile = page.getByRole("link", { name: `Download image ${short}` });
+		expect(await download(page, tile)).toEqual(expected(png67));
+		expect(studio.outbound).toEqual([]);
+	} finally {
+		await cleanup(studio, provider);
+	}
+});
+
+test("an 8K PNG arriving at 1.5 MiB/s, past the standard profile's 75 s, saves from one transfer", async ({
+	page,
+	browserName,
+}) => {
+	test.skip(browserName !== "chromium", "The transfer is the server's; one browser drives it.");
+	// About 171 s of transfer, under the 8K profile's 241 s, plus the Studio's setup.
+	test.setTimeout(360_000);
+	page.setDefaultTimeout(30_000);
+	const { png67 } = bounds.files;
+	const provider = galleryProvider();
+	// 1 MiB every 667 ms is about 1.5 MiB/s.
+	provider.deliver({ bytes: await bytesOf(png67), pace: 667 });
+	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
+	try {
+		studio = await openStudio(page, provider);
+		const started = performance.now();
+		const jobId = await queueKling8K(page, studio.origin);
+		await library(page, studio.origin, jobId, "Saved", 280_000);
+		expect(performance.now() - started).toBeGreaterThan(150_000);
+		expect(provider.transfers()).toBe(1);
+		expect(studio.outbound).toEqual([]);
+	} finally {
+		await cleanup(studio, provider);
+	}
+});
+
+test("on Kling's 8K profile, a PNG over 8192², up to 1.25 ×, and a JPEG over 20 MP are held as unsupported", async ({
+	page,
+}) => {
+	test.setTimeout(300_000);
+	page.setDefaultTimeout(30_000);
+	const provider = galleryProvider();
+	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
+	try {
+		studio = await openStudio(page, provider);
+		const { over67, verification84, jpegOver20 } = bounds.files;
+		for (const [fixture, type] of [
+			[over67, "image/png"],
+			[verification84, "image/png"],
+			[jpegOver20, "image/jpeg"],
+		] as const) {
+			provider.deliver({ bytes: await bytesOf(fixture), type });
+			const jobId = await queueKling8K(page, studio.origin);
+			await library(
+				page,
+				studio.origin,
+				jobId,
+				"Not saved · this image is outside the Gallery profile",
+				120_000,
+			);
+		}
+		await expect(page.getByText("Download failed")).toHaveCount(0);
+		// Each was read once and classified, not retried as a failed download.
+		expect(provider.transfers()).toBe(3);
+		expect(studio.outbound).toEqual([]);
+	} finally {
+		await cleanup(studio, provider);
+	}
+});
+
+test("on /gallery, two of three 8K tiles fit the 594 MiB cap, a held 80 MiB download never blocks an 8K one, and a second 8K download waits for the first link", async ({
+	page,
+	browserName,
+}) => {
+	test.setTimeout(420_000);
+	page.setDefaultTimeout(60_000);
+	const { png67, encodedBound } = bounds.files;
+	const large = await bytesOf(png67);
+	const provider = galleryProvider();
+	let studio: Awaited<ReturnType<typeof openStudio>> | undefined;
+	try {
+		studio = await openStudio(page, provider);
+		const { origin } = studio;
+		const jobs: string[] = [];
+		for (let i = 0; i < 3; i++) {
+			provider.deliver({ bytes: large });
+			const jobId = await queueKling8K(page, origin);
+			await library(page, origin, jobId, "Saved", 120_000);
+			jobs.push(jobId);
+		}
+
+		// (a) Eviction: 771 MiB of 8K tiles against the cap read from the built page. The third
+		// tile's read is held until the first two show, so it evicts a shown tile.
+		let third: (() => void) | undefined;
+		const thirdShown = new Promise<void>((resolve) => {
+			third = resolve;
+		});
+		await page.route(
+			(url) => url.pathname === `/gallery/${jobs[2]}/media`,
+			async (route) => {
+				await thirdShown;
+				return route.fallback();
+			},
+		);
+		await page.addInitScript(watchReads);
+		await page.goto(`${origin}/gallery`);
+		const cap = Number(await page.locator("[data-read-cap]").getAttribute("data-read-cap"));
+		expect(cap).toBe(594 * MiB);
+		const tiles = page.getByRole("list", { name: "Saved media" }).locator("img");
+		await expect(tiles).toHaveCount(3);
+		const blobs = () =>
+			tiles.evaluateAll(
+				(images: HTMLImageElement[]) =>
+					images.filter((image) => image.src.startsWith("blob:")).length,
+			);
+		const reads = () =>
+			page.evaluate(() => {
+				const { held, peak, ...counts } = (window as unknown as { __reads: ReadState }).__reads;
+				return { ...counts, held: held.size, peak };
+			});
+		await expect.poll(blobs, { timeout: 60_000 }).toBe(2);
+		third?.();
+		// All three were read, the least recently visible gave way and its URL was revoked,
+		// nothing is still streaming, and two tiles hold their blobs. Only then is the peak final.
+		await expect
+			.poll(
+				async () => {
+					const { peak: _, ...counts } = await reads();
+					return { ...counts, tiles: await blobs() };
+				},
+				{ timeout: 60_000 },
+			)
+			.toEqual({ responses: 3, created: 3, revoked: 1, streaming: 0, held: 2, tiles: 2 });
+		expect((await reads()).peak).toBeLessThanOrEqual(cap);
+		await page.unroute((url) => url.pathname === `/gallery/${jobs[2]}/media`);
+		if (browserName === "chromium")
+			test.info().annotations.push({
+				type: "VmHWM MiB (largest first)",
+				description: JSON.stringify(await recordBrowserMemory()),
+			});
+
+		// (b) The download share with an 80 MiB standard image beside the 8K ones.
+		provider.deliver({ bytes: await bytesOf(encodedBound) });
+		const standard = await queueSeedream(page, origin);
+		await library(page, origin, standard, "Saved", 60_000);
+		// Tiles and downloads read the same URL, so every tile read fails first and its tile
+		// unmounts; only then do reads hold, and only later requests count.
+		await page.clock.install();
+		let mode: "fail" | "hold" = "fail";
+		const held: { path: string; release: () => void }[] = [];
+		await page.route(
+			(url) => url.pathname.endsWith("/media"),
+			async (route) => {
+				if (mode === "fail") return route.abort();
+				const { promise, resolve } = Promise.withResolvers<void>();
+				held.push({ path: new URL(route.request().url()).pathname, release: resolve });
+				await promise;
+				return route.fallback();
+			},
+		);
+		await page.goto(`${origin}/gallery`);
+		await expect(page.getByText("File unavailable")).toHaveCount(4);
+		mode = "hold";
+		const link = (jobId: string) =>
+			page.getByRole("link", { name: `Download image ${jobId.slice(0, 8)}` });
+		/** Click `jobId`'s link, let its read finish and wait for the browser's download. */
+		const finish = async (jobId: string) => {
+			const saved = page.waitForEvent("download");
+			await expect.poll(() => held.at(-1)?.path).toBe(`/gallery/${jobId}/media`);
+			held.at(-1)?.release();
+			await (await saved).path();
+			await expect(link(jobId)).not.toHaveAttribute("aria-busy");
+		};
+		// The 80 MiB link is held for a minute after its click.
+		await link(standard).click();
+		await finish(standard);
+		await page.clock.fastForward(30_000);
+		// 80 + 257 MiB is the whole 337 MiB share: the first 8K download reads at once.
+		await link(jobs[0]).click();
+		await finish(jobs[0]);
+		// A second 8K download is past the share while the first 8K link is held.
+		const reading = held.length;
+		await link(jobs[1]).click();
+		await expect(link(jobs[1])).toHaveAttribute("aria-busy", "true");
+		await expect(page.getByText("Preparing download…")).toHaveCount(1);
+		// The 80 MiB link's revocation is not enough room.
+		await page.clock.fastForward(30_001);
+		await page.waitForTimeout(1_000);
+		expect(held).toHaveLength(reading);
+		await expect(page.getByText("Preparing download…")).toHaveCount(1);
+		// The first 8K link's is.
+		await page.clock.fastForward(30_000);
+		await expect.poll(() => held.length).toBe(reading + 1);
+		await finish(jobs[1]);
+		for (const read of held) read.release();
 		expect(studio.outbound).toEqual([]);
 	} finally {
 		await cleanup(studio, provider);
