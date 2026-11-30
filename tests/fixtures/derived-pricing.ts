@@ -14,10 +14,9 @@ import {
 
 /** The cached pair; `basis: false` leaves the feed without its basis, so no derived row quotes. */
 export async function writeBundledPricing(cacheHome: string, { basis = true } = {}) {
-	// A cache replaces the bundle with a later confirmation of the same revision.
-	const confirmedAt = new Date(Math.floor(Date.now() / 1000) * 1000)
-		.toISOString()
-		.replace(".000Z", "Z");
+	// A cache replaces the bundle only with a confirmation of the same revision at least as recent.
+	const now = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace(".000Z", "Z");
+	const confirmedAt = [now, bundledFeed.confirmedAt].sort().at(-1) ?? now;
 	const feed = { ...bundledFeed, confirmedAt };
 	const feedPath = pricingCachePath(cacheHome, "poyo-v2");
 	await mkdir(dirname(feedPath), { recursive: true });

@@ -1,6 +1,6 @@
-// Derived Poyo.ai rows quote the bundled published prices in the built app (G7b), from the bundled
-// feed and price basis reconfirmed now. A priced video queues without unknown-price consent; a
-// refreshed feed without its basis leaves Review asking for it.
+// Derived Poyo.ai rows quote the bundled published prices in the built app (G7b), from the pair
+// embedded in the build and from the bundled pair reconfirmed now. A priced video queues without
+// unknown-price consent; a refreshed feed without its basis leaves Review asking for it.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,7 @@ import { expect, type Page } from "@playwright/test";
 import bundled from "../../pricing/v2/poyo.json";
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
+import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -17,13 +18,17 @@ import { test } from "./studio-test";
 
 const task = "poyo_priced_video_1";
 /** Credits as Review prints them: a bundled rate times its billed seconds. */
-const credits = (rate: string, seconds = 1) => String(Number(rate) * seconds);
+const credits = (rate: string, seconds = 1) => formatCredits(creditUnits(rate) * BigInt(seconds));
 
-/** A studio on offline Poyo.ai fixtures, signed in, with the cached pricing written first. */
-async function pricedStudio(page: Page, basis: boolean) {
+/**
+ * A studio on offline Poyo.ai fixtures, signed in. `cached` writes the reconfirmed pair first, or
+ * the feed alone without `basis`; `shipped` leaves the cache empty and sets the server's clock to
+ * the bundle's confirmation, so Review quotes from the pair embedded in the build.
+ */
+async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shipped") {
 	const directory = await createOwnerDirectory();
 	const cacheHome = await mkdtemp(join(tmpdir(), "siluet-derived-pricing-"));
-	await writeBundledPricing(cacheHome, { basis });
+	if (pricing !== "shipped") await writeBundledPricing(cacheHome, { basis: pricing === "cached" });
 	const submitted: unknown[] = [];
 	const fixtures = startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit") {
@@ -37,6 +42,9 @@ async function pricedStudio(page: Page, basis: boolean) {
 	const server = await startStudio(directory, "0", false, {
 		...fixtures.env,
 		XDG_CACHE_HOME: cacheHome,
+		...(pricing === "shipped" && {
+			SILUET_TEST_PROVIDER_TIME: String(Date.parse(bundled.confirmedAt)),
+		}),
 	});
 	const { origin } = server.origin;
 	await expect.poll(server.token).not.toBe("");
@@ -71,7 +79,7 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	page,
 }) => {
 	test.setTimeout(120_000);
-	const studio = await pricedStudio(page, true);
+	const studio = await pricedStudio(page, "cached");
 	try {
 		// The composer starts on 720p, one request.
 		const perRequest = credits(bundled.rates["veo3.1-fast"].table["720p"]);
@@ -103,9 +111,11 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	}
 });
 
-test("Seedance 2 at 480p for 5 s and Recraft V4.1 show their bundled prices", async ({ page }) => {
+test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipped", async ({
+	page,
+}) => {
 	test.setTimeout(90_000);
-	const studio = await pricedStudio(page, true);
+	const studio = await pricedStudio(page, "shipped");
 	try {
 		await chooseVideo(page, studio.origin, "seedance-2");
 		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("5");
@@ -135,7 +145,7 @@ test("a refreshed feed without its price basis leaves a derived video's total un
 	page,
 }) => {
 	test.setTimeout(90_000);
-	const studio = await pricedStudio(page, false);
+	const studio = await pricedStudio(page, "no-basis");
 	try {
 		await chooseVideo(page, studio.origin, "veo3.1-fast");
 		const review = page.getByRole("region", { name: "Review", exact: true });
