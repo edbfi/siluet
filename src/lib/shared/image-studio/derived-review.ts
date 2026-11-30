@@ -101,7 +101,7 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
 	if ("disputed" in billed)
 		return `Poyo.ai's catalog bills ${size} at the ${rule.disputed?.resolution} tier and its docs at the ${billed.disputed} tier by its pixels, so the price is unknown.`;
 	if (billed.from === "only" && typeof rule.auto === "object" && rule.auto.only)
-		return `Poyo.ai bills auto at ${String(options[rule.auto.only.field])} at the ${billed.tier} tier.`;
+		return `Poyo.ai bills auto with ${String(options[rule.auto.only.field])} at the ${billed.tier} tier.`;
 	if (billed.from === "custom")
 		return rule.custom.resolution === "higher"
 			? `Poyo.ai bills ${size} at the ${billed.tier} tier: a custom size is billed by its total pixels, or at the selected resolution if that is higher.`

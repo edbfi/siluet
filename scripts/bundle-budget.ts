@@ -55,7 +55,10 @@ import type { Plugin } from "vite";
  * operation (scoped rate keys, 16 price bindings and 8 billed tiers in `poyo-queue.json`, all read
  * by the browser's offline quote and Review's tier sentence) measured 623,420 bytes the same day,
  * and the budget rose to 611 KiB. Review's and Jobs' "at most" lines and the reserve sentence
- * measured 624,190 bytes, 1,474 bytes under it, so the budget rose to 612 KiB.
+ * measured 624,190 bytes, 1,474 bytes under it, so the budget rose to 612 KiB. These three raises
+ * are a recorded exception to the policy below: the image rows' `contract` digests (about 4.8 KB)
+ * still ship unread, and moving them to a server-only projection, as G7 did for video, is the
+ * follow-up that lowers this budget again.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

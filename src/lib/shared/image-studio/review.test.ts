@@ -672,7 +672,7 @@ describe("closed-absent Review wording (G6)", () => {
 			"Poyo.ai bills 2560x2048 at the 4K tier: 2K up to 4,194,304 pixels, otherwise 4K.",
 		);
 		expect(tier(edit, { size: "auto", quality: "very_low" })).toBe(
-			"Poyo.ai bills auto at very_low at the 2K tier.",
+			"Poyo.ai bills auto with very_low at the 2K tier.",
 		);
 		expect(tier(edit, { size: "auto", quality: "high" })).toBe(
 			"Poyo.ai prices auto from the source image's area: 2K up to 4,194,304 pixels, otherwise 4K (4K if Poyo.ai cannot read it), and never charges above its quote.",
