@@ -16,6 +16,7 @@ import type {
 	QueueField,
 	QueueKey,
 	QueueOperation,
+	QueuePrice,
 	QueueReferences,
 	QueueRow,
 } from "../../src/lib/shared/media-catalog/queue-row";
@@ -25,6 +26,7 @@ import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rule
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
+import { formDims, type PriceForm, priceFormFor } from "../pricing/providers/poyo/forms";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
@@ -206,6 +208,32 @@ function saveLimit(row: DerivedRow, operation: QueueOperation) {
 }
 
 /**
+ * A table rate's binding: the request fields its form's levels read, and a per-second rate's
+ * billed seconds. Each must always be sent, preselected or fixed; otherwise the row stays
+ * unbound, with the reason, and its price unknown.
+ */
+export function priceBinding(
+	form: PriceForm,
+	fields: readonly QueueField[],
+	fixed: Readonly<Record<string, Json>>,
+): QueuePrice | string {
+	const dims = formDims(form);
+	const sent = (wire: string) =>
+		Object.hasOwn(fixed, wire) || fields.some((item) => item.wire === wire && !item.optional);
+	const unsent = [...dims, ...(form.seconds ? [form.seconds] : [])].find((wire) => !sent(wire));
+	if (unsent) return `Its price reads ${unsent}, which the request may leave out.`;
+	return { dims, ...(form.seconds && { seconds: form.seconds }) };
+}
+
+/** The price binding of a text row whose form reads a table; shipped kinds need none. */
+function tablePrice(model: string, fields: readonly QueueField[], fixed: Record<string, Json>) {
+	const form = priceFormFor(model);
+	if (form?.kind !== "per-request-table" && form?.kind !== "per-second-table") return undefined;
+	const binding = priceBinding(form, fields, fixed);
+	return typeof binding === "string" ? undefined : binding;
+}
+
+/**
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
  * the projection admits only queueing states.
@@ -316,6 +344,7 @@ export function queueRow(
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const expected = row.expected?.[operation];
+	const price = text ? tablePrice(row.model, fields, fixed) : undefined;
 	const contract = {
 		key,
 		prompt: {
@@ -341,6 +370,7 @@ export function queueRow(
 		// The feed keys rates by model; an edit needs an exact operation match (spec, "Pricing").
 		rateKey: text ? row.model : null,
 		basis: row.basis as string,
+		...(price && { price }),
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
 		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
 	};

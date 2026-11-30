@@ -90,6 +90,9 @@ export type QueueCombination = {
 	readonly refuses: Readonly<Record<string, readonly ValueMatch[]>>;
 };
 
+/** Which request fields a table rate reads (catalog engine spec, "Pricing"). */
+export type QueuePrice = { readonly dims: readonly string[]; readonly seconds?: string };
+
 export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly key: QueueKey<Op>;
 	/**
@@ -124,6 +127,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly rateKey: string | null;
 	/** The SHA-256 of the row's billing and input schema, as the price basis binds it. */
 	readonly basis: string;
+	/**
+	 * A price table's binding: the request field each table level reads, outermost first, and a
+	 * per-second rate's billed seconds. Its form's reviewed levels; the request always sends each.
+	 */
+	readonly price?: QueuePrice;
 	/** Review shows the Gallery size statement: no derived image request bounds its output. Image rows only. */
 	readonly gallery?: true;
 	/** A video row's Save limit (D6): the documented maximum duration, with the provider's words. */
