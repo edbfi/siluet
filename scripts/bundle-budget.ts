@@ -64,7 +64,8 @@ import type { Plugin } from "vite";
  * 4.0's rows, which reads the row's Gallery profile in the browser, measured 625,475 bytes the same
  * day, 1,213 bytes under it. Dropping the profiles' fields the browser never reads would save about
  * 330 bytes, still under 2 KiB, and the unread `contract` digests stay the exception's follow-up,
- * so the budget rose to 613 KiB.
+ * so the budget rose to 613 KiB. Offering kling-4.0-image's 8K on its two queue rows measured
+ * 625,485 bytes, 2,227 bytes under it, so the budget stayed.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

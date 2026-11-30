@@ -3,10 +3,15 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
-import { galleryImageLimits } from "../../src/lib/shared/gallery/limits";
+import {
+	galleryImageLimits,
+	galleryProfile,
+	largeProfile,
+} from "../../src/lib/shared/gallery/limits";
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
+import poyoQueue from "../../src/lib/shared/media-catalog/poyo-queue.json";
 import {
 	documentedTiers,
 	type QualifierDisposition,
@@ -1155,18 +1160,27 @@ describe("listed sizes and the Gallery envelope", () => {
 			"21:9",
 		]);
 	});
-	test("image rows offer their 4K tiers within G13's 20 MP, and no 8K tier until G13b", () => {
+	test("image rows offer their 4K tiers within G13's 20 MP, and only kling-4.0-image offers 8K (G13b)", () => {
 		for (const candidate of rows.filter((item) => item.media === "image"))
 			for (const item of candidate.options)
 				for (const operation of candidate.operations)
-					expect(offeredDomain(candidate, item, operation).values ?? []).not.toContain("8K");
-		expect(
-			narrowedDomain(
-				row("kling-4.0-image"),
-				option("kling-4.0-image", "resolution"),
-				"text-to-image",
-			).values,
-		).toContain("8K");
+					expect(
+						(offeredDomain(candidate, item, operation).values ?? []).includes("8K"),
+						`${candidate.model} ${operation} ${item.field}`,
+					).toBe(candidate.model === "kling-4.0-image" && item.field === "resolution");
+		// Of the queued keys, only Kling's text-to-image and edit offer it; its image set is P3.
+		const eightK = (
+			poyoQueue.rows as {
+				key: { model: string; operation: string };
+				fields: { wire: string; values?: unknown[] }[];
+			}[]
+		)
+			.filter((entry) => entry.fields.some((field) => field.values?.includes("8K")))
+			.map(({ key }) => [key.model, key.operation]);
+		expect(eightK).toEqual([
+			["kling-4.0-image", "text-to-image"],
+			["kling-4.0-image", "reference-image-edit"],
+		]);
 		// Each text-to-image row and the edit row beside it.
 		for (const [model, field] of [
 			["flux-3-klein", "resolution"],
@@ -1181,24 +1195,35 @@ describe("listed sizes and the Gallery envelope", () => {
 			expect(offered(`${model}-edit`, field)).toContain("4K");
 		}
 	});
-	test("flux-3-klein's and minimax-h3-image's 4K tiers are documented within Gallery's limit, bound to each schema", () => {
+	test("the 4K tiers of flux-3-klein and minimax-h3-image and Kling Image 4.0's 8K at 1:1 are documented within their rows' Gallery profiles, bound to each schema", () => {
 		expect(documentedTiers.map(({ model, operation }) => [model, operation])).toEqual([
 			["minimax-h3-image", "text-to-image"],
 			["minimax-h3-image", "reference-image-edit"],
 			["flux-3-klein", "text-to-image"],
 			["flux-3-klein-edit", "reference-image-edit"],
+			["kling-4.0-image", "text-to-image"],
+			["kling-4.0-image", "reference-image-edit"],
 		]);
 		for (const tier of documentedTiers) {
+			const kling = tier.model === "kling-4.0-image";
 			expect(tier).toMatchObject({
 				field: "resolution",
-				value: "4K",
+				value: kling ? "8K" : "4K",
 				schemaSha256: row(tier.model).catalog,
 			});
 			expect(row(tier.model).operations).toContain(tier.operation);
+			// Kling documents 8K at 1:1 only, so its tier is scoped to that size.
+			expect(tier.size).toBe(kling ? "1:1" : undefined);
 			// flux's long edge is 4096 px, so 4096×4096 at 1:1 is its largest output; minimax's
-			// largest listed 4K size is 3:2's 5024x3360 (R2.14).
-			expect(tier.pixels).toBe(tier.model === "minimax-h3-image" ? 5024 * 3360 : 4096 * 4096);
-			expect(tier.pixels).toBeLessThanOrEqual(galleryImageLimits.pixels);
+			// largest listed 4K size is 3:2's 5024x3360 (R2.14); Kling's 8K is 8192×8192.
+			expect(tier.pixels).toBe(
+				kling ? 8192 * 8192 : tier.model === "minimax-h3-image" ? 5024 * 3360 : 4096 * 4096,
+			);
+			// Each derived row is a Poyo.ai row, so its jobs save on that key's profile. A tier over
+			// the standard 20 MP is bound to a key on the 8K profile.
+			const profile = galleryProfile("poyo", tier.model, tier.operation);
+			expect(tier.pixels).toBeLessThanOrEqual(profile.pngPixels);
+			if (tier.pixels > galleryImageLimits.pixels) expect(profile).toBe(largeProfile);
 			const entry = catalogSource.entries.find((item) => item.model_id === tier.model);
 			if (!entry) throw new Error(`${tier.model} has no catalog entry.`);
 			// The pinned entries are a union of every schema; read this one's resolution alone.

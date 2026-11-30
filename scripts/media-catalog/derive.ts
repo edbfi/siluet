@@ -53,10 +53,10 @@ import {
 import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 
 export {
-	envelopeValues,
 	excludedOn,
 	narrowedDomain,
 	offeredDomain,
+	sizeScopedTiers,
 	undocumentedTierValues,
 } from "./domains";
 

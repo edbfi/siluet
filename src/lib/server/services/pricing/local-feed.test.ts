@@ -6,11 +6,14 @@ import poyoFeed from "../../../../../pricing/v1/feed.json";
 import poyoV2Bundle from "../../../../../pricing/v2/poyo.json";
 import poyoBasisBundle from "../../../../../pricing/v2/poyo-basis.json";
 import toapisFeed from "../../../../../pricing/v2/toapis.json";
+import pinned from "../../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
 import h3Fixture from "../../../../../tests/fixtures/h3-rate.v2.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
+import { buildDerivedTemplate, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
-import { queueRows } from "../../../shared/media-catalog/image-queue";
+import { queueRowFor, queueRows } from "../../../shared/media-catalog/image-queue";
+import type { ImageQueueOperation, ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
@@ -435,5 +438,53 @@ describe("the Poyo.ai price basis", () => {
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
 		expect(unquoted).toEqual([]);
+	});
+
+	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {
+		const at = Date.parse(poyoV2Bundle.confirmedAt);
+		const studio = await loadStudioPricingFeeds(at, directory);
+		// "n * resolution_credits[resolution] + reference_credits * (len(image_urls) + len(kling_elements))"
+		const billing = pinned.entries.find(({ model_id }) => model_id === "kling-4.0-image")?.billing;
+		const per8K = billing?.resolution_credits?.["8K"];
+		const perReference = billing?.reference_credits;
+		if (per8K === undefined || perReference === undefined)
+			throw new Error("The pinned kling-4.0-image billing has no 8K or reference credits.");
+		expect([per8K, perReference]).toEqual([32, 1]);
+		const quoteAt8K = (operation: ImageQueueOperation, references: number) => {
+			const row = queueRowFor({
+				provider: "poyo",
+				model: "kling-4.0-image",
+				route: "POST /api/generate/submit",
+				operation,
+			}) as ImageQueueRow;
+			const validated = validateDerivedDraft(row, {
+				model: row.key.model,
+				operation,
+				prompt: "A glacier at noon",
+				options: { resolution: "8K", size: "1:1" },
+				...(row.references && {
+					references: Array.from({ length: references }, (_, index) => ({
+						kind: "url",
+						url: `https://media.example.com/${index}.png`,
+					})),
+				}),
+			});
+			if (!validated.ok) throw new Error(`8K does not validate: ${JSON.stringify(validated)}`);
+			const { input } = buildDerivedTemplate(row, validated.draft).body;
+			expect(input).toMatchObject({ resolution: "8K" });
+			return estimateDerivedPrice(studio, row, input, at);
+		};
+		expect(quoteAt8K("text-to-image", 0)).toMatchObject({
+			status: "known",
+			perRequest: String(per8K),
+		});
+		expect(quoteAt8K("reference-image-edit", 1)).toMatchObject({
+			status: "known",
+			perRequest: String(per8K + perReference),
+		});
+		expect(quoteAt8K("reference-image-edit", 10)).toMatchObject({
+			status: "known",
+			perRequest: String(per8K + 10 * perReference),
+		});
 	});
 });
