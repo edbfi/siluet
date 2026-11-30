@@ -96,6 +96,13 @@ describe("stated frames win over labels", () => {
 		expect(
 			cellVerdict("wan3.0-text-to-video", { resolution: "480p", aspect_ratio: "adaptive" }).state,
 		).toBe("unknown");
+		// The note reads `auto` alone, in any case, as 16:9; another named ratio stays unknown.
+		expect(
+			cellVerdict("ltx-2.5-fast", { resolution: "1080p", aspect_ratio: "AUTO" }),
+		).toMatchObject({ state: "offered", frame: { width: 1920, height: 1080 } });
+		expect(
+			cellVerdict("ltx-2.5-fast", { resolution: "1080p", aspect_ratio: "adaptive" }),
+		).toMatchObject({ state: "unknown", reason: "1080p × adaptive: no stated frame" });
 	});
 	test("each text-16:9 note quotes its row's aspect_ratio description", () => {
 		for (const note of textAutoNotes) {
@@ -170,6 +177,11 @@ describe("D6 codec cells stay Review-only", () => {
 					cellVerdict("kling-4.0", { resolution, aspect_ratio: ratio, dynamic_range: "hdr" }).state,
 				).toBe("codec");
 		expect(cellVerdict("kling-4.0", { dynamic_range: "hdr" }).state).toBe("codec");
+		// A case-only alias of a codec value is the same cell.
+		expect(cellVerdict("kling-4.0", { dynamic_range: "HDR" }).state).toBe("codec");
+		expect(cellVerdict("seedance-2", { resolution: "4K", aspect_ratio: "16:9" }).state).toBe(
+			"codec",
+		);
 	});
 });
 

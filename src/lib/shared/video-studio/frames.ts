@@ -324,10 +324,13 @@ export function cellVerdict(
 		areaTiers: areas = areaTiers,
 	}: FrameRecords = {},
 ): CellVerdict {
+	// A case-only alias is the same cell (`1080P` is `1080p`), for a codec value too.
 	for (const codec of codecCells)
-		if (codec.model === model && codec.values.includes(String(cell[codec.field])))
+		if (
+			codec.model === model &&
+			codec.values.some((value) => lower(value) === lower(cell[codec.field]))
+		)
 			return { state: "codec", reason: codecReason };
-	// A case-only alias is the same cell (`1080P` is `1080p`).
 	const tier =
 		typeof cell.resolution === "string"
 			? cell.resolution.toLowerCase()
@@ -355,7 +358,8 @@ export function cellVerdict(
 	}
 	let ratio = String(rawRatio);
 	if (!ratioOf(ratio)) {
-		if (!autoNotes.some((note) => note.model === model))
+		// A text-16:9 note reads `auto` alone; `adaptive` or another named ratio has no frame.
+		if (lower(ratio) !== "auto" || !autoNotes.some((note) => note.model === model))
 			return unknown(`${label}: no stated frame`);
 		ratio = "16:9";
 	}
