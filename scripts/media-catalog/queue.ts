@@ -1,9 +1,10 @@
 // The Queue projections of the derived Poyo.ai rows. `bun run catalog:derive` writes
 // src/lib/shared/media-catalog/poyo-queue.json, the image rows the browser's composer and Review
 // read (without the fields only the deriver reads); src/lib/server/providers/poyo/video-queue.json,
-// the whole text-to-video rows the server reads, and src/lib/shared/media-catalog/poyo-video-queue.json,
-// only what the video composer reads of them; and src/lib/server/providers/poyo/queue-schemas.json,
-// the schemas the server re-validates each request against. A row joins only when every static Queue condition holds; any other row is
+// the whole text-to-video rows the server reads, and
+// src/lib/shared/media-catalog/poyo-video-queue.json, only what the video composer reads of them;
+// and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
+// request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";

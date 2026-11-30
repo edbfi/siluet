@@ -347,3 +347,36 @@ test("a frame reset's announcement leaves with the row it belongs to", async ({ 
 		await expect(announcement).toHaveCount(0);
 	});
 });
+
+test("H3 Max announces the ratio a resolution change moves, as the derived rows do", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await withVideoStudio(page, async () => {
+		const picker = page.getByLabel("Video model and provider");
+		await picker.selectOption("h3-max");
+		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
+		await page.getByRole("radio", { name: "21:9" }).check();
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+		const announcement = page.getByRole("status").filter({
+			hasText: /^Aspect ratio changed from 21:9 to 16:9, which this model offers with 1080p\.$/,
+		});
+		await expect(announcement).toBeVisible();
+		// A later choice that moves nothing replaces it, and another model leaves it behind.
+		await page.getByRole("radio", { name: "1:1" }).check();
+		await expect(announcement).toHaveCount(0);
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
+		await page.getByRole("radio", { name: "21:9" }).check();
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
+		await expect(announcement).toBeVisible();
+		await picker.selectOption("wan3.0-text-to-video");
+		await expect(
+			page.getByRole("heading", { name: "wan3.0-text-to-video · Poyo.ai" }),
+		).toBeVisible();
+		await expect(announcement).toHaveCount(0);
+		await picker.selectOption("h3-max");
+		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
+		await expect(announcement).toHaveCount(0);
+	});
+});

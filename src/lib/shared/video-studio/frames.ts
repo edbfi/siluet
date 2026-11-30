@@ -3,6 +3,7 @@
 // order, from a stated frame or bound with provenance, an explicit `W*H` value, or a label reading
 // (tier × ratio, case-insensitive, with a tier in the model ID such as `/4K`). G14 moves the stated
 // frames and codec cells into its own records and widens the caps through `videoCellEligible`.
+import type { Cell } from "./cells";
 import { type Frame, fitsLabelFrame, labelFrameLimits } from "./frame-limits";
 
 /** A stated frame or bound: the page and its words, with the body's SHA-256 where it reproduces. */
@@ -233,8 +234,6 @@ export const codecReason = "D6 codec: 10-bit HEVC or HDR";
 
 /** The frame-bearing fields of a video row: tier, ratio or explicit frame, and dynamic range. */
 export const frameFields = ["resolution", "aspect_ratio", "dynamic_range"] as const;
-
-export type Cell = Readonly<Record<string, string | number | boolean>>;
 
 /** One cell's verdict: offered within the caps, held over them, a codec D6 refuses, or unknown. */
 export type CellVerdict =

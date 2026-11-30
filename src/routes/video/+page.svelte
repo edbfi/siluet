@@ -6,6 +6,7 @@ import {
 	requestField,
 	requestFields,
 	requestFieldset,
+	requestHelp,
 	requestLabel,
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
@@ -209,13 +210,18 @@ const promptError = $derived(
 		(!size.used ? "Enter a video prompt." : (derivedErrors.prompt ?? "")),
 );
 const derivedError = $derived(Object.values(derivedErrors).find(Boolean) ?? "");
+// The ratio a resolution change moved, announced as the derived rows announce theirs. The next
+// frame choice or another model replaces it.
+let frameStatus = $state("");
 // A held frame cell is never selected: another resolution moves the ratio to an offered one.
 $effect(() => {
 	if (offersCell(current.cells, draft)) return;
 	const offered = current.ratios.find((ratio) =>
 		offersCell(current.cells, { ...draft, aspect_ratio: ratio }),
 	);
-	if (offered) draft.aspect_ratio = offered;
+	if (!offered) return;
+	frameStatus = `Aspect ratio changed from ${draft.aspect_ratio} to ${offered}, which this model offers with ${draft.resolution}.`;
+	draft.aspect_ratio = offered;
 });
 function edit() {
 	reviewed = null;
@@ -227,6 +233,7 @@ function edit() {
 function switchMode(key: string) {
 	const target = find(operation.key.model, key);
 	if (!target || target === operation) return;
+	frameStatus = "";
 	operation = target;
 	frames = noFrames();
 	edit();
@@ -239,6 +246,7 @@ const poyoSeedance = [...queueVideoRows, ...reviewOnlyVideoRows].find(
 let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
 function switchModel(id: string) {
+	frameStatus = "";
 	reviewOnly = reviewOnlyVideoRows.find((row) => row.model === id) ?? null;
 	const queued = queueVideoRows.find((row) => row.model === id);
 	derivedRow = queued
@@ -581,6 +589,7 @@ const frame = css({
 										value={ratio}
 										disabled={!offersCell(current.cells, { ...draft, aspect_ratio: ratio })}
 										bind:group={draft.aspect_ratio}
+										onchange={() => (frameStatus = "")}
 									>
 									{ratio}</label
 								>
@@ -607,13 +616,20 @@ const frame = css({
 							>
 						{/if}
 						<label class={requestField}
-							>Resolution<select class={requestControl} bind:value={draft.resolution}>
+							>Resolution<select
+								class={requestControl}
+								bind:value={draft.resolution}
+								onchange={() => (frameStatus = "")}
+							>
 								{#each current.resolutions as resolution (resolution)}
 									<option>{resolution}</option>
 								{/each}
 							</select></label
 						>
 					</div>
+					<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">
+						{frameStatus}
+					</p>
 				{/if}
 				{#if current.audio && !derivedRow}
 					<details>

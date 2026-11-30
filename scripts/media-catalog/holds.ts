@@ -3,9 +3,8 @@
 // they cannot disagree on which reason a person reads first. A held cell on a key that offers
 // other cells is a cell item, not a hold.
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
-import type { HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
+import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import {
-	type Cell,
 	type CellVerdict,
 	cellVerdict,
 	type FrameRecords,
