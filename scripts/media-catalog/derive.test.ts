@@ -1102,6 +1102,15 @@ describe("model-scoped narrowings", () => {
 		expect(qualifierProblems({ dispositions: waiting })).toEqual([
 			expect.stringContaining("properties/image_urls waits for G5, which has landed"),
 		]);
+		// G6b has landed too: nothing may still wait for it.
+		const g6b = qualifierDispositions.map((disposition) =>
+			disposition.schemaSha256.startsWith("cd875db0")
+				? { ...disposition, applies: { to: "slice" as const, slice: "G6b", reason: "references" } }
+				: disposition,
+		);
+		expect(qualifierProblems({ dispositions: g6b })).toEqual([
+			expect.stringContaining("properties/image_urls waits for G6b, which has landed"),
+		]);
 	});
 });
 
