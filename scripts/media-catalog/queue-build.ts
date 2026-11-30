@@ -23,7 +23,7 @@ import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
-import type { FrameRecords } from "../../src/lib/shared/video-studio/frames";
+import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
@@ -139,6 +139,14 @@ function field(
 		};
 	}
 	let values = (offered.values ?? []) as Json[];
+	// A video frame field offers one value per case-only alias (`1080P` is `1080p`), as its cells
+	// count it; the first spelling is sent.
+	if (row.media === "video" && (frameFields as readonly string[]).includes(option.field))
+		values = values.filter(
+			(value, index) =>
+				values.findIndex((other) => String(other).toLowerCase() === String(value).toLowerCase()) ===
+				index,
+		);
 	// A reviewed preselect names a documented value; otherwise the effective default, else the first.
 	const start = option.preselect ?? resolved;
 	let preselect = values.includes(start as Json) ? (start as Json) : values[0];

@@ -128,11 +128,18 @@ export function offerGap(
 	domain: Domain,
 	offered: Offered | undefined,
 	kind?: DerivedOption["kind"],
+	/** A video frame field: offering one spelling offers its case-only alias (`1080P` is `1080p`). */
+	aliases = false,
 ) {
 	if (!offered) return "not offered by the composer";
 	if ("values" in offered) {
 		const values = kind === "boolean" ? [false, true] : (domain.values ?? []);
-		const missing = values.filter((value) => !offered.values.includes(value));
+		const lower = (value: unknown) => String(value).toLowerCase();
+		const missing = values.filter(
+			(value) =>
+				!offered.values.includes(value) &&
+				!(aliases && offered.values.some((other) => lower(other) === lower(value))),
+		);
 		return missing.length
 			? `composer omits ${missing.map((v) => JSON.stringify(v)).join(", ")}`
 			: null;
@@ -365,7 +372,12 @@ export function optionObligations(
 			? { ...domain, values: domain.values?.filter((value) => !split.includes(value)) }
 			: domain;
 		const listed = range(remaining);
-		const gap = offerGap(remaining, choice, option.kind);
+		const gap = offerGap(
+			remaining,
+			choice,
+			option.kind,
+			row.media === "video" && frameBearing.has(option.field),
+		);
 		items.push(
 			gap
 				? {

@@ -375,6 +375,11 @@ test("D4's fixed false, a pinned n: 1 and a fixed sentinel never block", () => {
 	// A fixed sentinel is a value, not a choice: a domain of only the sentinel the composer
 	// sends leaves nothing to offer.
 	expect(offerGap({ values: [-1] }, { values: [-1] })).toBeNull();
+	// A video frame field's case-only alias is offered with its first spelling; elsewhere it is not.
+	expect(offerGap({ values: ["1080p", "1080P"] }, { values: ["1080p"] }, "enum", true)).toBeNull();
+	expect(offerGap({ values: ["1080p", "1080P"] }, { values: ["1080p"] }, "enum")).toBe(
+		'composer omits "1080P"',
+	);
 	// A boolean's domain is both values, though its schema lists none.
 	expect(offerGap({}, { values: [false] }, "boolean")).toBe("composer omits true");
 	expect(offerGap({}, { values: [false, true] }, "boolean")).toBeNull();

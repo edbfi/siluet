@@ -235,6 +235,32 @@ describe("the video queue projection", () => {
 			["4k", "9:16", "unknown"],
 		]);
 	});
+	test("a frame field projects one value per case-only alias, as its cells count it", () => {
+		const turbo = queued.find((entry) => entry.key.model === "h3-max-turbo");
+		expect(turbo?.fields.find((field) => field.wire === "resolution")?.values).toEqual([
+			"480p",
+			"768p",
+			"1080p",
+		]);
+		// Offering 1080p offers its alias 1080P too, so the field stays offered in full.
+		expect(
+			coverage({ rows }).items.find(
+				(item) =>
+					item.model === "h3-max-turbo" &&
+					item.operation === "text-to-video" &&
+					item.option === "resolution",
+			),
+		).toMatchObject({ state: "contract-covered", reason: "offered in full" });
+		for (const entry of queued)
+			for (const field of entry.fields.filter((item) => entry.cells?.fields.includes(item.wire))) {
+				const lowered = (field.values ?? []).map((value) => String(value).toLowerCase());
+				expect([entry.key.model, field.wire, new Set(lowered).size]).toEqual([
+					entry.key.model,
+					field.wire,
+					lowered.length,
+				]);
+			}
+	});
 	test("a free-text field maps to its byte limit", () => {
 		expect(
 			queueRowOffered({
