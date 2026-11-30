@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Gitleaks' default rules, plus one allowlist: a model ID as the generated image queue projection
+# writes it, such as "rateKey":"ideogram-v4.5", whose 13 distinct characters read as a generic key.
+# Both conditions must hold, so any other match in that file is still reported.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Poyo.ai model IDs in the generated image queue projection"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "match"
+regexes = ['''\ArateKey":"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}"\z''']
+paths = ['''\Asrc/lib/shared/media-catalog/poyo-queue\.json\z''']
