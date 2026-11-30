@@ -35,16 +35,17 @@ import type { Plugin } from "vite";
  * Save limits, D4 states, fixed values, rate keys and contract digests now stay in the server-only
  * `providers/poyo/video-queue.json`, and `poyo-video-queue.json` (about 30 KB) keeps what the
  * composer reads. With the council's composer fixes the client measured 608,797 bytes on
- * 2026-11-30, and the budget fell to 597 KiB, the next KiB at least 2 KiB above it. G7b's
- * published prices (the price-table decoder and lookup, the browser's offline quote of the built
- * body, and the two image table rows' price bindings in `poyo-queue.json`) measured 610,321 bytes
- * the same day; the browser reads all of it, so the budget rose to 599 KiB.
+ * 2026-11-30, and the budget fell to 597 KiB, the next KiB at least 2 KiB above it. On the merged
+ * G7, whose composer projection holds 25 rows, G7b's published prices (the price-table decoder and
+ * lookup, the browser's offline quote of the built body, and the two image table rows' price
+ * bindings in `poyo-queue.json`) measured 608,047 bytes the same day, 3,281 bytes under it, so the
+ * budget stays.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 599 * 1024;
+export const clientBudgetBytes = 597 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
