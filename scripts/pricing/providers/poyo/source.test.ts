@@ -612,6 +612,7 @@ test("rates each queued row whose billing fits a kind exactly and binds the row'
 	const byModel = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : 1);
 	expect(gaps.toSorted(byModel)).toEqual(
 		unpriced
+			.filter(({ operations }) => operations.includes("text-to-image"))
 			.flatMap(({ models, slice, reason }) =>
 				models
 					.filter((model) => derivedRateKeys.includes(model))
@@ -903,10 +904,12 @@ describe("reviewed price forms", () => {
 	});
 
 	test("each queued row left unpriced reports its named disposition", async () => {
-		const unpricedModels = unpriced.flatMap(({ models }) => models);
+		// Text rows carry the rate keys; an edit has none, so the collector never sees it.
+		const text = unpriced.filter(({ operations }) => operations.includes("text-to-image"));
+		const unpricedModels = text.flatMap(({ models }) => models);
 		const gaps = await gapsOf(unpricedModels.map(pinnedEntry), unpricedModels);
 		expect(gaps).toEqual(
-			unpriced.flatMap(({ models, slice, reason }) =>
+			text.flatMap(({ models, slice, reason }) =>
 				models.map((model): [string, string] => [model, `${slice}: ${reason}`]),
 			),
 		);
