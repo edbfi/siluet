@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import sharp from "sharp";
 
-// Gallery images at G13's bounds (catalog engine spec, "Gallery size limits"), generated with
+// Gallery images at G13's and G13b's bounds (catalog engine spec, "Gallery size limits"), generated with
 // sharp into a private temporary directory and never committed. Seeded xorshift noise is the
 // worst case for each encoder; the low-entropy fixtures stay small enough to reach verification.
 // Generation takes several seconds, so a caller's hooks and tests pass an explicit timeout.
@@ -17,6 +17,16 @@ export const g13Bounds = {
 	pixels: 20_000_000,
 	verificationPixels: 25_000_000,
 	bytes: 80 * MiB,
+} as const;
+
+/**
+ * The bounds G13b's 8K profile sets on Poyo.ai `kling-4.0-image`: an 8192² PNG saves, a PNG up
+ * to 10240×8192 is classified, and 257 MiB (a stored 8-bit RGBA PNG at 8192², padded) is read.
+ */
+export const g13bBounds = {
+	pngPixels: 67_108_864,
+	pngVerificationPixels: 83_886_080,
+	bytes: 257 * MiB,
 } as const;
 
 /** Seeded xorshift32 bytes, each masked to `mask` (255 for full noise). */
@@ -41,18 +51,33 @@ const raw = (width: number, height: number, channels: 1 | 3 | 4, seed: number, m
 const lowEntropyPng = (width: number, height: number, seed: number) =>
 	raw(width, height, 3, seed, 3).png({ compressionLevel: 1 }).toBuffer();
 
-function gradient16(width: number, height: number) {
-	const pixels = new Uint16Array(width * height * 3);
+// Low-entropy JPEG and WebP, for the formats that keep 20 MP on the 8K profile.
+const lowEntropyJpeg = (width: number, height: number, seed: number) =>
+	raw(width, height, 3, seed, 3).jpeg({ quality: 90 }).toBuffer();
+
+/** Two bits of noise in one byte of 64: lossless WebP encodes dense noise slowly. */
+function lowEntropyWebp(width: number, height: number, seed: number) {
+	const bytes = noise(width * height * 3, seed, 3);
+	for (let i = 0; i < bytes.length; i++) if (i % 64) bytes[i] = 0;
+	return sharp(bytes, { raw: { width, height, channels: 3 } })
+		.webp({ lossless: true, effort: 0 })
+		.toBuffer();
+}
+
+/** A compressible 16-bit gradient; RGBA adds an alpha ramp, and `interlace` writes Adam7. */
+function gradient16(width: number, height: number, channels: 3 | 4 = 3, interlace = false) {
+	const pixels = new Uint16Array(width * height * channels);
 	for (let y = 0; y < height; y++)
 		for (let x = 0; x < width; x++) {
-			const i = (y * width + x) * 3;
+			const i = (y * width + x) * channels;
 			pixels[i] = (x * 13 + (y & 255)) & 0xffff;
 			pixels[i + 1] = (y * 16) & 0xffff;
 			pixels[i + 2] = (x * y) & 0xffff;
+			if (channels === 4) pixels[i + 3] = (0xffff - x * 4) & 0xffff;
 		}
-	return sharp(pixels, { raw: { width, height, channels: 3 } })
+	return sharp(pixels, { raw: { width, height, channels } })
 		.toColourspace("rgb16")
-		.png({ adaptiveFiltering: true })
+		.png({ adaptiveFiltering: true, progressive: interlace })
 		.toBuffer();
 }
 
@@ -152,6 +177,91 @@ const specs = {
 		height: 4000,
 		mime: "image/png",
 		make: () => lowEntropyPng(4000, 4000, 8),
+	},
+	/** 8192² stored 8-bit RGBA noise padded to 257 MiB: `kling-4.0-image`'s 8K at 1:1, at the encoded bound. */
+	png67: {
+		width: 8192,
+		height: 8192,
+		mime: "image/png",
+		make: async () =>
+			padPng(
+				await raw(8192, 8192, 4, 10)
+					.png({ compressionLevel: 0, adaptiveFiltering: false })
+					.toBuffer(),
+				g13bBounds.bytes,
+			),
+	},
+	/** One byte over the 8K profile's encoded bound. */
+	overEncoded67: {
+		width: 1000,
+		height: 1000,
+		mime: "image/png",
+		make: async () => padPng(await paddedBase(), g13bBounds.bytes + 1),
+	},
+	/** One row over 8192². */
+	over67: {
+		width: 8192,
+		height: 8193,
+		mime: "image/png",
+		make: () => lowEntropyPng(8192, 8193, 13),
+	},
+	/** Exactly the 8K profile's PNG classification bound, 1.25 × 8192². */
+	verification84: {
+		width: 10240,
+		height: 8192,
+		mime: "image/png",
+		make: () => lowEntropyPng(10240, 8192, 14),
+	},
+	/** One row over the 8K profile's PNG classification bound. */
+	over84: {
+		width: 10240,
+		height: 8193,
+		mime: "image/png",
+		make: () => lowEntropyPng(10240, 8193, 15),
+	},
+	/** A typical 8K PNG: RGB with four bits of noise a channel, deflate level 6. */
+	typical67: {
+		width: 8192,
+		height: 8192,
+		mime: "image/png",
+		make: () => raw(8192, 8192, 3, 12, 15).png({ compressionLevel: 6 }).toBuffer(),
+	},
+	/** 8192² compressible 16-bit RGB PNG. */
+	png16at67: { width: 8192, height: 8192, mime: "image/png", make: () => gradient16(8192, 8192) },
+	/** 8192² 16-bit RGBA gradient, Adam7-interlaced, within the 8K profile's encoded bound. */
+	adam7at67: {
+		width: 8192,
+		height: 8192,
+		mime: "image/png",
+		make: () => gradient16(8192, 8192, 4, true),
+	},
+	/** One row over 20 MP as JPEG, which keeps 20 MP on the 8K profile. */
+	jpegOver20: {
+		width: 5000,
+		height: 4001,
+		mime: "image/jpeg",
+		make: () => lowEntropyJpeg(5000, 4001, 16),
+	},
+	/** Exactly 25 MP as JPEG. */
+	jpegVerification25: {
+		width: 5000,
+		height: 5000,
+		mime: "image/jpeg",
+		make: () => lowEntropyJpeg(5000, 5000, 17),
+	},
+	/** One row over 25 MP as JPEG. */
+	jpegOver25: {
+		width: 5000,
+		height: 5001,
+		mime: "image/jpeg",
+		make: () => lowEntropyJpeg(5000, 5001, 18),
+	},
+	/** One row over 20 MP as lossless WebP. */
+	webpOver20: {
+		width: 5000,
+		height: 4001,
+		mime: "image/webp",
+		make: () => lowEntropyWebp(5000, 4001, 19),
 	},
 	/** D7's worst case: a high-entropy 4000×4000 JPEG within 16 MiB, rotated by EXIF. */
 	cleanupJpeg: {

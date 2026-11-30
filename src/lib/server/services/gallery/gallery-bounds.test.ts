@@ -8,6 +8,7 @@ import {
 	type GalleryBounds,
 	type GalleryFixtureName,
 	g13Bounds,
+	g13bBounds,
 	galleryBoundsDirectory,
 	galleryFixtureNames,
 	generateGalleryBounds,
@@ -18,10 +19,30 @@ import {
 // and browser tests rely on: these checks keep their sizes, dimensions and formats honest.
 
 const formats = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" } as const;
-let bounds: GalleryBounds<GalleryFixtureName>;
+// G13b's 8K-profile fixtures are large, so each test below generates one at a time.
+const g13bNames = [
+	"png67",
+	"overEncoded67",
+	"over67",
+	"verification84",
+	"over84",
+	"typical67",
+	"png16at67",
+	"adam7at67",
+	"jpegOver20",
+	"jpegVerification25",
+	"jpegOver25",
+	"webpOver20",
+] as const satisfies readonly GalleryFixtureName[];
+type G13bName = (typeof g13bNames)[number];
+const g13Names = galleryFixtureNames.filter(
+	(name): name is Exclude<GalleryFixtureName, G13bName> =>
+		!(g13bNames as readonly string[]).includes(name),
+);
+let bounds: GalleryBounds<Exclude<GalleryFixtureName, G13bName>>;
 
 beforeAll(async () => {
-	bounds = await generateGalleryBounds(galleryFixtureNames);
+	bounds = await generateGalleryBounds(g13Names);
 }, 60_000);
 
 afterAll(() => bounds?.remove(), 60_000);
@@ -56,7 +77,7 @@ test("a directory removed while its fixtures generate stops them and leaves noth
 
 test("every fixture lands in the temporary directory, and its record matches the file", async () => {
 	expect(bounds.directory).toContain("siluet-gallery-bounds-");
-	for (const name of galleryFixtureNames) {
+	for (const name of g13Names) {
 		const file = bounds.files[name];
 		expect(dirname(file.path)).toBe(bounds.directory);
 		const bytes = await readFile(file.path);
@@ -111,3 +132,100 @@ test("removing the fixtures deletes their directory", async () => {
 	await set.remove();
 	await expect(stat(set.directory)).rejects.toMatchObject({ code: "ENOENT" });
 }, 60_000);
+
+/** What each 8K-profile fixture must be: its size against G13b's bounds and its interlace byte. */
+const g13bExpected: Record<G13bName, { pixels: number; size: (size: number) => boolean }> = {
+	png67: { pixels: g13bBounds.pngPixels, size: (size) => size === g13bBounds.bytes },
+	overEncoded67: { pixels: 1_000_000, size: (size) => size === g13bBounds.bytes + 1 },
+	over67: { pixels: g13bBounds.pngPixels + 8192, size: (size) => size <= g13bBounds.bytes },
+	verification84: {
+		pixels: g13bBounds.pngVerificationPixels,
+		size: (size) => size <= g13bBounds.bytes,
+	},
+	over84: {
+		pixels: g13bBounds.pngVerificationPixels + 10240,
+		size: (size) => size <= g13bBounds.bytes,
+	},
+	// About Poyo.ai's "about 100 MB" typical 8K PNG.
+	typical67: {
+		pixels: g13bBounds.pngPixels,
+		size: (size) => size > 100_000_000 && size < 120_000_000,
+	},
+	png16at67: { pixels: g13bBounds.pngPixels, size: (size) => size <= g13bBounds.bytes },
+	adam7at67: { pixels: g13bBounds.pngPixels, size: (size) => size <= g13bBounds.bytes },
+	jpegOver20: { pixels: g13Bounds.pixels + 5000, size: (size) => size <= g13Bounds.bytes },
+	jpegVerification25: {
+		pixels: g13Bounds.verificationPixels,
+		size: (size) => size <= g13Bounds.bytes,
+	},
+	jpegOver25: {
+		pixels: g13Bounds.verificationPixels + 5000,
+		size: (size) => size <= g13Bounds.bytes,
+	},
+	webpOver20: { pixels: g13Bounds.pixels + 5000, size: (size) => size <= g13Bounds.bytes },
+};
+
+test("G13b's bounds are 8192², 1.25 × 8192² and 257 MiB", () => {
+	const { pngPixels, pngVerificationPixels, bytes }: Record<keyof typeof g13bBounds, number> =
+		g13bBounds;
+	expect({ pngPixels, pngVerificationPixels, bytes }).toEqual({
+		pngPixels: 8192 * 8192,
+		pngVerificationPixels: 10240 * 8192,
+		bytes: 269_484_032,
+	});
+	expect(pngVerificationPixels).toBe(pngPixels * 1.25);
+});
+
+for (const name of g13bNames)
+	test(`the 8K-profile fixture ${name} has its size, format and interlace byte, and is removed`, async () => {
+		const set = await generateGalleryBounds([name]);
+		try {
+			const file = set.files[name];
+			expect(dirname(file.path)).toBe(set.directory);
+			const bytes = await readFile(file.path);
+			expect(bytes.length).toBe(file.size);
+			expect(createHash("sha256").update(bytes).digest("hex")).toBe(file.sha256);
+			expect(file.width * file.height).toBe(g13bExpected[name].pixels);
+			expect(g13bExpected[name].size(file.size)).toBe(true);
+			const metadata = await sharp(bytes).metadata();
+			expect([metadata.width, metadata.height, metadata.format]).toEqual([
+				file.width,
+				file.height,
+				formats[file.mime],
+			]);
+			if (file.mime === "image/png") {
+				// IHDR's interlace method: only adam7at67 is Adam7.
+				expect(bytes[28]).toBe(name === "adam7at67" ? 1 : 0);
+				expect(metadata.isProgressive).toBe(name === "adam7at67");
+			}
+			if (name === "png16at67" || name === "adam7at67") expect(metadata.depth).toBe("ushort");
+			if (name === "adam7at67") expect(metadata.channels).toBe(4);
+			if (name === "png67") {
+				// Stored seeded noise: the first row is the seed's first 8192 RGBA pixels.
+				expect(metadata.channels).toBe(4);
+				const row = await sharp(bytes)
+					.extract({ left: 0, top: 0, width: 8192, height: 1 })
+					.raw()
+					.toBuffer();
+				expect(Buffer.compare(row, Buffer.from(noise(8192 * 4, 10)))).toBe(0);
+			}
+		} finally {
+			await set.remove();
+		}
+		await expect(stat(set.directory)).rejects.toMatchObject({ code: "ENOENT" });
+	}, 120_000);
+
+test("a regenerated 8K-profile fixture has the same SHA-256 and length", async () => {
+	const names = ["overEncoded67", "jpegOver20"] as const;
+	const first = await generateGalleryBounds(names);
+	const again = await generateGalleryBounds(names);
+	try {
+		for (const name of names) {
+			expect(again.files[name].sha256).toBe(first.files[name].sha256);
+			expect(again.files[name].size).toBe(first.files[name].size);
+		}
+	} finally {
+		await first.remove();
+		await again.remove();
+	}
+}, 120_000);
