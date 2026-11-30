@@ -2,42 +2,126 @@
 // that carry each text-to-video row's one-output evidence. The directory holds each fetched
 // `https://poyo.ai/models/<slug>/llms.txt` body as `<slug>.txt`. For each page it records the
 // body's SHA-256, the verbatim Output Schema section per row and the `outputSchemaProblems()`
-// verdict in page-reviews.json, and writes the rows' notes to video-output-notes.json. A page
-// whose body fails a condition is recorded with its problems, so its rows stay pending.
+// verdict in page-reviews.json beside the page's own hand-read note, and writes the rows' notes to
+// video-output-notes.json. A page whose body fails a condition is refused, never recorded.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { outputSchemaProblems, outputSchemaSection } from "./output-schema";
 
-/** Each slug and the rows its page covers; `h3-max` keeps its shipped path and takes no note. */
-export const modelPages: Readonly<Record<string, readonly string[]>> = {
-	"ltx-2-5": ["ltx-2.5-fast", "ltx-2.5-pro"],
-	"minimax-h3-max": ["h3-max"],
-	"minimax-h3-max-turbo": ["h3-max-turbo"],
-	"happy-horse": ["happy-horse"],
-	"happy-horse-1-1": ["happy-horse-1.1"],
-	"wan-2-5": ["wan2.5-text-to-video"],
-	"wan-2-6": ["wan2.6-text-to-video"],
-	"wan-2-7-video": ["wan2.7-text-to-video"],
-	"wan-3-0": ["wan3.0-text-to-video"],
-	"wan-3-0-video-prime": ["wan3.0-prime-text-to-video"],
-	"flux-3": ["flux-3/text-to-video"],
-	"flux-3-max": ["flux-3-max/text-to-video"],
-	"grok-imagine-video-1-5": ["grok-imagine-video-1.5"],
-	"omni-flash": ["omni-flash"],
-	"gemini-omni-1-1-flash": ["gemini-omni-1.1-flash"],
-	"gemini-omni-1-2-flash": ["gemini-omni-1.2-flash"],
-	"kling-4-0-flash": ["kling-4.0-flash"],
-	"runway-gen-4-5": ["runway-gen-4.5"],
-	"seedance-1-pro": ["seedance-1.0-pro"],
-	"seedance-1-5-pro": ["seedance-1.5-pro"],
-	"seedance-2": ["seedance-2", "seedance-2-fast"],
-	"seedance-2-mini": ["seedance-2-mini"],
-	"seedance-2-5": ["seedance-2.5"],
-	"seedance-2-5-flash": ["seedance-2.5-flash"],
-	"veo-3-1": ["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"],
-	"veo-3-1-official": ["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"],
-	"pixverse-v6-max": ["pixverse-v6-max"],
+/** A model page's rows and what was read by hand in its Output Schema. */
+export type ModelPage = { readonly models: readonly string[]; readonly note: string };
+
+/** Each slug, the rows its page covers and its hand-read note; `h3-max` keeps its shipped path and takes no note. */
+export const modelPages: Readonly<Record<string, ModelPage>> = {
+	"ltx-2-5": {
+		models: ["ltx-2.5-fast", "ltx-2.5-pro"],
+		note: "Output Schema read by hand: one model-level section with no response-field list, one example response whose `files` holds one video, `ramen-stall-text-to-video-c0e9add075d6.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"minimax-h3-max": {
+		models: ["h3-max"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `example-output-20260924-cinema-v1-max-default.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"minimax-h3-max-turbo": {
+		models: ["h3-max-turbo"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `example-output-20260924-cinema-v1-turbo-default.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"happy-horse": {
+		models: ["happy-horse"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `flower-timelapse.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"happy-horse-1-1": {
+		models: ["happy-horse-1.1"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-example.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"wan-2-5": {
+		models: ["wan2.5-text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `dragon-warrior-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"wan-2-6": {
+		models: ["wan2.6-text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `tiny-fox-director-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"wan-2-7-video": {
+		models: ["wan2.7-text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `corporate-interview-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"wan-3-0": {
+		models: ["wan3.0-text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"wan-3-0-video-prime": {
+		models: ["wan3.0-prime-text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"flux-3": {
+		models: ["flux-3/text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"flux-3-max": {
+		models: ["flux-3-max/text-to-video"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `max-t2v-bakery-output-56789cf24b79.mp4`, a text-to-video (t2v) example; no text-mode sentence promises several outputs.",
+	},
+	"grok-imagine-video-1-5": {
+		models: ["grok-imagine-video-1.5"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `swordsman-action-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"omni-flash": {
+		models: ["omni-flash"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `official-bird-output.webm`, a WebM file whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"gemini-omni-1-1-flash": {
+		models: ["gemini-omni-1.1-flash"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `first_last_frames-8ab2d99e2eb4f606.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
+	},
+	"gemini-omni-1-2-flash": {
+		models: ["gemini-omni-1.2-flash"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `balloon_first_last_frames-a729878aa2716a74.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
+	},
+	"kling-4-0-flash": {
+		models: ["kling-4.0-flash"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `kling-4-0-flash-default-output-1-39171475c864e959.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"runway-gen-4-5": {
+		models: ["runway-gen-4.5"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `paper-boat-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"seedance-1-pro": {
+		models: ["seedance-1.0-pro"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `old-city-cycling.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"seedance-1-5-pro": {
+		models: ["seedance-1.5-pro"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `crying-man-fal-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"seedance-2": {
+		models: ["seedance-2", "seedance-2-fast"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `seedance-2-douro-example.mp4`, on another host, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"seedance-2-mini": {
+		models: ["seedance-2-mini"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-chase-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+	},
+	"seedance-2-5": {
+		models: ["seedance-2.5"],
+		note: "Output Schema read by hand: one model-level section with no response-field list, one example response whose `files` holds one video, `default-multiscene-story-output.mp4`, one multi-scene clip whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"seedance-2-5-flash": {
+		models: ["seedance-2.5-flash"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-rainy-violinist-720p-1d863c9c28ee.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"veo-3-1": {
+		models: ["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `lite-blue-whale-output.mp4`, a veo3.1-lite example whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"veo-3-1-official": {
+		models: ["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `examples-fast-nyc-output.webm`, a WebM file of the fast model whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"pixverse-v6-max": {
+		models: ["pixverse-v6-max"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `image-to-video-4bf077a52907f1f1.mp4`, an image-to-video example that counts under the one model-level section; no text-mode sentence promises several outputs.",
+	},
 };
 export const modelPageUrl = (slug: string) => `https://poyo.ai/models/${slug}/llms.txt`;
 export const shapeQuote = "Completed media is in `data.files`.";
@@ -47,6 +131,28 @@ export const filesQuote = (section: string) =>
 
 type Page = Record<string, unknown> & { url: string };
 
+/**
+ * One page's review entry: the body's SHA-256, the verbatim Output Schema section per row and its
+ * hand-read note. A body that fails a one-output condition is refused, so it is never recorded.
+ */
+export function bindPage(slug: string, entry: ModelPage, body: string, accessed: string): Page {
+	const url = modelPageUrl(slug);
+	const problems = outputSchemaProblems(body);
+	if (problems.length)
+		throw new Error(`${url} fails a one-output condition: ${problems.join("; ")}`);
+	const sha256 = createHash("sha256").update(body).digest("hex");
+	const section = outputSchemaSection(body) ?? "";
+	return {
+		url,
+		sha256,
+		accessed,
+		silent: {},
+		outputs: Object.fromEntries(entry.models.map((model) => [model, { "text-to-video": section }])),
+		outputSchema: { sha256, problems },
+		note: entry.note,
+	};
+}
+
 if (import.meta.main) {
 	const [directory, accessed] = process.argv.slice(2);
 	if (!directory || !/^\d{4}-\d\d-\d\d$/.test(accessed ?? ""))
@@ -54,32 +160,26 @@ if (import.meta.main) {
 	const reviewsPath = new URL("./sources/page-reviews.json", import.meta.url);
 	const reviews = JSON.parse(readFileSync(reviewsPath, "utf8")) as { pages: Page[] };
 	const notes: unknown[] = [];
-	for (const [slug, models] of Object.entries(modelPages)) {
-		const body = readFileSync(join(directory, `${slug}.txt`), "utf8");
-		const sha256 = createHash("sha256").update(body).digest("hex");
-		const section = outputSchemaSection(body) ?? "";
-		const problems = outputSchemaProblems(body);
-		const url = modelPageUrl(slug);
-		const page: Page = {
-			url,
-			sha256,
+	for (const [slug, entry] of Object.entries(modelPages)) {
+		const page = bindPage(
+			slug,
+			entry,
+			readFileSync(join(directory, `${slug}.txt`), "utf8"),
 			accessed,
-			silent: {},
-			outputs: Object.fromEntries(models.map((model) => [model, { "text-to-video": section }])),
-			outputSchema: { sha256, problems },
-			note: "Output Schema read by hand: one model-level section with one example response and one response shape, and no text-mode sentence promising several outputs.",
-		};
-		const index = reviews.pages.findIndex((entry) => entry.url === url);
+		);
+		const index = reviews.pages.findIndex((existing) => existing.url === page.url);
 		if (index < 0) reviews.pages.push(page);
 		else reviews.pages[index] = page;
-		const quote = filesQuote(section);
-		for (const model of models.filter((model) => model !== "h3-max"))
+		const quote = filesQuote(
+			(page.outputs as Record<string, Record<string, string>>)[entry.models[0]]["text-to-video"],
+		);
+		for (const model of entry.models.filter((model) => model !== "h3-max"))
 			notes.push({
 				model,
 				operation: "text-to-video",
 				quote,
 				shape: shapeQuote,
-				source: { kind: "page", url, sha256 },
+				source: { kind: "page", url: page.url, sha256: page.sha256 },
 			});
 	}
 	writeFileSync(reviewsPath, `${JSON.stringify(reviews, null, "\t")}\n`);

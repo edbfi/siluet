@@ -40,7 +40,7 @@ describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
 	test("33 page entries on 27 pages, 32 notes quoting one section verbatim", () => {
-		const entries = Object.entries(modelPages).flatMap(([slug, models]) =>
+		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		expect(Object.keys(modelPages)).toHaveLength(27);
