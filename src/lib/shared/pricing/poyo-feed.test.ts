@@ -3,6 +3,7 @@ import bundledV2 from "../../../../pricing/v2/poyo.json";
 import h3Fixture from "../../../../tests/fixtures/h3-rate.v2.json";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
 import { poyoV1Feed, poyoV2Feed } from "../../../../tests/fixtures/poyo-v2-feed";
+import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import { canonicalJson } from "../../server/services/pricing/local-feed";
 import { queueRows } from "../media-catalog/image-queue";
 import { estimateDerivedPrice } from "./derived-estimate";
@@ -13,7 +14,9 @@ import {
 	decodePoyoRate,
 	decodePoyoV2Feed,
 	decodeUnfamiliarRate,
+	isMaximumTableRate,
 	isPerSecondRate,
+	isReferenceTableRate,
 	isTableRate,
 	isTierRate,
 	poyoFeedExpiryMs,
@@ -349,5 +352,125 @@ describe("an older reader", () => {
 			const quote = estimateDerivedPrice({ poyo: feed, poyoBasis: basis }, row, options, now);
 			expect([model, quote]).toMatchObject([model, { status: "known", perRequest: credits }]);
 		}
+	});
+});
+
+describe("G7c's maximum and reference tables", () => {
+	const g7cRates = g7cFixture.rates as Readonly<Record<string, Record<string, unknown>>>;
+	const added = Object.keys(g7cRates).filter((key) => !Object.hasOwn(bundledV2.rates, key));
+	const ofKind = (kind: string) => added.filter((key) => g7cRates[key].kind === kind);
+	// `main`'s known kinds at e82bc071 (poyo-feed.ts:174-190): any other kind is unfamiliar there.
+	const mainKinds = [
+		"unavailable",
+		"per-request",
+		"per-image-with-references",
+		"per-second-by-resolution",
+		"per-request-by-resolution",
+		"per-image-by-resolution",
+		"per-request-table",
+		"per-second-table",
+	];
+
+	test("the 29 G7c rates decode with the published feed, unchanged", () => {
+		expect(added).toHaveLength(29);
+		expect(Object.keys(g7cRates)).toHaveLength(78);
+		const decoded = decodePoyoV2Feed(g7cFixture);
+		if (!decoded) throw new Error("The G7c fixture must decode.");
+		expect(canonicalJson(decoded)).toBe(canonicalJson(g7cFixture));
+		expect(ofKind("per-request-maximum-table")).toHaveLength(4);
+		expect(ofKind("per-request-reference-table")).toHaveLength(4);
+		for (const key of ofKind("per-request-maximum-table"))
+			expect([key, isMaximumTableRate(decoded.rates[key])]).toEqual([key, true]);
+		for (const key of ofKind("per-request-reference-table"))
+			expect([key, isReferenceTableRate(decoded.rates[key])]).toEqual([key, true]);
+		// Ideogram v4.6's very_low exists only in the 2K tier: a ragged table at one depth.
+		for (const key of ["ideogram-v4.6", "ideogram-v4.6-edit:reference-image-edit"]) {
+			expect([key, isTableRate(decoded.rates[key])]).toEqual([key, true]);
+			expect(Object.keys((g7cRates[key].table as Record<string, object>)["4K"])).not.toContain(
+				"very_low",
+			);
+		}
+	});
+
+	const table = { "1K": { high: "10.58", low: "1.31" }, "2K": { high: "21.48", low: "3.5" } };
+	test.each([
+		["a zero leaf", { kind: "per-request-maximum-table", table: { "1K": "0" } }],
+		["a missing table", { kind: "per-request-maximum-table" }],
+		["an extra field", { kind: "per-request-maximum-table", table, extra: "1" }],
+		["a per-reference charge", { kind: "per-request-maximum-table", table, perReference: "1" }],
+		["folded keys", { kind: "per-request-maximum-table", table: { "4k": "1", "4K": "2" } }],
+		["a zero reference charge", { kind: "per-request-reference-table", table, perReference: "0" }],
+		["no reference charge", { kind: "per-request-reference-table", table }],
+		[
+			"an extra field",
+			{ kind: "per-request-reference-table", table, perReference: "2", extra: "1" },
+		],
+		[
+			"folded keys",
+			{ kind: "per-request-reference-table", table: { a: "1", A: "2" }, perReference: "2" },
+		],
+		[
+			"mixed depth",
+			{ kind: "per-request-reference-table", table: { a: "1", b: { c: "2" } }, perReference: "2" },
+		],
+	])("%s stays an unfamiliar, unquotable rate", (_, rate) => {
+		const feed = decodePoyoV2Feed(withRates({ rate }));
+		if (!feed) throw new Error("An unfamiliar rate keeps the feed.");
+		expect<unknown>(feed.rates.rate).toEqual(rate);
+		expect(isMaximumTableRate(feed.rates.rate)).toBe(false);
+		expect(isReferenceTableRate(feed.rates.rate)).toBe(false);
+		expect(isTableRate(feed.rates.rate)).toBe(false);
+	});
+
+	test("a depth-5 table of either kind is refused, as by every older reader", () => {
+		const deep = { a: { b: { c: { d: "1" } } } };
+		for (const rate of [
+			{ kind: "per-request-maximum-table", table: deep },
+			{ kind: "per-request-reference-table", table: deep, perReference: "1" },
+		]) {
+			expect(decodePoyoRate(rate)).toBeUndefined();
+			expect(decodePoyoV2Feed(withRates({ rate }))).toBeUndefined();
+		}
+	});
+
+	test("an older reader keeps both new kinds through its unfamiliar grammar", () => {
+		for (const kind of ["per-request-maximum-table", "per-request-reference-table"]) {
+			expect(mainKinds).not.toContain(kind);
+			for (const key of ofKind(kind))
+				expect<unknown>([key, decodeUnfamiliarRate(g7cRates[key])]).toEqual([key, g7cRates[key]]);
+		}
+	});
+
+	test("an older reader quotes none of the seven new bare keys, and never reads a scoped one", () => {
+		const feed = decodePoyoV2Feed(g7cFixture);
+		if (!feed) throw new Error("The G7c fixture must decode.");
+		const bare = added.filter((key) => !key.includes(":"));
+		expect(bare).toHaveLength(7);
+		const now = Date.parse(feed.confirmedAt) + 1000;
+		for (const rateKey of bare) {
+			const row = queueRows.find((entry) => entry.rateKey === rateKey);
+			if (!row) throw new Error(`${rateKey} is not a queue row.`);
+			// main's rows bind no price for these keys: only the key and the row's basis.
+			const older = { rateKey, basis: row.basis, fields: [] };
+			const basis = {
+				revision: feed.revision,
+				feedSha256: "0".repeat(64),
+				digests: { [rateKey]: row.basis },
+			};
+			const options = Object.fromEntries(
+				row.fields.flatMap(({ wire, preselect }) =>
+					preselect === undefined ? [] : [[wire, preselect]],
+				),
+			);
+			const quote = estimateDerivedPrice({ poyo: feed, poyoBasis: basis }, older, options, now);
+			expect([rateKey, quote]).toMatchObject([
+				rateKey,
+				{ status: "unknown", reason: "rate-unavailable" },
+			]);
+		}
+		// main's projection keys every non-text row null, so it never looks up `<model>:<operation>`.
+		for (const row of queueRows)
+			if (row.key.operation !== "text-to-image")
+				expect([row.key.model, row.rateKey]).toEqual([row.key.model, null]);
 	});
 });

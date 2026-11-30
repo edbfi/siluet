@@ -49,6 +49,20 @@ export type TableRate = Readonly<{
 	kind: "per-request-table" | "per-second-table";
 	table: PriceTable;
 }>;
+/**
+ * The most a request is charged: Poyo.ai reserves the table's cell and settles at most that
+ * (gpt-image-2.5/2.6 Flare and Sunburst). Older builds keep it as an unfamiliar, unquoted rate.
+ */
+export type MaximumTableRate = Readonly<{ kind: "per-request-maximum-table"; table: PriceTable }>;
+/**
+ * A table's credits per request plus `perReference` for each reference the row's binding counts.
+ * Older builds keep it as an unfamiliar, unquoted rate.
+ */
+export type ReferenceTableRate = Readonly<{
+	kind: "per-request-reference-table";
+	table: PriceTable;
+	perReference: string;
+}>;
 /** A rate the collector emits for a derived row: a fixed charge, a resolution tier or a table. */
 export type DerivedRate = FixedRate | TierRate | TableRate;
 export type PoyoRate =
@@ -57,6 +71,8 @@ export type PoyoRate =
 	| PerSecondRate
 	| TierRate
 	| TableRate
+	| MaximumTableRate
+	| ReferenceTableRate
 	| Unavailable
 	| UnfamiliarRate;
 
@@ -169,6 +185,23 @@ function decodeTableRate(value: Record<string, unknown>): TableRate | undefined 
 	return table && { kind, table };
 }
 
+/** A maximum table in its exact shape; any other shape stays an unfamiliar, unquotable rate. */
+function decodeMaximumTableRate(value: Record<string, unknown>): MaximumTableRate | undefined {
+	if (value.kind !== "per-request-maximum-table") return;
+	if (!hasKeys(value, ["kind", "table"]) || priceTableLevels(value.table) === undefined) return;
+	const table = decodeFields(value.table, 2);
+	return table && { kind: value.kind, table };
+}
+
+/** A reference table in its exact shape; any other shape stays an unfamiliar, unquotable rate. */
+function decodeReferenceTableRate(value: Record<string, unknown>): ReferenceTableRate | undefined {
+	if (value.kind !== "per-request-reference-table") return;
+	if (!hasKeys(value, ["kind", "table", "perReference"])) return;
+	if (priceTableLevels(value.table) === undefined || !isCreditRate(value.perReference)) return;
+	const table = decodeFields(value.table, 2);
+	return table && { kind: value.kind, table, perReference: value.perReference };
+}
+
 export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 	if (!isPricingRecord(value)) return;
 	switch (value.kind) {
@@ -186,6 +219,10 @@ export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 		case "per-request-table":
 		case "per-second-table":
 			return decodeTableRate(value) ?? decodeUnfamiliarRate(value);
+		case "per-request-maximum-table":
+			return decodeMaximumTableRate(value) ?? decodeUnfamiliarRate(value);
+		case "per-request-reference-table":
+			return decodeReferenceTableRate(value) ?? decodeUnfamiliarRate(value);
 		default:
 			return decodeUnfamiliarRate(value);
 	}
@@ -211,6 +248,18 @@ export function isTierRate(rate: PoyoRate): rate is TierRate {
 /** A table rate in its exact shape. An unfamiliar rate that reuses a table kind is not one. */
 export function isTableRate(rate: PoyoRate): rate is TableRate {
 	return tableKinds.includes(rate.kind) && decodeTableRate(rate) !== undefined;
+}
+
+/** A maximum table in its exact shape. An unfamiliar rate that reuses its kind is not one. */
+export function isMaximumTableRate(rate: PoyoRate): rate is MaximumTableRate {
+	return rate.kind === "per-request-maximum-table" && decodeMaximumTableRate(rate) !== undefined;
+}
+
+/** A reference table in its exact shape. An unfamiliar rate that reuses its kind is not one. */
+export function isReferenceTableRate(rate: PoyoRate): rate is ReferenceTableRate {
+	return (
+		rate.kind === "per-request-reference-table" && decodeReferenceTableRate(rate) !== undefined
+	);
 }
 
 function decodeRates(value: unknown): Record<string, PoyoRate> | undefined {
