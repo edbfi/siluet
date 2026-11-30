@@ -244,12 +244,13 @@ function readInputImageData(
 export function readImageRates(page: PricingPage) {
 	const model = "doubao-seedream-5-5";
 	const title = "Seedream 5.5";
-	const [small, large, input] = parseTable(
+	// The page added a 3K row by 2026-11-29. Siluet offers no 3K size, so its price is not read.
+	const [small, large, , input] = parseTable(
 		page.html,
 		imageSourceUrl,
 		title,
 		["Specification", "ToAPIs price", "Savings", "ByteDance official list"],
-		["1K / 1.5K", "2K", "Image input"],
+		["1K / 1.5K", "2K", "3K", "Image input"],
 	);
 	const source = modelSource(imageSourceUrl, page.cacheAgeSeconds);
 	const tiers = (["1K", "1.5K", "2K"] as const).map(

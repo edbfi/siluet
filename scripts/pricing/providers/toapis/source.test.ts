@@ -21,6 +21,8 @@ const row = (label: string, price: string, savings: string, official: string) =>
 const rows = {
 	small: row("1K / 1.5K", "$0.014125", "Save 30%", "$0.02"),
 	large: row("2K", "$0.027", "Save 23%", "$0.035"),
+	// Added to the page by 2026-11-29. Siluet offers no 3K size, so the collector reads no rate.
+	xlarge: row("3K", "$0.0632", "Save 20%", "$0.079"),
 	input: row("Image input", "$0.0056", "-", "-"),
 };
 const note = (amount: string) =>
@@ -229,22 +231,39 @@ test.each([
 
 test.each([
 	["the old two-row table", imagePage({ body: rows.small + rows.large }), "pricing table"],
-	["a fourth row", imagePage({ body: Object.values(rows).join("") + rows.input }), "pricing table"],
-	["reordered rows", imagePage({ body: rows.large + rows.small + rows.input }), "pricing table"],
+	["a fifth row", imagePage({ body: Object.values(rows).join("") + rows.input }), "pricing table"],
+	[
+		"reordered rows",
+		imagePage({ body: rows.large + rows.small + rows.xlarge + rows.input }),
+		"pricing table",
+	],
+	[
+		"the 2026-11-28 table without 3K",
+		imagePage({ body: rows.small + rows.large + rows.input }),
+		"pricing table",
+	],
 	[
 		"an input row with savings",
-		imagePage({ body: rows.small + rows.large + row("Image input", "$0.0056", "Save 20%", "-") }),
+		imagePage({
+			body: rows.small + rows.large + rows.xlarge + row("Image input", "$0.0056", "Save 20%", "-"),
+		}),
 		"image input row",
 	],
 	[
 		"an input row with an official price",
-		imagePage({ body: rows.small + rows.large + row("Image input", "$0.0056", "-", "$0.008") }),
+		imagePage({
+			body: rows.small + rows.large + rows.xlarge + row("Image input", "$0.0056", "-", "$0.008"),
+		}),
 		"image input row",
 	],
 	[
 		"an input row with another unit",
 		imagePage({
-			body: rows.small + rows.large + rows.input.replace("<p>image</p>", "<p>request</p>"),
+			body:
+				rows.small +
+				rows.large +
+				rows.xlarge +
+				rows.input.replace("<p>image</p>", "<p>request</p>"),
 		}),
 		"advertised price or unit",
 	],
