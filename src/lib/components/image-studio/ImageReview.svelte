@@ -916,8 +916,8 @@ $effect(() => {
 						{#if wording?.tier}
 							<p data-studio-billed-tier>{wording.tier}</p>
 						{/if}
-						{#if request?.files && catalogRow}
-							<!-- A derived edit is unknown-price, so no estimate covers it. -->
+						{#if request?.files && catalogRow && (!quote || quote.status === "unknown")}
+							<!-- A derived edit without a quote has no estimate to cover it. -->
 							<p>{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown.</p>
 						{:else if request?.files}
 							<p>

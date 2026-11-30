@@ -12,6 +12,7 @@ import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering"
 import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
 import { writeBundledPricing } from "../fixtures/derived-pricing";
+import { markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import g7cFixture from "../fixtures/poyo-v2-g7c.json";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -212,6 +213,61 @@ test("Flare's published reserve quotes as at most its cell, needs no consent, an
 		} finally {
 			await db.close();
 		}
+	} finally {
+		await studio.stop();
+	}
+});
+
+test("a MiniMax edit with a local file quotes its references at Review, and its upload stays unknown with consent", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	const studio = await pricedStudio(page, "g7c");
+	try {
+		await page.goto(`${studio.origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("minimax-h3-image");
+		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("Put the lamp from <Picture 2> on the desk in <Picture 1>");
+		for (const slot of [1, 2]) {
+			await page
+				.getByText("Use a URL", { exact: true })
+				.nth(slot - 1)
+				.press("Enter");
+			const field = page.getByRole("textbox", {
+				name: `HTTP or HTTPS URL for reference image ${slot}`,
+			});
+			await field.fill(`https://media.example.com/desk-${slot}.png`);
+			await field.press("Enter");
+		}
+		const file = page.getByLabel("Reference image 3", { exact: true });
+		await file.setInputFiles(await markedFile("png", 3));
+		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		// Offline, at 2K: 3.2 credits plus 3 references at 0.5 each.
+		await expect(review.getByText("Estimated 4.7 Poyo.ai credits per request")).toBeVisible();
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await expect(review.getByText("Estimated 4.7 Poyo.ai credits per request")).toBeVisible();
+		await expect(
+			review.getByText("Upload cost unknown. The estimate below covers the edit."),
+		).toBeVisible();
+		await expect(review.locator("[data-studio-billed-tier]")).toHaveText(
+			"Poyo.ai bills this size at the 2K tier.",
+		);
+		await expect(
+			review.getByText(
+				"The edit estimate excludes the upload. Upload price and settlement time are unknown. Starting again can create another copy and incur charges.",
+			),
+		).toBeVisible();
+		// The upload's price stays unknown, so its consent stays.
+		await expect(
+			review.getByLabel(
+				"I accept the unknown total cost of the upload and edit, the provider access and retention terms above, and that the uploaded copy may stay accessible even if the edit never runs.",
+			),
+		).toBeVisible();
+		expect(studio.submitted).toEqual([]);
 	} finally {
 		await studio.stop();
 	}

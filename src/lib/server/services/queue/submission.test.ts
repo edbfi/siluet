@@ -1439,6 +1439,64 @@ describe("derived text-to-image rows", () => {
 			expect(JSON.parse(job?.quote ?? "")).toEqual(review.quote);
 		});
 
+		test("a URL-only grok-imagine-image-2.0 edit at 2K medium with 3 references quotes 22 without consent", async () => {
+			const grok = derivedRows.row({
+				...flare.key,
+				model: "grok-imagine-image-2.0",
+				operation: "reference-image-edit",
+			}) as ImageQueueRow;
+			const time = Date.parse(feed.confirmedAt) + 1000;
+			const digests = { [grok.rateKey as string]: grok.basis };
+			const api = await derivedQueue(
+				{},
+				() => ({ poyo: feed, poyoBasis: { ...basis, digests } }),
+				() => time,
+			);
+			const references = [1, 2, 3].map((index) => ({
+				kind: "url" as const,
+				url: `https://media.example.com/grok-${index}.png`,
+			}));
+			const draft = {
+				...createDerivedDraft(grok, derivedPrompt),
+				options: { ...createDerivedDraft(grok).options, resolution: "2K", quality: "medium" },
+				references,
+			};
+			const body = (extra: Record<string, unknown>) =>
+				parseDerivedRequest(
+					{
+						draft,
+						operationKey: grok.key,
+						count: 1,
+						retryLimit: 0,
+						acceptUnknown: false,
+						...extra,
+					},
+					"token" in extra ? "submit" : "review",
+				);
+			const input = body({});
+			if (!input) throw new Error("Invalid grok edit fixture.");
+			const review = await api.review("owner", input);
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			// 2K medium at 16 credits plus 3 references at 2 each.
+			expect(review.quote).toMatchObject({ status: "known", perRequest: "22" });
+			expect(review.requiresConsent).toBe(false);
+			const click = body({
+				token: review.token,
+				...(grok.d4.d4 === "closed-absent" && { acknowledgeD4: true }),
+			});
+			if (!click) throw new Error("Invalid grok click fixture.");
+			const claimed = await api.submit("owner", click);
+			if (!("jobId" in claimed))
+				throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+			const job = await db.use((conn) =>
+				conn.get<{ quote: string; accepted_unknown: number }>(
+					sql`SELECT quote, accepted_unknown FROM image_job WHERE id=${claimed.jobId}`,
+				),
+			);
+			expect(job?.accepted_unknown).toBe(0);
+			expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "22" });
+		});
+
 		test("a maximum that expires between Review and Queue goes stale with zero POSTs", async () => {
 			let time = poyoFeedExpiryMs(feed) - 1000;
 			const api = await derivedQueue(

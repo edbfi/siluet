@@ -1,0 +1,215 @@
+// A local-file edit under G7c's published rates (the post-merge feed, here a fixture): the
+// edit's quote at the offline, Review and claim estimates, the upload disclosure that follows the
+// quote's state, and the upload consent every file edit keeps. Every provider response is an
+// offline fixture; no live call is made.
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import g7cFixture from "../../../../../tests/fixtures/poyo-v2-g7c.json";
+import { referencePng } from "../../../../../tests/fixtures/reference-image";
+import { derivedOfflineQuote } from "../../../components/image-studio/offline-quote";
+import { createDerivedDraft, type DerivedDraft } from "../../../shared/image-studio/derived";
+import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import { queueRowFor } from "../../../shared/media-catalog/image-queue";
+import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "../../../shared/pricing/poyo-feed";
+import { imageJobStore } from "../../db/image-job-store";
+import { claimOwner } from "../../db/owner-session.fixture";
+import { providerStore } from "../../db/provider-store";
+import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import type { CheckFetch } from "../../providers/connection-check";
+import { createPoyoImage } from "../../providers/poyo/image";
+import { createJobTracking } from "../jobs/tracking";
+import { derivedRows } from "../queue/derived";
+import { fileDispatcher } from "./dispatch";
+import { createFileQueue } from "./queue";
+import { parseFileRequest } from "./request";
+import { openTestStages } from "./stages.fixture";
+
+const feed = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+const edit = (model: string): QueueKey => ({
+	provider: "poyo",
+	model,
+	route: "POST /api/generate/submit",
+	operation: "reference-image-edit",
+});
+const rowOf = (model: string) => queueRowFor(edit(model)) as ImageQueueRow;
+/** The published feed and a basis that binds each row's own digest, as after the re-bundle. */
+const feeds: PricingFeeds = {
+	poyo: feed,
+	poyoBasis: {
+		revision: feed.revision,
+		feedSha256: "0".repeat(64),
+		digests: Object.fromEntries(
+			["minimax-h3-image", "flux-dev"].map((model) => [
+				rowOf(model).rateKey as string,
+				rowOf(model).basis,
+			]),
+		),
+	},
+};
+const linkOf = (position: number) => `https://media.example.com/sheet-${position}.png`;
+const scope = { owner: "creator", session: "edit-prices-session", draft: crypto.randomUUID() };
+
+let now: number;
+let directory: string;
+let installation: RuntimeInstallation;
+let files: Awaited<ReturnType<typeof createFileQueue>> | undefined;
+let stages: Awaited<ReturnType<typeof openTestStages>>;
+let posts: unknown[];
+
+const fetch: CheckFetch = async (url, init) => {
+	if (url.endsWith("/api/user/balance"))
+		return Response.json({ code: 200, data: { credits_amount: 10 } });
+	if (init.method === "POST") {
+		posts.push(JSON.parse(String(init.body)));
+		return Response.json({ code: 200, data: { task_id: "edit-prices-task" } });
+	}
+	return Response.json({ code: 200, data: { task_id: "edit-prices-task", status: "running" } });
+};
+
+beforeEach(async () => {
+	now = Date.parse(feed.confirmedAt) + 1000;
+	posts = [];
+	directory = await createOwnerDirectory();
+	installation = await openRuntimeInstallation(directory);
+	await claimOwner(installation, scope.owner, scope.session, now);
+	await providerStore(installation).save("poyo", "fixture-edit-prices-key", now, false, 0);
+	const store = providerStore(installation);
+	stages = await openTestStages(installation);
+	const jobs = createJobTracking(installation, store, {
+		fetch,
+		now: () => now,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		onDelivery: () => {},
+	});
+	let uploads = 0;
+	files = await createFileQueue(
+		installation,
+		"runtime",
+		stages,
+		store.credential,
+		fileDispatcher(installation, "runtime", jobs.schedule, {
+			now: () => now,
+			pin: async () => fetch,
+			balance: async () => "10",
+			async upload() {
+				uploads++;
+				return { kind: "ready", url: `https://files.poyo.ai/edit-prices-${uploads}.png` };
+			},
+			edit: (_provider, saved, request) => createPoyoImage(fetch).submit(saved, request),
+		}),
+		{ loadFeeds: async () => feeds, now: () => now, rows: derivedRows },
+	);
+});
+afterEach(async () => {
+	await files?.close();
+	files = undefined;
+	await installation.close();
+	await rm(directory, { recursive: true, force: true });
+});
+
+/** Stages a PNG for each file position, as the composer stages them. */
+async function staged(positions: readonly number[]) {
+	const out = new Map<number, StageDescriptor>();
+	for (const position of positions) {
+		const bytes = new Uint8Array([...referencePng.subarray(0, 64), position]);
+		out.set(
+			position,
+			await stages.put(
+				{ ...scope, draft: crypto.randomUUID() },
+				{
+					bytes,
+					digest: createHash("sha256").update(bytes).digest("hex"),
+					size: bytes.length,
+					mime: "image/png",
+					transform: "none",
+					revision: 0,
+					rotated: false,
+				},
+			),
+		);
+	}
+	return out;
+}
+
+const parse = (value: unknown, action: "review" | "submit") => {
+	const live = parseFileRequest(value, action);
+	if (!live || "error" in live || !("derived" in live))
+		throw new Error("Expected a derived file request.");
+	return live;
+};
+
+/** The derived file Review of a draft whose references are URLs and staged files. */
+async function review(model: string, total: number, filePositions: readonly number[]) {
+	const row = rowOf(model);
+	const stageAt = await staged(filePositions);
+	const slot = (index: number, stage = stageAt.get(index + 1)) =>
+		stage ? { kind: "file" as const, stage } : { kind: "url" as const, url: linkOf(index + 1) };
+	const body = (stageOf = (index: number) => stageAt.get(index + 1), extra = {}) => ({
+		draft: {
+			...createDerivedDraft(row, "Put the lamp on the desk"),
+			references: Array.from({ length: total }, (_, index) => slot(index, stageOf(index))),
+		},
+		operationKey: row.key,
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		...extra,
+	});
+	const reviewed = await files?.review(scope, parse(body(), "review"));
+	if (!reviewed || !("token" in reviewed))
+		throw new Error(`No Review: ${JSON.stringify(reviewed)}`);
+	// The composer's draft before the uploads: a file slot holds no URL yet.
+	const offline: DerivedDraft = {
+		...createDerivedDraft(row, "Put the lamp on the desk"),
+		references: Array.from({ length: total }, (_, index) =>
+			stageAt.has(index + 1) ? { kind: "file" } : { kind: "url", url: linkOf(index + 1) },
+		),
+	};
+	// The click Queue sends: each file slot names the stage Review returned for its position.
+	const click = (extra: Record<string, unknown>) =>
+		body((index) => reviewed.files.find(({ position }) => position === index + 1)?.stage, {
+			token: reviewed.token,
+			...extra,
+		});
+	return { row, reviewed, offline, click };
+}
+
+test("a MiniMax edit with 10 files and 6 URLs at 2K quotes 11.2 offline, at Review and at the claim, and keeps the upload consent", async () => {
+	const local = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+	const { row, reviewed, offline, click } = await review("minimax-h3-image", 16, local);
+	// 2K at 3.2 credits plus 16 references at 0.5 each.
+	expect(derivedOfflineQuote(feeds, row, offline, now)).toMatchObject({
+		status: "known",
+		perRequest: "11.2",
+	});
+	expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "11.2" });
+	expect(reviewed.editDisclosure.at(-1)).toBe(
+		"The edit estimate excludes the uploads. Upload price and settlement time are unknown. Starting again can create other copies and incur charges.",
+	);
+	// Every file edit keeps its upload consent: the uploads' price stays unknown.
+	expect(reviewed.requiresConsent).toBe(true);
+	const claimed = await files?.submit(
+		scope,
+		parse(click({ acceptUnknown: true, acknowledgeD4: true }), "submit"),
+	);
+	if (!claimed || !("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
+	const job = await imageJobStore(installation).get(claimed.jobId);
+	// The upload consent is stored as shipped.
+	expect(job).toMatchObject({ accepted_unknown: 1 });
+	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "11.2" });
+});
+
+test("a local-file flux-dev edit, whose price stays unknown, still discloses unknown edit and upload prices", async () => {
+	const { reviewed } = await review("flux-dev", 1, [1]);
+	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
+	expect(reviewed.editDisclosure.at(-1)).toBe(
+		"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create another copy and incur charges.",
+	);
+	expect(reviewed.requiresConsent).toBe(true);
+	expect(posts).toEqual([]);
+});
