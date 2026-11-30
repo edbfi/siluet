@@ -14,8 +14,8 @@ const largePngPixels = 67_108_864;
 const largePngVerificationPixels = 83_886_080;
 const largeBytes = 257 * MiB;
 const largeTotalMs = 241_000;
-/** Provisional; set from the slowest 8K verification on the recorded runners. */
-const largeVerifySeconds = 30;
+/** Three times the slowest 8K verification on the recorded CI runners (budget-figures.json). */
+const largeVerifySeconds = 13;
 
 export const galleryImageLimits = {
 	/** The most pixels a saved image may have, inclusive. */

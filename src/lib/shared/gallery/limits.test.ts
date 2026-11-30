@@ -69,8 +69,8 @@ test("the 8K profile raises PNG to 8192², the bytes to 257 MiB and the deadline
 		pngVerificationPixels: 83_886_080,
 		bytes: 269_484_032,
 		totalMs: 241_000,
-		// Provisional until the recorded CI run sets it from the slowest 8K verification.
-		verifySeconds: 30,
+		// Three times the slowest 8K verification in CI run 46455669213, 4,233 ms (budget.test.ts).
+		verifySeconds: 13,
 	});
 	expect(largeProfile).toEqual({ ...standardProfile, ...largeImageLimits });
 	// JPEG and WebP keep G13's 20 MP, and the edge stays.

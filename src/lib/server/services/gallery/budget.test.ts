@@ -13,6 +13,8 @@ import { rssCeilingsMiB } from "./budgets";
 // production download, verification and publication, and its peak RSS must stay within its
 // ceiling. Only memory is gated; the stage times are recorded for the D5 amendment.
 
+type Name = keyof typeof figures.scenarios;
+
 const MiB = 1024 * 1024;
 const harness = join(import.meta.dir, "../../../../../scripts/gallery/measure-save.ts");
 const fixtures = [
@@ -69,38 +71,54 @@ async function measure(
 	return { text, result: JSON.parse(text.slice(prefix.length)) };
 }
 
-test("each ceiling is its provisional figure, or 1.5 × the worse CI runner's recorded peak rounded up to 32 MiB", () => {
-	const runners = Object.values(figures.runners).map(
-		(runner) => runner.peakMiB as Record<string, number | undefined>,
-	);
-	const provisional: Record<string, number | undefined> = figures.provisional.ceilingMiB;
-	const scenarios = Object.keys(figures.scenarios);
+const runners = Object.values(figures.runners);
+const scenarios = Object.keys(figures.scenarios);
+const largeScenarios = Object.entries(figures.scenarios)
+	.filter(([name, { profile }]) => profile === "8k" && name !== "reads")
+	.map(([name]) => name);
+
+test("one CI run records every scenario on both runners", () => {
+	expect(figures.run).toEqual({ id: 46455669213, head: "1b114a82", bun: "1.4.5" });
+	expect(Object.keys(figures.runners).sort()).toEqual(["darwin-arm64", "linux-arm64"]);
+	for (const runner of runners) {
+		expect(Object.keys(runner.peakMiB).sort()).toEqual([...scenarios].sort());
+		expect(Object.keys(runner.totalMs).sort()).toEqual([...scenarios].sort());
+		// Every 8K verification is timed: alone in a save, and in order under contention.
+		expect(Object.keys(runner.verifyMs).sort()).toEqual([...largeScenarios].sort());
+		for (const [scenario, times] of Object.entries(runner.verifyMs))
+			expect(times, scenario).toHaveLength(
+				figures.scenarios[scenario as Name].scenario === "save" ? 1 : 2,
+			);
+	}
+});
+
+test("each ceiling is 1.5 × the worse CI runner's recorded peak, rounded up to 32 MiB", () => {
 	const derived = Object.fromEntries(
 		scenarios.map((scenario) => {
-			// A scenario G13b added or re-pointed is not recorded yet: twice its local peak (G13b T4).
-			const ceiling = provisional[scenario];
-			if (ceiling !== undefined) return [scenario, ceiling];
-			const worst = Math.max(...runners.map((runner) => runner[scenario] ?? Number.NaN));
+			const worst = Math.max(
+				...runners.map(
+					(runner) => (runner.peakMiB as Record<string, number>)[scenario] ?? Number.NaN,
+				),
+			);
 			return [scenario, Math.ceil((1.5 * worst) / 32) * 32];
 		}),
 	);
 	for (const [scenario, ceiling] of Object.entries(derived))
 		expect(Number.isInteger(ceiling), scenario).toBe(true);
-	for (const [scenario, peak] of Object.entries(figures.provisional.localPeakMiB))
-		expect(provisional[scenario], scenario).toBe(2 * peak);
-	expect(Object.keys(figures.provisional.ceilingMiB).sort()).toEqual(
-		Object.keys(figures.provisional.localPeakMiB).sort(),
-	);
 	expect<Record<string, number>>(rssCeilingsMiB).toEqual(derived);
+	// The 8K profile is workable only while its combined ceiling stays within 3,072 MiB (G13b §4).
+	expect(Math.max(...Object.values(rssCeilingsMiB))).toBeLessThanOrEqual(3072);
 });
 
-test("the 8K profile's verify timeout covers three times its slowest recorded verification", () => {
-	const { alone, contended } = figures.verifyMs;
-	const worst = Math.max(...Object.values(alone), ...Object.values(contended).flat());
-	expect(largeImageLimits.verifySeconds).toBeGreaterThanOrEqual(Math.ceil((3 * worst) / 1000));
-	// Every 8K scenario's verifications are recorded, alone and under contention.
-	expect(Object.keys(alone).sort()).toEqual(["adam7at67", "png16at67", "png67", "verification84"]);
-	expect(Object.keys(contended).sort()).toEqual(["combined", "combined16", "saves67"]);
+test("the 8K profile's verify timeout is three times its slowest recorded verification, in whole seconds", () => {
+	const worst = Math.max(...runners.flatMap((runner) => Object.values(runner.verifyMs).flat()));
+	expect<number>(largeImageLimits.verifySeconds).toBe(Math.ceil((3 * worst) / 1000));
+});
+
+test("every recorded scenario finishes under the harness's 55 s, and so under the test's 60 s", () => {
+	for (const runner of runners)
+		for (const [scenario, total] of Object.entries(runner.totalMs))
+			expect(total, `${runner.job} ${scenario}`).toBeLessThan(55_000);
 });
 
 test("a save at today's bound reports its calibrated peak within the ceiling, and appends it to the job summary", async () => {
