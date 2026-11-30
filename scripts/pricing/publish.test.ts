@@ -9,6 +9,7 @@ import { decodePricingFeed } from "../../src/lib/shared/pricing/feed.ts";
 import { decodePoyoV2Feed } from "../../src/lib/shared/pricing/poyo-feed.ts";
 import h3Fixture from "../../tests/fixtures/h3-rate.v2.json";
 import pair from "../../tests/fixtures/poyo-basis-pair.json";
+import derivedFixture from "../../tests/fixtures/poyo-derived-rates.v2.json";
 import {
 	poyoV1Feed as bundledV1,
 	poyoV2Feed as bundledV2,
@@ -859,6 +860,11 @@ test("the TypeScript decoder and jq agree on v2 rate grammar", () => {
 		{ kind: "unavailable", a: "1" },
 		{ kind: "per-request", credits: "0" },
 		{ kind: "per-request", credits: "1" },
+		// G7b's tables: three levels decode, a fourth (depth 5) is rejected by both.
+		{ kind: "per-request-table", table: { a: { b: { c: "1" } } } },
+		{ kind: "per-request-table", table: { a: { b: { c: { d: "1" } } } } },
+		{ kind: "per-second-table", table: { "720p": "0" } },
+		{ kind: "per-second-table", table: { "720p": "1", "1080p": { "5": "2" } } },
 	];
 	for (const rate of cases) {
 		for (const key of ["h3-max", "kling-2.1/pro", "_bad"]) {
@@ -871,4 +877,15 @@ test("the TypeScript decoder and jq agree on v2 rate grammar", () => {
 			expect([key, rate, output.success]).toEqual([key, rate, Boolean(decodePoyoV2Feed(feed))]);
 		}
 	}
+});
+
+test("the unchanged publish-v2.jq accepts the 40-rate fixture as it is", () => {
+	const filter = resolve(import.meta.dir, "providers/poyo/publish-v2.jq");
+	const output = Bun.spawnSync(["jq", "-RsceS", "-L", import.meta.dir, "-f", filter], {
+		stdin: new TextEncoder().encode(JSON.stringify(derivedFixture)),
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+	if (!output.success) throw new Error(output.stderr.toString());
+	expect(output.stdout.toString()).toBe(`${canonicalJson(derivedFixture)}\n`);
 });

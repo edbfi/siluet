@@ -698,12 +698,24 @@ test("an older build keeps a feed with new kinds, 2K tiers and a three-level tab
 		["kling-o3-image"],
 	);
 	const table = { kind: "per-image-by-quality", table: { "2K": { low: "12", medium: "16" } } };
+	// seedance-1.5-pro's three dimensions: four levels, the deepest an older reader keeps.
+	const seedance = {
+		kind: "per-request-table",
+		table: {
+			false: { "480p": { "4": "9", "8": "18", "12": "21" } },
+			true: { "480p": { "4": "18", "8": "36", "12": "42" } },
+		},
+	};
 	const wire = JSON.parse(
-		JSON.stringify({ ...feed, rates: { ...feed.rates, "grok-imagine-image-2.0": table } }),
+		JSON.stringify({
+			...feed,
+			rates: { ...feed.rates, "grok-imagine-image-2.0": table, "seedance-1.5-pro": seedance },
+		}),
 	);
 	const decoded = decodePoyoV2Feed(wire);
 	expect<unknown>(decoded?.rates["kling-o3-image"]).toEqual(feed.rates["kling-o3-image"]);
 	expect<unknown>(decoded?.rates["grok-imagine-image-2.0"]).toEqual(table);
+	expect<unknown>(decoded?.rates["seedance-1.5-pro"]).toEqual(seedance);
 	const now = Date.parse(confirmedAt);
 	const request = { provider: "poyo", operation: "generate", sourceCount: 0, count: 1 };
 	for (const model of ["kling-o3-image", "grok-imagine-image-2.0"]) {

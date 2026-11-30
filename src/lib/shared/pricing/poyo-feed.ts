@@ -39,13 +39,24 @@ export type TierRate = Readonly<{
 	kind: "per-request-by-resolution" | "per-image-by-resolution";
 	resolutions: Readonly<Record<string, string>>;
 }>;
-/** A rate the collector emits for a derived row: a fixed charge or a resolution tier. */
-export type DerivedRate = FixedRate | TierRate;
+/** Credits by request option value, one level per bound field (`QueueRow.price.dims`). */
+export type PriceTable = { readonly [value: string]: string | PriceTable };
+/**
+ * Credits per request, or per requested second, from 1 to 3 levels of option values with
+ * positive leaves at one depth. Keys are matched as the estimator normalises the request.
+ */
+export type TableRate = Readonly<{
+	kind: "per-request-table" | "per-second-table";
+	table: PriceTable;
+}>;
+/** A rate the collector emits for a derived row: a fixed charge, a resolution tier or a table. */
+export type DerivedRate = FixedRate | TierRate | TableRate;
 export type PoyoRate =
 	| FixedRate
 	| ReferenceRate
 	| PerSecondRate
 	| TierRate
+	| TableRate
 	| Unavailable
 	| UnfamiliarRate;
 
@@ -78,7 +89,8 @@ function decodeFields(value: unknown, depth: number): UnfamiliarRateFields | und
 	return fields;
 }
 
-function decodeUnfamiliarRate(value: Record<string, unknown>): UnfamiliarRate | undefined {
+/** A rate kind this build cannot quote, kept unchanged, or undefined outside the grammar. */
+export function decodeUnfamiliarRate(value: Record<string, unknown>): UnfamiliarRate | undefined {
 	const { kind, ...rest } = value;
 	if (typeof kind !== "string" || !rateKind.test(kind)) return;
 	const fields = decodeFields(rest, 1);
@@ -125,6 +137,38 @@ function decodeTierRate(value: Record<string, unknown>): TierRate | undefined {
 	return { kind, resolutions };
 }
 
+// Three levels keep a table's deepest record at the fourth level, as every older reader decodes it.
+const maxTableLevels = 3;
+const tableKinds = ["per-request-table", "per-second-table"];
+
+/**
+ * How many levels a price table has: every level nonempty, its keys distinct after case folding,
+ * and every leaf a positive credit rate at one depth. Undefined for anything else.
+ */
+export function priceTableLevels(value: unknown, level = 1): number | undefined {
+	if (level > maxTableLevels || !isPricingRecord(value)) return;
+	const entries = Object.entries(value);
+	const names = new Set(entries.map(([key]) => key.toLowerCase()));
+	if (entries.length < 1 || names.size !== entries.length) return;
+	let levels: number | undefined;
+	for (const [key, child] of entries) {
+		if (!poyoRateKey.test(key)) return;
+		const own = isCreditRate(child) ? level : priceTableLevels(child, level + 1);
+		if (own === undefined || (levels !== undefined && own !== levels)) return;
+		levels = own;
+	}
+	return levels;
+}
+
+/** A table rate in its exact shape; any other shape stays an unfamiliar, unquotable rate. */
+function decodeTableRate(value: Record<string, unknown>): TableRate | undefined {
+	const { kind } = value;
+	if (kind !== "per-request-table" && kind !== "per-second-table") return;
+	if (!hasKeys(value, ["kind", "table"]) || priceTableLevels(value.table) === undefined) return;
+	const table = decodeFields(value.table, 2);
+	return table && { kind, table };
+}
+
 export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 	if (!isPricingRecord(value)) return;
 	switch (value.kind) {
@@ -139,6 +183,9 @@ export function decodePoyoRate(value: unknown): PoyoRate | undefined {
 		case "per-request-by-resolution":
 		case "per-image-by-resolution":
 			return decodeTierRate(value) ?? decodeUnfamiliarRate(value);
+		case "per-request-table":
+		case "per-second-table":
+			return decodeTableRate(value) ?? decodeUnfamiliarRate(value);
 		default:
 			return decodeUnfamiliarRate(value);
 	}
@@ -159,6 +206,11 @@ export function isPerSecondRate(rate: PoyoRate): rate is PerSecondRate {
 /** A tier rate in its exact shape. An unfamiliar rate that reuses a tier kind is not one. */
 export function isTierRate(rate: PoyoRate): rate is TierRate {
 	return tierKinds.includes(rate.kind) && decodeTierRate(rate) !== undefined;
+}
+
+/** A table rate in its exact shape. An unfamiliar rate that reuses a table kind is not one. */
+export function isTableRate(rate: PoyoRate): rate is TableRate {
+	return tableKinds.includes(rate.kind) && decodeTableRate(rate) !== undefined;
 }
 
 function decodeRates(value: unknown): Record<string, PoyoRate> | undefined {
