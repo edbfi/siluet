@@ -5,8 +5,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import { followingRecord } from "../../src/lib/shared/video-studio/frames";
 import { coverage, inventoryPath, renderInventory } from "./coverage";
 import { deriveRows } from "./derive";
+import { narrowedDomain } from "./domains";
 import { countingBlockers, holdSentences, holds, videoCells } from "./holds";
 import { frameRefusal } from "./queue-build";
 
@@ -15,6 +17,11 @@ const result = coverage({ rows });
 const row = (model: string) => {
 	const found = rows.find((candidate) => candidate.model === model);
 	if (!found) throw new Error(model);
+	return found;
+};
+const option = (model: string, field: string) => {
+	const found = row(model).options.find((candidate) => candidate.field === field);
+	if (!found) throw new Error(`${model} ${field}`);
 	return found;
 };
 const ff = "first-frame-to-video" as const;
@@ -155,23 +162,41 @@ describe("every Poyo.ai frame key by name", () => {
 			expect(frame(key).frame).toBe(holdSentences.frame);
 			expect(videoCells(row(model), operation).offered).toEqual([]);
 		}
-		// Seedance 2.5: 480p and 720p at auto are unknown, 1080p and 4k are D6 codec cells.
+		// Seedance 2.5 (ruling 4): its frame mode sends `auto`, and no source quotes `auto` as
+		// following the frame, so it has no input-following record; 480p and 720p at auto are unknown
+		// with question 11, and 1080p and 4k are D6 codec cells.
 		for (const key of reviewOnly.autoNotQuoted) {
 			const [model, operation] = split(key);
 			expect(frame(key).frame).toBe(holdSentences.frame);
-			const { held } = videoCells(row(model), operation);
-			expect(held.map(({ cell, state }) => [cell.resolution, state])).toEqual([
-				["480p", "unknown"],
-				["720p", "unknown"],
-				["1080p", "pending"],
-				["4k", "pending"],
+			expect(narrowedDomain(row(model), option(model, "aspect_ratio"), operation).values).toEqual([
+				"auto",
 			]);
+			expect(followingRecord(model, operation)).toBeUndefined();
+			const { held } = videoCells(row(model), operation);
+			expect(
+				held.map((entry) => [
+					entry.cell.resolution,
+					entry.state,
+					entry.reason,
+					entry.state === "unknown" ? entry.question : undefined,
+				]),
+			).toEqual([
+				["480p", "unknown", "no documented frame bound for image mode", 11],
+				["720p", "unknown", "no documented frame bound for image mode", 11],
+				["1080p", "pending", "D6 codec: 10-bit HEVC or HDR", undefined],
+				["4k", "pending", "D6 codec: 10-bit HEVC or HDR", undefined],
+			]);
+			expect(keyItem(model, operation)).toMatchObject({ state: "unknown", question: 11 });
 		}
 		for (const key of reviewOnly.noFrame) {
 			expect(frame(key).frame).toBe(holdSentences.frame);
 			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", question: 11 });
 		}
-		for (const key of reviewOnly.noSave) expect(frame(key).save).toBe(holdSentences.save);
+		for (const key of reviewOnly.noSave) {
+			expect(frame(key).save).toBe(holdSentences.save);
+			// Their frame size is undocumented too, and that hold names the key's state.
+			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", question: 11 });
+		}
 		for (const key of reviewOnly.number) {
 			const [model, operation] = split(key);
 			expect(countingBlockers(row(model), operation)).toContain("class not yet qualified: number");
