@@ -102,10 +102,20 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(reason("flux-dev")).toBe("Poyo.ai text-to-image is not verified yet (G4)");
 	// From T7 the projected video rows queue text-to-video; G8 reads x-server-validation for their
 	// frame operations, so the first operation outside the queue names G8.
-	for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash"]) {
-		expect(picker.find((row) => row.model === model)?.queue).toEqual(["text-to-video"]);
-		expect(reason(model)).toBe("Poyo.ai does not document this model's video frame size");
-	}
+	expect(picker.find((row) => row.model === "gemini-omni-1.2-flash")?.queue).toEqual([
+		"text-to-video",
+	]);
+	expect(reason("gemini-omni-1.2-flash")).toBe(
+		"Poyo.ai does not document this model's video frame size",
+	);
+	// T5 queues Kling 4.0 Flash's first frame; its reference and edit modes keep the construct.
+	expect(picker.find((row) => row.model === "kling-4.0-flash")?.queue).toEqual([
+		"text-to-video",
+		"first-frame-to-video",
+	]);
+	expect(reason("kling-4.0-flash")).toBe(
+		"Poyo.ai's input schema uses forms Siluet does not read yet",
+	);
 	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual(["text-to-video"]);
 	// From T9 wan2.5 queues in full; like bria-rmbg-3.0 it keeps its slice label, never shown.
 	expect(picker.find((row) => row.model === "wan2.5-text-to-video")?.queue).toEqual([

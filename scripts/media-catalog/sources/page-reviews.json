@@ -348,10 +348,31 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+			"sha256": "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			"accessed": "2026-11-30",
+			"silent": {},
+			"following": {
+				"h3-max": "* Image mode follows the starting image; do not pass `aspect_ratio`."
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
+			"sha256": "a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			"accessed": "2026-11-30",
+			"silent": {},
+			"following": {
+				"h3-max-turbo": "Image-guided generation follows the first image's aspect ratio. Omit `aspect_ratio` whenever `image_urls` contains images."
+			}
+		},
+		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
 			"sha256": "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
 			"accessed": "2026-11-30",
 			"silent": {},
+			"following": {
+				"pixverse-v6-max": "* **Image-to-video**: Provide exactly one URL in `image_urls`. `prompt` is required. The output follows the image, so do not send `aspect_ratio`."
+			},
 			"roles": {
 				"pixverse-v6-max": {
 					"image_urls": "**Image-to-video**: Provide exactly one URL in `image_urls`. `prompt` is required. The output follows the image, so do not send `aspect_ratio`."

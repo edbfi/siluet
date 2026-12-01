@@ -127,7 +127,10 @@ export function validateDerivedVideoDraft(
 	const prompt = value.prompt.trim();
 	const limit = rowPromptLimit(row, prompt);
 	const problem = promptProblem(limit, prompt);
-	if (!prompt || [...prompt].length < row.prompt.min)
+	// An optional prompt may be left blank, and is then left out of the request (G8).
+	if (!prompt && row.prompt.optional) {
+		// Nothing to check.
+	} else if (!prompt || [...prompt].length < row.prompt.min)
 		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
 	else if (problem) errors.prompt = problem;
 	const chosen: Record<string, Value> = {};
@@ -151,10 +154,18 @@ export function validateDerivedVideoDraft(
 					`This model does not offer ${String(chosen[wire])} with a ${String(chosen[whenWire])} ${fieldLabel(whenWire)}.`;
 			}
 	}
+	// The server's row keeps its fixed frame fields in its cells; they join the chosen values
+	// before a cell is checked, and an error names the first field the creator chose (G8).
+	const fixed = ("fixed" in row && (row.fixed as Record<string, Value> | undefined)) || {};
 	const frame = row.cells?.fields ?? [];
-	if (frame.length && !frame.some((wire) => errors[wire]) && !offersCell(row.cells, chosen))
-		errors[frame[0]] =
-			`This model does not offer ${frame.map((wire) => String(chosen[wire])).join(" × ")} yet.`;
+	const chosenFrame = frame.filter((wire) => !Object.hasOwn(fixed, wire));
+	if (
+		frame.length &&
+		!frame.some((wire) => errors[wire]) &&
+		!offersCell(row.cells, { ...chosen, ...fixed })
+	)
+		errors[chosenFrame[0] ?? frame[0]] =
+			`This model does not offer ${frame.map((wire) => String({ ...chosen, ...fixed }[wire])).join(" × ")} yet.`;
 	// A frame row's URLs, one per slot in role order: trimmed and sent exactly, never opened (G8).
 	let frames: string[] | undefined;
 	if (row.frames) {
@@ -198,7 +209,8 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 	return {
 		model: row.key.model,
 		input: {
-			prompt: draft.prompt,
+			// A blank optional prompt is left out (G8).
+			...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 			...options,
 			...(row.frames && frameInput(row.frames, draft.frames ?? [])),
 			...(row.fixed as Record<string, Value> | undefined),

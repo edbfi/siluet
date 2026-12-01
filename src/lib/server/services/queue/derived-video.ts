@@ -192,9 +192,10 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
  * slot's wire replaced by its role, read from the row's slot metadata (G8), so no frame URL returns.
  */
 export function redacted(body: PoyoVideoBody, row?: Pick<VideoQueueRow, "frames">): PoyoVideoBody {
+	// A blank optional prompt was left out, and stays out (G8).
 	const input: Record<string, unknown> = {
 		...body.input,
-		prompt: redactPrompt(String(body.input.prompt)),
+		...(body.input.prompt !== undefined && { prompt: redactPrompt(String(body.input.prompt)) }),
 	};
 	for (const slot of row?.frames ?? []) {
 		const hidden = `[${poyoFrameLabels[slot.role]} URL hidden]`;

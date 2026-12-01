@@ -380,9 +380,9 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		}
 	});
 
-	test("T3's figure, 1,873, less T4's six H3 Max items, and 23 video kling_elements items", () => {
+	test("T3's figure, 1,873, less T4's six H3 Max items and T5's 21, and 23 video kling_elements items", () => {
 		const result = coverage({ rows });
-		expect(result.tagBlocking).toBe(1873 - 6);
+		expect(result.tagBlocking).toBe(1873 - 6 - 21);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

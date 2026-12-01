@@ -231,14 +231,17 @@ describe("the video queue projection", () => {
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);
+		// From G8 closed-absent frame rows queue too, after the same acknowledgement.
 		expect(
-			projection.rows.filter(
-				(entry) =>
-					entry.d4.d4 === "closed-absent" &&
-					entry.key.operation.endsWith("video") &&
-					entry.key.operation !== "text-to-video",
-			),
-		).toEqual([]);
+			projection.rows
+				.filter(
+					(entry) =>
+						entry.d4.d4 === "closed-absent" &&
+						entry.key.operation.endsWith("video") &&
+						entry.key.operation !== "text-to-video",
+				)
+				.every((entry) => entry.key.operation.includes("frame-to-video")),
+		).toBe(true);
 	});
 	test("a text-to-video row sends no references and carries its Save limit, prompt and cells", () => {
 		for (const entry of queued) {
@@ -364,21 +367,19 @@ describe("the picker with the video composer (T7)", () => {
 				.filter((entry) => entry.media === "video" && entry.queue)
 				.map(({ model, queue }) => [model, queue]),
 		).toEqual(
-			[
-				...new Set(
-					queueProjection(rows)
-						.rows.filter(({ key }) => key.operation === "text-to-video")
-						.map(({ key }) => key.model),
-				),
-			]
-				// G8: H3 Max lists its derived frame operations beside its shipped text.
-				.concat("h3-max")
+			// Each queued model lists its queued operations in its own order: its text-to-video, and
+			// from G8 the frame operations each task queues (H3 Max lists only its frames).
+			[...new Set(queueProjection(rows).rows.map(({ key }) => key.model))]
+				.filter((model) => rows.find((candidate) => candidate.model === model)?.media === "video")
 				.sort()
 				.map((model) => [
 					model,
-					model === "h3-max"
-						? ["first-frame-to-video", "first-and-last-frame-to-video"]
-						: ["text-to-video"],
+					(rows.find((candidate) => candidate.model === model)?.operations ?? []).filter(
+						(operation) =>
+							queueProjection(rows).rows.some(
+								({ key }) => key.model === model && key.operation === operation,
+							),
+					),
 				]),
 		);
 		for (const entry of picker.filter((candidate) => candidate.media === "video")) {
@@ -386,10 +387,13 @@ describe("the picker with the video composer (T7)", () => {
 			expect(entry.reason).not.toContain("(G4)");
 		}
 		// G8 reads x-server-validation for their frame operations, which the frame hold names until
-		// their own task queues them (R4.4, R5.2).
+		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
+		// its reference and edit modes keep the construct.
 		expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
 		expect(reason("ltx-2.5-fast")).toBe(holdSentences.frame);
-		expect(reason("kling-4.0-flash")).toBe(holdSentences.frame);
+		expect(reason("kling-4.0-flash")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);

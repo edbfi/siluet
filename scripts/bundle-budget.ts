@@ -70,13 +70,16 @@ import type { Plugin } from "vite";
  * browser shares with the server) measured 630,012 bytes on 2026-12-01. Their slots' role quotes,
  * which only the server reads, left the composer rows (629,865 bytes), and the frame role notes
  * stay out of the browser in their own module. Nothing else G8 ships is unread, and the image
- * rows' `contract` digests stay the exception's follow-up, so the budget rose to 618 KiB.
+ * rows' `contract` digests stay the exception's follow-up, so the budget rose to 618 KiB. The six
+ * input-following frame rows without a ratio (their composer rows, the optional prompt and the
+ * fixed frame fields the browser leaves out of its cells) measured 633,021 bytes the same day.
+ * Each byte they add is read by the composer, so the budget rose to 621 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 618 * 1024;
+export const clientBudgetBytes = 621 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

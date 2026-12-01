@@ -173,6 +173,10 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
+	// On a video row's frame operation, a listed domain of one value is sent fixed, never offered
+	// (G8, ruling 5); text-to-video and image rows keep it as their one-value field.
+	if (row.media === "video" && isFrameOperation(operation) && values.length === 1 && !optional)
+		return { fixed: values[0] };
 	// A documented custom range within Gallery's limit is offered once its class is qualified; one
 	// that crosses the limit stays one envelope item, and an undocumented one is never offered.
 	const range = option.custom;
@@ -401,10 +405,13 @@ export function queueRow(
 	const save = video ? saveLimit(row, operation) : undefined;
 	if (video && !save) return "no Save bound";
 	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
-	const max = prompt.domain.maxLength ?? (video ? videoPromptBytes : imagePromptEnvelope);
+	// A shorter limit a reviewed rule states for this operation applies (PixVerse's 2,048, G8).
+	const promptLength = narrowedDomain(row, prompt, operation).maxLength;
+	const max = promptLength ?? (video ? videoPromptBytes : imagePromptEnvelope);
 	const min = promptMinLength(schemas);
-	// Text-to-video always sends its prompt, which three rows require only inside `allOf`.
-	const optional = !video && promptOptional(schemas);
+	// Text-to-video always sends its prompt, which three rows require only inside `allOf`; a frame
+	// operation leaves it out only where a reviewed rule says it is optional there (G8).
+	const optional = video ? !!prompt.optional?.includes(operation) : promptOptional(schemas);
 	// The request Review starts from must validate against both schemas, with no defaults added:
 	// an edit's template with its fewest and its most reference placeholders, and an optional
 	// prompt both omitted and given.
@@ -459,11 +466,10 @@ export function queueRow(
 		prompt: {
 			min,
 			max,
-			documented: prompt.domain.maxLength !== undefined,
+			documented: promptLength !== undefined,
 			...(optional && { optional: true as const }),
 			...(video && {
-				maxBytes:
-					prompt.domain.maxLength === undefined ? videoPromptBytes : 4 * prompt.domain.maxLength,
+				maxBytes: promptLength === undefined ? videoPromptBytes : 4 * promptLength,
 			}),
 		},
 		count,

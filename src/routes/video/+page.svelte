@@ -250,7 +250,12 @@ const derivedFrameErrors = $derived(
 // A derived row's prompt minimum, such as the Seedance rows' 3 characters, shows here too.
 const promptError = $derived(
 	promptProblem(promptLimit, draft.prompt) ??
-		(!size.used ? "Enter a video prompt." : (derivedErrors.prompt ?? "")),
+		(!size.used
+			? // A derived row whose prompt is optional sends none when it is blank (G8).
+				derivedRow?.prompt.optional
+				? ""
+				: "Enter a video prompt."
+			: (derivedErrors.prompt ?? "")),
 );
 const derivedError = $derived(Object.values(derivedErrors).find(Boolean) ?? "");
 // The ratio a resolution change moved, announced as the derived rows announce theirs. The next
@@ -632,7 +637,7 @@ const frame = css({
 						autocomplete="off"
 						rows="4"
 						class={requestControl}
-						required
+						required={!derivedRow?.prompt.optional}
 						bind:value={draft.prompt}
 						aria-describedby="prompt-help"
 						aria-invalid={!!promptError && !!draft.prompt}

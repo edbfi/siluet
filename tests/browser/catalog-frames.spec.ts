@@ -172,3 +172,78 @@ test("H3 Max first and last frame at 768p beside the shipped text: one POST, Sav
 test("H3 Max animates a still at 480p: one POST, Save and offline reopen", async ({ page }) => {
 	await frameJourney(page, "Animate a still", "480p");
 });
+
+test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto sent, Save and offline reopen", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("seedance-2.5-flash");
+		await page.getByRole("radio", { name: "First and last frame" }).check();
+		await page
+			.getByRole("textbox", { name: "Prompt" })
+			.fill("A violinist steps from one frame into the next");
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+		await page.getByRole("textbox", { name: "Ending frame" }).fill(end);
+		// Its frame mode sends auto, fixed: the composer offers no ratio.
+		await expect(page.getByRole("group", { name: "Aspect ratio" })).toHaveCount(0);
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("480p");
+		await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByText("At 480p, Siluet expects a starting frame between 1:4 and 4:1"),
+		).toBeVisible();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await review
+			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.check();
+		await expect(queue).toBeDisabled();
+		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		const open = article.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 20_000 });
+		await open.press("Enter");
+		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+		const path = new URL(page.url()).pathname;
+		await server.stop();
+		server = await startStudio(directory, port, false, fixture.env);
+		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo" },
+		});
+		await page.goto(origin + path);
+		const video = page.getByLabel("Saved video playback");
+		await expect(video).toBeVisible();
+		await seekThenPlay(page, video);
+		expect(sent).toEqual([
+			{
+				model: "seedance-2.5-flash",
+				input: {
+					prompt: "A violinist steps from one frame into the next",
+					duration: 4,
+					generate_audio: false,
+					resolution: "480p",
+					image_urls: [start, end],
+					aspect_ratio: "auto",
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

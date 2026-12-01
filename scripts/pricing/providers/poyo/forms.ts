@@ -315,7 +315,7 @@ const h3MaxFrames = (operation: "first-frame-to-video" | "first-and-last-frame-t
 		quote: "reference_tokens",
 	}) as const satisfies PriceForm;
 
-export const priceForms: readonly PriceForm[] = [
+const textAndEditForms: readonly PriceForm[] = [
 	h3MaxFrames("first-frame-to-video"),
 	h3MaxFrames("first-and-last-frame-to-video"),
 	{
@@ -1262,6 +1262,31 @@ export const priceForms: readonly PriceForm[] = [
 		},
 		prices: { field: "credits", steps: [] },
 	},
+];
+
+type FrameOperation = "first-frame-to-video" | "first-and-last-frame-to-video";
+
+/**
+ * The frame operations a model's text-to-video form also prices (G8): its billing block reads no
+ * frame, so a frame request bills as text does, with the same fixed selection (no input video).
+ */
+const frameScoped: readonly [model: string, operations: readonly FrameOperation[]][] = [
+	// T5: the input-following rows without a ratio.
+	["h3-max-turbo", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+	["pixverse-v6-max", ["first-frame-to-video"]],
+	["kling-4.0-flash", ["first-frame-to-video"]],
+	["seedance-2.5-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+];
+
+export const priceForms: readonly PriceForm[] = [
+	...textAndEditForms,
+	...frameScoped.flatMap(([model, operations]) => {
+		const text = textAndEditForms.find(
+			(form) => form.model === model && form.operation === undefined,
+		);
+		if (!text) throw new Error(`${model} has no text-to-video form to price its frames.`);
+		return operations.map((operation): PriceForm => ({ ...text, operation }));
+	}),
 ];
 
 const textOperations: readonly QueueOperation[] = ["text-to-image", "text-to-video"];

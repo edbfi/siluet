@@ -221,8 +221,9 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  * contract-covered through its family's verified adapter.
  */
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
+	const verified = verifiedOptions(rows);
 	return queueProjection(rows)
-		.rows.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
+		.rows.filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key)))
 		.map((queued) => ({
 			key: queued.key,
 			offered: queueRowOffered(queued),

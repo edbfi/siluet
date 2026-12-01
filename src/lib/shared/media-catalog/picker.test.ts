@@ -62,9 +62,18 @@ test("the projected video rows sit in the Queue group, each labelled with its MP
 	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual([...projected, "h3-max"].sort());
 	for (const row of queueVideoRows)
 		expect(row.queue).toEqual(
-			row.model === "h3-max"
-				? ["first-frame-to-video", "first-and-last-frame-to-video"]
-				: ["text-to-video"],
+			{
+				"h3-max": ["first-frame-to-video", "first-and-last-frame-to-video"],
+				// G8 T5: the input-following rows without a ratio.
+				"h3-max-turbo": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+				"kling-4.0-flash": ["text-to-video", "first-frame-to-video"],
+				"pixverse-v6-max": ["text-to-video", "first-frame-to-video"],
+				"seedance-2.5-flash": [
+					"text-to-video",
+					"first-frame-to-video",
+					"first-and-last-frame-to-video",
+				],
+			}[row.model] ?? ["text-to-video"],
 		);
 	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);
 	expect(reviewOnlyVideoRows.some(({ model }) => projected.includes(model))).toBe(false);

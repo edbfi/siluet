@@ -571,9 +571,33 @@ const h3MaxFrameRate = {
 	kind: "per-second-table",
 	table: { "1080p": "32", "480p": "10", "768p": "16" },
 } as const;
-const g8Rates: Record<string, typeof h3MaxFrameRate> = {
+const turboFrameRate = {
+	kind: "per-second-table",
+	table: { "1080p": "16", "480p": "5", "768p": "8" },
+} as const;
+const seedanceFlashFrameRate = {
+	kind: "per-second-table",
+	table: { "480p": "18.5", "720p": "41" },
+} as const;
+/** Each frame rate G8 adds: a frame mode bills as its model's text-to-video does. */
+const g8Rates: Record<string, unknown> = {
 	"h3-max:first-frame-to-video": h3MaxFrameRate,
 	"h3-max:first-and-last-frame-to-video": h3MaxFrameRate,
+	// T5: the input-following rows without a ratio.
+	"h3-max-turbo:first-frame-to-video": turboFrameRate,
+	"h3-max-turbo:first-and-last-frame-to-video": turboFrameRate,
+	"kling-4.0-flash:first-frame-to-video": { kind: "per-second-table", table: { "720p": "18.8" } },
+	"pixverse-v6-max:first-frame-to-video": {
+		kind: "per-second-table",
+		table: {
+			"1080p": { false: "17.6", true: "22.4" },
+			"360p": { false: "4.8", true: "7.2" },
+			"540p": { false: "7.2", true: "8.8" },
+			"720p": { false: "8.8", true: "12" },
+		},
+	},
+	"seedance-2.5-flash:first-frame-to-video": seedanceFlashFrameRate,
+	"seedance-2.5-flash:first-and-last-frame-to-video": seedanceFlashFrameRate,
 };
 /** The 29 rates G7c adds to the published feed (catalog engine spec, "Pricing"). */
 
@@ -806,9 +830,9 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 57 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		expect(formOperations).toHaveLength(57);
-		expect(new Set(formKeys).size).toBe(57);
+	test("each of the 63 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		expect(formOperations).toHaveLength(63);
+		expect(new Set(formKeys).size).toBe(63);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -859,7 +883,7 @@ describe("reviewed price forms", () => {
 		// G8's frame rates publish after merge; the bundle does not carry them yet.
 		for (const key of Object.keys(g8Rates)) {
 			expect(Object.keys(bundledFeed.rates)).not.toContain(key);
-			expect(feed.rates[key]).toEqual(g8Rates[key]);
+			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
 		}
 		for (const [key, rate] of Object.entries(published))
 			expect([key, canonicalJson(feed.rates[key])]).toEqual([key, canonicalJson(rate)]);

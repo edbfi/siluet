@@ -457,6 +457,17 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			sha256: "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
 			note: "rule constraints: kling-4.0-image resolution",
 		},
+		// G8: H3 Max's and H3 Max Turbo's image modes, which follow the starting frame (T4, T5).
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			note: "",
+		},
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
+			sha256: "a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			note: "",
+		},
 		// G8: PixVerse V6 Max's image-to-video mode, which gives its one image the starting role.
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",

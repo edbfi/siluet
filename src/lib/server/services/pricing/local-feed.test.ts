@@ -438,9 +438,15 @@ describe("the Poyo.ai price basis", () => {
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		expect(unquoted).toEqual([
-			"h3-max first-frame-to-video",
+		expect(unquoted.sort()).toEqual([
 			"h3-max first-and-last-frame-to-video",
+			"h3-max first-frame-to-video",
+			"h3-max-turbo first-and-last-frame-to-video",
+			"h3-max-turbo first-frame-to-video",
+			"kling-4.0-flash first-frame-to-video",
+			"pixverse-v6-max first-frame-to-video",
+			"seedance-2.5-flash first-and-last-frame-to-video",
+			"seedance-2.5-flash first-frame-to-video",
 		]);
 	});
 

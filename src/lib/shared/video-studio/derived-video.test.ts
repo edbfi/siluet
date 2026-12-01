@@ -142,3 +142,37 @@ test("a combination the row refuses is disabled, and a choice that refuses anoth
 	expect(chosen.options).toMatchObject({ fps: 50, duration: 6 });
 	expect(chosen.changes).toEqual([{ wire: "duration", from: 12, to: 6 }]);
 });
+
+test("G8: PixVerse's first frame limits the composer's prompt to 2,048 characters, its text to 5,000", () => {
+	const frame = videoQueueRowFor({
+		...keyOf("pixverse-v6-max"),
+		operation: "first-frame-to-video",
+	});
+	if (!frame) throw new Error("PixVerse's first frame does not queue.");
+	expect(rowPromptLimit(frame, "x")).toEqual({ maxCodePoints: 2048, maxBytes: 8192 });
+	expect(rowPromptLimit(rowOf("pixverse-v6-max"), "x")).toEqual({
+		maxCodePoints: 5000,
+		maxBytes: 20000,
+	});
+});
+
+test("G8: Kling 4.0 Flash's first frame takes a blank prompt, and a fixed 720p never reaches the browser", () => {
+	const key = { ...keyOf("kling-4.0-flash"), operation: "first-frame-to-video" } as const;
+	const composer = videoQueueRowFor(key);
+	const server = serverRowFor(key);
+	if (!composer || !server) throw new Error("Kling's first frame does not queue.");
+	expect(composer.cells).toBeUndefined();
+	expect(server.fixed).toEqual({ resolution: "720p" });
+	const draft = createDerivedVideoDraft(composer, "  ", ["https://frames.example.com/a.png"]);
+	for (const row of [composer, server]) {
+		const validated = validateDerivedVideoDraft(row, draft);
+		expect(validated).toMatchObject({ ok: true, draft: { prompt: "" } });
+	}
+	const validated = validateDerivedVideoDraft(server, draft);
+	if (!validated.ok) throw new Error("Kling's draft does not validate.");
+	expect(buildDerivedVideoBody(server, validated.draft).input).toEqual({
+		duration: 3,
+		image_urls: ["https://frames.example.com/a.png"],
+		resolution: "720p",
+	});
+});

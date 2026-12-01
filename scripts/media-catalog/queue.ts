@@ -110,13 +110,25 @@ export function composerRow({
 	combinations,
 	cells,
 	frames,
+	fixed = {},
 }: QueueRow<VideoQueueOperation>): VideoComposerRow {
+	// A fixed frame field never reaches the browser's cells (G8, decision 8): the composer reads
+	// only the fields it offers, and the server merges the fixed values back before it checks a cell.
+	const kept = cells?.fields.filter((wire) => !Object.hasOwn(fixed, wire)) ?? [];
+	const offered = [
+		...new Map(
+			(cells?.offered ?? []).map((cell) => {
+				const picked = Object.fromEntries(kept.map((wire) => [wire, cell[wire]]));
+				return [canonicalJson(picked), picked];
+			}),
+		).values(),
+	];
 	return {
 		key,
 		prompt,
 		fields,
 		combinations,
-		...(cells && { cells: { fields: cells.fields, offered: cells.offered } }),
+		...(cells && kept.length && { cells: { fields: kept, offered } }),
 		// The composer names each frame field by its slot; the role's quote stays on the server.
 		...(frames && { frames: frames.map(({ quote: _quote, ...slot }) => slot) }),
 	};

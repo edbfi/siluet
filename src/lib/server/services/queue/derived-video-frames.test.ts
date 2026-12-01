@@ -408,3 +408,132 @@ describe("the framing statement", () => {
 		expect(derivedVideoWording(text).framing).toBeNull();
 	});
 });
+
+describe("T5: the input-following rows without a ratio", () => {
+	const rowFor = (model: string, op: VideoQueueOperation) => {
+		const found = videoQueueRowFor({ ...keyOf(op), model });
+		if (!found) throw new Error(`${model} ${op} does not queue.`);
+		return found;
+	};
+	const draftFor = (
+		model: string,
+		op: VideoQueueOperation,
+		options: Record<string, unknown>,
+		prompt: string,
+		frames = framesFor(op),
+	) => ({
+		draft: { ...createDerivedVideoDraft(rowFor(model, op), prompt, frames), options },
+		operationKey: { ...keyOf(op), model },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	const reviewOf = async (request: ReturnType<typeof draftFor>) => {
+		if (!runtime) throw new Error("No runtime.");
+		const parsed = parseDerivedVideoRequest(request, "review");
+		if (!parsed) throw new Error("unparsed");
+		return runtime.queue.review("owner", parsed);
+	};
+
+	test("the D4 acknowledgement on the three closed-absent rows; Turbo is declared", async () => {
+		runtime = await open();
+		for (const [model, op, options] of [
+			[
+				"pixverse-v6-max",
+				"first-frame-to-video",
+				{ audio: false, duration: 5, resolution: "540p" },
+			],
+			["kling-4.0-flash", "first-frame-to-video", { duration: 5 }],
+			[
+				"seedance-2.5-flash",
+				"first-and-last-frame-to-video",
+				{ duration: 5, generate_audio: false, resolution: "720p" },
+			],
+		] as const) {
+			const review = await reviewOf(draftFor(model, op, options, prompt));
+			if (!("token" in review)) throw new Error(`${model}: ${JSON.stringify(review)}`);
+			expect([model, review.requiresAcknowledgement]).toEqual([model, true]);
+			// Without the acknowledgement, a click sends nothing.
+			const click = parseDerivedVideoRequest(
+				{ ...draftFor(model, op, options, prompt), token: review.token, acceptUnknown: true },
+				"submit",
+			);
+			expect(await runtime.queue.submit("owner", click as never)).toEqual({ error: "invalid" });
+		}
+		const turbo = await reviewOf(
+			draftFor("h3-max-turbo", "first-frame-to-video", { duration: 5, resolution: "768p" }, prompt),
+		);
+		expect("token" in turbo && turbo.requiresAcknowledgement).toBe(false);
+		expect(posts).toEqual([]);
+	});
+
+	test("fixed values are sent: Seedance's auto and Kling's 720p; a fixed wire never takes an error", async () => {
+		runtime = await open();
+		const seedance = await reviewOf(
+			draftFor(
+				"seedance-2.5-flash",
+				"first-frame-to-video",
+				{ duration: 5, generate_audio: false, resolution: "480p" },
+				prompt,
+			),
+		);
+		if (!("token" in seedance)) throw new Error("No Review.");
+		expect(seedance.preview.input).toMatchObject({ aspect_ratio: "auto", resolution: "480p" });
+		const kling = await reviewOf(
+			draftFor("kling-4.0-flash", "first-frame-to-video", { duration: 5 }, prompt),
+		);
+		if (!("token" in kling)) throw new Error("No Review.");
+		expect(kling.preview.input).toMatchObject({ resolution: "720p", duration: 5 });
+		// The fixed wire is not the creator's to send.
+		const sent = await reviewOf(
+			draftFor(
+				"kling-4.0-flash",
+				"first-frame-to-video",
+				{ duration: 5, resolution: "720p" },
+				prompt,
+			),
+		);
+		expect("token" in sent).toBe(false);
+		expect(posts).toEqual([]);
+	});
+
+	test("Kling's blank prompt is left out of the body and the preview; a whitespace-only one is blank", async () => {
+		runtime = await open();
+		for (const blank of ["", "   "]) {
+			const review = await reviewOf(
+				draftFor("kling-4.0-flash", "first-frame-to-video", { duration: 5 }, blank),
+			);
+			if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
+			expect(review.preview.input).not.toHaveProperty("prompt");
+		}
+		// Turbo's prompt stays required.
+		const turbo = await reviewOf(
+			draftFor("h3-max-turbo", "first-frame-to-video", { duration: 5, resolution: "768p" }, "  "),
+		);
+		expect("token" in turbo).toBe(false);
+		expect(posts).toEqual([]);
+	});
+
+	test("Turbo's frames are redacted by slot metadata, though its image_urls has no uri format", async () => {
+		runtime = await open();
+		const review = await reviewOf(
+			draftFor(
+				"h3-max-turbo",
+				"first-and-last-frame-to-video",
+				{ duration: 5, resolution: "768p" },
+				prompt,
+			),
+		);
+		if (!("token" in review)) throw new Error("No Review.");
+		const text = JSON.stringify(review);
+		for (const secret of ["frame-secret-start", "frame-secret-end", "boat-start", "boat-end"])
+			expect(text).not.toContain(secret);
+		expect(review.preview.input.image_urls).toEqual([
+			"[Starting frame URL hidden]",
+			"[Ending frame URL hidden]",
+		]);
+		expect(review.wording.framing).toContain(
+			"At 768p, Siluet expects a starting frame between 2:5 and 5:2",
+		);
+	});
+});

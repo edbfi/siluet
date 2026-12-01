@@ -58,6 +58,16 @@ const videoOperations = new Set([
 export function videoQualifiedClasses(
 	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
 ): readonly string[] {
+	if (operations === derivedVerifiedOperations) {
+		registeredVideoClasses ??= videoClassesOf(operations);
+		return registeredVideoClasses;
+	}
+	return videoClassesOf(operations);
+}
+// The registered representatives' classes, read once.
+let registeredVideoClasses: readonly string[] | undefined;
+
+function videoClassesOf(operations: readonly DerivedVerifiedOperation[]): readonly string[] {
 	const registered = operations
 		.filter(({ key }) => videoOperations.has(key.operation))
 		.flatMap(({ classes }) => classes);

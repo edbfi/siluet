@@ -194,8 +194,8 @@ describe("holds", () => {
 		expect(frameCells(row("h3-max-turbo"), "text-to-video").cells).toHaveLength(3 * 6);
 	});
 	test("holds apply to text-to-video and, from G8, the frame operations only", () => {
-		for (const model of ["pixverse-v6-max", "seedance-1.0-pro"]) {
-			// G8 T4: their first frame has no frame record yet, so the frame hold takes it.
+		for (const model of ["seedance-1.0-pro", "runway-gen-4.5"]) {
+			// G8: their first frame has no frame record, so the frame hold takes it.
 			expect(holds(row(model), "first-frame-to-video")).toEqual({ frame: holdSentences.frame });
 			const injected = withOutput(model, "first-frame-to-video");
 			const [key] = keyItems(

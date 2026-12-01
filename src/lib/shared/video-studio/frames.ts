@@ -57,15 +57,30 @@ export type AreaTier = {
 export type LabelNote = { readonly model: string; readonly tier: string } & StatedSource;
 
 /**
+ * Where a frame record's quote stands: a reviewed docs page at its SHA-256, as page-reviews.json
+ * records it under `following`, or a field's description in the row's catalog or REST schema at
+ * that schema's SHA-256.
+ */
+export type FrameEvidence =
+	| (StatedSource & { readonly kind: "page"; readonly sha256: string })
+	| {
+			readonly kind: "schema";
+			readonly source: "catalog" | "rest";
+			readonly field: string;
+			readonly sha256: string;
+			readonly quote: string;
+	  };
+
+/**
  * A frame operation whose output follows its starting frame (G8, decision 4): its source quotes
- * that, bound by URL and SHA-256. Its tiers are offered within their shape bound. `auto` is the
- * row's words where its `auto` or `adaptive` value follows the input image; without them those
- * values stay unknown on the frame operation.
+ * that, bound by SHA-256. Its tiers are offered within their shape bound. `auto` is the row's words
+ * where its `auto` or `adaptive` value follows the input image; without them those values stay
+ * unknown on the frame operation.
  */
 export type InputFollowing = {
 	readonly model: string;
 	readonly operations: readonly string[];
-	readonly source: StatedSource & { readonly sha256: string };
+	readonly source: FrameEvidence;
 	readonly auto?: string;
 };
 
@@ -77,24 +92,72 @@ export type InputFollowing = {
 export type ExplicitRatio = {
 	readonly model: string;
 	readonly operations: readonly string[];
-	readonly source: StatedSource & { readonly sha256: string };
+	readonly source: FrameEvidence;
 };
 
-const h3MaxDocs = {
-	url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+const docsPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
+	kind: "page",
+	url: `https://docs.poyo.ai/api-manual/video-series/${slug}.md`,
 	accessedAt: "2026-11-30",
-	sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
-};
+	sha256,
+	quote,
+});
+const both = ["first-frame-to-video", "first-and-last-frame-to-video"];
+const first = ["first-frame-to-video"];
 
 /** Frame operations quoted as following their starting frame, each with its source. */
 export const inputFollowing: readonly InputFollowing[] = [
 	{
 		model: "h3-max",
-		operations: ["first-frame-to-video", "first-and-last-frame-to-video"],
+		operations: both,
+		source: docsPage(
+			"h3-max",
+			"41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			"Image mode follows the starting image; do not pass `aspect_ratio`.",
+		),
+	},
+	// G8 T5: the frame rows without a ratio.
+	{
+		model: "h3-max-turbo",
+		operations: both,
+		source: docsPage(
+			"h3-max-turbo",
+			"a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			"Image-guided generation follows the first image's aspect ratio.",
+		),
+	},
+	{
+		model: "pixverse-v6-max",
+		operations: first,
+		source: docsPage(
+			"pixverse-v6-max",
+			"9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			"The output follows the image, so do not send `aspect_ratio`.",
+		),
+	},
+	{
+		model: "kling-4.0-flash",
+		operations: first,
 		source: {
-			...h3MaxDocs,
-			quote: "Image mode follows the starting image; do not pass `aspect_ratio`.",
+			kind: "schema",
+			source: "rest",
+			field: "aspect_ratio",
+			sha256: "342ad3332db12a8c5c7ad0404480f17e1919dd3d7ea9529b7dcee33a47708397",
+			quote: "those modes follow the aspect ratio of the starting frame",
 		},
+	},
+	{
+		model: "seedance-2.5-flash",
+		operations: both,
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: "d357039429b5bd9a6d57297e3a09d07d878300426ac0c9ae0fa19211d0723b86",
+			quote:
+				"Use auto when image_urls is provided; the output then follows the aspect ratio of the first frame.",
+		},
+		auto: "Use auto when image_urls is provided; the output then follows the aspect ratio of the first frame.",
 	},
 ];
 
@@ -298,7 +361,7 @@ export type FrameBasis =
 	| { readonly kind: "explicit" }
 	| { readonly kind: "label"; readonly note?: LabelNote }
 	/** An input-following frame operation's tier, offered within its stated shape (G8). */
-	| { readonly kind: "following"; readonly source: StatedSource; readonly shape: string };
+	| { readonly kind: "following"; readonly source: FrameEvidence; readonly shape: string };
 
 const lower = (value: unknown) => String(value).toLowerCase();
 
