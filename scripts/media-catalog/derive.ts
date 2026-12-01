@@ -974,12 +974,16 @@ export function deriveRow(
 		for (const operation of row.operations) {
 			const reasons = perOperation.get(operation) as string[];
 			if (reasons.length) continue;
-			// A construct-less rule's smallest value stands for a field whose schema states none.
+			// A construct-less rule's smallest value stands for a field whose schema states none, and
+			// a rule's exact item count for an array's length (G8).
 			const floors = Object.fromEntries(
 				rules
 					.filter((rule) => rule.field !== null && bindsTarget(rule, { model, operation }))
 					.flatMap((rule) => {
-						const least = rule.minimum ?? rule.values?.[0];
+						const least =
+							rule.items !== undefined
+								? Array.from({ length: rule.items }, (_, i) => `https://media.example/${i}.png`)
+								: (rule.minimum ?? rule.values?.[0]);
 						return least === undefined ? [] : [[rule.field as string, least]];
 					}),
 			);
@@ -1468,8 +1472,8 @@ type DispositionContext = {
 	description: string;
 	catalogSha: Map<string, string>;
 	projected: Pick<RowSources, "models" | "schemas">;
-	exclusions: readonly { model: string; schemaSha256: string; quote: string }[];
-	overrides: readonly { model: string; schemaSha256: string; quote: string }[];
+	exclusions: readonly { model: string; operation: string; schemaSha256: string; quote: string }[];
+	overrides: readonly { model: string; operation: string; schemaSha256: string; quote: string }[];
 	notes: readonly ReferenceNote[];
 	operations: Readonly<Record<string, readonly string[]>>;
 	rules: readonly ReviewedRule[];
@@ -1518,7 +1522,12 @@ function dispositionProblems(
 				);
 			else if (rule.items !== undefined && rule.field)
 				problems.push(
-					...itemProblems(rule, rule.items, rule.field, { label, path, catalogSha, roleNotes }),
+					...itemProblems(rule, rule.items, rule.field, scope, {
+						label,
+						path,
+						catalogSha,
+						roleNotes,
+					}),
 				);
 		}
 		return problems;
@@ -1552,30 +1561,40 @@ function dispositionProblems(
 		return problems;
 	}
 	if (disposition.applies.to !== "narrowed") return problems;
+	const scope = disposition.operations;
 	for (const model of disposition.applies.models) {
-		const bound = [...exclusions, ...overrides].some(
-			(exclusion) =>
-				exclusion.model === model &&
-				models.has(model) &&
-				exclusion.schemaSha256 === catalogSha.get(model) &&
-				description.includes(exclusion.quote),
-		);
-		if (!bound)
-			problems.push(
-				`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
+		// A scoped narrowing needs the model's exclusion or override on each operation it scopes.
+		const targets = scope
+			? scope.filter((operation) => operations[model]?.includes(operation))
+			: [undefined];
+		for (const operation of targets) {
+			const bound = [...exclusions, ...overrides].some(
+				(exclusion) =>
+					exclusion.model === model &&
+					(operation === undefined || exclusion.operation === operation) &&
+					models.has(model) &&
+					exclusion.schemaSha256 === catalogSha.get(model) &&
+					description.includes(exclusion.quote),
 			);
+			if (!bound)
+				problems.push(
+					`${label} ${path}: ${model}${operation ? ` ${operation}` : ""} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
+				);
+		}
 	}
 	return problems;
 }
 
 /**
  * Whether a rule's exact item count on a frame wire equals the slots each bound model's role note
- * types on that wire, for each frame operation the rule binds (G8).
+ * types on that wire, for each frame operation the rule binds, or else its disposition scopes
+ * (G8). A count that binds no frame operation is a problem.
  */
 function itemProblems(
 	rule: ReviewedRule,
 	items: number,
 	wire: string,
+	scope: readonly string[] | undefined,
 	{
 		label,
 		path,
@@ -1583,9 +1602,12 @@ function itemProblems(
 		roleNotes,
 	}: Pick<DispositionContext, "label" | "path" | "catalogSha" | "roleNotes">,
 ) {
+	const frames = (rule.operations ?? scope ?? []).filter(isFrameOperation);
+	if (!frames.length)
+		return [`${label} ${path}: ${rule.id} states an item count but binds no frame operation`];
 	const problems: string[] = [];
 	for (const model of rule.models ?? [rule.model])
-		for (const operation of (rule.operations ?? []).filter(isFrameOperation)) {
+		for (const operation of frames) {
 			const typed = roleNotes
 				.filter(
 					(note) =>

@@ -612,7 +612,8 @@ export function validateInput(schema: Schema, body: Body, binding: Binding = {})
 		if (rule.field === null) {
 			const error = rule.check(body, body);
 			if (error) errors.push(`input ${error}`);
-		} else if (has(body, rule.field)) {
+		} else if (has(body, rule.field) || rule.items !== undefined) {
+			// An exact item count also refuses a missing field (G8).
 			const error = rule.check(body[rule.field], body);
 			if (error) errors.push(`${rule.field} ${error}`);
 		}

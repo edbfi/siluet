@@ -377,6 +377,63 @@ describe("H3 Max frames send nothing on a refused request", () => {
 	});
 });
 
+describe("Flux 3's frame IDs send exactly their image count", () => {
+	const options = { aspect_ratio: "21:9", duration: 5, resolution: "720p", sound: true };
+	const fluxRequest = (
+		model: string,
+		op: VideoQueueOperation,
+		frames: string[],
+		token?: string,
+	) => {
+		const key = { ...keyOf(op), model };
+		const row = videoQueueRowFor(key);
+		if (!row) throw new Error(`${model} ${op} does not queue.`);
+		return {
+			// The draft carries the frames as given, not fitted to the row's slots.
+			draft: { ...createDerivedVideoDraft(row, prompt, frames), options, frames },
+			operationKey: key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: token !== undefined,
+			...(token !== undefined && { token }),
+		};
+	};
+	const third = "https://images.example.org/boat-middle.png";
+	for (const [model, op, count] of [
+		["flux-3/image-to-video", "first-frame-to-video", 1],
+		["flux-3/first-last-frame-to-video", "first-and-last-frame-to-video", 2],
+	] as const)
+		test(`${model} sends ${count} image_urls and refuses any other count with zero POSTs`, async () => {
+			runtime = await open();
+			const queue = runtime.queue;
+			for (const frames of [[], [startUrl], [startUrl, endUrl], [startUrl, endUrl, third]]) {
+				if (frames.length === count) continue;
+				const parsed = parseDerivedVideoRequest(fluxRequest(model, op, frames), "review");
+				const result = parsed ? await queue.review("owner", parsed) : null;
+				expect([model, frames.length, !!result && "token" in result]).toEqual([
+					model,
+					frames.length,
+					false,
+				]);
+			}
+			expect(posts).toEqual([]);
+			const sent = [startUrl, endUrl].slice(0, count);
+			const parsed = parseDerivedVideoRequest(fluxRequest(model, op, sent), "review");
+			if (!parsed) throw new Error("unparsed");
+			const reviewed = await queue.review("owner", parsed);
+			if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
+			const click = parseDerivedVideoRequest(
+				fluxRequest(model, op, sent, reviewed.token),
+				"submit",
+			);
+			expect(reviewed.requiresAcknowledgement).toBe(false);
+			expect(await queue.submit("owner", click as never)).toHaveProperty("jobId");
+			expect(posts).toHaveLength(1);
+			expect((posts[0] as { model: string; input: { image_urls: string[] } }).model).toBe(model);
+			expect((posts[0] as { input: { image_urls: string[] } }).input.image_urls).toEqual(sent);
+		});
+});
+
 describe("the framing statement", () => {
 	test("Review binds it at the chosen tier: 768p's 2:5 to 5:2 and 480p's 1:4 to 4:1", async () => {
 		runtime = await open();

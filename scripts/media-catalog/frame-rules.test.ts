@@ -12,6 +12,7 @@ import {
 	reviewedOverrides,
 	reviewedRules,
 } from "../../src/lib/shared/media-catalog/rules";
+import { validateBody } from "../../src/lib/shared/media-catalog/schema";
 import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import { coverage, optionObligations } from "./coverage";
 import {
@@ -25,6 +26,7 @@ import {
 	type RowSources,
 	staleBindings,
 } from "./derive";
+import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-ec73207.json";
 
@@ -242,6 +244,21 @@ describe("qualifier dispositions scoped to the operations their clause names", (
 		]);
 		expect(qualifierProblems()).toEqual([]);
 	});
+
+	test("a scoped narrowing needs each model's exclusion on each operation it scopes", () => {
+		const problems = qualifierProblems({
+			exclusions: reviewedFieldExclusions.filter((entry) => !isFrameOperation(entry.operation)),
+		});
+		expect(problems).toEqual([
+			`catalog+rest 9964baaeadb1 properties/kling_elements: kling-o3/4K ${flf} has no exclusion quoting "Only allowed in \`reference-to-video\`"`,
+			`catalog+rest 9964baaeadb1 properties/kling_elements: kling-o3/4K ${ff} has no exclusion quoting "Only allowed in \`reference-to-video\`"`,
+			`catalog+rest 9964baaeadb1 properties/kling_elements: kling-o3/pro ${flf} has no exclusion quoting "Only allowed in \`reference-to-video\`"`,
+			`catalog+rest 9964baaeadb1 properties/kling_elements: kling-o3/pro ${ff} has no exclusion quoting "Only allowed in \`reference-to-video\`"`,
+			`catalog+rest 9964baaeadb1 properties/kling_elements: kling-o3/standard ${flf} has no exclusion quoting "Only allowed in \`reference-to-video\`"`,
+			`catalog+rest 9964baaeadb1 properties/kling_elements: kling-o3/standard ${ff} has no exclusion quoting "Only allowed in \`reference-to-video\`"`,
+			`catalog+rest fdc2e5aebec6 properties/resolution: hailuo-02-pro ${ff} has no exclusion quoting "(hailuo-02 image-to-video only)"`,
+		]);
+	});
 });
 
 const frameRule = (id: string) => {
@@ -360,6 +377,70 @@ describe("frame rules", () => {
 				() =>
 					`catalog+rest ${fluxHash.slice(0, 12)} properties/image_urls: flux-3/first-last-frame-to-video ${flf} has 0 image_urls slots in its role note, not 2`,
 			),
+		);
+	});
+
+	test("Flux 3's pinned schemas take exactly its frame count, and refuse a missing image_urls", () => {
+		const images = (count: number) =>
+			count
+				? { image_urls: Array.from({ length: count }, (_, i) => `https://e.test/${i}.png`) }
+				: {};
+		for (const [model, operation, count] of [
+			["flux-3/image-to-video", ff, 1],
+			["flux-3/first-last-frame-to-video", flf, 2],
+		] as const) {
+			// Derivation's minimal request sends the count, so the row stays queue-eligible.
+			expect([model, row(model).pending]).toEqual([model, []]);
+			const schemas = rowSchemas(row(model));
+			const refused = `image_urls must hold exactly ${count} image${count === 1 ? "" : "s"}`;
+			for (const sent of [0, 1, 2, 3]) {
+				const errors = validateBody(
+					schemas,
+					{ prompt: "A heron", ...images(sent) },
+					reviewedRules,
+					{
+						model,
+						operation,
+					},
+				);
+				expect([model, sent, errors.includes(`catalog: ${refused}`)]).toEqual([
+					model,
+					sent,
+					sent !== count,
+				]);
+				expect([model, sent, errors.includes(`API: ${refused}`)]).toEqual([
+					model,
+					sent,
+					sent !== count,
+				]);
+				if (sent === count) expect(errors).toEqual([]);
+			}
+		}
+	});
+
+	test("a count rule must bind a frame operation, by its own operations or its disposition's", () => {
+		const i2v = frameRule("flux-3/image-to-video-image-urls-catalog");
+		const swap = (next: typeof i2v) =>
+			qualifierProblems({ rules: reviewedRules.map((rule) => (rule === i2v ? next : rule)) });
+		expect(swap({ ...i2v, operations: undefined })).toEqual([]);
+		expect(swap({ ...i2v, operations: undefined, items: 2 })).toEqual([
+			`catalog+rest ${fluxHash.slice(0, 12)} properties/image_urls: flux-3/image-to-video ${ff} has 1 image_urls slot in its role note, not 2`,
+		]);
+		const text = { ...i2v, operations: ["text-to-video"] };
+		const scope = qualifierDispositions.map((entry) =>
+			entry.schemaSha256 === fluxHash &&
+			entry.applies.to === "ruled" &&
+			entry.applies.models.includes("flux-3/image-to-video")
+				? { ...entry, operations: ["text-to-video"] }
+				: entry,
+		);
+		expect(
+			qualifierProblems({
+				rules: reviewedRules.map((rule) => (rule === i2v ? text : rule)),
+				dispositions: scope,
+			}),
+		).toContain(
+			`catalog+rest ${fluxHash.slice(0, 12)} properties/image_urls: flux-3/image-to-video-image-urls-catalog states an item count but binds no frame operation`,
 		);
 	});
 
