@@ -44,6 +44,9 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 		"Siluet cannot read this model's output format option yet",
 	],
 	[/^no prompt field$/, "Poyo.ai's schema has no prompt field for it"],
+	[/^role not quoted$/, "Poyo.ai does not say which frame each image sets"],
+	[/^role not quoted: one image$/, "Poyo.ai names a starting frame only beside an ending frame"],
+	[/^no offered cell$/, "Poyo.ai documents no frame size Gallery can save for it"],
 	[
 		/^it offers no \S+ value Siluet can send$/,
 		"Siluet cannot send any value of one of its options yet",
@@ -103,29 +106,37 @@ export function reviewOnlyReason(
  * the rest are Review-only. A model with a shipped Poyo.ai operation keeps its own entry.
  */
 export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
+	// A shipped operation keeps its own entry; the model's other operations are listed here (G8:
+	// H3 Max's frames).
 	const shipped = new Set<string>(
-		releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
+		releasedOperations
+			.filter(({ key }) => key.provider === "poyo")
+			.map(({ key }) => `${key.model} ${key.operation}`),
 	);
 	const { rows: eligible, pending } = queueProjection(rows);
-	return rows
-		.filter(({ model }) => !shipped.has(model))
-		.map((row) => {
-			const queue = eligible
-				.filter(({ key }) => key.model === row.model)
-				.map(({ key }) => key.operation);
-			return {
+	return rows.flatMap((row) => {
+		const operations = row.operations.filter(
+			(operation) => !shipped.has(`${row.model} ${operation}`),
+		);
+		if (!operations.length) return [];
+		const queue = eligible
+			.filter(({ key }) => key.model === row.model)
+			.map(({ key }) => key.operation);
+		return [
+			{
 				model: row.model,
 				media: row.media as ReviewOnlyRow["media"],
-				operations: row.operations,
+				operations,
 				...(queue.length && { queue }),
 				// The first operation outside the queue names the reason, in the row's own order.
 				reason: reviewOnlyReason(
-					row,
+					{ ...row, operations },
 					pending.filter((entry) => entry.model === row.model),
 					queue,
 				),
-			};
-		});
+			},
+		];
+	});
 }
 
 /** Canonical compact JSON, with the one final newline the repository's hooks expect. */

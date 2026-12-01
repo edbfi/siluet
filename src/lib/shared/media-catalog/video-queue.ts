@@ -3,20 +3,26 @@
 // (`providers/poyo/video-queue.json`), whose contract digests the deriver took before this one was
 // stripped. The deriver never imports it. H3 Max keeps its registry descriptor.
 import type { OfferedCells } from "../video-studio/cells";
+import type { FrameSlot } from "./frame-roles";
 import projection from "./poyo-video-queue.json";
-import { type QueueKey, type QueueRow, sameQueueKey } from "./queue-row";
+import { type QueueKey, type QueueRow, sameQueueKey, type VideoQueueOperation } from "./queue-row";
 
-/** A derived text-to-video row, as the server's Queue path reads it. */
-export type VideoQueueRow = QueueRow<"text-to-video">;
+/** A derived video row, text or frames, as the server's Queue path reads it. */
+export type VideoQueueRow = QueueRow<VideoQueueOperation>;
 
 /** A row's offered frame cells, as the composer reads them; held cells stay on the server. */
 export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {
 	readonly held?: OfferedCells["held"];
 };
 
-/** A derived text-to-video row, as the video composer reads it. */
-export type VideoComposerRow = Pick<VideoQueueRow, "key" | "prompt" | "fields" | "combinations"> & {
+/** A derived video row, as the video composer reads it: with its frame slots on a frame row. */
+export type VideoComposerRow = Pick<
+	VideoQueueRow,
+	"key" | "prompt" | "fields" | "combinations" | "following"
+> & {
 	readonly cells?: ComposerCells;
+	/** A frame row's slot roles in order; the wires, indexes and quotes stay on the server. */
+	readonly frames?: readonly Pick<FrameSlot, "role">[];
 };
 
 /** A projection of video rows: the pinned revision, its publication time and the rows. */

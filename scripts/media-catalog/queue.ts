@@ -8,7 +8,13 @@
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
-import type { QueueProjection, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
+import {
+	isVideoQueueOperation,
+	type QueueProjection,
+	type QueueRow,
+	type VideoQueueOperation,
+	videoQueueOperations,
+} from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import type { Schema } from "../../src/lib/shared/media-catalog/schema";
 import type { VideoComposerRow } from "../../src/lib/shared/media-catalog/video-queue";
@@ -20,18 +26,21 @@ export { imagePromptEnvelope, queueRow } from "./queue-build";
 
 /**
  * The operations the projection offers: text-to-image (G4), reference edits (G5), background
- * removal (G6) and text-to-video (G7).
+ * removal (G6), text-to-video (G7) and the frame operations (G8).
  */
 const operations = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
-	"text-to-video",
+	...videoQueueOperations,
 ] as const;
-const video = (row: { key: { operation: string } }) => row.key.operation === "text-to-video";
-// Each released Poyo.ai model keeps its reviewed descriptor and shipped Queue path.
-const verified = new Set<string>(
-	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
+const video = (row: { key: { operation: string } }) => isVideoQueueOperation(row.key.operation);
+// Each released Poyo.ai operation keeps its reviewed descriptor and shipped Queue path; the
+// model's other operations derive (G8: H3 Max's frames beside its shipped text).
+const released = new Set<string>(
+	releasedOperations
+		.filter(({ key }) => key.provider === "poyo")
+		.map(({ key }) => `${key.model} ${key.operation}`),
 );
 const queueing = new Set(queueingD4);
 
@@ -42,14 +51,10 @@ export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 	const eligible: BuiltQueueRow[] = [];
 	const pending: PendingQueueRow[] = [];
 	for (const row of rows) {
-		if (
-			(row.media !== "image" && row.media !== "video") ||
-			!queueing.has(row.d4.d4) ||
-			verified.has(row.model)
-		)
-			continue;
+		if ((row.media !== "image" && row.media !== "video") || !queueing.has(row.d4.d4)) continue;
 		for (const operation of operations) {
-			if (!row.operations.includes(operation)) continue;
+			if (!row.operations.includes(operation) || released.has(`${row.model} ${operation}`))
+				continue;
 			const made = queueRow(row, operation);
 			if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
 			else eligible.push(made);
@@ -74,12 +79,12 @@ export function renderQueue(rows?: DerivedRow[]) {
 	return `${canonicalJson(projection)}\n`;
 }
 
-function videoProjection(rows?: DerivedRow[]): QueueProjection<"text-to-video"> {
+function videoProjection(rows?: DerivedRow[]): QueueProjection<VideoQueueOperation> {
 	const { revision, publishedAt, rows: eligible } = queueProjection(rows);
 	return {
 		revision,
 		publishedAt,
-		rows: eligible.filter(video).map(shippedRow) as QueueProjection<"text-to-video">["rows"],
+		rows: eligible.filter(video).map(shippedRow) as QueueProjection<VideoQueueOperation>["rows"],
 	};
 }
 
@@ -89,8 +94,9 @@ export function renderVideoQueue(rows?: DerivedRow[]) {
 }
 
 /**
- * A server row as the browser's composer reads it: its key, prompt, fields, combinations and
- * offered cells. The held cells, Save limit, D4 state, fixed values, rate keys and contract digest
+ * A server row as the browser's composer reads it: its key, prompt, fields, combinations, offered
+ * cells, a frame row's slot roles, and whether it follows its starting frame. The held cells,
+ * Save limit, D4 state, fixed values, rate keys and contract digest
  * stay on the server; the digest was taken over the whole row.
  */
 export function composerRow({
@@ -99,13 +105,31 @@ export function composerRow({
 	fields,
 	combinations,
 	cells,
-}: QueueRow<"text-to-video">): VideoComposerRow {
+	frames,
+	following,
+	fixed = {},
+}: QueueRow<VideoQueueOperation>): VideoComposerRow {
+	// A fixed frame field never reaches the browser's cells (G8, decision 8): the composer reads
+	// only the fields it offers, and the server merges the fixed values back before it checks a cell.
+	const kept = cells?.fields.filter((wire) => !Object.hasOwn(fixed, wire)) ?? [];
+	const offered = [
+		...new Map(
+			(cells?.offered ?? []).map((cell) => {
+				const picked = Object.fromEntries(kept.map((wire) => [wire, cell[wire]]));
+				return [canonicalJson(picked), picked];
+			}),
+		).values(),
+	];
 	return {
 		key,
 		prompt,
 		fields,
 		combinations,
-		...(cells && { cells: { fields: cells.fields, offered: cells.offered } }),
+		...(cells && kept.length && { cells: { fields: kept, offered } }),
+		// The composer names each frame field by its role; the wire, index and quote stay on the server.
+		...(frames && { frames: frames.map(({ role }) => ({ role })) }),
+		// Whether the clip follows its starting frame sets the composer's framing note.
+		...(following && { following }),
 	};
 }
 

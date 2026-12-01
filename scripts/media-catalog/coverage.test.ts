@@ -23,6 +23,7 @@ import {
 	tally,
 } from "./coverage";
 import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
+import { holdSentences } from "./holds";
 import { pickerRows } from "./picker";
 import { verifiedOptions as optionsOf } from "./verified";
 
@@ -103,8 +104,8 @@ test("the tag-blocking count matches the ledger", () => {
 	const shipped = keys.filter((key) => key.verified);
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
-	// derived path.
-	expect(shipped).toHaveLength(17);
+	// derived path, and from G8 h3-max's two frame operations.
+	expect(shipped).toHaveLength(19);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -125,9 +126,66 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(result.blocking.unsupportedWithoutEvidence).toBe(0);
 	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
+	const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
+	// G8: every frame key without a frame record is held by the frame hold (question 11); H3 Max's
+	// two are verified and each queued frame key is contract-covered.
+	const heldFrames = result.items.filter(
+		(item) =>
+			item.option === undefined &&
+			item.provider === "poyo" &&
+			frameOperations.includes(item.operation),
+	);
+	expect(heldFrames).toHaveLength(90);
+	expect(
+		heldFrames.filter((item) => item.state !== "unknown").map(({ model, state }) => [model, state]),
+	).toEqual(
+		[
+			["h3-max", "verified"],
+			["h3-max", "verified"],
+			// T5: the input-following rows without a ratio.
+			["h3-max-turbo", "contract-covered"],
+			["h3-max-turbo", "contract-covered"],
+			// Kling 1.6's number class and Kling 4.0's schema keep their keys pending (R), not held.
+			["kling-1.6/pro", "pending"],
+			["kling-1.6/pro", "pending"],
+			["kling-1.6/standard", "pending"],
+			["kling-4.0", "pending"],
+			["kling-4.0", "pending"],
+			["kling-4.0-flash", "contract-covered"],
+			["pixverse-v6-max", "contract-covered"],
+			["seedance-2.5-flash", "contract-covered"],
+			["seedance-2.5-flash", "contract-covered"],
+		]
+			// T6: the 21 input-following keys with a ratio, and T7 the seven explicit-ratio keys.
+			.concat(
+				[
+					...["gemini-omni-1.1-flash", "gemini-omni-1.1-flash"],
+					...["gemini-omni-1.2-flash", "gemini-omni-1.2-flash"],
+					...["seedance-1.5-pro", "seedance-1.5-pro", "seedance-2"],
+					...["flux-3-max/image-to-video", "flux-3-max/image-to-video"],
+					"flux-3/first-last-frame-to-video",
+					"flux-3/image-to-video",
+					...["ltx-2.5-fast", "ltx-2.5-fast", "ltx-2.5-pro", "ltx-2.5-pro"],
+					"seedance-2",
+					...["seedance-2-fast", "seedance-2-fast", "seedance-2-mini", "seedance-2-mini"],
+					"veo3.1-fast",
+					"veo3.1-quality",
+					...["wan2.7-image-to-video", "wan2.7-image-to-video"],
+					...["wan3.0-image-to-video", "wan3.0-image-to-video"],
+					...["wan3.0-prime-image-to-video", "wan3.0-prime-image-to-video"],
+				].map((model) => [model, "contract-covered"]),
+			)
+			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+	);
+	expect(heldFrames.every((item) => item.state !== "unknown" || item.question === 11)).toBe(true);
 	expect(
 		result.items
-			.filter((item) => item.option === undefined && item.state === "unknown")
+			.filter(
+				(item) =>
+					item.option === undefined &&
+					item.state === "unknown" &&
+					!frameOperations.includes(item.operation),
+			)
 			.map(({ model, operation, question }) => [model, operation, question]),
 	).toEqual([
 		...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
@@ -148,10 +206,21 @@ test("the tag-blocking count matches the ledger", () => {
 	]);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
 	// tests 2 and 6), from T7 and T8 when their keys queue, and H3 Max's stated 2200 × 942.
-	// G13b offers kling-4.0-image's 8K, so no image value is an envelope item any more.
-	expect(result.blocking.envelope).toBe(15);
+	// G13b offers kling-4.0-image's 8K, so no image value is an envelope item any more. G8 T6:
+	// the stated text-mode frames over the caps on Flux 3's and LTX Fast's frame keys (8 each) and
+	// Seedance 2's first frame (3) are held with the envelope (+19). T7: Seedance 2's first and last
+	// frame reads its stated frames as text, three of them over the caps (+3).
+	expect(result.blocking.envelope).toBe(15 + 19 + 3);
 	const envelope = result.items.filter((item) => item.envelope);
-	expect(envelope.filter((item) => item.operation !== "text-to-video")).toEqual([]);
+	const frames = envelope.filter((item) => item.operation !== "text-to-video");
+	expect(frames).toHaveLength(22);
+	expect(
+		frames.filter(
+			(item) =>
+				item.slice === "G8" &&
+				item.reason?.endsWith("(text-mode frame; image mode follows the starting frame)"),
+		),
+	).toHaveLength(19);
 	const video = envelope.filter((item) => item.operation === "text-to-video");
 	expect(
 		video.every(
@@ -239,7 +308,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G7 T7: veo3.1-lite's measured 4k 16:9 frame is held over the caps once its key is covered,
 	// and T8 adds the twelve A1 text cells of flux-3, ltx-2.5-fast and seedance-2 that queue then.
 	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
-	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2);
+	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -252,7 +322,16 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// keys on question 11 (+4), and their six 4k cells without a stated frame leave with their
 	// composer (−6).
 	// G13b: Kling's 8K beyond 1:1 and at auto is question 11, on each queued key (+2).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2);
+	// G8 T3: the wan2.7 image audio_setting exclusions (−2), and the Seedance 2 and Wan 2.7 image
+	// duration rules give six frame durations a documented maximum, so they turn pending (−6).
+	// G8 T4: the frame hold takes the frame keys with no offered cell, so 178 of their items move
+	// from pending to question 11 (+178).
+	// T5: six input-following keys queue; their held items leave question 11 (−8). T6: 21 more
+	// queue, and their held 1080p and above and unquoted auto cells are question 11 (+43 net).
+	// T7: the seven explicit-ratio keys queue; their held items leave question 11 (−8 net).
+	expect(result.blocking.withoutPath).toBe(
+		144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2 - 2 - 6 + 178 - 8 + 43 - 8,
+	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
 	// gpt-image-2*'s (−19).
@@ -267,11 +346,39 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G6b T5: minimax-h3-image's edit qualifies more than 10 references, so its 11–16 tail and
 	// nano-banana-pro-edit's 11–14 leave (−2). T8: ideogram-v4.6-edit qualifies second-role
 	// references, so both Ideogram edits' reference_image_urls items leave (−2).
+	// G8 T3: 40 frame exclusions on pending keys (−40) and 13 single-value frame enums (−13); the
+	// six frame durations the Seedance 2 and Wan 2.7 rules bound join pending (+6).
+	// G8 T4: those 178 held frame items leave pending (−178), and H3 Max's two frame keys are
+	// verified, with their duration and prompt offered and resolution read by its cells (−6).
 	expect(result.blocking.pending).toBe(
-		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16 - 2 - 2,
+		1974 -
+			6 -
+			7 -
+			124 -
+			2 -
+			19 +
+			30 -
+			20 -
+			27 -
+			2 -
+			42 -
+			114 +
+			21 -
+			4 +
+			16 -
+			2 -
+			2 -
+			40 -
+			13 +
+			6 -
+			178 -
+			6 -
+			13 -
+			60 -
+			12,
 	);
 	expect(result.tagBlocking).toBe(
-		2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2 - 2 - 2 + 2,
+		2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2 - 2 - 2 + 2 - 55 - 6 - 21 + 2 - 17,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1050,7 +1157,8 @@ test("Kling rows carry a P3 elements item on each key, but none on the eight nar
 	const video = all.filter((item) => !elements.includes(item));
 	// Each source limits elements to other modes on text-to-video, so the 8 text keys emit none.
 	expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
-	expect(video).toHaveLength(30);
+	// G8 T3: kling-o3's six frame keys and Kling 4.0 Flash's first frame narrow them too.
+	expect(video).toHaveLength(23);
 	expect(
 		video.every(
 			(item) => item.state === "pending" && item.reason === "P3 · character and object elements",
@@ -1207,12 +1315,17 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("G6b's figure: 1928, and without each registration its two items return", () => {
+test("G8's figure: 1873, and without each G6b registration its two items return", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
-	expect(result.tagBlocking).toBe(1928);
-	expect(result.blocking).toMatchObject({ pending: 1670, envelope: 15, withoutPath: 243 });
+	// G8 T3 narrows the frame operations: 1928 → 1873 (pending −47, without a path −8). T4
+	// verifies H3 Max's frames (−6) and the frame hold moves 178 items to question 11: 1867. T5
+	// queues the six input-following keys without a ratio (pending −13, without a path −8): 1846. T6
+	// queues the 21 with a ratio (pending −60, envelope +19, without a path +43): 1848. T7 queues the
+	// seven explicit-ratio keys (pending −12, envelope +3, without a path −8): 1831.
+	expect(result.tagBlocking).toBe(1831);
+	expect(result.blocking).toMatchObject({ pending: 1354, envelope: 37, withoutPath: 440 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1238,7 +1351,7 @@ test("G6b's figure: 1928, and without each registration its two items return", (
 	]);
 });
 
-test("G7's figure so far: 1932 = 1674 pending / 15 envelope / 243 without a path", () => {
+test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 without a path", () => {
 	// The four rows whose bound example output is WebM (omni-flash and the three Veo 3.1 Official
 	// rows) are held: each key moves to question 11 (+4 without a path), their sixteen offered
 	// options return to pending (+16), and their six 4k cells without a stated frame leave (−6).
@@ -1257,15 +1370,16 @@ test("G7's figure so far: 1932 = 1674 pending / 15 envelope / 243 without a path
 	// of the 19 frame- or Save-held keys to question 11.
 	// G6b's registrations leave from here (the test above); without them the figure is G7's.
 	// G13b moves Kling's two 8K items from the envelope to question 11 here too.
+	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
-		envelope: 15,
-		pending: 1674,
-		withoutPath: 243,
+		envelope: 37,
+		pending: 1358,
+		withoutPath: 440,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(g7.tagBlocking).toBe(1932);
+	expect(g7.tagBlocking).toBe(1835);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
@@ -1475,25 +1589,24 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 			]);
 	});
 
-	test("holds stay on text-to-video: later slices keep their own state", () => {
-		for (const model of ["pixverse-v6-max", "seedance-1.0-pro"])
+	test("holds take text-to-video and, from G8 T4, the frame operations: later slices keep their own state", () => {
+		for (const model of ["runway-gen-4.5", "seedance-1.0-pro"])
 			expect(
 				result.items.find(
 					(item) =>
 						item.model === model && item.operation === "first-frame-to-video" && !item.option,
 				),
-			).toMatchObject({ state: "pending", reason: "G8" });
+			).toMatchObject({ state: "unknown", question: 11, reason: holdSentences.frame });
+		const frames = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
 		for (const model of ["grok-imagine", "kling-2.6", "kling-2.5-turbo-pro"])
 			for (const item of result.items.filter(
 				(candidate) =>
-					candidate.model === model && candidate.operation !== "text-to-video" && !candidate.option,
+					candidate.model === model && !frames.includes(candidate.operation) && !candidate.option,
 			))
 				expect(item.question).toBeUndefined();
+		// T5 queues PixVerse's first frame beside its text-to-video.
 		const pixverse = pickerRows(rows).find((entry) => entry.model === "pixverse-v6-max");
-		expect(pixverse).toMatchObject({
-			queue: ["text-to-video"],
-			reason: "Poyo.ai frames are not verified yet (G8)",
-		});
+		expect(pixverse?.queue).toEqual(["text-to-video", "first-frame-to-video"]);
 		expect(pickerRows(rows).find((entry) => entry.model === "kling-1.6/pro")?.reason).toBe(
 			"Poyo.ai does not document this model's video frame size",
 		);
@@ -1506,7 +1619,8 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		const video = elements.filter(
 			(item) => rows.find((row) => row.model === item.model)?.media === "video",
 		);
-		expect(video).toHaveLength(30);
+		// G8 T3 narrows kling-o3's frame keys and Kling 4.0 Flash's first frame (30 → 23).
+		expect(video).toHaveLength(23);
 		expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
 	});
 });

@@ -28,21 +28,26 @@ function rowOf(model: string) {
 	if (!row) throw new Error(`${model} is not a video queue row.`);
 	return row;
 }
-/** The server's whole row, which builds the body. */
-function serverRowOf(model: string) {
-	const row = serverRowFor(keyOf(model));
+/** The server's whole row, which builds the body: text-to-video, or another operation's key. */
+function serverRowOf(model: string, key: QueueKey = keyOf(model)) {
+	const row = serverRowFor(key);
 	if (!row) throw new Error(`${model} is not a server video queue row.`);
 	return row;
 }
 
 test("every projected row starts on an offered cell and sends each frame field explicitly", () => {
 	for (const row of videoQueueRows) {
-		const draft = createDerivedVideoDraft(row, "A kite over dunes");
+		// A frame row's draft carries one public link per slot (G8).
+		const draft = createDerivedVideoDraft(
+			row,
+			"A kite over dunes",
+			row.frames?.map((_, index) => `https://frames.example.com/${index}.png`),
+		);
 		expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
 		const validated = validateDerivedVideoDraft(row, draft);
 		if (!validated.ok) throw new Error(`${row.key.model}: ${JSON.stringify(validated.errors)}`);
 		// The server's whole row accepts the composer's draft unchanged.
-		const server = serverRowOf(row.key.model);
+		const server = serverRowOf(row.key.model, row.key);
 		expect(validateDerivedVideoDraft(server, draft)).toEqual(validated);
 		const body = buildDerivedVideoBody(server, validated.draft);
 		for (const wire of row.cells?.fields ?? []) expect(body.input).toHaveProperty(wire);
@@ -136,4 +141,38 @@ test("a combination the row refuses is disabled, and a choice that refuses anoth
 	const chosen = chooseVideoOption(ltx, long, "fps", 50);
 	expect(chosen.options).toMatchObject({ fps: 50, duration: 6 });
 	expect(chosen.changes).toEqual([{ wire: "duration", from: 12, to: 6 }]);
+});
+
+test("G8: PixVerse's first frame limits the composer's prompt to 2,048 characters, its text to 5,000", () => {
+	const frame = videoQueueRowFor({
+		...keyOf("pixverse-v6-max"),
+		operation: "first-frame-to-video",
+	});
+	if (!frame) throw new Error("PixVerse's first frame does not queue.");
+	expect(rowPromptLimit(frame, "x")).toEqual({ maxCodePoints: 2048, maxBytes: 8192 });
+	expect(rowPromptLimit(rowOf("pixverse-v6-max"), "x")).toEqual({
+		maxCodePoints: 5000,
+		maxBytes: 20000,
+	});
+});
+
+test("G8: Kling 4.0 Flash's first frame takes a blank prompt, and a fixed 720p never reaches the browser", () => {
+	const key = { ...keyOf("kling-4.0-flash"), operation: "first-frame-to-video" } as const;
+	const composer = videoQueueRowFor(key);
+	const server = serverRowFor(key);
+	if (!composer || !server) throw new Error("Kling's first frame does not queue.");
+	expect(composer.cells).toBeUndefined();
+	expect(server.fixed).toEqual({ resolution: "720p" });
+	const draft = createDerivedVideoDraft(composer, "  ", ["https://frames.example.com/a.png"]);
+	for (const row of [composer, server]) {
+		const validated = validateDerivedVideoDraft(row, draft);
+		expect(validated).toMatchObject({ ok: true, draft: { prompt: "" } });
+	}
+	const validated = validateDerivedVideoDraft(server, draft);
+	if (!validated.ok) throw new Error("Kling's draft does not validate.");
+	expect(buildDerivedVideoBody(server, validated.draft).input).toEqual({
+		duration: 3,
+		image_urls: ["https://frames.example.com/a.png"],
+		resolution: "720p",
+	});
 });

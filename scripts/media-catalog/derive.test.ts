@@ -1747,7 +1747,7 @@ describe("reference note fixtures", () => {
 		const row = derived(changed, both);
 		expect(row.catalog).toBe(sha256(canonicalJson(catalogSide)));
 		expect(row.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([row], [], both, [], [], undefined, [])).toEqual([
+		expect(staleBindings([row], [], both, [], [], undefined, [], [], [], [])).toEqual([
 			"fixture image_urls (rest note)",
 		]);
 		expect(derived(restSide, []).references?.order).toEqual({ caveat: true });
@@ -1761,7 +1761,7 @@ describe("reference note fixtures", () => {
 			sources(restSide, both),
 		);
 		expect(removal.references?.order).toEqual({ caveat: true });
-		expect(staleBindings([removal], [], both, [], [], undefined, [])).toEqual([
+		expect(staleBindings([removal], [], both, [], [], undefined, [], [], [], [])).toEqual([
 			"fixture image_urls (catalog note)",
 			"fixture image_urls (rest note)",
 		]);

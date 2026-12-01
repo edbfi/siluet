@@ -59,6 +59,11 @@ export function narrowedDomain(
 			domain = { ...domain, minimum: Math.max(rule.minimum, domain.minimum ?? rule.minimum) };
 		if (rule.maximum !== undefined)
 			domain = { ...domain, maximum: Math.min(rule.maximum, domain.maximum ?? rule.maximum) };
+		if (rule.maxLength !== undefined)
+			domain = {
+				...domain,
+				maxLength: Math.min(rule.maxLength, domain.maxLength ?? rule.maxLength),
+			};
 	}
 	const excludes = overrides
 		.filter(

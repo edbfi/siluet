@@ -146,6 +146,20 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// A page's words that a frame mode follows its starting frame (G8).
+				...("following" in page && page.following
+					? [`following: ${Object.keys(page.following).join(", ")}`]
+					: []),
+				// A page's frame-mode example that binds an explicit ratio to the mode (G8).
+				...("ratios" in page && page.ratios
+					? [
+							`ratios: ${Object.entries(page.ratios)
+								.flatMap(([model, operations]) =>
+									Object.keys(operations).map((operation) => `${model} ${operation}`),
+								)
+								.join(", ")}`,
+						]
+					: []),
 				// A docs page's sentence on what a second-role input does, which a role note quotes (G6b).
 				...("roles" in page && page.roles
 					? [
@@ -533,9 +547,15 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 				subject: page.url,
 				detail: `sha256 ${short(page.sha256)} → ${short(sha256(text))}; reviewed for ${page.note}`,
 			});
-		// A model page must still meet the one-output conditions, even at an unchanged hash.
+		// A model page must still meet the one-output conditions, even at an unchanged hash, for
+		// text-to-video and, where its rows bind frame operations, for the frame modes' prose (G8).
 		if (text !== undefined && page.kind === "poyo-model")
-			for (const problem of outputSchemaProblems(text))
+			for (const problem of new Set([
+				...outputSchemaProblems(text),
+				...(/first-(?:and-last-)?frame-to-video/.test(page.note)
+					? outputSchemaProblems(text, "frames")
+					: []),
+			]))
 				findings.push({ source, change: "changed", subject: page.url, detail: problem });
 	}
 

@@ -193,6 +193,10 @@ function submit(id: string, action: Action): SubmitFunction {
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
 				</p>
 			</header>
+			{#if job.frames}
+				<!-- A frame job names its frames by role; their links never return (G8). -->
+				<p class={styles.meta}>{job.frames.join(" · ")}</p>
+			{/if}
 			{#if job.progress != null}
 				<p class={styles.meta}>{job.progress}% complete</p>
 			{/if}

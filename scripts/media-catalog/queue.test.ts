@@ -26,9 +26,11 @@ import { priceBinding, rowSchemas } from "./queue-build";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();
-// The image projection; text-to-video rows have their own tests (video-queue.test.ts).
+// The image projection; text-to-video and frame rows have their own tests (video-queue.test.ts,
+// frame-slots.test.ts).
 const projected = queueProjection(rows);
-const image = ({ operation }: { operation: string }) => operation !== "text-to-video";
+const videoOperations = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+const image = ({ operation }: { operation: string }) => !videoOperations.includes(operation);
 const projection = {
 	...projected,
 	rows: projected.rows.filter(({ key }) => image(key)),

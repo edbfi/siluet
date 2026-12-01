@@ -272,6 +272,13 @@ export type ReviewedRule = {
 	/** The bounds a construct-less rule gives an integer field whose schema states none. */
 	readonly minimum?: number;
 	readonly maximum?: number;
+	/** A shorter length, in code points, the rule states for its operations (G8). */
+	readonly maxLength?: number;
+	/**
+	 * The exact item count the rule states for an array frame wire on its operations (G8). It must
+	 * equal the slots the row's role note types on that wire.
+	 */
+	readonly items?: number;
 	/** The state of the values beyond the listed set, such as custom sizes, until qualified. */
 	readonly custom?: {
 		readonly state: "pending" | "unknown";
@@ -605,7 +612,8 @@ export function validateInput(schema: Schema, body: Body, binding: Binding = {})
 		if (rule.field === null) {
 			const error = rule.check(body, body);
 			if (error) errors.push(`input ${error}`);
-		} else if (has(body, rule.field)) {
+		} else if (has(body, rule.field) || rule.items !== undefined) {
+			// An exact item count also refuses a missing field (G8).
 			const error = rule.check(body[rule.field], body);
 			if (error) errors.push(`${rule.field} ${error}`);
 		}

@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
-import type { VideoQueueRow } from "../../src/lib/shared/media-catalog/video-queue";
+import type {
+	VideoComposerRow,
+	VideoQueueRow,
+} from "../../src/lib/shared/media-catalog/video-queue";
 import {
 	createDerivedVideoDraft,
 	selectableValue,
@@ -49,17 +52,24 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("33 page entries on 27 pages, 32 notes quoting one section verbatim", () => {
+	test("39 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		expect(Object.keys(modelPages)).toHaveLength(27);
-		expect(entries).toHaveLength(33);
+		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs).
+		expect(entries).toHaveLength(39);
 		expect(notes).toHaveLength(32);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
-			expect(pages[url]?.outputSchema).toEqual({ sha256: pages[url]?.sha256, problems: [] });
-			if (model === "h3-max") {
+			// G8 also records the frame modes' verdict where the page's rows take frame operations.
+			expect(pages[url]?.outputSchema).toMatchObject({
+				sha256: pages[url]?.sha256,
+				problems: [],
+			});
+			expect(pages[url]?.outputSchema?.frames ?? []).toEqual([]);
+			// H3 Max's text keeps its shipped path, and a frame-only ID takes frame notes alone.
+			if (model === "h3-max" || !row(model).operations.includes("text-to-video")) {
 				expect(notes.some((note) => note.model === model)).toBe(false);
 				continue;
 			}
@@ -71,10 +81,19 @@ describe("one output per request: per-row model-page evidence", () => {
 			expect(row(model).counts?.["text-to-video"]).toBeNull();
 		}
 	});
-	test("h3-max keeps its shipped one-output path, with its page entry and no note", () => {
-		expect(row("h3-max").counts).toBeUndefined();
+	test("h3-max keeps its shipped text path; its frame operations derive with their own notes (G8)", () => {
+		expect(row("h3-max").counts).toEqual({
+			"first-frame-to-video": null,
+			"first-and-last-frame-to-video": null,
+		});
 		expect(row("h3-max").outputPending).toBeUndefined();
 		expect(pages[modelPageUrl("minimax-h3-max")]?.outputs["h3-max"]).toBeDefined();
+		expect(
+			outputNotes
+				.filter((note) => note.model === "h3-max")
+				.map(({ operation }) => operation)
+				.sort(),
+		).toEqual(["first-and-last-frame-to-video", "first-frame-to-video"]);
 	});
 	test("a changed page, a note without shape or a failed or stale verdict leaves the row pending", () => {
 		const url = modelPageUrl("wan-3-0");
@@ -182,8 +201,10 @@ describe("the video queue projection", () => {
 				?.fields.find(({ wire }) => wire === "seed");
 			expect(seed).toMatchObject({ kind: "integer", optional: true });
 		}
+		// G8 reads x-server-validation for the frame modes too; the reference and edit modes keep it.
+		const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
 		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash", "ltx-2.5-fast"])
-			for (const operation of row(model).operations.filter((op) => op !== "text-to-video"))
+			for (const operation of row(model).operations.filter((op) => !read.includes(op)))
 				expect(row(model).operationPending?.[operation]).toEqual([
 					"schema uses x-server-validation",
 				]);
@@ -215,14 +236,17 @@ describe("the video queue projection", () => {
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);
-		expect(
-			projection.rows.filter(
-				(entry) =>
-					entry.d4.d4 === "closed-absent" &&
-					entry.key.operation.endsWith("video") &&
-					entry.key.operation !== "text-to-video",
-			),
-		).toEqual([]);
+		// From G8 closed-absent frame rows queue too, after the same acknowledgement.
+		const closedAbsentOther = projection.rows.filter(
+			(entry) =>
+				entry.d4.d4 === "closed-absent" &&
+				entry.key.operation.endsWith("video") &&
+				entry.key.operation !== "text-to-video",
+		);
+		expect(closedAbsentOther.length).toBeGreaterThan(0);
+		expect(closedAbsentOther.every((entry) => entry.key.operation.includes("frame-to-video"))).toBe(
+			true,
+		);
 	});
 	test("a text-to-video row sends no references and carries its Save limit, prompt and cells", () => {
 		for (const entry of queued) {
@@ -320,16 +344,30 @@ describe("the video queue projection", () => {
 		expect({ ...client, rows: [] }).toEqual({ ...server, rows: [] });
 		expect(client.rows).toEqual(server.rows.map(composerRow));
 		for (const entry of client.rows) {
+			// A frame row also carries its slots, which the composer names its frame fields by (G8).
+			// An input-following frame row says so, which sets the composer's framing note.
 			expect(Object.keys(entry).sort()).toEqual(
-				["cells", "combinations", "fields", "key", "prompt"].filter(
-					(name) => name !== "cells" || entry.cells,
+				["cells", "combinations", "fields", "following", "frames", "key", "prompt"].filter(
+					(name) =>
+						(name !== "cells" || entry.cells) &&
+						(name !== "frames" || entry.frames) &&
+						(name !== "following" || entry.following),
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();
+			// The composer names each frame field by its role alone; the wire and index stay on the server.
+			for (const slot of entry.frames ?? []) expect(Object.keys(slot)).toEqual(["role"]);
 		}
+		const following = (model: string, operation: string) =>
+			client.rows.find(
+				(entry: VideoComposerRow) => entry.key.model === model && entry.key.operation === operation,
+			)?.following;
+		expect(following("seedance-2", "first-frame-to-video")).toBe(true);
+		expect(following("seedance-2", "first-and-last-frame-to-video")).toBeUndefined();
+		expect(following("gemini-omni-1.2-flash", "first-frame-to-video")).toBeUndefined();
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
-			const built = queueRow(row(entry.key.model), "text-to-video");
+			const built = queueRow(row(entry.key.model), entry.key.operation);
 			expect(typeof built === "object" && built.contract).toBe(entry.contract);
 			expect(entry.save.quote).toBeString();
 			expect(entry.d4).toBeDefined();
@@ -342,28 +380,43 @@ describe("the picker with the video composer (T7)", () => {
 	const picker = pickerRows(rows);
 	const reason = (model: string) => picker.find((entry) => entry.model === model)?.reason;
 	test("each projected video row queues its text-to-video, and no video row reads an image reason", () => {
+		const projected = queueProjection(rows).rows;
 		expect(
 			picker
 				.filter((entry) => entry.media === "video" && entry.queue)
 				.map(({ model, queue }) => [model, queue]),
 		).toEqual(
-			[
-				...new Set(
-					queueProjection(rows)
-						.rows.filter(({ key }) => key.operation === "text-to-video")
-						.map(({ key }) => key.model),
-				),
-			].map((model) => [model, ["text-to-video"]]),
+			// Each queued model lists its queued operations in its own order: its text-to-video, and
+			// from G8 the frame operations each task queues (H3 Max lists only its frames).
+			[...new Set(projected.map(({ key }) => key.model))]
+				.filter((model) => rows.find((candidate) => candidate.model === model)?.media === "video")
+				.sort()
+				.map((model) => [
+					model,
+					(rows.find((candidate) => candidate.model === model)?.operations ?? []).filter(
+						(operation) =>
+							projected.some(({ key }) => key.model === model && key.operation === operation),
+					),
+				]),
 		);
 		for (const entry of picker.filter((candidate) => candidate.media === "video")) {
 			expect(entry.reason).not.toContain("returns one image");
 			expect(entry.reason).not.toContain("(G4)");
 		}
-		// Their other operations keep x-server-validation, which names the reason (R4.4, R5.2).
-		const forms = "Poyo.ai's input schema uses forms Siluet does not read yet";
-		expect(reason("gemini-omni-1.2-flash")).toBe(forms);
-		expect(reason("ltx-2.5-fast")).toBe(forms);
-		expect(reason("kling-4.0-flash")).toBe(forms);
+		// G8 reads x-server-validation for their frame operations, which the frame hold names until
+		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
+		// its reference and edit modes keep the construct.
+		// G8 queues Gemini 1.2's frame operations; its reference and edit modes keep the construct.
+		expect(reason("gemini-omni-1.2-flash")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
+		// T6 queues LTX's frame operations; its audio-to-video keeps the construct.
+		expect(reason("ltx-2.5-fast")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
+		expect(reason("kling-4.0-flash")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
@@ -395,7 +448,10 @@ describe("an example output Gallery cannot save holds the row", () => {
 	test("each row reads the container from its bound example's file name", () => {
 		for (const model of webm) {
 			expect(example(model)).toEndWith(".webm");
-			expect(row(model).examples).toEqual({ "text-to-video": "webm" });
+			// G8 reads the same example for the frame operations.
+			const examples = row(model).examples ?? {};
+			expect(examples["text-to-video"]).toBe("webm");
+			expect(Object.values(examples).every((container) => container === "webm")).toBe(true);
 		}
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
@@ -615,7 +671,12 @@ test("the LTX rows queue their text-to-video once booleans qualify, named by the
 	const picker = pickerRows(rows);
 	for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"]) {
 		const listed = picker.find((entry) => entry.model === model);
-		expect(listed?.queue).toEqual(["text-to-video"]);
+		// G8 T6 queues their frame operations; audio-to-video keeps x-server-validation.
+		expect(listed?.queue).toEqual([
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+		]);
 		expect(listed?.reason).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	}
 });

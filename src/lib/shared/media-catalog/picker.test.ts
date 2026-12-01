@@ -7,6 +7,7 @@ import {
 	videoRowLabel,
 } from "./picker";
 import projection from "./poyo-picker.json";
+import { videoQueueRows } from "./video-queue";
 
 const images = projection.rows.filter((row) => row.media === "image");
 
@@ -58,8 +59,23 @@ const projected = [
 ];
 
 test("the projected video rows sit in the Queue group, each labelled with its MP4 output", () => {
-	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual(projected);
-	for (const row of queueVideoRows) expect(row.queue).toEqual(["text-to-video"]);
+	// G8: H3 Max's derived frame operations queue beside its shipped text, and each model lists the
+	// frame operations its task queues; frame-only IDs list only their frames.
+	const composer = videoQueueRows.map(({ key }) => key);
+	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual(
+		[...new Set(composer.map(({ model }) => model))].sort(),
+	);
+	expect(
+		[
+			...new Set(
+				composer.filter(({ operation }) => operation === "text-to-video").map(({ model }) => model),
+			),
+		].sort(),
+	).toEqual(projected);
+	for (const row of queueVideoRows)
+		expect(row.queue).toEqual(
+			composer.filter(({ model }) => model === row.model).map(({ operation }) => operation),
+		);
 	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);
 	expect(reviewOnlyVideoRows.some(({ model }) => projected.includes(model))).toBe(false);
 	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");

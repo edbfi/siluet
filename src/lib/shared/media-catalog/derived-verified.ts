@@ -90,4 +90,24 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "wan2.5-text-to-video-generate",
 		evidence: { d4: "open-absent" },
 	},
+	// Public-URL starting and ending frames on Poyo.ai video (G8): H3 Max's text keeps its
+	// descriptor, and its frame operations derive.
+	...(
+		[
+			["first-frame-to-video", "h3-max-animate"],
+			["first-and-last-frame-to-video", "h3-max-interpolate"],
+		] as const
+	).map(
+		([operation, profile]): DerivedVerifiedOperation => ({
+			key: {
+				provider: "poyo",
+				model: "h3-max",
+				route: "POST /api/generate/submit",
+				operation,
+			},
+			classes: ["frames"],
+			profile,
+			evidence: { d4: "declared" },
+		}),
+	),
 ];

@@ -3,6 +3,7 @@
 // Review and Queue (services/queue/submission.ts) and the browser's Review (ImageReview.svelte)
 // check D4, the price consent and the key.
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
+import { isVideoQueueOperation } from "./queue-row";
 
 /** The input class G6b qualifies on minimax-h3-image's edit: 11–16 ordered references. */
 export const manyReferencesClass = "more than 10 references";
@@ -45,17 +46,38 @@ export function qualifiedClasses(
 /**
  * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer
  * `duration`, `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed`, and
- * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7). A row that sends any
+ * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7), plus each class a
+ * registered video representative names, such as `h3-max`'s `frames` (G8). A row that sends any
  * other class stays pending.
  */
-export const videoQualifiedClasses: readonly string[] = [
-	"prompt",
-	"enum",
-	"integer",
-	"boolean",
-	"optional seed",
-	"free text",
-];
+export function videoQualifiedClasses(
+	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+): readonly string[] {
+	if (operations === derivedVerifiedOperations) {
+		registeredVideoClasses ??= videoClassesOf(operations);
+		return registeredVideoClasses;
+	}
+	return videoClassesOf(operations);
+}
+// The registered representatives' classes, read once.
+let registeredVideoClasses: readonly string[] | undefined;
+
+function videoClassesOf(operations: readonly DerivedVerifiedOperation[]): readonly string[] {
+	const registered = operations
+		.filter(({ key }) => isVideoQueueOperation(key.operation))
+		.flatMap(({ classes }) => classes);
+	return [
+		...new Set([
+			"prompt",
+			"enum",
+			"integer",
+			"boolean",
+			"optional seed",
+			"free text",
+			...registered,
+		]),
+	];
+}
 
 /** A derived option's field, kind and documented domain. */
 export type OptionShape = {

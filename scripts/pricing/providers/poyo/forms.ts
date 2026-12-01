@@ -282,7 +282,42 @@ const klingImagePrices = {
 	steps: [{ wire: "resolution", keys: ["2K", "4K", "8K"] }],
 } as const;
 
-export const priceForms: readonly PriceForm[] = [
+// H3 Max's frame operations (G8): text keeps its shipped rate. The formula's reference term reads
+// tokens that are "zero outside reference mode", which the frame modes are, so the form prices
+// `duration * resolution_credits_per_second[resolution]` and rests on that parameter text.
+const h3MaxFrames = (operation: "first-frame-to-video" | "first-and-last-frame-to-video") =>
+	({
+		model: "h3-max",
+		operation,
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula:
+				"duration * resolution_credits_per_second[resolution] + max(0, reference_tokens - free_reference_tokens) * reference_credits_per_1000_tokens / 1000",
+			free_reference_tokens: 4096,
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				duration: "Requested output seconds; defaults to 5",
+				reference_tokens:
+					"Server-computed image + video + audio tokens; zero outside reference mode; never client supplied",
+				resolution: "Defaults to 768p",
+			},
+			reference_credits_per_1000_tokens: price,
+			type: "parameterized",
+			unit: "request",
+		},
+		prices: {
+			field: "resolution_credits_per_second",
+			steps: [{ wire: "resolution", keys: ["1080p", "480p", "768p"] }],
+		},
+		seconds: "duration",
+		quote: "reference_tokens",
+	}) as const satisfies PriceForm;
+
+const textAndEditForms: readonly PriceForm[] = [
+	h3MaxFrames("first-frame-to-video"),
+	h3MaxFrames("first-and-last-frame-to-video"),
 	{
 		model: "h3-max-turbo",
 		kind: "per-second-table",
@@ -1227,6 +1262,61 @@ export const priceForms: readonly PriceForm[] = [
 		},
 		prices: { field: "credits", steps: [] },
 	},
+];
+
+type FrameOperation = "first-frame-to-video" | "first-and-last-frame-to-video";
+
+/**
+ * The frame operations a model's text-to-video form also prices (G8): its billing block reads no
+ * frame, so a frame request bills as text does, with the same fixed selection (no input video).
+ */
+const both: readonly FrameOperation[] = ["first-frame-to-video", "first-and-last-frame-to-video"];
+const first: readonly FrameOperation[] = ["first-frame-to-video"];
+const last: readonly FrameOperation[] = ["first-and-last-frame-to-video"];
+/**
+ * A frame-only model ID bills with the same block as its text sibling (the `-image-to-video` and
+ * Flux 3 frame IDs), so its form is the sibling's, matched against its own billing.
+ */
+const frameScoped: readonly [
+	model: string,
+	operations: readonly FrameOperation[],
+	sibling?: string,
+][] = [
+	// The input-following frame rows without a ratio.
+	["h3-max-turbo", both],
+	["pixverse-v6-max", first],
+	["kling-4.0-flash", first],
+	["seedance-2.5-flash", both],
+	// The input-following frame rows with a ratio.
+	["flux-3-max/image-to-video", both, "flux-3-max/text-to-video"],
+	["flux-3/image-to-video", first, "flux-3/text-to-video"],
+	["flux-3/first-last-frame-to-video", last, "flux-3/text-to-video"],
+	["ltx-2.5-fast", both],
+	["ltx-2.5-pro", both],
+	["seedance-2-mini", both],
+	["wan2.7-image-to-video", both, "wan2.7-text-to-video"],
+	["wan3.0-image-to-video", both, "wan3.0-text-to-video"],
+	["wan3.0-prime-image-to-video", both, "wan3.0-prime-text-to-video"],
+	["veo3.1-fast", last],
+	["veo3.1-quality", last],
+	["seedance-2", first],
+	["seedance-2-fast", both],
+	// The explicit-ratio frame rows.
+	["gemini-omni-1.1-flash", both],
+	["gemini-omni-1.2-flash", both],
+	["seedance-1.5-pro", both],
+	["seedance-2", last],
+];
+
+export const priceForms: readonly PriceForm[] = [
+	...textAndEditForms,
+	...frameScoped.flatMap(([model, operations, sibling = model]) => {
+		const text = textAndEditForms.find(
+			(form) => form.model === sibling && form.operation === undefined,
+		);
+		if (!text) throw new Error(`${model} has no text-to-video form to price its frames.`);
+		return operations.map((operation): PriceForm => ({ ...text, model, operation }));
+	}),
 ];
 
 const textOperations: readonly QueueOperation[] = ["text-to-image", "text-to-video"];

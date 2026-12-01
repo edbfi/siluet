@@ -21,7 +21,7 @@ export const queueImageRows = rows.filter((row) => row.media === "image" && row.
 export const reviewOnlyImageRows = rows.filter(
 	(row) => row.media === "image" && !row.queue?.length,
 );
-/** Derived video rows whose text-to-video can Queue, with the video composer. */
+/** Derived video rows with an operation that can Queue (text-to-video or a frame mode), with the video composer. */
 export const queueVideoRows = rows.filter((row) => row.media === "video" && row.queue?.length);
 export const reviewOnlyVideoRows = rows.filter(
 	(row) => row.media === "video" && !row.queue?.length,

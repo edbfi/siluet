@@ -1,0 +1,149 @@
+// G8 T4: H3 Max's frames run on the derived path beside its shipped text, gated by the `frames`
+// class its two registrations qualify, and every other frame key is held until its record lands.
+
+import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
+import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import { codecReason } from "../../src/lib/shared/video-studio/frames";
+import { priceFormFor } from "../pricing/providers/poyo/forms";
+import { coverage } from "./coverage";
+import { deriveRows } from "./derive";
+import { cellVerdicts, holdSentences, holds } from "./holds";
+import { pickerRows, reviewOnlyReason } from "./picker";
+import { queueProjection, queueRow, videoQueuePath } from "./queue";
+
+const rows = deriveRows();
+const row = (model: string) => {
+	const found = rows.find((candidate) => candidate.model === model);
+	if (!found) throw new Error(model);
+	return found;
+};
+const ff = "first-frame-to-video";
+const flf = "first-and-last-frame-to-video";
+
+describe("H3 Max's frames derive beside its shipped text", () => {
+	test("the projection queues h3-max's two frame operations and never its text", () => {
+		const h3 = queueProjection(rows).rows.filter(({ key }) => key.model === "h3-max");
+		expect(h3.map(({ key }) => key.operation)).toEqual([ff, flf]);
+		for (const entry of h3) {
+			expect(entry.following).toBe(true);
+			expect(entry.cells?.offered).toEqual([{ resolution: "480p" }, { resolution: "768p" }]);
+			expect(entry.cells?.held).toMatchObject([
+				{ cell: { resolution: "1080p" }, state: "unknown" },
+			]);
+			expect(entry.fields.map(({ wire }) => wire)).toEqual(["duration", "resolution"]);
+			expect(entry.save?.seconds).toBe(15);
+			expect(entry.price).toEqual({ dims: ["resolution"], seconds: "duration" });
+		}
+		const picker = pickerRows(rows).find((entry) => entry.model === "h3-max");
+		expect(picker).toMatchObject({
+			operations: [ff, flf, "reference-to-video"],
+			queue: [ff, flf],
+			reason: "Poyo.ai image references are not verified yet (G8b)",
+		});
+	});
+
+	test("videoQualifiedClasses with and without the h3-max entries: without them every frame key is pending", () => {
+		expect(videoQualifiedClasses()).toContain("frames");
+		const without = derivedVerifiedOperations.filter(({ key }) => key.model !== "h3-max");
+		expect(videoQualifiedClasses(without)).not.toContain("frames");
+		const frameKeys = rows.flatMap((candidate) =>
+			candidate.operations
+				.filter(isFrameOperation)
+				.map((operation) => [candidate, operation] as const),
+		);
+		expect(frameKeys).toHaveLength(90);
+		for (const [candidate, operation] of frameKeys)
+			expect(typeof queueRow(candidate, operation, undefined, videoQualifiedClasses(without))).toBe(
+				"string",
+			);
+		expect(queueRow(row("h3-max"), ff, undefined, videoQualifiedClasses(without))).toBe(
+			"class not yet qualified: frames",
+		);
+	});
+
+	test("the 25 text-to-video projections are byte-identical after cellVerdict takes the operation", () => {
+		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
+			rows: { key: { operation: string }; contract: string }[];
+		};
+		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
+		expect(text).toHaveLength(25);
+		// The contract digests of main's 25 rows at 7ab9d54a, joined in order.
+		expect(
+			createHash("sha256")
+				.update(text.map(({ contract }) => contract).join(""))
+				.digest("hex"),
+		).toBe("dd77393a386e1e53f02e169e491ce747c26a5865def7821ba4f12441b8d722d8");
+	});
+
+	test("its forms price each frame operation at reference_tokens 0", () => {
+		for (const operation of [ff, flf] as const) {
+			const form = priceFormFor("h3-max", operation);
+			expect(form?.quote).toBe("reference_tokens");
+			expect(
+				(form?.rule.parameters as Record<string, string> | undefined)?.reference_tokens,
+			).toContain("zero outside reference mode");
+		}
+		expect(priceFormFor("h3-max", "text-to-video")).toBeUndefined();
+	});
+});
+
+describe("the frame hold covers G8's keys", () => {
+	test("seedance-2.5 is frame-held: 480p and 720p unknown at auto, 1080p and 4k a codec", () => {
+		for (const operation of [ff, flf]) {
+			expect(holds(row("seedance-2.5"), operation)).toEqual({ frame: holdSentences.frame });
+			const verdicts = cellVerdicts(row("seedance-2.5"), operation).cells.map(
+				({ cell, verdict }) => [cell.resolution, cell.aspect_ratio, verdict.state],
+			);
+			expect(verdicts).toEqual([
+				["480p", "auto", "unknown"],
+				["720p", "auto", "unknown"],
+				["1080p", "auto", "codec"],
+				["4k", "auto", "codec"],
+			]);
+		}
+		expect(codecReason).toBe("D6 codec: 10-bit HEVC or HDR");
+	});
+
+	test("the 7 keys with no frame field are unknown with question 11 in coverage, through the frame hold", () => {
+		const { items } = coverage({ rows });
+		for (const [model, operation] of [
+			["kling-2.1/pro", ff],
+			["kling-2.1/pro", flf],
+			["kling-2.1/standard", ff],
+			["kling-2.5-turbo-pro", ff],
+			["kling-2.5-turbo-pro", flf],
+			["kling-3.0/4K", ff],
+			["kling-3.0/4K", flf],
+		])
+			expect(
+				items.find((item) => item.model === model && item.operation === operation && !item.option),
+			).toMatchObject({ state: "unknown", question: 11, reason: holdSentences.frame });
+	});
+
+	test("the picker's plain sentences for a frame refusal", () => {
+		const reason = (model: string, refusal: string) =>
+			reviewOnlyReason({ ...row(model), operations: [ff], pending: [], operationPending: {} }, [
+				{ model, operation: ff, reason: refusal },
+			]);
+		// With no hold and no output reason, the Queue refusal names the reason.
+		const quiet = {
+			...row("h3-max"),
+			operations: [ff],
+			outputPending: undefined,
+		};
+		const plain = (refusal: string) =>
+			reviewOnlyReason(quiet, [{ model: "h3-max", operation: ff, reason: refusal }]);
+		expect(plain("role not quoted")).toBe("Poyo.ai does not say which frame each image sets");
+		expect(plain("role not quoted: one image")).toBe(
+			"Poyo.ai names a starting frame only beside an ending frame",
+		);
+		expect(plain("no offered cell")).toBe(
+			"Poyo.ai documents no frame size Gallery can save for it",
+		);
+		expect(reason("hailuo-02", "role not quoted")).toBe(holdSentences.frame);
+	});
+});

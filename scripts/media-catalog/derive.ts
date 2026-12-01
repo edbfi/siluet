@@ -19,6 +19,13 @@ import {
 	type RestSide,
 } from "../../src/lib/shared/media-catalog/filtering";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
+import {
+	type FrameRoleNote,
+	type FrameSlot,
+	isFrameOperation,
+	slotsFor,
+} from "../../src/lib/shared/media-catalog/frame-roles";
 import type { ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
@@ -61,6 +68,12 @@ export {
 } from "./domains";
 
 import { sameCell } from "../../src/lib/shared/video-studio/cells";
+import {
+	type ExplicitRatio,
+	explicitRatios,
+	type InputFollowing,
+	inputFollowing,
+} from "../../src/lib/shared/video-studio/frames";
 import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
@@ -237,6 +250,11 @@ export type DerivedRow = {
 	references?: References;
 	/** The second-role input an edit sends after its references, where a role note binds it. */
 	guides?: Guides;
+	/**
+	 * Each frame operation's slots in role order, where reviewed role notes quote every role (G8).
+	 * A frame operation without them is refused "role not quoted".
+	 */
+	frames?: Record<string, readonly FrameSlot[]>;
 };
 
 const isSchema = (value: unknown): value is Schema =>
@@ -365,7 +383,8 @@ function disputedQuotes(
 
 /**
  * The field sets one operation's minimal request tries: text-to-video its required inputs and the
- * prompt, text-to-image its required inputs, an edit or background removal its references too.
+ * prompt, text-to-image its required inputs, an edit or background removal its references too, and
+ * a frame mode its prompt alone and with each media input.
  * An operation no landed slice maps tries the required inputs alone and with each media input.
  */
 function minimalAttempts(
@@ -377,6 +396,11 @@ function minimalAttempts(
 	if (operation === "text-to-video")
 		return [Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required];
 	if (operation === "text-to-image") return [required];
+	// A frame mode (G8) sends its prompt where the schema declares one, and its frames.
+	if (isFrameOperation(operation)) {
+		const base = Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required;
+		return [base, ...inputs.map((input) => [...base, input])];
+	}
 	if (
 		(operation === "reference-image-edit" || operation === "image-background-removal") &&
 		inputs.includes("image_urls")
@@ -423,7 +447,12 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 }
 
 /** The Output Schema conditions a bound model page's body met, at the SHA-256 checked. */
-export type OutputSchemaVerdict = { readonly sha256: string; readonly problems: readonly string[] };
+export type OutputSchemaVerdict = {
+	readonly sha256: string;
+	readonly problems: readonly string[];
+	/** The frame modes' verdict, recorded where the page's rows take frame operations (G8). */
+	readonly frames?: readonly string[];
+};
 
 /** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
 export const isModelPage = (url: string) =>
@@ -474,8 +503,15 @@ export type RowSources = {
 				overrides?: PageConstraints;
 				/** A Poyo.ai model page's `outputSchemaProblems()` verdict, at the body's SHA-256. */
 				outputSchema?: OutputSchemaVerdict;
-				/** Per model and wire, the page's sentence on what a second-role input does (G6b). */
+				/**
+				 * Per model and wire, the page's sentence on what a second-role input does (G6b), or the
+				 * words that give a frame slot its role (G8).
+				 */
 				roles?: PageConstraints;
+				/** Per model, the page's words that a frame operation follows its frame (G8). */
+				following?: Readonly<Record<string, string>>;
+				/** Per model and operation, the page's frame-mode example that sends a ratio (G8). */
+				ratios?: PageConstraints;
 			}
 		>
 	>;
@@ -483,6 +519,8 @@ export type RowSources = {
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 	readonly referenceNotes?: readonly ReferenceNote[];
 	readonly roleNotes?: readonly RoleNote[];
+	/** Reviewed frame role notes (G8). */
+	readonly frameRoleNotes?: readonly FrameRoleNote[];
 	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
 	readonly dispositions?: readonly ConstructDisposition[];
 };
@@ -503,6 +541,8 @@ export const pinned: RowSources = {
 				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
 				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
 				roles: (("roles" in page && page.roles) || {}) as PageConstraints,
+				following: (("following" in page && page.following) || {}) as Record<string, string>,
+				ratios: (("ratios" in page && page.ratios) || {}) as PageConstraints,
 				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
 			},
 		]),
@@ -511,26 +551,31 @@ export const pinned: RowSources = {
 	fieldExclusions: reviewedFieldExclusions,
 	referenceNotes: reviewedReferenceNotes,
 	roleNotes: reviewedRoleNotes,
+	frameRoleNotes,
 	dispositions: videoDispositions,
 };
 
-// Verified representatives keep their reviewed descriptors (spec, "Families and admission").
-const verifiedModels = new Set<string>(
-	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
+// Verified representatives keep their reviewed descriptors (spec, "Families and admission"), per
+// released operation: H3 Max's text keeps its descriptor while its frame operations derive (G8).
+const releasedPairs = new Set<string>(
+	releasedOperations
+		.filter(({ key }) => key.provider === "poyo")
+		.map(({ key }) => `${key.model} ${key.operation}`),
 );
 const queueing = new Set(queueingD4);
 /**
- * The operations whose output count derive evaluates: text-to-image, reference edits and
- * text-to-video (G7) on a queueing D4 state (closed-absent since G6), and background removal
- * whatever its D4 state. Mask edits, image sets, SVG, GIF and the other video modes wait for their
- * own slices.
+ * The operations whose output count derive evaluates: text-to-image, reference edits,
+ * text-to-video (G7) and the frame operations (G8) on a queueing D4 state (closed-absent since
+ * G6), and background removal whatever its D4 state. Mask edits, image sets, SVG, GIF and the other
+ * video modes wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
 	return (
 		(operation === "text-to-image" ||
 			operation === "reference-image-edit" ||
-			operation === "text-to-video") &&
+			operation === "text-to-video" ||
+			isFrameOperation(operation)) &&
 		queueing.has(d4)
 	);
 }
@@ -626,6 +671,11 @@ function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages
 	const verdict = page?.outputSchema;
 	if (!verdict || verdict.sha256 !== page.sha256)
 		return "the page's Output Schema is not checked at its pinned hash";
+	// The frame modes read their own prose (G8).
+	if (isFrameOperation(note.operation)) {
+		if (!verdict.frames) return "the page's frame-mode prose is not checked";
+		return verdict.problems[0] ?? verdict.frames[0] ?? null;
+	}
 	return verdict.problems[0] ?? null;
 }
 
@@ -924,12 +974,16 @@ export function deriveRow(
 		for (const operation of row.operations) {
 			const reasons = perOperation.get(operation) as string[];
 			if (reasons.length) continue;
-			// A construct-less rule's smallest value stands for a field whose schema states none.
+			// A construct-less rule's smallest value stands for a field whose schema states none, and
+			// a rule's exact item count for an array's length (G8).
 			const floors = Object.fromEntries(
 				rules
 					.filter((rule) => rule.field !== null && bindsTarget(rule, { model, operation }))
 					.flatMap((rule) => {
-						const least = rule.minimum ?? rule.values?.[0];
+						const least =
+							rule.items !== undefined
+								? Array.from({ length: rule.items }, (_, i) => `https://media.example/${i}.png`)
+								: (rule.minimum ?? rule.values?.[0]);
 						return least === undefined ? [] : [[rule.field as string, least]];
 					}),
 			);
@@ -961,7 +1015,7 @@ export function deriveRow(
 	const outputPending: Record<string, string> = {};
 	const expected: Record<string, "png"> = {};
 	const examples: Record<string, string> = {};
-	if ((row.media === "image" || row.media === "video") && !verifiedModels.has(model)) {
+	if (row.media === "image" || row.media === "video") {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
 			field &&
@@ -969,7 +1023,8 @@ export function deriveRow(
 				? field.domain.values.includes(1)
 				: (field.domain.minimum ?? 1) <= 1 && (field.domain.maximum ?? 1) >= 1);
 		for (const operation of row.operations) {
-			if (!evaluatesOutput(operation, d4.d4)) continue;
+			if (!evaluatesOutput(operation, d4.d4) || releasedPairs.has(`${model} ${operation}`))
+				continue;
 			const key = `${model} ${operation}`;
 			const note = accepts ? undefined : noted(model, operation, sources, evidence);
 			if (note?.expected) expected[operation] = note.expected;
@@ -1033,6 +1088,10 @@ export function deriveRow(
 					sources.pages ?? {},
 				)
 			: undefined;
+	const frames =
+		row.media === "video" && catalogSchema && catalogSha
+			? framesOf(model, row.operations, catalogSchema, catalogSha, sources)
+			: undefined;
 	if (references && guides && references.max + guides.max > maxReferenceSlots)
 		throw new Error(
 			`${model} takes up to ${references.max + guides.max} reference positions, above the ${maxReferenceSlots} Siluet stores.`,
@@ -1059,7 +1118,96 @@ export function deriveRow(
 		...(combinations.length && { combinations }),
 		...(references && { references }),
 		...(guides && { guides }),
+		...(frames && { frames }),
 	};
+}
+
+/**
+ * Whether a frame record still stands where it was read (G8): a page's words in its review at the
+ * pinned digest (`following`, or `ratios` per operation for an explicit-ratio example, which must
+ * send non-empty `image_urls` with `aspect_ratio`), or a field's description in the row's catalog or
+ * REST schema at that schema's digest. A stale record would widen a row beyond its evidence.
+ */
+function frameRecordBinds(
+	record: InputFollowing | ExplicitRatio,
+	explicit: boolean,
+	rows: readonly DerivedRow[],
+	pages: NonNullable<RowSources["pages"]>,
+) {
+	const { source } = record;
+	const row = rows.find(({ model }) => model === record.model);
+	if (!row || !record.operations.every((operation) => row.operations.includes(operation)))
+		return false;
+	if (source.kind === "page") {
+		const page = pages[source.url];
+		if (page?.sha256 !== source.sha256) return false;
+		if (!explicit) return !!page.following?.[record.model]?.includes(source.quote);
+		return record.operations.every((operation) => {
+			const text = page.ratios?.[record.model]?.[operation];
+			return (
+				typeof text === "string" &&
+				text.includes(source.quote) &&
+				/"image_urls": \[\s*"/.test(text) &&
+				/"aspect_ratio": "/.test(text)
+			);
+		});
+	}
+	const digest = source.source === "catalog" ? row.catalog : row.rest;
+	if (digest !== source.sha256) return false;
+	const schema = (
+		source.source === "catalog"
+			? catalog.entries.find((entry) => entry.model_id === row.model)?.input_schema
+			: (openapi.schemas as Record<string, Schema>)[source.sha256]
+	) as Schema | undefined;
+	const description = ownDeclaration(schema ?? null, source.field)?.description;
+	const auto = "auto" in record ? record.auto : undefined;
+	if (auto && !(typeof description === "string" && description.includes(auto))) return false;
+	// Only a ratio record, whose `aspect_ratio` may have no description, binds without a quote.
+	if (!source.quote) return source.kind === "ratio";
+	return typeof description === "string" && description.includes(source.quote);
+}
+
+/** A frame role note binds when its model and catalog digest are this row's. */
+const frameBinds = (note: FrameRoleNote, row: { model: string; catalog: string | null }) =>
+	note.model === row.model && note.schemaSha256 === row.catalog;
+
+/**
+ * Each frame operation's slots, where bound role notes quote every role it sends. Each slot's quote
+ * must stand in the catalog's description of its wire, or in its page's review under `roles` at
+ * the page's pinned digest; otherwise derivation fails until the note is reviewed again.
+ */
+function framesOf(
+	model: string,
+	operations: readonly string[],
+	schema: Schema,
+	digest: string,
+	{ frameRoleNotes: notes = [], pages = {} }: RowSources,
+) {
+	const bound = notes.filter((note) => frameBinds(note, { model, catalog: digest }));
+	for (const note of bound)
+		for (const slot of note.slots) {
+			const name = `The ${model} ${note.operation} ${slot.wire} role note`;
+			if (note.page) {
+				const page = pages[note.page.url];
+				const text = page?.roles?.[model]?.[slot.wire];
+				if (
+					page?.sha256 !== note.page.sha256 ||
+					typeof text !== "string" ||
+					!slot.quote ||
+					!text.includes(slot.quote)
+				)
+					throw new Error(`${name} quotes page text its pinned review lacks.`);
+			} else quoted(slot.quote, ownDeclaration(schema, slot.wire), name);
+		}
+	const frames: Record<string, readonly FrameSlot[]> = {};
+	for (const operation of operations.filter(isFrameOperation)) {
+		const slots = slotsFor(
+			bound.filter((note) => note.operation === operation),
+			operation,
+		);
+		if (slots) frames[operation] = slots;
+	}
+	return Object.keys(frames).length ? frames : undefined;
 }
 
 /**
@@ -1205,7 +1353,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7", "G8"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -1235,6 +1383,7 @@ export function qualifierProblems({
 	notes = reviewedReferenceNotes,
 	operations = ledgerOperations(),
 	rules = reviewedRules,
+	roleNotes = frameRoleNotes,
 }: {
 	entries?: readonly CatalogEntry[];
 	openapi?: Pick<RowSources, "models" | "schemas">;
@@ -1245,6 +1394,7 @@ export function qualifierProblems({
 	/** Each documented ID's operations, as the ledger lists them. */
 	operations?: Readonly<Record<string, readonly string[]>>;
 	rules?: readonly ReviewedRule[];
+	roleNotes?: readonly FrameRoleNote[];
 } = {}) {
 	const catalogSha = new Map(
 		entries.map((entry) => [entry.model_id, sha256(canonicalJson(entry.input_schema))]),
@@ -1304,6 +1454,7 @@ export function qualifierProblems({
 						notes,
 						operations,
 						rules,
+						roleNotes,
 					}),
 				);
 		}
@@ -1321,11 +1472,12 @@ type DispositionContext = {
 	description: string;
 	catalogSha: Map<string, string>;
 	projected: Pick<RowSources, "models" | "schemas">;
-	exclusions: readonly { model: string; schemaSha256: string; quote: string }[];
-	overrides: readonly { model: string; schemaSha256: string; quote: string }[];
+	exclusions: readonly { model: string; operation: string; schemaSha256: string; quote: string }[];
+	overrides: readonly { model: string; operation: string; schemaSha256: string; quote: string }[];
 	notes: readonly ReferenceNote[];
 	operations: Readonly<Record<string, readonly string[]>>;
 	rules: readonly ReviewedRule[];
+	roleNotes: readonly FrameRoleNote[];
 };
 
 /** Why one disposition does not resolve its qualifier, if it does not. */
@@ -1345,6 +1497,7 @@ function dispositionProblems(
 		notes,
 		operations,
 		rules,
+		roleNotes,
 	}: DispositionContext,
 ): string[] {
 	const problems: string[] = [];
@@ -1366,6 +1519,15 @@ function dispositionProblems(
 			)
 				problems.push(
 					`${label} ${path}: no ${source} rule states the clause for ${ruledModels.join(", ")}`,
+				);
+			else if (rule.items !== undefined && rule.field)
+				problems.push(
+					...itemProblems(rule, rule.items, rule.field, scope, {
+						label,
+						path,
+						catalogSha,
+						roleNotes,
+					}),
 				);
 		}
 		return problems;
@@ -1399,19 +1561,67 @@ function dispositionProblems(
 		return problems;
 	}
 	if (disposition.applies.to !== "narrowed") return problems;
+	const scope = disposition.operations;
 	for (const model of disposition.applies.models) {
-		const bound = [...exclusions, ...overrides].some(
-			(exclusion) =>
-				exclusion.model === model &&
-				models.has(model) &&
-				exclusion.schemaSha256 === catalogSha.get(model) &&
-				description.includes(exclusion.quote),
-		);
-		if (!bound)
-			problems.push(
-				`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
+		// A scoped narrowing needs the model's exclusion or override on each operation it scopes.
+		const targets = scope
+			? scope.filter((operation) => operations[model]?.includes(operation))
+			: [undefined];
+		for (const operation of targets) {
+			const bound = [...exclusions, ...overrides].some(
+				(exclusion) =>
+					exclusion.model === model &&
+					(operation === undefined || exclusion.operation === operation) &&
+					models.has(model) &&
+					exclusion.schemaSha256 === catalogSha.get(model) &&
+					description.includes(exclusion.quote),
 			);
+			if (!bound)
+				problems.push(
+					`${label} ${path}: ${model}${operation ? ` ${operation}` : ""} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
+				);
+		}
 	}
+	return problems;
+}
+
+/**
+ * Whether a rule's exact item count on a frame wire equals the slots each bound model's role note
+ * types on that wire, for each frame operation the rule binds, or else its disposition scopes
+ * (G8). A count that binds no frame operation is a problem.
+ */
+function itemProblems(
+	rule: ReviewedRule,
+	items: number,
+	wire: string,
+	scope: readonly string[] | undefined,
+	{
+		label,
+		path,
+		catalogSha,
+		roleNotes,
+	}: Pick<DispositionContext, "label" | "path" | "catalogSha" | "roleNotes">,
+) {
+	const frames = (rule.operations ?? scope ?? []).filter(isFrameOperation);
+	if (!frames.length)
+		return [`${label} ${path}: ${rule.id} states an item count but binds no frame operation`];
+	const problems: string[] = [];
+	for (const model of rule.models ?? [rule.model])
+		for (const operation of frames) {
+			const typed = roleNotes
+				.filter(
+					(note) =>
+						note.model === model &&
+						note.operation === operation &&
+						note.schemaSha256 === catalogSha.get(model),
+				)
+				.flatMap((note) => note.slots)
+				.filter((slot) => slot.wire === wire).length;
+			if (typed !== items)
+				problems.push(
+					`${label} ${path}: ${model} ${operation} has ${typed} ${wire} slot${typed === 1 ? "" : "s"} in its role note, not ${items}`,
+				);
+		}
 	return problems;
 }
 
@@ -1484,6 +1694,9 @@ export function staleBindings(
 	dispositions: readonly ConstructDisposition[] = videoDispositions,
 	pages: NonNullable<RowSources["pages"]> = pinned.pages ?? {},
 	roleNotes: readonly RoleNote[] = reviewedRoleNotes,
+	frameNotes: readonly FrameRoleNote[] = frameRoleNotes,
+	following: readonly InputFollowing[] = inputFollowing,
+	explicit: readonly ExplicitRatio[] = explicitRatios,
 ) {
 	const digestOf = (row: DerivedRow, source: "catalog" | "rest") =>
 		source === "catalog" ? row.catalog : row.rest;
@@ -1513,6 +1726,19 @@ export function staleBindings(
 		...roleNotes
 			.filter((note) => !rows.some((row) => roleBinds(note, row, pages)))
 			.map((note) => `${note.model} ${note.wire} (${note.source} role note)`),
+		...frameNotes
+			.filter(
+				(note) =>
+					!rows.some((row) => frameBinds(note, row) && row.operations.includes(note.operation)) ||
+					(!!note.page && pages[note.page.url]?.sha256 !== note.page.sha256),
+			)
+			.map((note) => `${note.model} ${note.operation} (frame role note)`),
+		...following
+			.filter((record) => !frameRecordBinds(record, false, rows, pages))
+			.map((record) => `${record.model} ${record.operations.join(", ")} (frame record)`),
+		...explicit
+			.filter((record) => !frameRecordBinds(record, true, rows, pages))
+			.map((record) => `${record.model} ${record.operations.join(", ")} (ratio note)`),
 		...rules
 			.filter(
 				(rule) =>

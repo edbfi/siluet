@@ -23,6 +23,9 @@ const prose = (text: string) => text.replace(/```[\s\S]*?```/g, "");
 const modeLabel =
 	/text-to-video|image-to-video|first[ /-]?(?:and[ -])?last|frame-to-video|keyframe|reference|video-edit|\bedit(?:ing)?\b|multi-shot/i;
 const textMode = /text-to-video|text input|from text/i;
+// The frame modes' prose (G8): a sentence about image input or a starting or ending frame.
+const frameMode =
+	/image-to-video|first[ -]frame|last[ -]frame|starting frame|start frame|ending frame|end frame|image input|from an image|frame mode|image mode/i;
 // A count above one: "up to 4 videos", "two outputs", "multiple files", "a batch of".
 const several =
 	/\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:videos|outputs|files)\b|\bbatch of\b/i;
@@ -41,10 +44,11 @@ function oneVideo(section: string) {
 /**
  * One problem per condition the body fails: more or fewer than one model-level Output Schema, an
  * output shape that varies by mode, an example response whose `files` array is not one video, or a
- * text-mode sentence promising several outputs. The last check is lexical: it sees a
- * contradiction within one sentence, not one spread across sentences.
+ * sentence of the mode's own prose (text-to-video, or the frame modes from G8) promising several
+ * outputs. The last check is lexical: it sees a contradiction within one sentence, not one spread
+ * across sentences.
  */
-export function outputSchemaProblems(body: string): string[] {
+export function outputSchemaProblems(body: string, mode: "text" | "frames" = "text"): string[] {
 	const problems: string[] = [];
 	const count = body.split("\n").filter((line) => outputHeading.test(line)).length;
 	if (count !== 1)
@@ -61,10 +65,13 @@ export function outputSchemaProblems(body: string): string[] {
 		problems.push("the example response's files array holds other than one video");
 	const sentences = prose(body)
 		.split(/(?<=[.!?])\s+|\n+/)
-		.filter((sentence) => textMode.test(sentence) && several.test(sentence));
+		.filter(
+			(sentence) =>
+				(mode === "text" ? textMode : frameMode).test(sentence) && several.test(sentence),
+		);
 	if (sentences.length)
 		problems.push(
-			`text-mode prose promises several outputs: ${JSON.stringify(sentences[0].trim())}`,
+			`${mode === "text" ? "text" : "frame"}-mode prose promises several outputs: ${JSON.stringify(sentences[0].trim())}`,
 		);
 	return problems;
 }

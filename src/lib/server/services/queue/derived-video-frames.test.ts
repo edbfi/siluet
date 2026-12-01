@@ -1,0 +1,671 @@
+// G8: H3 Max's public-URL frames are verified on the derived path (catalog engine spec, "Families
+// and admission", Check 13). The seven D2 fixtures run for first frame and first and last frame,
+// through the shipped tracking, automatic Save and Gallery, and every refusal sends nothing. Every
+// provider response is an offline fixture; no live call is made.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
+import type { VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
+import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
+import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
+import { providerStore } from "../../db/provider-store";
+import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import { saveIntentStore } from "../../db/save-intent";
+import type { CheckFetch } from "../../providers/connection-check";
+import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { createAutoSave } from "../gallery/auto-save";
+import type { Transport } from "../gallery/download";
+import { createJobTracking } from "../jobs/tracking";
+import { createVideoAccess } from "../providers/video-access";
+import { contractFrames } from "./contract";
+import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
+
+const start = 1_800_000_000_000;
+const taskId = "h3-frames-task-1";
+const resultUrl = "https://cdn.example.net/h3-result.mp4?sig=signed-result-sentinel";
+const prompt = "The paper boat drifts from the first frame toward the last";
+const startUrl = "https://images.example.org/boat-start.png?X-Amz-Signature=frame-secret-start";
+const endUrl = "https://images.example.org/boat-end.png?X-Amz-Signature=frame-secret-end";
+const keyOf = (operation: VideoQueueOperation) =>
+	({ provider: "poyo", model: "h3-max", route: "POST /api/generate/submit", operation }) as const;
+let operation: VideoQueueOperation = "first-and-last-frame-to-video";
+const row = () => {
+	const found = videoQueueRowFor(keyOf(operation));
+	if (!found) throw new Error(`h3-max ${operation} does not queue.`);
+	return found;
+};
+const framesFor = (op: VideoQueueOperation) =>
+	op === "first-frame-to-video" ? [startUrl] : [startUrl, endUrl];
+const settings = { duration: 5, resolution: "768p" };
+
+let now: number;
+let directory: string;
+let installation: RuntimeInstallation;
+let runtime: Awaited<ReturnType<typeof open>> | undefined;
+let posts: unknown[];
+let reads: number;
+let transfers: number;
+let submit: () => Response;
+let status: () => Response;
+let media: () => Response;
+
+const finished = () =>
+	Response.json({
+		code: 200,
+		data: {
+			task_id: taskId,
+			status: "finished",
+			files: [{ file_type: "video", file_url: resultUrl }],
+		},
+	});
+const fetch: CheckFetch = async (url, init) => {
+	if (url.endsWith("/api/user/balance"))
+		return Response.json({ code: 200, data: { credits_amount: 10 } });
+	if (init.method === "POST") {
+		posts.push(JSON.parse(String(init.body)));
+		return submit();
+	}
+	reads++;
+	return status();
+};
+// The media host answers only for the result: a frame link is never opened.
+const opened: string[] = [];
+const transport: Transport = {
+	resolve: async (host) => {
+		opened.push(host);
+		return "93.184.216.34";
+	},
+	request: async () => {
+		transfers++;
+		return media();
+	},
+};
+const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
+
+beforeEach(async () => {
+	operation = "first-and-last-frame-to-video";
+	now = start;
+	posts = [];
+	reads = 0;
+	transfers = 0;
+	opened.length = 0;
+	submit = () => Response.json({ code: 200, data: { task_id: taskId } });
+	status = () => Response.json({ code: 200, data: { task_id: taskId, status: "running" } });
+	media = clip;
+	directory = await createOwnerDirectory();
+	installation = await openRuntimeInstallation(directory);
+	await providerStore(installation).save("poyo", "fixture-h3-key", now, false, 0);
+});
+afterEach(async () => {
+	await runtime?.close();
+	runtime = undefined;
+	await installation.close();
+	await rm(directory, { recursive: true, force: true });
+});
+
+async function open() {
+	const store = providerStore(installation);
+	const jobs = createJobTracking(installation, store, {
+		fetch,
+		now: () => now,
+		random: () => 0,
+		scheduleRead: () => () => {},
+		onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
+	});
+	const autoSave = createAutoSave(installation, {
+		readForSave: jobs.readForSave,
+		readability: store.jobReadability,
+		now: () => now,
+		transport,
+	});
+	const queue = await createDerivedVideoQueue(
+		installation,
+		createVideoAccess(installation, store),
+		jobs.dispatchVideo,
+		{ now: () => now, feeds: async () => ({}) },
+	);
+	await saveIntentStore(installation).recoverCrashed(now);
+	await jobs.resume();
+	autoSave.start();
+	return {
+		jobs,
+		autoSave,
+		queue,
+		async close() {
+			jobs.close();
+			await autoSave.close();
+		},
+	};
+}
+const settle = async () => {
+	await Bun.sleep(5);
+	await runtime?.autoSave.idle();
+};
+type Draft = { options?: Record<string, unknown>; frames?: unknown; operation?: string };
+const request = (token?: string, change: Draft = {}) => ({
+	draft: {
+		...createDerivedVideoDraft(row(), prompt, framesFor(operation)),
+		options: change.options ?? settings,
+		...("frames" in change && { frames: change.frames }),
+		...(change.operation && { operation: change.operation }),
+	},
+	operationKey: change.operation
+		? { ...keyOf(operation), operation: change.operation }
+		: keyOf(operation),
+	count: 1,
+	retryLimit: 0,
+	acceptUnknown: token !== undefined,
+	...(token !== undefined && { token }),
+});
+async function review(change: Draft = {}) {
+	if (!runtime) throw new Error("No runtime.");
+	const parsed = parseDerivedVideoRequest(request(undefined, change), "review");
+	if (!parsed) return { error: "unparsed" as const };
+	return runtime.queue.review("owner", parsed);
+}
+async function queueOnce(change: Draft = {}) {
+	if (!runtime) throw new Error("No runtime.");
+	const reviewed = await review(change);
+	if (!("token" in reviewed)) throw new Error(`No Review: ${JSON.stringify(reviewed)}`);
+	const click = parseDerivedVideoRequest(request(reviewed.token, change), "submit");
+	if (!click) throw new Error("The click does not parse.");
+	const claimed = await runtime.queue.submit("owner", click);
+	if (!("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
+	return { id: claimed.jobId, click, reviewed };
+}
+const body = () => ({
+	model: "h3-max",
+	input: {
+		prompt,
+		...settings,
+		image_urls: framesFor(operation),
+		enable_safety_checker: false,
+	},
+});
+const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
+
+describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const)(
+	"H3 Max %s: the seven D2 cases",
+	(op) => {
+		beforeEach(() => {
+			operation = op;
+		});
+
+		test("acceptance: image_urls in role order, no aspect_ratio, the D4 false, one POST, then Save", async () => {
+			runtime = await open();
+			const { id } = await queueOnce();
+			expect(posts).toEqual([body()]);
+			expect(Object.keys((posts[0] as { input: object }).input)).not.toContain("aspect_ratio");
+			status = finished;
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
+			expect(transfers).toBe(1);
+			expect(opened).toEqual(["cdn.example.net"]);
+		});
+
+		test("confirmed rejection: 400 file_format_error is one POST and no resend", async () => {
+			submit = () => Response.json({ code: 400, error: { type: "file_format_error" } });
+			runtime = await open();
+			const { id, click } = await queueOnce();
+			expect(await summary(id)).toMatchObject({ state: "rejected", retryable: false });
+			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+			expect(posts).toEqual([body()]);
+		});
+
+		test("uncertain submission: a lost acknowledgement is never resubmitted", async () => {
+			submit = () => {
+				throw new Error("connection reset after the request was written");
+			};
+			runtime = await open();
+			const { id } = await queueOnce();
+			expect(await summary(id)).toMatchObject({ state: "unknown" });
+			now += 60_000;
+			await runtime.jobs.refresh(id);
+			expect(posts).toEqual([body()]);
+			expect(reads).toBe(0);
+		});
+
+		test("throttling: the limiter closes the submit gate and nothing is sent again", async () => {
+			submit = () =>
+				Response.json(
+					{ code: 429, error: { type: "rate_limit_error", message: "fixture limiter" } },
+					{ status: 429, headers: { "retry-after": "30" } },
+				);
+			runtime = await open();
+			const { id } = await queueOnce();
+			expect(await summary(id)).toMatchObject({ state: "unknown", throttled: true });
+			const gate = await installation.use((db) =>
+				db.get<{ submit_after: number }>(
+					sql`SELECT submit_after FROM provider_gate WHERE provider='poyo'`,
+				),
+			);
+			expect(gate?.submit_after).toBeGreaterThanOrEqual(now + 30_000);
+			expect(posts).toEqual([body()]);
+		});
+
+		test("failed download, then expiry: Retry download reads the task's status only", async () => {
+			media = () => new Response(null, { status: 404 });
+			runtime = await open();
+			const { id } = await queueOnce();
+			status = finished;
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			for (const wait of [30_000, 120_000]) {
+				now += wait;
+				runtime.autoSave.start();
+				await settle();
+			}
+			expect(await summary(id)).toMatchObject({ library: "failed", retryable: true });
+			const before = reads;
+			media = clip;
+			expect(await runtime.autoSave.retry(id)).toBe(true);
+			await settle();
+			expect(await summary(id)).toMatchObject({ library: "saved" });
+			expect(reads).toBeGreaterThanOrEqual(before);
+			expect(posts).toEqual([body()]);
+		});
+
+		test("replay across restart: the same Review returns the original job", async () => {
+			runtime = await open();
+			const { id, click } = await queueOnce();
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open();
+			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
+			expect(posts).toEqual([body()]);
+		});
+
+		test("Jobs names the frames by role, and no frame URL is stored or returned", async () => {
+			runtime = await open();
+			const { id, reviewed } = await queueOnce();
+			const roles: FrameRole[] = op === "first-frame-to-video" ? ["start"] : ["start", "end"];
+			const job = await installation.use((db) =>
+				db.get<Record<string, unknown>>(sql`SELECT * FROM image_job WHERE id=${id}`),
+			);
+			expect(contractFrames(String(job?.contract))).toEqual(roles);
+			expect((await summary(id))?.frames).toEqual(
+				op === "first-frame-to-video" ? ["Starting frame"] : ["Starting frame", "Ending frame"],
+			);
+			const stored = JSON.stringify(job);
+			const returned = JSON.stringify([reviewed, await runtime.jobs.list()]);
+			for (const secret of ["frame-secret-start", "frame-secret-end", "boat-start", "boat-end"]) {
+				expect(stored).not.toContain(secret);
+				expect(returned).not.toContain(secret);
+			}
+			expect(reviewed.frames).toEqual(
+				roles.map(
+					(role) => `${role === "start" ? "Starting" : "Ending"} frame · images.example.org`,
+				),
+			);
+			expect(reviewed.preview).toMatchObject({
+				input: {
+					image_urls: roles.map(
+						(role) => `[${role === "start" ? "Starting" : "Ending"} frame URL hidden]`,
+					),
+				},
+			});
+		});
+	},
+);
+
+describe("H3 Max frames send nothing on a refused request", () => {
+	test("a missing, extra or changed frame, a ratio, frames on text, a link that is not public", async () => {
+		runtime = await open();
+		const refusals: Draft[] = [
+			{ frames: [startUrl] },
+			{ frames: [startUrl, endUrl, endUrl] },
+			{ frames: [startUrl, "http://127.0.0.1/end.png"] },
+			{ frames: ["https://user:secret@images.example.org/a.png", endUrl] },
+			{ frames: ["   ", endUrl] },
+			{ options: { ...settings, aspect_ratio: "16:9" } },
+		];
+		for (const change of refusals) {
+			const result = await review(change);
+			expect([change, "token" in result]).toEqual([change, false]);
+		}
+		// Frames on text-to-video do not even parse.
+		const text = {
+			...request(undefined),
+			operationKey: { ...keyOf(operation), operation: "text-to-video" },
+			draft: { ...request(undefined).draft, operation: "text-to-video" },
+		};
+		expect(parseDerivedVideoRequest(text, "review")).toBeNull();
+		expect(posts).toEqual([]);
+	});
+
+	test("identical start and end URLs are allowed; Poyo.ai documents no distinctness rule", async () => {
+		runtime = await open();
+		const result = await review({ frames: [startUrl, startUrl] });
+		expect("token" in result).toBe(true);
+		expect(posts).toEqual([]);
+	});
+
+	test("a changed or swapped URL, or missing consent, is refused at Queue with zero POSTs", async () => {
+		runtime = await open();
+		const reviewed = await review();
+		if (!("token" in reviewed)) throw new Error("No Review.");
+		// A frame URL changed since Review invalidates it: Queue answers `invalid` and sends nothing.
+		for (const frames of [
+			[startUrl, "https://images.example.org/other.png"],
+			[endUrl, startUrl],
+		]) {
+			const click = parseDerivedVideoRequest(request(reviewed.token, { frames }), "submit");
+			expect(await runtime.queue.submit("owner", click as never)).toEqual({ error: "invalid" });
+		}
+		const unconsented = { ...request(reviewed.token), acceptUnknown: false };
+		expect(
+			await runtime.queue.submit("owner", parseDerivedVideoRequest(unconsented, "submit") as never),
+		).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+	});
+
+	test("a stale consent: a changed key revision makes the Review stale with zero POSTs", async () => {
+		runtime = await open();
+		const reviewed = await review();
+		if (!("token" in reviewed)) throw new Error("No Review.");
+		await providerStore(installation).save("poyo", "fixture-h3-key-2", now + 1, false, 1);
+		const click = parseDerivedVideoRequest(request(reviewed.token), "submit");
+		expect(await runtime.queue.submit("owner", click as never)).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+	});
+});
+
+describe("Flux 3's frame IDs send exactly their image count", () => {
+	const options = { aspect_ratio: "21:9", duration: 5, resolution: "720p", sound: true };
+	const fluxRequest = (
+		model: string,
+		op: VideoQueueOperation,
+		frames: string[],
+		token?: string,
+	) => {
+		const key = { ...keyOf(op), model };
+		const row = videoQueueRowFor(key);
+		if (!row) throw new Error(`${model} ${op} does not queue.`);
+		return {
+			// The draft carries the frames as given, not fitted to the row's slots.
+			draft: { ...createDerivedVideoDraft(row, prompt, frames), options, frames },
+			operationKey: key,
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: token !== undefined,
+			...(token !== undefined && { token }),
+		};
+	};
+	const third = "https://images.example.org/boat-middle.png";
+	for (const [model, op, count] of [
+		["flux-3/image-to-video", "first-frame-to-video", 1],
+		["flux-3/first-last-frame-to-video", "first-and-last-frame-to-video", 2],
+	] as const)
+		test(`${model} sends ${count} image_urls and refuses any other count with zero POSTs`, async () => {
+			runtime = await open();
+			const queue = runtime.queue;
+			for (const frames of [[], [startUrl], [startUrl, endUrl], [startUrl, endUrl, third]]) {
+				if (frames.length === count) continue;
+				const parsed = parseDerivedVideoRequest(fluxRequest(model, op, frames), "review");
+				const result = parsed ? await queue.review("owner", parsed) : null;
+				expect([model, frames.length, !!result && "token" in result]).toEqual([
+					model,
+					frames.length,
+					false,
+				]);
+			}
+			expect(posts).toEqual([]);
+			const sent = [startUrl, endUrl].slice(0, count);
+			const parsed = parseDerivedVideoRequest(fluxRequest(model, op, sent), "review");
+			if (!parsed) throw new Error("unparsed");
+			const reviewed = await queue.review("owner", parsed);
+			if (!("token" in reviewed)) throw new Error(JSON.stringify(reviewed));
+			const click = parseDerivedVideoRequest(
+				fluxRequest(model, op, sent, reviewed.token),
+				"submit",
+			);
+			expect(reviewed.requiresAcknowledgement).toBe(false);
+			expect(await queue.submit("owner", click as never)).toHaveProperty("jobId");
+			expect(posts).toHaveLength(1);
+			expect((posts[0] as { model: string; input: { image_urls: string[] } }).model).toBe(model);
+			expect((posts[0] as { input: { image_urls: string[] } }).input.image_urls).toEqual(sent);
+		});
+});
+
+describe("the framing statement", () => {
+	test("Review binds it at the chosen tier: 768p's 2:5 to 5:2 and 480p's 1:4 to 4:1", async () => {
+		runtime = await open();
+		const wording = (resolution: string) =>
+			derivedVideoWording(row(), { ...settings, resolution }).framing;
+		expect(wording("768p")).toBe(
+			"Framing follows the starting frame. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 768p, Siluet expects a starting frame between 2:5 and 5:2 to fit, but Poyo.ai does not state image-mode frame sizes. Siluet does not open frame links, so it cannot check this one. A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.",
+		);
+		expect(wording("480p")).toContain(
+			"At 480p, Siluet expects a starting frame between 1:4 and 4:1",
+		);
+		const at480 = await review({ options: { ...settings, resolution: "480p" } });
+		if (!("token" in at480)) throw new Error("No Review.");
+		expect(at480.wording.framing).toBe(wording("480p"));
+		expect(at480.wording.samePath).toStartWith(
+			"h3-max is verified on Poyo.ai for starting and ending frames from public links.",
+		);
+		// 1080p is held: Review never offers it.
+		expect(row().cells?.offered.map((cell) => cell.resolution)).toEqual(["480p", "768p"]);
+		expect("token" in (await review({ options: { ...settings, resolution: "1080p" } }))).toBe(
+			false,
+		);
+		expect(posts).toEqual([]);
+	});
+
+	test("text rows ignore the request: no statement", () => {
+		const text = videoQueueRowFor({ ...keyOf("text-to-video"), model: "wan3.0-text-to-video" });
+		if (!text) throw new Error("wan3.0 text");
+		expect(derivedVideoWording(text, { resolution: "720p" }).framing).toBeNull();
+		expect(derivedVideoWording(text).framing).toBeNull();
+	});
+});
+
+describe("T5: the input-following rows without a ratio", () => {
+	const rowFor = (model: string, op: VideoQueueOperation) => {
+		const found = videoQueueRowFor({ ...keyOf(op), model });
+		if (!found) throw new Error(`${model} ${op} does not queue.`);
+		return found;
+	};
+	const draftFor = (
+		model: string,
+		op: VideoQueueOperation,
+		options: Record<string, unknown>,
+		prompt: string,
+		frames = framesFor(op),
+	) => ({
+		draft: { ...createDerivedVideoDraft(rowFor(model, op), prompt, frames), options },
+		operationKey: { ...keyOf(op), model },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	const reviewOf = async (request: ReturnType<typeof draftFor>) => {
+		if (!runtime) throw new Error("No runtime.");
+		const parsed = parseDerivedVideoRequest(request, "review");
+		if (!parsed) throw new Error("unparsed");
+		return runtime.queue.review("owner", parsed);
+	};
+
+	test("the D4 acknowledgement on the three closed-absent rows; Turbo is declared", async () => {
+		runtime = await open();
+		for (const [model, op, options] of [
+			[
+				"pixverse-v6-max",
+				"first-frame-to-video",
+				{ audio: false, duration: 5, resolution: "540p" },
+			],
+			["kling-4.0-flash", "first-frame-to-video", { duration: 5 }],
+			[
+				"seedance-2.5-flash",
+				"first-and-last-frame-to-video",
+				{ duration: 5, generate_audio: false, resolution: "720p" },
+			],
+		] as const) {
+			const review = await reviewOf(draftFor(model, op, options, prompt));
+			if (!("token" in review)) throw new Error(`${model}: ${JSON.stringify(review)}`);
+			expect([model, review.requiresAcknowledgement]).toEqual([model, true]);
+			// Without the acknowledgement, a click sends nothing.
+			const click = parseDerivedVideoRequest(
+				{ ...draftFor(model, op, options, prompt), token: review.token, acceptUnknown: true },
+				"submit",
+			);
+			expect(await runtime.queue.submit("owner", click as never)).toEqual({ error: "invalid" });
+		}
+		const turbo = await reviewOf(
+			draftFor("h3-max-turbo", "first-frame-to-video", { duration: 5, resolution: "768p" }, prompt),
+		);
+		expect("token" in turbo && turbo.requiresAcknowledgement).toBe(false);
+		expect(posts).toEqual([]);
+	});
+
+	test("fixed values are sent: Seedance's auto and Kling's 720p; a fixed wire never takes an error", async () => {
+		runtime = await open();
+		const seedance = await reviewOf(
+			draftFor(
+				"seedance-2.5-flash",
+				"first-frame-to-video",
+				{ duration: 5, generate_audio: false, resolution: "480p" },
+				prompt,
+			),
+		);
+		if (!("token" in seedance)) throw new Error("No Review.");
+		expect(seedance.preview.input).toMatchObject({ aspect_ratio: "auto", resolution: "480p" });
+		const kling = await reviewOf(
+			draftFor("kling-4.0-flash", "first-frame-to-video", { duration: 5 }, prompt),
+		);
+		if (!("token" in kling)) throw new Error("No Review.");
+		expect(kling.preview.input).toMatchObject({ resolution: "720p", duration: 5 });
+		// The fixed wire is not the creator's to send.
+		const sent = await reviewOf(
+			draftFor(
+				"kling-4.0-flash",
+				"first-frame-to-video",
+				{ duration: 5, resolution: "720p" },
+				prompt,
+			),
+		);
+		expect("token" in sent).toBe(false);
+		expect(posts).toEqual([]);
+	});
+
+	test("Kling's blank prompt is left out of the body and the preview; a whitespace-only one is blank", async () => {
+		runtime = await open();
+		for (const blank of ["", "   "]) {
+			const review = await reviewOf(
+				draftFor("kling-4.0-flash", "first-frame-to-video", { duration: 5 }, blank),
+			);
+			if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
+			expect(review.preview.input).not.toHaveProperty("prompt");
+		}
+		// Turbo's prompt stays required.
+		const turbo = await reviewOf(
+			draftFor("h3-max-turbo", "first-frame-to-video", { duration: 5, resolution: "768p" }, "  "),
+		);
+		expect("token" in turbo).toBe(false);
+		expect(posts).toEqual([]);
+	});
+
+	test("Turbo's frames are redacted by slot metadata, though its image_urls has no uri format", async () => {
+		runtime = await open();
+		const review = await reviewOf(
+			draftFor(
+				"h3-max-turbo",
+				"first-and-last-frame-to-video",
+				{ duration: 5, resolution: "768p" },
+				prompt,
+			),
+		);
+		if (!("token" in review)) throw new Error("No Review.");
+		const text = JSON.stringify(review);
+		for (const secret of ["frame-secret-start", "frame-secret-end", "boat-start", "boat-end"])
+			expect(text).not.toContain(secret);
+		expect(review.preview.input.image_urls).toEqual([
+			"[Starting frame URL hidden]",
+			"[Ending frame URL hidden]",
+		]);
+		expect(review.wording.framing).toContain(
+			"At 768p, Siluet expects a starting frame between 2:5 and 5:2",
+		);
+	});
+});
+
+describe("T6: the input-following rows with a ratio", () => {
+	const ltx = (aspect_ratio: string) => ({
+		draft: {
+			...createDerivedVideoDraft(
+				videoQueueRowFor({ ...keyOf("first-frame-to-video"), model: "ltx-2.5-fast" }) as never,
+				prompt,
+				[startUrl],
+			),
+			options: {
+				aspect_ratio,
+				camera_motion: "static",
+				duration: 6,
+				fps: 25,
+				generate_audio: false,
+				resolution: "720p",
+			},
+		},
+		operationKey: { ...keyOf("first-frame-to-video"), model: "ltx-2.5-fast" },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	test("an explicit ratio takes the ratio-row sentence, quoted auto the following one, and switching stales the Review", async () => {
+		runtime = await open();
+		const reviewOf = async (ratio: string) => {
+			const parsed = parseDerivedVideoRequest(ltx(ratio), "review");
+			if (!parsed || !runtime) throw new Error("unparsed");
+			const review = await runtime.queue.review("owner", parsed);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			return review;
+		};
+		const explicit = await reviewOf("16:9");
+		expect(explicit.wording.framing).toStartWith(
+			"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p, Siluet expects a starting frame between 3:8 and 8:3 to fit",
+		);
+		expect(explicit.requiresAcknowledgement).toBe(true);
+		const auto = await reviewOf("auto");
+		expect(auto.wording.framing).toStartWith("Framing follows the starting frame.");
+		// The auto Review's token does not claim the 16:9 request: nothing is sent.
+		const click = parseDerivedVideoRequest(
+			{ ...ltx("16:9"), token: auto.token, acceptUnknown: true, acknowledgeD4: true },
+			"submit",
+		);
+		expect(await runtime.queue.submit("owner", click as never)).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+	});
+});
+
+describe("T7: the explicit-ratio rows", () => {
+	test("both Gemini rows need the D4 acknowledgement; their Review binds no framing statement", async () => {
+		runtime = await open();
+		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"]) {
+			const key = { ...keyOf("first-and-last-frame-to-video"), model };
+			const row = videoQueueRowFor(key);
+			if (!row) throw new Error(`${model} does not queue its frames.`);
+			const request = {
+				draft: { ...createDerivedVideoDraft(row, prompt, [startUrl, endUrl]) },
+				operationKey: key,
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			};
+			const parsed = parseDerivedVideoRequest(request, "review");
+			if (!parsed) throw new Error("unparsed");
+			const review = await runtime.queue.review("owner", parsed);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review.requiresAcknowledgement).toBe(true);
+			expect(review.wording.framing).toBeNull();
+			expect(review.preview.input).toMatchObject({ aspect_ratio: "16:9" });
+		}
+		expect(posts).toEqual([]);
+	});
+});

@@ -30,7 +30,11 @@ export type PoyoVideoDescriptor = Readonly<{
 	cells?: OfferedCells;
 }>;
 
-export type PoyoVideoBody = { model: string; input: Record<string, PoyoInputValue> };
+/** A Poyo.ai video body; a frame request also sends its frame URLs as an array (G8). */
+export type PoyoVideoBody = {
+	model: string;
+	input: Record<string, PoyoInputValue | readonly string[]>;
+};
 
 function accepts(field: PoyoVideoField, value: unknown) {
 	return field.kind === "int"

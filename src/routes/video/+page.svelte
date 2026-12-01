@@ -18,27 +18,41 @@ import {
 	reviewPriceReason,
 	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
+import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import {
 	queueVideoRows,
 	reviewOnlyFamily,
 	reviewOnlyVideoRows,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker.ts";
+import type { VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
-import { type VideoComposerRow, videoQueueRowFor } from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	type VideoComposerRow,
+	videoQueueRowFor,
+	videoQueueRows,
+} from "#lib/shared/media-catalog/video-queue.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	createDerivedVideoDraft,
+	frameErrorKey,
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
 import {
 	duplicateFrames,
 	type FrameRole,
+	frameLabels,
 	frameUrlProblem,
 	keyframeAcceptance,
+	roleHints,
 } from "#lib/shared/video-studio/keyframes.ts";
+import {
+	poyoFrameHint,
+	poyoFrameLabels,
+	poyoFrameNote,
+} from "#lib/shared/video-studio/poyo-frames.ts";
 import {
 	promptEnvelope,
 	promptProblem,
@@ -94,6 +108,31 @@ const current = $derived(controls(operation));
 // A queueable derived row: its composer comes from poyo-video-queue.json.
 let derivedRow = $state.raw<VideoComposerRow | null>(null);
 let derivedOptions = $state<Record<string, string | number | boolean>>({});
+// A derived frame row's public frame URLs by role, in this page's memory only (G8).
+let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
+const derivedFrameValues = $derived(
+	derivedRow?.frames?.map(({ role }) => derivedFrames[role] ?? "") ?? [],
+);
+const frameRoleNames = (row: VideoComposerRow) => row.frames?.map(({ role }) => role) ?? [];
+const operationNames: Record<VideoQueueOperation, string> = {
+	"text-to-video": "Text to video",
+	"first-frame-to-video": "Animate a still",
+	"first-and-last-frame-to-video": "First and last frame",
+};
+const poyoRoute = "POST /api/generate/submit" as const;
+// A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
+const shippedPoyo = new Set<string>(
+	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
+);
+const queueVideoModels = queueVideoRows.filter((row) => !shippedPoyo.has(row.model));
+/** The derived operations a Poyo.ai model queues: a shipped model's frame operations only. */
+const derivedOperationsOf = (model: string) =>
+	videoQueueRows
+		.filter(
+			(row) =>
+				row.key.model === model && (!shippedPoyo.has(model) || isFrameOperation(row.key.operation)),
+		)
+		.map((row) => row.key.operation);
 const poyo = $derived(!!derivedRow || operation.key.provider === "poyo");
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
@@ -104,8 +143,9 @@ const modes = $derived(
 	),
 );
 const roles = $derived(frameRoles(operation));
-// An edit's length and framing follow its source clip.
-const editing = $derived(operation.mode === "edit");
+// An edit's length and framing follow its source clip. A derived row is never an edit, even when
+// it was chosen from a ToAPIs edit, so its Review names its frames.
+const editing = $derived(!derivedRow && operation.mode === "edit");
 // Frame URLs live only in this page's memory and the reviewed request.
 const noFrames = (): Record<FrameRole, string> => ({
 	first_frame: "",
@@ -128,7 +168,7 @@ const frameErrors = $derived.by(() => {
 		errors.last_frame = duplicateFrames;
 	return errors;
 });
-// A derived row sends no frames, so a frame mode's empty URL never blocks it.
+// A derived row checks its own frame fields (derivedFrameErrors), so these never block it.
 const frameError = $derived(
 	derivedRow ? "" : (roles.map((role) => frameErrors[role]).find(Boolean) ?? ""),
 );
@@ -199,15 +239,29 @@ const size = $derived(promptSize(promptLimit, draft.prompt));
 const derivedErrors = $derived.by(() => {
 	if (!derivedRow) return {};
 	const checked = validateDerivedVideoDraft(derivedRow, {
-		...createDerivedVideoDraft(derivedRow, draft.prompt || "x"),
+		...createDerivedVideoDraft(derivedRow, draft.prompt || "x", derivedFrameValues),
 		options: derivedOptions,
 	});
 	return checked.ok ? {} : checked.errors;
 });
+// Each frame field's own error, by role, as the frame fields show it.
+const derivedFrameErrors = $derived(
+	Object.fromEntries(
+		frameRoleNames(derivedRow ?? ({} as VideoComposerRow)).map((role) => [
+			role,
+			derivedErrors[frameErrorKey(role)],
+		]),
+	),
+);
 // A derived row's prompt minimum, such as the Seedance rows' 3 characters, shows here too.
 const promptError = $derived(
 	promptProblem(promptLimit, draft.prompt) ??
-		(!size.used ? "Enter a video prompt." : (derivedErrors.prompt ?? "")),
+		(!size.used
+			? // A derived row whose prompt is optional sends none when it is blank (G8).
+				derivedRow?.prompt.optional
+				? ""
+				: "Enter a video prompt."
+			: (derivedErrors.prompt ?? "")),
 );
 const derivedError = $derived(Object.values(derivedErrors).find(Boolean) ?? "");
 // The ratio a resolution change moved, announced as the derived rows announce theirs. The next
@@ -245,19 +299,46 @@ const poyoSeedance = [...queueVideoRows, ...reviewOnlyVideoRows].find(
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
+/** Chooses one derived operation of a Poyo.ai model; its options and frames start afresh. */
+function chooseDerived(model: string, chosen: VideoQueueOperation) {
+	derivedRow =
+		videoQueueRowFor({ provider: "poyo", model, route: poyoRoute, operation: chosen }) ?? null;
+	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
+	derivedFrames = { start: "", end: "" };
+}
+/**
+ * The operations the composer offers for the current model: a shipped model's own modes and its
+ * derived frame operations, or a derived model's queued operations (G8).
+ */
+const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
+const operationChoices = $derived([
+	...(derivedRow && !shippedPoyo.has(derivedRow.key.model)
+		? []
+		: modes.map((mode) => ({ value: mode.key.operation as string, label: mode.label }))),
+	...derivedOperationsOf(currentModel).map((value) => ({ value, label: operationNames[value] })),
+]);
+function chooseOperation(value: string) {
+	if (pending) return;
+	frameStatus = "";
+	const shippedMode =
+		!derivedRow || shippedPoyo.has(derivedRow.key.model)
+			? find(operation.key.model, value)
+			: undefined;
+	if (shippedMode) {
+		derivedRow = null;
+		if (shippedMode !== operation) switchMode(value);
+		else edit();
+		return;
+	}
+	chooseDerived(currentModel, value as VideoQueueOperation);
+	edit();
+}
 function switchModel(id: string) {
 	frameStatus = "";
 	reviewOnly = reviewOnlyVideoRows.find((row) => row.model === id) ?? null;
-	const queued = queueVideoRows.find((row) => row.model === id);
-	derivedRow = queued
-		? (videoQueueRowFor({
-				provider: "poyo",
-				model: id,
-				route: "POST /api/generate/submit",
-				operation: "text-to-video",
-			}) ?? null)
-		: null;
-	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
+	const queued = queueVideoModels.find((row) => row.model === id);
+	derivedRow = null;
+	if (queued) chooseDerived(id, derivedOperationsOf(id)[0]);
 	if (reviewOnly || derivedRow) return edit();
 	const target = find(id);
 	// The current model, back from a Review-only or derived row, keeps its operation, frames and
@@ -319,6 +400,7 @@ type DerivedWording = {
 	save: string | null;
 	output: string;
 	access: string;
+	framing: string | null;
 };
 /**
  * A Review as this page shows it. A derived Review states its wording as disclosures, and a
@@ -331,14 +413,17 @@ function shown(
 	},
 ) {
 	if (!result.wording) return result;
-	const { samePath, d4, save, output, access } = result.wording;
+	const { samePath, d4, save, output, access, framing } = result.wording;
 	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
 	return {
 		...result,
-		frames: [],
+		// A frame row's Review names each frame by role and host (G8).
+		frames: result.frames ?? [],
 		access: null,
 		acknowledgement,
-		disclosures: [samePath, ...rest, save, output, access].filter((part): part is string => !!part),
+		disclosures: [samePath, ...rest, framing, save, output, access].filter(
+			(part): part is string => !!part,
+		),
 	};
 }
 async function act(queue: boolean, replay?: string) {
@@ -363,6 +448,7 @@ async function act(queue: boolean, replay?: string) {
 							operation: derivedRow.key.operation,
 							prompt: draft.prompt,
 							options: derivedOptions,
+							...(derivedRow.frames && { frames: derivedFrameValues }),
 						},
 						operationKey: derivedRow.key,
 						count: 1,
@@ -496,7 +582,7 @@ const frame = css({
 						</optgroup>
 					{/each}
 					<optgroup label={`${reviewOnlyFamily("video")} · Queue`}>
-						{#each queueVideoRows as row (row.model)}
+						{#each queueVideoModels as row (row.model)}
 							<option value={row.model}>{videoRowLabel(row.model)}</option>
 						{/each}
 					</optgroup>
@@ -523,28 +609,27 @@ const frame = css({
 			</h2>
 			{#if reviewOnly}
 				<!-- The Review panel names why this row cannot queue. -->
-			{:else if derivedRow}
-				<p>Text to video</p>
-			{:else if modes.length > 1}
+			{:else if operationChoices.length > 1}
+				<!-- A shipped model's modes beside its derived frame operations, or a derived model's queued operations (G8). -->
 				<fieldset class={requestFieldset} disabled={pending}>
 					<legend class={requestLegend}>Operation</legend>
 					<div class={style.actions}>
-						{#each modes as mode (mode.key.operation)}
+						{#each operationChoices as choice (choice.value)}
 							<label
 								><input
 									type="radio"
 									name="operation"
-									value={mode.key.operation}
-									checked={mode.key.operation === operation.key.operation}
-									onchange={() => switchMode(mode.key.operation)}
+									value={choice.value}
+									checked={choice.value === (derivedRow?.key.operation ?? operation.key.operation)}
+									onchange={() => chooseOperation(choice.value)}
 								>
-								{mode.label}</label
+								{choice.label}</label
 							>
 						{/each}
 					</div>
 				</fieldset>
 			{:else}
-				<p>{operation.label}</p>
+				<p>{derivedRow ? operationNames[derivedRow.key.operation] : operation.label}</p>
 			{/if}
 		</header>
 		{#if !reviewOnly}
@@ -558,7 +643,7 @@ const frame = css({
 						autocomplete="off"
 						rows="4"
 						class={requestControl}
-						required
+						required={!derivedRow?.prompt.optional}
 						bind:value={draft.prompt}
 						aria-describedby="prompt-help"
 						aria-invalid={!!promptError && !!draft.prompt}
@@ -569,7 +654,17 @@ const frame = css({
 				</p>
 				{#if derivedRow}
 					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
-					{#key derivedRow.key.model}
+					{#key `${derivedRow.key.model} ${derivedRow.key.operation}`}
+						{#if derivedRow.frames}
+							<KeyframeFields
+								roles={frameRoleNames(derivedRow)}
+								bind:values={derivedFrames}
+								errors={derivedFrameErrors}
+								labels={poyoFrameLabels}
+								hints={{ start: poyoFrameHint, end: poyoFrameHint }}
+								note={poyoFrameNote(derivedRow)}
+							/>
+						{/if}
 						<DerivedVideoFields
 							row={derivedRow}
 							bind:options={derivedOptions}
@@ -577,7 +672,16 @@ const frame = css({
 						/>
 					{/key}
 				{:else if roles.length}
-					<KeyframeFields {roles} bind:values={frames} errors={frameErrors} />
+					<KeyframeFields
+						{roles}
+						bind:values={frames}
+						errors={frameErrors}
+						labels={frameLabels}
+						hints={roleHints}
+						note={roles.includes("reference_video")
+							? "Edit length and framing follow the source clip."
+							: "Framing follows the starting frame."}
+					/>
 				{:else}
 					<fieldset class={requestFieldset}>
 						<legend class={requestLegend}>Aspect ratio</legend>
@@ -646,7 +750,9 @@ const frame = css({
 					disabled={!!promptError || !!frameError || (!!derivedRow && !!derivedError)}
 					aria-describedby={[
 						"prompt-help",
-						...(derivedRow ? [] : roles.map((role) => `${role}-help`)),
+						...(derivedRow
+							? frameRoleNames(derivedRow).map((role) => `${role}-help`)
+							: roles.map((role) => `${role}-help`)),
 					].join(" ")}
 				>
 					Review request
@@ -675,7 +781,7 @@ const frame = css({
 			{#if reviewed}
 				<p>
 					{derivedRow
-						? `Text to video · ${videoRowLabel(derivedRow.key.model)} · Poyo.ai`
+						? `${operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · Poyo.ai`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				<p>1 potentially billable submission</p>

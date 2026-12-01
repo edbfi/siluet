@@ -25,3 +25,18 @@ test("a page that fails a one-output condition is refused, never recorded", () =
 			"fails a one-output condition",
 		);
 });
+
+test("a page whose rows take frame operations records the frame modes' verdict and their sections (G8)", () => {
+	const entry = { models: ["example-model"], note: "Output Schema read by hand: a fixture." };
+	const page = bindPage("example", entry, modelPage, "2026-12-01", () => [
+		"text-to-video",
+		"first-frame-to-video",
+	]);
+	expect(page.outputSchema).toMatchObject({ problems: [], frames: [] });
+	expect(Object.keys((page.outputs as Record<string, object>)["example-model"])).toEqual([
+		"text-to-video",
+		"first-frame-to-video",
+	]);
+	const textOnly = bindPage("example", entry, modelPage, "2026-12-01", () => ["text-to-video"]);
+	expect(textOnly.outputSchema).toEqual({ sha256: textOnly.sha256, problems: [] });
+});

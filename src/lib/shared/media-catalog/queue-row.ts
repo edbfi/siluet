@@ -4,6 +4,7 @@
 import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
+import { type FrameSlot, frameOperations } from "./frame-roles";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
@@ -21,8 +22,16 @@ export type ImageQueueOperation =
 	| "reference-image-edit"
 	| "image-background-removal";
 
+/** The operations a derived Poyo.ai video row can be built for: text and frames (G8). */
+export const videoQueueOperations = ["text-to-video", ...frameOperations] as const;
+export type VideoQueueOperation = (typeof videoQueueOperations)[number];
+
+/** Whether an operation is one a derived Poyo.ai video row can be built for. */
+export const isVideoQueueOperation = (operation: string): operation is VideoQueueOperation =>
+	(videoQueueOperations as readonly string[]).includes(operation);
+
 /** Every operation a derived Poyo.ai row can be built for. */
-export type QueueOperation = ImageQueueOperation | "text-to-video";
+export type QueueOperation = ImageQueueOperation | VideoQueueOperation;
 
 /** An exact operation key: provider, model ID, route and operation. */
 export type QueueKey<Op extends QueueOperation = QueueOperation> = {
@@ -165,6 +174,13 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly save?: QueueSave;
 	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
 	readonly cells?: OfferedCells;
+	/** A frame operation's slots in role order, each with its wire and quoted role (G8). */
+	readonly frames?: readonly FrameSlot[];
+	/**
+	 * The frame operation follows its starting frame (G8, decision 4): Review binds the framing
+	 * statement for the chosen tier.
+	 */
+	readonly following?: true;
 	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the

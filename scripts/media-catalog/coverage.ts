@@ -9,6 +9,7 @@ import {
 	qualifiedClasses,
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
 import { assignment, type Key, p3, q } from "./assignment";
@@ -220,8 +221,9 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  * contract-covered through its family's verified adapter.
  */
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
+	const verified = verifiedOptions(rows);
 	return queueProjection(rows)
-		.rows.filter(({ key }) => !verifiedOptions(rows).some((entry) => sameKey(entry.key, key)))
+		.rows.filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key)))
 		.map((queued) => ({
 			key: queued.key,
 			offered: queueRowOffered(queued),
@@ -265,8 +267,11 @@ export function optionObligations(
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
 	const domain = narrowedDomain(row, option, key.operation);
-	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice.
+	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
+	// a video row's frame operation, so is any listed domain of one value (G8, ruling 5).
 	if (option.kind === "boolean" && domain.values?.length === 1) return [];
+	if (row.media === "video" && isFrameOperation(key.operation) && domain.values?.length === 1)
+		return [];
 	const disputed: CoverageItem[] = disputedTails(option).map(({ values }) => ({
 		...base,
 		values,

@@ -12,6 +12,7 @@ import {
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type {
 	QueueField,
 	QueueKey,
@@ -24,7 +25,12 @@ import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
-import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
+import {
+	type FrameRecords,
+	followingRecord,
+	frameFields,
+} from "../../src/lib/shared/video-studio/frames";
+import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
 	formDims,
@@ -167,6 +173,10 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
+	// On a video row's frame operation, a listed domain of one value is sent fixed, never offered
+	// (G8, ruling 5); text-to-video and image rows keep it as their one-value field.
+	if (row.media === "video" && isFrameOperation(operation) && values.length === 1 && !optional)
+		return { fixed: values[0] };
 	// A documented custom range within Gallery's limit is offered once its class is qualified; one
 	// that crosses the limit stays one envelope item, and an undocumented one is never offered.
 	const range = option.custom;
@@ -284,15 +294,43 @@ function tablePrice(row: BindingRow) {
 	return typeof binding === "string" ? undefined : binding;
 }
 
+/** The class a frame operation's inputs need: its slots' public frame URLs (G8). */
+export const framesClass = "frames";
+
+/**
+ * Why a frame operation cannot queue, before its references are read, or null (G8): a role its
+ * notes do not quote, the `frames` class not yet qualified, or a row with no frame field whose one
+ * empty cell is not offered. Text-to-video and image operations take none of these.
+ */
+export function frameRefusal(
+	row: DerivedRow,
+	operation: QueueOperation,
+	classes: readonly string[],
+	records?: FrameRecords,
+) {
+	if (!isFrameOperation(operation)) return null;
+	// Veo names a starting frame only beside an ending frame: its one image has no quoted role.
+	if (!row.frames?.[operation])
+		return operation === "first-frame-to-video" && row.frames?.["first-and-last-frame-to-video"]
+			? "role not quoted: one image"
+			: "role not quoted";
+	if (!classes.includes(framesClass)) return unqualifiedClass(framesClass);
+	const cells = videoCells(row, operation, records);
+	if (!cells.fields.length && !cells.offered.length) return "no offered cell";
+	return null;
+}
+
 /**
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
- * the projection admits only queueing states.
+ * the projection admits only queueing states. `classes` are the video family's qualified classes;
+ * tests pass their own to stand in for a registration.
  */
 export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
 	records?: FrameRecords,
+	classes: readonly string[] = videoQualifiedClasses(),
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
@@ -305,10 +343,14 @@ export function queueRow(
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
-	// Text-to-image and text-to-video send no references; any other operation sends its own.
+	const frame = frameRefusal(row, operation, classes, records);
+	if (frame) return frame;
+	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
+	// slots instead; any other operation sends its own references.
 	const text = operation === "text-to-image" || operation === "text-to-video";
-	const references = text ? undefined : row.references;
-	if (!text && !references) return "no reference input";
+	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
+	const references = text || slots ? undefined : row.references;
+	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
 	const guides = operation === "reference-image-edit" ? row.guides : undefined;
 	const schemas = rowSchemas(row);
@@ -340,7 +382,7 @@ export function queueRow(
 				? videoClass(option, row, operation)
 				: optionClass({ ...option, domain: narrowedDomain(row, option, operation) }),
 		)
-		.find((name) => !(video ? videoQualifiedClasses : qualifiedClasses()).includes(name));
+		.find((name) => !(video ? classes : qualifiedClasses()).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	const fixed: Record<string, Json> = {};
@@ -363,10 +405,13 @@ export function queueRow(
 	const save = video ? saveLimit(row, operation) : undefined;
 	if (video && !save) return "no Save bound";
 	// A video prompt: its documented code points and 4 bytes each, else the 4,000-byte envelope.
-	const max = prompt.domain.maxLength ?? (video ? videoPromptBytes : imagePromptEnvelope);
+	// A shorter limit a reviewed rule states for this operation applies (PixVerse's 2,048, G8).
+	const promptLength = narrowedDomain(row, prompt, operation).maxLength;
+	const max = promptLength ?? (video ? videoPromptBytes : imagePromptEnvelope);
 	const min = promptMinLength(schemas);
-	// Text-to-video always sends its prompt, which three rows require only inside `allOf`.
-	const optional = !video && promptOptional(schemas);
+	// Text-to-video always sends its prompt, which three rows require only inside `allOf`; a frame
+	// operation leaves it out only where a reviewed rule says it is optional there (G8).
+	const optional = video ? !!prompt.optional?.includes(operation) : promptOptional(schemas);
 	// The request Review starts from must validate against both schemas, with no defaults added:
 	// an edit's template with its fewest and its most reference placeholders, and an optional
 	// prompt both omitted and given.
@@ -390,6 +435,12 @@ export function queueRow(
 							slotPlaceholder(length + index + 1),
 						),
 					}),
+					// A frame operation's slots: array wires in index order, scalar wires alone.
+					...(slots &&
+						frameInput(
+							slots,
+							slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
+						)),
 					...(count === 1 && { n: 1 }),
 					// A closed-absent row omits the field (spec, D4); every other row sends `false`.
 					...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
@@ -415,11 +466,10 @@ export function queueRow(
 		prompt: {
 			min,
 			max,
-			documented: prompt.domain.maxLength !== undefined,
+			documented: promptLength !== undefined,
 			...(optional && { optional: true as const }),
 			...(video && {
-				maxBytes:
-					prompt.domain.maxLength === undefined ? videoPromptBytes : 4 * prompt.domain.maxLength,
+				maxBytes: promptLength === undefined ? videoPromptBytes : 4 * promptLength,
 			}),
 		},
 		count,
@@ -439,6 +489,8 @@ export function queueRow(
 		...(price && { price }),
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
 		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
+		...(slots && { frames: slots }),
+		...(slots && followingRecord(row.model, operation) && { following: true as const }),
 	};
 	return { ...contract, contract: sha256(canonicalJson(contract)) };
 }

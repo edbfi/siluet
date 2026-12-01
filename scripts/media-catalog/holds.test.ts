@@ -132,7 +132,7 @@ describe("narrowings", () => {
 });
 
 describe("pending is per operation", () => {
-	test("x-server-validation stays pending on every operation but text-to-video", () => {
+	test("x-server-validation stays pending on every operation but text-to-video and the frame modes", () => {
 		for (const model of [
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -142,8 +142,12 @@ describe("pending is per operation", () => {
 			const derived = row(model);
 			expect(derived.pending).toEqual([]);
 			expect(derived.operationPending?.["text-to-video"]).toBeUndefined();
-			for (const operation of derived.operations.filter((op) => op !== "text-to-video"))
+			// G8 reads the construct for the frame modes too.
+			const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+			for (const operation of derived.operations.filter((op) => !read.includes(op)))
 				expect(derived.operationPending?.[operation]).toEqual(["schema uses x-server-validation"]);
+			for (const operation of derived.operations.filter((op) => read.includes(op)))
+				expect(derived.operationPending?.[operation]).toBeUndefined();
 		}
 		expect(row("kling-4.0").pending[0]).toMatch(/^schema uses oneOf in allOf/);
 	});
@@ -163,12 +167,17 @@ describe("pending is per operation", () => {
 		expect(typeof queueRow(injected, "text-to-image")).toBe("object");
 	});
 	test("keyReasons and the picker read the operation's own reason", () => {
-		expect(keyReasons(row("ltx-2.5-fast"), "first-frame-to-video")).toEqual([
+		expect(keyReasons(row("ltx-2.5-fast"), "driving-audio-to-video")).toEqual([
 			"schema uses x-server-validation",
 		]);
-		expect(reviewOnlyReason(row("ltx-2.5-fast"), [], ["text-to-video"])).toBe(
-			"Poyo.ai's input schema uses forms Siluet does not read yet",
-		);
+		expect(keyReasons(row("ltx-2.5-fast"), "first-frame-to-video")).toEqual([]);
+		expect(
+			reviewOnlyReason(
+				row("ltx-2.5-fast"),
+				[],
+				["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+			),
+		).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	});
 });
 
@@ -184,17 +193,19 @@ describe("holds", () => {
 		expect(saveSeconds(row("wan2.2-text-to-video-fast"), "text-to-video")).toBeNull();
 		expect(frameCells(row("h3-max-turbo"), "text-to-video").cells).toHaveLength(3 * 6);
 	});
-	test("holds apply to text-to-video only", () => {
-		for (const model of ["pixverse-v6-max", "seedance-1.0-pro"]) {
-			expect(holds(row(model), "first-frame-to-video")).toEqual({});
+	test("holds apply to text-to-video and, from G8, the frame operations only", () => {
+		for (const model of ["seedance-1.0-pro", "runway-gen-4.5"]) {
+			// G8: their first frame has no frame record, so the frame hold takes it.
+			expect(holds(row(model), "first-frame-to-video")).toEqual({ frame: holdSentences.frame });
 			const injected = withOutput(model, "first-frame-to-video");
 			const [key] = keyItems(
 				[injected, ...rows.filter((r) => r.model !== model)],
 				model,
 				"first-frame-to-video",
 			).filter((item) => !item.option);
-			expect(key).toMatchObject({ state: "pending", slice: "G8" });
-			expect(keyReasons(injected, "first-frame-to-video")).toEqual([noOutput]);
+			// A held key never reads its output reason.
+			expect(key).toMatchObject({ state: "unknown", question: 11 });
+			expect(keyReasons(injected, "first-frame-to-video")).toEqual([]);
 		}
 	});
 	test("only options without a gap are checked for class", () => {
@@ -263,13 +274,22 @@ describe("holds", () => {
 });
 
 describe("qualifiers on shared schemas", () => {
-	test('the reviewed dispositions leave no problem and no later(…, "G7")', () => {
+	test('the reviewed dispositions leave no problem and no later(…, "G7") or later(…, "G8")', () => {
 		expect(qualifierProblems()).toEqual([]);
 		expect(
 			qualifierDispositions.filter(
-				(entry) => entry.applies.to === "slice" && entry.applies.slice === "G7",
+				(entry) => entry.applies.to === "slice" && ["G7", "G8"].includes(entry.applies.slice),
 			),
 		).toEqual([]);
+	});
+	test("a disposition waiting for G8 is a problem, since G8 has landed", () => {
+		const [first] = qualifierDispositions;
+		const waiting = { ...first, applies: { to: "slice" as const, slice: "G8", reason: "x" } };
+		expect(
+			qualifierProblems({
+				dispositions: qualifierDispositions.map((entry) => (entry === first ? waiting : entry)),
+			}).some((problem) => problem.endsWith("waits for G8, which has landed: resolve it")),
+		).toBe(true);
 	});
 	const veo = qualifierDispositions.filter(
 		(entry) => entry.path === "properties/duration" && entry.quote === "supports 8 seconds only",
@@ -295,11 +315,14 @@ describe("qualifiers on shared schemas", () => {
 				),
 			),
 		).not.toEqual([]);
-		const g8 = veo.find((entry) => entry.applies.to === "slice" && entry.applies.slice === "G8");
+		const frames = veo.find(
+			(entry) => entry.applies.to === "slice" && entry.applies.slice === "question 11",
+		);
+		expect(frames).toBeDefined();
 		expect(
 			check(
 				veo.map((entry) =>
-					entry === g8 ? { ...g8, operations: ["first-frame-to-video"] } : entry,
+					entry === frames ? { ...frames, operations: ["first-frame-to-video"] } : entry,
 				),
 			),
 		).not.toEqual([]);

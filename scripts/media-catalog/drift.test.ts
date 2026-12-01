@@ -356,6 +356,10 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 	);
 	// G7: the 27 Poyo.ai model pages behind the text-to-video rows' one-output evidence.
 	expect(models).toHaveLength(27);
+	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
+	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
+		"; ratios: seedance-2 first-and-last-frame-to-video",
+	);
 	expect(models.every((page) => new URL(page.url).host === "poyo.ai")).toBe(true);
 	expect(rest.find((page) => page.url.endsWith("/flux-3-klein.md"))?.note).toBe(
 		"question 10: flux-3-klein prompt, flux-3-klein-edit prompt",
@@ -456,6 +460,23 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			url: `${image}/kling-4-0-image.md`,
 			sha256: "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
 			note: "rule constraints: kling-4.0-image resolution",
+		},
+		// G8: H3 Max's and H3 Max Turbo's image modes, which follow the starting frame (T4, T5).
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			note: "following: h3-max",
+		},
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
+			sha256: "a20144bcf81d5f3d5aaf217c22a17180a31c9f446d3f5e9a20ab4ea0ce9cff25",
+			note: "following: h3-max-turbo",
+		},
+		// G8: PixVerse V6 Max's image-to-video mode, which gives its one image the starting role.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
+			sha256: "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			note: "following: pixverse-v6-max; roles: pixverse-v6-max image_urls",
 		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
