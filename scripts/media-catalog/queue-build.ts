@@ -12,6 +12,7 @@ import {
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type {
 	QueueField,
 	QueueKey,
@@ -284,15 +285,39 @@ function tablePrice(row: BindingRow) {
 	return typeof binding === "string" ? undefined : binding;
 }
 
+/** The class a frame operation's inputs need: its slots' public frame URLs (G8). */
+export const framesClass = "frames";
+
+/**
+ * Why a frame operation cannot queue, before its references are read, or null (G8): a role its
+ * notes do not quote, the `frames` class not yet qualified, or a row with no frame field whose one
+ * empty cell is not offered. Text-to-video and image operations take none of these.
+ */
+function frameRefusal(
+	row: DerivedRow,
+	operation: QueueOperation,
+	classes: readonly string[],
+	records?: FrameRecords,
+) {
+	if (!isFrameOperation(operation)) return null;
+	if (!row.frames?.[operation]) return "role not quoted";
+	if (!classes.includes(framesClass)) return unqualifiedClass(framesClass);
+	const cells = videoCells(row, operation, records);
+	if (!cells.fields.length && !cells.offered.length) return "no offered cell";
+	return null;
+}
+
 /**
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
- * the projection admits only queueing states.
+ * the projection admits only queueing states. `classes` are the video family's qualified classes;
+ * tests pass their own to stand in for a registration.
  */
 export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
 	records?: FrameRecords,
+	classes: readonly string[] = videoQualifiedClasses,
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
@@ -305,6 +330,8 @@ export function queueRow(
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
+	const frame = frameRefusal(row, operation, classes, records);
+	if (frame) return frame;
 	// Text-to-image and text-to-video send no references; any other operation sends its own.
 	const text = operation === "text-to-image" || operation === "text-to-video";
 	const references = text ? undefined : row.references;
@@ -340,7 +367,7 @@ export function queueRow(
 				? videoClass(option, row, operation)
 				: optionClass({ ...option, domain: narrowedDomain(row, option, operation) }),
 		)
-		.find((name) => !(video ? videoQualifiedClasses : qualifiedClasses()).includes(name));
+		.find((name) => !(video ? classes : qualifiedClasses()).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
 	const fixed: Record<string, Json> = {};

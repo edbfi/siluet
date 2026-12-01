@@ -4,10 +4,10 @@
 // stripped. The deriver never imports it. H3 Max keeps its registry descriptor.
 import type { OfferedCells } from "../video-studio/cells";
 import projection from "./poyo-video-queue.json";
-import { type QueueKey, type QueueRow, sameQueueKey } from "./queue-row";
+import { type QueueKey, type QueueRow, sameQueueKey, type VideoQueueOperation } from "./queue-row";
 
-/** A derived text-to-video row, as the server's Queue path reads it. */
-export type VideoQueueRow = QueueRow<"text-to-video">;
+/** A derived video row, text or frames, as the server's Queue path reads it. */
+export type VideoQueueRow = QueueRow<VideoQueueOperation>;
 
 /** A row's offered frame cells, as the composer reads them; held cells stay on the server. */
 export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {

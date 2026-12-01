@@ -5,7 +5,7 @@
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
-import type { QueueField } from "../media-catalog/queue-row";
+import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import type { PoyoVideoBody } from "./poyo-video";
@@ -20,7 +20,7 @@ type Value = string | number | boolean;
 
 export type DerivedVideoDraft = {
 	model: string;
-	operation: "text-to-video";
+	operation: VideoQueueOperation;
 	prompt: string;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;

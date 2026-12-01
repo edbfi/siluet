@@ -4,6 +4,7 @@
 import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
+import type { FrameOperation } from "./frame-roles";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
@@ -21,8 +22,11 @@ export type ImageQueueOperation =
 	| "reference-image-edit"
 	| "image-background-removal";
 
+/** The operations a derived Poyo.ai video row can be built for: text and frames (G8). */
+export type VideoQueueOperation = "text-to-video" | FrameOperation;
+
 /** Every operation a derived Poyo.ai row can be built for. */
-export type QueueOperation = ImageQueueOperation | "text-to-video";
+export type QueueOperation = ImageQueueOperation | VideoQueueOperation;
 
 /** An exact operation key: provider, model ID, route and operation. */
 export type QueueKey<Op extends QueueOperation = QueueOperation> = {

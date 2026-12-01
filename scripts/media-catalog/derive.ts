@@ -19,6 +19,13 @@ import {
 	type RestSide,
 } from "../../src/lib/shared/media-catalog/filtering";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import {
+	type FrameRoleNote,
+	type FrameSlot,
+	frameRoleNotes,
+	isFrameOperation,
+	slotsFor,
+} from "../../src/lib/shared/media-catalog/frame-roles";
 import type { ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
@@ -237,6 +244,11 @@ export type DerivedRow = {
 	references?: References;
 	/** The second-role input an edit sends after its references, where a role note binds it. */
 	guides?: Guides;
+	/**
+	 * Each frame operation's slots in role order, where reviewed role notes quote every role (G8).
+	 * A frame operation without them is refused "role not quoted".
+	 */
+	frames?: Record<string, readonly FrameSlot[]>;
 };
 
 const isSchema = (value: unknown): value is Schema =>
@@ -474,7 +486,10 @@ export type RowSources = {
 				overrides?: PageConstraints;
 				/** A Poyo.ai model page's `outputSchemaProblems()` verdict, at the body's SHA-256. */
 				outputSchema?: OutputSchemaVerdict;
-				/** Per model and wire, the page's sentence on what a second-role input does (G6b). */
+				/**
+				 * Per model and wire, the page's sentence on what a second-role input does (G6b), or the
+				 * words that give a frame slot its role (G8).
+				 */
 				roles?: PageConstraints;
 			}
 		>
@@ -483,6 +498,8 @@ export type RowSources = {
 	readonly fieldExclusions?: readonly ReviewedFieldExclusion[];
 	readonly referenceNotes?: readonly ReferenceNote[];
 	readonly roleNotes?: readonly RoleNote[];
+	/** Reviewed frame role notes (G8). */
+	readonly frameRoleNotes?: readonly FrameRoleNote[];
 	/** Reviewed readings of a top-level construct on some operations (`x-server-validation`). */
 	readonly dispositions?: readonly ConstructDisposition[];
 };
@@ -511,6 +528,7 @@ export const pinned: RowSources = {
 	fieldExclusions: reviewedFieldExclusions,
 	referenceNotes: reviewedReferenceNotes,
 	roleNotes: reviewedRoleNotes,
+	frameRoleNotes,
 	dispositions: videoDispositions,
 };
 
@@ -1033,6 +1051,10 @@ export function deriveRow(
 					sources.pages ?? {},
 				)
 			: undefined;
+	const frames =
+		row.media === "video" && catalogSchema && catalogSha
+			? framesOf(model, row.operations, catalogSchema, catalogSha, sources)
+			: undefined;
 	if (references && guides && references.max + guides.max > maxReferenceSlots)
 		throw new Error(
 			`${model} takes up to ${references.max + guides.max} reference positions, above the ${maxReferenceSlots} Siluet stores.`,
@@ -1059,7 +1081,51 @@ export function deriveRow(
 		...(combinations.length && { combinations }),
 		...(references && { references }),
 		...(guides && { guides }),
+		...(frames && { frames }),
 	};
+}
+
+/** A frame role note binds when its model and catalog digest are this row's. */
+const frameBinds = (note: FrameRoleNote, row: { model: string; catalog: string | null }) =>
+	note.model === row.model && note.schemaSha256 === row.catalog;
+
+/**
+ * Each frame operation's slots, where bound role notes quote every role it sends. Each slot's quote
+ * must stand in the catalog's description of its wire, or in its page's review under `roles` at
+ * the page's pinned digest; otherwise derivation fails until the note is reviewed again.
+ */
+function framesOf(
+	model: string,
+	operations: readonly string[],
+	schema: Schema,
+	digest: string,
+	{ frameRoleNotes: notes = [], pages = {} }: RowSources,
+) {
+	const bound = notes.filter((note) => frameBinds(note, { model, catalog: digest }));
+	for (const note of bound)
+		for (const slot of note.slots) {
+			const name = `The ${model} ${note.operation} ${slot.wire} role note`;
+			if (note.page) {
+				const page = pages[note.page.url];
+				const text = page?.roles?.[model]?.[slot.wire];
+				if (
+					page?.sha256 !== note.page.sha256 ||
+					typeof text !== "string" ||
+					!slot.quote ||
+					!text.includes(slot.quote)
+				)
+					throw new Error(`${name} quotes page text its pinned review lacks.`);
+			} else quoted(slot.quote, ownDeclaration(schema, slot.wire), name);
+		}
+	const frames: Record<string, readonly FrameSlot[]> = {};
+	for (const operation of operations.filter(isFrameOperation)) {
+		const slots = slotsFor(
+			bound.filter((note) => note.operation === operation),
+			operation,
+		);
+		if (slots) frames[operation] = slots;
+	}
+	return Object.keys(frames).length ? frames : undefined;
 }
 
 /**
@@ -1484,6 +1550,7 @@ export function staleBindings(
 	dispositions: readonly ConstructDisposition[] = videoDispositions,
 	pages: NonNullable<RowSources["pages"]> = pinned.pages ?? {},
 	roleNotes: readonly RoleNote[] = reviewedRoleNotes,
+	frameNotes: readonly FrameRoleNote[] = frameRoleNotes,
 ) {
 	const digestOf = (row: DerivedRow, source: "catalog" | "rest") =>
 		source === "catalog" ? row.catalog : row.rest;
@@ -1513,6 +1580,13 @@ export function staleBindings(
 		...roleNotes
 			.filter((note) => !rows.some((row) => roleBinds(note, row, pages)))
 			.map((note) => `${note.model} ${note.wire} (${note.source} role note)`),
+		...frameNotes
+			.filter(
+				(note) =>
+					!rows.some((row) => frameBinds(note, row) && row.operations.includes(note.operation)) ||
+					(!!note.page && pages[note.page.url]?.sha256 !== note.page.sha256),
+			)
+			.map((note) => `${note.model} ${note.operation} (frame role note)`),
 		...rules
 			.filter(
 				(rule) =>

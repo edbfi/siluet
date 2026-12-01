@@ -457,6 +457,12 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			sha256: "a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86",
 			note: "rule constraints: kling-4.0-image resolution",
 		},
+		// G8: PixVerse V6 Max's image-to-video mode, which gives its one image the starting role.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
+			sha256: "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			note: "roles: pixverse-v6-max image_urls",
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
 	// baseline date.

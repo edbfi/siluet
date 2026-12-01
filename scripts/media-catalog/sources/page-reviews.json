@@ -342,6 +342,17 @@
 			}
 		},
 		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
+			"sha256": "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
+			"accessed": "2026-11-30",
+			"silent": {},
+			"roles": {
+				"pixverse-v6-max": {
+					"image_urls": "**Image-to-video**: Provide exactly one URL in `image_urls`. `prompt` is required. The output follows the image, so do not send `aspect_ratio`."
+				}
+			}
+		},
+		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
 			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637",
 			"accessed": "2026-11-29",
