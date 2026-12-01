@@ -432,12 +432,16 @@ describe("the Poyo.ai price basis", () => {
 		]);
 		for (const row of bound.filter((row) => status(row) !== "maximum"))
 			expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
-		// The rest stay unknown with a named disposition (unpriced.ts).
+		// The rest stay unknown with a named disposition (unpriced.ts), apart from G8's frame rates,
+		// which quote once the post-merge publish and re-bundle carry them.
 		const unquoted = derived
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		expect(unquoted).toEqual([]);
+		expect(unquoted).toEqual([
+			"h3-max first-frame-to-video",
+			"h3-max first-and-last-frame-to-video",
+		]);
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {

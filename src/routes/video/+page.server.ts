@@ -6,8 +6,14 @@ import type { PageServerLoad } from "./$types";
 
 const providers = ["poyo", "toapis"] as const;
 const releasedFamilies = ["seedance", "hailuo"];
-// A derived Poyo.ai row is listed once, in its own Queue or Review-only group.
-const derived = new Set([...queueVideoRows, ...reviewOnlyVideoRows].map((row) => row.model));
+// A derived Poyo.ai row is listed once, in its own Queue or Review-only group. A model with a
+// shipped operation keeps its route here; its derived frame operations are its modes (G8).
+const shipped = new Set(releasedVideoOperations.map(({ key }) => `${key.provider} ${key.model}`));
+const derived = new Set(
+	[...queueVideoRows, ...reviewOnlyVideoRows]
+		.map((row) => row.model)
+		.filter((model) => !shipped.has(`poyo ${model}`)),
+);
 
 export const load: PageServerLoad = ({ url }) => {
 	const routes = ledger.families

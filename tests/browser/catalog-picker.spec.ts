@@ -130,10 +130,11 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(picker.locator('option[value="h3-max"]')).toBeEnabled();
 		const videoPrompt = page.getByRole("textbox", { name: "Prompt" });
 		await videoPrompt.fill("A lantern drifts down a canal");
-		// The ToAPIs note agrees with the Poyo.ai row's own reason.
+		// The ToAPIs note agrees with the Poyo.ai row's own reason: from G8 its frame operations are
+		// frame-held (ruling 4).
 		await expect(
 			page.getByText(
-				"Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: Poyo.ai frames are not verified yet (G8).",
+				"Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: Poyo.ai does not document this model's video frame size.",
 			),
 		).toBeVisible();
 		await expect(page.getByText(/fixed filtering setting/)).toHaveCount(0);
@@ -167,8 +168,9 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(page.getByRole("button", { name: "Review request" })).toBeVisible();
 
 		// From T7 the projected text-to-video rows queue with their own composer.
+		// H3 Max keeps its shipped route; its derived frame operations are its modes (G8).
 		const queueVideo = rows
-			.filter((row) => row.media === "video" && row.queue?.length)
+			.filter((row) => row.media === "video" && row.queue?.length && row.model !== "h3-max")
 			.map((row) => ({ value: row.model, text: `${row.model} · MP4`, disabled: false }));
 		expect(queueVideo.length).toBeGreaterThan(8);
 		expect(await listed(picker, "Poyo.ai video · Queue")).toEqual(queueVideo);

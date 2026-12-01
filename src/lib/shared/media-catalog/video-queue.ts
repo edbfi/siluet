@@ -3,6 +3,7 @@
 // (`providers/poyo/video-queue.json`), whose contract digests the deriver took before this one was
 // stripped. The deriver never imports it. H3 Max keeps its registry descriptor.
 import type { OfferedCells } from "../video-studio/cells";
+import type { FrameSlot } from "./frame-roles";
 import projection from "./poyo-video-queue.json";
 import { type QueueKey, type QueueRow, sameQueueKey, type VideoQueueOperation } from "./queue-row";
 
@@ -14,9 +15,11 @@ export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {
 	readonly held?: OfferedCells["held"];
 };
 
-/** A derived text-to-video row, as the video composer reads it. */
+/** A derived video row, as the video composer reads it: with its frame slots on a frame row. */
 export type VideoComposerRow = Pick<VideoQueueRow, "key" | "prompt" | "fields" | "combinations"> & {
 	readonly cells?: ComposerCells;
+	/** A frame row's slots, without the quotes that give their roles, which the server keeps. */
+	readonly frames?: readonly Omit<FrameSlot, "quote">[];
 };
 
 /** A projection of video rows: the pinned revision, its publication time and the rows. */

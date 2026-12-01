@@ -32,15 +32,21 @@ test("every derived row is listed once, unless a shipped Poyo.ai operation alrea
 		releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 	);
 	expect([...shipped].sort()).toEqual(["h3-max", "seedream-5.5", "z-image"]);
+	// G8: H3 Max is listed for its derived operations, without its shipped text.
 	expect(picker.map(({ model }) => model)).toEqual(
-		rows.map(({ model }) => model).filter((model) => !shipped.has(model)),
+		rows.map(({ model }) => model).filter((model) => !shipped.has(model) || model === "h3-max"),
+	);
+	const shippedOperations = new Set(
+		releasedOperations.map(({ key }) => `${key.model} ${key.operation}`),
 	);
 	for (const row of picker) {
 		const derived = rows.find(({ model }) => model === row.model);
 		expect(row).toEqual({
 			model: row.model,
 			media: derived?.media as "image" | "video",
-			operations: derived?.operations as string[],
+			operations: derived?.operations.filter(
+				(operation) => !shippedOperations.has(`${row.model} ${operation}`),
+			) as string[],
 			// Each row's Queue operations, in the row's own operation order.
 			...(row.queue && {
 				queue: derived?.operations.filter((operation) => row.queue?.includes(operation)),
@@ -58,7 +64,8 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(reason("ideogram-v4.6")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
 	// G7 reads x-server-validation for text-to-video and G8 for the frame modes: from T8 LTX's
 	// text-to-video queues, and its frame operations name G8 until they queue.
-	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai frames are not verified yet (G8)");
+	// From G8 T4 the frame hold names them until T6 queues them.
+	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai does not document this model's video frame size");
 	// Held text keys name their hold, never the output reason.
 	expect(reason("grok-imagine")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
@@ -97,7 +104,7 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// frame operations, so the first operation outside the queue names G8.
 	for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash"]) {
 		expect(picker.find((row) => row.model === model)?.queue).toEqual(["text-to-video"]);
-		expect(reason(model)).toBe("Poyo.ai frames are not verified yet (G8)");
+		expect(reason(model)).toBe("Poyo.ai does not document this model's video frame size");
 	}
 	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual(["text-to-video"]);
 	// From T9 wan2.5 queues in full; like bria-rmbg-3.0 it keeps its slice label, never shown.
@@ -109,8 +116,8 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 		"text-to-image",
 	]);
 	expect(reason("gpt-image-2.6-fixed")).toBe("Poyo.ai does not document that it returns one image");
-	// From T8 Seedance 2.5's text-to-video queues; its frame operations wait for G8.
-	expect(reason("seedance-2.5")).toBe("Poyo.ai frames are not verified yet (G8)");
+	// From T8 Seedance 2.5's text-to-video queues; G8 holds its frame operations (ruling 4).
+	expect(reason("seedance-2.5")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("poyo-ai/image-translator")).toBe("open question: target-language option");
 	expect(reason("kling-4.0-long-image")).toBe("open question: documented output bound");
 	expect(reason("create-music-video")).toBe(

@@ -1,5 +1,6 @@
 // bun scripts/media-catalog/bind-pages.ts <directory> <accessed>: binds the Poyo.ai model pages
-// that carry each text-to-video row's one-output evidence. The directory holds each fetched
+// that carry each text-to-video row's one-output evidence, and its frame operations' (G8). The
+// directory holds each fetched
 // `https://poyo.ai/models/<slug>/llms.txt` body as `<slug>.txt`. For each page it records the
 // body's SHA-256, the verbatim Output Schema section per row and the `outputSchemaProblems()`
 // verdict in page-reviews.json beside the page's own hand-read note, and writes the rows' notes to
@@ -7,6 +8,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import ledger from "../../docs/media-catalog.v1.json";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { outputSchemaProblems, outputSchemaSection } from "./output-schema";
 
 /** A model page's rows and what was read by hand in its Output Schema. */
@@ -131,24 +134,52 @@ export const filesQuote = (section: string) =>
 
 type Page = Record<string, unknown> & { url: string };
 
+/** Each documented model's frame operations, as the ledger lists them (G8). */
+export function frameOperationsOf(model: string): string[] {
+	const row = ledger.providers.poyo.rows.find(
+		(candidate) => candidate.contract === "documented" && candidate.ids.includes(model),
+	);
+	return (row?.operations ?? []).filter(isFrameOperation);
+}
+
 /**
- * One page's review entry: the body's SHA-256, the verbatim Output Schema section per row and its
- * hand-read note. A body that fails a one-output condition is refused, so it is never recorded.
+ * One page's review entry: the body's SHA-256, the verbatim Output Schema section per row and
+ * operation, and its hand-read note. A body that fails a one-output condition for text-to-video is
+ * refused, so it is never recorded; a page whose rows take frame operations also records the
+ * frame modes' verdict, which a frame note must find clean (G8).
  */
-export function bindPage(slug: string, entry: ModelPage, body: string, accessed: string): Page {
+export function bindPage(
+	slug: string,
+	entry: ModelPage,
+	body: string,
+	accessed: string,
+	frames: (model: string) => readonly string[] = frameOperationsOf,
+): Page {
 	const url = modelPageUrl(slug);
 	const problems = outputSchemaProblems(body);
 	if (problems.length)
 		throw new Error(`${url} fails a one-output condition: ${problems.join("; ")}`);
 	const sha256 = createHash("sha256").update(body).digest("hex");
 	const section = outputSchemaSection(body) ?? "";
+	const framed = entry.models.some((model) => frames(model).length);
 	return {
 		url,
 		sha256,
 		accessed,
 		silent: {},
-		outputs: Object.fromEntries(entry.models.map((model) => [model, { "text-to-video": section }])),
-		outputSchema: { sha256, problems },
+		outputs: Object.fromEntries(
+			entry.models.map((model) => [
+				model,
+				Object.fromEntries(
+					["text-to-video", ...frames(model)].map((operation) => [operation, section]),
+				),
+			]),
+		),
+		outputSchema: {
+			sha256,
+			problems,
+			...(framed && { frames: outputSchemaProblems(body, "frames") }),
+		},
 		note: entry.note,
 	};
 }
@@ -168,19 +199,24 @@ if (import.meta.main) {
 			accessed,
 		);
 		const index = reviews.pages.findIndex((existing) => existing.url === page.url);
+		// A page read again at the same digest keeps the date it was first read.
+		if (index >= 0 && reviews.pages[index].sha256 === page.sha256)
+			page.accessed = reviews.pages[index].accessed;
 		if (index < 0) reviews.pages.push(page);
 		else reviews.pages[index] = page;
-		const quote = filesQuote(
-			(page.outputs as Record<string, Record<string, string>>)[entry.models[0]]["text-to-video"],
-		);
-		for (const model of entry.models.filter((model) => model !== "h3-max"))
-			notes.push({
-				model,
-				operation: "text-to-video",
-				quote,
-				shape: shapeQuote,
-				source: { kind: "page", url: page.url, sha256: page.sha256 },
-			});
+		const outputs = page.outputs as Record<string, Record<string, string>>;
+		const quote = filesQuote(outputs[entry.models[0]]["text-to-video"]);
+		// H3 Max's text keeps its shipped path; its frame operations derive (G8).
+		for (const model of entry.models)
+			for (const operation of Object.keys(outputs[model]))
+				if (model !== "h3-max" || operation !== "text-to-video")
+					notes.push({
+						model,
+						operation,
+						quote,
+						shape: shapeQuote,
+						source: { kind: "page", url: page.url, sha256: page.sha256 },
+					});
 	}
 	writeFileSync(reviewsPath, `${JSON.stringify(reviews, null, "\t")}\n`);
 	writeFileSync(

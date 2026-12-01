@@ -9,6 +9,8 @@ import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../media-catalog/video-queue";
+import { labelFrameLimits } from "./frame-limits";
+import { statedShape } from "./frame-shape";
 import { saveDisclosure } from "./save-profile";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
@@ -31,7 +33,34 @@ export type DerivedVideoWording = {
 	readonly save: string | null;
 	readonly output: string;
 	readonly access: string;
+	/**
+	 * On an input-following frame request, Siluet's framing expectation at the chosen tier (G8,
+	 * decision 4); null on every other request.
+	 */
+	readonly framing: string | null;
 };
+
+const count = (value: number) => value.toLocaleString("en-US");
+
+/**
+ * The framing statement an input-following frame request binds at Review: the tier's stated
+ * shape, and that Poyo.ai states no image-mode frame size. An explicit ratio takes the ratio-row
+ * sentence first; a quoted `auto`, or a row with no ratio, says framing follows the frame.
+ */
+export function framingStatement(
+	row: Pick<VideoQueueRow, "following">,
+	input?: Readonly<Record<string, unknown>>,
+) {
+	if (!row.following) return null;
+	const tier = typeof input?.resolution === "string" ? input.resolution : null;
+	const shape = tier ? statedShape(tier) : null;
+	if (!tier || !shape) return null;
+	const ratio = typeof input?.aspect_ratio === "string" && /^\d+:\d+$/.test(input.aspect_ratio);
+	const first = ratio
+		? "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape."
+		: "Framing follows the starting frame.";
+	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. Siluet does not open frame links, so it cannot check this one. A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
+}
 
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
@@ -39,16 +68,27 @@ function verifiedSentence(row: VideoQueueRow) {
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
 	if (!verified) return null;
-	return `${row.key.model} is verified on Poyo.ai for ${verified.classes.join(" and ")} options. ${schemaSentence}`;
+	// The frames class is the frames themselves, not an option.
+	const what = verified.classes.includes("frames")
+		? "starting and ending frames from public links"
+		: `${verified.classes.join(" and ")} options`;
+	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
 }
 
-/** Everything a derived video Review shows and binds besides the request and its price. */
-export function derivedVideoWording(row: VideoQueueRow): DerivedVideoWording {
+/**
+ * Everything a derived video Review shows and binds besides the request and its price. `input`
+ * is the request a frame row's statement reads; text rows ignore it.
+ */
+export function derivedVideoWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+): DerivedVideoWording {
 	return {
 		samePath: verifiedSentence(row) ?? videoSamePathSentence,
 		d4: d4Wording("poyo", row.d4) ?? [],
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: videoOutputSentence,
 		access: poyoAccessNote,
+		framing: framingStatement(row, input),
 	};
 }

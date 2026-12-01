@@ -193,17 +193,19 @@ describe("holds", () => {
 		expect(saveSeconds(row("wan2.2-text-to-video-fast"), "text-to-video")).toBeNull();
 		expect(frameCells(row("h3-max-turbo"), "text-to-video").cells).toHaveLength(3 * 6);
 	});
-	test("holds apply to text-to-video only", () => {
+	test("holds apply to text-to-video and, from G8, the frame operations only", () => {
 		for (const model of ["pixverse-v6-max", "seedance-1.0-pro"]) {
-			expect(holds(row(model), "first-frame-to-video")).toEqual({});
+			// G8 T4: their first frame has no frame record yet, so the frame hold takes it.
+			expect(holds(row(model), "first-frame-to-video")).toEqual({ frame: holdSentences.frame });
 			const injected = withOutput(model, "first-frame-to-video");
 			const [key] = keyItems(
 				[injected, ...rows.filter((r) => r.model !== model)],
 				model,
 				"first-frame-to-video",
 			).filter((item) => !item.option);
-			expect(key).toMatchObject({ state: "pending", slice: "G8" });
-			expect(keyReasons(injected, "first-frame-to-video")).toEqual([noOutput]);
+			// A held key never reads its output reason.
+			expect(key).toMatchObject({ state: "unknown", question: 11 });
+			expect(keyReasons(injected, "first-frame-to-video")).toEqual([]);
 		}
 	});
 	test("only options without a gap are checked for class", () => {

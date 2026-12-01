@@ -282,7 +282,42 @@ const klingImagePrices = {
 	steps: [{ wire: "resolution", keys: ["2K", "4K", "8K"] }],
 } as const;
 
+// H3 Max's frame operations (G8): text keeps its shipped rate. The formula's reference term reads
+// tokens that are "zero outside reference mode", which the frame modes are, so the form prices
+// `duration * resolution_credits_per_second[resolution]` and rests on that parameter text.
+const h3MaxFrames = (operation: "first-frame-to-video" | "first-and-last-frame-to-video") =>
+	({
+		model: "h3-max",
+		operation,
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula:
+				"duration * resolution_credits_per_second[resolution] + max(0, reference_tokens - free_reference_tokens) * reference_credits_per_1000_tokens / 1000",
+			free_reference_tokens: 4096,
+			input_credits: null,
+			output_credits: null,
+			parameters: {
+				duration: "Requested output seconds; defaults to 5",
+				reference_tokens:
+					"Server-computed image + video + audio tokens; zero outside reference mode; never client supplied",
+				resolution: "Defaults to 768p",
+			},
+			reference_credits_per_1000_tokens: price,
+			type: "parameterized",
+			unit: "request",
+		},
+		prices: {
+			field: "resolution_credits_per_second",
+			steps: [{ wire: "resolution", keys: ["1080p", "480p", "768p"] }],
+		},
+		seconds: "duration",
+		quote: "reference_tokens",
+	}) as const satisfies PriceForm;
+
 export const priceForms: readonly PriceForm[] = [
+	h3MaxFrames("first-frame-to-video"),
+	h3MaxFrames("first-and-last-frame-to-video"),
 	{
 		model: "h3-max-turbo",
 		kind: "per-second-table",

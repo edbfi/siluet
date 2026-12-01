@@ -9,6 +9,18 @@
 		"support": "inventory"
 	},
 	"supportProfiles": {
+		"h3-max-animate": {
+			"addedSinceBaseline": true,
+			"review": "Poyo video frames representative (G8): one public HTTP(S) starting-frame URL that framing follows, 5–15 seconds at 480p or 768p, 1080p held, with the framing statement",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero uploads, zero retries",
+			"optionCoverage": "partial"
+		},
+		"h3-max-interpolate": {
+			"addedSinceBaseline": true,
+			"review": "Poyo video frames representative (G8): public HTTP(S) starting- and ending-frame URLs in that order, 5–15 seconds at 480p or 768p, 1080p held, with the framing statement",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero uploads, zero retries",
+			"optionCoverage": "partial"
+		},
 		"h3-max-generate": {
 			"addedSinceBaseline": true,
 			"review": "Poyo video family representative: one prompt up to 50,000 code points and 200,000 UTF-8 bytes, six fixed ratios, 5–15 seconds at 480p, 768p or 1080p, with three 1080p cells held",
@@ -1323,7 +1335,9 @@
 					"contract": "documented",
 					"sources": ["h3-max", "catalog"],
 					"support": {
-						"text-to-video": "h3-max-generate"
+						"text-to-video": "h3-max-generate",
+						"first-frame-to-video": "h3-max-animate",
+						"first-and-last-frame-to-video": "h3-max-interpolate"
 					},
 					"catalogCategory": "video",
 					"d4": "declared"

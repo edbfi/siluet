@@ -2,6 +2,7 @@
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 import { type SlotSources, validSources } from "../../../shared/image-studio/references";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
+import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 
@@ -59,8 +60,16 @@ export function contractSources(contract: string | null, total: number | null) {
 	}
 }
 
-/** The contract JSON for one derived video claim, bound to its queue row's contract digest. */
-export function videoJobContract(operationKey: OperationKey, rowDigest: string) {
+/**
+ * The contract JSON for one derived video claim, bound to its queue row's contract digest. A frame
+ * claim also stores its frames' roles last (G8), so Jobs names each frame; older contracts read
+ * unchanged.
+ */
+export function videoJobContract(
+	operationKey: OperationKey,
+	rowDigest: string,
+	frames?: readonly FrameRole[],
+) {
 	return JSON.stringify({
 		v: 1,
 		operationKey,
@@ -69,7 +78,24 @@ export function videoJobContract(operationKey: OperationKey, rowDigest: string) 
 		adapter: poyoVideoAdapter,
 		statusRoute,
 		result: { envelope: poyoVideoAdapter, responseModel: "none" },
+		...(frames?.length && { frames }),
 	});
+}
+
+/** The frame roles a stored video contract holds, or undefined, never throwing. */
+export function contractFrames(contract: string | null): FrameRole[] | undefined {
+	if (contract === null) return undefined;
+	try {
+		const frames = (JSON.parse(contract) as { frames?: unknown } | null)?.frames;
+		return Array.isArray(frames) &&
+			frames.length > 0 &&
+			frames.length <= 2 &&
+			frames.every((role) => role === "start" || role === "end")
+			? (frames as FrameRole[])
+			: undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 const adapters = { image: poyoImageAdapter, video: poyoVideoAdapter } as const;

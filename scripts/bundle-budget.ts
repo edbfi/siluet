@@ -65,13 +65,18 @@ import type { Plugin } from "vite";
  * day, 1,213 bytes under it. Dropping the profiles' fields the browser never reads would save about
  * 330 bytes, still under 2 KiB, and the unread `contract` digests stay the exception's follow-up,
  * so the budget rose to 613 KiB. Offering kling-4.0-image's 8K on its two queue rows measured
- * 625,485 bytes, 2,227 bytes under it, so the budget stayed.
+ * 625,485 bytes, 2,227 bytes under it, so the budget stayed. G8's H3 Max frames (two composer rows
+ * with their slots, the composer's operation choice and frame fields, and the frame checks the
+ * browser shares with the server) measured 630,012 bytes on 2026-12-01. Their slots' role quotes,
+ * which only the server reads, left the composer rows (629,865 bytes), and the frame role notes
+ * stay out of the browser in their own module. Nothing else G8 ships is unread, and the image
+ * rows' `contract` digests stay the exception's follow-up, so the budget rose to 618 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 613 * 1024;
+export const clientBudgetBytes = 618 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

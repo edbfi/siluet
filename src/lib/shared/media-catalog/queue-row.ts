@@ -4,7 +4,7 @@
 import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
-import type { FrameOperation } from "./frame-roles";
+import type { FrameOperation, FrameSlot } from "./frame-roles";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
@@ -169,6 +169,13 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly save?: QueueSave;
 	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
 	readonly cells?: OfferedCells;
+	/** A frame operation's slots in role order, each with its wire and quoted role (G8). */
+	readonly frames?: readonly FrameSlot[];
+	/**
+	 * The frame operation follows its starting frame (G8, decision 4): Review binds the framing
+	 * statement for the chosen tier.
+	 */
+	readonly following?: true;
 	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the

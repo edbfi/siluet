@@ -3,9 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import ledger from "../../docs/media-catalog.v1.json";
 import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
+import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
 import {
 	type FrameRoleNote,
-	frameRoleNotes,
 	isFrameOperation,
 } from "../../src/lib/shared/media-catalog/frame-roles";
 import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
@@ -18,8 +18,9 @@ import {
 	pinned,
 	staleBindings,
 } from "./derive";
-import { cellVerdicts, frameCells } from "./holds";
+import { cellVerdicts, frameCells, holdSentences } from "./holds";
 import { queueRow } from "./queue";
+import { frameRefusal } from "./queue-build";
 import catalogSource from "./sources/poyo-ec73207.json";
 
 const rows = deriveRows();
@@ -195,9 +196,19 @@ const withOutput = (model: string): DerivedRow => {
 };
 
 describe("queueRow refuses a frame operation before its references", () => {
+	// From T4 a frame key with no offered cell takes the frame hold first, so the role, class and
+	// empty-cell refusals are read where queueRow reads them, after its holds.
 	test("hailuo-02's image_urls names no start role: role not quoted", () => {
-		for (const operation of [ff, flf])
-			expect(queueRow(withOutput("hailuo-02"), operation)).toBe("role not quoted");
+		for (const operation of [ff, flf]) {
+			expect(frameRefusal(withOutput("hailuo-02"), operation, videoQualifiedClasses())).toBe(
+				"role not quoted",
+			);
+			expect(queueRow(withOutput("hailuo-02"), operation)).toBe(holdSentences.frame);
+		}
+		// Veo names a starting frame only beside an ending frame (T4's picker sentence).
+		expect(frameRefusal(withOutput("veo3.1-fast"), ff, videoQualifiedClasses())).toBe(
+			"role not quoted: one image",
+		);
 	});
 
 	const noField = [
@@ -219,13 +230,14 @@ describe("queueRow refuses a frame operation before its references", () => {
 		}
 	});
 
-	test("each is refused for the frames class, then for its empty cell", () => {
+	test("each is refused for the frames class, then for its empty cell, and held in queueRow", () => {
 		for (const [model, operation] of noField) {
 			const stubbed = withOutput(model);
-			expect(queueRow(stubbed, operation)).toBe("class not yet qualified: frames");
-			expect(queueRow(stubbed, operation, undefined, [...videoQualifiedClasses, "frames"])).toBe(
-				"no offered cell",
+			expect(frameRefusal(stubbed, operation, videoQualifiedClasses([]))).toBe(
+				"class not yet qualified: frames",
 			);
+			expect(frameRefusal(stubbed, operation, videoQualifiedClasses())).toBe("no offered cell");
+			expect(queueRow(stubbed, operation)).toBe(holdSentences.frame);
 		}
 	});
 

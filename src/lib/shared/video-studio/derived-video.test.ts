@@ -28,21 +28,26 @@ function rowOf(model: string) {
 	if (!row) throw new Error(`${model} is not a video queue row.`);
 	return row;
 }
-/** The server's whole row, which builds the body. */
-function serverRowOf(model: string) {
-	const row = serverRowFor(keyOf(model));
+/** The server's whole row, which builds the body: text-to-video, or another operation's key. */
+function serverRowOf(model: string, key: QueueKey = keyOf(model)) {
+	const row = serverRowFor(key);
 	if (!row) throw new Error(`${model} is not a server video queue row.`);
 	return row;
 }
 
 test("every projected row starts on an offered cell and sends each frame field explicitly", () => {
 	for (const row of videoQueueRows) {
-		const draft = createDerivedVideoDraft(row, "A kite over dunes");
+		// A frame row's draft carries one public link per slot (G8).
+		const draft = createDerivedVideoDraft(
+			row,
+			"A kite over dunes",
+			row.frames?.map((_, index) => `https://frames.example.com/${index}.png`),
+		);
 		expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
 		const validated = validateDerivedVideoDraft(row, draft);
 		if (!validated.ok) throw new Error(`${row.key.model}: ${JSON.stringify(validated.errors)}`);
 		// The server's whole row accepts the composer's draft unchanged.
-		const server = serverRowOf(row.key.model);
+		const server = serverRowOf(row.key.model, row.key);
 		expect(validateDerivedVideoDraft(server, draft)).toEqual(validated);
 		const body = buildDerivedVideoBody(server, validated.draft);
 		for (const wire of row.cells?.fields ?? []) expect(body.input).toHaveProperty(wire);

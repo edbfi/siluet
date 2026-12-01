@@ -58,8 +58,14 @@ const projected = [
 ];
 
 test("the projected video rows sit in the Queue group, each labelled with its MP4 output", () => {
-	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual(projected);
-	for (const row of queueVideoRows) expect(row.queue).toEqual(["text-to-video"]);
+	// G8: H3 Max's derived frame operations queue beside its shipped text.
+	expect(queueVideoRows.map(({ model }) => model).sort()).toEqual([...projected, "h3-max"].sort());
+	for (const row of queueVideoRows)
+		expect(row.queue).toEqual(
+			row.model === "h3-max"
+				? ["first-frame-to-video", "first-and-last-frame-to-video"]
+				: ["text-to-video"],
+		);
 	expect(queueVideoRows.length + reviewOnlyVideoRows.length).toBe(videos.length);
 	expect(reviewOnlyVideoRows.some(({ model }) => projected.includes(model))).toBe(false);
 	expect(videoRowLabel("h3-max-turbo")).toBe("h3-max-turbo · MP4");

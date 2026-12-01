@@ -5,22 +5,29 @@ import {
 	requestField,
 	requestLabel,
 } from "#lib/components/image-studio/request-styles.ts";
-import { type FrameRole, frameLabels, roleHints } from "#lib/shared/video-studio/keyframes.ts";
 
+// One public URL field per frame role. Each provider's composer passes its own labels, hints and
+// framing note, so Poyo.ai frames never borrow ToAPIs' copy (G8).
 let {
 	roles,
 	values = $bindable(),
 	errors,
+	labels,
+	hints,
+	note,
 }: {
-	roles: readonly FrameRole[];
-	values: Record<FrameRole, string>;
-	errors: Partial<Record<FrameRole, string>>;
+	roles: readonly string[];
+	values: Record<string, string>;
+	errors: Partial<Record<string, string>>;
+	labels: Readonly<Record<string, string>>;
+	hints: Readonly<Record<string, string>>;
+	note: string;
 } = $props();
 </script>
 
 {#each roles as role (role)}
 	<label class={requestField}
-		><span class={requestLabel}>{frameLabels[role]}</span>
+		><span class={requestLabel}>{labels[role]}</span>
 		<input
 			type="text"
 			inputmode="url"
@@ -34,11 +41,7 @@ let {
 		></label
 	>
 	<p class={style.note} id={`${role}-help`}>
-		{(values[role] && errors[role]) || roleHints[role]}
+		{(values[role] && errors[role]) || hints[role]}
 	</p>
 {/each}
-<p class={style.note}>
-	{roles.includes("reference_video")
-		? "Edit length and framing follow the source clip."
-		: "Framing follows the starting frame."}
-</p>
+<p class={style.note}>{note}</p>

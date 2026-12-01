@@ -8,6 +8,7 @@ import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
+import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
 	documentedPrompt,
@@ -24,6 +25,8 @@ export type DerivedVideoDraft = {
 	prompt: string;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;
+	/** A frame row's public frame URLs, in its slots' role order (G8). */
+	frames?: string[];
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -32,6 +35,7 @@ export type DerivedVideoValidation =
 	| { ok: false; errors: Errors };
 
 const draftKeys = ["model", "operation", "prompt", "options"];
+const frameDraftKeys = [...draftKeys, "frames"];
 
 const plain = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" &&
@@ -52,7 +56,11 @@ export function rowPromptLimit(row: VideoComposerRow, prompt: string): PromptLim
  * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
  * explicitly, so a held provider default never applies (decision 12).
  */
-export function createDerivedVideoDraft(row: VideoComposerRow, prompt = ""): DerivedVideoDraft {
+export function createDerivedVideoDraft(
+	row: VideoComposerRow,
+	prompt = "",
+	frames?: readonly string[],
+): DerivedVideoDraft {
 	return {
 		model: row.key.model,
 		operation: row.key.operation,
@@ -62,8 +70,12 @@ export function createDerivedVideoDraft(row: VideoComposerRow, prompt = ""): Der
 				.filter((field) => !field.optional)
 				.map((field) => [field.wire, field.preselect as Value]),
 		),
+		...(row.frames && { frames: row.frames.map((_, index) => frames?.[index] ?? "") }),
 	};
 }
+
+/** The error key of one frame slot's value, as the composer shows it beside the field. */
+export const frameErrorKey = (role: string) => `frame-${role}`;
 
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
@@ -96,10 +108,11 @@ export function validateDerivedVideoDraft(
 	row: VideoComposerRow,
 	value: unknown,
 ): DerivedVideoValidation {
+	const keys = row.frames ? frameDraftKeys : draftKeys;
 	if (
 		!plain(value) ||
-		Object.keys(value).length !== draftKeys.length ||
-		Object.keys(value).some((key) => !draftKeys.includes(key)) ||
+		Object.keys(value).length !== keys.length ||
+		Object.keys(value).some((key) => !keys.includes(key)) ||
 		value.model !== row.key.model ||
 		value.operation !== row.key.operation ||
 		typeof value.prompt !== "string" ||
@@ -139,13 +152,35 @@ export function validateDerivedVideoDraft(
 			}
 	}
 	const frame = row.cells?.fields ?? [];
-	if (!frame.some((wire) => errors[wire]) && !offersCell(row.cells, chosen))
+	if (frame.length && !frame.some((wire) => errors[wire]) && !offersCell(row.cells, chosen))
 		errors[frame[0]] =
 			`This model does not offer ${frame.map((wire) => String(chosen[wire])).join(" × ")} yet.`;
+	// A frame row's URLs, one per slot in role order: trimmed and sent exactly, never opened (G8).
+	let frames: string[] | undefined;
+	if (row.frames) {
+		const given = value.frames;
+		if (
+			!Array.isArray(given) ||
+			given.length !== row.frames.length ||
+			!given.every((entry) => typeof entry === "string")
+		)
+			return { ok: false, errors: { draft: "Enter this operation's frames again." } };
+		frames = given.map((entry: string) => entry.trim());
+		for (const [index, slot] of row.frames.entries()) {
+			const problem = poyoFrameProblem(slot.role, frames[index]);
+			if (problem) errors[frameErrorKey(slot.role)] = problem;
+		}
+	}
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
 		ok: true,
-		draft: { model: row.key.model, operation: row.key.operation, prompt, options: chosen },
+		draft: {
+			model: row.key.model,
+			operation: row.key.operation,
+			prompt,
+			options: chosen,
+			...(frames && { frames }),
+		},
 	};
 }
 
@@ -165,6 +200,7 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 		input: {
 			prompt: draft.prompt,
 			...options,
+			...(row.frames && frameInput(row.frames, draft.frames ?? [])),
 			...(row.fixed as Record<string, Value> | undefined),
 			// A closed-absent row omits the field after its acknowledgement (spec, D4).
 			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),

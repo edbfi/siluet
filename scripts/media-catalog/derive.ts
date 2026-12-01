@@ -19,10 +19,10 @@ import {
 	type RestSide,
 } from "../../src/lib/shared/media-catalog/filtering";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
+import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
 import {
 	type FrameRoleNote,
 	type FrameSlot,
-	frameRoleNotes,
 	isFrameOperation,
 	slotsFor,
 } from "../../src/lib/shared/media-catalog/frame-roles";
@@ -441,7 +441,12 @@ function filtering(catalogSide: CatalogSide | null, restSide: RestSide): Filteri
 }
 
 /** The Output Schema conditions a bound model page's body met, at the SHA-256 checked. */
-export type OutputSchemaVerdict = { readonly sha256: string; readonly problems: readonly string[] };
+export type OutputSchemaVerdict = {
+	readonly sha256: string;
+	readonly problems: readonly string[];
+	/** The frame modes' verdict, recorded where the page's rows take frame operations (G8). */
+	readonly frames?: readonly string[];
+};
 
 /** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
 export const isModelPage = (url: string) =>
@@ -538,23 +543,27 @@ export const pinned: RowSources = {
 	dispositions: videoDispositions,
 };
 
-// Verified representatives keep their reviewed descriptors (spec, "Families and admission").
-const verifiedModels = new Set<string>(
-	releasedOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
+// Verified representatives keep their reviewed descriptors (spec, "Families and admission"), per
+// released operation: H3 Max's text keeps its descriptor while its frame operations derive (G8).
+const releasedPairs = new Set<string>(
+	releasedOperations
+		.filter(({ key }) => key.provider === "poyo")
+		.map(({ key }) => `${key.model} ${key.operation}`),
 );
 const queueing = new Set(queueingD4);
 /**
- * The operations whose output count derive evaluates: text-to-image, reference edits and
- * text-to-video (G7) on a queueing D4 state (closed-absent since G6), and background removal
- * whatever its D4 state. Mask edits, image sets, SVG, GIF and the other video modes wait for their
- * own slices.
+ * The operations whose output count derive evaluates: text-to-image, reference edits,
+ * text-to-video (G7) and the frame operations (G8) on a queueing D4 state (closed-absent since
+ * G6), and background removal whatever its D4 state. Mask edits, image sets, SVG, GIF and the other
+ * video modes wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
 	return (
 		(operation === "text-to-image" ||
 			operation === "reference-image-edit" ||
-			operation === "text-to-video") &&
+			operation === "text-to-video" ||
+			isFrameOperation(operation)) &&
 		queueing.has(d4)
 	);
 }
@@ -650,6 +659,11 @@ function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages
 	const verdict = page?.outputSchema;
 	if (!verdict || verdict.sha256 !== page.sha256)
 		return "the page's Output Schema is not checked at its pinned hash";
+	// The frame modes read their own prose (G8).
+	if (isFrameOperation(note.operation)) {
+		if (!verdict.frames) return "the page's frame-mode prose is not checked";
+		return verdict.problems[0] ?? verdict.frames[0] ?? null;
+	}
 	return verdict.problems[0] ?? null;
 }
 
@@ -985,7 +999,7 @@ export function deriveRow(
 	const outputPending: Record<string, string> = {};
 	const expected: Record<string, "png"> = {};
 	const examples: Record<string, string> = {};
-	if ((row.media === "image" || row.media === "video") && !verifiedModels.has(model)) {
+	if (row.media === "image" || row.media === "video") {
 		const field = options.find((option) => option.kind === "count");
 		const accepts =
 			field &&
@@ -993,7 +1007,8 @@ export function deriveRow(
 				? field.domain.values.includes(1)
 				: (field.domain.minimum ?? 1) <= 1 && (field.domain.maximum ?? 1) >= 1);
 		for (const operation of row.operations) {
-			if (!evaluatesOutput(operation, d4.d4)) continue;
+			if (!evaluatesOutput(operation, d4.d4) || releasedPairs.has(`${model} ${operation}`))
+				continue;
 			const key = `${model} ${operation}`;
 			const note = accepts ? undefined : noted(model, operation, sources, evidence);
 			if (note?.expected) expected[operation] = note.expected;

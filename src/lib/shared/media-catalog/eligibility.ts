@@ -42,20 +42,37 @@ export function qualifiedClasses(
 	];
 }
 
+const videoOperations = new Set([
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+]);
+
 /**
  * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer
  * `duration`, `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed`, and
- * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7). A row that sends any
+ * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7), plus each class a
+ * registered video representative names, such as `h3-max`'s `frames` (G8). A row that sends any
  * other class stays pending.
  */
-export const videoQualifiedClasses: readonly string[] = [
-	"prompt",
-	"enum",
-	"integer",
-	"boolean",
-	"optional seed",
-	"free text",
-];
+export function videoQualifiedClasses(
+	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+): readonly string[] {
+	const registered = operations
+		.filter(({ key }) => videoOperations.has(key.operation))
+		.flatMap(({ classes }) => classes);
+	return [
+		...new Set([
+			"prompt",
+			"enum",
+			"integer",
+			"boolean",
+			"optional seed",
+			"free text",
+			...registered,
+		]),
+	];
+}
 
 /** A derived option's field, kind and documented domain. */
 export type OptionShape = {

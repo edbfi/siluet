@@ -58,7 +58,12 @@ describe("one output per request: per-row model-page evidence", () => {
 		expect(notes).toHaveLength(32);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
-			expect(pages[url]?.outputSchema).toEqual({ sha256: pages[url]?.sha256, problems: [] });
+			// G8 also records the frame modes' verdict where the page's rows take frame operations.
+			expect(pages[url]?.outputSchema).toMatchObject({
+				sha256: pages[url]?.sha256,
+				problems: [],
+			});
+			expect(pages[url]?.outputSchema?.frames ?? []).toEqual([]);
 			if (model === "h3-max") {
 				expect(notes.some((note) => note.model === model)).toBe(false);
 				continue;
@@ -71,10 +76,19 @@ describe("one output per request: per-row model-page evidence", () => {
 			expect(row(model).counts?.["text-to-video"]).toBeNull();
 		}
 	});
-	test("h3-max keeps its shipped one-output path, with its page entry and no note", () => {
-		expect(row("h3-max").counts).toBeUndefined();
+	test("h3-max keeps its shipped text path; its frame operations derive with their own notes (G8)", () => {
+		expect(row("h3-max").counts).toEqual({
+			"first-frame-to-video": null,
+			"first-and-last-frame-to-video": null,
+		});
 		expect(row("h3-max").outputPending).toBeUndefined();
 		expect(pages[modelPageUrl("minimax-h3-max")]?.outputs["h3-max"]).toBeDefined();
+		expect(
+			outputNotes
+				.filter((note) => note.model === "h3-max")
+				.map(({ operation }) => operation)
+				.sort(),
+		).toEqual(["first-and-last-frame-to-video", "first-frame-to-video"]);
 	});
 	test("a changed page, a note without shape or a failed or stale verdict leaves the row pending", () => {
 		const url = modelPageUrl("wan-3-0");
@@ -322,16 +336,17 @@ describe("the video queue projection", () => {
 		expect({ ...client, rows: [] }).toEqual({ ...server, rows: [] });
 		expect(client.rows).toEqual(server.rows.map(composerRow));
 		for (const entry of client.rows) {
+			// A frame row also carries its slots, which the composer names its frame fields by (G8).
 			expect(Object.keys(entry).sort()).toEqual(
-				["cells", "combinations", "fields", "key", "prompt"].filter(
-					(name) => name !== "cells" || entry.cells,
+				["cells", "combinations", "fields", "frames", "key", "prompt"].filter(
+					(name) => (name !== "cells" || entry.cells) && (name !== "frames" || entry.frames),
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();
 		}
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
-			const built = queueRow(row(entry.key.model), "text-to-video");
+			const built = queueRow(row(entry.key.model), entry.key.operation);
 			expect(typeof built === "object" && built.contract).toBe(entry.contract);
 			expect(entry.save.quote).toBeString();
 			expect(entry.d4).toBeDefined();
@@ -355,17 +370,26 @@ describe("the picker with the video composer (T7)", () => {
 						.rows.filter(({ key }) => key.operation === "text-to-video")
 						.map(({ key }) => key.model),
 				),
-			].map((model) => [model, ["text-to-video"]]),
+			]
+				// G8: H3 Max lists its derived frame operations beside its shipped text.
+				.concat("h3-max")
+				.sort()
+				.map((model) => [
+					model,
+					model === "h3-max"
+						? ["first-frame-to-video", "first-and-last-frame-to-video"]
+						: ["text-to-video"],
+				]),
 		);
 		for (const entry of picker.filter((candidate) => candidate.media === "video")) {
 			expect(entry.reason).not.toContain("returns one image");
 			expect(entry.reason).not.toContain("(G4)");
 		}
-		// G8 reads x-server-validation for their frame operations, which name G8 first (R4.4, R5.2).
-		const frames = "Poyo.ai frames are not verified yet (G8)";
-		expect(reason("gemini-omni-1.2-flash")).toBe(frames);
-		expect(reason("ltx-2.5-fast")).toBe(frames);
-		expect(reason("kling-4.0-flash")).toBe(frames);
+		// G8 reads x-server-validation for their frame operations, which the frame hold names until
+		// their own task queues them (R4.4, R5.2).
+		expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
+		expect(reason("ltx-2.5-fast")).toBe(holdSentences.frame);
+		expect(reason("kling-4.0-flash")).toBe(holdSentences.frame);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
@@ -397,7 +421,10 @@ describe("an example output Gallery cannot save holds the row", () => {
 	test("each row reads the container from its bound example's file name", () => {
 		for (const model of webm) {
 			expect(example(model)).toEndWith(".webm");
-			expect(row(model).examples).toEqual({ "text-to-video": "webm" });
+			// G8 reads the same example for the frame operations.
+			const examples = row(model).examples ?? {};
+			expect(examples["text-to-video"]).toBe("webm");
+			expect(Object.values(examples).every((container) => container === "webm")).toBe(true);
 		}
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
@@ -618,7 +645,8 @@ test("the LTX rows queue their text-to-video once booleans qualify, named by the
 	for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"]) {
 		const listed = picker.find((entry) => entry.model === model);
 		expect(listed?.queue).toEqual(["text-to-video"]);
-		expect(listed?.reason).toBe("Poyo.ai frames are not verified yet (G8)");
+		// From G8 T4 the frame hold names their frame operations until T6 queues them.
+		expect(listed?.reason).toBe("Poyo.ai does not document this model's video frame size");
 	}
 });
 

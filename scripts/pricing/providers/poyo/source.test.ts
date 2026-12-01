@@ -536,6 +536,9 @@ const shipped = ["z-image", "seedream-5.5", "h3-max"];
 /** The fixture catalog with more rows, each given the output schema every catalog row has. */
 function withEntries(entries: readonly object[]) {
 	const { catalog } = fixture();
+	// A pinned entry replaces the fixture's own (G8: h3-max's frames read its pinned billing).
+	const ids = new Set(entries.map((entry) => (entry as { model_id: string }).model_id));
+	catalog.items = catalog.items.filter((item) => !ids.has(String(item.model_id)));
 	catalog.items.push(
 		...entries.map((entry) => ({ output_schema: { type: "object" }, ...entry }) as never),
 	);
@@ -563,7 +566,17 @@ const keyOf = ({ model, operation }: DerivedOperation) => rateKeyFor(model, oper
 const entriesOf = (operations: readonly DerivedOperation[]) =>
 	[...new Set(operations.map(({ model }) => model))].map(pinnedEntry);
 const queuedRows = [...queueRows, ...videoQueueRows];
+/** G8's frame rates: H3 Max's whole per-second table, its reference term zero outside reference mode. */
+const h3MaxFrameRate = {
+	kind: "per-second-table",
+	table: { "1080p": "32", "480p": "10", "768p": "16" },
+} as const;
+const g8Rates: Record<string, typeof h3MaxFrameRate> = {
+	"h3-max:first-frame-to-video": h3MaxFrameRate,
+	"h3-max:first-and-last-frame-to-video": h3MaxFrameRate,
+};
 /** The 29 rates G7c adds to the published feed (catalog engine spec, "Pricing"). */
+
 const g7cRates = Object.fromEntries(
 	Object.entries(g7cFixture.rates).filter(([key]) => g7cRateKeys.includes(key)),
 ) as Readonly<Record<string, unknown>>;
@@ -612,7 +625,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 	const perRequest = (credits: string) => ({ kind: "per-request", credits });
 	const derived = derivedRates(feed.rates);
 	// The 13 rates published at 053ca47 stay byte-identical; every queued row with a reviewed form
-	// adds its pinned rate, and G7c its 29.
+	// adds its pinned rate, G7c its 29 and G8 H3 Max's two frame rates.
 	const fixtureRates = derivedRatesFixture.rates as Readonly<Record<string, unknown>>;
 	const keys = derivedOperations.map(keyOf);
 	const formed = Object.fromEntries(
@@ -644,6 +657,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 		"wan-2.7-image": perRequest("4.2"),
 		"wan-2.7-image-pro": perRequest("10.5"),
 		...g7cRates,
+		...g8Rates,
 	});
 	// Every other queued operation has its named disposition, keyed as its rate would be.
 	const byKey = ([a]: [string, string], [b]: [string, string]) => (a < b ? -1 : 1);
@@ -792,15 +806,19 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 55 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		expect(formOperations).toHaveLength(55);
-		expect(new Set(formKeys).size).toBe(55);
+	test("each of the 57 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		expect(formOperations).toHaveLength(57);
+		expect(new Set(formKeys).size).toBe(57);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
 		);
 		expect(Object.keys(g7cForms)).toHaveLength(15);
-		expect(derivedRates(feed.rates)).toEqual({ ...derivedRates(fixtureRates), ...g7cForms });
+		expect(derivedRates(feed.rates)).toEqual({
+			...derivedRates(fixtureRates),
+			...g7cForms,
+			...g8Rates,
+		});
 		expect(basis.digests).toEqual(
 			Object.fromEntries(formOperations.map((pair) => [keyOf(pair), entryDigest(pair.model)])),
 		);
@@ -838,6 +856,11 @@ describe("reviewed price forms", () => {
 		const published = derivedRates(bundledFeed.rates);
 		expect(Object.keys(bundledFeed.rates)).toHaveLength(78);
 		expect(Object.keys(bundledBasis.digests)).toHaveLength(75);
+		// G8's frame rates publish after merge; the bundle does not carry them yet.
+		for (const key of Object.keys(g8Rates)) {
+			expect(Object.keys(bundledFeed.rates)).not.toContain(key);
+			expect(feed.rates[key]).toEqual(g8Rates[key]);
+		}
 		for (const [key, rate] of Object.entries(published))
 			expect([key, canonicalJson(feed.rates[key])]).toEqual([key, canonicalJson(rate)]);
 		for (const [key, digest] of Object.entries(bundledBasis.digests))

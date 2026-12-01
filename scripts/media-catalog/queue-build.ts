@@ -25,7 +25,12 @@ import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import { videoDispositions } from "../../src/lib/shared/media-catalog/video-rules";
 import type { OfferedCells } from "../../src/lib/shared/video-studio/cells";
-import { type FrameRecords, frameFields } from "../../src/lib/shared/video-studio/frames";
+import {
+	type FrameRecords,
+	followingRecord,
+	frameFields,
+} from "../../src/lib/shared/video-studio/frames";
+import { frameInput } from "../../src/lib/shared/video-studio/poyo-frames";
 import { videoPromptBytes } from "../../src/lib/shared/video-studio/prompt-limit";
 import {
 	formDims,
@@ -293,14 +298,18 @@ export const framesClass = "frames";
  * notes do not quote, the `frames` class not yet qualified, or a row with no frame field whose one
  * empty cell is not offered. Text-to-video and image operations take none of these.
  */
-function frameRefusal(
+export function frameRefusal(
 	row: DerivedRow,
 	operation: QueueOperation,
 	classes: readonly string[],
 	records?: FrameRecords,
 ) {
 	if (!isFrameOperation(operation)) return null;
-	if (!row.frames?.[operation]) return "role not quoted";
+	// Veo names a starting frame only beside an ending frame: its one image has no quoted role.
+	if (!row.frames?.[operation])
+		return operation === "first-frame-to-video" && row.frames?.["first-and-last-frame-to-video"]
+			? "role not quoted: one image"
+			: "role not quoted";
 	if (!classes.includes(framesClass)) return unqualifiedClass(framesClass);
 	const cells = videoCells(row, operation, records);
 	if (!cells.fields.length && !cells.offered.length) return "no offered cell";
@@ -317,7 +326,7 @@ export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
 	records?: FrameRecords,
-	classes: readonly string[] = videoQualifiedClasses,
+	classes: readonly string[] = videoQualifiedClasses(),
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
@@ -332,10 +341,12 @@ export function queueRow(
 	if (count === undefined) return "no evidence of one output";
 	const frame = frameRefusal(row, operation, classes, records);
 	if (frame) return frame;
-	// Text-to-image and text-to-video send no references; any other operation sends its own.
+	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
+	// slots instead; any other operation sends its own references.
 	const text = operation === "text-to-image" || operation === "text-to-video";
-	const references = text ? undefined : row.references;
-	if (!text && !references) return "no reference input";
+	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
+	const references = text || slots ? undefined : row.references;
+	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
 	const guides = operation === "reference-image-edit" ? row.guides : undefined;
 	const schemas = rowSchemas(row);
@@ -417,6 +428,12 @@ export function queueRow(
 							slotPlaceholder(length + index + 1),
 						),
 					}),
+					// A frame operation's slots: array wires in index order, scalar wires alone.
+					...(slots &&
+						frameInput(
+							slots,
+							slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
+						)),
 					...(count === 1 && { n: 1 }),
 					// A closed-absent row omits the field (spec, D4); every other row sends `false`.
 					...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
@@ -466,6 +483,8 @@ export function queueRow(
 		...(price && { price }),
 		schemas: { catalog: schemas.catalog.sha256, rest: schemas.rest?.sha256 ?? null },
 		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
+		...(slots && { frames: slots }),
+		...(slots && followingRecord(row.model, operation) && { following: true as const }),
 	};
 	return { ...contract, contract: sha256(canonicalJson(contract)) };
 }

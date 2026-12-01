@@ -3,10 +3,12 @@
 // they cannot disagree on which reason a person reads first. A held cell on a key that offers
 // other cells is a cell item, not a hold.
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
+import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
 import {
 	type CellVerdict,
 	cellVerdict,
+	codecReason,
 	type FrameRecords,
 	frameFields,
 } from "../../src/lib/shared/video-studio/frames";
@@ -89,7 +91,7 @@ export function cellVerdicts(row: DerivedRow, operation: string, records?: Frame
 		cells: cells.map(({ cell, aliases }) => ({
 			cell,
 			aliases,
-			verdict: cellVerdict(row.model, cell, records),
+			verdict: cellVerdict(row.model, cell, records, operation),
 		})),
 	};
 }
@@ -149,10 +151,11 @@ export function saveSeconds(row: DerivedRow, operation: string) {
 
 export type Holds = { readonly frame?: string; readonly save?: string; readonly output?: string };
 
-/** Whether a key is G7's: holds apply to text-to-video alone, never a later slice's operation. */
+/** Whether a key is G7's or G8's: holds apply to text-to-video and the frame operations alone. */
 const ownsKey = (row: DerivedRow, operation: string) =>
-	assignment({ provider: "poyo", model: row.model, route: row.route, operation }, row.d4.d4) ===
-	"G7";
+	["G7", "G8"].includes(
+		assignment({ provider: "poyo", model: row.model, route: row.route, operation }, row.d4.d4),
+	);
 
 /**
  * A G7 key's holds: a frame hold when no cell has a documented frame, a Save hold when no Save
@@ -161,9 +164,16 @@ const ownsKey = (row: DerivedRow, operation: string) =>
  */
 export function holds(row: DerivedRow, operation: string, records?: FrameRecords): Holds {
 	if (row.media !== "video" || !ownsKey(row, operation)) return {};
-	// Frame-held: no cell is offered because every frame cell is undocumented.
+	// Frame-held: no cell is offered because every frame cell is undocumented. On a frame operation
+	// a codec D6 refuses does not lift the hold from the other cells (G8: seedance-2.5).
 	const { offered, held } = videoCells(row, operation, records);
-	const undocumented = !offered.length && held.every((cell) => cell.state === "unknown");
+	const documented = isFrameOperation(operation)
+		? held.filter((cell) => cell.reason !== codecReason)
+		: held;
+	const undocumented =
+		!offered.length &&
+		documented.length > 0 &&
+		documented.every((cell) => cell.state === "unknown");
 	const container = row.examples?.[operation];
 	return {
 		...(undocumented && { frame: holdSentences.frame }),
@@ -186,7 +196,7 @@ export function countingBlockers(row: DerivedRow, operation: string) {
 		...sentOptions(row, operation)
 			.filter((option) => option.field !== "prompt")
 			.map((option) => videoClass(option, row, operation))
-			.filter((name) => !videoQualifiedClasses.includes(name) && !g7Classes.includes(name))
+			.filter((name) => !videoQualifiedClasses().includes(name) && !g7Classes.includes(name))
 			.map((name) => `class not yet qualified: ${name}`),
 	];
 }

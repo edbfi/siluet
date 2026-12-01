@@ -188,7 +188,7 @@ const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) =
 
 test("wan3.0-text-to-video is verified for boolean and seed: the classes qualify and Review names them", () => {
 	expect(row().d4).toEqual({ d4: "declared" });
-	expect(videoQualifiedClasses).toEqual(expect.arrayContaining(["boolean", "optional seed"]));
+	expect(videoQualifiedClasses()).toEqual(expect.arrayContaining(["boolean", "optional seed"]));
 	expect(row().fields.find(({ wire }) => wire === "seed")).toMatchObject({
 		kind: "integer",
 		optional: true,
@@ -201,7 +201,7 @@ test("wan3.0-text-to-video is verified for boolean and seed: the classes qualify
 test("wan2.5-text-to-video is verified for free text under the 4,000-byte envelope", async () => {
 	key = keyOf("wan2.5-text-to-video");
 	expect(row().d4).toEqual({ d4: "open-absent" });
-	expect(videoQualifiedClasses).toContain("free text");
+	expect(videoQualifiedClasses()).toContain("free text");
 	expect(row().fields.find(({ wire }) => wire === "negative_prompt")).toEqual({
 		wire: "negative_prompt",
 		kind: "free-text",

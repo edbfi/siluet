@@ -47,3 +47,15 @@ test("each other-mode condition fails on its own", () => {
 		"the Output Schema varies by mode or holds other than one example",
 	]);
 });
+
+test("the frame modes read their own prose (G8): several outputs for image input fail them alone", () => {
+	const body = modelPage.replace(
+		"### Output Schema",
+		"Image-to-video returns up to 4 videos per request.\n\n### Output Schema",
+	);
+	expect(outputSchemaProblems(body)).toEqual([]);
+	expect(outputSchemaProblems(body, "frames")).toEqual([
+		'frame-mode prose promises several outputs: "Image-to-video returns up to 4 videos per request."',
+	]);
+	expect(outputSchemaProblems(modelPage, "frames")).toEqual([]);
+});

@@ -5,6 +5,7 @@
 // frames and codec cells into its own records and widens the caps through `videoCellEligible`.
 import type { Cell } from "./cells";
 import { type Frame, fitsLabelFrame, labelFrameLimits } from "./frame-limits";
+import { frameAt, statedShape } from "./frame-shape";
 
 /** A stated frame or bound: the page and its words, with the body's SHA-256 where it reproduces. */
 export type StatedSource = {
@@ -54,6 +55,51 @@ export type AreaTier = {
 
 /** A label reading recorded with the row's own words where no page states its frame. */
 export type LabelNote = { readonly model: string; readonly tier: string } & StatedSource;
+
+/**
+ * A frame operation whose output follows its starting frame (G8, decision 4): its source quotes
+ * that, bound by URL and SHA-256. Its tiers are offered within their shape bound. `auto` is the
+ * row's words where its `auto` or `adaptive` value follows the input image; without them those
+ * values stay unknown on the frame operation.
+ */
+export type InputFollowing = {
+	readonly model: string;
+	readonly operations: readonly string[];
+	readonly source: StatedSource & { readonly sha256: string };
+	readonly auto?: string;
+};
+
+/**
+ * A frame operation that sends its chosen ratio as setting the output (G8, decision 5): a
+ * reviewed note bound to its source's SHA-256 that quotes the per-key evidence. Its cells read as
+ * its text cells do.
+ */
+export type ExplicitRatio = {
+	readonly model: string;
+	readonly operations: readonly string[];
+	readonly source: StatedSource & { readonly sha256: string };
+};
+
+const h3MaxDocs = {
+	url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+	accessedAt: "2026-11-30",
+	sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+};
+
+/** Frame operations quoted as following their starting frame, each with its source. */
+export const inputFollowing: readonly InputFollowing[] = [
+	{
+		model: "h3-max",
+		operations: ["first-frame-to-video", "first-and-last-frame-to-video"],
+		source: {
+			...h3MaxDocs,
+			quote: "Image mode follows the starting image; do not pass `aspect_ratio`.",
+		},
+	},
+];
+
+/** Frame operations whose chosen ratio sets the output, each with its per-key evidence. */
+export const explicitRatios: readonly ExplicitRatio[] = [];
 
 const bfl: StatedSource = {
 	url: "https://docs.bfl.ml/flux_3/flux3_video.md",
@@ -250,7 +296,9 @@ export type FrameBasis =
 	| { readonly kind: "stated"; readonly sources: readonly FrameSource[] }
 	| { readonly kind: "bound"; readonly source: StatedSource }
 	| { readonly kind: "explicit" }
-	| { readonly kind: "label"; readonly note?: LabelNote };
+	| { readonly kind: "label"; readonly note?: LabelNote }
+	/** An input-following frame operation's tier, offered within its stated shape (G8). */
+	| { readonly kind: "following"; readonly source: StatedSource; readonly shape: string };
 
 const lower = (value: unknown) => String(value).toLowerCase();
 
@@ -299,7 +347,21 @@ export type FrameRecords = {
 	readonly bounds?: readonly FrameBound[];
 	readonly autoNotes?: readonly AutoNote[];
 	readonly areaTiers?: readonly AreaTier[];
+	readonly following?: readonly InputFollowing[];
+	readonly explicit?: readonly ExplicitRatio[];
 };
+
+const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
+
+/** The input-following record of one frame operation, if its source quotes one. */
+export const followingRecord = (
+	model: string,
+	operation: string,
+	records: readonly InputFollowing[] = inputFollowing,
+) => records.find((entry) => entry.model === model && entry.operations.includes(operation));
+
+/** The suffix an over-cap stated frame takes on an input-following operation. */
+export const textModeFrame = "(text-mode frame; image mode follows the starting frame)";
 
 const sized = (frame: Frame, basis: FrameBasis, over: string): CellVerdict =>
 	fitsLabelFrame(frame)
@@ -309,9 +371,59 @@ const sized = (frame: Frame, basis: FrameBasis, over: string): CellVerdict =>
 			: { state: "envelope", frame, basis, reason: `${over}: over Gallery's video frame limits` };
 
 /**
- * The verdict of one text-to-video cell of a row: a codec reason first, then its frame from a
+ * One cell of an input-following frame operation (decision 4): a stated frame only classifies an
+ * over-cap cell as envelope, a ratio of `auto` or `adaptive` follows the frame only where quoted,
+ * and the tier is offered within its shape bound, its frame read at the stated shape.
+ */
+function followingVerdict(
+	model: string,
+	cell: Cell,
+	record: InputFollowing,
+	stated: readonly StatedFrame[],
+): CellVerdict {
+	const tier =
+		typeof cell.resolution === "string"
+			? cell.resolution.toLowerCase()
+			: (idTier(model)?.toLowerCase() ?? undefined);
+	const rawRatio = cell.aspect_ratio;
+	const label = `${tier ?? "no tier"} × ${rawRatio ?? "no ratio"}`;
+	if (tier === undefined) return unknown(`${label}: no documented frame bound`);
+	if (rawRatio !== undefined) {
+		const ratio = String(rawRatio);
+		if (ratioOf(ratio)) {
+			const frame = stated.find(
+				(entry) =>
+					entry.models.includes(model) && lower(entry.tier) === tier && entry.ratio === ratio,
+			);
+			// A stated frame is the text mode's: over the caps it is held with the envelope, and one
+			// that fits says nothing about image mode.
+			if (frame && !fitsLabelFrame(frame))
+				return {
+					state: "envelope",
+					frame: { width: frame.width, height: frame.height },
+					basis: { kind: "stated", sources: frame.sources },
+					reason: `${label}: over Gallery's video frame limits ${textModeFrame}`,
+				};
+			if (frame) return unknown(`${label}: the stated frame is the text mode's`);
+		} else if (!record.auto || !["auto", "adaptive"].includes(lower(ratio)))
+			return unknown(`${label}: Poyo.ai does not say this value follows the starting frame`);
+	}
+	const shape = statedShape(tier);
+	if (!shape)
+		return unknown(`${label}: no starting-frame shape fits Gallery's limits at this tier`);
+	return {
+		state: "offered",
+		frame: frameAt(tier, shape.ratio),
+		basis: { kind: "following", source: record.source, shape: shape.label },
+	};
+}
+
+/**
+ * The verdict of one cell of a row's operation: a codec reason first, then its frame from a
  * stated frame or bound, an explicit `W*H` value or its label. A cell over the caps is held with
- * the envelope only on a stated frame or bound; otherwise its frame is unknown (question 11).
+ * the envelope only on a stated frame or bound; otherwise its frame is unknown (question 11). A
+ * frame operation reads its cells as text does only through an explicit-ratio note; with an
+ * input-following record they take its shape bound, and without either they are unknown.
  */
 export function cellVerdict(
 	model: string,
@@ -321,7 +433,10 @@ export function cellVerdict(
 		bounds = frameBounds,
 		autoNotes = textAutoNotes,
 		areaTiers: areas = areaTiers,
+		following = inputFollowing,
+		explicit: ratioNotes = explicitRatios,
 	}: FrameRecords = {},
+	operation = "text-to-video",
 ): CellVerdict {
 	// A case-only alias is the same cell (`1080P` is `1080p`), for a codec value too.
 	for (const codec of codecCells)
@@ -330,6 +445,14 @@ export function cellVerdict(
 			codec.values.some((value) => lower(value) === lower(cell[codec.field]))
 		)
 			return { state: "codec", reason: codecReason };
+	if (frameOperations.includes(operation)) {
+		const record = followingRecord(model, operation, following);
+		if (record) return followingVerdict(model, cell, record, stated);
+		const ratioNote = ratioNotes.some(
+			(entry) => entry.model === model && entry.operations.includes(operation),
+		);
+		if (!ratioNote) return unknown("no documented frame bound for image mode");
+	}
 	const tier =
 		typeof cell.resolution === "string"
 			? cell.resolution.toLowerCase()
@@ -357,8 +480,13 @@ export function cellVerdict(
 	}
 	let ratio = String(rawRatio);
 	if (!ratioOf(ratio)) {
-		// A text-16:9 note reads `auto` alone; `adaptive` or another named ratio has no frame.
-		if (lower(ratio) !== "auto" || !autoNotes.some((note) => note.model === model))
+		// A text-16:9 note reads `auto` alone, on text-to-video only; `adaptive` or another named
+		// ratio has no frame.
+		if (
+			operation !== "text-to-video" ||
+			lower(ratio) !== "auto" ||
+			!autoNotes.some((note) => note.model === model)
+		)
 			return unknown(`${label}: no stated frame`);
 		ratio = "16:9";
 	}

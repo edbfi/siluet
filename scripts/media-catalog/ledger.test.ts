@@ -268,10 +268,11 @@ test.each(providers)(
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
 			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
-			review: provider === "poyo" ? 11 : 6,
-			queue: provider === "poyo" ? 11 : 6,
-			partialOptions: provider === "poyo" ? 11 : 6,
-			addedSinceBaseline: provider === "poyo" ? 9 : 4,
+			// G8 adds h3-max's two frame operations, verified for frames.
+			review: provider === "poyo" ? 13 : 6,
+			queue: provider === "poyo" ? 13 : 6,
+			partialOptions: provider === "poyo" ? 13 : 6,
+			addedSinceBaseline: provider === "poyo" ? 11 : 4,
 		});
 	},
 );
@@ -346,7 +347,12 @@ test("H3 key never resolves to ToAPIs", () => {
 		expect(resolveOperationKey(key)).toBeUndefined();
 	expect(toapisRow && "support" in toapisRow).toBe(false);
 	const poyoRow = poyo.rows.find((row) => row.ids.includes("h3-max"));
-	expect(poyoRow?.support).toEqual({ "text-to-video": h3MaxOperation.profile });
+	// G8: its frame operations are verified on the derived path beside the shipped text.
+	expect(poyoRow?.support).toEqual({
+		"text-to-video": h3MaxOperation.profile,
+		"first-frame-to-video": "h3-max-animate",
+		"first-and-last-frame-to-video": "h3-max-interpolate",
+	});
 	expect(ledger.supportProfiles[h3MaxOperation.profile]).toMatchObject({
 		addedSinceBaseline: true,
 		optionCoverage: "partial",

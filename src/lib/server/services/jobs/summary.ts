@@ -11,6 +11,7 @@ import {
 } from "../../../shared/media-catalog/registry";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { ProviderId } from "../../../shared/providers/connections";
+import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { SlotOutcome } from "../../db/file-attempt";
 import {
 	hasCorrelation,
@@ -22,7 +23,7 @@ import {
 	type StatusNote,
 } from "../../db/image-job-store";
 import type { Rejection, TaskBilling } from "../../providers/image-job";
-import { contractSources } from "../queue/contract";
+import { contractFrames, contractSources } from "../queue/contract";
 
 type JobWallet =
 	| {
@@ -97,6 +98,8 @@ export type JobSummary = {
 	/** Retry download or Download again may arm this job now. */
 	retryable: boolean;
 	video: boolean;
+	/** A frame job's frames by role, from its stored contract (G8). */
+	frames?: string[];
 };
 
 export type FileSlotSummary = { position: number; outcome: SlotOutcome };
@@ -351,6 +354,10 @@ export function summarizeJob(
 			job.retry_state === "watch",
 		provider: job.provider,
 		model: job.model,
+		...(video &&
+			contractFrames(job.contract) && {
+				frames: contractFrames(job.contract)?.map((role) => poyoFrameLabels[role]),
+			}),
 		...(job.file_phase && {
 			filePhase: job.file_phase,
 			file: {
