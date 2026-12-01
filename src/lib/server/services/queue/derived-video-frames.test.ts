@@ -537,3 +537,51 @@ describe("T5: the input-following rows without a ratio", () => {
 		);
 	});
 });
+
+describe("T6: the input-following rows with a ratio", () => {
+	const ltx = (aspect_ratio: string) => ({
+		draft: {
+			...createDerivedVideoDraft(
+				videoQueueRowFor({ ...keyOf("first-frame-to-video"), model: "ltx-2.5-fast" }) as never,
+				prompt,
+				[startUrl],
+			),
+			options: {
+				aspect_ratio,
+				camera_motion: "static",
+				duration: 6,
+				fps: 25,
+				generate_audio: false,
+				resolution: "720p",
+			},
+		},
+		operationKey: { ...keyOf("first-frame-to-video"), model: "ltx-2.5-fast" },
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	test("an explicit ratio takes the ratio-row sentence, quoted auto the following one, and switching stales the Review", async () => {
+		runtime = await open();
+		const reviewOf = async (ratio: string) => {
+			const parsed = parseDerivedVideoRequest(ltx(ratio), "review");
+			if (!parsed || !runtime) throw new Error("unparsed");
+			const review = await runtime.queue.review("owner", parsed);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			return review;
+		};
+		const explicit = await reviewOf("16:9");
+		expect(explicit.wording.framing).toStartWith(
+			"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p, Siluet expects a starting frame between 3:8 and 8:3 to fit",
+		);
+		expect(explicit.requiresAcknowledgement).toBe(true);
+		const auto = await reviewOf("auto");
+		expect(auto.wording.framing).toStartWith("Framing follows the starting frame.");
+		// The auto Review's token does not claim the 16:9 request: nothing is sent.
+		const click = parseDerivedVideoRequest(
+			{ ...ltx("16:9"), token: auto.token, acceptUnknown: true, acknowledgeD4: true },
+			"submit",
+		);
+		expect(await runtime.queue.submit("owner", click as never)).not.toHaveProperty("jobId");
+		expect(posts).toEqual([]);
+	});
+});

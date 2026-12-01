@@ -1270,22 +1270,47 @@ type FrameOperation = "first-frame-to-video" | "first-and-last-frame-to-video";
  * The frame operations a model's text-to-video form also prices (G8): its billing block reads no
  * frame, so a frame request bills as text does, with the same fixed selection (no input video).
  */
-const frameScoped: readonly [model: string, operations: readonly FrameOperation[]][] = [
+const both: readonly FrameOperation[] = ["first-frame-to-video", "first-and-last-frame-to-video"];
+const first: readonly FrameOperation[] = ["first-frame-to-video"];
+const last: readonly FrameOperation[] = ["first-and-last-frame-to-video"];
+/**
+ * A frame-only model ID bills with the same block as its text sibling (the `-image-to-video` and
+ * Flux 3 frame IDs), so its form is the sibling's, matched against its own billing.
+ */
+const frameScoped: readonly [
+	model: string,
+	operations: readonly FrameOperation[],
+	sibling?: string,
+][] = [
 	// T5: the input-following rows without a ratio.
-	["h3-max-turbo", ["first-frame-to-video", "first-and-last-frame-to-video"]],
-	["pixverse-v6-max", ["first-frame-to-video"]],
-	["kling-4.0-flash", ["first-frame-to-video"]],
-	["seedance-2.5-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+	["h3-max-turbo", both],
+	["pixverse-v6-max", first],
+	["kling-4.0-flash", first],
+	["seedance-2.5-flash", both],
+	// T6: the input-following rows with a ratio.
+	["flux-3-max/image-to-video", both, "flux-3-max/text-to-video"],
+	["flux-3/image-to-video", first, "flux-3/text-to-video"],
+	["flux-3/first-last-frame-to-video", last, "flux-3/text-to-video"],
+	["ltx-2.5-fast", both],
+	["ltx-2.5-pro", both],
+	["seedance-2-mini", both],
+	["wan2.7-image-to-video", both, "wan2.7-text-to-video"],
+	["wan3.0-image-to-video", both, "wan3.0-text-to-video"],
+	["wan3.0-prime-image-to-video", both, "wan3.0-prime-text-to-video"],
+	["veo3.1-fast", last],
+	["veo3.1-quality", last],
+	["seedance-2", first],
+	["seedance-2-fast", both],
 ];
 
 export const priceForms: readonly PriceForm[] = [
 	...textAndEditForms,
-	...frameScoped.flatMap(([model, operations]) => {
+	...frameScoped.flatMap(([model, operations, sibling = model]) => {
 		const text = textAndEditForms.find(
-			(form) => form.model === model && form.operation === undefined,
+			(form) => form.model === sibling && form.operation === undefined,
 		);
 		if (!text) throw new Error(`${model} has no text-to-video form to price its frames.`);
-		return operations.map((operation): PriceForm => ({ ...text, operation }));
+		return operations.map((operation): PriceForm => ({ ...text, model, operation }));
 	}),
 ];
 

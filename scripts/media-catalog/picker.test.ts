@@ -64,8 +64,8 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(reason("ideogram-v4.6")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
 	// G7 reads x-server-validation for text-to-video and G8 for the frame modes: from T8 LTX's
 	// text-to-video queues, and its frame operations name G8 until they queue.
-	// From G8 T4 the frame hold names them until T6 queues them.
-	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai does not document this model's video frame size");
+	// G8 T6 queues its frame operations; its audio-to-video keeps the construct.
+	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	// Held text keys name their hold, never the output reason.
 	expect(reason("grok-imagine")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
@@ -116,7 +116,11 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(reason("kling-4.0-flash")).toBe(
 		"Poyo.ai's input schema uses forms Siluet does not read yet",
 	);
-	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual(["text-to-video"]);
+	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual([
+		"text-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+	]);
 	// From T9 wan2.5 queues in full; like bria-rmbg-3.0 it keeps its slice label, never shown.
 	expect(picker.find((row) => row.model === "wan2.5-text-to-video")?.queue).toEqual([
 		"text-to-video",

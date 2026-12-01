@@ -60,15 +60,15 @@ function undisposed(rows: readonly QueueRow[]) {
 const queued: readonly QueueRow[] = [...queueRows, ...videoQueueRows];
 
 test("every queued Poyo.ai operation has exactly one price disposition", () => {
-	// G8 T4 queues H3 Max's two frame operations and T5 six more, each priced by its own form.
-	expect(queued.length).toBe(95);
-	expect(derivedOperations).toHaveLength(95);
+	// G8 T4 queues H3 Max's two frame operations, T5 six more and T6 21, each priced by its own form.
+	expect(queued.length).toBe(116);
+	expect(derivedOperations).toHaveLength(116);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
 	// 75 quote from the bundle re-bundled on 2026-11-30, and G8's frame forms collect 2 more that
 	// quote once the published feed carries them; 12 stay unknown, each named.
-	expect(queued.filter(collected)).toHaveLength(83);
+	expect(queued.filter(collected)).toHaveLength(104);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(12);
 });
 

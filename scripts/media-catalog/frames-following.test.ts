@@ -45,7 +45,8 @@ describe("each input-following record is bound where its quote stands", () => {
 					{ description?: string }
 				>;
 				const description = properties[source.field]?.description;
-				expect(description).toContain(source.quote);
+				// A ratio record binds the schema even where the ratio has no description (Wan).
+				if (source.kind === "schema" || source.quote) expect(description).toContain(source.quote);
 			}
 			if (record.auto) {
 				const schemas = rowSchemas(row(record.model));
@@ -65,12 +66,15 @@ describe("each input-following record is bound where its quote stands", () => {
 
 describe("T5: the input-following rows without a ratio", () => {
 	test("exactly these six keys queue beside H3 Max's two, each on its in-bound tiers", () => {
+		const t5Models = [
+			"h3-max",
+			"h3-max-turbo",
+			"kling-4.0-flash",
+			"pixverse-v6-max",
+			"seedance-2.5-flash",
+		];
 		const frames = queued.filter(
-			({ key }) =>
-				key.operation !== "text-to-video" &&
-				!key.operation.endsWith("-edit") &&
-				key.operation !== "text-to-image" &&
-				key.operation !== "image-background-removal",
+			({ key }) => key.operation.includes("frame-to-video") && t5Models.includes(key.model),
 		);
 		expect(frames.map(({ key }) => `${key.model} ${key.operation}`)).toEqual([
 			`h3-max ${ff}`,
@@ -158,7 +162,153 @@ describe("T5: the input-following rows without a ratio", () => {
 		);
 	});
 
-	test("T5's figure: 1,846", () => {
-		expect(coverage({ rows }).tagBlocking).toBe(1846);
+	test("T5's figure was 1,846; T6 adds two (see below)", () => {
+		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2);
+	});
+});
+
+describe("T6: the input-following rows with a ratio", () => {
+	const t6 = [
+		["flux-3-max/image-to-video", ff],
+		["flux-3-max/image-to-video", flf],
+		["flux-3/image-to-video", ff],
+		["flux-3/first-last-frame-to-video", flf],
+		["ltx-2.5-fast", ff],
+		["ltx-2.5-fast", flf],
+		["ltx-2.5-pro", ff],
+		["ltx-2.5-pro", flf],
+		["seedance-2-mini", ff],
+		["seedance-2-mini", flf],
+		["wan2.7-image-to-video", ff],
+		["wan2.7-image-to-video", flf],
+		["wan3.0-image-to-video", ff],
+		["wan3.0-image-to-video", flf],
+		["wan3.0-prime-image-to-video", ff],
+		["wan3.0-prime-image-to-video", flf],
+		["veo3.1-fast", flf],
+		["veo3.1-quality", flf],
+		["seedance-2", ff],
+		["seedance-2-fast", ff],
+		["seedance-2-fast", flf],
+	] as const;
+	const verdict = (model: string, operation: string, cell: Record<string, string>) => {
+		const entry = frameRow(model, operation);
+		const held = entry.cells?.held.find((candidate) =>
+			Object.entries(cell).every(([wire, value]) => candidate.cell[wire] === value),
+		);
+		if (held) return held.state === "unknown" ? "W" : held.envelope ? "E" : "P";
+		return entry.cells?.offered.some((candidate) =>
+			Object.entries(cell).every(([wire, value]) => candidate[wire] === value),
+		)
+			? "offered"
+			: "absent";
+	};
+
+	test("its 21 keys queue, each following the starting frame", () => {
+		expect(t6).toHaveLength(21);
+		for (const [model, operation] of t6) expect(frameRow(model, operation).following).toBe(true);
+	});
+
+	test("ratio cells at in-bound tiers; 1080p and above held W, E or codec", () => {
+		// Flux 3: 720p offered at each ratio; its stated 1080p frames over D6 are E, those that fit W.
+		for (const model of ["flux-3/image-to-video"]) {
+			expect(verdict(model, ff, { resolution: "720p", aspect_ratio: "21:9" })).toBe("offered");
+			for (const ratio of ["21:9", "2:1", "16:9", "9:16"])
+				expect(verdict(model, ff, { resolution: "1080p", aspect_ratio: ratio })).toBe("E");
+			for (const ratio of ["4:3", "1:1", "3:4"])
+				expect(verdict(model, ff, { resolution: "1080p", aspect_ratio: ratio })).toBe("W");
+		}
+		const held = frameRow("flux-3/image-to-video", ff).cells?.held.find(
+			({ cell }) => cell.resolution === "1080p" && cell.aspect_ratio === "21:9",
+		);
+		expect(held?.reason).toEndWith("(text-mode frame; image mode follows the starting frame)");
+		// Seedance 2's first frame at 1080p: three E, four W (its stated 16:9, 9:16 and 1:1 fit D6).
+		const at1080 = ["auto", "1:1", "21:9", "4:3", "3:4", "16:9", "9:16"].map((ratio) =>
+			verdict("seedance-2", ff, { resolution: "1080p", aspect_ratio: ratio }),
+		);
+		expect(at1080).toEqual(["W", "W", "E", "E", "E", "W", "W"]);
+		expect(verdict("seedance-2", ff, { resolution: "4k", aspect_ratio: "16:9" })).toBe("P");
+		expect(verdict("seedance-2", ff, { resolution: "480p", aspect_ratio: "21:9" })).toBe("offered");
+	});
+
+	test("quoted auto is offered on Flux 3 Max and LTX at 720p, and W elsewhere", () => {
+		expect(
+			verdict("flux-3-max/image-to-video", ff, { resolution: "720p", aspect_ratio: "auto" }),
+		).toBe("offered");
+		expect(verdict("flux-3/image-to-video", ff, { resolution: "720p", aspect_ratio: "auto" })).toBe(
+			"W",
+		);
+		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"])
+			expect(verdict(model, ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("offered");
+		expect(verdict("seedance-2-mini", ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("W");
+		expect(
+			verdict("wan3.0-image-to-video", ff, { resolution: "720p", aspect_ratio: "adaptive" }),
+		).toBe("W");
+	});
+
+	test("LTX frame keys hold 1080p × auto, and Fast's 1440p and 4k × auto, as unknown; its text is unchanged", () => {
+		for (const operation of [ff, flf]) {
+			expect(verdict("ltx-2.5-pro", operation, { resolution: "1080p", aspect_ratio: "auto" })).toBe(
+				"W",
+			);
+			for (const resolution of ["1080p", "1440p", "4k"])
+				expect(verdict("ltx-2.5-fast", operation, { resolution, aspect_ratio: "auto" })).toBe("W");
+			for (const resolution of ["1440p", "4k"])
+				expect(verdict("ltx-2.5-fast", operation, { resolution, aspect_ratio: "16:9" })).toBe("E");
+		}
+		// Text-to-video still reads auto as 16:9 (its own note).
+		expect(
+			frameRow("ltx-2.5-fast", "text-to-video").cells?.offered.some(
+				(cell) => cell.aspect_ratio === "auto" && cell.resolution === "1080p",
+			),
+		).toBe(true);
+	});
+
+	test("Veo's first and last frame sends its fixed generation_type and duration", () => {
+		for (const model of ["veo3.1-fast", "veo3.1-quality"])
+			expect(frameRow(model, flf).fixed).toEqual({ duration: 8, generation_type: "frame" });
+	});
+
+	test("Wan's frame prompts are optional; LTX's stay required", () => {
+		for (const model of [
+			"wan2.7-image-to-video",
+			"wan3.0-image-to-video",
+			"wan3.0-prime-image-to-video",
+		])
+			for (const operation of [ff, flf])
+				expect(frameRow(model, operation).prompt.optional).toBe(true);
+		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"])
+			expect(frameRow(model, ff).prompt.optional).toBeUndefined();
+	});
+
+	test("LTX Fast's frame modes keep its fps and duration combinations", () => {
+		const combinations = frameRow("ltx-2.5-fast", ff).combinations;
+		expect(combinations).toContainEqual({
+			when: { fps: 48 },
+			refuses: { duration: [12, 14, 16, 18, 20] },
+		});
+		expect(combinations).toContainEqual({
+			when: { resolution: "1440p" },
+			refuses: { duration: [12, 14, 16, 18, 20] },
+		});
+	});
+
+	test("D4 on Flux 3 Max and both LTX: closed-absent, after the acknowledgement", () => {
+		for (const model of ["flux-3-max/image-to-video", "ltx-2.5-fast", "ltx-2.5-pro"])
+			expect(frameRow(model, ff).d4.d4).toBe("closed-absent");
+	});
+
+	test("the picker lists each frame operation T6 queues", () => {
+		const picker = pickerRows(rows);
+		const queue = (model: string) => picker.find((entry) => entry.model === model)?.queue;
+		expect(queue("wan3.0-image-to-video")).toEqual([ff, flf]);
+		expect(queue("flux-3/image-to-video")).toEqual([ff]);
+		expect(queue("ltx-2.5-fast")).toEqual(["text-to-video", ff, flf]);
+		expect(queue("veo3.1-fast")).toEqual(["text-to-video", flf]);
+		expect(queue("seedance-2")).toEqual(["text-to-video", ff]);
+	});
+
+	test("T6's figure: 1,848", () => {
+		expect(coverage({ rows }).tagBlocking).toBe(1848);
 	});
 });

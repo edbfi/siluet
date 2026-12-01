@@ -247,3 +247,77 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank optional prompt: Save and offline reopen", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan3.0-image-to-video");
+		await expect(page.getByRole("radio", { name: "Animate a still" })).toBeChecked();
+		// Its image-to-video prompt is optional: blank, it is left out and the textarea is not required.
+		const prompt = page.getByRole("textbox", { name: "Prompt" });
+		await expect(prompt).not.toHaveAttribute("required");
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+		await page.getByRole("radio", { name: "4:3" }).check();
+		// The held adaptive value is never selectable for frames.
+		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
+		await page.getByRole("checkbox", { name: "Audio" }).uncheck();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByText(
+				"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape.",
+				{ exact: false },
+			),
+		).toBeVisible();
+		await review
+			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.check();
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		const open = article.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 20_000 });
+		await open.press("Enter");
+		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+		const path = new URL(page.url()).pathname;
+		await server.stop();
+		server = await startStudio(directory, port, false, fixture.env);
+		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo" },
+		});
+		await page.goto(origin + path);
+		const video = page.getByLabel("Saved video playback");
+		await expect(video).toBeVisible();
+		await seekThenPlay(page, video);
+		expect(sent).toEqual([
+			{
+				model: "wan3.0-image-to-video",
+				input: {
+					aspect_ratio: "4:3",
+					audio: false,
+					duration: 5,
+					resolution: "720p",
+					image_urls: [start],
+					enable_safety_checker: false,
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

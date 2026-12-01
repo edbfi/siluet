@@ -536,12 +536,12 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 		// A model page must still meet the one-output conditions, even at an unchanged hash, for
 		// text-to-video and, where its rows bind frame operations, for the frame modes' prose (G8).
 		if (text !== undefined && page.kind === "poyo-model")
-			for (const problem of [
+			for (const problem of new Set([
 				...outputSchemaProblems(text),
 				...(/first-(?:and-last-)?frame-to-video/.test(page.note)
 					? outputSchemaProblems(text, "frames")
 					: []),
-			])
+			]))
 				findings.push({ source, change: "changed", subject: page.url, detail: problem });
 	}
 

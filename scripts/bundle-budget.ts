@@ -73,13 +73,16 @@ import type { Plugin } from "vite";
  * rows' `contract` digests stay the exception's follow-up, so the budget rose to 618 KiB. The six
  * input-following frame rows without a ratio (their composer rows, the optional prompt and the
  * fixed frame fields the browser leaves out of its cells) measured 633,021 bytes the same day.
- * Each byte they add is read by the composer, so the budget rose to 621 KiB.
+ * Each byte they add is read by the composer, so the budget rose to 621 KiB. The 21
+ * input-following frame rows with a ratio measured 653,963 bytes the same day: about 27 KB of
+ * composer rows, mostly their offered cells and fields, every byte of which the composer reads, so
+ * the budget rose to 641 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 621 * 1024;
+export const clientBudgetBytes = 641 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

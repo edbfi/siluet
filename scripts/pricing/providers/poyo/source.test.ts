@@ -598,6 +598,53 @@ const g8Rates: Record<string, unknown> = {
 	},
 	"seedance-2.5-flash:first-frame-to-video": seedanceFlashFrameRate,
 	"seedance-2.5-flash:first-and-last-frame-to-video": seedanceFlashFrameRate,
+	// T6: each bills as its text-to-video, or, for a frame-only ID, as its text sibling does.
+	...Object.fromEntries(
+		(
+			[
+				[
+					"flux-3-max/image-to-video",
+					["first-frame-to-video", "first-and-last-frame-to-video"],
+					"flux-3-max/text-to-video",
+				],
+				["flux-3/image-to-video", ["first-frame-to-video"], "flux-3/text-to-video"],
+				[
+					"flux-3/first-last-frame-to-video",
+					["first-and-last-frame-to-video"],
+					"flux-3/text-to-video",
+				],
+				["ltx-2.5-fast", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				["ltx-2.5-pro", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				["seedance-2-mini", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				[
+					"wan2.7-image-to-video",
+					["first-frame-to-video", "first-and-last-frame-to-video"],
+					"wan2.7-text-to-video",
+				],
+				[
+					"wan3.0-image-to-video",
+					["first-frame-to-video", "first-and-last-frame-to-video"],
+					"wan3.0-text-to-video",
+				],
+				["veo3.1-fast", ["first-and-last-frame-to-video"]],
+				["veo3.1-quality", ["first-and-last-frame-to-video"]],
+				["seedance-2", ["first-frame-to-video"]],
+				["seedance-2-fast", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+			] as [string, string[], string?][]
+		).flatMap(([model, operations, sibling = model]) =>
+			operations.map((operation) => [
+				`${model}:${operation}`,
+				(derivedRatesFixture.rates as Record<string, unknown>)[sibling],
+			]),
+		),
+	),
+	// Wan 3.0 Prime's image ID bills its own table, the same shape as its text sibling's.
+	...Object.fromEntries(
+		["first-frame-to-video", "first-and-last-frame-to-video"].map((operation) => [
+			`wan3.0-prime-image-to-video:${operation}`,
+			{ kind: "per-second-table", table: { "1080p": "56", "480p": "13.6", "720p": "28" } },
+		]),
+	),
 };
 /** The 29 rates G7c adds to the published feed (catalog engine spec, "Pricing"). */
 
@@ -830,9 +877,9 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 63 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		expect(formOperations).toHaveLength(63);
-		expect(new Set(formKeys).size).toBe(63);
+	test("each of the 84 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		expect(formOperations).toHaveLength(84);
+		expect(new Set(formKeys).size).toBe(84);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),

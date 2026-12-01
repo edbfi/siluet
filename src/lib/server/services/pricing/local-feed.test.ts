@@ -438,16 +438,14 @@ describe("the Poyo.ai price basis", () => {
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		expect(unquoted.sort()).toEqual([
-			"h3-max first-and-last-frame-to-video",
-			"h3-max first-frame-to-video",
-			"h3-max-turbo first-and-last-frame-to-video",
-			"h3-max-turbo first-frame-to-video",
-			"kling-4.0-flash first-frame-to-video",
-			"pixverse-v6-max first-frame-to-video",
-			"seedance-2.5-flash first-and-last-frame-to-video",
-			"seedance-2.5-flash first-frame-to-video",
-		]);
+		// Every frame row G8 queues, and no other row, waits for that publish.
+		expect(unquoted.sort()).toEqual(
+			derived
+				.filter(({ key }) => key.operation.includes("frame-to-video"))
+				.map(({ key }) => `${key.model} ${key.operation}`)
+				.sort(),
+		);
+		expect(unquoted).toHaveLength(29);
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {

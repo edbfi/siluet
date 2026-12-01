@@ -198,8 +198,52 @@
 		}
 	},
 	{
+		"model": "wan2.7-image-to-video",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/wan-2-7-video/examples/corporate-interview-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-2-7-video/llms.txt",
+			"sha256": "0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032"
+		}
+	},
+	{
+		"model": "wan2.7-image-to-video",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/wan-2-7-video/examples/corporate-interview-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-2-7-video/llms.txt",
+			"sha256": "0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032"
+		}
+	},
+	{
 		"model": "wan3.0-text-to-video",
 		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/wan-3-0/examples/default-text-to-video-output-v1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
+			"sha256": "6dd88a1030e00380407c1412933c24d7abdf8475701145038d0e6d48d7838437"
+		}
+	},
+	{
+		"model": "wan3.0-image-to-video",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/wan-3-0/examples/default-text-to-video-output-v1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
+			"sha256": "6dd88a1030e00380407c1412933c24d7abdf8475701145038d0e6d48d7838437"
+		}
+	},
+	{
+		"model": "wan3.0-image-to-video",
+		"operation": "first-and-last-frame-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/wan-3-0/examples/default-text-to-video-output-v1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
 		"shape": "Completed media is in `data.files`.",
 		"source": {
@@ -220,6 +264,28 @@
 		}
 	},
 	{
+		"model": "wan3.0-prime-image-to-video",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/wan-3-0-video-prime/examples/default-text-to-video-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
+			"sha256": "d280ce705b7224a014d2809a1bb9fc3ec8b1bbf4ac5f488b8f554eb58c3bd000"
+		}
+	},
+	{
+		"model": "wan3.0-prime-image-to-video",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/wan-3-0-video-prime/examples/default-text-to-video-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
+			"sha256": "d280ce705b7224a014d2809a1bb9fc3ec8b1bbf4ac5f488b8f554eb58c3bd000"
+		}
+	},
+	{
 		"model": "flux-3/text-to-video",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/flux-3/examples/text-to-video-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
@@ -231,8 +297,52 @@
 		}
 	},
 	{
+		"model": "flux-3/image-to-video",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/flux-3/examples/text-to-video-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3/llms.txt",
+			"sha256": "6bff5421c88c7216c136d2be28ff6d8a95c8b523fd4c80689300adde5b3d4803"
+		}
+	},
+	{
+		"model": "flux-3/first-last-frame-to-video",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/flux-3/examples/text-to-video-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3/llms.txt",
+			"sha256": "6bff5421c88c7216c136d2be28ff6d8a95c8b523fd4c80689300adde5b3d4803"
+		}
+	},
+	{
 		"model": "flux-3-max/text-to-video",
 		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-max/examples/max-t2v-bakery-output-56789cf24b79.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3-max/llms.txt",
+			"sha256": "6acceb32f4c8ff6a3e773220749229394093a1466c6f31011f8cd320bad1824a"
+		}
+	},
+	{
+		"model": "flux-3-max/image-to-video",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-max/examples/max-t2v-bakery-output-56789cf24b79.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/flux-3-max/llms.txt",
+			"sha256": "6acceb32f4c8ff6a3e773220749229394093a1466c6f31011f8cd320bad1824a"
+		}
+	},
+	{
+		"model": "flux-3-max/image-to-video",
+		"operation": "first-and-last-frame-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/flux-3-max/examples/max-t2v-bakery-output-56789cf24b79.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
 		"shape": "Completed media is in `data.files`.",
 		"source": {

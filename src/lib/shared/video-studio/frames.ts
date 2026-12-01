@@ -69,6 +69,17 @@ export type FrameEvidence =
 			readonly field: string;
 			readonly sha256: string;
 			readonly quote: string;
+	  }
+	/**
+	 * A row whose ratio no quote or frame-mode example ties to image mode (decision 4): its catalog
+	 * `aspect_ratio` at this digest, with the description's words where it has one.
+	 */
+	| {
+			readonly kind: "ratio";
+			readonly source: "catalog";
+			readonly field: "aspect_ratio";
+			readonly sha256: string;
+			readonly quote?: string;
 	  };
 
 /**
@@ -159,6 +170,92 @@ export const inputFollowing: readonly InputFollowing[] = [
 		},
 		auto: "Use auto when image_urls is provided; the output then follows the aspect ratio of the first frame.",
 	},
+	// G8 T6: rows whose ratio no quote or frame-mode example ties to image mode. `auto` is offered
+	// only where it is quoted as following the image.
+	...(
+		[
+			[
+				"flux-3-max/image-to-video",
+				both,
+				"64722df30e44256420636bed523ffbc3a08afe3d5ee76dc36128ec35b811e1ff",
+				"Output aspect ratio.",
+				"follows the first image for image or keyframe input",
+			],
+			[
+				"flux-3/image-to-video",
+				first,
+				"aed6ace1167e8e0ca5b9b7d6ef919d925c7bc992e64dc8bbccbe963dde13a95c",
+				"Output aspect ratio (all Flux 3 models).",
+			],
+			[
+				"flux-3/first-last-frame-to-video",
+				["first-and-last-frame-to-video"],
+				"aed6ace1167e8e0ca5b9b7d6ef919d925c7bc992e64dc8bbccbe963dde13a95c",
+				"Output aspect ratio (all Flux 3 models).",
+			],
+			...(
+				[
+					["ltx-2.5-fast", "d8a0f9f840792c62ea25dafd0e34d1ca930519b5aafed8df479d8e6de751a7b5"],
+					["ltx-2.5-pro", "d2971b4708dbf60f5dae1c8805c5b8f6794f1bfaad2b44499fea6168b35b7fe2"],
+				] as const
+			).map(([model, sha256]) => [
+				model,
+				both,
+				sha256,
+				"Output aspect ratio.",
+				"auto (follow the input image) for image-to-video",
+			]),
+			[
+				"seedance-2-mini",
+				both,
+				"7613c4abce786c08d7b404df7609ca797ef0ec84c1c9a8acd9db9cadbb7ed390",
+				"Optional output video aspect ratio.",
+			],
+			[
+				"wan2.7-image-to-video",
+				both,
+				"46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919",
+			],
+			...["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].map((model) => [
+				model,
+				both,
+				"7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
+			]),
+			...["veo3.1-fast", "veo3.1-quality"].map((model) => [
+				model,
+				["first-and-last-frame-to-video"],
+				"e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86",
+				"Video aspect ratio",
+			]),
+			// Seedance 2's one frame-mode example sends a ratio with two frames (T7); its first frame
+			// and seedance-2-fast have none.
+			[
+				"seedance-2",
+				first,
+				"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+				"Optional output video aspect ratio.",
+			],
+			[
+				"seedance-2-fast",
+				both,
+				"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+				"Optional output video aspect ratio.",
+			],
+		] as [string, readonly string[], string, string?, string?][]
+	).map(
+		([model, operations, sha256, quote, auto]): InputFollowing => ({
+			model,
+			operations,
+			source: {
+				kind: "ratio",
+				source: "catalog",
+				field: "aspect_ratio",
+				sha256,
+				...(quote && { quote }),
+			},
+			...(auto && { auto }),
+		}),
+	),
 ];
 
 /** Frame operations whose chosen ratio sets the output, each with its per-key evidence. */
@@ -180,7 +277,9 @@ const ltx: StatedSource = {
 	accessedAt: "2026-11-27",
 	quote: "3840x2160",
 };
-const flux3 = ["flux-3/text-to-video"];
+// G8 T6: Flux 3's frame rows take the text model's stated frames, which classify only an over-cap
+// cell as envelope on an input-following operation.
+const flux3 = ["flux-3/text-to-video", "flux-3/image-to-video", "flux-3/first-last-frame-to-video"];
 const seedance2 = ["seedance-2"];
 
 /** Frames a vendor, Poyo.ai or a measured clip states for a tier and ratio. */

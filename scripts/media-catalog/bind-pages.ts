@@ -46,23 +46,23 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `tiny-fox-director-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
 	"wan-2-7-video": {
-		models: ["wan2.7-text-to-video"],
+		models: ["wan2.7-text-to-video", "wan2.7-image-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `corporate-interview-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
 	"wan-3-0": {
-		models: ["wan3.0-text-to-video"],
+		models: ["wan3.0-text-to-video", "wan3.0-image-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"wan-3-0-video-prime": {
-		models: ["wan3.0-prime-text-to-video"],
+		models: ["wan3.0-prime-text-to-video", "wan3.0-prime-image-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"flux-3": {
-		models: ["flux-3/text-to-video"],
+		models: ["flux-3/text-to-video", "flux-3/image-to-video", "flux-3/first-last-frame-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"flux-3-max": {
-		models: ["flux-3-max/text-to-video"],
+		models: ["flux-3-max/text-to-video", "flux-3-max/image-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `max-t2v-bakery-output-56789cf24b79.mp4`, a text-to-video (t2v) example; no text-mode sentence promises several outputs.",
 	},
 	"grok-imagine-video-1-5": {
@@ -134,12 +134,18 @@ export const filesQuote = (section: string) =>
 
 type Page = Record<string, unknown> & { url: string };
 
-/** Each documented model's frame operations, as the ledger lists them (G8). */
-export function frameOperationsOf(model: string): string[] {
+/**
+ * The operations a page binds for one model: its text-to-video and, from G8, its frame operations,
+ * as the ledger lists them. A frame-only model ID (`wan3.0-image-to-video`) binds its frames alone.
+ */
+export function pageOperationsOf(model: string): string[] {
 	const row = ledger.providers.poyo.rows.find(
 		(candidate) => candidate.contract === "documented" && candidate.ids.includes(model),
 	);
-	return (row?.operations ?? []).filter(isFrameOperation);
+	if (!row) return ["text-to-video"];
+	return row.operations.filter(
+		(operation) => operation === "text-to-video" || isFrameOperation(operation),
+	);
 }
 
 /**
@@ -153,7 +159,7 @@ export function bindPage(
 	entry: ModelPage,
 	body: string,
 	accessed: string,
-	frames: (model: string) => readonly string[] = frameOperationsOf,
+	operationsOf: (model: string) => readonly string[] = pageOperationsOf,
 ): Page {
 	const url = modelPageUrl(slug);
 	const problems = outputSchemaProblems(body);
@@ -161,7 +167,7 @@ export function bindPage(
 		throw new Error(`${url} fails a one-output condition: ${problems.join("; ")}`);
 	const sha256 = createHash("sha256").update(body).digest("hex");
 	const section = outputSchemaSection(body) ?? "";
-	const framed = entry.models.some((model) => frames(model).length);
+	const framed = entry.models.some((model) => operationsOf(model).some(isFrameOperation));
 	return {
 		url,
 		sha256,
@@ -170,9 +176,7 @@ export function bindPage(
 		outputs: Object.fromEntries(
 			entry.models.map((model) => [
 				model,
-				Object.fromEntries(
-					["text-to-video", ...frames(model)].map((operation) => [operation, section]),
-				),
+				Object.fromEntries(operationsOf(model).map((operation) => [operation, section])),
 			]),
 		),
 		outputSchema: {
@@ -205,7 +209,7 @@ if (import.meta.main) {
 		if (index < 0) reviews.pages.push(page);
 		else reviews.pages[index] = page;
 		const outputs = page.outputs as Record<string, Record<string, string>>;
-		const quote = filesQuote(outputs[entry.models[0]]["text-to-video"]);
+		const quote = filesQuote(Object.values(outputs[entry.models[0]])[0]);
 		// H3 Max's text keeps its shipped path; its frame operations derive (G8).
 		for (const model of entry.models)
 			for (const operation of Object.keys(outputs[model]))

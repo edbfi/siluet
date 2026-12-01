@@ -49,12 +49,13 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("33 page entries on 27 pages, 32 notes quoting one section verbatim", () => {
+	test("39 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		expect(Object.keys(modelPages)).toHaveLength(27);
-		expect(entries).toHaveLength(33);
+		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs).
+		expect(entries).toHaveLength(39);
 		expect(notes).toHaveLength(32);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
@@ -64,7 +65,8 @@ describe("one output per request: per-row model-page evidence", () => {
 				problems: [],
 			});
 			expect(pages[url]?.outputSchema?.frames ?? []).toEqual([]);
-			if (model === "h3-max") {
+			// H3 Max's text keeps its shipped path, and a frame-only ID takes frame notes alone.
+			if (model === "h3-max" || !row(model).operations.includes("text-to-video")) {
 				expect(notes.some((note) => note.model === model)).toBe(false);
 				continue;
 			}
@@ -390,7 +392,10 @@ describe("the picker with the video composer (T7)", () => {
 		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
 		// its reference and edit modes keep the construct.
 		expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
-		expect(reason("ltx-2.5-fast")).toBe(holdSentences.frame);
+		// T6 queues LTX's frame operations; its audio-to-video keeps the construct.
+		expect(reason("ltx-2.5-fast")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
 		expect(reason("kling-4.0-flash")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);
@@ -648,9 +653,13 @@ test("the LTX rows queue their text-to-video once booleans qualify, named by the
 	const picker = pickerRows(rows);
 	for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"]) {
 		const listed = picker.find((entry) => entry.model === model);
-		expect(listed?.queue).toEqual(["text-to-video"]);
-		// From G8 T4 the frame hold names their frame operations until T6 queues them.
-		expect(listed?.reason).toBe("Poyo.ai does not document this model's video frame size");
+		// G8 T6 queues their frame operations; audio-to-video keeps x-server-validation.
+		expect(listed?.queue).toEqual([
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+		]);
+		expect(listed?.reason).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	}
 });
 
