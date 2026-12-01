@@ -6,6 +6,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
 import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { webpFixtures } from "../../../../../tests/fixtures/webp";
+import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -118,7 +119,7 @@ function open(overrides: Overrides = {}) {
 		handoffs,
 		async start() {
 			await gallery.recover();
-			await saveIntentStore(installation).clearAbandoned();
+			await saveIntentStore(installation).recoverCrashed(now);
 			await jobs.resume();
 			autoSave.start();
 			await settle(this);
@@ -135,6 +136,15 @@ async function settle(target = runtime) {
 }
 async function reopen(overrides: Overrides = {}) {
 	await runtime?.close();
+	await installation.close();
+	installation = await openRuntimeInstallation(directory);
+	runtime = open(overrides);
+	await runtime.start();
+	return runtime;
+}
+/** A crash: the process stops without close(), so its claims stay behind for startup. */
+async function crash(overrides: Overrides = {}) {
+	runtime?.jobs.close();
 	await installation.close();
 	installation = await openRuntimeInstallation(directory);
 	runtime = open(overrides);
@@ -454,7 +464,7 @@ test("a crash after completion or after the claim recovers with one read, also i
 	expect(reads).toEqual(["image", "image"]);
 	expect((await summary("image"))?.library).toBe("saved");
 
-	// A claim left by a crash is cleared at startup and saved once.
+	// A claim left by a crash counts one try at startup, then saves once after the backoff.
 	await insert("image-2", "completed");
 	await installation.use((db) =>
 		db.run(
@@ -462,9 +472,134 @@ test("a crash after completion or after the claim recovers with one read, also i
 		),
 	);
 	await reopen();
+	expect(await job("image-2")).toEqual({
+		save_due: now + 30_000,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 1,
+	});
+	expect(transfers).toEqual(["image"]);
+	now += 30_000;
+	runtime.autoSave.start();
+	await settle();
+	expect(reads.filter((id) => id === "image-2")).toEqual(["image-2"]);
 	expect((await summary("image-2"))?.library).toBe("saved");
 	expect(transfers).toEqual(["image", "image-2"]);
 	expect(posts).toBe(0);
+});
+
+test("a save interrupted three times without close() shows Download failed with Retry download", async () => {
+	// Each try reaches the transfer, which never ends, and the process stops there.
+	let hung = 0;
+	const hang: typeof downloadImage = () => {
+		hung++;
+		return new Promise(() => {});
+	};
+	const transferring = (count: number) => async () =>
+		hung === count && (await job("image"))?.save_attempt != null;
+	runtime = open({ transferImage: hang });
+	await runtime.start();
+	await insert("image");
+	await runtime.jobs.refresh("image");
+	await until(transferring(1));
+	for (const [tries, backoff] of [
+		[1, 30_000],
+		[2, 120_000],
+	]) {
+		await crash({ transferImage: hang });
+		expect(await job("image")).toEqual({
+			save_due: now + backoff,
+			save_hold: null,
+			save_attempt: null,
+			save_tries: tries,
+		});
+		expect(await summary("image")).toMatchObject({ retryable: false });
+		now += backoff;
+		runtime.autoSave.start();
+		await until(transferring(tries + 1));
+	}
+	await crash();
+	expect(await job("image")).toEqual({
+		save_due: null,
+		save_hold: "failed",
+		save_attempt: null,
+		save_tries: 3,
+	});
+	expect(await summary("image")).toMatchObject({ library: "failed", retryable: true });
+	// The completing read and one recovery read per backoff; nothing was transferred.
+	expect(reads).toEqual(["image", "image", "image"]);
+	expect(transfers).toEqual([]);
+	now += 2_000;
+	expect(await runtime.autoSave.retry("image")).toBe(true);
+	await settle();
+	expect(await summary("image")).toMatchObject({ library: "saved" });
+	expect(reads).toEqual(["image", "image", "image", "image"]);
+	expect(posts).toBe(0);
+});
+
+test("a close() during a transfer gives the claim back and counts nothing", async () => {
+	runtime = open({
+		transferImage: (_url, _transport, signal) =>
+			new Promise((_resolve, reject) =>
+				signal?.addEventListener("abort", () => reject(signal.reason), { once: true }),
+			),
+	});
+	await runtime.start();
+	await insert("image");
+	await runtime.jobs.refresh("image");
+	await until(async () => (await job("image"))?.save_attempt != null);
+	await reopen();
+	expect(await job("image")).toMatchObject({ save_hold: null, save_attempt: null, save_tries: 0 });
+	now += 2_000;
+	runtime.autoSave.start();
+	await settle();
+	expect((await summary("image"))?.library).toBe("saved");
+	expect(transfers).toEqual(["image"]);
+});
+
+test("a Poyo.ai kling-4.0-image job saves on the 8K profile and a Seedream job on the standard one", async () => {
+	const transfers: [string, unknown][] = [];
+	const verifies: [number, unknown][] = [];
+	runtime = open({
+		transferImage: (url, transport, signal, profile) => {
+			transfers.push([new URL(url).pathname.slice(1), profile]);
+			return downloadImage(url, transport, signal, profile);
+		},
+		verify: (bytes, profile) => {
+			verifies.push([bytes.length, profile]);
+			return verifyImage(bytes, profile);
+		},
+	});
+	await runtime.start();
+	for (const [id, operation] of [
+		["kling", "text-to-image"],
+		["kling-edit", "reference-image-edit"],
+	] as const) {
+		await insert(id);
+		await installation.use((db) =>
+			db.run(
+				sql`UPDATE image_job SET model='kling-4.0-image', operation=${operation} WHERE id=${id}`,
+			),
+		);
+	}
+	await complete("seedream");
+	// Reads on one key are spaced a second apart.
+	for (const id of ["kling", "kling-edit"]) {
+		now += 1_000;
+		await runtime.jobs.refresh(id);
+	}
+	await settle();
+	for (const id of ["seedream", "kling", "kling-edit"])
+		expect((await summary(id))?.library, id).toBe("saved");
+	expect(Object.fromEntries(transfers)).toEqual({
+		seedream: standardProfile,
+		kling: largeProfile,
+		"kling-edit": largeProfile,
+	});
+	// One verify on the standard profile and two on the 8K profile, in any order.
+	expect(verifies.filter(([, profile]) => profile === standardProfile)).toHaveLength(1);
+	expect(verifies.filter(([, profile]) => profile === largeProfile)).toHaveLength(2);
+	expect(verifies).toHaveLength(3);
 });
 
 test("a key replaced before publication fences the attempt and keeps the job waiting for its key", async () => {

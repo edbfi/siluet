@@ -124,7 +124,7 @@ async function open() {
 		() => now,
 	);
 	await gallery.recover();
-	await saveIntentStore(installation).clearAbandoned();
+	await saveIntentStore(installation).recoverCrashed(now);
 	await jobs.resume();
 	autoSave.start();
 	return {

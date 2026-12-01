@@ -1,13 +1,15 @@
 // Measures one Gallery scenario's peak memory in this fresh Bun process (D5, catalog engine spec
-// "Gallery size limits"). Usage: bun scripts/gallery/measure-save.ts <scenario> <paths…>
-// It takes file paths only: each file streams from disk through an injected transport into the
-// production download, verification and publication, in a temporary data directory. It prints
+// "Gallery size limits"). Usage: bun scripts/gallery/measure-save.ts <scenario> <profile> <paths…>
+// The profile is `standard` or `8k` (G13b): its saves run as a job that takes that profile, a
+// Seedream job or Poyo.ai kling-4.0-image. It takes file paths only: each file streams from
+// disk through an injected transport into the production download, verification and
+// publication, in a temporary data directory. It prints
 // one line, `GALLERY-BUDGET ` and its JSON figures, also appended to $GITHUB_STEP_SUMMARY when
 // set. Times are recorded; only peak RSS is ever gated.
 //
 // - save <file>: one download, verification and publication.
 // - saves <file> <file>: two saves through the Save worker, with its two transfers and one
-//   verification slot.
+//   verification slot. Each verification's time is recorded as verify1, verify2… in order.
 // - reads <file>: four concurrent Gallery reads of one saved file through the route's two read
 //   permits and its streamed response.
 // - combined <file> <file> <saved file> <cleanup JPEG>: two reads finish and leave their buffers
@@ -19,6 +21,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { RuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
 import type { Transport } from "../../src/lib/server/services/gallery/download";
+import { galleryProfile, largeImageKeys } from "../../src/lib/shared/gallery/limits";
 
 // The calibration runs before the database, sharp and the Gallery modules load, because their
 // start-up peak would otherwise hide it; they load afterwards.
@@ -42,6 +45,15 @@ const MiB = 1024 * 1024;
 export const calibrationBytes = 64 * MiB;
 export const scenarios = ["save", "saves", "reads", "combined"] as const;
 export type Scenario = (typeof scenarios)[number];
+/** The job each profile's saves run as: the standard profile's Seedream, or Kling's 8K (G13b). */
+export const profileJobs = {
+	standard: { provider: "poyo", model: "seedream-5.5", operation: null },
+	"8k": largeImageKeys[0],
+} as const;
+export type ProfileName = keyof typeof profileJobs;
+type ProfileJob = (typeof profileJobs)[ProfileName];
+const savingProfile = ({ provider, model, operation }: ProfileJob) =>
+	galleryProfile(provider, model, operation);
 
 /** Peak resident set size so far, in the runtime's own unit. */
 const peak = () => process.resourceUsage().maxRSS;
@@ -73,17 +85,29 @@ function fileTransport(pathFor: (url: URL) => string): Transport {
 	};
 }
 
-/** A completed job whose save intent is claimed, as the worker would claim it. */
-async function claim(
-	{ sql, saveIntentStore }: Modules,
+/** A completed job that is due to save, as the worker finds it after a completing read. */
+async function due(
+	{ sql }: Modules,
 	installation: RuntimeInstallation,
 	id: string,
+	job: ProfileJob = profileJobs.standard,
 ) {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job
-			(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,save_due)
-			VALUES (${id},${id},'poyo',1,'{}','completed','seedream-5.5',0,120000,0)`),
+			(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline,save_due)
+			VALUES (${id},${id},${job.provider},1,'{}','completed',${job.model},${job.operation},0,120000,0)`),
 	);
+}
+
+/** A completed job whose save intent is claimed, as the worker would claim it. */
+async function claim(
+	modules: Modules,
+	installation: RuntimeInstallation,
+	id: string,
+	job: ProfileJob = profileJobs.standard,
+) {
+	await due(modules, installation, id, job);
+	const { saveIntentStore } = modules;
 	const token = crypto.randomUUID();
 	if (!(await saveIntentStore(installation).claim(id, token, Date.now())))
 		throw new Error("The fixture job could not be claimed.");
@@ -105,35 +129,29 @@ async function save(
 	installation: RuntimeInstallation,
 	path: string,
 	stages: Record<string, number>,
-	label = "",
+	job: ProfileJob,
 ) {
 	const id = crypto.randomUUID();
 	const { downloadImage, verifyImage, UnsupportedGalleryImage, galleryStorage } = modules;
-	const token = await claim(modules, installation, id);
-	const bytes = await timed(stages, `${label}download`, () =>
+	const token = await claim(modules, installation, id, job);
+	const profile = savingProfile(job);
+	const bytes = await timed(stages, "download", () =>
 		downloadImage(
 			"https://images.example.org/result.png",
 			fileTransport(() => path),
+			undefined,
+			profile,
 		),
 	);
 	let info: Awaited<ReturnType<typeof verifyImage>>;
 	try {
-		info = await timed(stages, `${label}verify`, () => verifyImage(bytes));
+		info = await timed(stages, "verify", () => verifyImage(bytes, profile));
 	} catch (error) {
 		if (error instanceof UnsupportedGalleryImage) return "unsupported";
 		throw error;
 	}
-	return timed(stages, `${label}publish`, () =>
+	return timed(stages, "publish", () =>
 		galleryStorage(installation).publish(id, token, bytes, info),
-	);
-}
-
-/** A completed job that is due to save, as the worker finds it after a completing read. */
-async function due({ sql }: Modules, installation: RuntimeInstallation, id: string) {
-	await installation.use((db) =>
-		db.run(sql`INSERT INTO image_job
-			(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,save_due)
-			VALUES (${id},${id},'poyo',1,'{}','completed','seedream-5.5',0,120000,0)`),
 	);
 }
 
@@ -182,38 +200,42 @@ const counter = (concurrency: Concurrency, name: string) => {
 
 /**
  * Save each file through the production Save worker, which runs two image transfers at once and
- * verifies one at a time. `verifying` runs as each verification starts, inside the slot.
+ * verifies one at a time, each with the profile its job takes. `verifying` runs as each
+ * verification starts, inside the slot, and each verification's time is recorded in order.
  */
 async function workerSaves(
 	modules: Modules,
 	installation: RuntimeInstallation,
 	paths: readonly string[],
 	concurrency: Concurrency,
+	stages: Record<string, number>,
+	job: ProfileJob,
 	verifying: (running: { verifications: number }) => void = () => {},
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
 	const files = new Map(ids.map((id, i) => [`/${id}`, paths[i] ?? ""]));
-	for (const id of ids) await due(modules, installation, id);
+	for (const id of ids) await due(modules, installation, id, job);
 	const transfers = counter(concurrency, "transfers");
 	const verifications = counter(concurrency, "verifications");
+	let verified = 0;
 	const autoSave = modules.createAutoSave(installation, {
 		readForSave: async () => {
 			throw new Error("The harness delivers every link.");
 		},
 		readability: modules.providerStore(installation).jobReadability,
 		transport: fileTransport((url) => files.get(url.pathname) ?? ""),
-		transferImage: (url, transport, signal) =>
-			transfers.around(() => modules.downloadImage(url, transport, signal)),
-		verify: (bytes) =>
+		transferImage: (...args) => transfers.around(() => modules.downloadImage(...args)),
+		verify: (...args) =>
 			verifications.around(() => {
 				verifying({ verifications: verifications.running });
-				return modules.verifyImage(bytes);
+				return timed(stages, `verify${++verified}`, () => modules.verifyImage(...args));
 			}),
 	});
 	for (const id of ids)
 		autoSave.deliver(id, { url: `https://images.example.org/${id}`, fallback: null });
 	autoSave.start();
-	const deadline = performance.now() + 50_000;
+	// Under budget.test.ts's 60 s a test, so a slow run fails with this message (G13b).
+	const deadline = performance.now() + 55_000;
 	let outcomes: (string | null)[] = [];
 	try {
 		for (;;) {
@@ -287,6 +309,7 @@ type Run = { outcomes: (string | null)[]; concurrency?: Concurrency };
 
 async function run(
 	scenario: Scenario,
+	job: ProfileJob,
 	modules: Modules,
 	installation: RuntimeInstallation,
 	paths: readonly string[],
@@ -298,13 +321,13 @@ async function run(
 		const [path] = paths;
 		if (!path || paths.length !== 1) throw new Error("The save scenario takes one file.");
 		await setup();
-		return { outcomes: [await save(modules, installation, path, stages)] };
+		return { outcomes: [await save(modules, installation, path, stages, job)] };
 	}
 	if (scenario === "saves") {
 		if (paths.length !== 2) throw new Error("The saves scenario takes two files.");
 		await setup();
 		const outcomes = await timed(stages, "saves", () =>
-			workerSaves(modules, installation, paths, concurrency),
+			workerSaves(modules, installation, paths, concurrency, stages, job),
 		);
 		return { outcomes, concurrency };
 	}
@@ -345,13 +368,21 @@ async function run(
 	let cleaning: Promise<string> | undefined;
 	concurrency.overlapped = false;
 	const outcomes = await timed(stages, "combined", async () => {
-		const saves = workerSaves(modules, installation, [first, second], concurrency, (running) => {
-			// The cleanup starts with the first verification, so their decodes overlap.
-			if (cleaning) return;
-			concurrency.overlapped = running.verifications === 1 && reads.running === 2;
-			cleaning = timed(stages, "cleanup", () => prepare(modules, installation, cleanupPath));
-			cleaning.then(cleanup.resolve, cleanup.reject);
-		});
+		const saves = workerSaves(
+			modules,
+			installation,
+			[first, second],
+			concurrency,
+			stages,
+			job,
+			(running) => {
+				// The cleanup starts with the first verification, so their decodes overlap.
+				if (cleaning) return;
+				concurrency.overlapped = running.verifications === 1 && reads.running === 2;
+				cleaning = timed(stages, "cleanup", () => prepare(modules, installation, cleanupPath));
+				cleaning.then(cleanup.resolve, cleanup.reject);
+			},
+		);
 		const saveOutcomes = await saves;
 		const prepared = await cleanup.promise;
 		const digests = [...finished, ...(await Promise.all(held.map(drain)))];
@@ -364,7 +395,7 @@ async function run(
 	return { outcomes, concurrency };
 }
 
-export async function measure(scenario: Scenario, paths: readonly string[]) {
+export async function measure(scenario: Scenario, profile: ProfileName, paths: readonly string[]) {
 	const calibration = calibrate();
 	// Release the calibration buffer before the scenario, so it reuses those pages.
 	Bun.gc(true);
@@ -385,6 +416,7 @@ export async function measure(scenario: Scenario, paths: readonly string[]) {
 		};
 		const { outcomes, concurrency } = await run(
 			scenario,
+			profileJobs[profile],
 			modules,
 			installation,
 			paths,
@@ -395,6 +427,7 @@ export async function measure(scenario: Scenario, paths: readonly string[]) {
 		const after = peak() * calibration.unit;
 		return {
 			scenario,
+			profile,
 			// Each file by name, so a job summary says which fixture a figure measured.
 			files: paths.map((path) => basename(path)),
 			outcomes,
@@ -412,10 +445,12 @@ export async function measure(scenario: Scenario, paths: readonly string[]) {
 }
 
 if (import.meta.main) {
-	const [scenario, ...paths] = Bun.argv.slice(2);
+	const [scenario, profile, ...paths] = Bun.argv.slice(2);
 	if (!scenarios.includes(scenario as Scenario))
 		throw new Error(`Unknown scenario: ${scenario ?? "none"}.`);
-	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, paths))}`;
+	if (!profile || !Object.hasOwn(profileJobs, profile))
+		throw new Error(`Unknown profile: ${profile ?? "none"}.`);
+	const line = `GALLERY-BUDGET ${JSON.stringify(await measure(scenario as Scenario, profile as ProfileName, paths))}`;
 	console.log(line);
 	if (process.env.GITHUB_STEP_SUMMARY)
 		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);

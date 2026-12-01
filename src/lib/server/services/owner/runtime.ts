@@ -151,7 +151,8 @@ async function openOwner(dev: boolean) {
 				await cleanUnusedKeys(ownerInstallation);
 				// This runtime alone holds the installation, so earlier attempts and scratch ended.
 				await gallery.recover();
-				await saveIntentStore(installation).clearAbandoned();
+				// A claim left behind is a save a crash interrupted: it counts one try (D9).
+				await saveIntentStore(installation).recoverCrashed(Date.now());
 				// File attempts settle through their own phases before ordinary recovery.
 				await fileAttemptStore(installation, nonce).recover(Date.now());
 				await jobs.resume();

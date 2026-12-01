@@ -1,5 +1,6 @@
 import { expect, jest, spyOn, test } from "bun:test";
 import { g13Bounds } from "../../../../../tests/fixtures/gallery-bounds";
+import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { downloadImage, encodedLimit, imageDeadlines } from "./download";
 
 const source = "https://images.example.org/image?signature=private";
@@ -296,3 +297,96 @@ test("a body stalled past 75 s in all fails, and shutdown still aborts at once",
 		jest.useRealTimers();
 	}
 });
+
+test("the standard profile is the default, at G13's bytes and deadlines", () => {
+	expect(encodedLimit).toBe(standardProfile.bytes);
+	expect(imageDeadlines).toEqual({
+		headersMs: standardProfile.headersMs,
+		totalMs: standardProfile.totalMs,
+	});
+});
+
+test("on the 8K profile 257 MiB is read, streamed or declared, and one byte more fails", async () => {
+	const limit = largeProfile.bytes;
+	expect(limit).toBe(269_484_032);
+	for (const declared of [limit, null]) {
+		const bytes = await downloadImage(
+			source,
+			{ resolve, request: async () => body(limit, declared) },
+			undefined,
+			largeProfile,
+		);
+		expect(bytes.length).toBe(limit);
+	}
+	for (const response of [
+		() => body(limit + 1, null),
+		() => body(limit + 1, limit + 1),
+		() => body(0, limit + 1),
+	]) {
+		const error = await downloadImage(
+			source,
+			{ resolve, request: async () => response() },
+			undefined,
+			largeProfile,
+		).catch((reason: unknown) => reason);
+		expect(error).toBeInstanceOf(Error);
+		expect(error).not.toHaveProperty("reason");
+	}
+}, 60_000);
+
+test("on the 8K profile 257 MiB at the floor rate completes before 241 s", async () => {
+	jest.useFakeTimers();
+	try {
+		// 1 MiB every 937.5 ms is 32 MiB in 30 s; the last of 257 chunks arrives at 240 s.
+		const transfer = downloadImage(
+			source,
+			{ resolve, request: async () => paced(largeProfile.bytes, 937.5) },
+			undefined,
+			largeProfile,
+		);
+		const state = settled(transfer);
+		await advance(239_900);
+		expect(state.done).toBe(false);
+		await advance(200);
+		expect(state).toEqual({ done: true, error: undefined });
+		expect((await transfer).length).toBe(largeProfile.bytes);
+	} finally {
+		jest.useRealTimers();
+	}
+}, 60_000);
+
+test("on the 8K profile a body stalled past 241 s fails, and shutdown still aborts at once", async () => {
+	jest.useFakeTimers();
+	try {
+		const stalled = settled(
+			downloadImage(
+				source,
+				{ resolve, request: async () => paced(largeProfile.bytes, 100, 4 * MiB) },
+				undefined,
+				largeProfile,
+			),
+		);
+		// Past the standard 75 s, the 8K transfer is still running.
+		await advance(240_900);
+		expect(stalled.done).toBe(false);
+		await advance(100);
+		expect(stalled.done).toBe(true);
+		expect(stalled.error).toBeInstanceOf(Error);
+
+		const shutdown = new AbortController();
+		const stopped = settled(
+			downloadImage(
+				source,
+				{ resolve, request: async () => paced(largeProfile.bytes, 100, 4 * MiB) },
+				shutdown.signal,
+				largeProfile,
+			),
+		);
+		await advance(1_000);
+		shutdown.abort(new Error("Siluet is stopping."));
+		await flush();
+		expect(stopped).toMatchObject({ done: true, error: { message: "Siluet is stopping." } });
+	} finally {
+		jest.useRealTimers();
+	}
+}, 60_000);

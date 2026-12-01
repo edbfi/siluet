@@ -1,4 +1,5 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { galleryImageLimits } from "#lib/shared/gallery/limits.ts";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
 import {
 	downloadCap,
@@ -12,10 +13,15 @@ import {
 } from "./private-media";
 
 // The tab's media limits ([browser key sessions](../../../../docs/SPEC-browser-key.md#media)):
-// four reads at a time and 240 MiB held, against a fake studio whose answers the test releases.
-// Images are the largest kind (80 MiB), so the cases read them; 40 MiB is half of one.
+// four reads at a time and 594 MiB held, against a fake studio whose answers the test releases.
+// Images are the largest kind (257 MiB, the 8K profile's), so the cases read them. A standard
+// image is 80 MiB, and three files of a third of the cap (198 MiB) fill it.
 const MiB = 1024 * 1024;
-const bytes = new Uint8Array(80 * MiB);
+const image = mediaLimits.image;
+const standard = galleryImageLimits.bytes;
+const third = readCap / 3;
+// Zeroed and never written, so only the bytes a test's blobs copy become resident.
+const bytes = new Uint8Array(image);
 let session: string | null = "s1";
 let remountKey = 0;
 let leaving = false;
@@ -188,24 +194,28 @@ async function deliver(src: string) {
 	await tick();
 }
 
-test("the per-tab cap is 240 MiB, at least twice the largest kind, and downloads pin at most 160 MiB", () => {
+test("the per-tab cap is 594 MiB, two of the largest images and a standard one, and downloads pin at most 337 MiB", () => {
 	const largest = Math.max(...Object.values(mediaLimits));
-	expect(largest).toBe(mediaLimits.image);
-	expect(readCap).toBe(240 * MiB);
-	expect(readCap).toBeGreaterThanOrEqual(2 * largest);
+	expect(largest).toBe(image);
+	expect(image).toBe(257 * MiB);
+	expect(readCap).toBe(594 * MiB);
+	expect(readCap).toBe(2 * largest + standard);
 	expect(downloadCap).toBe(readCap - largest);
-	expect(downloadCap).toBe(160 * MiB);
+	expect(downloadCap).toBe(337 * MiB);
+	// A held standard download never blocks the largest image's.
+	expect(downloadCap).toBeGreaterThanOrEqual(image + standard);
+	expect(third).toBe(198 * MiB);
 });
 
-test("reads in flight count against the tab's 240 MiB, evicting the least recently visible file", async () => {
-	for (const src of ["/v1", "/v2", "/v3", "/v4"]) sizes.set(src, 80 * MiB);
+test("reads in flight count against the tab's 594 MiB, evicting the least recently visible file", async () => {
+	for (const src of ["/v1", "/v2", "/v3", "/v4"]) sizes.set(src, third);
 	const v1 = show("/v1");
 	const v2 = show("/v2");
 	await tick();
 	await deliver("/v1");
 	await deliver("/v2");
 	expect([v1.src, v2.src].every(Boolean)).toBe(true);
-	// Two more declare 80 MiB each; until their bodies arrive the tab already holds 320 MiB.
+	// Two more declare 198 MiB each; until their bodies arrive the tab already holds 792 MiB.
 	show("/v3");
 	show("/v4");
 	await tick();
@@ -220,7 +230,7 @@ test("a download's blob counts until its link is revoked", async () => {
 	const realTimeout = globalThis.setTimeout;
 	globalThis.setTimeout = ((callback: () => void) => revoke.push(callback)) as never;
 	try {
-		sizes.set("/download", 80 * MiB);
+		sizes.set("/download", third);
 		const download = downloadPrivate("/download", "image/png", "image", "a.png");
 		await tick();
 		await deliver("/download");
@@ -234,8 +244,8 @@ test("a download's blob counts until its link is revoked", async () => {
 		for (const src of sources) await deliver(src);
 		return shown;
 	};
-	for (const src of ["/w1", "/w2", "/w3", "/x1", "/x2", "/x3"]) sizes.set(src, 80 * MiB);
-	// 80 MiB still linked plus three shown files: the first shown one gives way.
+	for (const src of ["/w1", "/w2", "/w3", "/x1", "/x2", "/x3"]) sizes.set(src, third);
+	// 198 MiB still linked plus three shown files: the first shown one gives way.
 	const shown = await showAll(["/w1", "/w2", "/w3"]);
 	expect(shown.map((element) => element.src !== "")).toEqual([false, true, true]);
 	for (const cleanup of cleanups.splice(0)) cleanup();
@@ -246,24 +256,25 @@ test("a download's blob counts until its link is revoked", async () => {
 	expect(after.map((element) => element.src !== "")).toEqual([true, true, true]);
 });
 
-test("downloads past their 160 MiB share wait for an earlier link to be revoked", async () => {
+test("downloads past their 337 MiB share wait for an earlier link to be revoked", async () => {
 	const revoke: (() => void)[] = [];
 	const realTimeout = globalThis.setTimeout;
 	globalThis.setTimeout = ((callback: () => void) => revoke.push(callback)) as never;
 	try {
-		for (const src of ["/d1", "/d2", "/d3"]) sizes.set(src, 80 * MiB);
-		for (const src of ["/d1", "/d2"]) {
-			const download = downloadPrivate(src, "image/png", "image", "a.png");
+		const passed = { "/d1": image, "/d2": standard, "/d3": standard, "/kept": image };
+		for (const [src, size] of Object.entries(passed)) sizes.set(src, size);
+		for (const src of ["/d1", "/d2"] as const) {
+			const download = downloadPrivate(src, "image/png", "image", "a.png", passed[src]);
 			await tick();
 			await deliver(src);
 			await download;
 		}
-		// Two links hold 160 MiB, leaving 80 MiB for a shown image: the third download sends
+		// Two links hold 337 MiB, leaving 257 MiB for a shown image: the third download sends
 		// nothing and evicts nothing while it waits.
 		const shown = show("/kept");
 		await tick();
 		await deliver("/kept");
-		const third = downloadPrivate("/d3", "image/png", "image", "a.png");
+		const third = downloadPrivate("/d3", "image/png", "image", "a.png", standard);
 		await tick();
 		expect(revoke).toHaveLength(2);
 		expect(calls.some((call) => call.src === "/d3")).toBe(false);
@@ -279,20 +290,21 @@ test("downloads past their 160 MiB share wait for an earlier link to be revoked"
 	}
 });
 
-test("one shown 80 MiB image and two 80 MiB downloads proceed, and a third waits within the cap", async () => {
+test("one shown 257 MiB image, a 257 MiB and an 80 MiB download proceed, and a third waits within the cap", async () => {
 	await withLinks(async (revoke) => {
-		for (const src of ["/shown80", "/dl1", "/dl2", "/dl3"]) sizes.set(src, 80 * MiB);
-		const shown = show("/shown80");
+		const passed = { "/dl1": image, "/dl2": standard, "/dl3": standard };
+		for (const [src, size] of Object.entries({ ...passed, "/shown": image })) sizes.set(src, size);
+		const shown = show("/shown");
 		await tick();
-		await deliver("/shown80");
-		const downloads = ["/dl1", "/dl2", "/dl3"].map((src) =>
-			downloadPrivate(src, "image/png", "image", "a.png"),
+		await deliver("/shown");
+		const downloads = (["/dl1", "/dl2", "/dl3"] as const).map((src) =>
+			downloadPrivate(src, "image/png", "image", "a.png", passed[src]),
 		);
 		await tick();
-		expect(calls.map((call) => call.src)).toEqual(["/shown80", "/dl1", "/dl2"]);
+		expect(calls.map((call) => call.src)).toEqual(["/shown", "/dl1", "/dl2"]);
 		for (const src of ["/dl1", "/dl2"]) await deliver(src);
 		await Promise.all(downloads.slice(0, 2));
-		// 80 MiB shown and 160 MiB linked fill the 240 MiB cap; the third download sends nothing.
+		// 257 MiB shown and 337 MiB linked fill the 594 MiB cap; the third download sends nothing.
 		expect(shown.src).not.toBe("");
 		expect(clicks).toBe(2);
 		expect(calls.some((call) => call.src === "/dl3")).toBe(false);
@@ -305,7 +317,7 @@ test("one shown 80 MiB image and two 80 MiB downloads proceed, and a third waits
 });
 
 test("a read that declares no length reserves its kind's whole limit", async () => {
-	for (const src of ["/u1", "/u2"]) sizes.set(src, 80 * MiB);
+	for (const src of ["/u1", "/u2"]) sizes.set(src, standard);
 	const u1 = show("/u1");
 	const u2 = show("/u2");
 	await tick();
@@ -317,14 +329,14 @@ test("a read that declares no length reserves its kind's whole limit", async () 
 	await tick();
 	calls.find((call) => call.src === "/unknown")?.answer();
 	await tick();
-	// 160 MiB shown plus 80 MiB reserved fits; the shown files stay.
+	// 160 MiB shown plus 257 MiB reserved fits; the shown files stay.
 	expect([u1.src, u2.src].every(Boolean)).toBe(true);
-	sizes.set("/next", 80 * MiB);
+	sizes.set("/next", image);
 	show("/next");
 	await tick();
 	calls.find((call) => call.src === "/next")?.answer();
 	await tick();
-	// The next 80 MiB evicts the least recently visible shown file.
+	// The next 257 MiB evicts the least recently visible shown file.
 	expect(u1.src).toBe("");
 	expect(u2.src).not.toBe("");
 });
@@ -368,9 +380,9 @@ test.each([
 	await deliver("/mismatch");
 	expect(await failure).toBeInstanceOf(TypeError);
 	expect(cancelled.has("/mismatch")).toBe(size > 40 * MiB);
-	// A leaked 40 MiB would leave no room for three 80 MiB files.
+	// A leaked 40 MiB would leave no room for three 198 MiB files.
 	const shown = ["/r1", "/r2", "/r3"].map((src) => {
-		sizes.set(src, 80 * MiB);
+		sizes.set(src, third);
 		return show(src);
 	});
 	await tick();
@@ -391,11 +403,11 @@ test("an X-Siluet-Length over the kind's limit is unavailable and cancels the bo
 });
 
 /**
- * Show two 80 MiB files, answer `src` with its body held, then answer a 1-byte read: it evicts
- * the older shown file only if `src` reserved 80 MiB.
+ * Show two files that leave exactly an image's 257 MiB of the cap, answer `src` with its body
+ * held, then answer a 1-byte read: it evicts the older shown file only if `src` reserved 257 MiB.
  */
 async function reservesWhole(src: string, headers: Record<string, string>, size: number) {
-	for (const shown of ["/s1", "/s2"]) sizes.set(shown, 80 * MiB);
+	for (const shown of ["/s1", "/s2"]) sizes.set(shown, (readCap - image) / 2);
 	const s1 = show("/s1");
 	const s2 = show("/s2");
 	await tick();
@@ -427,29 +439,25 @@ test.each(["", "2 MiB", "-1", "1.5", "0x10"])(
 );
 
 test("with both headers, X-Siluet-Length decides the reservation", async () => {
-	expect(await reservesWhole("/both", siluet(80 * MiB, { "content-length": "1" }), 80 * MiB)).toBe(
-		true,
-	);
+	expect(await reservesWhole("/both", siluet(image, { "content-length": "1" }), image)).toBe(true);
 });
 
-test("a download's share shrinks to its X-Siluet-Length", async () => {
+test("a download without a size reserves the image limit, and its share shrinks to its X-Siluet-Length", async () => {
 	await withLinks(async () => {
 		sizes.set("/small", 2 * MiB);
 		declared.set("/small", siluet(2 * MiB));
-		sizes.set("/large", 78 * MiB);
-		sizes.set("/third", 80 * MiB);
-		const downloads = ["/small", "/large", "/third"].map((src) =>
+		sizes.set("/next", image);
+		const downloads = ["/small", "/next"].map((src) =>
 			downloadPrivate(src, "image/png", "image", "a.png"),
 		);
 		await tick();
-		calls.find((call) => call.src === "/large")?.answer();
-		await tick();
-		// 80 MiB reserved for the undeclared small one and 78 MiB leave no room for the third.
-		expect(calls.map((call) => call.src)).toEqual(["/small", "/large"]);
+		// Two 257 MiB reservations are past the 337 MiB share, so the second waits.
+		expect(calls.map((call) => call.src)).toEqual(["/small"]);
 		calls.find((call) => call.src === "/small")?.answer();
 		await tick();
-		expect(calls.map((call) => call.src)).toEqual(["/small", "/large", "/third"]);
-		for (const src of ["/small", "/large", "/third"]) await deliver(src);
+		// The small one now holds 2 MiB, which leaves room for 257 MiB.
+		expect(calls.map((call) => call.src)).toEqual(["/small", "/next"]);
+		for (const src of ["/small", "/next"]) await deliver(src);
 		await Promise.all(downloads);
 	});
 });
@@ -469,13 +477,7 @@ async function withLinks(body: (revoke: (() => void)[]) => Promise<void>) {
 
 test("a read that eviction cannot make room for waits without evicting what is shown", async () => {
 	await withLinks(async () => {
-		for (const src of ["/e1", "/e2"]) {
-			sizes.set(src, 80 * MiB);
-			const download = downloadPrivate(src, "image/png", "image", "a.png");
-			await tick();
-			await deliver(src);
-			await download;
-		}
+		await fill(...fullShare);
 		sizes.set("/shown", 40 * MiB);
 		const shown = show("/shown");
 		await tick();
@@ -485,8 +487,8 @@ test("a read that eviction cannot make room for waits without evicting what is s
 		await tick();
 		calls.find((call) => call.src === "/streaming")?.answer();
 		await tick();
-		// 160 MiB of links, 40 shown and 40 streaming: evicting the shown file cannot fit 80 more.
-		sizes.set("/waiting", 80 * MiB);
+		// 337 MiB of links, 40 shown and 40 streaming: evicting the shown file cannot fit 257 more.
+		sizes.set("/waiting", image);
 		show("/waiting");
 		await tick();
 		calls.find((call) => call.src === "/waiting")?.answer();
@@ -497,7 +499,7 @@ test("a read that eviction cannot make room for waits without evicting what is s
 
 test("a download whose session ended while it waited saves nothing, and a second click joins the first", async () => {
 	await withLinks(async () => {
-		sizes.set("/mine", 80 * MiB);
+		sizes.set("/mine", standard);
 		const first = downloadPrivate("/mine", "image/png", "image", "a.png");
 		const second = downloadPrivate("/mine", "image/png", "image", "a.png");
 		expect(second).toBe(first);
@@ -512,9 +514,7 @@ test("a download whose session ended while it waited saves nothing, and a second
 
 test("eviction skips a shown file a download link still holds, which would free nothing", async () => {
 	await withLinks(async () => {
-		sizes.set("/p1", 80 * MiB);
-		sizes.set("/p2", 80 * MiB);
-		sizes.set("/p3", 40 * MiB);
+		for (const src of ["/p1", "/p2", "/p3", "/n"]) sizes.set(src, third);
 		const p1 = show("/p1");
 		await tick();
 		await deliver("/p1");
@@ -526,7 +526,6 @@ test("eviction skips a shown file a download link still holds, which would free 
 		await deliver("/p3");
 		// The oldest shown file is also being downloaded.
 		await downloadPrivate("/p1", "image/png", "image", "a.png");
-		sizes.set("/n", 80 * MiB);
 		show("/n");
 		await tick();
 		calls.find((call) => call.src === "/n")?.answer();
@@ -537,10 +536,11 @@ test("eviction skips a shown file a download link still holds, which would free 
 
 test("a click after a remount starts its own download instead of joining the old one", async () => {
 	await withLinks(async () => {
-		const old = downloadPrivate("/again", "image/png", "image", "a.png");
+		// Each passes its 1-byte size, so both shares fit while the old one still reads.
+		const old = downloadPrivate("/again", "image/png", "image", "a.png", 1);
 		await tick();
 		remount();
-		const fresh = downloadPrivate("/again", "image/png", "image", "a.png");
+		const fresh = downloadPrivate("/again", "image/png", "image", "a.png", 1);
 		expect(fresh).not.toBe(old);
 		await tick();
 		expect(calls.filter((call) => call.src === "/again")).toHaveLength(2);
@@ -565,13 +565,14 @@ test("a download that finishes while the tab is leaving saves nothing", async ()
 // Shown files keep priority over a second download, but a download never starves behind them.
 test("while a download reads, a shown file waiting for a read goes ahead of a further download", async () => {
 	await withLinks(async () => {
-		const reading = downloadPrivate("/reading", "image/png", "image", "a.png");
+		// Each passes its 1-byte size, so both downloads' shares fit.
+		const reading = downloadPrivate("/reading", "image/png", "image", "a.png", 1);
 		await tick();
 		const first = Array.from({ length: 3 }, (_, i) =>
 			readPrivate(`/q${i}`, "image/png", "image", new AbortController().signal),
 		);
 		await tick();
-		const download = downloadPrivate("/later", "image/png", "image", "a.png");
+		const download = downloadPrivate("/later", "image/png", "image", "a.png", 1);
 		await tick();
 		show("/tile");
 		await tick();
@@ -641,13 +642,8 @@ test("downloads hold at most three of the tab's four reads, so a shown file alwa
 
 test("a shown file is linked for download only within the downloads' share", async () => {
 	await withLinks(async (revoke) => {
-		for (const src of ["/s1", "/s2", "/big"]) sizes.set(src, 80 * MiB);
-		for (const src of ["/s1", "/s2"]) {
-			const download = downloadPrivate(src, "image/png", "image", "a.png");
-			await tick();
-			await deliver(src);
-			await download;
-		}
+		await fill(...fullShare);
+		sizes.set("/big", standard);
 		show("/big");
 		await tick();
 		await deliver("/big");
@@ -664,13 +660,8 @@ test("a shown file is linked for download only within the downloads' share", asy
 
 test("a download keeps the session it was clicked under while it waits for its share", async () => {
 	await withLinks(async (revoke) => {
-		for (const src of ["/t1", "/t2", "/gone"]) sizes.set(src, 80 * MiB);
-		for (const src of ["/t1", "/t2"]) {
-			const download = downloadPrivate(src, "image/png", "image", "a.png");
-			await tick();
-			await deliver(src);
-			await download;
-		}
+		await fill(...fullShare);
+		sizes.set("/gone", standard);
 		show("/gone");
 		await tick();
 		await deliver("/gone");
@@ -694,26 +685,36 @@ test("a download keeps the session it was clicked under while it waits for its s
 	});
 });
 
-/** Download `src` and keep its link, holding its bytes against the downloads' share. */
+/**
+ * Download `src` and keep its link, holding its bytes against the downloads' share. An image
+ * passes its size, as the Gallery pages do; other kinds pass none.
+ */
 async function link(src: string, size: number, kind: MediaKind) {
 	sizes.set(src, size);
-	const download = downloadPrivate(src, "video/mp4", kind, "a");
+	const download = downloadPrivate(
+		src,
+		"video/mp4",
+		kind,
+		"a",
+		kind === "image" ? size : undefined,
+	);
 	await tick();
 	await deliver(src);
 	await download;
 }
-/** Fill the downloads' 160 MiB share with links of these sizes and kinds, oldest first. */
+/** Fill the downloads' share with links of these sizes and kinds, oldest first. */
 async function fill(...links: [number, MediaKind][]) {
 	for (const [i, [size, kind]] of links.entries()) await link(`/link${i}`, size, kind);
 }
-const twoImages: [number, "image"][] = [
-	[80 * MiB, "image"],
-	[80 * MiB, "image"],
+/** A 257 MiB and an 80 MiB image link fill the 337 MiB share. */
+const fullShare: [number, "image"][] = [
+	[image, "image"],
+	[standard, "image"],
 ];
 
 test("a download waiting for its share has sent nothing and leaves every read to shown files", async () => {
 	await withLinks(async () => {
-		await fill(...twoImages);
+		await fill(...fullShare);
 		const before = calls.length;
 		const waiting = downloadPrivate("/waits", "image/png", "image", "a.png");
 		await tick();
@@ -733,9 +734,9 @@ test.each([
 	["a shown file", true],
 ])("a newer, smaller download waits behind an older one, as %s", async (_, reuse) => {
 	await withLinks(async (revoke) => {
-		// Each link first reserves its kind's limit, so the smallest comes first.
-		await fill([16 * MiB, "staged"], [64 * MiB, "video"], [80 * MiB, "image"]);
-		sizes.set("/older", 80 * MiB);
+		// 16, 64 and 257 MiB fill the 337 MiB share.
+		await fill([16 * MiB, "staged"], [64 * MiB, "video"], [image, "image"]);
+		sizes.set("/older", standard);
 		sizes.set("/newer", 40 * MiB);
 		if (reuse) {
 			show("/newer");
@@ -744,7 +745,7 @@ test.each([
 		}
 		const before = calls.length;
 		const order: string[] = [];
-		const older = downloadPrivate("/older", "image/png", "image", "a").then(() =>
+		const older = downloadPrivate("/older", "image/png", "image", "a", standard).then(() =>
 			order.push("older"),
 		);
 		// A fresh read of the newer one reserves a video's 64 MiB until it declares its length.
@@ -752,7 +753,7 @@ test.each([
 			order.push("newer"),
 		);
 		await tick();
-		// 64 MiB frees: enough for the newer download, not the older one, which keeps its turn.
+		// 64 MiB frees: enough for the newer download, not the older 80 MiB one, which keeps its turn.
 		revoke[1]();
 		await tick();
 		await deliver("/newer");
@@ -771,7 +772,7 @@ test.each([
 });
 
 test("a read that stops while waiting for room cancels the body it was answered with", async () => {
-	for (const src of ["/h1", "/h2", "/h3", "/h4"]) sizes.set(src, 80 * MiB);
+	for (const src of ["/h1", "/h2", "/h3", "/h4"]) sizes.set(src, third);
 	const signal = () => new AbortController().signal;
 	const first = ["/h1", "/h2", "/h3"].map((src) =>
 		readPrivate(src, "image/png", "image", signal()),
@@ -779,7 +780,7 @@ test("a read that stops while waiting for room cancels the body it was answered 
 	await tick();
 	for (const call of calls) call.answer();
 	await tick();
-	// Three reads stream 240 MiB, which nothing can evict; the fourth waits for room.
+	// Three reads stream 594 MiB, which nothing can evict; the fourth waits for room.
 	const stopped = new AbortController();
 	const fourth = readPrivate("/h4", "image/png", "image", stopped.signal);
 	await tick();
@@ -794,7 +795,7 @@ test("a read that stops while waiting for room cancels the body it was answered 
 
 test("a remount drops a waiting download at once, and it sends nothing later", async () => {
 	await withLinks(async (revoke) => {
-		await fill(...twoImages);
+		await fill(...fullShare);
 		const before = calls.length;
 		let settled = false;
 		const waiting = downloadPrivate("/dropped", "image/png", "image", "a.png").then(() => {
@@ -814,7 +815,7 @@ test("a remount drops a waiting download at once, and it sends nothing later", a
 
 test("a download waiting while the tab leaves sends nothing once its share frees", async () => {
 	await withLinks(async (revoke) => {
-		await fill(...twoImages);
+		await fill(...fullShare);
 		const before = calls.length;
 		const waiting = downloadPrivate("/left", "image/png", "image", "a.png");
 		await tick();
@@ -828,7 +829,7 @@ test("a download waiting while the tab leaves sends nothing once its share frees
 
 test("a download of a shown file that the tab drops while it waits sends nothing", async () => {
 	await withLinks(async (revoke) => {
-		await fill(...twoImages);
+		await fill(...fullShare);
 		sizes.set("/kept", 40 * MiB);
 		show("/kept");
 		await tick();
@@ -845,5 +846,131 @@ test("a download of a shown file that the tab drops while it waits sends nothing
 		revoke[0]();
 		await waiting;
 		expect([calls.length - before, clicks]).toEqual([0, 2]);
+	});
+});
+
+// An image download passes its saved size, so it reserves that, not the 257 MiB image limit; a
+// video passes none until its response declares a length it keeps (G14).
+test("a download that passes a valid size reserves that size", async () => {
+	await withLinks(async () => {
+		await link("/large", image, "image");
+		sizes.set("/sized", standard);
+		const download = downloadPrivate("/sized", "image/png", "image", "a.png", standard);
+		await tick();
+		// 257 + 80 MiB is the whole share.
+		expect(calls.at(-1)?.src).toBe("/sized");
+		await deliver("/sized");
+		await download;
+		expect(clicks).toBe(2);
+	});
+});
+
+test.each([
+	["missing", undefined],
+	["negative", -1],
+	["fractional", 1.5],
+	["unsafe", Number.MAX_SAFE_INTEGER + 1],
+	["not a number", Number.NaN],
+	["over the image limit", image + 1],
+])("a download whose size is %s reserves the kind's limit", async (_, size) => {
+	await withLinks(async (revoke) => {
+		await link("/large", image, "image");
+		sizes.set("/probe", 1);
+		const download = downloadPrivate("/probe", "image/png", "image", "a.png", size);
+		await tick();
+		// 257 MiB more does not fit beside the 257 MiB link, so it waits for the link to go.
+		expect(calls.some((call) => call.src === "/probe")).toBe(false);
+		revoke[0]();
+		await tick();
+		await deliver("/probe");
+		await download;
+		expect(clicks).toBe(2);
+	});
+});
+
+test.each([
+	["declares more than its size", { "x-siluet-length": String(standard + 1) }],
+	["declares no length", {}],
+])(
+	"a size-reserved download whose response %s fails, cancels its body and frees its share",
+	async (_, headers) => {
+		await withLinks(async () => {
+			await link("/large", image, "image");
+			sizes.set("/wrong", standard + 1);
+			declared.set("/wrong", headers);
+			unending.add("/wrong");
+			const download = downloadPrivate("/wrong", "image/png", "image", "a.png", standard);
+			const failure = download.catch((error: unknown) => error);
+			await tick();
+			await deliver("/wrong");
+			// A Retry download, never a share past the 337 MiB cap.
+			expect(await failure).toBeInstanceOf(TypeError);
+			expect(cancelled.has("/wrong")).toBe(true);
+			expect(clicks).toBe(1);
+			// The full 80 MiB share is free again.
+			sizes.set("/after", standard);
+			const after = downloadPrivate("/after", "image/png", "image", "a.png", standard);
+			await tick();
+			expect(calls.at(-1)?.src).toBe("/after");
+			await deliver("/after");
+			await after;
+			expect(clicks).toBe(2);
+		});
+	},
+);
+
+test("a size-reserved download whose response declares less keeps only that", async () => {
+	await withLinks(async () => {
+		await link("/large", image, "image");
+		sizes.set("/less", 2 * MiB);
+		declared.set("/less", siluet(2 * MiB));
+		const download = downloadPrivate("/less", "image/png", "image", "a.png", standard);
+		await tick();
+		await deliver("/less");
+		await download;
+		// 257 + 2 MiB linked leaves 78 MiB of the share.
+		sizes.set("/fits", 78 * MiB);
+		const fits = downloadPrivate("/fits", "image/png", "image", "a.png", 78 * MiB);
+		await tick();
+		expect(calls.at(-1)?.src).toBe("/fits");
+		await deliver("/fits");
+		await fits;
+		expect(clicks).toBe(3);
+	});
+});
+
+test("a video download passes no size, reserves the video limit and reads a body that declares no length", async () => {
+	await withLinks(async () => {
+		// 257 MiB linked leaves 80 MiB: room for the video's 64 MiB, not for an image's 257.
+		await link("/large", image, "image");
+		sizes.set("/clip", 10 * MiB);
+		undeclared.add("/clip");
+		const download = downloadPrivate("/clip", "video/mp4", "video", "a.mp4");
+		await tick();
+		expect(calls.at(-1)?.src).toBe("/clip");
+		await deliver("/clip");
+		await download;
+		expect(clicks).toBe(2);
+	});
+});
+
+test("a held 2 MiB link never blocks a 257 MiB download, and a second 257 MiB download waits for the first link", async () => {
+	await withLinks(async (revoke) => {
+		await link("/small", 2 * MiB, "image");
+		await link("/first", image, "image");
+		expect(clicks).toBe(2);
+		sizes.set("/second", image);
+		const second = downloadPrivate("/second", "image/png", "image", "a.png", image);
+		await tick();
+		expect(calls.some((call) => call.src === "/second")).toBe(false);
+		// The 2 MiB link's revocation is not enough; the first 257 MiB link's is.
+		revoke[0]();
+		await tick();
+		expect(calls.some((call) => call.src === "/second")).toBe(false);
+		revoke[1]();
+		await tick();
+		await deliver("/second");
+		await second;
+		expect(clicks).toBe(3);
 	});
 });

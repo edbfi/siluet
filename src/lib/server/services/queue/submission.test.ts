@@ -8,7 +8,11 @@ import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../../tests/fixtures/poyo-v2-g7c.json";
 import { toapisRates } from "../../../../../tests/fixtures/toapis-feed";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
-import { derivedWording } from "../../../shared/image-studio/derived-review";
+import {
+	derivedWording,
+	galleryStatement,
+	largeGalleryStatement,
+} from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
@@ -1287,6 +1291,62 @@ describe("derived text-to-image rows", () => {
 		});
 		expect(await after.submit("owner", click(claimedInput, claimedReview.token))).toEqual(claimed);
 		expect(sent).toHaveLength(1);
+	});
+
+	test("the 8K statement stales an unclaimed Kling Review bound to the 20 MP statement, a claimed one replays, and a standard row's Review stays valid", async () => {
+		const kling = (model: string) => model === "kling-4.0-image";
+		// Kling's rows are closed-absent, so its click carries the D4 acknowledgement.
+		const acknowledged = (input: ReturnType<typeof derivedInput>, token: string) => {
+			const parsed = parseDerivedRequest(
+				{
+					draft: input.draft,
+					operationKey: input.key,
+					count: 1,
+					retryLimit: 0,
+					acceptUnknown: true,
+					acknowledgeD4: true,
+					token,
+				},
+				"submit",
+			);
+			if (!parsed) throw new Error("Invalid click fixture.");
+			return parsed;
+		};
+		// Before G13b, Kling's rows stated the standard 20 MP limit.
+		const before = await derivedQueue({
+			wording: (row) => ({
+				...derivedWording(row),
+				...(kling(row.key.model) && { gallery: galleryStatement }),
+			}),
+		});
+		const claimedInput = derivedInput("kling-4.0-image");
+		const waitingInput = derivedInput("kling-4.0-image", "A second paper crane");
+		const standardInput = derivedInput("flux-dev");
+		const [claimedReview, waitingReview, standardReview] = await Promise.all([
+			before.review("owner", claimedInput),
+			before.review("owner", waitingInput),
+			before.review("owner", standardInput),
+		]);
+		if (!("token" in claimedReview) || !("token" in waitingReview) || !("token" in standardReview))
+			throw new Error("Expected Reviews.");
+		expect(claimedReview.wording.gallery).toBe(galleryStatement);
+		const claimed = await before.submit("owner", acknowledged(claimedInput, claimedReview.token));
+		if (!("jobId" in claimed)) throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
+		expect(sent).toHaveLength(1);
+		const after = await derivedQueue();
+		expect(derivedWording(rowOf("kling-4.0-image")).gallery).toBe(largeGalleryStatement);
+		expect(
+			await after.submit("owner", acknowledged(waitingInput, waitingReview.token)),
+		).toMatchObject({ error: "stale" });
+		expect(await after.submit("owner", acknowledged(claimedInput, claimedReview.token))).toEqual(
+			claimed,
+		);
+		expect(sent).toHaveLength(1);
+		// flux-dev's statement and so its digest are unchanged: its Review still queues.
+		expect(await after.submit("owner", click(standardInput, standardReview.token))).toHaveProperty(
+			"jobId",
+		);
+		expect(sent).toHaveLength(2);
 	});
 
 	test("a claimed Review replays after a re-pin removes or narrows its row; an unclaimed one is stale", async () => {

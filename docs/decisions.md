@@ -110,7 +110,7 @@ On 2026-11-26 the owner asked Gallery to support every output size the providers
 
 ### Gallery image limits (G13)
 
-Amended on 2026-11-28. G13 delivers 20 MP, and G13b covers `kling-4.0-image` 8K before the tag. Gallery saves images up to 20,000,000 px and 80 MiB and holds a complete image up to 25,000,000 px as unsupported. One image verifies at a time beside two transfers.
+Amended on 2026-11-28. G13 delivers 20 MP, and [G13b](#gallery-image-limits-g13b) covers `kling-4.0-image` 8K. Gallery saves images up to 20,000,000 px and 80 MiB and holds a complete image up to 25,000,000 px as unsupported. One image verifies at a time beside two transfers.
 
 `budget.test.ts` measured peak RSS in a fresh Bun process per scenario, in CI run 46160075711 on head `a213fe1c` with Bun 1.4.5, one run per runner. Each ceiling in `budgets.ts` is 1.5 × the worse runner, rounded up to 32 MiB, and the test derives it again from [`budget-figures.json`](../src/lib/server/services/gallery/budget-figures.json). The x64 runner in `checks` runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output, and GitHub shows job summaries only to signed-in viewers.
 
@@ -129,6 +129,38 @@ Amended on 2026-11-28. G13 delivers 20 MP, and G13b covers `kling-4.0-image` 8K 
 Linux arm64 is the `Media cleanup (ubuntu-24.04-arm)` job and macOS arm64 is `native-owner (macos-15)`. The combined worst case runs two transfers, one verification, two held 80 MiB reads and one D7 cleanup at once, after two finished reads. Read memory is bounded by the two server read permits, each holding one verified file buffer until its response ends, plus garbage collection: a finished read's buffer stays resident until it is collected, and the read and combined figures include those buffers.
 
 Bun 1.4.5 drops a `Content-Length` set on a JavaScript stream body. The image GET streams its verified buffer so that the read permit spans the body, so it sends `X-Siluet-Length`, the exact length of the verified body. HEAD reads no body and keeps `Content-Length`. The tab reserves `X-Siluet-Length`, else `Content-Length`, else the kind's limit. A malformed Siluet value reserves the kind's limit, a value over it makes the file unavailable, and a body longer or shorter than declared fails as a failed read. `Blob` and `Bun.file` bodies keep `Content-Length` but give the route no point at which to release its permit. The video route is also chunked and adopts the header in G14.
+
+### Gallery image limits (G13b)
+
+Amended on 2026-11-30. Poyo.ai `kling-4.0-image`'s `text-to-image` and `reference-image-edit` save on an 8K profile, keyed by provider, model and operation. Every other job keeps G13's standard profile. The catalog and the pinned [model page](https://docs.poyo.ai/api-manual/image-series/kling-4-0-image.md) (SHA-256 `a6728387ab8f2a4f2d4350c2014af0cd7522348d6ff356049c93a71164901b86`) document "8K is 8192x8192 at 1:1" and "PNG output.". PNG therefore rises to 67,108,864 px, and a complete PNG up to 83,886,080 px is held as unsupported. JPEG and WebP keep 20 MP. The encoded bound is 257 MiB (269,484,032 bytes), a stored 8-bit RGBA PNG at 8192². The transfer allows 241 s, which keeps the floor of 32 MiB in 30 s. The profile is model-aware because one row's documented maximum would otherwise raise every job's limits, and a single save's peak rises about 3× at 8K.
+
+The browser reads a saved image without its job, so `mediaLimits.image` is 257 MiB. The tab's read cap is 594 MiB, two 8K images and one standard image, and downloads pin at most 337 MiB. An image download reserves its saved size, so a held standard download never blocks an 8K one. Video downloads keep their kind's limit until G14.
+
+`budget.test.ts` re-recorded every scenario in CI run 46455669213 (on the branch's pre-rebase head; the measured code differs from the merged code only in `verifySeconds`, 30 → 13 s) with Bun 1.4.5, one run per runner, and its figures replace G13's. Each ceiling is 1.5 × the worse runner, rounded up to 32 MiB.
+
+| Scenario | Linux arm64 (MiB) | macOS arm64 (MiB) | Ceiling (MiB) |
+| --- | --- | --- | --- |
+| One 16 MP save at the old bound | 160 | 93 | 256 |
+| 20 MP stored RGBA PNG | 270 | 182 | 416 |
+| 20 MP q100 4:4:4 JPEG | 225 | 127 | 352 |
+| 20 MP lossless RGBA WebP | 421 | 412 | 640 |
+| 20 MP 16-bit RGB PNG | 142 | 72 | 224 |
+| 25 MP JPEG held as unsupported | 125 | 72 | 192 |
+| Two WebP saves | 501 | 503 | 768 |
+| 8192² stored RGBA PNG at 257 MiB | 685 | 614 | 1,056 |
+| 8192² 16-bit RGB PNG | 280 | 198 | 448 |
+| 8192² Adam7 16-bit RGBA PNG | 725 | 662 | 1,088 |
+| 10240×8192 PNG held as unsupported | 456 | 374 | 704 |
+| Two 8K PNG saves | 967 | 870 | 1,472 |
+| Four reads of a 257 MiB file | 1,376 | 962 | 2,080 |
+| Combined worst case | 1,637 | 1,509 | 2,464 |
+| Combined, 16-bit PNG in the Adam7 file's place | 1,376 | 1,336 | 2,080 |
+
+The combined worst case runs two 8K transfers and one verification (a stored PNG and an Adam7 PNG), two held 257 MiB reads and one D7 cleanup at once, after two finished reads. Its ceiling, 2,464 MiB, is under the 3,072 MiB line, an 8 GB machine with room for a browser, past which 67 MP would not be workable. Adam7 crossed no line on its own: its single save stayed within its ceiling, and both combined scenarios cleared the line. Siluet therefore saves an interlaced 8K PNG and applies no interlace hold.
+
+The 8K profile's libvips timeout, `verifySeconds`, is 13 s: three times the slowest 8K verification recorded, 4,233 ms, rounded up to whole seconds. That was the Adam7 file's verification during `combined` on macOS. The slowest scenario took 6,975 ms in all, under the harness's 55 s and the test's 60 s. `budget.test.ts` derives the ceilings, `verifySeconds` and the time check again from [`budget-figures.json`](../src/lib/server/services/gallery/budget-figures.json).
+
+No documented image value is now over every Gallery profile, so the image envelope is gone. 8K is covered at `1:1` and offered at every other size and at `auto` with Review's statement, where its output size stays unknown ([question 11](SPEC-catalog-engine.md#open-questions)). In the built app, Chromium and Firefox show and download the 8K PNG unchanged. Chromium's largest process peaked at 2,105 MiB (VmHWM) with three 8K tiles on Gallery.
 
 ### Still WebP and per-model output formats
 
@@ -150,7 +182,9 @@ The server runs on Linux and macOS; the owner uses any browser. The launcher, se
 
 ## D9 · Save automatically
 
-Every completed result is downloaded into the private Gallery in the data folder. A job's first transition into `completed`, with no hold and no Gallery item, records a durable intent to save. A background worker carries it out from the delivery that the completing status read observed. It adds a status read only for an explicit Retry or to recover work interrupted by a restart or upgrade. It never submits. Signed result links stay in memory and are never persisted or logged. A download that fails or ends incomplete is tried up to three times in all, then Jobs offers Retry download. A completing read without a usable link shows Download failed at once. Shutdown and restart never count as failures. Remove records a `removed` hold; only an explicit Download again clears it. Items removed before this version left no record and may download once more after the upgrade, as may a clip refused before it. Installations that upgrade also download completed, unsaved jobs while their links work. Upgrading to the version that accepts C2PA boxes and AAC priming re-arms each completed, unsaved video held outside the profile once. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume. The re-arm costs one status read and no generation, and a clip that is still refused is held again. Upgrading to per-mode Save limits re-arms each completed, unsaved video held outside the profile once, if its operation now has a limit. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume.
+Every completed result is downloaded into the private Gallery in the data folder. A job's first transition into `completed`, with no hold and no Gallery item, records a durable intent to save. A background worker carries it out from the delivery that the completing status read observed. It adds a status read only for an explicit Retry or to recover work interrupted by a restart or upgrade. It never submits. Signed result links stay in memory and are never persisted or logged. A download that fails or ends incomplete is tried up to three times in all, then Jobs offers Retry download. A completing read without a usable link shows Download failed at once. A save a crash interrupted counts one try; a clean shutdown releases its claims and never counts. Remove records a `removed` hold; only an explicit Download again clears it. Items removed before this version left no record and may download once more after the upgrade, as may a clip refused before it. Installations that upgrade also download completed, unsaved jobs while their links work. Upgrading to the version that accepts C2PA boxes and AAC priming re-arms each completed, unsaved video held outside the profile once. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume. The re-arm costs one status read and no generation, and a clip that is still refused is held again. Upgrading to per-mode Save limits re-arms each completed, unsaved video held outside the profile once, if its operation now has a limit. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume.
+
+Amended on 2026-11-30 by the orchestrator under the owner's delegation, pending the owner's confirmation. Reason: G13b raises a single save's peak about 3×, and a crash during a save would repeat on every boot with no UI lever. A clean stop waits for a verification already running, up to 13 s at 8K, so a service manager with a shorter stop grace (Docker's default 10 s) can leave that save's claim to count one try; `saveTryLimit` and Retry bound it.
 
 ## D10 · Cleaning is a standing opt-out
 

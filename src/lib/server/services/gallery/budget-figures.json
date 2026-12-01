@@ -1,44 +1,178 @@
 {
-	"note": "Each runner's peak RSS in MiB per budget scenario (D5), from the GALLERY-BUDGET lines that budget.test.ts printed in CI run 46160075711 on head a213fe1c, Bun 1.4.5, one run each. budgets.ts sets each ceiling at 1.5 × the worse runner, rounded up to 32 MiB. The x64 runner (checks) runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output and GitHub shows job summaries only to signed-in viewers.",
-	"run": { "id": 46160075711, "head": "a213fe1c", "bun": "1.4.5" },
+	"note": "Each runner's figures per budget scenario (D5), from the GALLERY-BUDGET lines that budget.test.ts printed in CI run 46455669213 (the branch's pre-rebase head; the merged code differs only in verifySeconds), Bun 1.4.5, one run each: peak RSS in MiB, each 8K verification's time in ms (alone, or verify1, verify2… in order under contention) and each scenario's total time in ms. budgets.ts sets each ceiling at 1.5 × the worse runner's peak, rounded up to 32 MiB. The 8K profile's verifySeconds is at least three times the slowest 8K verification, and every total stays under the harness's 55 s. The x64 runner (checks) runs the same test against these ceilings on every push, so it is gated, but its figures are not recorded: prek hides a passing hook's output and GitHub shows job summaries only to signed-in viewers.",
+	"run": {
+		"id": 46455669213,
+		"head": "1b114a82",
+		"bun": "1.4.5"
+	},
 	"scenarios": {
-		"current": { "scenario": "save", "fixture": "current" },
-		"png20": { "scenario": "save", "fixture": "png20" },
-		"jpeg20": { "scenario": "save", "fixture": "jpeg20" },
-		"webp20": { "scenario": "save", "fixture": "webp20" },
-		"png16": { "scenario": "save", "fixture": "png16" },
-		"verification25": { "scenario": "save", "fixture": "verification25" },
-		"saves": { "scenario": "saves" },
-		"reads": { "scenario": "reads" },
-		"combined": { "scenario": "combined" }
+		"current": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "current"
+		},
+		"png20": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "png20"
+		},
+		"jpeg20": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "jpeg20"
+		},
+		"webp20": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "webp20"
+		},
+		"png16": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "png16"
+		},
+		"verification25": {
+			"scenario": "save",
+			"profile": "standard",
+			"fixture": "jpegVerification25"
+		},
+		"saves": {
+			"scenario": "saves",
+			"profile": "standard",
+			"fixtures": ["webp20", "webp20"]
+		},
+		"png67": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "png67"
+		},
+		"png16at67": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "png16at67"
+		},
+		"adam7at67": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "adam7at67"
+		},
+		"verification84": {
+			"scenario": "save",
+			"profile": "8k",
+			"fixture": "verification84"
+		},
+		"saves67": {
+			"scenario": "saves",
+			"profile": "8k",
+			"fixtures": ["png67", "png67"]
+		},
+		"reads": {
+			"scenario": "reads",
+			"profile": "8k",
+			"fixtures": ["png67"]
+		},
+		"combined": {
+			"scenario": "combined",
+			"profile": "8k",
+			"fixtures": ["png67", "adam7at67", "png67", "cleanupJpeg"]
+		},
+		"combined16": {
+			"scenario": "combined",
+			"profile": "8k",
+			"fixtures": ["png67", "png16at67", "png67", "cleanupJpeg"]
+		}
 	},
 	"runners": {
 		"linux-arm64": {
 			"job": "Media cleanup (ubuntu-24.04-arm)",
 			"peakMiB": {
-				"current": 156,
-				"png20": 269,
-				"jpeg20": 224,
-				"webp20": 417,
-				"png16": 139,
-				"verification25": 197,
-				"saves": 500,
-				"reads": 486,
-				"combined": 924
+				"current": 160,
+				"png20": 270,
+				"jpeg20": 225,
+				"webp20": 421,
+				"png16": 142,
+				"verification25": 125,
+				"png67": 685,
+				"png16at67": 280,
+				"adam7at67": 725,
+				"verification84": 456,
+				"saves": 501,
+				"saves67": 967,
+				"reads": 1376,
+				"combined": 1637,
+				"combined16": 1376
+			},
+			"verifyMs": {
+				"png67": [185],
+				"png16at67": [1196],
+				"adam7at67": [1895],
+				"verification84": [633],
+				"saves67": [320, 186],
+				"combined": [2906, 186],
+				"combined16": [2893, 182]
+			},
+			"totalMs": {
+				"current": 255,
+				"png20": 429,
+				"jpeg20": 671,
+				"webp20": 936,
+				"png16": 389,
+				"verification25": 84,
+				"png67": 1336,
+				"png16at67": 1429,
+				"adam7at67": 2119,
+				"verification84": 742,
+				"saves": 1615,
+				"saves67": 2528,
+				"reads": 1207,
+				"combined": 5436,
+				"combined16": 5414
 			}
 		},
 		"darwin-arm64": {
 			"job": "native-owner (macos-15)",
 			"peakMiB": {
-				"current": 91,
-				"png20": 184,
-				"jpeg20": 132,
-				"webp20": 409,
-				"png16": 74,
-				"verification25": 110,
-				"saves": 484,
-				"reads": 365,
-				"combined": 540
+				"current": 93,
+				"png20": 182,
+				"jpeg20": 127,
+				"webp20": 412,
+				"png16": 72,
+				"verification25": 72,
+				"png67": 614,
+				"png16at67": 198,
+				"adam7at67": 662,
+				"verification84": 374,
+				"saves": 503,
+				"saves67": 870,
+				"reads": 962,
+				"combined": 1509,
+				"combined16": 1336
+			},
+			"verifyMs": {
+				"png67": [230],
+				"png16at67": [1687],
+				"adam7at67": [2415],
+				"verification84": [843],
+				"saves67": [262, 431],
+				"combined": [4233, 553],
+				"combined16": [528, 2978]
+			},
+			"totalMs": {
+				"current": 227,
+				"png20": 294,
+				"jpeg20": 570,
+				"webp20": 959,
+				"png16": 461,
+				"verification25": 68,
+				"png67": 852,
+				"png16at67": 1790,
+				"adam7at67": 2544,
+				"verification84": 975,
+				"saves": 1601,
+				"saves67": 1211,
+				"reads": 1672,
+				"combined": 6975,
+				"combined16": 5823
 			}
 		}
 	}

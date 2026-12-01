@@ -146,32 +146,12 @@ test("the tag-blocking count matches the ledger", () => {
 			]),
 		),
 	]);
-	// H3 Max's 1080p 21:9 cell, and kling-4.0-image's 8K tier, split to G13b on each operation
-	// whose slice offers it. Its image-set operation keeps 8K inside its Phase 3 item.
-	// G7: the A1 text cells over the frame caps on the offered keys (§8 tests 2 and 6), from T7 and
-	// T8 when their keys queue, and H3 Max's stated 2200 × 942.
-	expect(result.blocking.envelope).toBe(17);
+	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
+	// tests 2 and 6), from T7 and T8 when their keys queue, and H3 Max's stated 2200 × 942.
+	// G13b offers kling-4.0-image's 8K, so no image value is an envelope item any more.
+	expect(result.blocking.envelope).toBe(15);
 	const envelope = result.items.filter((item) => item.envelope);
-	expect(
-		envelope
-			.filter((item) => item.operation !== "text-to-video")
-			.map(({ model, operation, slice, values, reason }) => [
-				model,
-				operation,
-				slice,
-				values,
-				reason,
-			]),
-	).toEqual([
-		["kling-4.0-image", "text-to-image", "G13b", '"8K"', "G13b: 8K is over Gallery's image limits"],
-		[
-			"kling-4.0-image",
-			"reference-image-edit",
-			"G13b",
-			'"8K"',
-			"G13b: 8K is over Gallery's image limits",
-		],
-	]);
+	expect(envelope.filter((item) => item.operation !== "text-to-video")).toEqual([]);
 	const video = envelope.filter((item) => item.operation === "text-to-video");
 	expect(
 		video.every(
@@ -251,14 +231,15 @@ test("the tag-blocking count matches the ledger", () => {
 	);
 });
 
-test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-image's 8K to G13b", () => {
+test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.0-image's 8K", () => {
 	// Against G5's merged figures: 2133 blocking, 15 of them envelope items and 144 without a
 	// path. flux-3-klein's documented 4K is covered on text-to-image and edit (-2), twelve
 	// undocumented 4K tiers move from the envelope to question 11 (0), and each G13b split adds
 	// an item (+2).
 	// G7 T7: veo3.1-lite's measured 4k 16:9 frame is held over the caps once its key is covered,
 	// and T8 adds the twelve A1 text cells of flux-3, ltx-2.5-fast and seedance-2 that queue then.
-	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13);
+	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -270,7 +251,8 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	// 29 cells without a stated frame (+29). The four rows whose example output is WebM are held
 	// keys on question 11 (+4), and their six 4k cells without a stated frame leave with their
 	// composer (−6).
-	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6);
+	// G13b: Kling's 8K beyond 1:1 and at auto is question 11, on each queued key (+2).
+	expect(result.blocking.withoutPath).toBe(144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
 	// gpt-image-2*'s (−19).
@@ -288,7 +270,9 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 	expect(result.blocking.pending).toBe(
 		1974 - 6 - 7 - 124 - 2 - 19 + 30 - 20 - 27 - 2 - 42 - 114 + 21 - 4 + 16 - 2 - 2,
 	);
-	expect(result.tagBlocking).toBe(2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2 - 2);
+	expect(result.tagBlocking).toBe(
+		2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2 - 2 - 2 + 2,
+	);
 	const kling = (operation: string) =>
 		result.items
 			.filter(
@@ -305,9 +289,17 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 				envelope,
 			]);
 	// From G6 both keys queue: 2K is offered in full, and 4K is offered with Gallery's statement.
+	// G13b offers 8K with the 8K statement: covered at its documented 1:1, question 11 elsewhere.
 	for (const operation of ["text-to-image", "reference-image-edit"])
 		expect(kling(operation)).toEqual([
-			["G13b", '"8K"', "pending", "G13b: 8K is over Gallery's image limits", true],
+			["G6", '"8K" with size "1:1"', "contract-covered", "documented at this size", undefined],
+			[
+				"G6",
+				'"8K" with size "auto", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"',
+				"unknown",
+				"8K: output size documented only at 1:1; Review states Gallery's limit",
+				undefined,
+			],
 			[
 				"G6",
 				'"4K"',
@@ -322,7 +314,7 @@ test("G13 moves the image 4K tiers out of the envelope and splits kling-4.0-imag
 			"P3 · multi-output and image sets",
 			'"2K", "4K", "8K"',
 			"pending",
-			"P3 · multi-output and image sets; 8K: G13b",
+			"P3 · multi-output and image sets",
 			undefined,
 		],
 	]);
@@ -446,13 +438,11 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
 	const closed = rows.filter((row) => row.media === "image" && row.d4.d4 === "closed-absent");
 	expect(closed.length).toBeGreaterThan(0);
-	// Only an envelope value leaves for its own slice.
+	// Only second-role references leave for their own slice.
 	for (const row of closed)
 		for (const item of result.items.filter((candidate) => candidate.model === row.model))
 			if (/^G[45]$/.test(assignment(item)))
-				expect(item.slice).toBe(
-					item.envelope ? "G13b" : item.option === "reference_image_urls" ? "G6b" : "G6",
-				);
+				expect(item.slice).toBe(item.option === "reference_image_urls" ? "G6b" : "G6");
 	const key = (model: string, operation: string) =>
 		result.items.find(
 			(item) => item.model === model && item.operation === operation && !item.option,
@@ -1220,8 +1210,9 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 test("G6b's figure: 1928, and without each registration its two items return", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
+	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
 	expect(result.tagBlocking).toBe(1928);
-	expect(result.blocking).toMatchObject({ pending: 1670, envelope: 17, withoutPath: 241 });
+	expect(result.blocking).toMatchObject({ pending: 1670, envelope: 15, withoutPath: 243 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1247,7 +1238,7 @@ test("G6b's figure: 1928, and without each registration its two items return", (
 	]);
 });
 
-test("G7's figure so far: 1932 = 1674 pending / 17 envelope / 241 without a path", () => {
+test("G7's figure so far: 1932 = 1674 pending / 15 envelope / 243 without a path", () => {
 	// The four rows whose bound example output is WebM (omni-flash and the three Veo 3.1 Official
 	// rows) are held: each key moves to question 11 (+4 without a path), their sixteen offered
 	// options return to pending (+16), and their six 4k cells without a stated frame leave (−6).
@@ -1265,11 +1256,12 @@ test("G7's figure so far: 1932 = 1674 pending / 17 envelope / 241 without a path
 	// 20 text-to-video options (11 on keys G7 leaves out, 9 on keys it offers) and moves 27 items
 	// of the 19 frame- or Save-held keys to question 11.
 	// G6b's registrations leave from here (the test above); without them the figure is G7's.
+	// G13b moves Kling's two 8K items from the envelope to question 11 here too.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
-		envelope: 17,
+		envelope: 15,
 		pending: 1674,
-		withoutPath: 241,
+		withoutPath: 243,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});

@@ -1,9 +1,9 @@
-// The documented and offered domains of one derived option on one operation: the reviewed
-// value overrides, then the values a Siluet envelope withholds. Coverage, the queue rows and the
-// verified options share it. It reads no derived rows and imports no deriver at runtime.
+// The documented and offered domains of one derived option on one operation, after the reviewed
+// value overrides. Coverage, the queue rows and the verified options share it. It reads no
+// derived rows and imports no deriver at runtime.
 import {
+	type DocumentedTier,
 	documentedTiers,
-	galleryEnvelope,
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
 	reviewedFieldExclusions,
@@ -96,22 +96,6 @@ export function excludedOn(
 	);
 }
 
-/** Values of one option that a Siluet envelope withholds until a later slice raises it. */
-export function envelopeValues(
-	row: Pick<DerivedRow, "media">,
-	option: DerivedOption,
-	domain: Domain,
-) {
-	if (
-		row.media !== "image" ||
-		!(galleryEnvelope.fields as readonly string[]).includes(option.field)
-	)
-		return [];
-	return (domain.values ?? []).filter((value) =>
-		(galleryEnvelope.values as readonly Json[]).includes(value),
-	);
-}
-
 /**
  * Tiers of one option whose output size no source documents: the composer offers them, and Review
  * states Gallery's limit. A tier documented on this row's schema is not among them.
@@ -141,14 +125,33 @@ export function undocumentedTierValues(
 	);
 }
 
-/** What the composer may offer on one operation: the narrowed domain, less envelope values. */
+/**
+ * Tiers of one option that the provider documents at one size only, on this row's schema: covered
+ * at that size, and offered with Review's statement at every other.
+ */
+export function sizeScopedTiers(
+	row: Pick<DerivedRow, "model" | "catalog">,
+	option: DerivedOption,
+	operation: string,
+): (DocumentedTier & { size: string })[] {
+	return documentedTiers.filter(
+		(tier): tier is DocumentedTier & { size: string } =>
+			tier.size !== undefined &&
+			tier.model === row.model &&
+			tier.operation === operation &&
+			tier.field === option.field &&
+			tier.schemaSha256 === row.catalog,
+	);
+}
+
+/**
+ * What the composer may offer on one operation: the narrowed domain. Every documented image value
+ * is within a Gallery profile since G13b, so no envelope withholds one.
+ */
 export function offeredDomain(
 	row: Pick<DerivedRow, "model" | "catalog" | "rest" | "media">,
 	option: DerivedOption,
 	operation: string,
 ): Domain {
-	const domain = narrowedDomain(row, option, operation);
-	const withheld = envelopeValues(row, option, domain);
-	if (!withheld.length) return domain;
-	return { ...domain, values: domain.values?.filter((value) => !withheld.includes(value)) };
+	return narrowedDomain(row, option, operation);
 }

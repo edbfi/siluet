@@ -9,7 +9,7 @@ import {
 	qualifiedClasses,
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
-import { galleryEnvelope, undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
+import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
@@ -17,9 +17,9 @@ import {
 	type DerivedRow,
 	type Domain,
 	deriveRows,
-	envelopeValues,
 	excludedOn,
 	narrowedDomain,
+	sizeScopedTiers,
 	undocumentedTierValues,
 } from "./derive";
 import { countingBlockers, firstHold, frameCells, holdSentences, holds } from "./holds";
@@ -325,23 +325,42 @@ export function optionObligations(
 		});
 		return items;
 	}
-	const withheld = envelopeValues(row, option, domain);
-	const envelope = (): CoverageItem => ({
-		...base,
-		slice: galleryEnvelope.slice,
-		values: range({ values: withheld }),
-		state: "pending",
-		reason: galleryEnvelope.reason,
-		envelope: true,
-	});
 	if (covered) {
-		// A covered option leaves its envelope values, its offered tiers of undocumented size and
-		// its custom branch to their own items.
-		if (withheld.length) items.push(envelope());
+		// A covered option leaves its tiers documented at one size, its offered tiers of
+		// undocumented size and its custom branch to their own items.
 		const choice = offered?.[option.field];
-		const stated = undocumentedTierValues(row, option, domain, key.operation).filter(
-			(value) => choice && "values" in choice && choice.values.includes(value),
+		const offers = (value: unknown) =>
+			!!choice && "values" in choice && choice.values.includes(value as never);
+		// A tier documented at one size is covered there; the other offered sizes are question 11.
+		const sizes = offered?.size;
+		// A tier counts as covered only where its documented size is itself offered.
+		const scoped = sizeScopedTiers(row, option, key.operation).filter(
+			(tier) =>
+				offers(tier.value) &&
+				!!sizes &&
+				"values" in sizes &&
+				sizes.values.includes(tier.size as never),
 		);
+		for (const tier of scoped) {
+			const value = JSON.stringify(tier.value);
+			const others =
+				sizes && "values" in sizes ? sizes.values.filter((size) => size !== tier.size) : [];
+			items.push({
+				...base,
+				values: `${value} with size ${JSON.stringify(tier.size)}`,
+				state: covered,
+				reason: "documented at this size",
+			});
+			if (others.length)
+				items.push({
+					...base,
+					values: `${value} with size ${others.map((size) => JSON.stringify(size)).join(", ")}`,
+					state: "unknown",
+					reason: `${tier.value}: output size documented only at ${tier.size}; Review states Gallery's limit`,
+					question: undocumentedTiers.question,
+				});
+		}
+		const stated = undocumentedTierValues(row, option, domain, key.operation).filter(offers);
 		if (stated.length)
 			items.push({
 				...base,
@@ -373,7 +392,7 @@ export function optionObligations(
 				question: pair.question,
 				evidence: pair.quotes.join(" | "),
 			});
-		const split = [...withheld, ...stated];
+		const split = [...scoped.map((tier) => tier.value), ...stated];
 		const remaining = split.length
 			? { ...domain, values: domain.values?.filter((value) => !split.includes(value)) }
 			: domain;
@@ -397,15 +416,7 @@ export function optionObligations(
 		);
 		return items;
 	}
-	// An envelope value leaves its slice for the envelope's own, except inside a Phase 3 family,
-	// which keeps the whole option and notes where the value goes.
-	if (withheld.length && !slice.startsWith("P3 ·")) {
-		const rest = { ...domain, values: domain.values?.filter((value) => !withheld.includes(value)) };
-		items.push(envelope(), { ...base, values: range(rest), state: "pending", reason: slice });
-		return items;
-	}
-	const note = withheld.length ? `; ${withheld.join(", ")}: ${galleryEnvelope.slice}` : "";
-	items.push({ ...base, values, state: "pending", reason: `${slice}${note}` });
+	items.push({ ...base, values, state: "pending", reason: slice });
 	return items;
 }
 

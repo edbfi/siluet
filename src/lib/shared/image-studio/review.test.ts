@@ -506,6 +506,18 @@ describe("derived text-to-image Review", () => {
 		expect(contractDeclaresField(row("flux-dev").d4)).toBe(false);
 	});
 
+	test("Kling Image 4.0's rows state the 8K profile's limits; every other row keeps the standard statement", () => {
+		const large =
+			"Gallery saves PNG images up to 67 megapixels and JPEG and WebP images up to 20 megapixels. A completed billable image over its limit stays with the provider.";
+		for (const operation of ["text-to-image", "reference-image-edit"])
+			expect(derivedWording(row("kling-4.0-image", operation)).gallery).toBe(large);
+		const standard =
+			"Gallery saves images up to 20 megapixels. A completed billable image over that stays with the provider.";
+		for (const entry of rows)
+			if (entry.key.model !== "kling-4.0-image")
+				expect(derivedWording(entry).gallery, entry.key.model).toBe(standard);
+	});
+
 	test("a recorded refusal reads with its date, and Review stays informational", () => {
 		expect(refusalNote(Date.UTC(2026, 10, 27, 15, 4))).toBe(
 			"Poyo.ai refused this model for this key on 2026-11-27.",
