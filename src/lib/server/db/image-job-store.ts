@@ -148,7 +148,9 @@ export const pollDeadlineSql = sql`COALESCE(image_job.video_poll_deadline,
 /**
  * The image window from `now` on the job's provider, for an acknowledgement recorded at `now`.
  * `image_job.provider` is CHECKed to `poyo` or `toapis`, so the ELSE branch is ToAPIs; a third
- * provider needs its own branch here and a value in `imagePollWindowMs`.
+ * provider needs its own branch here and a value in `imagePollWindowMs`. A video row's acknowledgement
+ * also writes it, but no reader uses it there: `jobPollDeadline` and `pollDeadlineSql` take the
+ * video's own window once it is acknowledged.
  */
 const pollWindowSql = (now: number) =>
 	sql`CASE image_job.provider WHEN 'poyo' THEN ${now + imagePollWindowMs.poyo} ELSE ${now + imagePollWindowMs.toapis} END`;
