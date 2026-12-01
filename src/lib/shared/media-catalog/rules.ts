@@ -1238,6 +1238,9 @@ const klingO3Auto = "`auto` is only supported when `model` is `kling-o3-image-ed
 const flux3 = "aed6ace1167e8e0ca5b9b7d6ef919d925c7bc992e64dc8bbccbe963dde13a95c";
 const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f7b841";
 const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6fc1";
+const wan26 = "41083bcfaca4aca4ee5f3bf539ba70708ffadecc236288458f26dead7166add8";
+const kling16 = "6778c00251972c2504f27559295ad61e7905dd10da1b18a2a0bd3e1ad98a2804";
+const kling30 = "f852ca467199b1b66f484e41a65210bbddae2722ccbe1db856fae81557652a0f";
 
 export const qualifierDispositions: readonly QualifierDisposition[] = [
 	// Images (G4 and G5 narrow their own rows; closed-schema rows wait for G6).
@@ -1340,7 +1343,7 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"properties/duration",
 			"supports 8 seconds only",
 			"question 11",
-			"the three Veo 3.1 Official frame keys are held: their example output is WebM and no frame size is documented",
+			"the six Veo 3.1 Official frame keys are held: their example output is WebM and no frame size is documented",
 		),
 	),
 	scoped(
@@ -1376,26 +1379,50 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"the three-image clause qualifies reference-to-video",
 		),
 	),
-	later(
-		"41083bcfaca4aca4ee5f3bf539ba70708ffadecc236288458f26dead7166add8",
-		"properties/image_urls",
-		"wan2.6-image-to-video only",
-		"question 11",
-		"its first-frame key is held with no documented frame size, and its image_urls reads as a reference, not a start frame",
+	scoped(
+		["first-frame-to-video"],
+		later(
+			wan26,
+			"properties/image_urls",
+			"wan2.6-image-to-video only",
+			"question 11",
+			"its first-frame key is held with no documented frame size, and its image_urls reads as a reference, not a start frame",
+		),
+	),
+	scoped(
+		["text-to-video", "video-edit"],
+		every(
+			wan26,
+			"properties/image_urls",
+			"wan2.6-image-to-video only",
+			"text and video-edit modes send no image_urls",
+		),
 	),
 	later(
-		"41083bcfaca4aca4ee5f3bf539ba70708ffadecc236288458f26dead7166add8",
+		wan26,
 		"properties/video_urls",
 		"wan2.6-video-to-video only",
 		"P3 · source-video operations on Poyo.ai",
 		"applies to video-to-video",
 	),
-	later(
-		"6778c00251972c2504f27559295ad61e7905dd10da1b18a2a0bd3e1ad98a2804",
-		"properties/end_image_url",
-		"only supported by kling-1.6/pro",
-		"question 3",
-		"Kling 1.6's frame keys send cfg_scale, a number, whose class has no representative until a frame size is documented",
+	scoped(
+		frameModes,
+		later(
+			kling16,
+			"properties/end_image_url",
+			"only supported by kling-1.6/pro",
+			"question 3",
+			"Kling 1.6's frame keys send cfg_scale, a number, whose class has no representative until a frame size is documented",
+		),
+	),
+	scoped(
+		["text-to-video"],
+		every(
+			kling16,
+			"properties/end_image_url",
+			"only supported by kling-1.6/pro",
+			"text mode sends no end_image_url",
+		),
 	),
 	later(
 		"82119d2525581cc169f1f42706c599bd265cd40d8db492f5fcd3315b107473c3",
@@ -1498,12 +1525,24 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		"Only one image is supported",
 		"both Kling 3.0 Turbo tiers take one first frame",
 	),
-	later(
-		"f852ca467199b1b66f484e41a65210bbddae2722ccbe1db856fae81557652a0f",
-		"properties/image_urls",
-		"provide only the start frame URL",
-		"P3 · multi-shot",
-		"the clause qualifies multi-shot mode; single-shot frames take start and end, as the role notes quote",
+	scoped(
+		["multi-shot-video-generation"],
+		later(
+			kling30,
+			"properties/image_urls",
+			"provide only the start frame URL",
+			"P3 · multi-shot",
+			"the clause qualifies multi-shot mode",
+		),
+	),
+	scoped(
+		["text-to-video", ...frameModes],
+		every(
+			kling30,
+			"properties/image_urls",
+			"provide only the start frame URL",
+			"text mode sends no image_urls, and the frame modes are single-shot, whose frames the role notes quote",
+		),
 	),
 	...["reference_audio_urls", "reference_image_urls", "reference_video_urls"].map((field) =>
 		every(
@@ -1520,12 +1559,24 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		["seedance-2-fast"],
 	),
 	narrowed(hailuo02, "properties/duration", "(hailuo-02 only)", ["hailuo-02-pro"]),
-	later(
-		hailuo02,
-		"properties/end_image_url",
-		"(image-to-video only)",
-		"question 11",
-		"Hailuo 02's frame keys are held with no documented frame size",
+	scoped(
+		frameModes,
+		later(
+			hailuo02,
+			"properties/end_image_url",
+			"(image-to-video only)",
+			"question 11",
+			"Hailuo 02's frame keys are held with no documented frame size",
+		),
+	),
+	scoped(
+		["text-to-video"],
+		every(
+			hailuo02,
+			"properties/end_image_url",
+			"(image-to-video only)",
+			"text mode sends no end_image_url",
+		),
 	),
 	scoped(
 		["text-to-video"],
@@ -1535,10 +1586,22 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		]),
 	),
 	scoped(
-		frameModes,
+		["first-frame-to-video"],
 		narrowed(hailuo02, "properties/resolution", "(hailuo-02 image-to-video only)", [
 			"hailuo-02-pro",
 		]),
+	),
+	// First and last frames send end_image_url, which the 512P clause excludes; Hailuo 02 Pro's
+	// resolution exclusion still stands there.
+	scoped(
+		["first-and-last-frame-to-video"],
+		later(
+			hailuo02,
+			"properties/resolution",
+			"512P is only available without end_image_url",
+			"question 11",
+			"Hailuo 02's frame keys are held with no documented frame size",
+		),
 	),
 ];
 

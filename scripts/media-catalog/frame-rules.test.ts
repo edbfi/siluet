@@ -200,6 +200,50 @@ describe("frame narrowings", () => {
 	});
 });
 
+describe("qualifier dispositions scoped to the operations their clause names", () => {
+	const scopes = (digest: string, path: string) =>
+		qualifierDispositions
+			.filter((entry) => entry.schemaSha256.startsWith(digest) && entry.path === path)
+			.map((entry) => `${entry.operations?.join(",") ?? "all"} ${entry.applies.to}`)
+			.sort();
+
+	test("text, video-edit and single-shot modes send no qualified field; frame clauses wait", () => {
+		expect(scopes("41083bcf", "properties/image_urls")).toEqual([
+			`${ff} slice`,
+			"text-to-video,video-edit every-model",
+		]);
+		expect(scopes("6778c002", "properties/end_image_url")).toEqual([
+			`${ff},${flf} slice`,
+			"text-to-video every-model",
+		]);
+		expect(scopes("fdc2e5ae", "properties/end_image_url")).toEqual([
+			`${ff},${flf} slice`,
+			"text-to-video every-model",
+		]);
+		expect(scopes("f852ca46", "properties/image_urls")).toEqual([
+			"multi-shot-video-generation slice",
+			`text-to-video,${ff},${flf} every-model`,
+		]);
+		// Hailuo 02 Pro has no resolution on its first frame; first and last keeps the 512P clause.
+		expect(scopes("fdc2e5ae", "properties/resolution")).toEqual([
+			`${flf} slice`,
+			`${ff} narrowed`,
+			"text-to-video narrowed",
+		]);
+		const fiveTwelve = qualifierDispositions.find(
+			(entry) =>
+				entry.schemaSha256.startsWith("fdc2e5ae") &&
+				entry.path === "properties/resolution" &&
+				entry.operations?.includes(flf),
+		);
+		expect([fiveTwelve?.quote, fiveTwelve?.applies]).toEqual([
+			"512P is only available without end_image_url",
+			expect.objectContaining({ to: "slice", slice: "question 11" }),
+		]);
+		expect(qualifierProblems()).toEqual([]);
+	});
+});
+
 const frameRule = (id: string) => {
 	const rule = reviewedRules.find((candidate) => candidate.id === id);
 	if (!rule) throw new Error(id);
