@@ -16,7 +16,7 @@ import {
 	credentialPermitsImage,
 	imageCredentialAccess,
 } from "./image-credential-access";
-import { imageJobPollingWindowMs } from "./image-job-schema";
+import { imagePollWindowMs } from "./image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "./installation";
 import { recordRefusal } from "./model-refusal";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
@@ -72,7 +72,8 @@ export type ImageJob = {
 	save_attempt: string | null;
 	save_tries: number;
 	created_at: number;
-	poll_deadline: number;
+	/** The image window's end; NULL (never written today) ends automatic reads. */
+	poll_deadline: number | null;
 	business_id: string | null;
 	video_terms: string | null;
 	submission_recorded_at: number | null;
@@ -127,9 +128,10 @@ type DeadlineScope = JobKind &
 /**
  * The automatic polling deadline. A ToAPIs video stores its own. A Poyo video keeps
  * video_poll_deadline NULL (its CHECK requires a correlation ID), so the video window runs
- * from its durable acknowledgement. Before an acknowledgement the image window applies.
+ * from its durable acknowledgement. Before an acknowledgement the image window applies. A NULL
+ * image deadline means automatic reads have ended; the job waits for Refresh.
  */
-export function jobPollDeadline(job: DeadlineScope) {
+export function jobPollDeadline(job: DeadlineScope): number | null {
 	if (job.video_poll_deadline != null) return job.video_poll_deadline;
 	return isVideoJob(job) && job.submission_recorded_at != null && job.task_id != null
 		? job.submission_recorded_at + videoJobPollingWindowMs
@@ -142,6 +144,10 @@ export const pollDeadlineSql = sql`COALESCE(image_job.video_poll_deadline,
 	CASE WHEN ${videoJobSql} AND image_job.task_id IS NOT NULL AND image_job.submission_recorded_at IS NOT NULL
 		THEN image_job.submission_recorded_at+${videoJobPollingWindowMs} END,
 	image_job.poll_deadline)`;
+
+/** The image window from `now` on the job's provider, for an acknowledgement recorded at `now`. */
+const pollWindowSql = (now: number) =>
+	sql`CASE image_job.provider WHEN 'poyo' THEN ${now + imagePollWindowMs.poyo} ELSE ${now + imagePollWindowMs.toapis} END`;
 
 type StatusUpdate = {
 	completedObservation: boolean;
@@ -301,7 +307,7 @@ export function imageJobStore({ use }: Installation) {
 					updated_at=${now}, submission_recorded_at=${now}, throttle=${Number(result.kind === "throttled")},
 					retry_state=CASE WHEN ${taskId} IS NOT NULL THEN retry_state WHEN batch_id IS NOT NULL AND ${result.kind}='throttled' THEN 'ready' END,
 					retry_at=${throttleUntil || null},
-					poll_deadline=CASE WHEN ${taskId} IS NOT NULL THEN ${now + imageJobPollingWindowMs} ELSE poll_deadline END,
+					poll_deadline=CASE WHEN ${taskId} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
 					wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND ${state}='rejected' THEN ${now + walletFinishWindowMs} END
 					WHERE id=${id} AND dispatch_started_at IS NOT NULL AND submission_recorded_at IS NULL
 						AND ${fileOwner ? sql`file_owner=${fileOwner} AND file_phase='editing'` : sql`file_phase IS NULL`}
@@ -427,7 +433,7 @@ export function imageJobStore({ use }: Installation) {
 					ELSE save_hold END,
 				task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,
-				poll_deadline=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now + imageJobPollingWindowMs} ELSE poll_deadline END,
+				poll_deadline=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
 				video_poll_deadline=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now + videoJobPollingWindowMs} ELSE video_poll_deadline END,
 				video_observation_id=CASE WHEN ${videoJobSql} THEN ${token} END,
 				video_progress=COALESCE(${update.progress ?? null},video_progress),

@@ -9,7 +9,7 @@ import { DirectoryPolicyError } from "./private-directory";
 // Turso re-serializes a table's DDL after `DROP COLUMN` (G6b's reference slots), so the stored
 // text is Turso 0.8.4's. If a later Turso changes that text, add its fingerprint beside this one
 // and never replace it, so installations upgraded under 0.8.4 still open for recovery.
-export const currentSchema = "1145856e1a41562b5ddb8001eaf80d444885ac01d4fec7f181a3ae167de9778c";
+export const currentSchema = "c50bce749eee9a34fcdf39a54c4b230f6dc49dfebac00d908e87be417990a812";
 
 /** SHA-256 of the installation's non-internal DDL. */
 export async function schemaFingerprint(db: StudioDatabase) {

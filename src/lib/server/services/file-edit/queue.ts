@@ -35,7 +35,7 @@ import {
 import { idleMs, lifetimeMs } from "../../db/access-store";
 import { claimFileSlots } from "../../db/file-attempt";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
-import { imageJobPollingWindowMs } from "../../db/image-job-schema";
+import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess, inventoryListedSql } from "../../db/inventory-store";
 import { mediaCleaning, readCleaningIn } from "../../db/media-cleaning";
@@ -555,7 +555,7 @@ export async function createFileQueue(
 											// for ToAPIs.
 											const inserted =
 												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract)
-								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${model},${plan.key.operation},${time + imageJobPollingWindowMs},${nonce},'claimed',${plan.contract}
+								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${model},${plan.key.operation},${time + imagePollWindowMs[provider]},${nonce},'claimed',${plan.contract}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
 									AND ${provider === "poyo" ? credentialPermitsImage(model) : inventoryListedSql({ origin: inventoryOrigin, scope: "image", key: plan.key }, time)})
 								AND ${authenticated(scope, time)} RETURNING id`);

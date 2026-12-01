@@ -76,6 +76,10 @@ const released = [
 		"95a5ba73c01642174649d344f70b274a4375803449537830c28235729f7c1ad4",
 		"20261201120000_reference_slots",
 	],
+	[
+		"fb54c836e1b23b6bffc17a225843e3031db58e90160763e40efff1573ec3f7a5",
+		"20261202120000_image_poll_window",
+	],
 ] as const;
 
 /** Released migration name → SQL digest. */

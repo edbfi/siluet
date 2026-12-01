@@ -26,9 +26,9 @@ import {
 } from "../../../shared/video-studio/derived-video-review";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
-import { imageJobPollingWindowMs } from "../../db/image-job-schema";
 import type { Installation } from "../../db/installation";
 import { nextProviderStart } from "../../db/provider-gate";
+import { videoClaimWindowMs } from "../../db/video-schema";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -315,7 +315,7 @@ export async function createDerivedVideoQueue(
 					if (until > time) return { error: "cooldown" as const, until };
 					const save = row.save?.seconds ?? null;
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,save_seconds,contract)
-						VALUES(${id},${binding},'poyo',${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + imageJobPollingWindowMs},${JSON.stringify(statements(bound))},${save},${videoJobContract(row.key, row.contract)})`);
+						VALUES(${id},${binding},'poyo',${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(bound))},${save},${videoJobContract(row.key, row.contract)})`);
 					return { key: context.saved.key };
 				},
 				{ behavior: "immediate" },

@@ -111,6 +111,12 @@ export function createJobTracking(
 	const shutdown = Promise.withResolvers<void>();
 	const pause = (delay: number) => Promise.race([sleep(delay), shutdown.promise]);
 
+	/** Automatic reads have ended: the deadline passed, or a NULL deadline ended them. */
+	function ended(job: ImageJob) {
+		const deadline = jobPollDeadline(job);
+		return deadline === null || now() >= deadline;
+	}
+
 	function cancelTimer(id: string) {
 		timers.get(id)?.();
 		timers.delete(id);
@@ -121,7 +127,7 @@ export function createJobTracking(
 		if (closed || !autoTrack(job) || job.next_read_at === null) return;
 		const due = Math.max(job.next_read_at, earliest);
 		const deadline = jobPollDeadline(job);
-		if (due >= deadline || now() >= deadline) return;
+		if (deadline === null || due >= deadline || now() >= deadline) return;
 		const cancel = scheduleRead(
 			async () => {
 				timers.delete(job.id);
@@ -173,7 +179,7 @@ export function createJobTracking(
 			(job.next_read_at ?? job.created_at + 5000) > now()
 		)
 			return null;
-		if (automatic && (!autoTrack(job) || now() >= jobPollDeadline(job))) return null;
+		if (automatic && (!autoTrack(job) || ended(job))) return null;
 
 		const key = await originalKey(job);
 		if (closed) return null;
@@ -194,7 +200,7 @@ export function createJobTracking(
 			lookup ? job : undefined,
 		);
 		if (closed || !reserved) return null;
-		if (automatic && now() >= jobPollDeadline(reserved)) {
+		if (automatic && ended(reserved)) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);
 			return null;
 		}
