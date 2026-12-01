@@ -49,7 +49,7 @@ Poyo.ai Seedance 2.5 keyframes are not offered. Poyo.ai `seedance-2.5` is a Revi
 
 ## Out of scope
 
-Local frame files (own spec after ordered-file staging), ending frame only, reference images, audio, video input, extension, draft/final, 1080p, longer durations and returned last frames.
+Local frame files on ToAPIs (deferred; Poyo.ai local frames are delivered by catalog engine slice G8c), ending frame only, reference images, audio, video input, extension, draft/final, 1080p, longer durations and returned last frames.
 
 ## Acceptance
 
