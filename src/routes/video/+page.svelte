@@ -138,8 +138,9 @@ const modes = $derived(
 	),
 );
 const roles = $derived(frameRoles(operation));
-// An edit's length and framing follow its source clip.
-const editing = $derived(operation.mode === "edit");
+// An edit's length and framing follow its source clip. A derived row is never an edit, even when
+// it was chosen from a ToAPIs edit, so its Review names its frames.
+const editing = $derived(!derivedRow && operation.mode === "edit");
 // Frame URLs live only in this page's memory and the reviewed request.
 const noFrames = (): Record<FrameRole, string> => ({
 	first_frame: "",

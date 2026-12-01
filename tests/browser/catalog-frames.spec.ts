@@ -321,3 +321,33 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("a Poyo.ai frame row chosen after ToAPIs Edit video reviews its frames as Frames, not a source clip", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(h3MaxShape(), sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page.getByRole("radio", { name: "Edit video" }).check();
+		await expect(page.getByRole("textbox", { name: "Source clip" })).toBeVisible();
+		await page.getByLabel("Video model and provider").selectOption("wan3.0-image-to-video");
+		await expect(page.getByRole("radio", { name: "Animate a still" })).toBeChecked();
+		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText([
+			`Starting frame · ${frameHost}`,
+		]);
+		await expect(review.getByRole("list", { name: "Source clip" })).toHaveCount(0);
+		expect(sent).toEqual([]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
