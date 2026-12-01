@@ -83,6 +83,12 @@ Agreed with the council on 2026-11-22; lands with layer decomposition. Gallery s
 
 Agreed with the council on 2026-11-22. Lanes run in parallel, but one integrator merges slices in order and owns the migrations and the recovery fingerprint, so no lane can reorder the chain. A slice's migration is named at merge time so it sorts after every released one. Released migrations are append-only: `scripts/db/released-append-only.ts` compares a candidate with its base in CI and fails when a released migration is changed, removed or backdated, and `scripts/db/released-append-only.test.ts` covers it.
 
+### Image polling window (G13c)
+
+Agreed with the council on 2026-12-01. Automatic tracking of an image job ends at its provider's window: 300 s for ToAPIs and 120 s for Poyo.ai. 300 s is twice Kling Image 4.0's "one 8K image about 2.5 minutes", the same 2× the 600 s video window gives Poyo.ai's "Videos: 90-300 seconds". A longer window only adds status reads, so it applies where the provider documents them as free: ToAPIs says "Querying does not charge, add charges, refund, or recalculate using current model prices". Poyo.ai's documentation does not say, so its window stays 120 s until the owner decides. The evidence sits with `imagePollWindowMs` in `src/lib/server/db/image-poll-window-schema.ts`.
+
+`poll_deadline`'s CHECK accepts exactly 120 s or 300 s from the job's base, so either provider can use either value without a migration, and text that merely starts with a number is refused. Turso cannot alter a CHECK in place, so the migration copies every deadline to a temporary table, drops the column, re-adds it and refills it by id. SQLite tests an added column's constraints against every existing row, so the column comes back nullable. A NULL deadline fails closed: automatic reads stop and Refresh stays. A later window, such as Long Image's "up to about 12 minutes", needs another such rebuild.
+
 ## D4 · Optional filtering on media requests
 
 Siluet uses a fixed default for image and video generation and edits so switching models keeps the single creator’s chosen filtering policy. The composer sends `input.enable_safety_checker: false` to Poyo.ai and `disable_nsfw: false` to ToAPIs. On eligible ToAPIs accounts and regions the latter permits fallback. Show known schema conflicts before queuing. Preserve a rejection because dropping a field and resubmitting could change the result and incur a second charge.
