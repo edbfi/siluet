@@ -3,7 +3,9 @@
 // only when the starting frames it expects to fit reach 5:2. The tier N is the short edge, and
 // each edge rounds up to 16 px: the frame at ratio r ≥ 1 is (roundUp16(r × roundUp16(N)),
 // roundUp16(N)), transposed for r < 1. The area reading, (16/9)·N² at the frame's shape as H3
-// Max's area tier reads, caps it and binds only at 1080p. G8c checks a local frame against it.
+// Max's area tier reads, caps it and binds only at 1080p. G8 reads `statedShape` and `frameAt`;
+// `areaFrame`, `fitsShape` and `widestAreaRatio` serve G8c's local shape check, which measures a
+// local frame against both readings.
 import { type Frame, fitsLabelFrame } from "./frame-limits";
 
 /** Rounds a length up to the next multiple of 16 px. */

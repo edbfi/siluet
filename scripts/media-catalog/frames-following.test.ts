@@ -347,6 +347,22 @@ describe("each frame record and ratio note stales with its source", () => {
 		}
 		expect(staleBindings(rows)).toEqual([]);
 	});
+
+	test("only a ratio record may omit its quote; a schema record without one is unbound", () => {
+		const schema = inputFollowing.find((record) => record.source.kind === "schema");
+		if (schema?.source.kind !== "schema") throw new Error("no schema record");
+		const unquoted = { ...schema, source: { ...schema.source, quote: "" } };
+		expect(staleBindings(rows, [], [], [], [], pinned.pages, [], [], [unquoted], [])).toEqual([
+			`${schema.model} ${schema.operations.join(", ")} (frame record)`,
+		]);
+		const ratio = inputFollowing.find(
+			(record) => record.source.kind === "ratio" && !record.source.quote,
+		);
+		expect(ratio).toBeDefined();
+		expect(staleBindings(rows, [], [], [], [], pinned.pages, [], [], [ratio as never], [])).toEqual(
+			[],
+		);
+	});
 });
 
 describe("T7: the explicit-ratio rows", () => {

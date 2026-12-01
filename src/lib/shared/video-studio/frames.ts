@@ -652,6 +652,8 @@ function followingVerdict(
 		} else if (!record.auto || !["auto", "adaptive"].includes(lower(ratio)))
 			return unknown(`${label}: Poyo.ai does not say this value follows the starting frame`);
 	}
+	// Every other cell, an explicit ratio without a stated frame or a quoted `auto`, falls through to
+	// the tier's shape bound: offered where `statedShape(tier)` gives one, its frame read there.
 	const shape = statedShape(tier);
 	if (!shape)
 		return unknown(`${label}: no starting-frame shape fits Gallery's limits at this tier`);

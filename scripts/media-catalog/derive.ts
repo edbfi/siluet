@@ -1158,7 +1158,8 @@ function frameRecordBinds(
 	const description = ownDeclaration(schema ?? null, source.field)?.description;
 	const auto = "auto" in record ? record.auto : undefined;
 	if (auto && !(typeof description === "string" && description.includes(auto))) return false;
-	if (!source.quote) return true;
+	// Only a ratio record, whose `aspect_ratio` may have no description, binds without a quote.
+	if (!source.quote) return source.kind === "ratio";
 	return typeof description === "string" && description.includes(source.quote);
 }
 

@@ -146,6 +146,20 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// A page's words that a frame mode follows its starting frame (G8).
+				...("following" in page && page.following
+					? [`following: ${Object.keys(page.following).join(", ")}`]
+					: []),
+				// A page's frame-mode example that binds an explicit ratio to the mode (G8).
+				...("ratios" in page && page.ratios
+					? [
+							`ratios: ${Object.entries(page.ratios)
+								.flatMap(([model, operations]) =>
+									Object.keys(operations).map((operation) => `${model} ${operation}`),
+								)
+								.join(", ")}`,
+						]
+					: []),
 				// A docs page's sentence on what a second-role input does, which a role note quotes (G6b).
 				...("roles" in page && page.roles
 					? [

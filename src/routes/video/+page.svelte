@@ -168,7 +168,7 @@ const frameErrors = $derived.by(() => {
 		errors.last_frame = duplicateFrames;
 	return errors;
 });
-// A derived row sends no frames, so a frame mode's empty URL never blocks it.
+// A derived row checks its own frame fields (derivedFrameErrors), so these never block it.
 const frameError = $derived(
 	derivedRow ? "" : (roles.map((role) => frameErrors[role]).find(Boolean) ?? ""),
 );
