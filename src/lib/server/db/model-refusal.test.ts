@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { imageJobPollingWindowMs } from "./image-job-schema";
+import { imagePollWindowMs } from "./image-poll-window-schema";
 import { type Installation, openInstallation } from "./installation";
 import { modelRefusals, recordRefusal } from "./model-refusal";
 import { providerStore } from "./provider-store";
@@ -23,7 +23,7 @@ afterEach(async () => {
 const job = (id: string, revision: number, model = "flux-dev") =>
 	db.use((conn) =>
 		conn.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
-			VALUES(${id},'b','poyo',${revision},'{}','rejected',5,${model},${5 + imageJobPollingWindowMs})`),
+			VALUES(${id},'b','poyo',${revision},'{}','rejected',5,${model},${5 + imagePollWindowMs.poyo})`),
 	);
 const record = (id: string, now: number) =>
 	db.use((conn) => conn.transaction((tx) => recordRefusal(tx, id, now), { behavior: "immediate" }));

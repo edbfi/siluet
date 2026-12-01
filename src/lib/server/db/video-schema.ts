@@ -1,4 +1,6 @@
 export const videoJobPollingWindowMs = 600_000;
+/** A video claim's window before acknowledgement, the value its pre-acknowledgement rows keep. */
+export const videoClaimWindowMs = 120_000;
 
 export const videoMigration = [
 	"ALTER TABLE image_job ADD COLUMN business_id TEXT",

@@ -9,6 +9,7 @@ import { imageBatchSchema } from "./image-batch-schema";
 import { imageContractMigration } from "./image-contract-schema";
 import { imageJobOperationMigration } from "./image-job-operation-migration";
 import { imageJobSchema } from "./image-job-schema";
+import { imagePollWindowMigration } from "./image-poll-window-schema";
 import { inventoryMigration } from "./inventory-schema";
 import { orderedFileMigration } from "./ordered-file-schema";
 import { referenceSlotMigration } from "./reference-slot-schema";
@@ -72,6 +73,7 @@ export const installationMigrations = {
 	"20261129120000_image_contract": imageContractMigration,
 	"20261130120000_toapis_inventory": inventoryMigration,
 	"20261201120000_reference_slots": referenceSlotMigration,
+	"20261202120000_image_poll_window": imagePollWindowMigration,
 };
 
 export async function migrateInstallation(

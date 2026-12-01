@@ -22,12 +22,12 @@ import {
 import type { ProviderId } from "../../../shared/providers/connections";
 import { parseVideo } from "../../../shared/video-studio/request";
 import { claimFileSlots, startFileUpload, undoFileUpload } from "../../db/file-attempt";
-import { imageJobPollingWindowMs } from "../../db/image-job-schema";
 import { imageJobStore } from "../../db/image-job-store";
+import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
-import { videoJobPollingWindowMs } from "../../db/video-schema";
+import { videoClaimWindowMs, videoJobPollingWindowMs } from "../../db/video-schema";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
@@ -72,15 +72,18 @@ const insert = (
 	installation.use((db) =>
 		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
 			VALUES (${id},'binding',${provider},${revision},${JSON.stringify(quote)},'submitting',${now},
-				${model},${now + imageJobPollingWindowMs})`),
+				${model},${now + imagePollWindowMs[provider]})`),
 	);
 
-function makeTracking(read: CheckFetch, onDelivery?: DeliveryHandoff) {
+type ScheduleRead = NonNullable<Parameters<typeof createJobTracking>[2]>["scheduleRead"];
+
+function makeTracking(read: CheckFetch, onDelivery?: DeliveryHandoff, scheduleRead?: ScheduleRead) {
 	tracker = createJobTracking(installation, providerStore(installation), {
 		fetch: read,
 		now: () => now,
 		random: () => 0,
 		onDelivery,
+		...(scheduleRead && { scheduleRead }),
 	});
 	return tracker;
 }
@@ -105,11 +108,11 @@ function dispatch(provider: ProviderId, id = "job", reference?: string) {
 	);
 }
 
-async function reopen(read: CheckFetch) {
+async function reopen(read: CheckFetch, scheduleRead?: ScheduleRead) {
 	tracker?.close();
 	await installation.close();
 	installation = await openRuntimeInstallation(directory);
-	return makeTracking(read);
+	return makeTracking(read, undefined, scheduleRead);
 }
 
 const acceptToapis = () => Response.json({ id: taskId, status: "pending" });
@@ -157,7 +160,7 @@ test("durable acknowledgement resumes automatic reads without resubmitting", asy
 	expect(await latest()).toMatchObject({
 		state: "waiting",
 		nextReadAt: start + 5_000,
-		pollDeadline: start + 120_000,
+		pollDeadline: start + 300_000,
 		tracking: "automatic",
 	});
 	const restarted = await reopen(async (url, request) => {
@@ -260,11 +263,11 @@ test("automatic tracking starts with the durable acknowledgement even after a sl
 		return acceptToapis();
 	});
 	await dispatch("toapis");
-	expect(await latest()).toMatchObject({ pollDeadline: now + imageJobPollingWindowMs });
+	expect(await latest()).toMatchObject({ pollDeadline: now + imagePollWindowMs.toapis });
 	const restarted = await reopen(async () => Response.json({ id: taskId, status: "queued" }));
-	now = start + 125_000;
+	now = start + 305_000;
 	await restarted.resume();
-	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 145_000 });
+	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 325_000 });
 });
 
 test("a successful completed status can be saved after its normal read interval", async () => {
@@ -329,7 +332,7 @@ test("Retry-After survives restart, blocks Refresh and Save, and permits one sha
 	);
 });
 
-test("the persisted automatic deadline leaves a manual read on the original task", async () => {
+test("a ToAPIs image tracks automatically for 300 s, then leaves a manual read on the original task", async () => {
 	let reads = 0;
 	const read: CheckFetch = async (_url, request) => {
 		if (request.method === "POST") return acceptToapis();
@@ -340,14 +343,60 @@ test("the persisted automatic deadline leaves a manual read on the original task
 	await jobs.resume();
 	await insert();
 	await dispatch("toapis");
-	const restarted = await reopen(read);
-	now += 120_000;
+	const timers = manualTimers();
+	const restarted = await reopen(read, timers.scheduleRead);
+	now += 299_000;
 	await restarted.resume();
+	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 300_000 });
+	expect(timers.due).toHaveLength(1);
+	// The read queued at +299 s fires after the window ends and reads nothing.
+	now = start + 300_000;
+	await timers.fire();
 	expect(await latest()).toMatchObject({ tracking: "manual", canRefresh: true });
 	expect(reads).toBe(0);
 	await restarted.refresh("job");
 	expect(reads).toBe(1);
 	expect(await latest()).toMatchObject({ tracking: "manual", state: "running" });
+});
+
+test("a NULL image deadline resumes on manual Refresh with no automatic read", async () => {
+	let reads = 0;
+	const read: CheckFetch = async (_url, request) => {
+		if (request.method === "POST") return acceptToapis();
+		reads++;
+		return Response.json({ id: taskId, status: "in_progress" });
+	};
+	const jobs = makeTracking(read);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET poll_deadline=NULL WHERE id='job'`),
+	);
+	const timers = manualTimers();
+	const restarted = await reopen(read, timers.scheduleRead);
+	now += 5_000;
+	await restarted.resume();
+	expect(timers.due).toHaveLength(0);
+	expect(await latest()).toMatchObject({
+		state: "waiting",
+		tracking: "manual",
+		canRefresh: true,
+		pollDeadline: null,
+		nextReadAt: start + 5_000,
+	});
+	expect(reads).toBe(0);
+	// The store refuses an automatic read on a NULL deadline in SQL as well.
+	expect(
+		await imageJobStore(installation).reserveRead("job", "null-deadline", () => now, 1_000, true),
+	).toBeUndefined();
+	await restarted.refresh("job");
+	expect(reads).toBe(1);
+	expect(await latest()).toMatchObject({
+		tracking: "manual",
+		state: "running",
+		pollDeadline: null,
+	});
 });
 
 test("unknown status and authorization pause reads while keeping the last provider state", async () => {
@@ -817,7 +866,7 @@ test("a prior ambiguous Poyo dispatch can overlap a later wallet interval", asyn
 	await dispatch("poyo", "first");
 	const restarted = await reopen(read);
 	await restarted.resume();
-	now += imageJobPollingWindowMs;
+	now += imagePollWindowMs.poyo;
 	await insert("second", "poyo");
 	await dispatch("poyo", "second");
 	now += 2_000;
@@ -978,7 +1027,7 @@ async function insertH3(id = "h3", revision = 1, state = "submitting") {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,poll_deadline,video_terms)
 			VALUES (${id},'binding','poyo',${revision},${JSON.stringify(quote)},${state},${now},'h3-max','text-to-video',
-				${now + imageJobPollingWindowMs},'["terms"]')`),
+				${now + videoClaimWindowMs},'["terms"]')`),
 	);
 }
 
@@ -1005,7 +1054,7 @@ function manualTimers() {
 	};
 }
 
-test("accepted H3 ack records; automatic polling continues past 120 s and stops at 600 s", async () => {
+test("accepted H3 ack records; automatic polling continues past 300 s and stops at 600 s", async () => {
 	// A balance-only Poyo key: Seedream access is not required to poll H3.
 	await providerStore(installation).save("poyo", credential, now, false, 1);
 	await insertH3("h3", 2);
@@ -1032,7 +1081,8 @@ test("accepted H3 ack records; automatic polling continues past 120 s and stops 
 	});
 	const acknowledged = now;
 	await tracker.resume();
-	now = acknowledged + 130_000;
+	// Past both image windows.
+	now = acknowledged + 310_000;
 	await timers.fire();
 	expect(reads).toEqual(["https://api.poyo.ai/api/generate/status/h3_task"]);
 	expect(await latest("h3")).toMatchObject({
@@ -1366,7 +1416,7 @@ test("Jobs reads a file job's phase and slots from one snapshot", async () => {
 	await installation.use((db) =>
 		db.transaction(async (tx) => {
 			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase)
-				VALUES('file','binding','toapis',1,${JSON.stringify(quote)},'submitting','doubao-seedream-5-5',${now},${now + imageJobPollingWindowMs},'runtime','claimed')`);
+				VALUES('file','binding','toapis',1,${JSON.stringify(quote)},'submitting','doubao-seedream-5-5',${now},${now + imagePollWindowMs.toapis},'runtime','claimed')`);
 			await claimFileSlots(tx, "file", [1, 2], 2);
 			await tx.run(sql`UPDATE file_slot SET outcome='stored' WHERE job_id='file' AND position=1`);
 			await tx.run(sql`UPDATE image_job SET file_phase='uploaded' WHERE id='file'`);
@@ -1438,7 +1488,7 @@ async function insertKeyframes(id = "frames") {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,poll_deadline,business_id,video_terms)
 			VALUES (${id},'binding','toapis',1,${JSON.stringify(quote)},'submitting',${now},'seedance-2-5',
-				'first-and-last-frame-to-video',${now + imageJobPollingWindowMs},${frameBusiness},'["terms"]')`),
+				'first-and-last-frame-to-video',${now + videoClaimWindowMs},${frameBusiness},'["terms"]')`),
 	);
 }
 const frameTask = {
@@ -1584,9 +1634,20 @@ test.each([
 		await jobs.lookup("frames");
 		expect(auth).toEqual([`Bearer ${credential}`]);
 		const job = await imageJobStore(installation).get("frames");
-		if (outcome === "match")
-			expect(job).toMatchObject({ state: "running", task_id: "task_frames" });
-		else expect(job).toMatchObject({ state: "unknown", task_id: null });
+		// A recovered ToAPIs video records its image window and still tracks on the video window.
+		if (outcome === "match") {
+			expect(job).toMatchObject({
+				state: "running",
+				task_id: "task_frames",
+				submission_recorded_at: now,
+				poll_deadline: now + 300_000,
+				video_poll_deadline: now + videoJobPollingWindowMs,
+			});
+			expect(await latest("frames")).toMatchObject({
+				tracking: "automatic",
+				pollDeadline: now + videoJobPollingWindowMs,
+			});
+		} else expect(job).toMatchObject({ state: "unknown", task_id: null });
 		if (outcome !== "match")
 			expect((await latest("frames"))?.message).toContain("may still cost credits");
 		expect(posts).toBe(1);
@@ -1618,7 +1679,7 @@ async function insertEdit(id = "edit") {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,poll_deadline,business_id,video_terms,save_seconds)
 			VALUES (${id},'binding','toapis',1,${JSON.stringify(quote)},'submitting',${now},'seedance-2-5',
-				'video-edit',${now + imageJobPollingWindowMs},${editBusiness},'["terms"]',${saveSeconds})`),
+				'video-edit',${now + videoClaimWindowMs},${editBusiness},'["terms"]',${saveSeconds})`),
 	);
 }
 const editTask = {

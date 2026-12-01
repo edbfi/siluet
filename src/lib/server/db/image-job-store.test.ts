@@ -1,12 +1,17 @@
 import { expect, test } from "bun:test";
+import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Glob } from "bun";
+import { sql } from "drizzle-orm";
+import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import {
 	hasCorrelation,
+	imageJobStore,
 	isVideoJob,
 	jobCredentialAccess,
 	jobPollDeadline,
 } from "./image-job-store";
+import { openInstallation } from "./installation";
 import { videoJobPollingWindowMs } from "./video-schema";
 
 const image = {
@@ -47,6 +52,41 @@ test("jobPollDeadline uses the video window only after a durable acknowledgement
 	expect(jobPollDeadline(h3)).toBe(100 + videoJobPollingWindowMs);
 	expect(jobPollDeadline({ ...h3, task_id: null })).toBe(120_100);
 	expect(jobPollDeadline({ ...h3, submission_recorded_at: null })).toBe(120_100);
+});
+
+test("an acknowledgement re-anchors the image window on its provider: 300 s for ToAPIs, 120 s for Poyo.ai", async () => {
+	const directory = await createOwnerDirectory();
+	const installation = await openInstallation(directory);
+	try {
+		const store = imageJobStore(installation);
+		const claimed = 1_800_000_000_000;
+		const acknowledged = claimed + 7_000;
+		const deadlines: Record<string, number | null | undefined> = {};
+		for (const [provider, model] of [
+			["toapis", "doubao-seedream-5-5"],
+			["poyo", "seedream-5.5"],
+		] as const) {
+			await installation.use((db) =>
+				db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline)
+					VALUES(${provider},'binding',${provider},1,'{}','submitting',${model},${claimed},${claimed + 120_000})`),
+			);
+			expect(await store.beginDispatch(provider, provider, claimed)).toBeTruthy();
+			const recorded = await store.recordSubmission(
+				provider,
+				{ kind: "accepted", taskId: `${provider}-task` },
+				acknowledged,
+				5_000,
+			);
+			deadlines[provider] = recorded?.poll_deadline;
+		}
+		expect(deadlines).toEqual({
+			toapis: acknowledged + 300_000,
+			poyo: acknowledged + 120_000,
+		});
+	} finally {
+		await installation.close();
+		await rm(directory, { recursive: true, force: true });
+	}
 });
 
 // Grep gate: video behaviour reads isVideoJob or hasCorrelation, never a business_id

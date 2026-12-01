@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ImageJob } from "../../db/image-job-store";
+import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import { summarizeJob } from "./summary";
 
 const now = 1_000_000;
@@ -157,6 +158,30 @@ test("every video job uses the video window, retry gate and expiry wording", () 
 	expect(summarizeJob({ ...h3, model: "seedream-5.5", video_terms: null }, true, now).video).toBe(
 		false,
 	);
+});
+
+test("a ToAPIs image tracks automatically until its 300 s deadline, then shows the manual note", () => {
+	const image = {
+		...h3,
+		id: "image",
+		provider: "toapis",
+		model: "doubao-seedream-5-5",
+		operation: null,
+		video_terms: null,
+		save_seconds: null,
+		state: "running",
+		poll_deadline: 5 + imagePollWindowMs.toapis,
+	} as const;
+	const deadline = 300_005;
+	expect(summarizeJob(image, true, deadline - 1)).toMatchObject({
+		tracking: "automatic",
+		pollDeadline: deadline,
+	});
+	// Jobs shows "Automatic tracking has ended. Refresh status to check the same task." for manual.
+	expect(summarizeJob(image, true, deadline)).toMatchObject({
+		tracking: "manual",
+		canRefresh: true,
+	});
 });
 
 test("library shows one Save state in precedence order with a separate retry flag", () => {

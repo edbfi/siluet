@@ -10,7 +10,7 @@ import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { accessLine, accessQueues, type ModelAccess } from "../../../shared/providers/inventory";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
-import { imageJobPollingWindowMs } from "../../db/image-job-schema";
+import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import type { Installation } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { nextProviderStart } from "../../db/provider-gate";
@@ -210,7 +210,7 @@ export async function createSubmissionQueue(
 						typeof format === "string" ? format : undefined,
 					);
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
-						VALUES(${id},${binding},'poyo',${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imageJobPollingWindowMs},${contract})`);
+						VALUES(${id},${binding},'poyo',${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs.poyo},${contract})`);
 					return { key: saved.key };
 				},
 				{ behavior: "immediate" },
@@ -320,7 +320,7 @@ export async function createSubmissionQueue(
 									)
 								: null;
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
-					VALUES(${id},${binding},${provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${live.input.model},${live.entry.key.operation},${time + imageJobPollingWindowMs},${contract})`);
+					VALUES(${id},${binding},${provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${live.input.model},${live.entry.key.operation},${time + imagePollWindowMs[provider]},${contract})`);
 					}
 					return { key: saved.key, revision: saved.revision, deadline: time + 120_000, access };
 				},

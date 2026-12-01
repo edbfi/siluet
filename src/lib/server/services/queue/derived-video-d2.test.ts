@@ -266,6 +266,12 @@ describe.each([
 		runtime = await open();
 		const { id } = await queueOnce(options);
 		expect(await summary(id)).toMatchObject({ state: "unknown" });
+		// An unacknowledged video claim keeps its 120 s claim window.
+		expect(
+			await installation.use((db) =>
+				db.get(sql`SELECT poll_deadline-created_at AS window FROM image_job WHERE id=${id}`),
+			),
+		).toEqual({ window: 120_000 });
 		await runtime.close();
 		await installation.close();
 		installation = await openRuntimeInstallation(directory);

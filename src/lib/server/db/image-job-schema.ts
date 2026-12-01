@@ -1,5 +1,3 @@
-export const imageJobPollingWindowMs = 120_000;
-
 export const imageJobSchema = `CREATE TABLE image_job (
 	id TEXT PRIMARY KEY NOT NULL,
 	binding TEXT NOT NULL,

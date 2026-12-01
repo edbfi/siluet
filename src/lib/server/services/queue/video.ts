@@ -12,10 +12,10 @@ import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { previewVideo, type VideoRequest } from "../../../shared/video-studio/request";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import type { SeedanceBody } from "../../../shared/video-studio/seedance";
-import { imageJobPollingWindowMs } from "../../db/image-job-schema";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { nextProviderStart } from "../../db/provider-gate";
+import { videoClaimWindowMs } from "../../db/video-schema";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
@@ -231,7 +231,7 @@ export async function createVideoQueue(
 						// No blocker means the operation has a valid Save limit; the job keeps it.
 						const save = input.operation.save?.seconds ?? null;
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds)
-					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + imageJobPollingWindowMs},${business},${JSON.stringify(input.disclosures)},${save})`);
+					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(input.disclosures)},${save})`);
 						return { send, key: context.saved.key };
 					},
 					{ behavior: "immediate" },

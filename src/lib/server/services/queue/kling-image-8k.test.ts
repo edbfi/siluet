@@ -58,6 +58,8 @@ let transfers: number;
 let submit: () => Response;
 let status: () => Response;
 let media: () => Response | Promise<Response>;
+/** Automatic reads the tracker schedules; none fires unless a case runs it. */
+let scheduled: (() => Promise<void>)[];
 
 const finished = () =>
 	Response.json({
@@ -101,6 +103,7 @@ beforeEach(async () => {
 	submit = () => Response.json({ code: 200, data: { task_id: taskId } });
 	status = () => Response.json({ code: 200, data: { task_id: taskId, status: "running" } });
 	media = served("png67");
+	scheduled = [];
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
 	// A balance-verified key without the Seedream check serves every derived row.
@@ -119,7 +122,10 @@ async function open() {
 		fetch,
 		now: () => now,
 		random: () => 0,
-		scheduleRead: () => () => {},
+		scheduleRead: (read) => {
+			scheduled.push(read);
+			return () => {};
+		},
 		onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
 	});
 	const autoSave = createAutoSave(installation, {
@@ -308,6 +314,24 @@ test("refresh path: the job completes after the 120 s window, Refresh reads the 
 	expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
 	expect(transfers).toBe(1);
 	expect(posts).toHaveLength(1);
+}, 60_000);
+
+test("Poyo.ai's 120 s window holds: at 121 s the job is manual and no automatic read is scheduled or sent", async () => {
+	runtime = await open();
+	const { id } = await queueOnce();
+	const queued = scheduled.splice(0);
+	now += 121_000;
+	await runtime.jobs.resume();
+	expect(scheduled).toHaveLength(0);
+	// A read queued before the window ended reads nothing after it.
+	for (const read of queued) await read();
+	expect(reads).toBe(0);
+	expect(await summary(id)).toMatchObject({
+		state: "waiting",
+		tracking: "manual",
+		canRefresh: true,
+		pollDeadline: now - 1_000,
+	});
 }, 60_000);
 
 test("replay across restart: the same click returns the same job with no second POST", async () => {

@@ -79,7 +79,8 @@ export type JobSummary = {
 	state: JobState | "unsent";
 	createdAt: number;
 	updatedAt: number;
-	pollDeadline: number;
+	/** Null when a NULL image deadline has ended automatic reads. */
+	pollDeadline: number | null;
 	nextReadAt: number | null;
 	/** A pending provider cooldown from a skipped job or a throttled video submission. A fresh Review can queue after it. */
 	submitAfter: number | null;
@@ -328,10 +329,11 @@ export function summarizeJob(
 	}
 	if ((!message || video) && job.expires_at !== null && job.expires_at <= now)
 		message = `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
+	const deadline = jobPollDeadline(job);
 	const tracking = isReadPaused(note)
 		? "paused"
 		: isActive(job)
-			? now < jobPollDeadline(job)
+			? deadline !== null && now < deadline
 				? "automatic"
 				: "manual"
 			: "done";
@@ -362,7 +364,7 @@ export function summarizeJob(
 		state: job.skipped ? "unsent" : job.state,
 		createdAt: job.created_at,
 		updatedAt: job.updated_at ?? job.created_at,
-		pollDeadline: jobPollDeadline(job),
+		pollDeadline: deadline,
 		nextReadAt: job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null),
 		submitAfter:
 			(job.skipped === "cooldown" || (video && job.throttle)) &&

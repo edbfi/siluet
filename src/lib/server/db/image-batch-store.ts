@@ -2,8 +2,8 @@ import { sql } from "drizzle-orm";
 import { type SeedreamOperation, seedreamOperation } from "../../shared/media-catalog/registry";
 import type { ProviderId } from "../../shared/providers/connections";
 import { readFileSlots } from "./file-attempt";
-import { imageJobPollingWindowMs } from "./image-job-schema";
 import type { ImageJob } from "./image-job-store";
+import { imagePollWindowMs } from "./image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "./installation";
 import { nextProviderStart } from "./provider-gate";
 
@@ -139,7 +139,7 @@ export function imageBatchStore({ use }: Installation) {
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,model,operation,created_at,poll_deadline,
 					dispatch_started_at,batch_id,slot,attempt,wallet_open,retry_state)
 					VALUES(${jobId},'',${batch.provider},${batch.revision},${batch.quote},${batch.accepted_unknown},'submitting',${batch.model},${operation.operation},${time},
-					${time + imageJobPollingWindowMs},${time},${id},${slot},${attempt},${Number(wallet)},${watch ? "watch" : null})`);
+					${time + imagePollWindowMs[batch.provider]},${time},${id},${slot},${attempt},${Number(wallet)},${watch ? "watch" : null})`);
 						if (wallet) await markWalletOverlap(tx, time);
 						return { jobId, wallet, attempt } as const;
 					},
