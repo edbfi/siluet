@@ -241,9 +241,9 @@ The Review digest binds:
 - the price quote
 - the access evidence: snapshot check time and credential revision
 - the staged media digests
-- on a frame row, the slot roles, each frame URL's digest and the framing statement, so a changed URL invalidates Review: Queue sends nothing and the page asks for a new Review
+- on a frame row, the slot roles, each frame URL's digest and the framing statement
 
-A change to any of them, to an override or rule hash, or to the D4, Save or Gallery-size wording makes an unclaimed Review stale. A fresh click then returns `stale` with zero POSTs and zero uploads.
+The Review token also signs the submitted draft. A changed body or frame URL therefore answers `invalid` with zero POSTs, and the page asks for a new Review. Any other change, to the bindings above, to an override or rule hash, or to the D4, Save or Gallery-size wording, makes an unclaimed Review stale: a fresh click returns `stale` with zero POSTs and zero uploads.
 
 **Local files on derived edit rows.** Review also binds the operation key, the row's contract digest and a request template with ordered, typed stage slots, for example `image_urls[0..2]: staged image`. Queue validates the template before any transfer. Once the uploads return their URLs, it fills the slots and validates the full body again before the generation POST. Either failure sends no generation request. A stale consent transfers zero bytes, and an unusable upload receipt (missing, not a URI, or failing the slot's pattern) sends no generation request. Each has its own test.
 
