@@ -21,8 +21,8 @@ export type VideoComposerRow = Pick<
 	"key" | "prompt" | "fields" | "combinations" | "following"
 > & {
 	readonly cells?: ComposerCells;
-	/** A frame row's slots, without the quotes that give their roles, which the server keeps. */
-	readonly frames?: readonly Omit<FrameSlot, "quote">[];
+	/** A frame row's slot roles in order; the wires, indexes and quotes stay on the server. */
+	readonly frames?: readonly Pick<FrameSlot, "role">[];
 };
 
 /** A projection of video rows: the pinned revision, its publication time and the rows. */

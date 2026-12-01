@@ -355,6 +355,8 @@ describe("the video queue projection", () => {
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();
+			// The composer names each frame field by its role alone; the wire and index stay on the server.
+			for (const slot of entry.frames ?? []) expect(Object.keys(slot)).toEqual(["role"]);
 		}
 		const following = (model: string, operation: string) =>
 			client.rows.find(

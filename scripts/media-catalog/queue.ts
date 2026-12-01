@@ -100,7 +100,7 @@ export function renderVideoQueue(rows?: DerivedRow[]) {
 
 /**
  * A server row as the browser's composer reads it: its key, prompt, fields, combinations, offered
- * cells, a frame row's slots without their quotes, and whether it follows its starting frame. The held cells, Save limit, D4 state, fixed values, rate keys and contract digest
+ * cells, a frame row's slot roles, and whether it follows its starting frame. The held cells, Save limit, D4 state, fixed values, rate keys and contract digest
  * stay on the server; the digest was taken over the whole row.
  */
 export function composerRow({
@@ -130,8 +130,8 @@ export function composerRow({
 		fields,
 		combinations,
 		...(cells && kept.length && { cells: { fields: kept, offered } }),
-		// The composer names each frame field by its slot; the role's quote stays on the server.
-		...(frames && { frames: frames.map(({ quote: _quote, ...slot }) => slot) }),
+		// The composer names each frame field by its role; the wire, index and quote stay on the server.
+		...(frames && { frames: frames.map(({ role }) => ({ role })) }),
 		// Whether the clip follows its starting frame sets the composer's framing note.
 		...(following && { following }),
 	};
