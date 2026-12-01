@@ -351,12 +351,13 @@ describe("H3 Max frames send nothing on a refused request", () => {
 		runtime = await open();
 		const reviewed = await review();
 		if (!("token" in reviewed)) throw new Error("No Review.");
+		// A frame URL changed since Review invalidates it: Queue answers `invalid` and sends nothing.
 		for (const frames of [
 			[startUrl, "https://images.example.org/other.png"],
 			[endUrl, startUrl],
 		]) {
 			const click = parseDerivedVideoRequest(request(reviewed.token, { frames }), "submit");
-			expect(await runtime.queue.submit("owner", click as never)).not.toHaveProperty("jobId");
+			expect(await runtime.queue.submit("owner", click as never)).toEqual({ error: "invalid" });
 		}
 		const unconsented = { ...request(reviewed.token), acceptUnknown: false };
 		expect(

@@ -241,7 +241,7 @@ The Review digest binds:
 - the price quote
 - the access evidence: snapshot check time and credential revision
 - the staged media digests
-- on a frame row, the slot roles, each frame URL's digest and the framing statement, so a changed URL stales Review with zero requests
+- on a frame row, the slot roles, each frame URL's digest and the framing statement, so a changed URL invalidates Review: Queue sends nothing and the page asks for a new Review
 
 A change to any of them, to an override or rule hash, or to the D4, Save or Gallery-size wording makes an unclaimed Review stale. A fresh click then returns `stale` with zero POSTs and zero uploads.
 
