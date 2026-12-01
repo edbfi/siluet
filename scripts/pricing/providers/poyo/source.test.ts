@@ -651,7 +651,6 @@ const g8Rates: Record<string, unknown> = {
 	),
 };
 /** The 29 rates G7c adds to the published feed (catalog engine spec, "Pricing"). */
-
 const g7cRates = Object.fromEntries(
 	Object.entries(g7cFixture.rates).filter(([key]) => g7cRateKeys.includes(key)),
 ) as Readonly<Record<string, unknown>>;

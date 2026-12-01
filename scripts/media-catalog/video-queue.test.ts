@@ -237,16 +237,16 @@ describe("the video queue projection", () => {
 			"seedance-2.5-flash",
 		]);
 		// From G8 closed-absent frame rows queue too, after the same acknowledgement.
-		expect(
-			projection.rows
-				.filter(
-					(entry) =>
-						entry.d4.d4 === "closed-absent" &&
-						entry.key.operation.endsWith("video") &&
-						entry.key.operation !== "text-to-video",
-				)
-				.every((entry) => entry.key.operation.includes("frame-to-video")),
-		).toBe(true);
+		const closedAbsentOther = projection.rows.filter(
+			(entry) =>
+				entry.d4.d4 === "closed-absent" &&
+				entry.key.operation.endsWith("video") &&
+				entry.key.operation !== "text-to-video",
+		);
+		expect(closedAbsentOther.length).toBeGreaterThan(0);
+		expect(closedAbsentOther.every((entry) => entry.key.operation.includes("frame-to-video"))).toBe(
+			true,
+		);
 	});
 	test("a text-to-video row sends no references and carries its Save limit, prompt and cells", () => {
 		for (const entry of queued) {
@@ -406,7 +406,7 @@ describe("the picker with the video composer (T7)", () => {
 		// G8 reads x-server-validation for their frame operations, which the frame hold names until
 		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
 		// its reference and edit modes keep the construct.
-		// T7 queues Gemini 1.2's frame operations; its reference and edit modes keep the construct.
+		// G8 queues Gemini 1.2's frame operations; its reference and edit modes keep the construct.
 		expect(reason("gemini-omni-1.2-flash")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);

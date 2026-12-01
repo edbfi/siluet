@@ -128,7 +128,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 			"Image mode follows the starting image; do not pass `aspect_ratio`.",
 		),
 	},
-	// G8 T5: the frame rows without a ratio.
+	// The input-following frame rows without a ratio.
 	{
 		model: "h3-max-turbo",
 		operations: both,
@@ -171,7 +171,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 		},
 		auto: "Use auto when image_urls is provided; the output then follows the aspect ratio of the first frame.",
 	},
-	// G8 T6: rows whose ratio no quote or frame-mode example ties to image mode. `auto` is offered
+	// Input-following rows whose ratio no quote or frame-mode example ties to image mode. `auto` is offered
 	// only where it is quoted as following the image.
 	...(
 		[
@@ -271,7 +271,7 @@ const geminiRatio =
 	"The aspect ratio of the generated video. 16:9 is landscape, and 9:16 is portrait.";
 
 /**
- * Frame operations whose chosen ratio sets the output, each with its per-key evidence (G8 T7): the
+ * Frame operations whose chosen ratio sets the output, each with its per-key evidence (G8's explicit-ratio rows): the
  * page's frame-mode example, which sends non-empty `image_urls` with `aspect_ratio`, or the
  * OpenAPI input's field description, recorded in page-reviews.json under `ratios`.
  */
@@ -361,7 +361,7 @@ const ltx: StatedSource = {
 	accessedAt: "2026-11-27",
 	quote: "3840x2160",
 };
-// G8 T6: Flux 3's frame rows take the text model's stated frames, which classify only an over-cap
+// Flux 3's frame rows take the text model's stated frames, which classify only an over-cap
 // cell as envelope on an input-following operation.
 const flux3 = ["flux-3/text-to-video", "flux-3/image-to-video", "flux-3/first-last-frame-to-video"];
 const seedance2 = ["seedance-2"];

@@ -95,7 +95,8 @@ export function renderVideoQueue(rows?: DerivedRow[]) {
 
 /**
  * A server row as the browser's composer reads it: its key, prompt, fields, combinations, offered
- * cells, a frame row's slot roles, and whether it follows its starting frame. The held cells, Save limit, D4 state, fixed values, rate keys and contract digest
+ * cells, a frame row's slot roles, and whether it follows its starting frame. The held cells,
+ * Save limit, D4 state, fixed values, rate keys and contract digest
  * stay on the server; the digest was taken over the whole row.
  */
 export function composerRow({

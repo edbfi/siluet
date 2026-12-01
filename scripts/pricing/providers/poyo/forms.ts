@@ -1282,12 +1282,12 @@ const frameScoped: readonly [
 	operations: readonly FrameOperation[],
 	sibling?: string,
 ][] = [
-	// T5: the input-following rows without a ratio.
+	// The input-following frame rows without a ratio.
 	["h3-max-turbo", both],
 	["pixverse-v6-max", first],
 	["kling-4.0-flash", first],
 	["seedance-2.5-flash", both],
-	// T6: the input-following rows with a ratio.
+	// The input-following frame rows with a ratio.
 	["flux-3-max/image-to-video", both, "flux-3-max/text-to-video"],
 	["flux-3/image-to-video", first, "flux-3/text-to-video"],
 	["flux-3/first-last-frame-to-video", last, "flux-3/text-to-video"],
@@ -1301,7 +1301,7 @@ const frameScoped: readonly [
 	["veo3.1-quality", last],
 	["seedance-2", first],
 	["seedance-2-fast", both],
-	// T7: the explicit-ratio rows.
+	// The explicit-ratio frame rows.
 	["gemini-omni-1.1-flash", both],
 	["gemini-omni-1.2-flash", both],
 	["seedance-1.5-pro", both],
