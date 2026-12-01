@@ -274,6 +274,11 @@ export type ReviewedRule = {
 	readonly maximum?: number;
 	/** A shorter length, in code points, the rule states for its operations (G8). */
 	readonly maxLength?: number;
+	/**
+	 * The exact item count the rule states for an array frame wire on its operations (G8). It must
+	 * equal the slots the row's role note types on that wire.
+	 */
+	readonly items?: number;
 	/** The state of the values beyond the listed set, such as custom sizes, until qualified. */
 	readonly custom?: {
 		readonly state: "pending" | "unknown";

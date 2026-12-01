@@ -1348,7 +1348,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7", "G8"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -1378,6 +1378,7 @@ export function qualifierProblems({
 	notes = reviewedReferenceNotes,
 	operations = ledgerOperations(),
 	rules = reviewedRules,
+	roleNotes = frameRoleNotes,
 }: {
 	entries?: readonly CatalogEntry[];
 	openapi?: Pick<RowSources, "models" | "schemas">;
@@ -1388,6 +1389,7 @@ export function qualifierProblems({
 	/** Each documented ID's operations, as the ledger lists them. */
 	operations?: Readonly<Record<string, readonly string[]>>;
 	rules?: readonly ReviewedRule[];
+	roleNotes?: readonly FrameRoleNote[];
 } = {}) {
 	const catalogSha = new Map(
 		entries.map((entry) => [entry.model_id, sha256(canonicalJson(entry.input_schema))]),
@@ -1447,6 +1449,7 @@ export function qualifierProblems({
 						notes,
 						operations,
 						rules,
+						roleNotes,
 					}),
 				);
 		}
@@ -1469,6 +1472,7 @@ type DispositionContext = {
 	notes: readonly ReferenceNote[];
 	operations: Readonly<Record<string, readonly string[]>>;
 	rules: readonly ReviewedRule[];
+	roleNotes: readonly FrameRoleNote[];
 };
 
 /** Why one disposition does not resolve its qualifier, if it does not. */
@@ -1488,6 +1492,7 @@ function dispositionProblems(
 		notes,
 		operations,
 		rules,
+		roleNotes,
 	}: DispositionContext,
 ): string[] {
 	const problems: string[] = [];
@@ -1509,6 +1514,10 @@ function dispositionProblems(
 			)
 				problems.push(
 					`${label} ${path}: no ${source} rule states the clause for ${ruledModels.join(", ")}`,
+				);
+			else if (rule.items !== undefined && rule.field)
+				problems.push(
+					...itemProblems(rule, rule.items, rule.field, { label, path, catalogSha, roleNotes }),
 				);
 		}
 		return problems;
@@ -1555,6 +1564,41 @@ function dispositionProblems(
 				`${label} ${path}: ${model} has no exclusion quoting ${JSON.stringify(disposition.quote)}`,
 			);
 	}
+	return problems;
+}
+
+/**
+ * Whether a rule's exact item count on a frame wire equals the slots each bound model's role note
+ * types on that wire, for each frame operation the rule binds (G8).
+ */
+function itemProblems(
+	rule: ReviewedRule,
+	items: number,
+	wire: string,
+	{
+		label,
+		path,
+		catalogSha,
+		roleNotes,
+	}: Pick<DispositionContext, "label" | "path" | "catalogSha" | "roleNotes">,
+) {
+	const problems: string[] = [];
+	for (const model of rule.models ?? [rule.model])
+		for (const operation of (rule.operations ?? []).filter(isFrameOperation)) {
+			const typed = roleNotes
+				.filter(
+					(note) =>
+						note.model === model &&
+						note.operation === operation &&
+						note.schemaSha256 === catalogSha.get(model),
+				)
+				.flatMap((note) => note.slots)
+				.filter((slot) => slot.wire === wire).length;
+			if (typed !== items)
+				problems.push(
+					`${label} ${path}: ${model} ${operation} has ${typed} ${wire} slot${typed === 1 ? "" : "s"} in its role note, not ${items}`,
+				);
+		}
 	return problems;
 }
 

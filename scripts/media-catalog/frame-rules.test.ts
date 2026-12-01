@@ -2,8 +2,10 @@
 // and a stale-hash fixture, and the single-value frame enums coverage no longer counts.
 import { describe, expect, test } from "bun:test";
 import ledger from "../../docs/media-catalog.v1.json";
+import { frameRoleNotes } from "../../src/lib/shared/media-catalog/frame-role-notes";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import {
+	qualifierDispositions,
 	type ReviewedFieldExclusion,
 	type ReviewedOverride,
 	reviewedFieldExclusions,
@@ -19,6 +21,7 @@ import {
 	type LedgerRow,
 	narrowedDomain,
 	pinned,
+	qualifierProblems,
 	type RowSources,
 	staleBindings,
 } from "./derive";
@@ -36,6 +39,7 @@ const option = (model: string, field: string) => {
 	if (!found) throw new Error(`${model} ${field}`);
 	return found;
 };
+const fluxHash = "aed6ace1167e8e0ca5b9b7d6ef919d925c7bc992e64dc8bbccbe963dde13a95c";
 const ff = "first-frame-to-video";
 const flf = "first-and-last-frame-to-video";
 const ledgerRow = (model: string) =>
@@ -260,6 +264,59 @@ describe("frame rules", () => {
 			minimum: 2,
 			maximum: 15,
 		});
+	});
+
+	test("Flux 3's count clause: one image for its first frame, two for its first and last, as its role notes type", () => {
+		const flux = [
+			["flux-3/image-to-video", ff, 1],
+			["flux-3/first-last-frame-to-video", flf, 2],
+		] as const;
+		const urls = (count: number) =>
+			Array.from({ length: count }, (_, i) => `https://e.test/${i}.png`);
+		for (const [model, operation, count] of flux)
+			for (const source of ["catalog", "rest"]) {
+				const rule = frameRule(`${model}-image-urls-${source}`);
+				expect([rule.model, rule.operations, rule.field, rule.items]).toEqual([
+					model,
+					[operation],
+					"image_urls",
+					count,
+				]);
+				expect(rule.check(urls(count), {})).toBeNull();
+				expect(rule.check(urls(3 - count), {})).not.toBeNull();
+			}
+		const dispositions = qualifierDispositions.filter(
+			(entry) => entry.schemaSha256 === fluxHash && entry.path === "properties/image_urls",
+		);
+		expect(
+			dispositions.map((entry) => `${entry.operations?.join(",")} ${entry.applies.to}`).sort(),
+		).toEqual([
+			`${flf} ruled`,
+			`${ff} ruled`,
+			"text-to-video,positioned-keyframes-to-video,video-extension every-model",
+		]);
+		expect(qualifierProblems()).toEqual([]);
+		// A rule whose count its role note does not type is a problem, as is a missing note.
+		const i2v = frameRule("flux-3/image-to-video-image-urls-rest");
+		expect(
+			qualifierProblems({
+				rules: reviewedRules.map((rule) => (rule === i2v ? { ...rule, items: 2 } : rule)),
+			}),
+		).toEqual([
+			`catalog+rest ${fluxHash.slice(0, 12)} properties/image_urls: flux-3/image-to-video ${ff} has 1 image_urls slot in its role note, not 2`,
+		]);
+		expect(
+			qualifierProblems({
+				roleNotes: frameRoleNotes.filter(
+					(note) => note.model !== "flux-3/first-last-frame-to-video",
+				),
+			}),
+		).toEqual(
+			["catalog", "rest"].map(
+				() =>
+					`catalog+rest ${fluxHash.slice(0, 12)} properties/image_urls: flux-3/first-last-frame-to-video ${flf} has 0 image_urls slots in its role note, not 2`,
+			),
+		);
 	});
 
 	test("each frame rule fails on a changed quote and is stale on a changed hash", () => {

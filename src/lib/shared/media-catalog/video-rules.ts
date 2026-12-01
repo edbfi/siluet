@@ -15,6 +15,7 @@ const flf = "first-and-last-frame-to-video";
 const frames = [ff, flf] as const;
 const veo = "e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86";
 const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f7b841";
+const flux3 = "aed6ace1167e8e0ca5b9b7d6ef919d925c7bc992e64dc8bbccbe963dde13a95c";
 const wan27 = "46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919";
 const seedance2 = "ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0";
 const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6fc1";
@@ -268,6 +269,36 @@ export const videoRules: readonly ReviewedRule[] = [
 			maximum: 10,
 		},
 	]),
+	// G8: Flux 3's shared `image_urls` states each frame ID's count; the role notes type the slots.
+	...(
+		[
+			["flux-3/image-to-video", ff, 1, "provide exactly 1 image for flux-3/image-to-video"],
+			[
+				"flux-3/first-last-frame-to-video",
+				flf,
+				2,
+				"exactly 2 ordered images for flux-3/first-last-frame-to-video",
+			],
+		] as const
+	).flatMap(([model, operation, items, quote]) =>
+		sources.map(
+			(source): ReviewedRule => ({
+				id: `${model}-image-urls-${source}`,
+				model,
+				operations: [operation],
+				source,
+				schemaSha256: flux3,
+				field: "image_urls",
+				constructs: [],
+				quote,
+				check: (value) =>
+					Array.isArray(value) && value.length === items
+						? null
+						: `must hold exactly ${items} image${items === 1 ? "" : "s"}`,
+				items,
+			}),
+		),
+	),
 ];
 
 /**

@@ -274,13 +274,22 @@ describe("holds", () => {
 });
 
 describe("qualifiers on shared schemas", () => {
-	test('the reviewed dispositions leave no problem and no later(…, "G7")', () => {
+	test('the reviewed dispositions leave no problem and no later(…, "G7") or later(…, "G8")', () => {
 		expect(qualifierProblems()).toEqual([]);
 		expect(
 			qualifierDispositions.filter(
-				(entry) => entry.applies.to === "slice" && entry.applies.slice === "G7",
+				(entry) => entry.applies.to === "slice" && ["G7", "G8"].includes(entry.applies.slice),
 			),
 		).toEqual([]);
+	});
+	test("a disposition waiting for G8 is a problem, since G8 has landed", () => {
+		const [first] = qualifierDispositions;
+		const waiting = { ...first, applies: { to: "slice" as const, slice: "G8", reason: "x" } };
+		expect(
+			qualifierProblems({
+				dispositions: qualifierDispositions.map((entry) => (entry === first ? waiting : entry)),
+			}).some((problem) => problem.endsWith("waits for G8, which has landed: resolve it")),
+		).toBe(true);
 	});
 	const veo = qualifierDispositions.filter(
 		(entry) => entry.path === "properties/duration" && entry.quote === "supports 8 seconds only",
@@ -306,11 +315,14 @@ describe("qualifiers on shared schemas", () => {
 				),
 			),
 		).not.toEqual([]);
-		const g8 = veo.find((entry) => entry.applies.to === "slice" && entry.applies.slice === "G8");
+		const frames = veo.find(
+			(entry) => entry.applies.to === "slice" && entry.applies.slice === "question 11",
+		);
+		expect(frames).toBeDefined();
 		expect(
 			check(
 				veo.map((entry) =>
-					entry === g8 ? { ...g8, operations: ["first-frame-to-video"] } : entry,
+					entry === frames ? { ...frames, operations: ["first-frame-to-video"] } : entry,
 				),
 			),
 		).not.toEqual([]);
