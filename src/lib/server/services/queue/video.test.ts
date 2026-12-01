@@ -265,10 +265,13 @@ test("one durable claim binds the eligible key, exact terms and transient draft 
 			expect(key).toBe("video-only");
 			if (send.provider !== "toapis") throw new Error("Expected a ToAPIs target.");
 			expect(send.body.prompt).toBe("Rotate https://private.test/?secret");
-			expect(await imageJobStore(db).get(id)).toMatchObject({
+			const claimed = await imageJobStore(db).get(id);
+			expect(claimed).toMatchObject({
 				business_id: send.business,
 				operation: seedanceOperation.key.operation,
 			});
+			// A video claim keeps 120 s until its acknowledgement starts the video window.
+			expect((claimed?.poll_deadline ?? 0) - (claimed?.created_at ?? 0)).toBe(120_000);
 		},
 		undefined,
 		() => now,

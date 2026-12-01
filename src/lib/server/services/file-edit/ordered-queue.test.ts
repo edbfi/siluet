@@ -175,6 +175,30 @@ for (const provider of ["poyo", "toapis"] as const)
 		expect(h.uploads).toHaveLength(2);
 	});
 
+for (const [provider, window] of [
+	["poyo", 120_000],
+	["toapis", 300_000],
+] as const)
+	test(`${provider}: a file claim and its acknowledgement record the ${window / 1000} s image window`, async () => {
+		const release = Promise.withResolvers<void>();
+		const h = await harness(provider, { hold: release.promise });
+		const { click } = await h.review(h.request([await h.stage(1)]));
+		const queued = await h.queue.submit(owner, click);
+		if (!("jobId" in queued)) throw new Error(JSON.stringify(queued));
+		const windows = () =>
+			h.db.use((db) =>
+				db.get(sql`SELECT poll_deadline-created_at AS claim,
+					poll_deadline-submission_recorded_at AS acknowledged FROM image_job WHERE id=${queued.jobId}`),
+			);
+		const claimed = await windows();
+		h.advance(3_000);
+		release.resolve();
+		await Promise.all(h.settled);
+		expect(claimed).toEqual({ claim: window, acknowledged: null });
+		expect(await imageJobStore(h.db).get(queued.jobId)).toMatchObject({ state: "waiting" });
+		expect(await windows()).toMatchObject({ acknowledged: window });
+	});
+
 test("a file over Poyo.ai's limit is refused at Review and Queue with its position and no call", async () => {
 	const h = await harness("poyo");
 	const big = new Uint8Array(10_000_001);

@@ -135,6 +135,29 @@ test("a claimed Poyo.ai image job stores its recoverable contract; a ToAPIs job 
 	});
 });
 
+test("each claim records its provider's image window: 300 s for ToAPIs, 120 s for Poyo.ai", async () => {
+	const api = await queue();
+	const windows: Record<string, number | undefined> = {};
+	for (const provider of ["poyo", "toapis"] as const) {
+		const input = makeInput(provider);
+		const reviewed = await api.review("owner", input);
+		if (!("token" in reviewed)) throw new Error("Expected Review");
+		const claimed = await api.submit("owner", {
+			...input,
+			token: reviewed.token,
+			acceptUnknown: true,
+		});
+		if (!("jobId" in claimed)) throw new Error(`Expected a ${provider} claim`);
+		const row = await db.use((conn) =>
+			conn.get<{ window: number }>(
+				sql`SELECT poll_deadline-created_at AS window FROM image_job WHERE id=${claimed.jobId}`,
+			),
+		);
+		windows[provider] = row?.window;
+	}
+	expect(windows).toEqual({ poyo: 120_000, toapis: 300_000 });
+});
+
 test("a legacy generation body with ignored fields can replay only an authenticated existing claim", async () => {
 	const api = await queue();
 	const input = makeInput();
@@ -999,11 +1022,16 @@ describe("derived text-to-image rows", () => {
 		if (!("jobId" in claimed)) throw new Error(`Expected a claim, got ${JSON.stringify(claimed)}`);
 		expect(sent).toEqual([{ key: "fixture-poyo", request: input.request }]);
 		const job = await db.use((conn) =>
-			conn.get<{ model: string; operation: string; contract: string }>(
-				sql`SELECT model, operation, contract FROM image_job WHERE id=${claimed.jobId}`,
+			conn.get<{ model: string; operation: string; contract: string; window: number }>(
+				sql`SELECT model, operation, contract, poll_deadline-created_at AS window FROM image_job WHERE id=${claimed.jobId}`,
 			),
 		);
-		expect(job).toMatchObject({ model: "seedream-4.5", operation: "text-to-image" });
+		// A derived Poyo.ai claim keeps the 120 s image window.
+		expect(job).toMatchObject({
+			model: "seedream-4.5",
+			operation: "text-to-image",
+			window: 120_000,
+		});
 		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 			operationKey: rowOf("seedream-4.5").key,
 			rowDigest: rowOf("seedream-4.5").contract,

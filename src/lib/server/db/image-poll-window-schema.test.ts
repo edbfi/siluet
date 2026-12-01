@@ -224,12 +224,12 @@ test("after the upgrade the CHECK accepts exactly 120 s or 300 s from the job's 
 				state: "waiting",
 				task_id: "late-task",
 				submission_recorded_at: later,
-				poll_deadline: later + 120_000,
+				poll_deadline: later + 300_000,
 			});
 			await run(
-				sql`UPDATE image_job SET poll_deadline=submission_recorded_at+300000 WHERE id='toapis-unknown'`,
+				sql`UPDATE image_job SET poll_deadline=submission_recorded_at+120000 WHERE id='toapis-unknown'`,
 			);
-			expect(await deadline("toapis-unknown")).toEqual({ poll_deadline: later + 300_000 });
+			expect(await deadline("toapis-unknown")).toEqual({ poll_deadline: later + 120_000 });
 		} finally {
 			await upgraded.close();
 		}

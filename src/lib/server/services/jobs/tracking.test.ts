@@ -160,7 +160,7 @@ test("durable acknowledgement resumes automatic reads without resubmitting", asy
 	expect(await latest()).toMatchObject({
 		state: "waiting",
 		nextReadAt: start + 5_000,
-		pollDeadline: start + 120_000,
+		pollDeadline: start + 300_000,
 		tracking: "automatic",
 	});
 	const restarted = await reopen(async (url, request) => {
@@ -265,9 +265,9 @@ test("automatic tracking starts with the durable acknowledgement even after a sl
 	await dispatch("toapis");
 	expect(await latest()).toMatchObject({ pollDeadline: now + imagePollWindowMs.toapis });
 	const restarted = await reopen(async () => Response.json({ id: taskId, status: "queued" }));
-	now = start + 125_000;
+	now = start + 305_000;
 	await restarted.resume();
-	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 145_000 });
+	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 325_000 });
 });
 
 test("a successful completed status can be saved after its normal read interval", async () => {
@@ -332,7 +332,7 @@ test("Retry-After survives restart, blocks Refresh and Save, and permits one sha
 	);
 });
 
-test("the persisted automatic deadline leaves a manual read on the original task", async () => {
+test("a ToAPIs image tracks automatically for 300 s, then leaves a manual read on the original task", async () => {
 	let reads = 0;
 	const read: CheckFetch = async (_url, request) => {
 		if (request.method === "POST") return acceptToapis();
@@ -343,9 +343,15 @@ test("the persisted automatic deadline leaves a manual read on the original task
 	await jobs.resume();
 	await insert();
 	await dispatch("toapis");
-	const restarted = await reopen(read);
-	now += 120_000;
+	const timers = manualTimers();
+	const restarted = await reopen(read, timers.scheduleRead);
+	now += 299_000;
 	await restarted.resume();
+	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 300_000 });
+	expect(timers.due).toHaveLength(1);
+	// The read queued at +299 s fires after the window ends and reads nothing.
+	now = start + 300_000;
+	await timers.fire();
 	expect(await latest()).toMatchObject({ tracking: "manual", canRefresh: true });
 	expect(reads).toBe(0);
 	await restarted.refresh("job");
@@ -1044,7 +1050,7 @@ function manualTimers() {
 	};
 }
 
-test("accepted H3 ack records; automatic polling continues past 120 s and stops at 600 s", async () => {
+test("accepted H3 ack records; automatic polling continues past 300 s and stops at 600 s", async () => {
 	// A balance-only Poyo key: Seedream access is not required to poll H3.
 	await providerStore(installation).save("poyo", credential, now, false, 1);
 	await insertH3("h3", 2);
@@ -1071,7 +1077,8 @@ test("accepted H3 ack records; automatic polling continues past 120 s and stops 
 	});
 	const acknowledged = now;
 	await tracker.resume();
-	now = acknowledged + 130_000;
+	// Past both image windows.
+	now = acknowledged + 310_000;
 	await timers.fire();
 	expect(reads).toEqual(["https://api.poyo.ai/api/generate/status/h3_task"]);
 	expect(await latest("h3")).toMatchObject({
@@ -1623,9 +1630,20 @@ test.each([
 		await jobs.lookup("frames");
 		expect(auth).toEqual([`Bearer ${credential}`]);
 		const job = await imageJobStore(installation).get("frames");
-		if (outcome === "match")
-			expect(job).toMatchObject({ state: "running", task_id: "task_frames" });
-		else expect(job).toMatchObject({ state: "unknown", task_id: null });
+		// A recovered ToAPIs video records its image window and still tracks on the video window.
+		if (outcome === "match") {
+			expect(job).toMatchObject({
+				state: "running",
+				task_id: "task_frames",
+				submission_recorded_at: now,
+				poll_deadline: now + 300_000,
+				video_poll_deadline: now + videoJobPollingWindowMs,
+			});
+			expect(await latest("frames")).toMatchObject({
+				tracking: "automatic",
+				pollDeadline: now + videoJobPollingWindowMs,
+			});
+		} else expect(job).toMatchObject({ state: "unknown", task_id: null });
 		if (outcome !== "match")
 			expect((await latest("frames"))?.message).toContain("may still cost credits");
 		expect(posts).toBe(1);
