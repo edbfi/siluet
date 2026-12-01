@@ -2,6 +2,7 @@
 // Seedance's ToAPIs keyframe copy (keyframes.ts) names another provider's terms and is not reused.
 import { parseReferenceUrl } from "../image-studio/references";
 import type { FrameRole, FrameSlot } from "../media-catalog/frame-roles";
+import type { QueueRow } from "../media-catalog/queue-row";
 
 /** What the composer, Review, the request preview and Jobs call each frame. */
 export const poyoFrameLabels: Readonly<Record<FrameRole, string>> = {
@@ -12,6 +13,20 @@ export const poyoFrameLabels: Readonly<Record<FrameRole, string>> = {
 /** The hint under each frame field: the URL rule, and that Siluet never opens the link. */
 export const poyoFrameHint =
 	"Public HTTP or HTTPS image URL. Siluet sends it to Poyo.ai exactly as entered and never opens it.";
+
+/**
+ * The composer's framing note under a frame row's fields. An input-following row's clip follows
+ * its starting frame, and with a ratio Review states which sets the shape at the chosen value; an
+ * explicit-ratio row's chosen ratio sets it.
+ */
+export function poyoFrameNote(
+	row: Pick<QueueRow, "following"> & { readonly fields: readonly { readonly wire: string }[] },
+) {
+	if (!row.following) return "The chosen ratio sets this clip's shape.";
+	return row.fields.some(({ wire }) => wire === "aspect_ratio")
+		? "Review states what sets this clip's framing."
+		: "Framing follows the starting frame.";
+}
 
 /** Why one frame value cannot be sent, or null. Nothing is fetched. */
 export function poyoFrameProblem(role: FrameRole, value: string): string | null {

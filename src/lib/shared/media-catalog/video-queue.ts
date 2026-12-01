@@ -16,7 +16,10 @@ export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {
 };
 
 /** A derived video row, as the video composer reads it: with its frame slots on a frame row. */
-export type VideoComposerRow = Pick<VideoQueueRow, "key" | "prompt" | "fields" | "combinations"> & {
+export type VideoComposerRow = Pick<
+	VideoQueueRow,
+	"key" | "prompt" | "fields" | "combinations" | "following"
+> & {
 	readonly cells?: ComposerCells;
 	/** A frame row's slots, without the quotes that give their roles, which the server keeps. */
 	readonly frames?: readonly Omit<FrameSlot, "quote">[];

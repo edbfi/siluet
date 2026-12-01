@@ -47,7 +47,11 @@ import {
 	keyframeAcceptance,
 	roleHints,
 } from "#lib/shared/video-studio/keyframes.ts";
-import { poyoFrameHint, poyoFrameLabels } from "#lib/shared/video-studio/poyo-frames.ts";
+import {
+	poyoFrameHint,
+	poyoFrameLabels,
+	poyoFrameNote,
+} from "#lib/shared/video-studio/poyo-frames.ts";
 import {
 	promptEnvelope,
 	promptProblem,
@@ -657,9 +661,7 @@ const frame = css({
 								errors={derivedFrameErrors}
 								labels={poyoFrameLabels}
 								hints={{ start: poyoFrameHint, end: poyoFrameHint }}
-								note={derivedRow.fields.some(({ wire }) => wire === "aspect_ratio")
-									? "Review states what sets this clip's framing."
-									: "Framing follows the starting frame."}
+								note={poyoFrameNote(derivedRow)}
 							/>
 						{/if}
 						<DerivedVideoFields

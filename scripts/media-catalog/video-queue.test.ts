@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
-import type { VideoQueueRow } from "../../src/lib/shared/media-catalog/video-queue";
+import type {
+	VideoComposerRow,
+	VideoQueueRow,
+} from "../../src/lib/shared/media-catalog/video-queue";
 import {
 	createDerivedVideoDraft,
 	selectableValue,
@@ -342,13 +345,24 @@ describe("the video queue projection", () => {
 		expect(client.rows).toEqual(server.rows.map(composerRow));
 		for (const entry of client.rows) {
 			// A frame row also carries its slots, which the composer names its frame fields by (G8).
+			// An input-following frame row says so, which sets the composer's framing note.
 			expect(Object.keys(entry).sort()).toEqual(
-				["cells", "combinations", "fields", "frames", "key", "prompt"].filter(
-					(name) => (name !== "cells" || entry.cells) && (name !== "frames" || entry.frames),
+				["cells", "combinations", "fields", "following", "frames", "key", "prompt"].filter(
+					(name) =>
+						(name !== "cells" || entry.cells) &&
+						(name !== "frames" || entry.frames) &&
+						(name !== "following" || entry.following),
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();
 		}
+		const following = (model: string, operation: string) =>
+			client.rows.find(
+				(entry: VideoComposerRow) => entry.key.model === model && entry.key.operation === operation,
+			)?.following;
+		expect(following("seedance-2", "first-frame-to-video")).toBe(true);
+		expect(following("seedance-2", "first-and-last-frame-to-video")).toBeUndefined();
+		expect(following("gemini-omni-1.2-flash", "first-frame-to-video")).toBeUndefined();
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);
