@@ -151,9 +151,18 @@ describe("frame slots come from reviewed role notes", () => {
 			// A note on another hash binds no row, so it neither types a slot nor passes the stale check.
 			expect(swap(stale).frames?.[note.operation]).toBeUndefined();
 			expect(
-				staleBindings(rows, undefined, undefined, undefined, undefined, undefined, undefined, [
-					stale,
-				]),
+				staleBindings(
+					rows,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					undefined,
+					[stale],
+					[],
+					[],
+				),
 			).toEqual([`${note.model} ${note.operation} (frame role note)`]);
 		}
 		expect(staleBindings(rows)).toEqual([]);
@@ -165,9 +174,18 @@ describe("frame slots come from reviewed role notes", () => {
 		const moved = { ...pixverse, page: { ...pixverse.page, sha256: "1".repeat(64) } };
 		expect(() => derive("pixverse-v6-max", [moved])).toThrow("pinned review lacks");
 		expect(
-			staleBindings(rows, undefined, undefined, undefined, undefined, undefined, undefined, [
-				moved,
-			]),
+			staleBindings(
+				rows,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				[moved],
+				[],
+				[],
+			),
 		).toEqual(["pixverse-v6-max first-frame-to-video (frame role note)"]);
 	});
 

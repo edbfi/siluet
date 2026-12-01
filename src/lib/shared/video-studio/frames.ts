@@ -258,8 +258,91 @@ export const inputFollowing: readonly InputFollowing[] = [
 	),
 ];
 
-/** Frame operations whose chosen ratio sets the output, each with its per-key evidence. */
-export const explicitRatios: readonly ExplicitRatio[] = [];
+const modelPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
+	kind: "page",
+	url: `https://poyo.ai/models/${slug}/llms.txt`,
+	accessedAt: "2026-11-30",
+	sha256,
+	quote,
+});
+const last = ["first-and-last-frame-to-video"];
+const geminiRatio =
+	"The aspect ratio of the generated video. 16:9 is landscape, and 9:16 is portrait.";
+
+/**
+ * Frame operations whose chosen ratio sets the output, each with its per-key evidence (G8 T7): the
+ * page's frame-mode example, which sends non-empty `image_urls` with `aspect_ratio`, or the
+ * OpenAPI input's field description, recorded in page-reviews.json under `ratios`.
+ */
+export const explicitRatios: readonly ExplicitRatio[] = [
+	{
+		model: "gemini-omni-1.1-flash",
+		operations: last,
+		source: modelPage(
+			"gemini-omni-1-1-flash",
+			"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
+			"First and last frame video:",
+		),
+	},
+	{
+		model: "gemini-omni-1.1-flash",
+		operations: first,
+		source: {
+			kind: "schema",
+			source: "rest",
+			field: "aspect_ratio",
+			sha256: "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d",
+			quote: geminiRatio,
+		},
+	},
+	{
+		model: "gemini-omni-1.2-flash",
+		operations: last,
+		source: modelPage(
+			"gemini-omni-1-2-flash",
+			"4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652",
+			"First and last frame video:",
+		),
+	},
+	{
+		model: "gemini-omni-1.2-flash",
+		operations: first,
+		source: {
+			kind: "schema",
+			source: "rest",
+			field: "aspect_ratio",
+			sha256: "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba",
+			quote: geminiRatio,
+		},
+	},
+	{
+		model: "seedance-1.5-pro",
+		operations: last,
+		source: modelPage(
+			"seedance-1-5-pro",
+			"21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a",
+			"Full Example:",
+		),
+	},
+	{
+		model: "seedance-1.5-pro",
+		operations: first,
+		source: modelPage(
+			"seedance-1-5-pro",
+			"21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a",
+			"Seedance 1.5 Pro Image-to-Video:",
+		),
+	},
+	{
+		model: "seedance-2",
+		operations: last,
+		source: modelPage(
+			"seedance-2",
+			"e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545",
+			"Seedance 2 First and Last Frame:",
+		),
+	},
+];
 
 const bfl: StatedSource = {
 	url: "https://docs.bfl.ml/flux_3/flux3_video.md",

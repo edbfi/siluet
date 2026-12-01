@@ -669,7 +669,12 @@
 				"problems": [],
 				"frames": []
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `first_last_frames-8ab2d99e2eb4f606.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `first_last_frames-8ab2d99e2eb4f606.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
+			"ratios": {
+				"gemini-omni-1.1-flash": {
+					"first-and-last-frame-to-video": "First and last frame video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.1-flash\",\n  \"input\": {\n    \"prompt\": \"Create a smooth cinematic transition between the two frames\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.webp\",\n      \"https://example.com/last-frame.webp\"\n    ],\n    \"resolution\": \"1080p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt",
@@ -688,7 +693,12 @@
 				"problems": [],
 				"frames": []
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `balloon_first_last_frames-a729878aa2716a74.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `balloon_first_last_frames-a729878aa2716a74.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
+			"ratios": {
+				"gemini-omni-1.2-flash": {
+					"first-and-last-frame-to-video": "First and last frame video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.2-flash\",\n  \"input\": {\n    \"prompt\": \"Create a smooth cinematic transition between the two frames\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.webp\",\n      \"https://example.com/last-frame.webp\"\n    ],\n    \"resolution\": \"1080p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/kling-4-0-flash/llms.txt",
@@ -761,7 +771,13 @@
 				"problems": [],
 				"frames": []
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `crying-man-fal-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `crying-man-fal-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+			"ratios": {
+				"seedance-1.5-pro": {
+					"first-frame-to-video": "Seedance 1.5 Pro Image-to-Video:\n\n```json\n{\n  \"model\": \"seedance-1.5-pro\",\n  \"input\": {\n    \"prompt\": \"slow zoom, sunset glow\",\n    \"image_urls\": [\n      \"https://example.com/image.jpg\"\n    ],\n    \"aspect_ratio\": \"16:9\",\n    \"resolution\": \"720p\",\n    \"duration\": 4,\n    \"fixed_lens\": false,\n    \"generate_audio\": true\n  }\n}\n```",
+					"first-and-last-frame-to-video": "Full Example:\n\n```json\n{\n  \"model\": \"seedance-1.5-pro\",\n  \"input\": {\n    \"prompt\": \"slow zoom over a futuristic city at sunset, cinematic lighting\",\n    \"aspect_ratio\": \"16:9\",\n    \"resolution\": \"720p\",\n    \"duration\": 4,\n    \"fixed_lens\": false,\n    \"generate_audio\": true,\n    \"image_urls\": [\n      \"https://example.com/first-frame.jpg\",\n      \"https://example.com/last-frame.jpg\"\n    ]\n  }\n}\n```"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
@@ -785,7 +801,12 @@
 				"problems": [],
 				"frames": []
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `seedance-2-douro-example.mp4`, on another host, whose name states no mode; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `seedance-2-douro-example.mp4`, on another host, whose name states no mode; no text-mode sentence promises several outputs.",
+			"ratios": {
+				"seedance-2": {
+					"first-and-last-frame-to-video": "Seedance 2 First and Last Frame:\n\n```json\n{\n  \"model\": \"seedance-2\",\n  \"input\": {\n    \"prompt\": \"A smooth transition from sunrise to golden afternoon over a mountain lake\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.jpg\",\n      \"https://example.com/last-frame.jpg\"\n    ],\n    \"aspect_ratio\": \"16:9\",\n    \"resolution\": \"720p\",\n    \"duration\": 10,\n    \"generate_audio\": false\n  }\n}\n```"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/seedance-2-mini/llms.txt",

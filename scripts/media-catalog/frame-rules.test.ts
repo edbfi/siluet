@@ -111,6 +111,8 @@ describe("frame narrowings", () => {
 					pinned.pages,
 					[],
 					[],
+					[],
+					[],
 				),
 			).toEqual([`${target.model} ${target.field}`]);
 		}
@@ -164,6 +166,8 @@ describe("frame narrowings", () => {
 					pinned.pages,
 					[],
 					[],
+					[],
+					[],
 				),
 			).toEqual([`${target.model} ${target.field}`]);
 		}
@@ -186,7 +190,7 @@ describe("frame narrowings", () => {
 				overrides: (pinned.overrides ?? []).map((entry) => (entry === target ? moved : entry)),
 			}),
 		).toThrow("pinned review lacks");
-		expect(staleBindings(rows, [moved], [], [], [], pinned.pages, [], [])).toEqual([
+		expect(staleBindings(rows, [moved], [], [], [], pinned.pages, [], [], [], [])).toEqual([
 			"seedance-2.5 aspect_ratio (page https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md)",
 		]);
 	});
@@ -278,6 +282,8 @@ describe("frame rules", () => {
 					pinned.pages,
 					[],
 					[],
+					[],
+					[],
 				),
 			).toEqual([`${target.model} ${target.field ?? "input"} (${target.source} rule)`]);
 		}
@@ -304,7 +310,18 @@ describe("frame rules", () => {
 		}
 		for (const target of frames)
 			expect(
-				staleBindings(rows, [], [], [], [{ ...target, schemaSha256: "0".repeat(64) }], {}, [], []),
+				staleBindings(
+					rows,
+					[],
+					[],
+					[],
+					[{ ...target, schemaSha256: "0".repeat(64) }],
+					{},
+					[],
+					[],
+					[],
+					[],
+				),
 			).toEqual([`${target.id} (disposition)`]);
 		// Without its frame disposition, the construct keeps the frame key pending again.
 		const gemini = frames.find((entry) => entry.models.includes("gemini-omni-1.2-flash"));
@@ -380,9 +397,9 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		}
 	});
 
-	test("T3's figure, 1,873, less T4's six H3 Max items and T5's 21, and 23 video kling_elements items", () => {
+	test("T3's figure, 1,873, then T4 −6, T5 −21, T6 +2 and T7 −17, and 23 video kling_elements items", () => {
 		const result = coverage({ rows });
-		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2);
+		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2 - 17);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

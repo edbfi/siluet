@@ -207,7 +207,10 @@ if (import.meta.main) {
 		if (index >= 0 && reviews.pages[index].sha256 === page.sha256)
 			page.accessed = reviews.pages[index].accessed;
 		if (index < 0) reviews.pages.push(page);
-		else reviews.pages[index] = page;
+		// A page read again at the same digest keeps what else its review records (G8's `ratios`).
+		else
+			reviews.pages[index] =
+				reviews.pages[index].sha256 === page.sha256 ? { ...reviews.pages[index], ...page } : page;
 		const outputs = page.outputs as Record<string, Record<string, string>>;
 		const quote = filesQuote(Object.values(outputs[entry.models[0]])[0]);
 		// H3 Max's text keeps its shipped path; its frame operations derive (G8).

@@ -68,6 +68,12 @@ export {
 } from "./domains";
 
 import { sameCell } from "../../src/lib/shared/video-studio/cells";
+import {
+	type ExplicitRatio,
+	explicitRatios,
+	type InputFollowing,
+	inputFollowing,
+} from "../../src/lib/shared/video-studio/frames";
 import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
@@ -502,6 +508,10 @@ export type RowSources = {
 				 * words that give a frame slot its role (G8).
 				 */
 				roles?: PageConstraints;
+				/** Per model, the page's words that a frame operation follows its frame (G8). */
+				following?: Readonly<Record<string, string>>;
+				/** Per model and operation, the page's frame-mode example that sends a ratio (G8). */
+				ratios?: PageConstraints;
 			}
 		>
 	>;
@@ -531,6 +541,8 @@ export const pinned: RowSources = {
 				disputed: (("disputed" in page && page.disputed) || {}) as PageConstraints,
 				overrides: (("overrides" in page && page.overrides) || {}) as PageConstraints,
 				roles: (("roles" in page && page.roles) || {}) as PageConstraints,
+				following: (("following" in page && page.following) || {}) as Record<string, string>,
+				ratios: (("ratios" in page && page.ratios) || {}) as PageConstraints,
 				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
 			},
 		]),
@@ -1106,6 +1118,50 @@ export function deriveRow(
 	};
 }
 
+/**
+ * Whether a frame record still stands where it was read (G8): a page's words in its review at the
+ * pinned digest (`following`, or `ratios` per operation for an explicit-ratio example, which must
+ * send non-empty `image_urls` with `aspect_ratio`), or a field's description in the row's catalog or
+ * REST schema at that schema's digest. A stale record would widen a row beyond its evidence.
+ */
+function frameRecordBinds(
+	record: InputFollowing | ExplicitRatio,
+	explicit: boolean,
+	rows: readonly DerivedRow[],
+	pages: NonNullable<RowSources["pages"]>,
+) {
+	const { source } = record;
+	const row = rows.find(({ model }) => model === record.model);
+	if (!row || !record.operations.every((operation) => row.operations.includes(operation)))
+		return false;
+	if (source.kind === "page") {
+		const page = pages[source.url];
+		if (page?.sha256 !== source.sha256) return false;
+		if (!explicit) return !!page.following?.[record.model]?.includes(source.quote);
+		return record.operations.every((operation) => {
+			const text = page.ratios?.[record.model]?.[operation];
+			return (
+				typeof text === "string" &&
+				text.includes(source.quote) &&
+				/"image_urls": \[\s*"/.test(text) &&
+				/"aspect_ratio": "/.test(text)
+			);
+		});
+	}
+	const digest = source.source === "catalog" ? row.catalog : row.rest;
+	if (digest !== source.sha256) return false;
+	const schema = (
+		source.source === "catalog"
+			? catalog.entries.find((entry) => entry.model_id === row.model)?.input_schema
+			: (openapi.schemas as Record<string, Schema>)[source.sha256]
+	) as Schema | undefined;
+	const description = ownDeclaration(schema ?? null, source.field)?.description;
+	const auto = "auto" in record ? record.auto : undefined;
+	if (auto && !(typeof description === "string" && description.includes(auto))) return false;
+	if (!source.quote) return true;
+	return typeof description === "string" && description.includes(source.quote);
+}
+
 /** A frame role note binds when its model and catalog digest are this row's. */
 const frameBinds = (note: FrameRoleNote, row: { model: string; catalog: string | null }) =>
 	note.model === row.model && note.schemaSha256 === row.catalog;
@@ -1572,6 +1628,8 @@ export function staleBindings(
 	pages: NonNullable<RowSources["pages"]> = pinned.pages ?? {},
 	roleNotes: readonly RoleNote[] = reviewedRoleNotes,
 	frameNotes: readonly FrameRoleNote[] = frameRoleNotes,
+	following: readonly InputFollowing[] = inputFollowing,
+	explicit: readonly ExplicitRatio[] = explicitRatios,
 ) {
 	const digestOf = (row: DerivedRow, source: "catalog" | "rest") =>
 		source === "catalog" ? row.catalog : row.rest;
@@ -1608,6 +1666,12 @@ export function staleBindings(
 					(!!note.page && pages[note.page.url]?.sha256 !== note.page.sha256),
 			)
 			.map((note) => `${note.model} ${note.operation} (frame role note)`),
+		...following
+			.filter((record) => !frameRecordBinds(record, false, rows, pages))
+			.map((record) => `${record.model} ${record.operations.join(", ")} (frame record)`),
+		...explicit
+			.filter((record) => !frameRecordBinds(record, true, rows, pages))
+			.map((record) => `${record.model} ${record.operations.join(", ")} (ratio note)`),
 		...rules
 			.filter(
 				(rule) =>

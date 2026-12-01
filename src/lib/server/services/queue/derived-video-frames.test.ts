@@ -585,3 +585,29 @@ describe("T6: the input-following rows with a ratio", () => {
 		expect(posts).toEqual([]);
 	});
 });
+
+describe("T7: the explicit-ratio rows", () => {
+	test("both Gemini rows need the D4 acknowledgement; their Review binds no framing statement", async () => {
+		runtime = await open();
+		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"]) {
+			const key = { ...keyOf("first-and-last-frame-to-video"), model };
+			const row = videoQueueRowFor(key);
+			if (!row) throw new Error(`${model} does not queue its frames.`);
+			const request = {
+				draft: { ...createDerivedVideoDraft(row, prompt, [startUrl, endUrl]) },
+				operationKey: key,
+				count: 1,
+				retryLimit: 0,
+				acceptUnknown: false,
+			};
+			const parsed = parseDerivedVideoRequest(request, "review");
+			if (!parsed) throw new Error("unparsed");
+			const review = await runtime.queue.review("owner", parsed);
+			if (!("token" in review)) throw new Error(JSON.stringify(review));
+			expect(review.requiresAcknowledgement).toBe(true);
+			expect(review.wording.framing).toBeNull();
+			expect(review.preview.input).toMatchObject({ aspect_ratio: "16:9" });
+		}
+		expect(posts).toEqual([]);
+	});
+});

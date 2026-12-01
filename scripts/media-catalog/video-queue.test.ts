@@ -364,6 +364,7 @@ describe("the picker with the video composer (T7)", () => {
 	const picker = pickerRows(rows);
 	const reason = (model: string) => picker.find((entry) => entry.model === model)?.reason;
 	test("each projected video row queues its text-to-video, and no video row reads an image reason", () => {
+		const projected = queueProjection(rows).rows;
 		expect(
 			picker
 				.filter((entry) => entry.media === "video" && entry.queue)
@@ -371,16 +372,14 @@ describe("the picker with the video composer (T7)", () => {
 		).toEqual(
 			// Each queued model lists its queued operations in its own order: its text-to-video, and
 			// from G8 the frame operations each task queues (H3 Max lists only its frames).
-			[...new Set(queueProjection(rows).rows.map(({ key }) => key.model))]
+			[...new Set(projected.map(({ key }) => key.model))]
 				.filter((model) => rows.find((candidate) => candidate.model === model)?.media === "video")
 				.sort()
 				.map((model) => [
 					model,
 					(rows.find((candidate) => candidate.model === model)?.operations ?? []).filter(
 						(operation) =>
-							queueProjection(rows).rows.some(
-								({ key }) => key.model === model && key.operation === operation,
-							),
+							projected.some(({ key }) => key.model === model && key.operation === operation),
 					),
 				]),
 		);
@@ -391,7 +390,10 @@ describe("the picker with the video composer (T7)", () => {
 		// G8 reads x-server-validation for their frame operations, which the frame hold names until
 		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
 		// its reference and edit modes keep the construct.
-		expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
+		// T7 queues Gemini 1.2's frame operations; its reference and edit modes keep the construct.
+		expect(reason("gemini-omni-1.2-flash")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
 		// T6 queues LTX's frame operations; its audio-to-video keeps the construct.
 		expect(reason("ltx-2.5-fast")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",

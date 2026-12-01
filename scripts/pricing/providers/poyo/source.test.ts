@@ -628,7 +628,11 @@ const g8Rates: Record<string, unknown> = {
 				],
 				["veo3.1-fast", ["first-and-last-frame-to-video"]],
 				["veo3.1-quality", ["first-and-last-frame-to-video"]],
-				["seedance-2", ["first-frame-to-video"]],
+				// T7 adds Seedance 2's first and last frame, and the Gemini and Seedance 1.5 Pro rows.
+				["seedance-2", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				["gemini-omni-1.1-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				["gemini-omni-1.2-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				["seedance-1.5-pro", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["seedance-2-fast", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 			] as [string, string[], string?][]
 		).flatMap(([model, operations, sibling = model]) =>
@@ -877,9 +881,9 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 84 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		expect(formOperations).toHaveLength(84);
-		expect(new Set(formKeys).size).toBe(84);
+	test("each of the 91 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		expect(formOperations).toHaveLength(91);
+		expect(new Set(formKeys).size).toBe(91);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),

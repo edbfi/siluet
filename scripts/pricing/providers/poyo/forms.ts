@@ -1301,6 +1301,11 @@ const frameScoped: readonly [
 	["veo3.1-quality", last],
 	["seedance-2", first],
 	["seedance-2-fast", both],
+	// T7: the explicit-ratio rows.
+	["gemini-omni-1.1-flash", both],
+	["gemini-omni-1.2-flash", both],
+	["seedance-1.5-pro", both],
+	["seedance-2", last],
 ];
 
 export const priceForms: readonly PriceForm[] = [

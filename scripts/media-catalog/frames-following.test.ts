@@ -3,9 +3,9 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { inputFollowing } from "../../src/lib/shared/video-studio/frames";
+import { explicitRatios, inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { coverage } from "./coverage";
-import { deriveRows, pinned } from "./derive";
+import { deriveRows, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
 import { composerRow, queuePath, queueProjection, videoComposerPath } from "./queue";
 import { rowSchemas } from "./queue-build";
@@ -162,8 +162,8 @@ describe("T5: the input-following rows without a ratio", () => {
 		);
 	});
 
-	test("T5's figure was 1,846; T6 adds two (see below)", () => {
-		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2);
+	test("T5's figure was 1,846; T6 adds two and T7 removes 17 (see below)", () => {
+		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2 - 17);
 	});
 });
 
@@ -305,10 +305,116 @@ describe("T6: the input-following rows with a ratio", () => {
 		expect(queue("flux-3/image-to-video")).toEqual([ff]);
 		expect(queue("ltx-2.5-fast")).toEqual(["text-to-video", ff, flf]);
 		expect(queue("veo3.1-fast")).toEqual(["text-to-video", flf]);
-		expect(queue("seedance-2")).toEqual(["text-to-video", ff]);
+		// T7 adds its first and last frame as an explicit-ratio row.
+		expect(queue("seedance-2")).toEqual(["text-to-video", ff, flf]);
 	});
 
-	test("T6's figure: 1,848", () => {
-		expect(coverage({ rows }).tagBlocking).toBe(1848);
+	test("T6's figure was 1,848; T7 removes 17 (see below)", () => {
+		expect(coverage({ rows }).tagBlocking).toBe(1848 - 17);
+	});
+});
+
+describe("each frame record and ratio note stales with its source", () => {
+	test("a changed digest or quote on any record leaves it unbound, so derivation fails", () => {
+		const following = inputFollowing;
+		for (const record of following) {
+			const moved = { ...record, source: { ...record.source, sha256: "0".repeat(64) } };
+			expect(
+				staleBindings(rows, [], [], [], [], pinned.pages, [], [], [moved as never], []),
+			).toEqual([`${record.model} ${record.operations.join(", ")} (frame record)`]);
+			if (record.source.quote) {
+				const changed = {
+					...record,
+					source: { ...record.source, quote: `${record.source.quote} (changed)` },
+				};
+				expect(
+					staleBindings(rows, [], [], [], [], pinned.pages, [], [], [changed as never], []),
+				).toHaveLength(1);
+			}
+		}
+		for (const note of explicitRatios) {
+			const moved = { ...note, source: { ...note.source, sha256: "0".repeat(64) } };
+			expect(
+				staleBindings(rows, [], [], [], [], pinned.pages, [], [], [], [moved as never]),
+			).toEqual([`${note.model} ${note.operations.join(", ")} (ratio note)`]);
+			const changed = {
+				...note,
+				source: { ...note.source, quote: `${note.source.quote} (changed)` },
+			};
+			expect(
+				staleBindings(rows, [], [], [], [], pinned.pages, [], [], [], [changed as never]),
+			).toHaveLength(1);
+		}
+		expect(staleBindings(rows)).toEqual([]);
+	});
+});
+
+describe("T7: the explicit-ratio rows", () => {
+	test("Gemini first frames quote the OpenAPI input's ratio description; the rest the page's frame-mode example", () => {
+		const gemini = explicitRatios.filter(
+			({ model, operations }) => model.startsWith("gemini") && operations.includes(ff),
+		);
+		expect(
+			gemini.map(({ source }) => [source.kind, "source" in source && source.source, source.sha256]),
+		).toEqual([
+			["schema", "rest", "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d"],
+			["schema", "rest", "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba"],
+		]);
+		const pageNotes = explicitRatios.filter(({ source }) => source.kind === "page");
+		expect(pageNotes.map(({ model, operations }) => `${model} ${operations.join(",")}`)).toEqual([
+			`gemini-omni-1.1-flash ${flf}`,
+			`gemini-omni-1.2-flash ${flf}`,
+			`seedance-1.5-pro ${flf}`,
+			`seedance-1.5-pro ${ff}`,
+			`seedance-2 ${flf}`,
+		]);
+		for (const note of pageNotes) {
+			const page = pageReviews.pages.find(
+				(entry) => entry.url === (note.source as { url: string }).url,
+			) as { ratios?: Record<string, Record<string, string>> } | undefined;
+			for (const operation of note.operations) {
+				const text = page?.ratios?.[note.model]?.[operation] ?? "";
+				expect(text).toContain(note.source.quote as string);
+				expect(text).toMatch(/"image_urls": \[\s*"/);
+				expect(text).toMatch(/"aspect_ratio": "16:9"/);
+			}
+		}
+	});
+
+	test("their cells read as text cells, narrowed per operation, with no framing statement", () => {
+		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"])
+			for (const operation of [ff, flf]) {
+				const entry = frameRow(model, operation);
+				expect(entry.following).toBeUndefined();
+				expect(entry.d4.d4).toBe("closed-absent");
+				expect(entry.cells?.held.map(({ cell }) => cell.resolution)).toEqual(["4k", "4k"]);
+			}
+		// Gemini 1.2 takes at most 10 s with a last frame, 15 s with a first frame alone.
+		expect(
+			frameRow("gemini-omni-1.2-flash", flf).fields.find(({ wire }) => wire === "duration")?.max,
+		).toBe(10);
+		expect(
+			frameRow("gemini-omni-1.2-flash", ff).fields.find(({ wire }) => wire === "duration")?.max,
+		).toBe(15);
+		// Seedance 2's first and last frame: its 4k cells are D6 codec cells, its stated 1080p frames
+		// read as text; its first frame keeps T6's input-following cells.
+		const seedance = frameRow("seedance-2", flf);
+		expect(seedance.following).toBeUndefined();
+		expect(
+			seedance.cells?.held
+				.filter(({ cell }) => cell.resolution === "4k")
+				.every(({ reason }) => reason.startsWith("D6 codec")),
+		).toBe(true);
+		expect(
+			seedance.cells?.offered.some(
+				(cell) => cell.resolution === "1080p" && cell.aspect_ratio === "16:9",
+			),
+		).toBe(true);
+		expect(frameRow("seedance-2", ff).following).toBe(true);
+		expect(frameRow("seedance-1.5-pro", ff).cells?.offered.length).toBe(17);
+	});
+
+	test("T7's figure: 1,831", () => {
+		expect(coverage({ rows }).tagBlocking).toBe(1831);
 	});
 });
