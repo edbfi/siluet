@@ -182,8 +182,10 @@ describe("the video queue projection", () => {
 				?.fields.find(({ wire }) => wire === "seed");
 			expect(seed).toMatchObject({ kind: "integer", optional: true });
 		}
+		// G8 reads x-server-validation for the frame modes too; the reference and edit modes keep it.
+		const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
 		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash", "ltx-2.5-fast"])
-			for (const operation of row(model).operations.filter((op) => op !== "text-to-video"))
+			for (const operation of row(model).operations.filter((op) => !read.includes(op)))
 				expect(row(model).operationPending?.[operation]).toEqual([
 					"schema uses x-server-validation",
 				]);
@@ -359,11 +361,11 @@ describe("the picker with the video composer (T7)", () => {
 			expect(entry.reason).not.toContain("returns one image");
 			expect(entry.reason).not.toContain("(G4)");
 		}
-		// Their other operations keep x-server-validation, which names the reason (R4.4, R5.2).
-		const forms = "Poyo.ai's input schema uses forms Siluet does not read yet";
-		expect(reason("gemini-omni-1.2-flash")).toBe(forms);
-		expect(reason("ltx-2.5-fast")).toBe(forms);
-		expect(reason("kling-4.0-flash")).toBe(forms);
+		// G8 reads x-server-validation for their frame operations, which name G8 first (R4.4, R5.2).
+		const frames = "Poyo.ai frames are not verified yet (G8)";
+		expect(reason("gemini-omni-1.2-flash")).toBe(frames);
+		expect(reason("ltx-2.5-fast")).toBe(frames);
+		expect(reason("kling-4.0-flash")).toBe(frames);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
@@ -616,7 +618,7 @@ test("the LTX rows queue their text-to-video once booleans qualify, named by the
 	for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"]) {
 		const listed = picker.find((entry) => entry.model === model);
 		expect(listed?.queue).toEqual(["text-to-video"]);
-		expect(listed?.reason).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
+		expect(listed?.reason).toBe("Poyo.ai frames are not verified yet (G8)");
 	}
 });
 

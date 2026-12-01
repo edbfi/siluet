@@ -132,7 +132,7 @@ describe("narrowings", () => {
 });
 
 describe("pending is per operation", () => {
-	test("x-server-validation stays pending on every operation but text-to-video", () => {
+	test("x-server-validation stays pending on every operation but text-to-video and the frame modes", () => {
 		for (const model of [
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -142,8 +142,12 @@ describe("pending is per operation", () => {
 			const derived = row(model);
 			expect(derived.pending).toEqual([]);
 			expect(derived.operationPending?.["text-to-video"]).toBeUndefined();
-			for (const operation of derived.operations.filter((op) => op !== "text-to-video"))
+			// G8 reads the construct for the frame modes too.
+			const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+			for (const operation of derived.operations.filter((op) => !read.includes(op)))
 				expect(derived.operationPending?.[operation]).toEqual(["schema uses x-server-validation"]);
+			for (const operation of derived.operations.filter((op) => read.includes(op)))
+				expect(derived.operationPending?.[operation]).toBeUndefined();
 		}
 		expect(row("kling-4.0").pending[0]).toMatch(/^schema uses oneOf in allOf/);
 	});
@@ -163,12 +167,17 @@ describe("pending is per operation", () => {
 		expect(typeof queueRow(injected, "text-to-image")).toBe("object");
 	});
 	test("keyReasons and the picker read the operation's own reason", () => {
-		expect(keyReasons(row("ltx-2.5-fast"), "first-frame-to-video")).toEqual([
+		expect(keyReasons(row("ltx-2.5-fast"), "driving-audio-to-video")).toEqual([
 			"schema uses x-server-validation",
 		]);
-		expect(reviewOnlyReason(row("ltx-2.5-fast"), [], ["text-to-video"])).toBe(
-			"Poyo.ai's input schema uses forms Siluet does not read yet",
-		);
+		expect(keyReasons(row("ltx-2.5-fast"), "first-frame-to-video")).toEqual([]);
+		expect(
+			reviewOnlyReason(
+				row("ltx-2.5-fast"),
+				[],
+				["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
+			),
+		).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	});
 });
 

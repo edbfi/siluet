@@ -377,7 +377,8 @@ function disputedQuotes(
 
 /**
  * The field sets one operation's minimal request tries: text-to-video its required inputs and the
- * prompt, text-to-image its required inputs, an edit or background removal its references too.
+ * prompt, text-to-image its required inputs, an edit or background removal its references too, and
+ * a frame mode its prompt alone and with each media input.
  * An operation no landed slice maps tries the required inputs alone and with each media input.
  */
 function minimalAttempts(
@@ -389,6 +390,11 @@ function minimalAttempts(
 	if (operation === "text-to-video")
 		return [Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required];
 	if (operation === "text-to-image") return [required];
+	// A frame mode (G8) sends its prompt where the schema declares one, and its frames.
+	if (isFrameOperation(operation)) {
+		const base = Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required;
+		return [base, ...inputs.map((input) => [...base, input])];
+	}
 	if (
 		(operation === "reference-image-edit" || operation === "image-background-removal") &&
 		inputs.includes("image_urls")

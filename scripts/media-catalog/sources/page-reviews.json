@@ -205,6 +205,12 @@
 			"sha256": "9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
 			"silent": {
 				"seedance-2.5": ["prompt"]
+			},
+			"accessed": "2026-11-30",
+			"overrides": {
+				"seedance-2.5": {
+					"aspect_ratio": "`image_urls` accepts up to two images. Frame mode and reference mode are separate input modes, and frame mode uses `aspect_ratio: auto`."
+				}
 			}
 		},
 		{

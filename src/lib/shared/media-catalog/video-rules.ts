@@ -9,6 +9,10 @@ import type { ReviewedFieldExclusion, ReviewedOverride } from "./rules";
 import type { Body, ConstructDisposition, ReviewedRule } from "./schema";
 
 const text = ["text-to-video"] as const;
+const ff = "first-frame-to-video";
+const flf = "first-and-last-frame-to-video";
+/** G8's frame operations. */
+const frames = [ff, flf] as const;
 const veo = "e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86";
 const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f7b841";
 const wan27 = "46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919";
@@ -41,6 +45,43 @@ export function ltxDurationProblem(body: Body) {
 	return null;
 }
 const ltxLong = [12, 14, 16, 18, 20];
+const pixverse = {
+	catalog: "ac75d2b2e83d8ed99ec594cbbbb349d91bd4f19bfb0a5978c5ed0a1b10b577e1",
+	rest: "93a175be59c6fd96db1725d7fe354beb394fe7e46423aef2c9396ba8c66496d1",
+};
+const klingFlash = {
+	catalog: "166d00d3f049e709803836134ac8ff379d845061f88dab5a85c17dd53927f39a",
+	rest: "342ad3332db12a8c5c7ad0404480f17e1919dd3d7ea9529b7dcee33a47708397",
+};
+const wan30Image = {
+	catalog: "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
+	rest: "9997b8bed51e8cc454f1cc9c6f2304bf0f18e607c386f5eba20faaf93984887c",
+};
+const gemini12 = {
+	catalog: "ec6dba75339d50f46a6866a147b4125f41c0286d2ab5434e93f7fa317193c897",
+	rest: "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba",
+};
+/** A prompt rule that only marks the field optional on the named frame operations (G8). */
+const optionalPrompt = (
+	model: string,
+	models: readonly string[],
+	operations: readonly string[],
+	source: "catalog" | "rest",
+	schemaSha256: string,
+	quote: string,
+): ReviewedRule => ({
+	id: `${model}-optional-frame-prompt-${source}`,
+	model,
+	models,
+	operations,
+	source,
+	schemaSha256,
+	field: "prompt",
+	constructs: [],
+	quote,
+	check: () => null,
+	optional: operations,
+});
 
 export const videoRules: readonly ReviewedRule[] = [
 	...sources.map(
@@ -96,7 +137,8 @@ export const videoRules: readonly ReviewedRule[] = [
 			id: `seedance-2-duration-${source}`,
 			model: "seedance-2",
 			models: ["seedance-2", "seedance-2-fast"],
-			operations: text,
+			// The schema's words cover every mode they name; G8 extends them to the frame modes.
+			operations: [...text, ...frames],
 			source,
 			schemaSha256: seedance2,
 			field: "duration",
@@ -129,7 +171,7 @@ export const videoRules: readonly ReviewedRule[] = [
 	{
 		id: "ltx-2.5-fast-duration-catalog",
 		model: "ltx-2.5-fast",
-		operations: text,
+		operations: [...text, ...frames],
 		source: "catalog",
 		schemaSha256: ltxFast,
 		field: null,
@@ -144,6 +186,88 @@ export const videoRules: readonly ReviewedRule[] = [
 			{ when: { fps: 50 }, refuses: { duration: ltxLong } },
 		],
 	},
+	// G8: PixVerse's image-to-video prompt is shorter than its text-to-video one.
+	...sources.map(
+		(source): ReviewedRule => ({
+			id: `pixverse-v6-max-image-prompt-${source}`,
+			model: "pixverse-v6-max",
+			operations: [ff],
+			source,
+			schemaSha256: pixverse[source],
+			field: "prompt",
+			constructs: [],
+			quote:
+				source === "catalog"
+					? "2048 characters for image-to-video"
+					: "2,048 characters for image-to-video",
+			check: (value) =>
+				typeof value === "string" && [...value].length > 2048
+					? "is longer than 2048 characters"
+					: null,
+			maxLength: 2048,
+		}),
+	),
+	// G8: prompts the frame modes may leave out. LTX keeps its prompt required ("Required for
+	// text-to-video and image-to-video").
+	...sources.flatMap((source) => [
+		optionalPrompt(
+			"kling-4.0-flash",
+			["kling-4.0-flash"],
+			[ff],
+			source,
+			klingFlash[source],
+			source === "catalog"
+				? "Required except for image-to-video, where it is optional."
+				: "Required in every mode except image-to-video, where it is optional.",
+		),
+		optionalPrompt(
+			"wan2.7-image-to-video",
+			["wan2.7-image-to-video"],
+			frames,
+			source,
+			wan27,
+			"Required for text-to-video, reference-to-video, and edit-video.",
+		),
+		optionalPrompt(
+			"wan3.0-image-to-video",
+			["wan3.0-image-to-video", "wan3.0-prime-image-to-video"],
+			frames,
+			source,
+			wan30Image[source],
+			"optional for image-to-video",
+		),
+	]),
+	...sources.flatMap((source): ReviewedRule[] => [
+		{
+			id: `wan2.7-image-to-video-duration-${source}`,
+			model: "wan2.7-image-to-video",
+			operations: frames,
+			source,
+			schemaSha256: wan27,
+			field: "duration",
+			constructs: [],
+			quote: "Image-to-video supports 2-15.",
+			check: (value) =>
+				Number.isInteger(value) && (value as number) >= 2 && (value as number) <= 15
+					? null
+					: "must be an integer from 2 to 15",
+			minimum: 2,
+			maximum: 15,
+		},
+		{
+			id: `gemini-omni-1.2-flash-last-frame-duration-${source}`,
+			model: "gemini-omni-1.2-flash",
+			operations: [flf],
+			source,
+			schemaSha256: gemini12[source],
+			field: "duration",
+			constructs: [],
+			quote: "At most 10 when a last frame is provided.",
+			check: (value) =>
+				typeof value === "number" && value > 10 ? "must be at most 10 with a last frame" : null,
+			maximum: 10,
+		},
+	]),
 ];
 
 /**
@@ -160,6 +284,16 @@ const priority = {
 	reason: "Without a media field the request selects text-to-video.",
 };
 const media = (reason: string) => ({ applies: false, reason });
+/** G8: the same keys read for the frame modes, which send `image_urls` and no other media. */
+const frameFields = {
+	applies: true,
+	reason: "Siluet sends only the fields the frame mode takes.",
+};
+const framePriority = {
+	applies: true,
+	reason: "With image_urls and no other media, the request selects image mode.",
+};
+const frameMedia = (reason: string) => ({ applies: false, reason });
 export const videoDispositions: readonly ConstructDisposition[] = [
 	...(
 		[
@@ -214,6 +348,80 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 			video_duration: media("It constrains input videos, which text mode never sends."),
 		},
 	},
+	...(
+		[
+			["ltx-2.5-fast", ltxFast],
+			["ltx-2.5-pro", "d2971b4708dbf60f5dae1c8805c5b8f6794f1bfaad2b44499fea6168b35b7fe2"],
+		] as const
+	).map(
+		([model, schemaSha256]): ConstructDisposition => ({
+			id: `${model}-server-validation-frames`,
+			models: [model],
+			source: "catalog",
+			schemaSha256,
+			construct: "x-server-validation",
+			operations: frames,
+			effects: {
+				unsupported_fields: frameFields,
+				empty_values: {
+					applies: true,
+					reason: "Siluet never sends an empty value.",
+					quote: "Null, empty arrays and empty strings are treated as omitted.",
+				},
+				billing_duration: {
+					applies: true,
+					reason: "Billing follows the requested duration.",
+					quote: "Text and image modes bill the requested duration",
+				},
+				mode_priority: framePriority,
+				audio_duration: frameMedia("It constrains audio_url, which the frame modes never send."),
+			},
+		}),
+	),
+	{
+		id: "gemini-omni-1.2-flash-server-validation-frames",
+		models: ["gemini-omni-1.2-flash"],
+		source: "catalog",
+		schemaSha256: gemini12.catalog,
+		construct: "x-server-validation",
+		operations: frames,
+		effects: {
+			unsupported_fields: frameFields,
+			empty_values: {
+				applies: true,
+				reason: "Siluet never sends an empty value.",
+				quote: "Empty arrays and empty strings are treated as omitted.",
+			},
+			billing_duration: {
+				applies: true,
+				reason: "Billing follows the requested duration.",
+				quote: "Generation bills the requested duration.",
+			},
+			mode_priority: framePriority,
+			video_duration: frameMedia("It constrains input videos, which the frame modes never send."),
+		},
+	},
+	{
+		id: "kling-4.0-flash-server-validation-frames",
+		models: ["kling-4.0-flash"],
+		source: "catalog",
+		schemaSha256: klingFlash.catalog,
+		construct: "x-server-validation",
+		operations: [ff],
+		effects: {
+			unsupported_fields: frameFields,
+			billing_duration: {
+				applies: true,
+				reason:
+					"The key speaks only of input video; image mode bills its duration, as billing.parameters.billed_seconds says.",
+				quote: "duration without video input",
+			},
+			mode_priority: framePriority,
+			image_count: frameMedia("It constrains reference generation, which image mode never sends."),
+			reference_assets: frameMedia("It constrains references, which image mode never sends."),
+			video_duration: frameMedia("It constrains input videos, which image mode never sends."),
+		},
+	},
 	{
 		id: "kling-4.0-flash-server-validation-text",
 		models: ["kling-4.0-flash"],
@@ -240,6 +448,7 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 /** Where a disposition's billing quote stands in its row's catalog entry, by disposition. */
 export const dispositionBilling: Readonly<Record<string, readonly string[]>> = {
 	"kling-4.0-flash-server-validation-text": ["parameters", "billed_seconds"],
+	"kling-4.0-flash-server-validation-frames": ["parameters", "billed_seconds"],
 };
 
 const exclusion = (
@@ -312,7 +521,146 @@ export const videoExclusions: readonly ReviewedFieldExclusion[] = [
 	...["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"].map((operation) =>
 		exclusion("hailuo-02-pro", "duration", hailuo02, "(hailuo-02 only)", undefined, operation),
 	),
+	...frameExclusions(),
 ];
+
+/** G8: fields the frame modes do not take, each with the words that limit it to other modes. */
+function frameExclusions(): ReviewedFieldExclusion[] {
+	const on = (
+		model: string,
+		field: string,
+		schemaSha256: string,
+		quote: string,
+		operations: readonly string[] = frames,
+	) =>
+		operations.map((operation) =>
+			exclusion(model, field, schemaSha256, quote, undefined, operation),
+		);
+	return [
+		...on(
+			"kling-4.0",
+			"aspect_ratio",
+			"cc88ed1db96333ec4fe3061f3a4298184dd67bc6c6dc5f4866f23e8d78bbc276",
+			"Unsupported for first/last-frame generation and editing.",
+		),
+		...on(
+			"hailuo-03",
+			"aspect_ratio",
+			"3c1c62df8728e05689c50c207c8109bbd8584b13c36478bd3197d512294a66a9",
+			"Image-to-video follows the first image.",
+		),
+		...["kling-o3/4K", "kling-o3/pro", "kling-o3/standard"].flatMap((model) => [
+			...on(model, "aspect_ratio", klingO3, "This field is ignored in `image-to-video`"),
+			...on(model, "kling_elements", klingO3, "Only allowed in `reference-to-video`"),
+		]),
+		...on(
+			"kling-2.6",
+			"aspect_ratio",
+			"82339f41b24cd31d5fe9bbe886f32ef3cc54c10e64ee27fc30038cef6bcf8208",
+			"(text-to-video only)",
+		),
+		...["kling-3.0/pro", "kling-3.0/standard"].flatMap((model) =>
+			on(
+				model,
+				"aspect_ratio",
+				kling30,
+				"when the input contains the first frame image, the aspect_ratio parameter will be ignored",
+			),
+		),
+		...on(
+			"h3-max",
+			"aspect_ratio",
+			"a6ed2d836a9301a26981500d1632c33c902732776f8e24cb692f09c61f02b3d4",
+			"Not accepted with image_urls.",
+		),
+		...on(
+			"h3-max-turbo",
+			"aspect_ratio",
+			"40832515dde164fe9d0aaedc8023bf2e39d49ed89157bb4dfef55799ac7998f4",
+			"Omit when image_urls contains images.",
+		),
+		...on(
+			"vidu-q4",
+			"aspect_ratio",
+			"52bfed0e7e12fa41091d186fe0f2243aea373c36bc958437a154d099458eefb4",
+			"Do not send this field for image-to-video.",
+			[ff],
+		),
+		...on(
+			"happy-horse",
+			"aspect_ratio",
+			happyHorse.catalog,
+			"Output aspect ratio for text-to-video and reference-to-video",
+			[ff],
+		),
+		...on("happy-horse", "audio_setting", happyHorse.catalog, "Video-edit audio handling", [ff]),
+		...on(
+			"happy-horse-1.1",
+			"aspect_ratio",
+			"997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1",
+			"Output aspect ratio for text-to-video and reference-to-video",
+			[ff],
+		),
+		...on(
+			"grok-imagine",
+			"aspect_ratio",
+			"7d69007ef4854eaebe8336f02dcc30451bbf25e243d9b93a8f19a3d6104cf8d1",
+			"(text-to-video only)",
+			[ff],
+		),
+		...on(
+			"grok-imagine-video-1.5",
+			"aspect_ratio",
+			"2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
+			"Only for text and reference modes.",
+			[ff],
+		),
+		...["kling-3.0-turbo/pro", "kling-3.0-turbo/standard"].flatMap((model) =>
+			on(
+				model,
+				"aspect_ratio",
+				"c3a887caedac099bbc8bb610f89ddfb0f8172fce381674c8c36b5766dcd19979",
+				"Not supported when image_urls is provided.",
+				[ff],
+			),
+		),
+		...on(
+			"kling-1.6/standard",
+			"aspect_ratio",
+			"6778c00251972c2504f27559295ad61e7905dd10da1b18a2a0bd3e1ad98a2804",
+			"Standard image-to-video does not support aspect_ratio.",
+			[ff],
+		),
+		...on(
+			"pixverse-v6-max",
+			"aspect_ratio",
+			pixverse.catalog,
+			"Text-to-video only. Image-to-video follows the image.",
+			[ff],
+		),
+		...on(
+			"kling-4.0-flash",
+			"aspect_ratio",
+			klingFlash.catalog,
+			"Unsupported for image-to-video and editing.",
+			[ff],
+		),
+		...on(
+			"kling-4.0-flash",
+			"kling_elements",
+			klingFlash.catalog,
+			"Supported in reference generation and editing.",
+			[ff],
+		),
+		...on("hailuo-02-pro", "resolution", hailuo02, "(hailuo-02 image-to-video only)"),
+		...on(
+			"wan2.7-image-to-video",
+			"audio_setting",
+			wan27,
+			"Optional audio setting for edit-video.",
+		),
+	];
+}
 
 /** A docs page that records an override's quote, at the SHA-256 it was read at. */
 export type OverridePage = { readonly url: string; readonly sha256: string };
@@ -354,6 +702,36 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		schemaSha256: veoOfficial,
 		excludes: ["auto"],
 		quote: "`auto` is supported for image-to-video and first/last-frame generation.",
+	})),
+	// G8: the frame modes send `auto`, which the schema or page names for them.
+	...frames.map((operation) => ({
+		model: "seedance-2.5-flash",
+		operation,
+		field: "aspect_ratio",
+		schemaSha256: "d357039429b5bd9a6d57297e3a09d07d878300426ac0c9ae0fa19211d0723b86",
+		excludes: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		quote: "Use auto when image_urls is provided",
+	})),
+	...frames.map((operation) => ({
+		model: "seedance-2.5",
+		operation,
+		field: "aspect_ratio",
+		schemaSha256: "a111be3789d0bad2c0c918fc59ff626db35f64e5aae6af68c670cbe5f8c3c921",
+		excludes: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+		quote: "frame mode uses `aspect_ratio: auto`",
+		page: {
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.5.md",
+			sha256: "9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
+		},
+	})),
+	// Two frames are `frame` mode; `reference` takes three images (G8b).
+	...["veo3.1-fast", "veo3.1-quality"].map((model) => ({
+		model,
+		operation: flf,
+		field: "generation_type",
+		schemaSha256: veo,
+		excludes: ["reference"],
+		quote: "`frame`: Frame-to-video (two images).",
 	})),
 	// The words stand on the docs page, not in the catalog's description.
 	...["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"].map(

@@ -272,6 +272,8 @@ export type ReviewedRule = {
 	/** The bounds a construct-less rule gives an integer field whose schema states none. */
 	readonly minimum?: number;
 	readonly maximum?: number;
+	/** A shorter length, in code points, the rule states for its operations (G8). */
+	readonly maxLength?: number;
 	/** The state of the values beyond the listed set, such as custom sizes, until qualified. */
 	readonly custom?: {
 		readonly state: "pending" | "unknown";

@@ -165,8 +165,8 @@ describe("reviewed video rules", () => {
 	});
 });
 
-describe("x-server-validation is read for text-to-video only", () => {
-	test("each disposition clears its construct on text-to-video alone", async () => {
+describe("x-server-validation is read for text-to-video and the frame modes only", () => {
+	test("each disposition clears its construct on its own operations alone", async () => {
 		for (const disposition of videoDispositions) {
 			const [model] = disposition.models;
 			const schema = entry(model).input_schema as Schema;
@@ -178,8 +178,9 @@ describe("x-server-validation is read for text-to-video only", () => {
 			} as const;
 			const names = (operation: string) =>
 				uncovered(schema, { ...binding, operation }).map((found) => found.construct);
-			expect(names("text-to-video")).not.toContain("x-server-validation");
-			expect(names("first-frame-to-video")).toContain("x-server-validation");
+			for (const operation of disposition.operations)
+				expect(names(operation)).not.toContain("x-server-validation");
+			expect(names("reference-to-video")).toContain("x-server-validation");
 		}
 	});
 	test("each key's effect is recorded, with quotes that stand where they point", () => {
