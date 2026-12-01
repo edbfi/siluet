@@ -6,7 +6,7 @@
 
 The adapter serves the Poyo `POST /api/generate/submit` video family: Bearer JSON `{model, input}`, the shared acknowledgement, `GET /api/generate/status/{task_id}`, single-video result and D6 Save. H3 Max text-to-video is the family's verified representative. Other family models reach Queue later as contract-covered rows from the catalog engine.
 
-In **MiniMax / Hailuo → H3 Max**, register a partial text-to-video support profile for Poyo.ai `h3-max` on `POST /api/generate/submit`. Record Poyo.ai's documented prompt limit, 50,000 code points and 200,000 UTF-8 bytes, and the choices below. Keep callbacks, adaptive framing, first-frame and first-and-last-frame generation and reference-to-video pending. ToAPIs `MiniMax-H3-Max` has a separate inventory entry and lacks a qualified Queue adapter in this slice. Show its availability from its own registry record and keep its live action disabled. Verify that selecting either provider cannot dispatch through the other. [Media catalog](SPEC-media-catalog.md)
+In **MiniMax / Hailuo → H3 Max**, register a partial text-to-video support profile for Poyo.ai `h3-max` on `POST /api/generate/submit`. Record Poyo.ai's documented prompt limit, 50,000 code points and 200,000 UTF-8 bytes, and the choices below. Keep callbacks, adaptive framing, reference-to-video and local frames pending; first-frame and first-and-last-frame generation from public URLs derive from the catalog engine (G8). ToAPIs `MiniMax-H3-Max` has a separate inventory entry and lacks a qualified Queue adapter in this slice. Show its availability from its own registry record and keep its live action disabled. Verify that selecting either provider cannot dispatch through the other. [Media catalog](SPEC-media-catalog.md)
 
 ## Compose and authorize
 
