@@ -262,86 +262,89 @@ test("a failure after the rebuild rolls back the schema, the rows and the histor
 
 test("after the upgrade jobs in flight keep their recorded deadline and every seeded job replays", async () => {
 	const directory = await createOwnerDirectory();
-	await seeded(directory);
-	const installation = await openRuntimeInstallation(directory);
-	let now = acknowledged + 60_000;
-	const reads: string[] = [];
-	const due: (() => Promise<void>)[] = [];
-	const fetch: CheckFetch = async (url) => {
-		reads.push(url);
-		return Response.json({ code: 200, data: { status: "running" } });
-	};
-	const tracker = createJobTracking(installation, providerStore(installation), {
-		fetch,
-		now: () => now,
-		random: () => 0,
-		scheduleRead: (read) => {
-			due.push(read);
-			return () => {};
-		},
-	});
 	try {
-		// The first Connect of each provider: revision 1, as every seeded job records.
-		for (const provider of ["poyo", "toapis"] as const)
-			await providerStore(installation).save(provider, "fixture-key", now, true, 0);
-		// Recorded deadlines read back unchanged.
-		const stored = await installation.use((db) =>
-			db.all<{ id: string; poll_deadline: number }>(
-				sql`SELECT id, poll_deadline FROM image_job WHERE id IN ('poyo-waiting','toapis-waiting') ORDER BY id`,
-			),
-		);
-		expect(stored).toEqual([
-			{ id: "poyo-waiting", poll_deadline: acknowledged + 120_000 },
-			{ id: "toapis-waiting", poll_deadline: acknowledged + 120_000 },
-		]);
-		await fileAttemptStore(installation, "next").recover(now);
-		expect(
-			await installation.use((db) =>
-				db.all(
-					sql`SELECT position, outcome FROM file_slot WHERE job_id='file-uploading' ORDER BY position`,
+		await seeded(directory);
+		const installation = await openRuntimeInstallation(directory);
+		let now = acknowledged + 60_000;
+		const reads: string[] = [];
+		const due: (() => Promise<void>)[] = [];
+		const fetch: CheckFetch = async (url) => {
+			reads.push(url);
+			return Response.json({ code: 200, data: { status: "running" } });
+		};
+		const tracker = createJobTracking(installation, providerStore(installation), {
+			fetch,
+			now: () => now,
+			random: () => 0,
+			scheduleRead: (read) => {
+				due.push(read);
+				return () => {};
+			},
+		});
+		try {
+			// The first Connect of each provider: revision 1, as every seeded job records.
+			for (const provider of ["poyo", "toapis"] as const)
+				await providerStore(installation).save(provider, "fixture-key", now, true, 0);
+			// Recorded deadlines read back unchanged.
+			const stored = await installation.use((db) =>
+				db.all<{ id: string; poll_deadline: number }>(
+					sql`SELECT id, poll_deadline FROM image_job WHERE id IN ('poyo-waiting','toapis-waiting') ORDER BY id`,
 				),
-			),
-		).toEqual([
-			{ position: 1, outcome: "stored" },
-			{ position: 3, outcome: "unknown" },
-		]);
-		await tracker.resume();
-		const summary = async (id: string) => (await tracker.list()).find((job) => job.id === id);
-		// Inside the recorded window the legacy images track automatically.
-		for (const id of ["poyo-waiting", "toapis-waiting"])
-			expect(await summary(id)).toMatchObject({
-				tracking: "automatic",
-				pollDeadline: acknowledged + 120_000,
-			});
-		// Past it, they offer Refresh and no automatic read reaches them.
-		now = acknowledged + 121_000;
-		for (const id of ["poyo-waiting", "toapis-waiting"])
-			expect(await summary(id)).toMatchObject({ tracking: "manual", canRefresh: true });
-		// Both videos keep the 600 s video window.
-		for (const id of ["video-toapis", "video-poyo"])
-			expect(await summary(id)).toMatchObject({
-				tracking: "automatic",
-				pollDeadline: acknowledged + 600_000,
-			});
-		for (const read of due.splice(0)) await read().catch(() => {});
-		const imageReads = () => reads.filter((url) => /(poyo|toapis)-waiting-task/.test(url));
-		expect(imageReads()).toEqual([]);
-		await tracker.refresh("poyo-waiting");
-		expect(imageReads()).toHaveLength(1);
-		// The batch reads back with both attempts.
-		const { jobs } = await imageJobStore(installation).snapshot();
-		expect(
-			jobs
-				.filter((job) => job.batch_id === "batch")
-				.map(({ id, slot, state }) => ({ id, slot, state }))
-				.sort((a, b) => a.id.localeCompare(b.id)),
-		).toEqual([
-			{ id: "batch-1", slot: 1, state: "completed" },
-			{ id: "batch-2", slot: 2, state: "unknown" },
-		]);
+			);
+			expect(stored).toEqual([
+				{ id: "poyo-waiting", poll_deadline: acknowledged + 120_000 },
+				{ id: "toapis-waiting", poll_deadline: acknowledged + 120_000 },
+			]);
+			await fileAttemptStore(installation, "next").recover(now);
+			expect(
+				await installation.use((db) =>
+					db.all(
+						sql`SELECT position, outcome FROM file_slot WHERE job_id='file-uploading' ORDER BY position`,
+					),
+				),
+			).toEqual([
+				{ position: 1, outcome: "stored" },
+				{ position: 3, outcome: "unknown" },
+			]);
+			await tracker.resume();
+			const summary = async (id: string) => (await tracker.list()).find((job) => job.id === id);
+			// Inside the recorded window the legacy images track automatically.
+			for (const id of ["poyo-waiting", "toapis-waiting"])
+				expect(await summary(id)).toMatchObject({
+					tracking: "automatic",
+					pollDeadline: acknowledged + 120_000,
+				});
+			// Past it, they offer Refresh and no automatic read reaches them.
+			now = acknowledged + 121_000;
+			for (const id of ["poyo-waiting", "toapis-waiting"])
+				expect(await summary(id)).toMatchObject({ tracking: "manual", canRefresh: true });
+			// Both videos keep the 600 s video window.
+			for (const id of ["video-toapis", "video-poyo"])
+				expect(await summary(id)).toMatchObject({
+					tracking: "automatic",
+					pollDeadline: acknowledged + 600_000,
+				});
+			for (const read of due.splice(0)) await read().catch(() => {});
+			const imageReads = () => reads.filter((url) => /(poyo|toapis)-waiting-task/.test(url));
+			expect(imageReads()).toEqual([]);
+			await tracker.refresh("poyo-waiting");
+			expect(imageReads()).toHaveLength(1);
+			// The batch reads back with both attempts.
+			const { jobs } = await imageJobStore(installation).snapshot();
+			expect(
+				jobs
+					.filter((job) => job.batch_id === "batch")
+					.map(({ id, slot, state }) => ({ id, slot, state }))
+					.sort((a, b) => a.id.localeCompare(b.id)),
+			).toEqual([
+				{ id: "batch-1", slot: 1, state: "completed" },
+				{ id: "batch-2", slot: 2, state: "unknown" },
+			]);
+		} finally {
+			tracker.close();
+			await installation.close();
+		}
 	} finally {
-		tracker.close();
-		await installation.close();
 		await rm(directory, { recursive: true, force: true });
 	}
 }, 30_000);

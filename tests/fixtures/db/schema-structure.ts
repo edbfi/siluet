@@ -54,7 +54,7 @@ export async function structure(db: Database) {
 }
 
 /** Each CHECK clause of a table's DDL, with its whitespace normalized, in a stable order. */
-export function checks(ddl: string) {
+function checks(ddl: string) {
 	const found: string[] = [];
 	const text = ddl.replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")");
 	for (let at = text.search(/CHECK ?\(/i); at >= 0; ) {

@@ -145,7 +145,11 @@ export const pollDeadlineSql = sql`COALESCE(image_job.video_poll_deadline,
 		THEN image_job.submission_recorded_at+${videoJobPollingWindowMs} END,
 	image_job.poll_deadline)`;
 
-/** The image window from `now` on the job's provider, for an acknowledgement recorded at `now`. */
+/**
+ * The image window from `now` on the job's provider, for an acknowledgement recorded at `now`.
+ * `image_job.provider` is CHECKed to `poyo` or `toapis`, so the ELSE branch is ToAPIs; a third
+ * provider needs its own branch here and a value in `imagePollWindowMs`.
+ */
 const pollWindowSql = (now: number) =>
 	sql`CASE image_job.provider WHEN 'poyo' THEN ${now + imagePollWindowMs.poyo} ELSE ${now + imagePollWindowMs.toapis} END`;
 

@@ -386,6 +386,10 @@ test("a NULL image deadline resumes on manual Refresh with no automatic read", a
 		nextReadAt: start + 5_000,
 	});
 	expect(reads).toBe(0);
+	// The store refuses an automatic read on a NULL deadline in SQL as well.
+	expect(
+		await imageJobStore(installation).reserveRead("job", "null-deadline", () => now, 1_000, true),
+	).toBeUndefined();
 	await restarted.refresh("job");
 	expect(reads).toBe(1);
 	expect(await latest()).toMatchObject({
