@@ -3,6 +3,7 @@
 // order, from a stated frame or bound with provenance, an explicit `W*H` value, or a label reading
 // (tier × ratio, case-insensitive, with a tier in the model ID such as `/4K`). G14 moves the stated
 // frames and codec cells into its own records and widens the caps through `videoCellEligible`.
+import { isFrameOperation } from "../media-catalog/frame-roles";
 import type { Cell } from "./cells";
 import { type Frame, fitsLabelFrame, labelFrameLimits } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
@@ -596,8 +597,6 @@ export type FrameRecords = {
 	readonly explicit?: readonly ExplicitRatio[];
 };
 
-const frameOperations = ["first-frame-to-video", "first-and-last-frame-to-video"];
-
 /** The input-following record of one frame operation, if its source quotes one. */
 export const followingRecord = (
 	model: string,
@@ -690,7 +689,7 @@ export function cellVerdict(
 			codec.values.some((value) => lower(value) === lower(cell[codec.field]))
 		)
 			return { state: "codec", reason: codecReason };
-	if (frameOperations.includes(operation)) {
+	if (isFrameOperation(operation)) {
 		const record = followingRecord(model, operation, following);
 		if (record) return followingVerdict(model, cell, record, stated);
 		const ratioNote = ratioNotes.some(

@@ -4,7 +4,7 @@
 import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
-import type { FrameOperation, FrameSlot } from "./frame-roles";
+import { type FrameSlot, frameOperations } from "./frame-roles";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
@@ -23,7 +23,12 @@ export type ImageQueueOperation =
 	| "image-background-removal";
 
 /** The operations a derived Poyo.ai video row can be built for: text and frames (G8). */
-export type VideoQueueOperation = "text-to-video" | FrameOperation;
+export const videoQueueOperations = ["text-to-video", ...frameOperations] as const;
+export type VideoQueueOperation = (typeof videoQueueOperations)[number];
+
+/** Whether an operation is one a derived Poyo.ai video row can be built for. */
+export const isVideoQueueOperation = (operation: string): operation is VideoQueueOperation =>
+	(videoQueueOperations as readonly string[]).includes(operation);
 
 /** Every operation a derived Poyo.ai row can be built for. */
 export type QueueOperation = ImageQueueOperation | VideoQueueOperation;

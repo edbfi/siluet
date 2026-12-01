@@ -7,7 +7,11 @@ import { sql } from "drizzle-orm";
 import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
-import type { QueueKey, VideoQueueOperation } from "../../../shared/media-catalog/queue-row";
+import {
+	isVideoQueueOperation,
+	type QueueKey,
+	type VideoQueueOperation,
+} from "../../../shared/media-catalog/queue-row";
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
@@ -81,11 +85,6 @@ const requestKeys = [
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const keyKeys = ["provider", "model", "route", "operation"];
-const videoOperations: readonly string[] = [
-	"text-to-video",
-	"first-frame-to-video",
-	"first-and-last-frame-to-video",
-];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
 const frameUrlCeiling = 8192;
 const frameLimit = 2;
@@ -132,7 +131,7 @@ export function parseDerivedVideoRequest(
 		key.provider !== "poyo" ||
 		key.route !== "POST /api/generate/submit" ||
 		typeof key.operation !== "string" ||
-		!videoOperations.includes(key.operation) ||
+		!isVideoQueueOperation(key.operation) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
 		key.model.includes("..") ||

@@ -36,6 +36,7 @@ import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	createDerivedVideoDraft,
+	frameErrorKey,
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
@@ -248,7 +249,7 @@ const derivedFrameErrors = $derived(
 	Object.fromEntries(
 		frameRoleNames(derivedRow ?? ({} as VideoComposerRow)).map((role) => [
 			role,
-			derivedErrors[`frame-${role}`],
+			derivedErrors[frameErrorKey(role)],
 		]),
 	),
 );

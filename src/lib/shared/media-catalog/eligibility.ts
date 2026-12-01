@@ -3,6 +3,7 @@
 // Review and Queue (services/queue/submission.ts) and the browser's Review (ImageReview.svelte)
 // check D4, the price consent and the key.
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
+import { isVideoQueueOperation } from "./queue-row";
 
 /** The input class G6b qualifies on minimax-h3-image's edit: 11–16 ordered references. */
 export const manyReferencesClass = "more than 10 references";
@@ -42,12 +43,6 @@ export function qualifiedClasses(
 	];
 }
 
-const videoOperations = new Set([
-	"text-to-video",
-	"first-frame-to-video",
-	"first-and-last-frame-to-video",
-]);
-
 /**
  * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer
  * `duration`, `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed`, and
@@ -69,7 +64,7 @@ let registeredVideoClasses: readonly string[] | undefined;
 
 function videoClassesOf(operations: readonly DerivedVerifiedOperation[]): readonly string[] {
 	const registered = operations
-		.filter(({ key }) => videoOperations.has(key.operation))
+		.filter(({ key }) => isVideoQueueOperation(key.operation))
 		.flatMap(({ classes }) => classes);
 	return [
 		...new Set([

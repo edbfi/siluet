@@ -8,10 +8,12 @@
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
-import type {
-	QueueProjection,
-	QueueRow,
-	VideoQueueOperation,
+import {
+	isVideoQueueOperation,
+	type QueueProjection,
+	type QueueRow,
+	type VideoQueueOperation,
+	videoQueueOperations,
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import type { Schema } from "../../src/lib/shared/media-catalog/schema";
@@ -30,16 +32,9 @@ const operations = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
-	"text-to-video",
-	"first-frame-to-video",
-	"first-and-last-frame-to-video",
+	...videoQueueOperations,
 ] as const;
-const videoOperations: readonly string[] = [
-	"text-to-video",
-	"first-frame-to-video",
-	"first-and-last-frame-to-video",
-];
-const video = (row: { key: { operation: string } }) => videoOperations.includes(row.key.operation);
+const video = (row: { key: { operation: string } }) => isVideoQueueOperation(row.key.operation);
 // Each released Poyo.ai operation keeps its reviewed descriptor and shipped Queue path; the
 // model's other operations derive (G8: H3 Max's frames beside its shipped text).
 const released = new Set<string>(
