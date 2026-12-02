@@ -248,6 +248,8 @@ async function stagedFiles(shape: Shape) {
 					transform: "none",
 					revision: 0,
 					rotated: false,
+					width: 1,
+					height: 1,
 				},
 			),
 		);

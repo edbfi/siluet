@@ -195,6 +195,8 @@ async function queueMixed() {
 		transform: "none",
 		revision: 0,
 		rotated: false,
+		width: 1,
+		height: 1,
 	});
 	const body = (slot: StageDescriptor, extra: Record<string, unknown> = {}) => ({
 		draft: draft([

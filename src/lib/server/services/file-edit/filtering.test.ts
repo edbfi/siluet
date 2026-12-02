@@ -47,6 +47,8 @@ test.each(["poyo", "toapis"] as const)(
 				transform: "none",
 				revision: 0,
 				rotated: false,
+				width: 1,
+				height: 1,
 			});
 			const draft = { ...createSeedreamDraft(provider, "edit"), prompt: "Draw a quiet meadow" };
 			const request = parsedRequest(orderedBody(draft, [stage], { acceptUnknown: true }));

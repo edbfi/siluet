@@ -75,6 +75,19 @@ function exact(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
 		: new Uint8Array(bytes);
 }
 
+/**
+ * The staged bytes' pixel size as a viewer shows them: header dimensions, swapped when
+ * the file declares a quarter turn (EXIF orientation 5–8). A cleaned copy is upright.
+ * https://sharp.pixelplumbing.com/api-input/#metadata
+ */
+async function orientedSize(bytes: Uint8Array) {
+	const { width, height, orientation = 1 } = await sharp(bytes).metadata();
+	if (!width || !height) throw failure("failed");
+	return orientation >= 5 && orientation <= 8
+		? { width: height, height: width }
+		: { width, height };
+}
+
 function refusal(error: unknown) {
 	if (error instanceof JpegCleanupError && error.code !== "cancelled")
 		return new PreparationError("declined", [error.message, error.advice]);
@@ -176,12 +189,16 @@ export function createMediaPreparation(
 			const bytes = exact(cleaned.bytes);
 			if (mediaMime(bytes) !== mime) throw failure("failed");
 			const digest = createHash("sha256").update(bytes).digest("hex");
+			const { width, height } = await race(orientedSize(bytes));
+			check();
 			const common = {
 				bytes,
 				digest,
 				size: bytes.length,
 				revision: cleaning.revision,
 				rotated: cleaned.rotated,
+				width,
+				height,
 			};
 			const media: PreparedMedia =
 				mime === "image/jpeg"

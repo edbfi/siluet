@@ -109,6 +109,8 @@ async function harness(
 				transform: "none",
 				revision: 0,
 				rotated: false,
+				width: 1,
+				height: 1,
 			},
 		);
 	};
@@ -213,6 +215,8 @@ test("a file over Poyo.ai's limit is refused at Review and Queue with its positi
 			transform: "none",
 			revision: 0,
 			rotated: false,
+			width: 1,
+			height: 1,
 		},
 	);
 	const live = h.request([small, url, large]);

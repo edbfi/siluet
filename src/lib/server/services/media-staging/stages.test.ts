@@ -38,6 +38,8 @@ function media(revision: number, ...values: number[]) {
 		transform: "none" as "none" | "original",
 		revision,
 		rotated: false,
+		width: 3,
+		height: 2,
 		digest: createHash("sha256").update(bytes).digest("hex"),
 	};
 }
@@ -383,13 +385,20 @@ test("review reports the stage's cleaning revision and declared rotation", async
 		...media(3, 1, 2),
 		transform: "original",
 		rotated: true,
+		width: 2000,
+		height: 3000,
 	});
 	expect(staged).not.toHaveProperty("revision");
+	expect(staged).not.toHaveProperty("width");
 	expect(await stages.review(owner, staged.handle)).toMatchObject({
 		descriptor: { transform: "original", handle: staged.handle },
 		revision: 3,
 		rotated: true,
+		width: 2000,
+		height: 3000,
 	});
+	const all = await stages.reviewAll(owner, [staged]);
+	expect("reviewed" in all && all.reviewed[0]).toMatchObject({ width: 2000, height: 3000 });
 });
 
 test("retireAll aborts older readers at once and removes only older stages", async () => {
@@ -488,7 +497,7 @@ test("a claim passes the stage's revision and rotation to its commit", async () 
 		seen = stage;
 		return true;
 	});
-	expect(seen).toEqual({ revision: 2, rotated: true });
+	expect(seen).toEqual({ revision: 2, rotated: true, width: 3, height: 2 });
 	held?.release();
 });
 

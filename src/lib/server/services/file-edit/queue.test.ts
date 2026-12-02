@@ -46,6 +46,8 @@ test("one claim returns while upload is pending, keeps the reviewed key and repl
 			transform: "none",
 			revision: 0,
 			rotated: false,
+			width: 1,
+			height: 1,
 		});
 		const draft = { ...createSeedreamDraft("poyo", "edit"), prompt: "Draw a peaceful meadow" };
 		const request = parsedRequest(orderedBody(draft, [stage]));
@@ -210,6 +212,8 @@ test("revocation, changed terms and replacement prevent first use without dispat
 		transform: "none" as const,
 		revision: 0,
 		rotated: false,
+		width: 1,
+		height: 1,
 	};
 	let posts = 0;
 	const loaded = Promise.withResolvers<void>(),
@@ -389,6 +393,8 @@ describe("derived file edits", () => {
 					transform: "none",
 					revision: 0,
 					rotated: false,
+					width: 1,
+					height: 1,
 				},
 			);
 		};
