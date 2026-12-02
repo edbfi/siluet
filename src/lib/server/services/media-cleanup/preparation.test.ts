@@ -393,3 +393,46 @@ test("sharp.cache off", () => {
 	const { memory, files, items } = sharp.cache();
 	expect([memory.max, files.max, items.max]).toEqual([0, 0, 0]);
 });
+
+function orientation6(source: Buffer) {
+	const ifd = Buffer.from("01001201030001000000060000000000", "hex");
+	const tiff = Buffer.concat([Buffer.from("49492a0008000000", "hex"), ifd, Buffer.alloc(2)]);
+	const payload = Buffer.concat([Buffer.from("Exif\0\0"), tiff]);
+	const header = Buffer.from([0xff, 0xe1, 0, 0]);
+	header.writeUInt16BE(payload.length + 2, 2);
+	return Buffer.concat([source.subarray(0, 2), header, payload, source.subarray(2)]);
+}
+
+test("the staged copy carries its oriented pixel size", async () => {
+	const wide = await sharp({
+		create: { width: 3000, height: 2000, channels: 3, background: "lavender" },
+	})
+		.jpeg()
+		.toBuffer();
+	expect(await prepare(wide)).toMatchObject({ width: 3000, height: 2000, rotated: false });
+	await held()?.settled;
+	const turned = orientation6(wide);
+	expect(await prepare(turned)).toMatchObject({
+		transform: "reencoded-rotation",
+		width: 2000,
+		height: 3000,
+		rotated: false,
+	});
+	await held()?.settled;
+	const off = createMediaPreparation(installation, {
+		readCleaning: async () => ({ enabled: false, revision: 1 }),
+	});
+	expect(await off(turned, signal, keep)).toMatchObject({
+		transform: "original",
+		width: 2000,
+		height: 3000,
+		rotated: true,
+	});
+	await held()?.settled;
+	const tall = await sharp({
+		create: { width: 120, height: 340, channels: 3, background: "lavender" },
+	})
+		.png()
+		.toBuffer();
+	expect(await prepare(tall)).toMatchObject({ mime: "image/png", width: 120, height: 340 });
+});

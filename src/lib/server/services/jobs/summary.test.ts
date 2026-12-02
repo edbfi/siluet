@@ -546,3 +546,123 @@ test("a valid edit outside the Gallery profile is held, not retryable, with bill
 		billing: { status: "settled", credits: "40", usd: "0.2" },
 	});
 });
+
+test("a local-frame video job names its frames by role and says video (G8c)", () => {
+	const frameContract = (extra: Record<string, unknown> = {}) =>
+		JSON.stringify({ v: 1, adapter: "poyo-video-v1", frames: ["start", "end"], ...extra });
+	const frameJob = (overrides: Partial<ImageJob>) =>
+		fileJob({
+			model: "h3-max",
+			operation: "first-and-last-frame-to-video",
+			file_references: 2,
+			contract: frameContract(),
+			...overrides,
+		});
+	const two = summarizeJob(
+		frameJob({ file_phase: "stored", file_stop: "unusable", file_stop_slot: 2 }),
+		false,
+		now,
+		null,
+		[
+			{ position: 1, outcome: "stored" },
+			{ position: 2, outcome: "unusable" },
+		],
+	);
+	expect(two.file).toEqual({
+		references: 2,
+		sources: { frames: ["start", "end"] },
+		slots: [
+			{ position: 1, outcome: "stored", label: "starting frame" },
+			{ position: 2, outcome: "unusable", label: "ending frame" },
+		],
+		hosted: true,
+	});
+	expect(two.message).toBe("The upload for the ending frame returned a link the video cannot use.");
+	expect(
+		summarizeJob(
+			frameJob({ file_stop: "duplicate", file_stop_slot: 2, file_other_slot: 1 }),
+			false,
+			now,
+			null,
+			[],
+		).message,
+	).toBe(
+		"The upload for the ending frame returned the same link as the starting frame, so the video was not sent.",
+	);
+	expect(
+		summarizeJob(frameJob({ file_stop: "interrupted", file_stop_slot: null }), false, now).message,
+	).toBe("Siluet stopped before the video was sent.");
+	expect(
+		summarizeJob(frameJob({ file_stop: "stage-changed", file_stop_slot: 2 }), false, now).message,
+	).toBe("Ending frame changed on this computer after Review, so nothing more was sent.");
+	// One file in both frames, read back from the stored contract after a restart.
+	const shared = summarizeJob(
+		frameJob({
+			contract: frameContract({ shared: { "2": 1 } }),
+			file_phase: "edit-recorded",
+			state: "waiting",
+		}),
+		true,
+		now,
+		null,
+		[{ position: 1, outcome: "stored" }],
+	);
+	expect(shared.file?.slots).toEqual([
+		{ position: 1, outcome: "stored", label: "starting frame and ending frame" },
+	]);
+	// An unreadable contract names positions, as an image job does.
+	const unread = summarizeJob(frameJob({ contract: "{" }), false, now, null, [
+		{ position: 1, outcome: "stored" },
+	]);
+	expect(unread.file?.slots[0].label).toBe("reference 1");
+});
+
+test("the contract's share map is read defensively", () => {
+	const job = (shared: unknown) =>
+		summarizeJob(
+			fileJob({
+				model: "h3-max",
+				operation: "first-and-last-frame-to-video",
+				file_references: 2,
+				contract: JSON.stringify({
+					v: 1,
+					adapter: "poyo-video-v1",
+					frames: ["start", "end"],
+					shared,
+				}),
+			}),
+			false,
+			now,
+			null,
+			[{ position: 1, outcome: "stored" }],
+		).file?.slots[0].label;
+	for (const malformed of [null, [], { 2: "1" }, { 3: 1 }, { 2: 2 }, { 1: 1 }, "x"])
+		expect(job(malformed)).toBe("starting frame");
+	expect(job({ 2: 1 })).toBe("starting frame and ending frame");
+});
+
+test("an unreadable Poyo.ai frame names a local file or a link (G8c)", () => {
+	const rejected = (overrides: Partial<ImageJob>) =>
+		summarizeJob(
+			{
+				...h3,
+				operation: "first-and-last-frame-to-video",
+				state: "rejected",
+				rejection: "media-input",
+				contract: JSON.stringify({ v: 1, adapter: "poyo-video-v1", frames: ["start", "end"] }),
+				...overrides,
+			},
+			true,
+			now,
+		).message;
+	expect(rejected({ file_phase: "edit-recorded", file_owner: "runtime", file_references: 2 })).toBe(
+		"Poyo.ai could not read a frame image and created no task. Use a JPEG or PNG still.",
+	);
+	expect(rejected({})).toBe(
+		"Poyo.ai could not read a frame image and created no task. Check that each frame link is public and points to a readable still image.",
+	);
+	// A Poyo.ai text video keeps the generic wording.
+	expect(rejected({ operation: "text-to-video", contract: null })).toBe(
+		"The provider rejected the request's media input.",
+	);
+});

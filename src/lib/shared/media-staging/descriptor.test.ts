@@ -24,6 +24,7 @@ test("seven-key descriptors parse and anything else is refused", () => {
 	for (const bad of [
 		{ ...valid, mime: "image/png" },
 		{ ...valid, revision: 1 },
+		{ ...valid, width: 3000, height: 2000 },
 		{ ...valid, transform: "rotated" },
 		{ ...valid, extra: 1 },
 		{ ...valid, draft: "draft" },

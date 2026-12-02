@@ -212,7 +212,13 @@ describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const
 			submit = () => Response.json({ code: 400, error: { type: "file_format_error" } });
 			runtime = await open();
 			const { id, click } = await queueOnce();
-			expect(await summary(id)).toMatchObject({ state: "rejected", retryable: false });
+			// A frame body's unreadable image is a media rejection (G8c), with the link frame advice.
+			expect(await summary(id)).toMatchObject({
+				state: "rejected",
+				retryable: false,
+				message:
+					"Poyo.ai could not read a frame image and created no task. Check that each frame link is public and points to a readable still image.",
+			});
 			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 			expect(posts).toEqual([body()]);
 		});
@@ -449,7 +455,7 @@ describe("the framing statement", () => {
 		if (!("token" in at480)) throw new Error("No Review.");
 		expect(at480.wording.framing).toBe(wording("480p"));
 		expect(at480.wording.samePath).toStartWith(
-			"h3-max is verified on Poyo.ai for starting and ending frames from public links.",
+			"h3-max is verified on Poyo.ai for starting and ending frames from public links and local JPEG or PNG files.",
 		);
 		// 1080p is held: Review never offers it.
 		expect(row().cells?.offered.map((cell) => cell.resolution)).toEqual(["480p", "768p"]);

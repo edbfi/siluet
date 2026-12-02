@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { contractReader, contractSources, imageJobContract, videoJobContract } from "./contract";
+import {
+	contractReader,
+	contractShared,
+	contractSources,
+	imageJobContract,
+	videoJobContract,
+} from "./contract";
 
 const key = (operation: string) => ({
 	provider: "poyo",
@@ -68,4 +74,29 @@ test("an edit with a second-role input stores its role counts last; contractSour
 			total,
 			undefined,
 		]);
+});
+
+test("a local-frame contract stores its share map last, and only when a file fills more than one frame (G8c)", () => {
+	const key = {
+		provider: "poyo",
+		model: "h3-max",
+		route: "POST /api/generate/submit",
+		operation: "first-and-last-frame-to-video",
+	};
+	const shared = JSON.parse(videoJobContract(key, "d".repeat(64), ["start", "end"], { "2": 1 }));
+	expect(Object.keys(shared).at(-1)).toBe("shared");
+	expect(shared.shared).toEqual({ "2": 1 });
+	expect(
+		JSON.parse(videoJobContract(key, "d".repeat(64), ["start", "end"], {})),
+	).not.toHaveProperty("shared");
+	expect(
+		contractShared(videoJobContract(key, "d".repeat(64), ["start", "end"], { "2": 1 })),
+	).toEqual({ "2": 1 });
+	for (const malformed of [
+		null,
+		"{",
+		JSON.stringify({ shared: [] }),
+		JSON.stringify({ shared: { 2: 0 } }),
+	])
+		expect(contractShared(malformed)).toBeUndefined();
 });

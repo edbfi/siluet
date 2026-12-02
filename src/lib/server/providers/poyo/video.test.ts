@@ -221,3 +221,22 @@ describe("status", () => {
 		});
 	});
 });
+
+test("a file_format_error on a body with frames is a media rejection; a text body keeps validation", async () => {
+	const fetch = reply(error(400, "file_format_error"), 400);
+	const framed = { ...body, input: { ...body.input, image_urls: ["https://files.poyo.ai/a.jpg"] } };
+	expect(await createPoyoVideo(fetch).submit("fixture", framed)).toEqual({
+		kind: "rejected",
+		reason: "media-input",
+	});
+	expect(await createPoyoVideo(fetch).submit("fixture", body)).toEqual({
+		kind: "rejected",
+		reason: "validation",
+	});
+	expect(
+		await createPoyoVideo(fetch).submit("fixture", {
+			...body,
+			input: { ...body.input, image_urls: [] },
+		}),
+	).toEqual({ kind: "rejected", reason: "validation" });
+});

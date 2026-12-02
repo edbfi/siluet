@@ -21,6 +21,9 @@ export type PreparedStageMedia<P extends StageProfile = StageProfile> = P & {
 	revision: number;
 	/** An original declares a rotation. Kept on the server only. */
 	rotated: boolean;
+	/** The staged bytes' pixel size with any declared orientation applied. Server only. */
+	width: number;
+	height: number;
 };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

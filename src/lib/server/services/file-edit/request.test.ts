@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { filePlaceholder } from "../../../shared/image-studio/file-edit";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { parseDerivedVideoRequest } from "../queue/derived-video";
 import { parseFileRequest } from "./request";
 
 const stage = (digest = "a", handle = crypto.randomUUID()) => ({
@@ -28,7 +29,8 @@ test("file, URL and file parse as three ordered slots with numbered placeholders
 	const live = parseFileRequest(
 		body([file(first), url(" https://images.example.com/b.png "), file(last)]),
 	);
-	if (!live || "error" in live || "derived" in live) throw new Error("Expected a request.");
+	if (!live || "error" in live || "derived" in live || "derivedVideoFile" in live)
+		throw new Error("Expected a request.");
 	expect(live.version).toBe(3);
 	expect(live.slots).toEqual([
 		{ kind: "file", stage: first },
@@ -90,7 +92,8 @@ test("an R1b body parses as version 2 with its bare placeholder", () => {
 		stage: descriptor,
 		token: "file2.x",
 	});
-	if (!live || "error" in live || "derived" in live) throw new Error("Expected a request.");
+	if (!live || "error" in live || "derived" in live || "derivedVideoFile" in live)
+		throw new Error("Expected a request.");
 	expect(live.version).toBe(2);
 	expect(live.slots).toEqual([{ kind: "file", stage: descriptor }]);
 	expect(live.draft.references).toEqual([{ kind: "upload", url: filePlaceholder }]);
@@ -228,7 +231,7 @@ describe("derived file requests", () => {
 				},
 			}),
 		);
-		expect(live && !("error" in live) && !("derived" in live) && live.version).toBe(3);
+		expect(live && "version" in live && live.version).toBe(3);
 	});
 
 	test("repeats answer with their positions; no file, a placeholder or a malformed body is refused", () => {
@@ -255,5 +258,109 @@ describe("derived file requests", () => {
 			derived([file(), url("https://10.0.0.1/b.png")]),
 		])
 			expect(parseFileRequest(value)).toBeNull();
+	});
+});
+
+describe("derived video frame requests with local files (G8c)", () => {
+	const frameKey = (operation = "first-and-last-frame-to-video") => ({
+		provider: "poyo",
+		model: "h3-max",
+		route: "POST /api/generate/submit",
+		operation,
+	});
+	const frameBody = (frames: unknown[], operation = "first-and-last-frame-to-video") => ({
+		draft: {
+			model: "h3-max",
+			operation,
+			prompt: "The lantern drifts from the first frame to the last",
+			options: { duration: 5, resolution: "768p" },
+			frames,
+		},
+		operationKey: frameKey(operation),
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	const link = "https://images.example.com/end.png";
+	const parsed = (value: unknown) => {
+		const live = parseFileRequest(value);
+		if (!live || !("derivedVideoFile" in live))
+			throw new Error(`Not a frame request: ${JSON.stringify(live)}`);
+		return live;
+	};
+
+	test("a frame body with a file slot parses to a video file request with its draft as signed", () => {
+		const start = stage("a");
+		const live = parsed(frameBody([file(start), link]));
+		expect(live.slots).toEqual([
+			{ kind: "file", stage: start },
+			{ kind: "url", url: link },
+		]);
+		expect(live.draft.frames).toEqual([{ kind: "file" }, link]);
+		expect(live.files).toEqual([{ position: 1, stage: start }]);
+		expect(live.handles).toEqual([{ stage: start, positions: [1] }]);
+		expect(live.uploads).toEqual([{ position: 1, positions: [1], handle: 0 }]);
+		expect(live.input).toEqual({ provider: "poyo", model: "h3-max" });
+	});
+
+	test("one handle in both slots is one handle and one upload for positions 1 and 2", () => {
+		const shared = stage("a");
+		const live = parsed(frameBody([file(shared), file(shared)]));
+		expect(live.handles).toEqual([{ stage: shared, positions: [1, 2] }]);
+		expect(live.uploads).toEqual([{ position: 1, positions: [1, 2], handle: 0 }]);
+	});
+
+	test("two handles with one digest are two handles and one upload", () => {
+		const first = stage("a");
+		const second = stage("a");
+		const live = parsed(frameBody([file(first), file(second)]));
+		expect(live.handles).toEqual([
+			{ stage: first, positions: [1] },
+			{ stage: second, positions: [2] },
+		]);
+		expect(live.uploads).toEqual([{ position: 1, positions: [1, 2], handle: 0 }]);
+	});
+
+	test("distinct files upload in role order, and one handle naming two copies is invalid", () => {
+		const live = parsed(frameBody([file(stage("a")), file(stage("b"))]));
+		expect(live.uploads).toEqual([
+			{ position: 1, positions: [1], handle: 0 },
+			{ position: 2, positions: [2], handle: 1 },
+		]);
+		const handle = crypto.randomUUID();
+		expect(
+			parseFileRequest(frameBody([file(stage("a", handle)), file(stage("b", handle))])),
+		).toBeNull();
+	});
+
+	test("a URL may repeat on a frame body, and the same repeats on an image edit still answer duplicate", () => {
+		const shared = stage("a");
+		expect(parsed(frameBody([file(shared), link])).slots).toHaveLength(2);
+		// Links alone are G8's derived video request, where a repeated link parses too.
+		expect(parseFileRequest(frameBody([link, link]))).toBeNull();
+		expect(parseDerivedVideoRequest(frameBody([link, link]))).not.toBeNull();
+		expect(parseFileRequest(body([file(shared), file(shared)]))).toEqual({
+			error: "duplicate",
+			positions: [1, 2],
+		});
+		expect(parseFileRequest(body([file(stage("a")), file(stage("a"))]))).toEqual({
+			error: "duplicate",
+			positions: [1, 2],
+		});
+	});
+
+	test("a file slot on text-to-video, a third frame or a placeholder-host URL is invalid", () => {
+		const textBody = {
+			...frameBody([file()]),
+			draft: { ...frameBody([]).draft, operation: "text-to-video", frames: [file()] },
+			operationKey: frameKey("text-to-video"),
+		};
+		expect(parseFileRequest(textBody)).toBeNull();
+		expect(parseFileRequest(frameBody([file(), link, link]))).toBeNull();
+		expect(parseFileRequest(frameBody([file(), `${filePlaceholder}#2`]))).toBeNull();
+		expect(
+			parseFileRequest(frameBody([file(), "https://UPLOAD-PLACEHOLDER.example.org./x"])),
+		).toBeNull();
+		expect(parseFileRequest(frameBody([{ ...file(), extra: 1 }]))).toBeNull();
 	});
 });

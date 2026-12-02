@@ -38,6 +38,8 @@ function media(revision: number, ...values: number[]) {
 		transform: "none" as "none" | "original",
 		revision,
 		rotated: false,
+		width: 3,
+		height: 2,
 		digest: createHash("sha256").update(bytes).digest("hex"),
 	};
 }
@@ -383,13 +385,20 @@ test("review reports the stage's cleaning revision and declared rotation", async
 		...media(3, 1, 2),
 		transform: "original",
 		rotated: true,
+		width: 2000,
+		height: 3000,
 	});
 	expect(staged).not.toHaveProperty("revision");
+	expect(staged).not.toHaveProperty("width");
 	expect(await stages.review(owner, staged.handle)).toMatchObject({
 		descriptor: { transform: "original", handle: staged.handle },
 		revision: 3,
 		rotated: true,
+		width: 2000,
+		height: 3000,
 	});
+	const all = await stages.reviewAll(owner, [staged]);
+	expect("reviewed" in all && all.reviewed[0]).toMatchObject({ width: 2000, height: 3000 });
 });
 
 test("retireAll aborts older readers at once and removes only older stages", async () => {
@@ -488,7 +497,7 @@ test("a claim passes the stage's revision and rotation to its commit", async () 
 		seen = stage;
 		return true;
 	});
-	expect(seen).toEqual({ revision: 2, rotated: true });
+	expect(seen).toEqual({ revision: 2, rotated: true, width: 3, height: 2 });
 	held?.release();
 });
 
@@ -695,4 +704,22 @@ test("a reservation that cannot be taken is busy and charges nothing", async () 
 	expect(freed).toBe(0);
 	await result.held.release();
 	expect(freed).toBe(1);
+});
+
+test("two handles with one digest claim once each: the first is read, the second unlinked by release, each once", async () => {
+	const { stages, files, pool } = await setup(64, { buffers: 4 });
+	const first = await stages.put({ ...owner, draft: crypto.randomUUID() }, png(7, 8));
+	const second = await stages.put({ ...owner, draft: crypto.randomUUID() }, png(7, 8));
+	expect(first.digest).toBe(second.digest);
+	expect(await files()).toHaveLength(2);
+	const held = await claimed(stages, [first, second]);
+	// The first stage's verified snapshot; the second is never read.
+	expect([...(await held.next(0))]).toEqual([7, 8]);
+	expect(await files()).toHaveLength(1);
+	await held.release();
+	await held.release();
+	expect(await files()).toEqual([]);
+	expect(pool.used).toBe(0);
+	expect(stages.buffered).toBe(0);
+	await expect(held.next(1)).rejects.toThrow("Claim released.");
 });

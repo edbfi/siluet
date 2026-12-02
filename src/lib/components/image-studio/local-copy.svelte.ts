@@ -98,6 +98,8 @@ type Pool = {
 	watch: CleaningWatch;
 	turn: ReturnType<typeof oneAtATime>;
 	deletes: PendingDeletes;
+	/** Sentences a size refusal adds, such as a video frame's upload limit (G8c); read when shown. */
+	limitNote: () => string;
 };
 
 /**
@@ -304,7 +306,7 @@ export class LocalCopy {
 		this.stage = null;
 		clearTimeout(this.#expiry);
 		let staged: MediaDescriptor | null = null;
-		const { watch, turn, deletes } = this.#pool;
+		const { watch, turn, deletes, limitNote } = this.#pool;
 		try {
 			await turn(async () => {
 				// Copies removed before this one free their scratch space first.
@@ -349,11 +351,17 @@ export class LocalCopy {
 						if (this.#preparing !== abort) return;
 						continue;
 					}
+					// A size refusal names the slot's own upload limit too, from the bodyless 413 or the
+					// route's 422 `limit`.
+					const note = limitNote();
+					const limited = (message: string) => (note ? `${message} ${note}` : message);
 					this.#fail(
 						response.status === 413
-							? localImageLimitRefusal.join(" ")
+							? limited(localImageLimitRefusal.join(" "))
 							: typeof error === "string"
-								? error
+								? code === "limit"
+									? limited(error)
+									: error
 								: unavailableMessage,
 					);
 					return;
@@ -387,9 +395,16 @@ export class LocalCopies {
 	constructor(
 		source: () => readonly (SlotFile | null)[] | null,
 		cleaning: () => CleaningSetting | null = () => null,
+		/** A reactive getter for the sentences a size refusal adds (G8c), such as a frame's limits. */
+		limitNote: () => string = () => "",
 	) {
 		this.#watch = new CleaningWatch(cleaning);
-		const pool: Pool = { watch: this.#watch, turn: oneAtATime(), deletes: new PendingDeletes() };
+		const pool: Pool = {
+			watch: this.#watch,
+			turn: oneAtATime(),
+			deletes: new PendingDeletes(),
+			limitNote,
+		};
 		this.#slots = new SlotFiles(
 			(file) => new LocalCopy(file, pool),
 			(copy) => copy.dispose(),

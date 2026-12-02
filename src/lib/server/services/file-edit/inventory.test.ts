@@ -72,6 +72,8 @@ async function setup(seedream = false) {
 		transform: "none",
 		revision: 0,
 		rotated: false,
+		width: 1,
+		height: 1,
 	});
 	const draft = { ...createSeedreamDraft("toapis", "edit"), prompt: "Draw a quiet harbour" };
 	const request = parsedRequest(orderedBody(draft, [stage]));

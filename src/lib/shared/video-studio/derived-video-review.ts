@@ -42,14 +42,19 @@ export type DerivedVideoWording = {
 
 const count = (value: number) => value.toLocaleString("en-US");
 
+/** A local starting frame's pixel size, as Siluet checked it before upload (G8c). */
+export type CheckedFrame = { readonly width: number; readonly height: number };
+
 /**
  * The framing statement an input-following frame request binds at Review: the tier's stated
  * shape, and that Poyo.ai states no image-mode frame size. An explicit ratio takes the ratio-row
- * sentence first; a quoted `auto`, or a row with no ratio, says framing follows the frame.
+ * sentence first; a quoted `auto`, or a row with no ratio, says framing follows the frame. A local
+ * starting frame states the size Siluet checked; a link says Siluet cannot check it.
  */
 export function framingStatement(
 	row: Pick<VideoQueueRow, "following">,
 	input?: Readonly<Record<string, unknown>>,
+	frame?: CheckedFrame,
 ) {
 	if (!row.following) return null;
 	const tier = typeof input?.resolution === "string" ? input.resolution : null;
@@ -59,7 +64,7 @@ export function framingStatement(
 	const first = ratio
 		? "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape."
 		: "Framing follows the starting frame.";
-	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. Siluet does not open frame links, so it cannot check this one. A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
+	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
 }
 
 /** A verified representative's own sentence: the classes it was verified for. */
@@ -68,20 +73,24 @@ function verifiedSentence(row: VideoQueueRow) {
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
 	if (!verified) return null;
-	// The frames class is the frames themselves, not an option.
+	// The frame classes are the frames themselves, not options.
 	const what = verified.classes.includes("frames")
-		? "starting and ending frames from public links"
+		? verified.classes.includes("local frames")
+			? "starting and ending frames from public links and local JPEG or PNG files"
+			: "starting and ending frames from public links"
 		: `${verified.classes.join(" and ")} options`;
 	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
 }
 
 /**
  * Everything a derived video Review shows and binds besides the request and its price. `input`
- * is the request a frame row's statement reads; text rows ignore it.
+ * is the request a frame row's statement reads; text rows ignore it. `frame` is a local starting
+ * frame's checked size (G8c).
  */
 export function derivedVideoWording(
 	row: VideoQueueRow,
 	input?: Readonly<Record<string, unknown>>,
+	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	return {
 		samePath: verifiedSentence(row) ?? videoSamePathSentence,
@@ -89,6 +98,6 @@ export function derivedVideoWording(
 		save: saveDisclosure({ save: row.save ?? null }),
 		output: videoOutputSentence,
 		access: poyoAccessNote,
-		framing: framingStatement(row, input),
+		framing: framingStatement(row, input, frame),
 	};
 }

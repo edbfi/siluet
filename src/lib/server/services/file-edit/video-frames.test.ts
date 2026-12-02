@@ -1,0 +1,695 @@
+// Local frames on derived Poyo.ai frame rows (G8c): the file Review and claim of a frame request
+// with staged JPEG or PNG frames, through the file queue. Every provider answer is a fixture; no
+// live call is made. Until H3 Max registers `local frames`, these tests inject the class on the
+// rows they read, as G8's tests injected `frames`.
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { sql } from "drizzle-orm";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
+import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
+import { mediaCleaning } from "../../db/media-cleaning";
+import { claimOwner } from "../../db/owner-session.fixture";
+import { providerStore } from "../../db/provider-store";
+import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import type { Submission } from "../../providers/image-job";
+import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { createPoyoVideo } from "../../providers/poyo/video";
+import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { derivedVideoRows } from "../queue/derived-video";
+import { fileDispatcher } from "./dispatch";
+import { createFileQueue } from "./queue";
+import { parseFileRequest } from "./request";
+import { openTestStages } from "./stages.fixture";
+
+const credential = "fixture-wan-key";
+const prompt = "The lantern drifts from the first frame to the last";
+const link = "https://media.example.com/end.png?sig=frame-sentinel";
+const ff = "first-frame-to-video" as const;
+const flf = "first-and-last-frame-to-video" as const;
+const keyOf = (model: string, operation: typeof ff | typeof flf = flf) =>
+	({ provider: "poyo", model, route: "POST /api/generate/submit", operation }) as const;
+const serverRow = (model: string, operation: typeof ff | typeof flf = flf) => {
+	const found = videoQueueRowFor(keyOf(model, operation));
+	if (!found) throw new Error(`${model} ${operation} does not queue.`);
+	return found;
+};
+
+let now: number;
+let directory: string;
+let installation: RuntimeInstallation;
+let runtime: Awaited<ReturnType<typeof open>> | undefined;
+let uploads: number;
+let posts: number;
+/** What the dispatcher sent: each upload's digest and each video body, in order. */
+let sent: { uploads: string[]; videos: PoyoVideoBody[] };
+let beforeUpload: () => Promise<void>;
+let submitVideo: (body: PoyoVideoBody) => Promise<Submission>;
+const scope = { owner: "creator", session: "frames-session" };
+
+/** The rows a test reads: the projection's, with `local frames` injected unless told otherwise. */
+let override: (row: VideoQueueRow) => VideoQueueRow | undefined;
+const rows = {
+	row: (key: Parameters<typeof derivedVideoRows.row>[0]) => {
+		const found = derivedVideoRows.row(key);
+		return found && override(found);
+	},
+	schemas: queueSchemas,
+};
+const withClass = (row: VideoQueueRow): VideoQueueRow => ({ ...row, localFrames: true });
+
+beforeEach(async () => {
+	now = Date.now();
+	uploads = 0;
+	posts = 0;
+	sent = { uploads: [], videos: [] };
+	beforeUpload = async () => {};
+	submitVideo = async () => ({ kind: "accepted", taskId: "h3-task-1" });
+	override = withClass;
+	directory = await createOwnerDirectory();
+	installation = await openRuntimeInstallation(directory);
+	await claimOwner(installation, scope.owner, scope.session, now);
+	await providerStore(installation).save("poyo", credential, now, false, 0);
+});
+afterEach(async () => {
+	await runtime?.close();
+	runtime = undefined;
+	await installation.close();
+	await rm(directory, { recursive: true, force: true });
+});
+
+async function open({ cacheKey = false } = {}) {
+	const store = providerStore(installation);
+	const stages = await openTestStages(installation);
+	// A cached read keeps the saved key readable after a test edits its row's metadata in place.
+	let cached: Awaited<ReturnType<typeof store.credential>> | undefined;
+	const credential: typeof store.credential = async (...args) => {
+		if (!cacheKey) return store.credential(...args);
+		cached ??= await store.credential(...args);
+		return cached;
+	};
+	const files = await createFileQueue(
+		installation,
+		"runtime",
+		stages,
+		credential,
+		fileDispatcher(installation, "runtime", () => {}, {
+			now: () => now,
+			balance: async () => "10",
+			async upload(_provider, _key, stage) {
+				await beforeUpload();
+				uploads++;
+				sent.uploads.push((stage as StageDescriptor).digest);
+				return { kind: "ready", url: `https://files.poyo.ai/frame-${uploads}.jpg` };
+			},
+			async edit() {
+				posts++;
+				return { kind: "accepted", taskId: "h3-task-1" };
+			},
+			async video(_key, request) {
+				posts++;
+				sent.videos.push(request.body);
+				return submitVideo(request.body);
+			},
+		}),
+		{ loadFeeds: async () => ({}), now: () => now, videoRows: rows },
+	);
+	return {
+		stages,
+		files,
+		async close() {
+			await files.close();
+		},
+	};
+}
+
+/** Stage one JPEG of `width × height` in its own draft, as preparation would. */
+async function staged(
+	width: number,
+	height: number,
+	fill = 1,
+	extra: Partial<{ revision: number; size: number; transform: "none" | "original" }> = {},
+) {
+	if (!runtime) throw new Error("No runtime.");
+	const bytes = new Uint8Array(extra.size ?? 64).fill(fill);
+	return runtime.stages.put(
+		{ ...scope, draft: crypto.randomUUID() },
+		{
+			bytes,
+			digest: createHash("sha256").update(bytes).digest("hex"),
+			size: bytes.length,
+			mime: "image/jpeg",
+			transform: extra.transform ?? "none",
+			revision: extra.revision ?? 0,
+			rotated: false,
+			width,
+			height,
+		},
+	) as Promise<StageDescriptor>;
+}
+
+type Frame = StageDescriptor | string;
+const frameOf = (frame: Frame) =>
+	typeof frame === "string" ? frame : { kind: "file", stage: frame };
+function body(
+	model: string,
+	frames: readonly Frame[],
+	options: Record<string, string | number | boolean> = { duration: 5, resolution: "768p" },
+	extra: Record<string, unknown> = {},
+	operation: typeof ff | typeof flf = frames.length === 1 ? ff : flf,
+) {
+	return {
+		draft: { model, operation, prompt, options, frames: frames.map(frameOf) },
+		operationKey: keyOf(model, operation),
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+		...extra,
+	};
+}
+function parsed(value: unknown, action: "review" | "submit" = "review") {
+	const live = parseFileRequest(value, action);
+	if (!live || !("derivedVideoFile" in live))
+		throw new Error(`Not a frame file request: ${JSON.stringify(live)}`);
+	return live;
+}
+async function review(value: unknown) {
+	if (!runtime) throw new Error("No runtime.");
+	return runtime.files.frames.review(scope, parsed(value)) as Promise<Record<string, unknown>>;
+}
+const scratchFiles = async () => (runtime ? readdir(runtime.stages.directory) : []);
+const tokenTerms = (answer: Record<string, unknown>) => String(answer.token).split(".")[2];
+
+describe("Review", () => {
+	test("H3 Max FLF binds typed frame slots and returns the files, a redacted preview, the upload disclosure and blockers", async () => {
+		runtime = await open();
+		const start = await staged(3000, 2000, 1);
+		const answer = await review(body("h3-max", [start, start]));
+		expect(answer).toMatchObject({
+			files: [
+				{ position: 1, stage: { handle: start.handle, digest: start.digest } },
+				{ position: 2, stage: { handle: start.handle, digest: start.digest } },
+			],
+			uploads: 1,
+			blockers: [],
+			requiresConsent: true,
+			acceptUnknown: false,
+			requiresAcknowledgement: false,
+			preview: {
+				model: "h3-max",
+				input: {
+					prompt,
+					duration: 5,
+					resolution: "768p",
+					image_urls: ["[Starting frame upload]", "[Ending frame upload]"],
+					enable_safety_checker: false,
+				},
+			},
+			frames: ["Starting frame · local file", "Ending frame · same file as the starting frame"],
+		});
+		expect(String(answer.token)).toMatch(
+			/^derived-video-file1\.[0-9a-f-]{36}\.[0-9a-f]{64}\.[0-9a-f]{64}$/,
+		);
+		expect(answer.uploadDisclosure).toContain(
+			"The starting and ending frames are the same file; Siluet uploads it once.",
+		);
+		expect((answer.uploadDisclosure as string[])[0]).toContain(
+			"up to 2 potentially billable requests",
+		);
+		expect((answer.wording as { framing: string }).framing).toContain(
+			"Siluet checked this starting frame: 3000 × 2000.",
+		);
+		expect(JSON.stringify(answer)).not.toContain("upload-placeholder");
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("each blocker appears and changes the digest", async () => {
+		runtime = await open();
+		const start = await staged(2000, 2000);
+		const plain = await review(body("h3-max", [start, link]));
+		const { save: _save, ...unbounded } = serverRow("h3-max");
+		override = () => withClass(unbounded as VideoQueueRow);
+		const saveLimit = await review(body("h3-max", [start, link]));
+		override = (row) =>
+			withClass({
+				...row,
+				d4: { d4: "closed-absent", closedBy: "both" },
+				fixed: { enable_safety_checker: false },
+			} as VideoQueueRow);
+		const closed = await review({ ...body("h3-max", [start, link]) });
+		override = withClass;
+		await installation.use((db) =>
+			db.run(
+				sql`UPDATE provider_credential SET ciphertext=NULL, verified_at=NULL, seedream=NULL WHERE provider='poyo'`,
+			),
+		);
+		const missing = await review(body("h3-max", [start, link]));
+		expect((plain.blockers as string[]).length).toBe(0);
+		for (const [answer, blocker] of [
+			[saveLimit, "Gallery"],
+			[closed, "still sends the filtering flag"],
+			[missing, "Connect a balance-verified Poyo.ai key in Settings."],
+		] as const) {
+			expect((answer.blockers as string[]).join(" ")).toContain(blocker);
+			expect(tokenTerms(answer)).not.toBe(tokenTerms(plain));
+		}
+		expect(closed.requiresAcknowledgement).toBe(true);
+	});
+
+	test("a starting frame outside the tier's shape answers frame-shape with zero uploads", async () => {
+		runtime = await open();
+		const wide = await staged(3000, 1000);
+		expect(await review(body("h3-max", [wide, link]))).toEqual({
+			error: "frame-shape",
+			position: 1,
+			width: 3000,
+			height: 1000,
+			tier: "768p",
+		});
+		// At 480p the same frame fits (4:1).
+		expect(
+			await review(body("h3-max", [wide, link], { duration: 5, resolution: "480p" })),
+		).toHaveProperty("token");
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("a shape-checked row whose body and fixed values name no tier answers invalid", async () => {
+		runtime = await open();
+		const start = await staged(2000, 2000);
+		override = (row) =>
+			withClass({
+				...row,
+				fields: row.fields.filter(({ wire }) => wire !== "resolution"),
+				cells: undefined,
+				price: undefined,
+			} as VideoQueueRow);
+		expect(await review(body("h3-max", [start, link], { duration: 5 }))).toEqual({
+			error: "invalid",
+		});
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("without the local frames class the answer names it, with zero uploads", async () => {
+		runtime = await open();
+		override = ({ localFrames: _qualified, ...row }) => row;
+		const start = await staged(2000, 2000);
+		expect(await review(body("h3-max", [start, link]))).toEqual({
+			error: "invalid",
+			reason: "class not yet qualified: local frames",
+		});
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
+
+	test("mixed pairs: only a local starting frame is checked and its size stated", async () => {
+		runtime = await open();
+		const end = await staged(3000, 1000, 2);
+		// A link starting frame keeps G8's statement, even with a local ending frame outside the shape.
+		const linked = await review(body("h3-max", [link, end]));
+		expect((linked.wording as { framing: string }).framing).toContain(
+			"Siluet does not open frame links, so it cannot check this one.",
+		);
+		const start = await staged(2000, 3000, 3);
+		const local = await review(body("h3-max", [start, link]));
+		expect((local.wording as { framing: string }).framing).toContain(
+			"Siluet checked this starting frame: 2000 × 3000.",
+		);
+		expect((local.wording as { framing: string }).framing).not.toContain(
+			"does not open frame links",
+		);
+		// An explicit-ratio row states no framing and checks no shape.
+		const tall = await staged(1000, 4000, 4);
+		const seedance = await review(
+			body("seedance-1.5-pro", [tall], {
+				aspect_ratio: "16:9",
+				duration: 4,
+				fixed_lens: false,
+				generate_audio: false,
+				resolution: "480p",
+			}),
+		);
+		expect(seedance).toHaveProperty("token");
+		expect((seedance.wording as { framing: unknown }).framing).toBeNull();
+	});
+
+	test("a frame over Siluet's upload limit answers 413 with its slot before anything is read", async () => {
+		runtime = await open();
+		const big = await staged(2000, 2000, 5, { size: 10_000_001 });
+		expect(await review(body("h3-max", [link, big]))).toEqual({
+			error: "limit",
+			provider: "poyo",
+			limit: 10_000_000,
+			size: 10_000_001,
+			position: 2,
+		});
+	});
+
+	test("a changed setting, an expired stage and a changed tier stale the Review", async () => {
+		runtime = await open();
+		const shared = await staged(2000, 2000, 6, { revision: 0 });
+		const first = await review(body("h3-max", [shared, shared]));
+		const lower = await review(
+			body("h3-max", [shared, shared], { duration: 5, resolution: "480p" }),
+		);
+		expect(tokenTerms(lower)).not.toBe(tokenTerms(first));
+		// The setting moved on: every slot of that handle is named.
+		await mediaCleaning(installation).set(false, 0);
+		expect(await review(body("h3-max", [shared, shared]))).toEqual({
+			error: "stale",
+			positions: [1, 2],
+		});
+		await mediaCleaning(installation).set(true, 1);
+		await runtime.stages.discardDraft({ ...scope, draft: shared.draft });
+		expect(await review(body("h3-max", [shared, link]))).toEqual({
+			error: "stale",
+			positions: [1],
+		});
+	});
+});
+
+describe("claim and dispatch", () => {
+	/** Review, accept the terms and Queue; returns the claim's answer and the click. */
+	async function queueFrames(
+		model: string,
+		frames: readonly Frame[],
+		options?: Record<string, string | number | boolean>,
+		between: () => unknown = () => {},
+	) {
+		if (!runtime) throw new Error("No runtime.");
+		const reviewed = await review(body(model, frames, options));
+		if (!("token" in reviewed)) throw new Error(`No Review: ${JSON.stringify(reviewed)}`);
+		const stages = new Map(
+			(reviewed.files as { position: number; stage: StageDescriptor }[]).map(
+				({ position, stage }) => [position, stage],
+			),
+		);
+		const click = body(
+			model,
+			frames.map((frame, index) =>
+				typeof frame === "string" ? frame : (stages.get(index + 1) ?? frame),
+			),
+			options,
+			{ token: reviewed.token, acceptUnknown: true },
+		);
+		await between();
+		const answer = (await runtime.files.frames.submit(scope, parsed(click, "submit"))) as Record<
+			string,
+			unknown
+		>;
+		if ("jobId" in answer) await dispatched(String(answer.jobId));
+		return { answer, click };
+	}
+	const job = (id: string) =>
+		installation.use((db) =>
+			db.get<{
+				file_phase: string | null;
+				video_terms: string | null;
+				save_seconds: number | null;
+				contract: string | null;
+				file_references: number | null;
+				file_stop: string | null;
+				file_stop_slot: number | null;
+				rejection: string | null;
+				state: string;
+				poll_deadline: number;
+				created_at: number;
+			}>(sql`SELECT * FROM image_job WHERE id=${id}`),
+		);
+	const slots = (id: string) =>
+		installation.use((db) =>
+			db.all<{ position: number; outcome: string }>(
+				sql`SELECT position,outcome FROM file_slot WHERE job_id=${id} ORDER BY position`,
+			),
+		);
+	/** Wait until the dispatcher has settled the job's upload and video boundary. */
+	async function dispatched(id: string) {
+		for (let wait = 0; wait < 400; wait++) {
+			const phase = (await job(id))?.file_phase;
+			if (phase && !["claimed", "uploading", "uploaded", "editing"].includes(phase)) return;
+			await Bun.sleep(5);
+		}
+	}
+
+	test("the claim stores a video job: terms, Save limit, contract with frames and shares, and a slot per upload", async () => {
+		runtime = await open();
+		const shared = await staged(2000, 2000, 7);
+		const { answer } = await queueFrames("h3-max", [shared, shared]);
+		const id = String(answer.jobId);
+		const stored = await job(id);
+		expect(stored).toMatchObject({
+			save_seconds: 15,
+			file_references: 2,
+			file_phase: "edit-recorded",
+			poll_deadline: stored?.created_at === undefined ? 0 : stored.created_at + 120_000,
+		});
+		expect(JSON.parse(String(stored?.video_terms))).toContain(
+			"Gallery saves complete H.264/AAC MP4 files up to 15 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
+		);
+		expect(JSON.parse(String(stored?.video_terms)).join(" ")).toContain(
+			"Siluet checked this starting frame: 2000 × 2000.",
+		);
+		expect(JSON.parse(String(stored?.contract))).toMatchObject({
+			v: 1,
+			adapter: "poyo-video-v1",
+			operationKey: keyOf("h3-max"),
+			rowDigest: serverRow("h3-max").contract,
+			frames: ["start", "end"],
+			shared: { "2": 1 },
+		});
+		expect(await slots(id)).toEqual([{ position: 1, outcome: "stored" }]);
+	});
+
+	test("two local frames upload in role order, then one video POST with both hosted URLs", async () => {
+		runtime = await open();
+		const start = await staged(2000, 2000, 1);
+		const end = await staged(2000, 2000, 2);
+		const { answer } = await queueFrames("h3-max", [start, end]);
+		expect(answer).toHaveProperty("jobId");
+		expect(sent.uploads).toEqual([start.digest, end.digest]);
+		expect(sent.videos).toEqual([
+			{
+				model: "h3-max",
+				input: {
+					prompt,
+					duration: 5,
+					resolution: "768p",
+					image_urls: ["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-2.jpg"],
+					enable_safety_checker: false,
+				},
+			},
+		]);
+		expect(sent.videos[0].input).not.toHaveProperty("aspect_ratio");
+	});
+
+	test.each([
+		["one handle in both slots", true],
+		["two handles with one digest", false],
+	] as const)(
+		"%s: one upload, the hosted URL twice, every copy released, one window slot, and replay after a restart",
+		async (_name, sameHandle) => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 9);
+			const end = sameHandle ? start : await staged(2000, 2000, 9);
+			const { answer, click } = await queueFrames("h3-max", [start, end]);
+			expect(sent.uploads).toEqual([start.digest]);
+			expect(sent.videos.map(({ input }) => input.image_urls)).toEqual([
+				["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-1.jpg"],
+			]);
+			expect(await scratchFiles()).toEqual([]);
+			const window = await installation.use((db) =>
+				db.get<{ count: number }>(sql`SELECT COUNT(*) AS count FROM poyo_upload_start`),
+			);
+			expect(window?.count).toBe(1);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open();
+			expect(
+				(await runtime.files.frames.submit(scope, parsed(click, "submit"))) as unknown,
+			).toEqual(answer);
+			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
+		},
+	);
+
+	describe("claim refusals send nothing", () => {
+		test("an access record at another revision is stale; a fresh verification time is not", async () => {
+			// The record's check time is not bound: only its revision and blockers are.
+			runtime = await open({ cacheKey: true });
+			const start = await staged(2000, 2000, 3);
+			const fresh = await queueFrames("h3-max", [start, link], undefined, () =>
+				installation.use((db) =>
+					db.run(
+						sql`UPDATE provider_credential SET verified_at=verified_at+1 WHERE provider='poyo'`,
+					),
+				),
+			);
+			expect(fresh.answer).toHaveProperty("jobId");
+			const other = await staged(2000, 2000, 4);
+			const rotated = await queueFrames("h3-max", [other, link], undefined, () =>
+				providerStore(installation).save("poyo", "fixture-wan-key-2", now, false, 1),
+			);
+			expect(rotated.answer).toEqual({ error: "stale" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
+		});
+
+		test("a blocker that appears after Review refuses inside the claim, before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			// Reviewed with a Save limit, claimed once the row has none: the claim's terms differ.
+			const { save: _save, ...unbounded } = serverRow("h3-max");
+			const { answer } = await queueFrames("h3-max", [start, link], undefined, () => {
+				override = () => withClass(unbounded as VideoQueueRow);
+			});
+			expect(answer).toEqual({ error: "stale" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a token reviewed while blocked is refused inside the claim, before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			// The same blocker at Review and at the claim: the terms match, so only the blocker check refuses.
+			const { save: _save, ...unbounded } = serverRow("h3-max");
+			override = () => withClass(unbounded as VideoQueueRow);
+			const { answer } = await queueFrames("h3-max", [start, link]);
+			expect(answer).toEqual({ error: "stale" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("the upload window counts distinct uploads: with nine starts, two files wait and one shared file claims", async () => {
+			runtime = await open();
+			const nineStarts = () =>
+				installation.use(async (db) => {
+					await db.run(sql`DELETE FROM poyo_upload_start`);
+					for (let started = 0; started < 9; started++)
+						await db.run(
+							sql`INSERT INTO poyo_upload_start(started) VALUES(${now - 1000 + started})`,
+						);
+				});
+			const two = await queueFrames(
+				"h3-max",
+				[await staged(2000, 2000, 12), await staged(2000, 2000, 13)],
+				undefined,
+				nineStarts,
+			);
+			expect(two.answer).toMatchObject({ error: "cooldown" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+			const shared = await staged(2000, 2000, 14);
+			const one = await queueFrames("h3-max", [shared, shared], undefined, nineStarts);
+			expect(one.answer).toHaveProperty("jobId");
+			expect(sent.uploads).toEqual([shared.digest]);
+		});
+
+		test("a key removed after Review answers unavailable before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			const { answer } = await queueFrames("h3-max", [start, link], undefined, () =>
+				installation.use((db) =>
+					db.run(
+						sql`UPDATE provider_credential SET ciphertext=NULL, verified_at=NULL, seedream=NULL WHERE provider='poyo'`,
+					),
+				),
+			);
+			expect(answer).toEqual({ error: "unavailable" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a row that follows its frame from Queue but names no tier answers invalid, before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			const tierless = (row: VideoQueueRow) =>
+				({
+					...row,
+					fields: row.fields.filter(({ wire }) => wire !== "resolution"),
+					cells: undefined,
+					price: undefined,
+				}) as VideoQueueRow;
+			// Reviewed while the row did not follow its frame, so Review checked no shape.
+			override = (row) => withClass({ ...tierless(row), following: undefined } as VideoQueueRow);
+			const { answer } = await queueFrames("h3-max", [start, link], { duration: 5 }, () => {
+				override = (row) => withClass(tierless(row));
+			});
+			expect(answer).toEqual({ error: "invalid" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("the claim re-checks the shape before the terms, and the setting before the shape", async () => {
+			runtime = await open();
+			const wide = await staged(3000, 1000, 5);
+			// Reviewed while the row did not follow its frame, claimed once it does.
+			override = (row) => withClass({ ...row, following: undefined } as VideoQueueRow);
+			const shaped = await queueFrames("h3-max", [wide, link], undefined, () => {
+				override = withClass;
+			});
+			expect(shaped.answer).toEqual({
+				error: "frame-shape",
+				position: 1,
+				width: 3000,
+				height: 1000,
+				tier: "768p",
+			});
+			override = (row) => withClass({ ...row, following: undefined } as VideoQueueRow);
+			const both = await queueFrames("h3-max", [wide, link], undefined, async () => {
+				override = withClass;
+				await mediaCleaning(installation).set(false, 0);
+			});
+			expect(both.answer).toEqual({ error: "stale", positions: [1] });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a start frame changed or a shared stage expired before the claim is stale, with zero uploads", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 6);
+			const changed = await queueFrames("h3-max", [start, link], undefined, async () => {
+				const [name] = await scratchFiles();
+				await writeFile(join(runtime?.stages.directory ?? "", name), new Uint8Array(64).fill(0));
+			});
+			expect(changed.answer).toEqual({ error: "stale", positions: [1] });
+			const shared = await staged(2000, 2000, 8);
+			const expired = await queueFrames("h3-max", [shared, shared], undefined, () =>
+				runtime?.stages.discardDraft({ ...scope, draft: shared.draft }),
+			);
+			expect(expired.answer).toEqual({ error: "stale", positions: [1, 2] });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("an end frame changed after the claim stops at stage-changed with zero POSTs", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 10);
+			const end = await staged(2000, 2000, 11);
+			beforeUpload = async () => {
+				for (const name of await scratchFiles())
+					await writeFile(join(runtime?.stages.directory ?? "", name), new Uint8Array(64).fill(0));
+			};
+			const { answer } = await queueFrames("h3-max", [start, end]);
+			expect(await job(String(answer.jobId))).toMatchObject({
+				file_stop: "stage-changed",
+				file_stop_slot: 2,
+			});
+			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 0]);
+		});
+	});
+
+	test("a submit 400 file_format_error records a media rejection on the fully migrated schema", async () => {
+		submitVideo = (body) =>
+			createPoyoVideo(async () =>
+				Response.json(
+					{ code: 400, error: { type: "file_format_error", message: "unreadable" } },
+					{ status: 400 },
+				),
+			).submit(credential, body);
+		runtime = await open();
+		const start = await staged(2000, 2000, 12);
+		const { answer, click } = await queueFrames("h3-max", [start, link]);
+		expect(await job(String(answer.jobId))).toMatchObject({
+			state: "rejected",
+			rejection: "media-input",
+			file_phase: "edit-recorded",
+		});
+		expect((await runtime.files.frames.submit(scope, parsed(click, "submit"))) as unknown).toEqual(
+			answer,
+		);
+		expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
+	});
+});

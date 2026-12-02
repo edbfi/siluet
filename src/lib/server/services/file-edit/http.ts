@@ -101,13 +101,19 @@ const statusFor = {
 	invalid: 400,
 	duplicate: 400,
 	uploads: 400,
+	"frame-shape": 400,
 } as const;
 
 /**
- * Review or Queue one edit, Seedream 5.5 or a derived Poyo.ai row, with ordered staged files and
- * public URLs.
+ * Review or Queue one request with ordered staged files and public URLs: on the image routes an
+ * edit, Seedream 5.5 or a derived Poyo.ai row; on the video routes a derived Poyo.ai frame
+ * request (G8c). Each route accepts only its own media.
  */
-export async function fileAction(event: RequestEvent, operation: "review" | "submit") {
+export async function fileAction(
+	event: RequestEvent,
+	operation: "review" | "submit",
+	media: "image" | "video",
+) {
 	if (event.request.headers.get("content-type")?.split(";")[0] !== "application/json")
 		return json({ error: "invalid" }, { status: 415 });
 	const parsed = parseFileRequest(await event.request.json().catch(() => null), operation);
@@ -115,8 +121,14 @@ export async function fileAction(event: RequestEvent, operation: "review" | "sub
 	// Positions are answered only to the signed-in owner's session.
 	if (!scope || !parsed) return json({ error: "invalid" }, { status: 400 });
 	if ("error" in parsed) return json(parsed, { status: statusFor[parsed.error] });
+	if ("derivedVideoFile" in parsed !== (media === "video"))
+		return json({ error: "invalid" }, { status: 400 });
 	if (!parsed.files.every(({ stage }) => opaqueId(stage.draft)))
 		return json({ error: "invalid" }, { status: 400 });
-	const result = await event.locals.studio.files[operation](scope, parsed);
+	const { files } = event.locals.studio;
+	const result =
+		"derivedVideoFile" in parsed
+			? await files.frames[operation](scope, parsed)
+			: await files[operation](scope, parsed);
 	return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
 }

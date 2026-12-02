@@ -21,7 +21,7 @@ import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import { sendFileEdit, uploadFile } from "./transfer";
+import { sendFileEdit, sendFileVideo, uploadFile } from "./transfer";
 
 type SendStop = { reason: "interrupted" | "expired-link" } | { reason: "cooldown"; until: number };
 type Hosted = { url: string; expiresAt?: number };
@@ -31,7 +31,8 @@ type Hosted = { url: string; expiresAt?: number };
  * the request builds with every hosted URL in its slot. Each send boundary checks shutdown, the
  * provider cooldown and, on Poyo.ai, the upload window. A receipt the slot cannot carry, or a
  * filled request that no longer validates, sends nothing more. Any failure stops later uploads
- * and the edit.
+ * and the edit. A frame job (G8c) uploads each distinct file once, reading its claimed stage by
+ * handle, fills every slot that file fills, and submits one video.
  */
 export function fileDispatcher(
 	db: Installation,
@@ -40,6 +41,7 @@ export function fileDispatcher(
 	{
 		upload = uploadFile,
 		edit = sendFileEdit,
+		video = sendFileVideo,
 		balance = createPoyoImage().balance,
 		now = Date.now,
 		random = Math.random,
@@ -80,9 +82,15 @@ export function fileDispatcher(
 				if (!(await jobs.beginDispatch(id, provider, now(), owner))) return false;
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
-				for (const [index, { position, stage }] of live.files.entries()) {
+				// Image edits upload each file from its own stage; a frame job once per distinct file.
+				const planned =
+					live.uploads ??
+					live.files.map(({ position }, handle) => ({ position, positions: [position], handle }));
+				for (const { position, positions, handle } of planned) {
+					const stage = live.files.find((file) => file.position === position)?.stage;
+					if (!stage) return await halt({ stop: "stage-changed", slot: position });
 					if (closing()) return await halt({ stop: "interrupted", slot: position });
-					const bytes = await held.next(index).catch(() => null);
+					const bytes = await held.next(handle).catch(() => null);
 					if (!bytes) return await halt({ stop: "stage-changed", slot: position });
 					const read = await pin(fileUploadRoutes[provider], 60_000).catch(() => null);
 					if (!read) return await halt({ stop: "destination", slot: position });
@@ -127,15 +135,15 @@ export function fileDispatcher(
 							uploaded.reason === "expired-link" ? "expired-link" : "unusable";
 						return await halt({ outcome: "unusable", stop: reason, slot: position });
 					}
-					// A receipt the slot's own constraint refuses is never stored.
-					if (live.accepts && !live.accepts(position, uploaded.url))
+					// A receipt any of its slots' own constraints refuses is never stored.
+					if (live.accepts && !positions.every((target) => live.accepts?.(target, uploaded.url)))
 						return await halt({ outcome: "unusable", stop: "unusable", slot: position });
 					// A hosted URL equal to a reviewed URL or an earlier receipt makes the edit impossible.
 					const other = sent.get(uploaded.url);
 					if (other !== undefined)
 						return await halt({ outcome: "stored", stop: "duplicate", slot: position, other });
 					sent.set(uploaded.url, position);
-					hosted.set(position, uploaded);
+					for (const target of positions) hosted.set(target, uploaded);
 					if (!(await phases.stored(id, position, now()))) return false;
 				}
 				return true;
@@ -173,7 +181,10 @@ export function fileDispatcher(
 				if (closing() || !(await startFileEdit(tx, id, owner, time)))
 					return { reason: "interrupted" } as const;
 			},
-			() => edit(provider, key, request, guard.read),
+			() =>
+				live.video
+					? video(key, request as Parameters<typeof video>[1], guard.read)
+					: edit(provider, key, request as Parameters<typeof edit>[2], guard.read),
 			{
 				check: guard.check,
 				undo: (tx, time) => undoFileEdit(tx, id, owner, time),

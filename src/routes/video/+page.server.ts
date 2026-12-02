@@ -15,7 +15,7 @@ const derived = new Set(
 		.filter((model) => !shipped.has(`poyo ${model}`)),
 );
 
-export const load: PageServerLoad = ({ url }) => {
+export const load: PageServerLoad = async ({ url, locals }) => {
 	const routes = ledger.families
 		.filter((family) => releasedFamilies.includes(family.id))
 		.map((family) => ({
@@ -41,6 +41,9 @@ export const load: PageServerLoad = ({ url }) => {
 		}));
 	const requested = url.searchParams.get("model");
 	return {
+		// A local frame's preparation mode (G8c). An unreadable setting leaves it unknown; preparation
+		// and Review refuse on the server.
+		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		routes,
 		initialModel:
 			releasedVideoOperations.find((entry) => entry.key.model === requested)?.key.model ??

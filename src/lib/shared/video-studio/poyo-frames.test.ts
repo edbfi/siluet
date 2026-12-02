@@ -1,6 +1,10 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import { fileByteLimit } from "../image-studio/file-edit";
+import { canonicalJson } from "../media-catalog/canonical";
 import { videoQueueRows } from "../media-catalog/video-queue";
-import { poyoFrameNote } from "./poyo-frames";
+import { maxLocalImageBytes } from "../media-staging/limits";
+import { frameCaps, frameLimitMessage, frameLimitNote, poyoFrameNote } from "./poyo-frames";
 
 const ratio = [{ wire: "aspect_ratio" }];
 
@@ -26,4 +30,124 @@ test("the composer's framing note follows whether the row follows its starting f
 			operation,
 			note,
 		]);
+});
+
+// Each catalog quote a frame cap rests on, with the digest of the input schema it was read from
+// (scripts/media-catalog/sources/poyo-ec73207.json). H3 Max's 30 MB is its rendered docs page,
+// read 2026-11-30 and not hash-bound.
+const capQuotes = [
+	[
+		"seedance-2.5-flash",
+		30,
+		"d357039429b5bd9a6d57297e3a09d07d878300426ac0c9ae0fa19211d0723b86",
+		"each up to 30 MB",
+	],
+	[
+		"seedance-2",
+		30,
+		"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+		"each image should be up to 30 MB",
+	],
+	[
+		"seedance-2-fast",
+		30,
+		"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+		"each image should be up to 30 MB",
+	],
+	[
+		"veo3.1-fast",
+		10,
+		"e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86",
+		"Maximum file size: 10MB.",
+	],
+	[
+		"veo3.1-quality",
+		10,
+		"e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86",
+		"Maximum file size: 10MB.",
+	],
+	[
+		"seedance-1.5-pro",
+		10,
+		"35e396fc170a02b7264777f407fc26428e62e4fa8f0f872ba93da56651437218",
+		"Max size: 10.0MB",
+	],
+] as const;
+
+/** Why a cap's quote no longer holds in the pinned catalog: its schema changed, or the words. */
+function capProblem(model: string, sha256: string, quote: string) {
+	const entry = catalog.entries.find((candidate) => candidate.model_id === model);
+	const schema = entry?.input_schema as { properties?: { image_urls?: { description?: string } } };
+	const digest = new Bun.CryptoHasher("sha256").update(canonicalJson(schema)).digest("hex");
+	if (digest !== sha256) return `${model}: stale schema`;
+	return schema.properties?.image_urls?.description?.includes(quote) ? null : `${model}: quote`;
+}
+
+describe("local frame limits (G8c)", () => {
+	test("each catalog-quoted cap matches the pinned catalog, and is stale on another digest", () => {
+		expect(Object.keys(frameCaps).sort()).toEqual(
+			[...capQuotes.map(([model]) => model), "h3-max"].sort(),
+		);
+		for (const [model, cap, sha256, quote] of capQuotes) {
+			expect(frameCaps[model]).toBe(cap);
+			expect(capProblem(model, sha256, quote)).toBeNull();
+			expect(capProblem(model, "0".repeat(64), quote)).toBe(`${model}: stale schema`);
+			expect(capProblem(model, sha256, `${quote} (changed)`)).toBe(`${model}: quote`);
+		}
+		expect(frameCaps["h3-max"]).toBe(30);
+	});
+
+	test("every frame slot states Siluet's upload limit, the preparation limit and a larger quoted cap", () => {
+		const base =
+			"Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB.";
+		expect(frameLimitNote("h3-max-turbo")).toBe(base);
+		expect(frameLimitNote("veo3.1-fast")).toBe(base);
+		expect(frameLimitNote("h3-max")).toBe(
+			`${base} H3 Max's page accepts frames up to 30 MB (read 2026-11-30).`,
+		);
+		for (const model of ["seedance-2", "seedance-2-fast", "seedance-2.5-flash"])
+			expect(frameLimitNote(model)).toBe(
+				`${base} Poyo.ai documents frames up to 30 MB for this model.`,
+			);
+	});
+
+	test("the 413 rounds the size up and suggests a link only where the quoted cap exceeds 10 MB", () => {
+		const over = {
+			error: "limit",
+			provider: "poyo",
+			limit: 10_000_000,
+			size: 10_000_001,
+			position: 1,
+		};
+		const lead =
+			"Siluet uploads frames up to 10,000,000 bytes (10 MB) to Poyo.ai's file service; the starting frame is 10,000,001 bytes (10.1 MB).";
+		expect(frameLimitMessage(over, "h3-max")).toBe(
+			`${lead} Export a smaller image or use a public link. H3 Max's page accepts frames up to 30 MB (read 2026-11-30).`,
+		);
+		expect(frameLimitMessage({ ...over, position: 2 }, "veo3.1-fast")).toBe(
+			"Siluet uploads frames up to 10,000,000 bytes (10 MB) to Poyo.ai's file service; the ending frame is 10,000,001 bytes (10.1 MB). Export a smaller image. Poyo.ai documents frames up to 10 MB for this model.",
+		);
+		expect(frameLimitMessage(over, "h3-max-turbo")).toBe(
+			`${lead} Export a smaller image. Poyo.ai states no frame size for this model.`,
+		);
+		expect(frameLimitMessage(over, "seedance-2")).toContain("or use a public link");
+		for (const model of ["veo3.1-fast", "h3-max-turbo", "seedance-1.5-pro"])
+			expect(frameLimitMessage(over, model)).not.toContain("link");
+		// Under the owner's reversal, H3 Max queues no frame links: its cap stays, the link goes.
+		expect(frameLimitMessage(over, "h3-max", { links: false })).toBe(
+			`${lead} Export a smaller image. H3 Max's page accepts frames up to 30 MB (read 2026-11-30).`,
+		);
+		expect(frameLimitMessage({ ...over, size: 10_100_000 }, "h3-max")).toContain("(10.1 MB)");
+		expect(frameLimitMessage({ ...over, size: 10_100_001 }, "h3-max")).toContain("(10.2 MB)");
+	});
+});
+
+test("the stated frame limits are the enforced ones", () => {
+	const upload = `${fileByteLimit.poyo.toLocaleString("en-US")} bytes (${fileByteLimit.poyo / 1_000_000} MB)`;
+	const preparation = `${maxLocalImageBytes / 1024 ** 2} MiB`;
+	expect(frameLimitNote("h3-max")).toContain(`up to ${upload} each`);
+	expect(frameLimitNote("h3-max")).toContain(`prepares files up to ${preparation}.`);
+	expect(frameLimitMessage({ size: 12_000_000, position: 1 }, "h3-max")).toStartWith(
+		`Siluet uploads frames up to ${upload} to Poyo.ai's file service;`,
+	);
 });

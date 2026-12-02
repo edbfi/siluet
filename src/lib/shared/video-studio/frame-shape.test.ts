@@ -4,6 +4,10 @@ import {
 	areaFrame,
 	fitsShape,
 	frameAt,
+	frameRatio,
+	frameShapeFits,
+	frameShapeRefusal,
+	frameTier,
 	roundUp16,
 	shapeTiers,
 	statedShape,
@@ -93,4 +97,86 @@ describe("1080p is not offered: its widest fitting shape is below 2.5:1", () => 
 		expect(areaFrame("1080p", 1)).toEqual({ width: 1440, height: 1440 });
 		expect(fitsShape("1080p", 1)).toBe(true);
 	});
+});
+
+describe("a local starting frame against the tier's stated shape (G8c)", () => {
+	test("each tier's endpoint fits in both orientations, and one pixel past it does not", () => {
+		for (const [tier, fits, over] of [
+			["768p", [2500, 1000], [2501, 1000]],
+			["480p", [4000, 1000], [4001, 1000]],
+			["720p", [8000, 3000], [8001, 3000]],
+			["540p", [3500, 1000], [3501, 1000]],
+			["360p", [5000, 1000], [5001, 1000]],
+		] as const) {
+			expect(frameShapeFits(tier, fits[0], fits[1])).toBe(true);
+			expect(frameShapeFits(tier, fits[1], fits[0])).toBe(true);
+			expect(frameShapeFits(tier, over[0], over[1])).toBe(false);
+			expect(frameShapeFits(tier, over[1], over[0])).toBe(false);
+		}
+	});
+
+	test("5200 × 1000 at 360p is inside D6's frame limits and outside the stated shape", () => {
+		// 5.2:1 at 368 px rounds to 1920 × 368, inside Gallery's limits, but the shape is 5:1.
+		expect(fitsLabelFrame(frameAt("360p", 5.2))).toBe(true);
+		expect(frameShapeFits("360p", 5200, 1000)).toBe(false);
+	});
+
+	test("a tier without a stated shape never fits", () => {
+		expect(frameShapeFits("1080p", 1000, 1000)).toBe(false);
+		expect(frameShapeFits("4k", 1000, 1000)).toBe(false);
+	});
+
+	test("the tier reads `Np` from the body, case-insensitively, then from the row's fixed values", () => {
+		expect(frameTier({ resolution: "768P" })).toBe("768p");
+		expect(frameTier({ resolution: "768p" })).toBe("768p");
+		expect(frameTier({}, { resolution: "720p" })).toBe("720p");
+		expect(frameTier({ resolution: "480p" }, { resolution: "720p" })).toBe("480p");
+		expect(frameTier({ resolution: "4k" })).toBeNull();
+		expect(frameTier({}, { duration: 8 })).toBeNull();
+		expect(frameTier({ resolution: 768 })).toBeNull();
+		expect(frameTier({})).toBeNull();
+	});
+
+	test("the refusal names the frame's size and only the offered tiers that fit, in row order", () => {
+		expect(frameShapeRefusal("768p", 3000, 1000, ["480p", "768p", "1080p"])).toBe(
+			"At 768p Siluet expects a starting frame between 2:5 and 5:2 so the clip fits Gallery. This frame is 3000 × 1000 (3:1). Crop it or choose 480p (1:4 to 4:1).",
+		);
+		expect(frameShapeRefusal("768p", 1000, 3000, ["480p", "768p"])).toBe(
+			"At 768p Siluet expects a starting frame between 2:5 and 5:2 so the clip fits Gallery. This frame is 1000 × 3000 (1:3). Crop it or choose 480p (1:4 to 4:1).",
+		);
+		expect(frameShapeRefusal("720p", 3000, 1000, ["360p", "540p", "720p", "1080p"])).toBe(
+			"At 720p Siluet expects a starting frame between 3:8 and 8:3 so the clip fits Gallery. This frame is 3000 × 1000 (3:1). Crop it or choose 360p (1:5 to 5:1) or 540p (2:7 to 7:2).",
+		);
+		const none = frameShapeRefusal("768p", 6000, 1000, ["480p", "768p"]);
+		expect(none).toBe(
+			"At 768p Siluet expects a starting frame between 2:5 and 5:2 so the clip fits Gallery. This frame is 6000 × 1000 (6:1). No resolution this model offers fits it; crop it.",
+		);
+		for (const text of [none, frameShapeRefusal("768p", 3000, 1000, ["480p", "768p"])])
+			expect(text).not.toContain("link");
+	});
+
+	test("a ratio with a term over 20 is written long ÷ short, rounded up to two decimals", () => {
+		expect(frameRatio(2501, 1000)).toBe("2.51:1");
+		expect(frameRatio(1000, 2501)).toBe("1:2.51");
+		expect(frameRatio(2510, 1000)).toBe("2.51:1");
+		expect(frameRatio(2600, 1000)).toBe("13:5");
+		expect(frameRatio(3000, 2000)).toBe("3:2");
+		expect(frameRatio(1000, 1000)).toBe("1:1");
+		expect(frameRatio(4001, 1000)).toBe("4.01:1");
+		expect(frameRatio(4100, 1000)).toBe("4.1:1");
+		expect(frameShapeRefusal("768p", 2501, 1000, ["768p"])).toContain(
+			"This frame is 2501 × 1000 (2.51:1).",
+		);
+	});
+});
+
+test("every stated shape has an exact bound with the same ratio", () => {
+	for (const [tier, shape] of Object.entries(shapeTiers)) {
+		if (!shape) continue;
+		// At a height of 600 every stated ratio has a whole width: that frame fits, one pixel wider does not.
+		const width = Math.round(shape.ratio * 600);
+		expect(width).toBe(shape.ratio * 600);
+		expect([tier, frameShapeFits(tier, width, 600)]).toEqual([tier, true]);
+		expect([tier, frameShapeFits(tier, width + 1, 600)]).toEqual([tier, false]);
+	}
 });

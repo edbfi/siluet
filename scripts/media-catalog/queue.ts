@@ -107,6 +107,7 @@ export function composerRow({
 	cells,
 	frames,
 	following,
+	localFrames,
 	fixed = {},
 }: QueueRow<VideoQueueOperation>): VideoComposerRow {
 	// A fixed frame field never reaches the browser's cells (G8, decision 8): the composer reads
@@ -130,6 +131,8 @@ export function composerRow({
 		...(frames && { frames: frames.map(({ role }) => ({ role })) }),
 		// Whether the clip follows its starting frame sets the composer's framing note.
 		...(following && { following }),
+		// The composer offers a local file beside each frame link (G8c).
+		...(localFrames && { localFrames }),
 	};
 }
 

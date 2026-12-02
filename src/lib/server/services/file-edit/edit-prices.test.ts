@@ -129,6 +129,8 @@ async function staged(positions: readonly number[]) {
 					transform: "none",
 					revision: 0,
 					rotated: false,
+					width: 1,
+					height: 1,
 				},
 			),
 		);

@@ -105,7 +105,8 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 				route: "POST /api/generate/submit",
 				operation,
 			},
-			classes: ["frames"],
+			// Public frame links (G8) and local JPEG or PNG frames (G8c).
+			classes: ["frames", "local frames"],
 			profile,
 			evidence: { d4: "declared" },
 		}),

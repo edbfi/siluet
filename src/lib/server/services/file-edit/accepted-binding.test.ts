@@ -38,7 +38,8 @@ const r1bBody = {
 
 test("an R1b body keeps the exact binding and first-use signature R1b computed", () => {
 	const live = parseFileRequest(r1bBody);
-	if (!live || "error" in live || "derived" in live) throw new Error("Expected an R1b request.");
+	if (!live || "error" in live || "derived" in live || "derivedVideoFile" in live)
+		throw new Error("Expected an R1b request.");
 	// Computed by 446f584's accepted-binding.ts and queue.ts `signature` for this body.
 	expect(acceptedFileBinding(mac, "creator", token, live)).toBe(
 		"7d8196c833b823bef86bcd9498595b5184d42c67ca0ca8ab216fd92f0953baa4",
@@ -71,7 +72,16 @@ test("a version 3 binding signs every slot in order, each file with its own draf
 	const url = { kind: "url", url: "https://images.example.com/b.png" };
 	const a = parseFileRequest(body([{ kind: "file", stage }, url, { kind: "file", stage: other }]));
 	const b = parseFileRequest(body([{ kind: "file", stage: other }, url, { kind: "file", stage }]));
-	if (!a || "error" in a || "derived" in a || !b || "error" in b || "derived" in b)
+	if (
+		!a ||
+		"error" in a ||
+		"derived" in a ||
+		"derivedVideoFile" in a ||
+		!b ||
+		"error" in b ||
+		"derived" in b ||
+		"derivedVideoFile" in b
+	)
 		throw new Error("Expected requests.");
 	const v3 = "file3.33333333-3333-4333-8333-333333333333.t.s";
 	expect(acceptedFileBinding(mac, "creator", v3, a)).not.toBe(

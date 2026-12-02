@@ -1,8 +1,11 @@
 // Poyo.ai frames in the built app (G8): H3 Max's derived frame operations sit beside its shipped
 // text-to-video. Each journey reviews public frame links that nothing opens, queues one request
 // against offline provider fixtures, saves the one video automatically and reopens it offline.
+// Local JPEG or PNG frames (G8c) are cleaned, shape-checked, uploaded and then sent the same way.
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import sharp from "sharp";
+import { exifOrientation } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h3MaxShape } from "../fixtures/video/real-clips";
@@ -345,6 +348,416 @@ test("a Poyo.ai frame row chosen after ToAPIs Edit video reviews its frames as F
 		]);
 		await expect(review.getByRole("list", { name: "Source clip" })).toHaveCount(0);
 		expect(sent).toEqual([]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+// Local frames (G8c): JPEG or PNG frames that Siluet cleans, checks against the tier's stated
+// shape, uploads to Poyo.ai's file service and then sends by their hosted links in one POST.
+const hostedFrame = (upload: number) =>
+	`https://different.storage.net/frame-${upload}.jpg?sig=frame-upload-${upload}`;
+
+/** The frame fixtures plus Poyo.ai's upload stream: each upload returns its own hosted link. */
+function localFrameFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[], uploads: File[]) {
+	const fixture = startProviderFixtures(async (request, path) => {
+		if (path === "/poyo/upload" && request.method === "POST") {
+			const file = (await request.formData()).get("file");
+			if (!(file instanceof File)) return new Response(null, { status: 400 });
+			uploads.push(file);
+			return Response.json({
+				success: true,
+				code: 200,
+				data: {
+					file_id: `frame-${uploads.length}`,
+					file_url: hostedFrame(uploads.length),
+					mime_type: file.type,
+					file_size: file.size,
+				},
+			});
+		}
+		if (path === "/poyo/submit") {
+			sent.push(await request.json());
+			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
+		}
+		if (path === `/poyo/status/${task}`)
+			return Response.json({
+				code: 200,
+				data: {
+					task_id: task,
+					status: "finished",
+					files: [{ file_type: "video", file_url: resultUrl }],
+				},
+			});
+		if (path === "/media/video") return new Response(bytes);
+		return null;
+	});
+	return fixture;
+}
+
+/** A JPEG of `width × height`, optionally stored sideways (EXIF orientation 6). */
+async function frameJpeg(name: string, width: number, height: number, sideways = false) {
+	const jpeg = await sharp({
+		create: { width, height, channels: 3, background: { r: 40, g: 90, b: 160 } },
+	})
+		.jpeg({ quality: 90 })
+		.toBuffer();
+	const buffer = sideways
+		? Buffer.concat([jpeg.subarray(0, 2), exifOrientation(6), jpeg.subarray(2)])
+		: jpeg;
+	return { name, mimeType: "image/jpeg", buffer };
+}
+
+async function chooseFrame(
+	page: Page,
+	role: "Starting frame" | "Ending frame",
+	file: Awaited<ReturnType<typeof frameJpeg>>,
+) {
+	await page.getByLabel(`${role} file`).setInputFiles(file);
+}
+
+const uploadConsent =
+	"I accept the unknown total cost of the uploads and video, the provider access and retention terms above, that uploaded copies may stay accessible even if the video never runs, and Gallery Save limitations.";
+const singleUploadConsent =
+	"I accept the unknown total cost of the upload and video, the provider access and retention terms above, that the uploaded copy may stay accessible even if the video never runs, and Gallery Save limitations.";
+const limitSentence =
+	"Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB. H3 Max's page accepts frames up to 30 MB (read 2026-11-30).";
+
+/**
+ * A local-frame H3 Max journey: refuse a 3:1 starting frame on Review with no upload, then review
+ * the frames' checked size and upload terms, queue once, save, restart and reopen offline.
+ */
+async function localFrameJourney(
+	page: Page,
+	operation: "Animate a still" | "First and last frame",
+	resolution: "480p" | "768p",
+) {
+	test.setTimeout(180_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = localFrameFixtures(bytes, sent, uploads);
+	const both = operation === "First and last frame";
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video?model=h3-max`);
+		await page.getByRole("radio", { name: operation }).check();
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts between frames");
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption(resolution);
+		// The limits show before any file is chosen.
+		await expect(page.getByText(limitSentence).first()).toBeVisible();
+		const review = page.getByRole("region", { name: "Review", exact: true });
+
+		// A starting frame wider than the tier's stated shape is refused at Review, before any upload.
+		const [wideWidth, wideHeight] = resolution === "480p" ? [2400, 240] : [900, 300];
+		await chooseFrame(page, "Starting frame", await frameJpeg("wide.jpg", wideWidth, wideHeight));
+		if (both) await chooseFrame(page, "Ending frame", await frameJpeg("end.jpg", 300, 200));
+		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(both ? 2 : 1);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const wide = resolution === "480p" ? "2400 × 240 (10:1)" : "900 × 300 (3:1)";
+		await expect(review.getByText(`This frame is ${wide}.`, { exact: false })).toBeVisible();
+		expect(uploads).toEqual([]);
+
+		await page.getByRole("button", { name: "Remove the starting frame file" }).click();
+		// A sideways JPEG: cleaning applies the rotation, and Review states the upright size.
+		await chooseFrame(page, "Starting frame", await frameJpeg("start.jpg", 300, 200, true));
+		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(both ? 2 : 1);
+		if (both) {
+			// A copy gone before Queue makes the Review stale: the named frame is prepared again.
+			const first = page.waitForResponse(
+				(response) => new URL(response.url()).pathname === "/video/file-review",
+			);
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			const reviewed = (await (await first).json()) as {
+				files: { position: number; stage: { draft: string } }[];
+			};
+			const ending = reviewed.files.find(({ position }) => position === 2);
+			const discarded = await ownerRequest(page).delete(
+				`${origin}/image/files/${ending?.stage.draft}`,
+				{ headers: { origin } },
+			);
+			expect(discarded.status()).toBe(204);
+			await review.getByRole("checkbox", { name: uploadConsent }).check();
+			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+			await expect(
+				review.getByText(
+					"Siluet is preparing the ending frame again. Review the request again when it is ready.",
+				),
+			).toBeVisible();
+			await expect(page.getByText("Cleaned copy ready.")).toHaveCount(2);
+			expect(uploads).toEqual([]);
+		}
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(
+			review.getByText("Siluet checked this starting frame: 200 × 300.", { exact: false }),
+		).toBeVisible();
+		const files = both ? 2 : 1;
+		await expect(
+			review.getByText(
+				`Up to ${files + 1} potentially billable requests: ${files} upload${files === 1 ? "" : "s"} and 1 video`,
+			),
+		).toBeVisible();
+		await expect(
+			review.getByText(`One clip, zero retries, ${files} upload${files === 1 ? "" : "s"}`),
+		).toBeVisible();
+		await expect(review.getByRole("list", { name: "Frames" }).getByRole("listitem")).toHaveText(
+			both
+				? ["Starting frame · local file", "Ending frame · local file"]
+				: ["Starting frame · local file"],
+		);
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await review
+			.getByRole("checkbox", { name: both ? uploadConsent : singleUploadConsent })
+			.check();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(
+			article.getByText(
+				both ? `Starting frame · Ending frame · 2 files` : "Starting frame · 1 file",
+			),
+		).toBeVisible();
+		await expect(article.getByText("Accepted video estimate")).toBeVisible();
+		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		const open = article.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 20_000 });
+		await open.press("Enter");
+		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+		const path = new URL(page.url()).pathname;
+		await server.stop();
+		server = await startStudio(directory, port, false, fixture.env);
+		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo" },
+		});
+		await page.goto(origin + path);
+		const video = page.getByLabel("Saved video playback");
+		await expect(video).toBeVisible();
+		await seekThenPlay(page, video);
+		// The uploads in role order, then one POST with their hosted links.
+		expect(uploads.map((file) => file.type)).toEqual(
+			both ? ["image/jpeg", "image/jpeg"] : ["image/jpeg"],
+		);
+		expect(sent).toEqual([
+			{
+				model: "h3-max",
+				input: {
+					prompt: "A paper boat drifts between frames",
+					duration: 5,
+					resolution,
+					image_urls: both ? [hostedFrame(1), hostedFrame(2)] : [hostedFrame(1)],
+					enable_safety_checker: false,
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+
+test("H3 Max first and last frame from two local JPEGs at 768p: checked shape, two uploads, one POST, Save and offline reopen", async ({
+	page,
+}) => {
+	await localFrameJourney(page, "First and last frame", "768p");
+});
+
+test("H3 Max animates a local still at 480p: one upload, one POST, Save and offline reopen", async ({
+	page,
+}) => {
+	await localFrameJourney(page, "Animate a still", "480p");
+});
+
+test("one local file fills both H3 Max frames: one upload, and its copy survives leaving one slot", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = localFrameFixtures(h3MaxShape(), sent, uploads);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video?model=h3-max`);
+		await page.getByRole("radio", { name: "First and last frame" }).check();
+		await page.getByRole("textbox", { name: "Prompt" }).fill("The same still at both ends");
+		await chooseFrame(page, "Starting frame", await frameJpeg("same.jpg", 300, 200));
+		// A refused ending file's message clears once the ending frame reuses the starting file.
+		await page.getByLabel("Ending frame file").setInputFiles({
+			name: "huge.jpg",
+			mimeType: "image/jpeg",
+			buffer: Buffer.alloc(16 * 1024 * 1024 + 1, 0xff),
+		});
+		const tooLarge = page.getByText(/^The image exceeds the 16 MiB local preparation limit\./);
+		await expect(tooLarge).toBeVisible();
+		await page.getByRole("button", { name: "Use the starting frame's file" }).click();
+		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(2);
+		await expect(tooLarge).toHaveCount(0);
+		// Leaving the ending frame keeps the starting frame's one copy.
+		await page.getByRole("button", { name: "Remove the ending frame file" }).click();
+		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(1);
+		await page.getByRole("button", { name: "Use the starting frame's file" }).click();
+		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(2);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByText("Up to 2 potentially billable requests: 1 upload and 1 video"),
+		).toBeVisible();
+		await expect(review.getByText("One clip, zero retries, 1 upload")).toBeVisible();
+		await expect(
+			review.getByText("The starting and ending frames are the same file; Siluet uploads it once."),
+		).toBeVisible();
+		const consent = review.getByRole("checkbox", { name: singleUploadConsent });
+		await consent.check();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		// A busy upload slot, then a full upload window: nothing was claimed, so the Review and its
+		// consent stay, and Queue sends the same Review afterwards.
+		const holds = [
+			{ status: 503, json: { error: "busy" } },
+			{ status: 409, json: { error: "cooldown", until: Date.parse("2026-11-24T09:59:59.200Z") } },
+		];
+		await page.route("**/video/file-queue", (route) => {
+			const hold = holds.shift();
+			return hold ? route.fulfill(hold) : route.continue();
+		});
+		await queue.press("Enter");
+		await expect(
+			page.getByText(
+				"Upload busy · nothing sent. Queue this Review again when another upload finishes.",
+			),
+		).toBeVisible();
+		await expect(consent).toBeChecked();
+		await queue.press("Enter");
+		await expect(
+			page.getByText(
+				"Nothing sent. Poyo.ai's upload window or cooldown is full. Queue this Review again after 2026-11-24 10:00:00 UTC.",
+			),
+		).toBeVisible();
+		await expect(consent).toBeChecked();
+		await expect(page.getByText(/Queue response was interrupted/)).toHaveCount(0);
+		// A lost Queue keeps its Retry; a shutdown answered to that Retry proves nothing and keeps it.
+		const lost: ("abort" | "closing")[] = ["abort", "closing"];
+		await page.unroute("**/video/file-queue");
+		await page.route("**/video/file-queue", (route) => {
+			const next = lost.shift();
+			if (next === "abort") return route.abort();
+			return next ? route.fulfill({ status: 503, json: { error: "closing" } }) : route.continue();
+		});
+		await queue.press("Enter");
+		await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await retry.press("Enter");
+		await expect(
+			page.getByText(
+				"Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then.",
+			),
+		).toBeVisible();
+		await expect(retry).toBeVisible();
+		await expect(consent).toBeChecked();
+		await retry.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByText("Starting frame · Ending frame · 1 file")).toBeVisible();
+		// The count line names the frames; no separate frame line repeats them.
+		await expect(article.getByText("Starting frame · Ending frame", { exact: true })).toHaveCount(
+			0,
+		);
+		await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(1);
+		expect(uploads).toHaveLength(1);
+		expect((sent[0] as { input: { image_urls: string[] } }).input.image_urls).toEqual([
+			hostedFrame(1),
+			hostedFrame(1),
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing key and the closed-absent acknowledgement", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const sent: unknown[] = [];
+	const uploads: File[] = [];
+	const fixture = localFrameFixtures(h3MaxShape(), sent, uploads);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await expect.poll(server.token).not.toBe("");
+		await claimOwner(page, server, crypto.randomUUID());
+		await page.goto(`${origin}/video?model=h3-max`);
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A refused frame");
+		// Over 16 MiB: refused in the browser, with the upload limit beside the preparation limit.
+		await page.getByLabel("Starting frame file").setInputFiles({
+			name: "huge.jpg",
+			mimeType: "image/jpeg",
+			buffer: Buffer.alloc(16 * 1024 * 1024 + 1, 0xff),
+		});
+		await expect(
+			page.getByText(
+				`The image exceeds the 16 MiB local preparation limit. Choose a smaller SDR JPEG or PNG. ${limitSentence}`,
+			),
+		).toBeVisible();
+		// Without a balance-verified key, Review states the blocker and Queue stays closed.
+		await chooseFrame(page, "Starting frame", await frameJpeg("start.jpg", 300, 200));
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByText("Connect a balance-verified Poyo.ai key in Settings."),
+		).toBeVisible();
+		await review.getByRole("checkbox", { name: singleUploadConsent }).check();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+		// Over Siluet's 10 MB upload limit: noise that stays large once cleaned, with the link advice.
+		const noise = Buffer.alloc(1900 * 1900 * 3);
+		for (let index = 0; index < noise.length; index++)
+			noise[index] = Math.imul(index, 2654435761) >>> 24;
+		const png = await sharp(noise, { raw: { width: 1900, height: 1900, channels: 3 } })
+			.png({ compressionLevel: 0 })
+			.toBuffer();
+		await page.getByRole("button", { name: "Remove the starting frame file" }).click();
+		await page
+			.getByLabel("Starting frame file")
+			.setInputFiles({ name: "large.png", mimeType: "image/png", buffer: png });
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible({ timeout: 30_000 });
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(
+			page.getByText(
+				/^Siluet uploads frames up to 10,000,000 bytes \(10 MB\) to Poyo\.ai's file service; the starting frame is [\d,]+ bytes \([\d.]+ MB\)\. Export a smaller image or use a public link\. H3 Max's page accepts frames up to 30 MB \(read 2026-11-30\)\.$/,
+			),
+		).toBeVisible();
+		// A closed-absent row asks for its acknowledgement beside the upload consent.
+		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo", key: providerFixtureKeys.poyo },
+		});
+		expect(connected.ok()).toBe(true);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("kling-4.0-flash");
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A refused frame");
+		await chooseFrame(page, "Starting frame", await frameJpeg("kling.jpg", 300, 200));
+		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await review.getByRole("checkbox", { name: singleUploadConsent }).check();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
+		expect([uploads.length, sent.length]).toEqual([0, 0]);
 	} finally {
 		await server?.stop();
 		fixture.stop();

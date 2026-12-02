@@ -89,6 +89,8 @@ async function stage(
 		transform: transform as "none",
 		revision,
 		rotated,
+		width: 1,
+		height: 1,
 	});
 }
 
@@ -192,6 +194,8 @@ test("a copy over Poyo.ai's limit is refused at Review with the limit and size",
 		transform: "none",
 		revision: 0,
 		rotated: false,
+		width: 1,
+		height: 1,
 	});
 	const live = request(staged);
 	const poyo = request(staged, "poyo");

@@ -29,6 +29,8 @@ test("scoped JPEG and PNG previews read a verified file identity and revoke ever
 		transform: "reencoded-rotation" as const,
 		revision: 0,
 		rotated: false,
+		width: 1,
+		height: 1,
 	};
 	const png = {
 		...common,
@@ -36,6 +38,8 @@ test("scoped JPEG and PNG previews read a verified file identity and revoke ever
 		transform: "none" as const,
 		revision: 0,
 		rotated: false,
+		width: 1,
+		height: 1,
 	};
 	const url = "http://127.0.0.1/stage";
 	try {

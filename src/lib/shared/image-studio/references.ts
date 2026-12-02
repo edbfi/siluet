@@ -36,6 +36,22 @@ export const uploadLimitMessage = (replace: number) =>
  */
 export type SlotSources = { readonly references: number; readonly guides: number };
 
+/** A frame request's slots by role (G8c): position k is `frames[k - 1]`. */
+export type FrameSources = { readonly frames: readonly ("start" | "end")[] };
+const frameNames = { start: "starting frame", end: "ending frame" } as const;
+
+/** A well-formed `FrameSources`' roles, or undefined for anything else. Never throws. */
+function validFrames(value: unknown) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+	const frames = (value as { frames?: unknown }).frames;
+	return Array.isArray(frames) &&
+		frames.length >= 1 &&
+		frames.length <= 2 &&
+		frames.every((role) => role === "start" || role === "end")
+		? (frames as FrameSources["frames"])
+		: undefined;
+}
+
 /** The most guides a second-role input documents (Ideogram: "Up to four reference images"). */
 export const maxGuides = 4;
 
@@ -56,6 +72,9 @@ export function validSources(value: unknown): SlotSources | undefined {
  * reads today ("reference 3", or "reference image 3" in the composer).
  */
 export function slotLabel(position: number, sources?: unknown, unsourced = "reference") {
+	const frames = validFrames(sources);
+	if (frames && Number.isSafeInteger(position) && position >= 1 && position <= frames.length)
+		return frameNames[frames[position - 1]];
 	const roles = validSources(sources);
 	if (!roles || !Number.isSafeInteger(position) || position < 1) return `${unsourced} ${position}`;
 	if (position <= roles.references)
@@ -82,6 +101,14 @@ export function labelList(
 	const sorted = [...positions].sort((a, b) => a - b);
 	const plain = () =>
 		sorted.length === 1 ? `${unsourced} ${sorted[0]}` : `${unsourced}s ${joined(sorted)}`;
+	// A frame request names each frame by role: "starting frame and ending frame".
+	const frames = validFrames(sources);
+	if (frames)
+		return sorted.every(
+			(position) => Number.isSafeInteger(position) && position >= 1 && position <= frames.length,
+		)
+			? joined(sorted.map((position) => frameNames[frames[position - 1]]))
+			: plain();
 	if (
 		!roles ||
 		sorted.some(
@@ -120,10 +147,14 @@ export function labelList(
 /** The text with its first character uppercased, for a label at the start of a sentence. */
 export const capitalised = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** A slot's name inside a sentence: "the source image", otherwise as `slotLabel` gives it. */
+/** Whether a slot's name takes "the" inside a sentence: the source image or a frame. */
+export const takesArticle = (label: string) =>
+	label.startsWith("source image") || /^(starting|ending) frame/.test(label);
+
+/** A slot's name inside a sentence: "the source image" or "the ending frame", else as `slotLabel` gives it. */
 export const labelInSentence = (position: number, sources?: unknown, unsourced = "reference") => {
 	const label = slotLabel(position, sources, unsourced);
-	return label.startsWith("source image") ? `the ${label}` : label;
+	return takesArticle(label) ? `the ${label}` : label;
 };
 
 /** The sentence for a repeated slot, by role: "Reference image 2 repeats the source image." */

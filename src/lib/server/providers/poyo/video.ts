@@ -3,7 +3,8 @@ import { type CheckFetch, isRecord } from "../connection-check";
 import { isTaskId, type Rejection, requestImageJson, type Submission } from "../image-job";
 import { isPoyoErrorEnvelope, isPoyoSubmitLimit, readPoyoStatus } from "./status";
 
-const submitUrl = "https://api.poyo.ai/api/generate/submit";
+/** Poyo.ai's submit route, the one address a video submission is sent to. */
+export const poyoVideoSubmitUrl = "https://api.poyo.ai/api/generate/submit";
 
 // A definite rejection is an error envelope with one of these business codes and types.
 const reasons = new Map<string, Rejection>([
@@ -23,7 +24,10 @@ const reasons = new Map<string, Rejection>([
 export function createPoyoVideo(read: CheckFetch = fetch) {
 	return {
 		async submit(key: string, body: PoyoVideoBody): Promise<Submission> {
-			const response = await requestImageJson(read, submitUrl, key, { method: "POST", body });
+			const response = await requestImageJson(read, poyoVideoSubmitUrl, key, {
+				method: "POST",
+				body,
+			});
 			const value = response.body;
 			if (isPoyoSubmitLimit(response.status, value))
 				return { kind: "throttled", retryAfter: response.retryAfter };
@@ -44,6 +48,10 @@ export function createPoyoVideo(read: CheckFetch = fetch) {
 			)
 				return { kind: "unknown" };
 			const reason = reasons.get(`${value.code}:${value.error.type}`);
+			// A body with frames could not be read as images (G8c): the frames are at fault.
+			const frames = Array.isArray(body.input.image_urls) && body.input.image_urls.length > 0;
+			if (frames && value.code === 400 && value.error.type === "file_format_error")
+				return { kind: "rejected", reason: "media-input" };
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
 		status: (key: string, taskId: string) => readPoyoStatus(read, key, taskId, "video"),

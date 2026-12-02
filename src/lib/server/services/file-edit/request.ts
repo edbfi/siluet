@@ -10,12 +10,15 @@ import {
 	referenceCap,
 } from "../../../shared/image-studio/references";
 import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
+import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
+import type { VideoFileRequest } from "./transfer";
+import { type DerivedVideoFileRequest, parseVideoFrameFiles } from "./video-frames";
 
 /**
  * What a file request sends once its uploads return: the edit with every slot's URL, in slot
@@ -27,12 +30,32 @@ export type FileSend = {
 	readonly accepts?: (position: number, url: string) => boolean;
 };
 
+/**
+ * One upload of a claimed job: the slot it uploads from, every slot its hosted URL fills, and the
+ * index of the claimed stage whose bytes it sends.
+ */
+export type PlannedUpload = {
+	readonly position: number;
+	readonly positions: readonly number[];
+	readonly handle: number;
+};
+
 /** What the dispatcher reads of a claimed file request: its slots, files, provider and send. */
 export type FileDispatch = {
 	readonly input: { readonly provider: FileRequest["input"]["provider"] };
 	readonly slots: readonly OrderedReference[];
 	readonly files: readonly { position: number; stage: StageDescriptor }[];
-} & FileSend;
+	/** One upload per distinct digest (G8c); without it, one per file from its own stage. */
+	readonly uploads?: readonly PlannedUpload[];
+} & (
+	| (FileSend & { readonly video?: undefined })
+	| {
+			/** A frame job submits one video through Poyo.ai's video adapter (G8c). */
+			readonly video: true;
+			readonly build: (urls: readonly string[]) => VideoFileRequest | null;
+			readonly accepts?: (position: number, url: string) => boolean;
+	  }
+);
 
 /** Seedream's builder: its reviewed edit with each slot's URL in place. */
 const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSend => ({
@@ -236,16 +259,21 @@ function parseDerivedFile(
  * or a staged file, at least one file, one request and zero retries. Each file slot carries its
  * own seven-key stage. A body whose draft names its model is a derived Poyo.ai edit; any other is a
  * Seedream edit. A Seedream body's duplicates answer with their positions before any URL is
- * parsed; a derived body's URL slots must first be canonical public URLs.
+ * parsed; a derived body's URL slots must first be canonical public URLs. A derived frame body
+ * (G8c) carries its frames instead, and its start and end may repeat one file or URL.
  */
 export function parseFileRequest(
 	value: unknown,
 	action: "review" | "submit" = "review",
-): FileRequest | DerivedFileRequest | Duplicate | null {
+): FileRequest | DerivedFileRequest | DerivedVideoFileRequest | Duplicate | null {
 	if (!isRecord(value)) return null;
 	// A Seedream body carries its released key too; only a derived draft names its model.
 	if ("operationKey" in value && isRecord(value.draft) && "model" in value.draft)
-		return parseDerivedFile(value, action);
+		return isRecord(value.operationKey) &&
+			typeof value.operationKey.operation === "string" &&
+			isFrameOperation(value.operationKey.operation)
+			? parseVideoFrameFiles(value, action)
+			: parseDerivedFile(value, action);
 	if ("stage" in value) return parseR1bBody(value);
 	const draft = value.draft;
 	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;

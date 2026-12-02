@@ -296,6 +296,8 @@ function tablePrice(row: BindingRow) {
 
 /** The class a frame operation's inputs need: its slots' public frame URLs (G8). */
 export const framesClass = "frames";
+/** The class that lets a queued frame operation's slots take local JPEG or PNG files (G8c). */
+export const localFramesClass = "local frames";
 
 /**
  * Why a frame operation cannot queue, before its references are read, or null (G8): a role its
@@ -491,6 +493,7 @@ export function queueRow(
 		...(video ? { save, ...(cells?.fields.length && { cells }) } : { gallery: true as const }),
 		...(slots && { frames: slots }),
 		...(slots && followingRecord(row.model, operation) && { following: true as const }),
+		...(slots && classes.includes(localFramesClass) && { localFrames: true as const }),
 	};
 	return { ...contract, contract: sha256(canonicalJson(contract)) };
 }

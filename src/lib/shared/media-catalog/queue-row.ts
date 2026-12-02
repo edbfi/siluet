@@ -181,6 +181,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	 * statement for the chosen tier.
 	 */
 	readonly following?: true;
+	/** The frame operation takes local JPEG or PNG frames beside links (G8c). */
+	readonly localFrames?: true;
 	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the

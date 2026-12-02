@@ -26,7 +26,7 @@ export function orderedBody(
 
 export function parsedRequest(value: unknown): FileRequest {
 	const live = parseFileRequest(value);
-	if (!live || "error" in live || "derived" in live)
+	if (!live || "error" in live || "derived" in live || "derivedVideoFile" in live)
 		throw new Error(`Invalid fixture: ${JSON.stringify(live)}`);
 	return live;
 }

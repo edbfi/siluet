@@ -20,7 +20,7 @@ export class CleaningChangedError extends Error {
 	}
 }
 /** What a stage's server record adds to its descriptor. Never sent to the browser. */
-export type StageMode = { revision: number; rotated: boolean };
+export type StageMode = { revision: number; rotated: boolean; width: number; height: number };
 export type StageScope = { owner: string; session: string; draft: string };
 /** The signed-in owner and session. Each staged file carries its own draft. */
 export type OwnerScope = Omit<StageScope, "draft">;
@@ -57,6 +57,9 @@ type Stage = {
 	revision: number;
 	/** An original declares a rotation. */
 	rotated: boolean;
+	/** The oriented pixel size of the staged bytes. */
+	width: number;
+	height: number;
 	consumed?: boolean;
 	boundary?: Promise<boolean>;
 	/** The binding of the claim that holds this stage, and when that claim settles. */
@@ -239,6 +242,12 @@ export function createStages(
 		}
 	}
 	type Reviewed<D> = { descriptor: D } & StageMode;
+	const modeOf = (stage: Stage): StageMode => ({
+		revision: stage.revision,
+		rotated: stage.rotated,
+		width: stage.width,
+		height: stage.height,
+	});
 	const scoped = (scope: OwnerScope, d: Pick<MediaDescriptor, "draft">) => ({
 		...scope,
 		draft: d.draft,
@@ -272,11 +281,7 @@ export function createStages(
 					clearTimeout(stage.expiry);
 					stage.descriptor.deadline = deadline;
 					stage.expiry = timer(stage.descriptor.handle);
-					return {
-						descriptor: { ...stage.descriptor } as D,
-						revision: stage.revision,
-						rotated: stage.rotated,
-					};
+					return { descriptor: { ...stage.descriptor } as D, ...modeOf(stage) };
 				}),
 			};
 		});
@@ -294,10 +299,6 @@ export function createStages(
 		const result = await reviewAll(scope, [descriptor]);
 		return "reviewed" in result ? result.reviewed[0] : null;
 	}
-	const modeOf = (stage: Stage): StageMode => ({
-		revision: stage.revision,
-		rotated: stage.rotated,
-	});
 	/**
 	 * Claim every stage for one durable job, or none. Every handle is checked and marked
 	 * synchronously: a distinct holder is busy, an identical binding joins it. One buffer of
@@ -531,6 +532,8 @@ export function createStages(
 					reservation,
 					revision: media.revision,
 					rotated: media.rotated,
+					width: media.width,
+					height: media.height,
 					identity: info,
 					readers: stageReaders(path, info, () => {
 						const current = stages.get(handle);

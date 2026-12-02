@@ -62,13 +62,15 @@ export function contractSources(contract: string | null, total: number | null) {
 
 /**
  * The contract JSON for one derived video claim, bound to its queue row's contract digest. A frame
- * claim also stores its frames' roles last (G8), so Jobs names each frame; older contracts read
- * unchanged.
+ * claim also stores its frames' roles (G8), and a local-frame claim whose file fills more than one
+ * frame stores the share map last (G8c), `{"2": 1}`, so Jobs names each frame after a restart;
+ * older contracts read unchanged.
  */
 export function videoJobContract(
 	operationKey: OperationKey,
 	rowDigest: string,
 	frames?: readonly FrameRole[],
+	shared?: Readonly<Record<string, number>>,
 ) {
 	return JSON.stringify({
 		v: 1,
@@ -79,6 +81,7 @@ export function videoJobContract(
 		statusRoute,
 		result: { envelope: poyoVideoAdapter, responseModel: "none" },
 		...(frames?.length && { frames }),
+		...(shared && Object.keys(shared).length && { shared }),
 	});
 }
 
@@ -92,6 +95,24 @@ export function contractFrames(contract: string | null): FrameRole[] | undefined
 			frames.length <= 2 &&
 			frames.every((role) => role === "start" || role === "end")
 			? (frames as FrameRole[])
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * The share map a local-frame video contract holds (G8c): each frame filled from another frame's
+ * upload, `{"2": 1}`. Undefined, never throwing, for anything else.
+ */
+export function contractShared(contract: string | null): Record<string, number> | undefined {
+	if (contract === null) return undefined;
+	try {
+		const shared = (JSON.parse(contract) as { shared?: unknown } | null)?.shared;
+		if (!shared || typeof shared !== "object" || Array.isArray(shared)) return undefined;
+		const entries = Object.entries(shared);
+		return entries.length > 0 && entries.every(([target, from]) => target === "2" && from === 1)
+			? (shared as Record<string, number>)
 			: undefined;
 	} catch {
 		return undefined;

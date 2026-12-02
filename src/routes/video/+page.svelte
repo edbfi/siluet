@@ -1,6 +1,7 @@
 <script lang="ts">
 import { onDestroy, untrack } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
 	requestControl,
 	requestField,
@@ -13,6 +14,9 @@ import {
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
+import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
+import { slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
+import { labelList } from "#lib/shared/image-studio/references.ts";
 import {
 	reviewPriceExpiry,
 	reviewPriceReason,
@@ -40,6 +44,7 @@ import {
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
+import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
 import {
 	duplicateFrames,
 	type FrameRole,
@@ -49,6 +54,8 @@ import {
 	roleHints,
 } from "#lib/shared/video-studio/keyframes.ts";
 import {
+	frameLimitMessage,
+	frameLimitNote,
 	poyoFrameHint,
 	poyoFrameLabels,
 	poyoFrameNote,
@@ -110,9 +117,46 @@ let derivedRow = $state.raw<VideoComposerRow | null>(null);
 let derivedOptions = $state<Record<string, string | number | boolean>>({});
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
-const derivedFrameValues = $derived(
-	derivedRow?.frames?.map(({ role }) => derivedFrames[role] ?? "") ?? [],
+// Its local JPEG or PNG frames by role (G8c). One File in both slots shares one staged copy.
+let derivedFrameFiles = $state<Record<string, File | null>>({ start: null, end: null });
+/** Each frame slot's local File, or null where it holds a link or the row takes none. */
+const frameFiles = $derived(
+	derivedRow?.frames?.map(({ role }) =>
+		derivedRow?.localFrames ? (derivedFrameFiles[role] ?? null) : null,
+	) ?? [],
 );
+const usesFiles = $derived(frameFiles.some(Boolean));
+// The staged copies of the frame files, which the server reviews and uploads.
+const frameCopies = new LocalCopies(
+	() => frameFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
+	() => data.cleaning,
+	() => (derivedRow ? frameLimitNote(derivedRow.key.model) : ""),
+);
+// Choosing, sharing or removing a frame file sets the current Review aside, as an edit does.
+$effect(() => {
+	void frameFiles;
+	untrack(() => {
+		if (reviewed) edit();
+	});
+});
+/** Every frame file has a staged copy ready for Review. */
+const framesReady = $derived(
+	frameFiles.every((file, index) => !file || !!frameCopies.at(index + 1)?.stage),
+);
+// A file slot validates as its upload placeholder; the server checks the staged copy itself.
+const derivedFrameValues = $derived(
+	derivedRow?.frames?.map(({ role }, index) =>
+		frameFiles[index] ? slotPlaceholder(index + 1) : (derivedFrames[role] ?? ""),
+	) ?? [],
+);
+/** The tiers a row offers, in its order, as a refused frame names them. */
+const offeredTiers = (row: VideoComposerRow) => [
+	...new Set(
+		(row.cells?.offered ?? [])
+			.map((cell) => cell.resolution)
+			.filter((tier): tier is string => typeof tier === "string"),
+	),
+];
 const frameRoleNames = (row: VideoComposerRow) => row.frames?.map(({ role }) => role) ?? [];
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
@@ -182,6 +226,10 @@ let reviewed = $state<{
 	frames: string[];
 	disclosures: string[];
 	blockers: string[];
+	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
+	uploads?: number;
+	files?: { position: number; stage: Record<string, unknown> }[];
+	requiresConsent?: boolean;
 	/** The ToAPIs access line for this exact model; Poyo.ai has none. */
 	access: { state: string; text: string } | null;
 	/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
@@ -305,6 +353,7 @@ function chooseDerived(model: string, chosen: VideoQueueOperation) {
 		videoQueueRowFor({ provider: "poyo", model, route: poyoRoute, operation: chosen }) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
 	derivedFrames = { start: "", end: "" };
+	derivedFrameFiles = { start: null, end: null };
 }
 /**
  * The operations the composer offers for the current model: a shipped model's own modes and its
@@ -410,10 +459,13 @@ function shown(
 	result: NonNullable<typeof reviewed> & {
 		wording?: DerivedWording;
 		requiresAcknowledgement?: boolean;
+		uploadDisclosure?: string[];
 	},
 ) {
 	if (!result.wording) return result;
 	const { samePath, d4, save, output, access, framing } = result.wording;
+	// A local-frame Review (G8c) adds its upload disclosure after the frame statement.
+	const uploads = result.uploadDisclosure ?? [];
 	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
 	return {
 		...result,
@@ -421,10 +473,79 @@ function shown(
 		frames: result.frames ?? [],
 		access: null,
 		acknowledgement,
-		disclosures: [samePath, ...rest, framing, save, output, access].filter(
+		disclosures: [samePath, ...rest, framing, ...uploads, save, output, access].filter(
 			(part): part is string => !!part,
 		),
 	};
+}
+const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
+/** A frame file body sends staged frames, so it goes to the file routes (G8c). */
+const sendsFiles = (body: string) => {
+	const frames = (JSON.parse(body) as { draft?: { frames?: unknown[] } }).draft?.frames;
+	// ToAPIs keyframes send `{role, url}` objects; only a staged frame says `kind: "file"`.
+	return (
+		Array.isArray(frames) &&
+		frames.some(
+			(frame) =>
+				!!frame && typeof frame === "object" && (frame as { kind?: unknown }).kind === "file",
+		)
+	);
+};
+/**
+ * A file-route answer that sent nothing: the Review, its consent and any interrupted request's
+ * Retry stay (G8c). `closing` answers before any lookup, so it proves nothing about an earlier
+ * request, and shutting down discards the staged copies, so a Queue reviews again after it.
+ */
+function frameHold(
+	status: number,
+	answer: Record<string, unknown> | null,
+	queue: boolean,
+	retry: boolean,
+) {
+	const again = retry ? "Retry" : queue ? "Queue this Review again" : "Review again";
+	if (status === 409 && answer?.error === "cooldown") {
+		// Rounded up to the second; a time no date can hold reads as "shortly".
+		const until =
+			typeof answer.until === "number" && Number.isFinite(answer.until)
+				? new Date(Math.ceil(answer.until / 1000) * 1000)
+				: null;
+		const valid = until && Number.isFinite(until.getTime()) ? until : null;
+		return `Nothing sent. Poyo.ai's upload window or cooldown is full. ${again}${valid ? ` after ${valid.toISOString().slice(0, 19).replace("T", " ")} UTC` : " shortly"}.`;
+	}
+	if (status !== 503) return null;
+	if (answer?.error === "busy")
+		return `Upload busy · nothing sent. ${again} when another upload finishes.`;
+	if (answer?.error === "unavailable")
+		return `${queue ? "Queue" : "Review"} is unavailable. Nothing was sent. Check the provider connection and try again.`;
+	if (answer?.error === "closing")
+		return retry
+			? "Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then."
+			: "Siluet is shutting down · nothing sent. Review again after it restarts.";
+	return null;
+}
+/** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
+function frameRefusal(status: number, answer: Record<string, unknown> | null) {
+	if (!answer || !derivedRow) return null;
+	if (status === 400 && answer.error === "frame-shape") {
+		const { tier, width, height } = answer;
+		if (typeof tier !== "string" || typeof width !== "number" || typeof height !== "number")
+			return null;
+		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow));
+	}
+	if (status === 413) return frameLimitMessage(answer, derivedRow.key.model);
+	if (status === 409 && answer.error === "stale" && Array.isArray(answer.positions)) {
+		const positions = answer.positions.filter((position): position is number =>
+			Number.isSafeInteger(position),
+		);
+		frameCopies.renew(positions);
+		const frames = labelList(positions, {
+			frames: derivedRow.frames?.map(({ role }) => role) ?? [],
+		});
+		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
+	}
+	if (status === 400 && typeof answer.reason === "string")
+		return "This model does not take local frames yet. Use public links instead.";
+	return null;
 }
 async function act(queue: boolean, replay?: string) {
 	if (pending || reviewOnly) return;
@@ -434,7 +555,8 @@ async function act(queue: boolean, replay?: string) {
 		(promptError ||
 			frameError ||
 			(derivedRow && derivedError) ||
-			(queue && (!reviewed || !acceptTerms || !acknowledged)))
+			(queue && (!reviewed || !acceptTerms || !acknowledged)) ||
+			(usesFiles && !framesReady))
 	)
 		return;
 	pending = true;
@@ -448,13 +570,27 @@ async function act(queue: boolean, replay?: string) {
 							operation: derivedRow.key.operation,
 							prompt: draft.prompt,
 							options: derivedOptions,
-							...(derivedRow.frames && { frames: derivedFrameValues }),
+							...(derivedRow.frames && {
+								// A local frame sends its staged copy: the reviewed one on Queue (G8c).
+								frames: derivedRow.frames.map(({ role }, index) => {
+									if (!frameFiles[index]) return derivedFrames[role] ?? "";
+									const stage =
+										(queue &&
+											reviewed?.files?.find(({ position }) => position === index + 1)?.stage) ||
+										frameCopies.at(index + 1)?.stage;
+									return { kind: "file", stage };
+								}),
+							}),
 						},
 						operationKey: derivedRow.key,
 						count: 1,
 						retryLimit: 0,
-						// Consent to an unknown price only when the reviewed quote is unknown.
-						acceptUnknown: queue && acceptTerms && reviewed?.quote.status === "unknown",
+						// Consent to an unknown price when the quote is unknown, and to the uploads'
+						// unknown cost whenever a local frame needs it.
+						acceptUnknown:
+							queue &&
+							acceptTerms &&
+							(reviewed?.quote.status === "unknown" || !!reviewed?.requiresConsent),
 						...(queue && { token: reviewed?.token }),
 						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
 					}
@@ -468,11 +604,38 @@ async function act(queue: boolean, replay?: string) {
 					},
 		);
 	try {
-		const response = await fetch(queue ? "/video/queue" : "/video/review", {
+		const files = sendsFiles(body);
+		const route = files
+			? queue
+				? "/video/file-queue"
+				: "/video/file-review"
+			: queue
+				? "/video/queue"
+				: "/video/review";
+		const response = await fetch(route, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body,
 		});
+		if (!response.ok && files) {
+			const answer = await response
+				.clone()
+				.json()
+				.catch(() => null);
+			const hold = frameHold(response.status, answer, queue, body === attempt);
+			if (hold) {
+				notice = hold;
+				return;
+			}
+			const message = frameRefusal(response.status, answer);
+			if (message) {
+				if (body === attempt) attempt = null;
+				reviewed = null;
+				acceptTerms = false;
+				notice = message;
+				return;
+			}
+		}
 		if (!response.ok) {
 			if (queue && response.status === 429) {
 				const result = await response.json();
@@ -520,6 +683,11 @@ async function act(queue: boolean, replay?: string) {
 		if (queue) await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
 		else {
 			reviewed = shown(result);
+			// Review moved each reviewed copy's idle deadline on the server.
+			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
+			for (const { position, stage } of result.files ?? [])
+				if (typeof stage?.deadline === "number")
+					frameCopies.at(position)?.extend(stage.deadline, serverNow);
 			acceptTerms = false;
 			acknowledgedToken = null;
 			notice = "Request reviewed.";
@@ -656,13 +824,17 @@ const frame = css({
 					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
 					{#key `${derivedRow.key.model} ${derivedRow.key.operation}`}
 						{#if derivedRow.frames}
-							<KeyframeFields
+							<PoyoFrameFields
 								roles={frameRoleNames(derivedRow)}
 								bind:values={derivedFrames}
+								bind:files={derivedFrameFiles}
 								errors={derivedFrameErrors}
 								labels={poyoFrameLabels}
 								hints={{ start: poyoFrameHint, end: poyoFrameHint }}
 								note={poyoFrameNote(derivedRow)}
+								copies={frameCopies}
+								local={!!derivedRow.localFrames}
+								limitNote={frameLimitNote(derivedRow.key.model)}
 							/>
 						{/if}
 						<DerivedVideoFields
@@ -747,7 +919,10 @@ const frame = css({
 				<button
 					type="submit"
 					class={studioButton()}
-					disabled={!!promptError || !!frameError || (!!derivedRow && !!derivedError)}
+					disabled={!!promptError ||
+						!!frameError ||
+						(!!derivedRow && !!derivedError) ||
+						(usesFiles && !framesReady)}
 					aria-describedby={[
 						"prompt-help",
 						...(derivedRow
@@ -784,9 +959,19 @@ const frame = css({
 						? `${operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · Poyo.ai`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
-				<p>1 potentially billable submission</p>
+				{#if reviewed.uploads}
+					<p>
+						Up to {reviewed.uploads + 1} potentially billable requests:
+						{uploadsWord(reviewed.uploads)} and 1 video
+					</p>
+				{:else}
+					<p>1 potentially billable submission</p>
+				{/if}
 				{#if reviewed.frames.length}
-					<p>One clip, zero retries, zero uploads</p>
+					<p>
+						One clip, zero retries,
+						{reviewed.uploads ? uploadsWord(reviewed.uploads) : "zero uploads"}
+					</p>
 					<ul
 						class={cx(style.mediaList, style.detail)}
 						aria-label={editing ? "Source clip" : "Frames"}
@@ -866,15 +1051,19 @@ const frame = css({
 					{/if}
 					<label
 						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-						{poyo
-							? reviewed.quote.status === "known"
-								? "I accept the estimate and Gallery Save limitations."
-								: "I accept the unknown price and Gallery Save limitations."
-							: editing
-								? editAcceptance
-								: roles.length
-									? keyframeAcceptance
-									: "I accept the unknown charge, routing terms and Gallery Save limitations."}</label
+						{reviewed.uploads
+							? reviewed.uploads === 1
+								? "I accept the unknown total cost of the upload and video, the provider access and retention terms above, that the uploaded copy may stay accessible even if the video never runs, and Gallery Save limitations."
+								: "I accept the unknown total cost of the uploads and video, the provider access and retention terms above, that uploaded copies may stay accessible even if the video never runs, and Gallery Save limitations."
+							: poyo
+								? reviewed.quote.status === "known"
+									? "I accept the estimate and Gallery Save limitations."
+									: "I accept the unknown price and Gallery Save limitations."
+								: editing
+									? editAcceptance
+									: roles.length
+										? keyframeAcceptance
+										: "I accept the unknown charge, routing terms and Gallery Save limitations."}</label
 					>
 				</div>
 				<button

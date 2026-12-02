@@ -2,10 +2,12 @@ import type { ImageTransform, MediaDescriptor, StageProfile } from "../media-sta
 import { editDisclosure } from "./edit-disclosure";
 import {
 	capitalised,
+	type FrameSources,
 	labelInSentence,
 	labelList,
 	localReferenceCap,
 	type SlotSources,
+	takesArticle,
 	uploadLimitMessage,
 } from "./references";
 import { type SeedreamProvider, seedreamProviderNames } from "./seedream-options";
@@ -104,10 +106,22 @@ export const notCleanedLead = "Not cleaned.";
 /** One staged file slot as Review discloses it: its 1-based reference position and preparation. */
 export type DisclosedFile = { position: number; transform: ImageTransform; rotated: boolean };
 
-/** Slots inside a sentence: "the source image" by role, else "reference 1" or "references 1 and 3". */
-const listed = (positions: readonly number[], sources?: SlotSources) => {
+/**
+ * Slots inside a sentence: "the source image" or "the starting frame" by role, else "reference 1"
+ * or "references 1 and 3".
+ */
+const listed = (positions: readonly number[], sources?: SlotSources | FrameSources) => {
 	const text = labelList(positions, sources);
-	return text.startsWith("source image") ? `the ${text}` : text;
+	return takesArticle(text) ? `the ${text}` : text;
+};
+
+/** How a video's local frames relate: one file in both slots, and copies never read (G8c). */
+export type VideoFiles = {
+	readonly media: "video";
+	/** Both frames are one file, uploaded once. */
+	readonly shared?: boolean;
+	/** A second staged copy has the same digest and is released without being read. */
+	readonly unread?: boolean;
 };
 
 /**
@@ -116,25 +130,36 @@ const listed = (positions: readonly number[], sources?: SlotSources) => {
  * edit and, on Poyo.ai, the account's shared upload window. One file keeps its own words. The
  * closing sentence follows the edit's quote: an estimate (known or a maximum) excludes the uploads,
  * and an unknown edit price says both prices are unknown. With role counts (G6b), each slot is
- * named by its role.
+ * named by its role. A video's frames (G8c) list one entry per upload, say "video" for "edit",
+ * count the requests and name the frames by role.
  */
 export function fileDisclosure(
 	provider: SeedreamProvider,
 	files: readonly DisclosedFile[],
 	price: "estimate" | "unknown" = "estimate",
-	sources?: SlotSources,
+	sources?: SlotSources | FrameSources,
+	video?: VideoFiles,
 ) {
 	const name = seedreamProviderNames[provider];
 	const one = files.length === 1;
+	const what = video ? "video" : "edit";
 	const original = files.filter((file) => file.transform === "original");
 	const reencoded = files.filter((file) => file.transform === "reencoded-rotation");
 	const rotated = original.filter((file) => file.rotated).map((file) => file.position);
 	const positions = (selected: readonly DisclosedFile[]) => selected.map((file) => file.position);
-	return [
-		...editDisclosure(provider),
-		one
+	const uploads = video
+		? one
+			? "Queue first uploads the file, then submits one video using the hosted URL: up to 2 potentially billable requests. Anyone with that link may access the image, even after an interrupted or failed video."
+			: `Queue first uploads ${files.length} files one at a time, starting frame first, then submits one video using the hosted URLs: up to ${files.length + 1} potentially billable requests. Anyone with an upload link may access that image, even after an interrupted or failed video.`
+		: one
 			? "Queue first uploads the file, then submits one edit using the hosted URL. Anyone with that link may access the image, even after an interrupted or failed edit."
-			: `Queue first uploads ${files.length} files one at a time in reference order, then submits one edit using the hosted URLs: up to ${files.length + 1} potentially billable requests. Anyone with an upload link may access that image, even after an interrupted or failed edit.`,
+			: `Queue first uploads ${files.length} files one at a time in reference order, then submits one edit using the hosted URLs: up to ${files.length + 1} potentially billable requests. Anyone with an upload link may access that image, even after an interrupted or failed edit.`;
+	return [
+		...(video ? [] : editDisclosure(provider)),
+		uploads,
+		...(video?.shared
+			? ["The starting and ending frames are the same file; Siluet uploads it once."]
+			: []),
 		provider === "poyo"
 			? "Poyo.ai describes temporary images as available for 72 hours. Retention of copies and task-history links is unknown."
 			: "ToAPIs documents a 30-day default when automatic cleanup applies. The public link and stored copies have an unknown lifetime.",
@@ -160,11 +185,13 @@ export function fileDisclosure(
 						: `${originalRotationNote} This applies to ${listed(rotated, sources)}.`,
 				]
 			: []),
-		one
-			? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."
-			: "Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
+		video?.unread
+			? "Idle staged bytes expire after 15 minutes. Siluet uploads one of the identical copies and releases every copy when the uploads end."
+			: one
+				? "Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer."
+				: "Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
 		price === "unknown"
-			? `The edit and upload prices are unknown. Settlement time is unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`
-			: `The edit estimate excludes the ${one ? "upload" : "uploads"}. Upload price and settlement time are unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`,
+			? `The ${what} and upload prices are unknown. Settlement time is unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`
+			: `The ${what} estimate excludes the ${one ? "upload" : "uploads"}. Upload price and settlement time are unknown. Starting again can create ${one ? "another copy" : "other copies"} and incur charges.`,
 	];
 }

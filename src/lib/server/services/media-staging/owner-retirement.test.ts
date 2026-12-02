@@ -24,6 +24,8 @@ const media = {
 	transform: "none" as const,
 	revision: 0,
 	rotated: false,
+	width: 1,
+	height: 1,
 };
 
 const cleanup: (() => Promise<void>)[] = [];
