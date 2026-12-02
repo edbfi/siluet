@@ -557,6 +557,30 @@ describe("claim and dispatch", () => {
 			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
 		});
 
+		test("the upload window counts distinct uploads: with nine starts, two files wait and one shared file claims", async () => {
+			runtime = await open();
+			const nineStarts = () =>
+				installation.use(async (db) => {
+					await db.run(sql`DELETE FROM poyo_upload_start`);
+					for (let started = 0; started < 9; started++)
+						await db.run(
+							sql`INSERT INTO poyo_upload_start(started) VALUES(${now - 1000 + started})`,
+						);
+				});
+			const two = await queueFrames(
+				"h3-max",
+				[await staged(2000, 2000, 12), await staged(2000, 2000, 13)],
+				undefined,
+				nineStarts,
+			);
+			expect(two.answer).toMatchObject({ error: "cooldown" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+			const shared = await staged(2000, 2000, 14);
+			const one = await queueFrames("h3-max", [shared, shared], undefined, nineStarts);
+			expect(one.answer).toHaveProperty("jobId");
+			expect(sent.uploads).toEqual([shared.digest]);
+		});
+
 		test("a key removed after Review answers unavailable before any upload", async () => {
 			runtime = await open();
 			const start = await staged(2000, 2000, 3);

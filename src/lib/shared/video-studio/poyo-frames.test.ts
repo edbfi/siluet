@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import { fileByteLimit } from "../image-studio/file-edit";
 import { canonicalJson } from "../media-catalog/canonical";
 import { videoQueueRows } from "../media-catalog/video-queue";
+import { maxLocalImageBytes } from "../media-staging/limits";
 import { frameCaps, frameLimitMessage, frameLimitNote, poyoFrameNote } from "./poyo-frames";
 
 const ratio = [{ wire: "aspect_ratio" }];
@@ -138,4 +140,14 @@ describe("local frame limits (G8c)", () => {
 		expect(frameLimitMessage({ ...over, size: 10_100_000 }, "h3-max")).toContain("(10.1 MB)");
 		expect(frameLimitMessage({ ...over, size: 10_100_001 }, "h3-max")).toContain("(10.2 MB)");
 	});
+});
+
+test("the stated frame limits are the enforced ones", () => {
+	const upload = `${fileByteLimit.poyo.toLocaleString("en-US")} bytes (${fileByteLimit.poyo / 1_000_000} MB)`;
+	const preparation = `${maxLocalImageBytes / 1024 ** 2} MiB`;
+	expect(frameLimitNote("h3-max")).toContain(`up to ${upload} each`);
+	expect(frameLimitNote("h3-max")).toContain(`prepares files up to ${preparation}.`);
+	expect(frameLimitMessage({ size: 12_000_000, position: 1 }, "h3-max")).toStartWith(
+		`Siluet uploads frames up to ${upload} to Poyo.ai's file service;`,
+	);
 });

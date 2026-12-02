@@ -169,3 +169,14 @@ describe("a local starting frame against the tier's stated shape (G8c)", () => {
 		);
 	});
 });
+
+test("every stated shape has an exact bound with the same ratio", () => {
+	for (const [tier, shape] of Object.entries(shapeTiers)) {
+		if (!shape) continue;
+		// At a height of 600 every stated ratio has a whole width: that frame fits, one pixel wider does not.
+		const width = Math.round(shape.ratio * 600);
+		expect(width).toBe(shape.ratio * 600);
+		expect([tier, frameShapeFits(tier, width, 600)]).toEqual([tier, true]);
+		expect([tier, frameShapeFits(tier, width + 1, 600)]).toEqual([tier, false]);
+	}
+});
