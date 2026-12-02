@@ -80,7 +80,7 @@ const copyAt = (index: number) => copies.at(index + 1);
 					autocomplete="off"
 					spellcheck="false"
 					class={requestControl}
-					required={!file}
+					required
 					bind:value={values[role]}
 					aria-describedby={`${role}-help`}
 					aria-invalid={!!errors[role] && !!values[role]}
