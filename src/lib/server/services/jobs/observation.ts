@@ -58,9 +58,10 @@ export function retryEvidence(
 }
 
 /**
- * What a status read records. `closesAt` is the end of the status-check span open when the read
- * was reserved (G13e): an ordinary delay never crosses it, so a later next read always comes from
- * a provider `Retry-After`. It is `Infinity` for a read started outside an open span.
+ * What a status read records. `closesAt` is the end of the status-check span open when an
+ * automatic read was reserved (G13e): an ordinary delay never crosses it, so after an automatic
+ * read a later next read always comes from a provider `Retry-After`. It is `Infinity` for Refresh,
+ * Check submission and Save reads, and for any read started outside an open span.
  */
 export function statusUpdate(
 	job: ImageJob,
