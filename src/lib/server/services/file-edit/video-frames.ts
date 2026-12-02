@@ -16,19 +16,23 @@ import {
 	isFrameOperation,
 } from "../../../shared/media-catalog/frame-roles";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { reviewedRules } from "../../../shared/media-catalog/rules";
+import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
 import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-shape";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
+import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import type { StageMode } from "../media-staging/stages";
 import {
 	type DerivedVideoRequest,
 	parseDerivedVideoRequest,
 	redacted,
 } from "../queue/derived-video";
-import type { OrderedReference } from "./request";
+import type { FileDispatch, OrderedReference } from "./request";
 
 /** A frame slot as the signed draft records it: its URL, or `{kind: "file"}` with its stage beside. */
 export type SignedFrame = string | { readonly kind: "file" };
@@ -355,4 +359,51 @@ export function framePreview(
 			);
 	}
 	return { ...preview, input: input as PoyoVideoBody["input"] };
+}
+
+/**
+ * The dispatcher's send for a frame job: one upload per distinct file, each hosted URL in every
+ * slot its file fills, then the body checked against both schemas again before one video POST to
+ * Poyo.ai's submit route. A receipt is checked in each of its slots before it is stored.
+ */
+export function frameSend(
+	live: DerivedVideoFileRequest,
+	row: Pick<VideoQueueRow, "frames">,
+	schemas: RowSchemas,
+	body: PoyoVideoBody,
+): FileDispatch {
+	const target = {
+		model: live.key.model,
+		operation: live.key.operation,
+		dispositions: videoDispositions,
+	};
+	const valid = (filled: PoyoVideoBody) =>
+		!validateBody(schemas, filled.input, reviewedRules, target).length;
+	const fill = (urls: ReadonlyMap<number, string>): PoyoVideoBody => {
+		const input: Record<string, unknown> = { ...body.input };
+		for (const [index, slot] of (row.frames ?? []).entries()) {
+			const url = urls.get(index + 1);
+			if (url === undefined) continue;
+			if (slot.index === undefined) input[slot.wire] = url;
+			else if (Array.isArray(input[slot.wire]))
+				input[slot.wire] = (input[slot.wire] as unknown[]).map((value, at) =>
+					at === slot.index ? url : value,
+				);
+		}
+		return { ...body, input: input as PoyoVideoBody["input"] };
+	};
+	return {
+		input: live.input,
+		slots: live.slots,
+		files: live.files,
+		uploads: live.uploads,
+		video: true,
+		build: (urls) => {
+			const filled = fill(
+				new Map(live.files.map(({ position }) => [position, urls[position - 1]])),
+			);
+			return valid(filled) ? { url: poyoVideoSubmitUrl, body: filled } : null;
+		},
+		accepts: (position, url) => valid(fill(new Map([[position, url]]))),
+	};
 }

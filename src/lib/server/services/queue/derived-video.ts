@@ -208,7 +208,7 @@ export function redacted(body: PoyoVideoBody, row?: Pick<VideoQueueRow, "frames"
 }
 
 /** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
-const statements = (bound: DerivedVideoWording) =>
+export const statements = (bound: DerivedVideoWording) =>
 	[bound.samePath, ...bound.d4, bound.save, bound.output, bound.access, bound.framing].filter(
 		(statement): statement is string => !!statement,
 	);

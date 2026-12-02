@@ -4,12 +4,14 @@ import {
 	type StageDescriptor,
 } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
+import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import type { CheckFetch } from "../../providers/connection-check";
 import { filePost } from "../../providers/file-post";
 import { type UploadOutcome, uncertainUpload } from "../../providers/file-upload";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
+import { createPoyoVideo, poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
 import { interpretToapisUpload } from "../../providers/toapis/upload";
 
@@ -99,4 +101,19 @@ export function sendFileEdit(
 ) {
 	const adapter = provider === "poyo" ? createPoyoImage(read) : createToapisImage(read);
 	return adapter.submit(key, request);
+}
+
+/** A frame job's video submission (G8c), always to Poyo.ai's pinned submit route. */
+export type VideoFileRequest = {
+	readonly url: typeof poyoVideoSubmitUrl;
+	readonly body: PoyoVideoBody;
+};
+
+/** Submit a frame job's one video through Poyo.ai's video adapter, which pins the submit URL. */
+export function sendFileVideo(
+	key: string,
+	request: VideoFileRequest,
+	read: CheckFetch = filePost(poyoVideoSubmitUrl, 30_000),
+) {
+	return createPoyoVideo(read).submit(key, request.body);
 }

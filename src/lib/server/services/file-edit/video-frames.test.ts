@@ -4,16 +4,20 @@
 // rows they read, as G8's tests injected `frames`.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { rm } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import type { Submission } from "../../providers/image-job";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { derivedVideoRows } from "../queue/derived-video";
 import { fileDispatcher } from "./dispatch";
@@ -40,6 +44,10 @@ let installation: RuntimeInstallation;
 let runtime: Awaited<ReturnType<typeof open>> | undefined;
 let uploads: number;
 let posts: number;
+/** What the dispatcher sent: each upload's digest and each video body, in order. */
+let sent: { uploads: string[]; videos: PoyoVideoBody[] };
+let beforeUpload: () => Promise<void>;
+let submitVideo: (body: PoyoVideoBody) => Promise<Submission>;
 const scope = { owner: "creator", session: "frames-session" };
 
 /** The rows a test reads: the projection's, with `local frames` injected unless told otherwise. */
@@ -57,6 +65,9 @@ beforeEach(async () => {
 	now = Date.now();
 	uploads = 0;
 	posts = 0;
+	sent = { uploads: [], videos: [] };
+	beforeUpload = async () => {};
+	submitVideo = async () => ({ kind: "accepted", taskId: "h3-task-1" });
 	override = withClass;
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
@@ -70,24 +81,38 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open() {
+async function open({ cacheKey = false } = {}) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
+	// A cached read keeps the saved key readable after a test edits its row's metadata in place.
+	let cached: Awaited<ReturnType<typeof store.credential>> | undefined;
+	const credential: typeof store.credential = async (...args) => {
+		if (!cacheKey) return store.credential(...args);
+		cached ??= await store.credential(...args);
+		return cached;
+	};
 	const files = await createFileQueue(
 		installation,
 		"runtime",
 		stages,
-		store.credential,
+		credential,
 		fileDispatcher(installation, "runtime", () => {}, {
 			now: () => now,
 			balance: async () => "10",
-			async upload() {
+			async upload(_provider, _key, stage) {
+				await beforeUpload();
 				uploads++;
+				sent.uploads.push((stage as StageDescriptor).digest);
 				return { kind: "ready", url: `https://files.poyo.ai/frame-${uploads}.jpg` };
 			},
 			async edit() {
 				posts++;
 				return { kind: "accepted", taskId: "h3-task-1" };
+			},
+			async video(_key, request) {
+				posts++;
+				sent.videos.push(request.body);
+				return submitVideo(request.body);
 			},
 		}),
 		{ loadFeeds: async () => ({}), now: () => now, videoRows: rows },
@@ -155,6 +180,7 @@ async function review(value: unknown) {
 	if (!runtime) throw new Error("No runtime.");
 	return runtime.files.frames.review(scope, parsed(value)) as Promise<Record<string, unknown>>;
 }
+const scratchFiles = async () => (runtime ? readdir(runtime.stages.directory) : []);
 const tokenTerms = (answer: Record<string, unknown>) => String(answer.token).split(".")[2];
 
 describe("Review", () => {
@@ -340,5 +366,264 @@ describe("Review", () => {
 			error: "stale",
 			positions: [1],
 		});
+	});
+});
+
+describe("claim and dispatch", () => {
+	/** Review, accept the terms and Queue; returns the claim's answer and the click. */
+	async function queueFrames(
+		model: string,
+		frames: readonly Frame[],
+		options?: Record<string, string | number | boolean>,
+		between: () => unknown = () => {},
+	) {
+		if (!runtime) throw new Error("No runtime.");
+		const reviewed = await review(body(model, frames, options));
+		if (!("token" in reviewed)) throw new Error(`No Review: ${JSON.stringify(reviewed)}`);
+		const stages = new Map(
+			(reviewed.files as { position: number; stage: StageDescriptor }[]).map(
+				({ position, stage }) => [position, stage],
+			),
+		);
+		const click = body(
+			model,
+			frames.map((frame, index) =>
+				typeof frame === "string" ? frame : (stages.get(index + 1) ?? frame),
+			),
+			options,
+			{ token: reviewed.token, acceptUnknown: true },
+		);
+		await between();
+		const answer = (await runtime.files.frames.submit(scope, parsed(click, "submit"))) as Record<
+			string,
+			unknown
+		>;
+		if ("jobId" in answer) await dispatched(String(answer.jobId));
+		return { answer, click };
+	}
+	const job = (id: string) =>
+		installation.use((db) =>
+			db.get<{
+				file_phase: string | null;
+				video_terms: string | null;
+				save_seconds: number | null;
+				contract: string | null;
+				file_references: number | null;
+				file_stop: string | null;
+				file_stop_slot: number | null;
+				rejection: string | null;
+				state: string;
+				poll_deadline: number;
+				created_at: number;
+			}>(sql`SELECT * FROM image_job WHERE id=${id}`),
+		);
+	const slots = (id: string) =>
+		installation.use((db) =>
+			db.all<{ position: number; outcome: string }>(
+				sql`SELECT position,outcome FROM file_slot WHERE job_id=${id} ORDER BY position`,
+			),
+		);
+	/** Wait until the dispatcher has settled the job's upload and video boundary. */
+	async function dispatched(id: string) {
+		for (let wait = 0; wait < 400; wait++) {
+			const phase = (await job(id))?.file_phase;
+			if (phase && !["claimed", "uploading", "uploaded", "editing"].includes(phase)) return;
+			await Bun.sleep(5);
+		}
+	}
+
+	test("the claim stores a video job: terms, Save limit, contract with frames and shares, and a slot per upload", async () => {
+		runtime = await open();
+		const shared = await staged(2000, 2000, 7);
+		const { answer } = await queueFrames("h3-max", [shared, shared]);
+		const id = String(answer.jobId);
+		const stored = await job(id);
+		expect(stored).toMatchObject({
+			save_seconds: 15,
+			file_references: 2,
+			file_phase: "edit-recorded",
+			poll_deadline: stored?.created_at === undefined ? 0 : stored.created_at + 120_000,
+		});
+		expect(JSON.parse(String(stored?.video_terms))).toContain(
+			"Gallery saves complete H.264/AAC MP4 files up to 15 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
+		);
+		expect(JSON.parse(String(stored?.video_terms)).join(" ")).toContain(
+			"Siluet checked this starting frame: 2000 × 2000.",
+		);
+		expect(JSON.parse(String(stored?.contract))).toMatchObject({
+			v: 1,
+			adapter: "poyo-video-v1",
+			operationKey: keyOf("h3-max"),
+			rowDigest: serverRow("h3-max").contract,
+			frames: ["start", "end"],
+			shared: { "2": 1 },
+		});
+		expect(await slots(id)).toEqual([{ position: 1, outcome: "stored" }]);
+	});
+
+	test("two local frames upload in role order, then one video POST with both hosted URLs", async () => {
+		runtime = await open();
+		const start = await staged(2000, 2000, 1);
+		const end = await staged(2000, 2000, 2);
+		const { answer } = await queueFrames("h3-max", [start, end]);
+		expect(answer).toHaveProperty("jobId");
+		expect(sent.uploads).toEqual([start.digest, end.digest]);
+		expect(sent.videos).toEqual([
+			{
+				model: "h3-max",
+				input: {
+					prompt,
+					duration: 5,
+					resolution: "768p",
+					image_urls: ["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-2.jpg"],
+					enable_safety_checker: false,
+				},
+			},
+		]);
+		expect(sent.videos[0].input).not.toHaveProperty("aspect_ratio");
+	});
+
+	test.each([
+		["one handle in both slots", true],
+		["two handles with one digest", false],
+	] as const)(
+		"%s: one upload, the hosted URL twice, every copy released, one window slot, and replay after a restart",
+		async (_name, sameHandle) => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 9);
+			const end = sameHandle ? start : await staged(2000, 2000, 9);
+			const { answer, click } = await queueFrames("h3-max", [start, end]);
+			expect(sent.uploads).toEqual([start.digest]);
+			expect(sent.videos.map(({ input }) => input.image_urls)).toEqual([
+				["https://files.poyo.ai/frame-1.jpg", "https://files.poyo.ai/frame-1.jpg"],
+			]);
+			expect(await scratchFiles()).toEqual([]);
+			const window = await installation.use((db) =>
+				db.get<{ count: number }>(sql`SELECT COUNT(*) AS count FROM poyo_upload_start`),
+			);
+			expect(window?.count).toBe(1);
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open();
+			expect(
+				(await runtime.files.frames.submit(scope, parsed(click, "submit"))) as unknown,
+			).toEqual(answer);
+			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
+		},
+	);
+
+	describe("claim refusals send nothing", () => {
+		test("an access record at another revision is stale; a fresh verification time is not", async () => {
+			// The record's check time is not bound: only its revision and blockers are.
+			runtime = await open({ cacheKey: true });
+			const start = await staged(2000, 2000, 3);
+			const fresh = await queueFrames("h3-max", [start, link], undefined, () =>
+				installation.use((db) =>
+					db.run(
+						sql`UPDATE provider_credential SET verified_at=verified_at+1 WHERE provider='poyo'`,
+					),
+				),
+			);
+			expect(fresh.answer).toHaveProperty("jobId");
+			const other = await staged(2000, 2000, 4);
+			const rotated = await queueFrames("h3-max", [other, link], undefined, () =>
+				providerStore(installation).save("poyo", "fixture-wan-key-2", now, false, 1),
+			);
+			expect(rotated.answer).toEqual({ error: "stale" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
+		});
+
+		test("a blocker at the claim refuses before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			const { answer } = await queueFrames("h3-max", [start, link], undefined, () =>
+				installation.use((db) =>
+					db.run(
+						sql`UPDATE provider_credential SET ciphertext=NULL, verified_at=NULL, seedream=NULL WHERE provider='poyo'`,
+					),
+				),
+			);
+			expect(answer).toMatchObject({ error: expect.stringMatching(/^(stale|unavailable)$/) });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("the claim re-checks the shape before the terms, and the setting before the shape", async () => {
+			runtime = await open();
+			const wide = await staged(3000, 1000, 5);
+			// Reviewed while the row did not follow its frame, claimed once it does.
+			override = (row) => withClass({ ...row, following: undefined } as VideoQueueRow);
+			const shaped = await queueFrames("h3-max", [wide, link], undefined, () => {
+				override = withClass;
+			});
+			expect(shaped.answer).toEqual({
+				error: "frame-shape",
+				position: 1,
+				width: 3000,
+				height: 1000,
+				tier: "768p",
+			});
+			override = (row) => withClass({ ...row, following: undefined } as VideoQueueRow);
+			const both = await queueFrames("h3-max", [wide, link], undefined, async () => {
+				override = withClass;
+				await mediaCleaning(installation).set(false, 0);
+			});
+			expect(both.answer).toEqual({ error: "stale", positions: [1] });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a start frame changed or a shared stage expired before the claim is stale, with zero uploads", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 6);
+			const changed = await queueFrames("h3-max", [start, link], undefined, async () => {
+				const [name] = await scratchFiles();
+				await writeFile(join(runtime?.stages.directory ?? "", name), new Uint8Array(64).fill(0));
+			});
+			expect(changed.answer).toEqual({ error: "stale", positions: [1] });
+			const shared = await staged(2000, 2000, 8);
+			const expired = await queueFrames("h3-max", [shared, shared], undefined, () =>
+				runtime?.stages.discardDraft({ ...scope, draft: shared.draft }),
+			);
+			expect(expired.answer).toEqual({ error: "stale", positions: [1, 2] });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("an end frame changed after the claim stops at stage-changed with zero POSTs", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 10);
+			const end = await staged(2000, 2000, 11);
+			beforeUpload = async () => {
+				for (const name of await scratchFiles())
+					await writeFile(join(runtime?.stages.directory ?? "", name), new Uint8Array(64).fill(0));
+			};
+			const { answer } = await queueFrames("h3-max", [start, end]);
+			expect(await job(String(answer.jobId))).toMatchObject({
+				file_stop: "stage-changed",
+				file_stop_slot: 2,
+			});
+			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 0]);
+		});
+	});
+
+	test("a submit 400 file_format_error records a media rejection on the fully migrated schema", async () => {
+		submitVideo = (body) =>
+			createPoyoVideo(async () =>
+				Response.json(
+					{ code: 400, error: { type: "file_format_error", message: "unreadable" } },
+					{ status: 400 },
+				),
+			).submit(credential, body);
+		runtime = await open();
+		const start = await staged(2000, 2000, 12);
+		const { answer, click } = await queueFrames("h3-max", [start, link]);
+		expect(await job(String(answer.jobId))).toMatchObject({
+			state: "rejected",
+			rejection: "media-input",
+			file_phase: "edit-recorded",
+		});
+		expect((await runtime.files.frames.submit(scope, parsed(click, "submit"))) as unknown).toEqual(
+			answer,
+		);
+		expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
 	});
 });

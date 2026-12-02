@@ -60,13 +60,16 @@ export function acceptedFileBinding(mac: Mac, owner: string, token: string, live
  * The durable binding of an accepted derived file Review: what a submit carries, never the
  * request the current row builds, so a claimed job replays after a re-pin removes its row. With
  * the closed-absent acknowledgement it is `derived-file-accepted-d4-v1`, so a claim bound before
- * G6 replays unchanged.
+ * G6 replays unchanged. A frame request with local frames (G8c) binds the same way; its token's
+ * own prefix keeps the binding apart.
  */
 export function derivedFileBinding(
 	mac: Mac,
 	owner: string,
 	token: string,
-	live: Pick<DerivedFileRequest, "slots" | "key" | "draft" | "acceptUnknown"> & {
+	live: Pick<DerivedFileRequest, "slots" | "acceptUnknown"> & {
+		readonly key: unknown;
+		readonly draft: unknown;
 		readonly acknowledgeD4?: boolean;
 	},
 ) {

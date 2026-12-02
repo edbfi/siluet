@@ -212,7 +212,12 @@ describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const
 			submit = () => Response.json({ code: 400, error: { type: "file_format_error" } });
 			runtime = await open();
 			const { id, click } = await queueOnce();
-			expect(await summary(id)).toMatchObject({ state: "rejected", retryable: false });
+			// A frame body's unreadable image is a media rejection (G8c), with the generic media text.
+			expect(await summary(id)).toMatchObject({
+				state: "rejected",
+				retryable: false,
+				message: "The provider rejected the request's media input.",
+			});
 			expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 			expect(posts).toEqual([body()]);
 		});

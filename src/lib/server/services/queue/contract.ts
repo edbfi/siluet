@@ -62,13 +62,15 @@ export function contractSources(contract: string | null, total: number | null) {
 
 /**
  * The contract JSON for one derived video claim, bound to its queue row's contract digest. A frame
- * claim also stores its frames' roles last (G8), so Jobs names each frame; older contracts read
- * unchanged.
+ * claim also stores its frames' roles (G8), and a local-frame claim whose file fills more than one
+ * frame stores the share map last (G8c), `{"2": 1}`, so Jobs names each frame after a restart;
+ * older contracts read unchanged.
  */
 export function videoJobContract(
 	operationKey: OperationKey,
 	rowDigest: string,
 	frames?: readonly FrameRole[],
+	shared?: Readonly<Record<string, number>>,
 ) {
 	return JSON.stringify({
 		v: 1,
@@ -79,6 +81,7 @@ export function videoJobContract(
 		statusRoute,
 		result: { envelope: poyoVideoAdapter, responseModel: "none" },
 		...(frames?.length && { frames }),
+		...(shared && Object.keys(shared).length && { shared }),
 	});
 }
 

@@ -7,6 +7,7 @@ import {
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
 import { type DerivedWording, derivedWording } from "../../../shared/image-studio/derived-review";
+import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import {
 	type DisclosedFile,
 	fileByteLimit,
@@ -49,6 +50,7 @@ import { mediaCleaning, readCleaningIn } from "../../db/media-cleaning";
 import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
+import { videoClaimWindowMs } from "../../db/video-schema";
 import { cleanupRules } from "../media-cleanup/rules";
 import {
 	type FileStages,
@@ -68,12 +70,13 @@ import {
 	d4Blocked,
 	requiresAcknowledgement,
 } from "../queue/acknowledgement";
-import { imageJobContract } from "../queue/contract";
+import { imageJobContract, videoJobContract } from "../queue/contract";
 import { type DerivedRows, derivedRows } from "../queue/derived";
 import {
 	type DerivedVideoRows,
 	derivedVideoRows,
 	resolveDerivedVideo,
+	statements,
 } from "../queue/derived-video";
 import { closedAbsentProblem } from "../queue/video";
 import {
@@ -90,6 +93,7 @@ import {
 	frameDisclosure,
 	frameFileLabels,
 	framePreview,
+	frameSend,
 	frameShapeAnswer,
 	frameTypedSlots,
 	handlePositions,
@@ -118,7 +122,9 @@ type Answer =
 	| ReturnType<typeof stale>
 	| { error: "cooldown"; until: number }
 	| NonNullable<ReturnType<typeof uploads>>
-	| NonNullable<ReturnType<typeof limit>>;
+	| NonNullable<ReturnType<typeof limit>>
+	| typeof unqualifiedLocalFrames
+	| NonNullable<ReturnType<typeof frameShapeAnswer>>;
 // At most this many joined contenders re-enter admission after a winner rolled back.
 const admissions = 3;
 
@@ -533,6 +539,82 @@ export async function createFileQueue(
 	}
 
 	/**
+	 * A frame Queue (G8c) checks its signature first and replays a claimed Review from storage
+	 * without its row. Only a new claim resolves the current row and its exact body; inside the
+	 * claim the access record, blockers and the starting frame's shape are checked again before
+	 * the terms, and nothing is uploaded on any refusal.
+	 */
+	async function submitVideoFile(
+		scope: OwnerScope,
+		live: DerivedVideoFileRequest,
+	): Promise<Answer> {
+		if (typeof live.token !== "string") return invalid;
+		const match = /^derived-video-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
+			live.token,
+		);
+		if (!match || !live.acceptUnknown) return invalid;
+		const [, id, terms, signed] = match;
+		const binding = derivedFileBinding(mac, scope.owner, live.token, live);
+		const { lookup, replay } = replayer(scope, id, binding);
+		const prior = await lookup();
+		if (prior) return replay(prior);
+		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(videoSignature(id, terms, scope, live))))
+			return invalid;
+		const resolved = resolveVideoFile(live);
+		if (!resolved) return stale();
+		const { row, body } = resolved;
+		if (!row.localFrames) return unqualifiedLocalFrames;
+		if (d4Blocked(row.d4, videoWording(row, body.input).d4)) return invalid;
+		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
+		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
+		if (shapeTier(row, body.input, live) === "invalid") return invalid;
+		const roles = (row.frames ?? []).map(({ role }) => role);
+		return admit(scope, {
+			id,
+			terms,
+			binding,
+			live,
+			lookup,
+			replay,
+			termsNow: () => null,
+			key: live.key,
+			contract: videoJobContract(row.key, row.contract, roles, sharedFrames(live)),
+			send: frameSend(live, row, resolved.schemas, body),
+			claimed: live.handles,
+			uploads: live.uploads.map(({ position }) => position),
+			video: {
+				async check(trx, modes, revision) {
+					const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
+					if (!record || record.revision !== revision) return { refused: stale() };
+					if (videoBlockers(row, body, record).length) return { refused: stale() };
+					const tier = shapeTier(row, body.input, live);
+					if (tier === "invalid") return { refused: invalid };
+					const frame = tier ? startSize(live, modes) : undefined;
+					const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
+					return shape ? { refused: shape } : { record };
+				},
+				termsNow(revision, feeds, setting, modes, record) {
+					const frame = shapeTier(row, body.input, live) ? startSize(live, modes) : undefined;
+					const bound = videoWording(row, body.input, frame);
+					const now = videoTermsFor(
+						live,
+						resolved,
+						bound,
+						videoBlockers(row, body, record),
+						record,
+						revision,
+						feeds,
+						setting,
+						modes,
+					);
+					return now && { ...now, statements: statements(bound) };
+				},
+				save: row.save?.seconds ?? null,
+			},
+		});
+	}
+
+	/**
 	 * A frame file Review (G8c): the row must have qualified local frames; a file over the upload
 	 * limit answers before anything is read; each distinct stage is reviewed once; a local starting
 	 * frame on a shape-checked row is checked against its tier before any token is issued.
@@ -671,7 +753,38 @@ export async function createFileQueue(
 		key: InventoryKey;
 		contract: string | null;
 		send: FileDispatch;
+		/**
+		 * The distinct stages the claim reads, each with every slot it fills, and the slots whose
+		 * uploads the job stores. An image edit claims each file once at its own slot.
+		 */
+		claimed: readonly { stage: StageDescriptor; positions: readonly number[] }[];
+		uploads: readonly number[];
+		/**
+		 * A frame job's video (G8c): its credential check, its claim guard inside the transaction
+		 * (after the setting, before the terms), and what the job row stores beside the claim.
+		 */
+		video?: {
+			check: (
+				trx: InstallationTransaction,
+				modes: readonly StageMode[],
+				revision: number,
+			) => Promise<{ refused: Answer } | { record: PoyoVideoAccess }>;
+			termsNow: (
+				revision: number,
+				feeds: PricingFeeds,
+				setting: CleaningSetting,
+				modes: readonly StageMode[],
+				record: PoyoVideoAccess,
+			) => { terms: string; quote: unknown; statements: string[] } | null;
+			save: number | null;
+		};
 	};
+
+	/** What an image edit claims: each file's stage once, at its own slot. */
+	const imageClaim = (live: StagedFiles) => ({
+		claimed: live.files.map(({ position, stage }) => ({ stage, positions: [position] })),
+		uploads: live.files.map(({ position }) => position),
+	});
 
 	async function admit(scope: OwnerScope, plan: Admission): Promise<Answer> {
 		const { id, terms, binding, live, lookup, replay } = plan;
@@ -690,10 +803,17 @@ export async function createFileQueue(
 				if (tooLarge) return tooLarge;
 				const provider = live.input.provider;
 				const model = live.input.model;
-				const saved = await credential(provider, undefined, imageCredentialAccess(provider, model));
+				// Every derived row, a frame video included, needs a balance-verified key.
+				const saved = await credential(
+					provider,
+					undefined,
+					plan.video ? "poyo-balance" : imageCredentialAccess(provider, model),
+				);
 				if (!saved) return refuse(unavailable);
 				if (!(await readCleaning().catch(() => null))) return refuse(unavailable);
-				const uploads = live.files.length;
+				const uploads = plan.uploads.length;
+				const positionsOf = (indexes: readonly number[]) =>
+					indexes.flatMap((index) => plan.claimed[index]?.positions ?? []).sort((a, b) => a - b);
 				const preclaim = await db.use((tx) => blockedUntil(tx, provider, uploads, now()));
 				if (preclaim > now()) return refuse({ error: "cooldown", until: preclaim });
 				let refused: Answer = stale();
@@ -701,7 +821,7 @@ export async function createFileQueue(
 					const feeds = await loadFeeds(now());
 					const claim = await stages.claimAll(
 						scope,
-						live.files.map(({ stage }) => stage),
+						plan.claimed.map(({ stage }) => stage),
 						binding,
 						(valid, durable, modes) =>
 							db.use((tx) =>
@@ -715,11 +835,21 @@ export async function createFileQueue(
 												refused = unavailable;
 												return false;
 											}
-											const mismatched = live.files.flatMap(({ position }, index) =>
-												modes[index].revision === setting.revision ? [] : [position],
+											const mismatched = positionsOf(
+												modes.flatMap(({ revision }, index) =>
+													revision === setting.revision ? [] : [index],
+												),
 											);
 											if (mismatched.length) {
 												refused = stale(mismatched);
+												return false;
+											}
+											// A frame video re-reads its access record, blockers and shape before the terms.
+											const checked = plan.video
+												? await plan.video.check(trx, modes, saved.revision)
+												: null;
+											if (checked && "refused" in checked) {
+												refused = checked.refused;
 												return false;
 											}
 											// A ToAPIs claim re-reads its access here: only a fresh listing, or the
@@ -741,7 +871,16 @@ export async function createFileQueue(
 												refused = stale();
 												return false;
 											}
-											const termsNow = plan.termsNow(saved.revision, feeds, setting, modes, access);
+											const termsNow =
+												plan.video && checked
+													? plan.video.termsNow(
+															saved.revision,
+															feeds,
+															setting,
+															modes,
+															checked.record,
+														)
+													: plan.termsNow(saved.revision, feeds, setting, modes, access);
 											if (termsNow?.terms !== terms) {
 												refused = stale();
 												return false;
@@ -759,19 +898,28 @@ export async function createFileQueue(
 											// The key must still pass the check this model needs: Seedream's for Poyo.ai's
 											// Seedream 5.5, a verified balance for every derived row and a fresh listing
 											// for ToAPIs.
+											// A frame video stores its statements and Save limit as a link frame job does,
+											// and its claim window is the video's.
+											const video =
+												plan.video && termsNow && "statements" in termsNow
+													? { terms: JSON.stringify(termsNow.statements), save: plan.video.save }
+													: null;
+											const permits = video
+												? sql`1=1`
+												: provider === "poyo"
+													? credentialPermitsImage(model)
+													: inventoryListedSql(
+															{ origin: inventoryOrigin, scope: "image", key: plan.key },
+															time,
+														);
 											const inserted =
-												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract)
-								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${model},${plan.key.operation},${time + imagePollWindowMs[provider]},${nonce},'claimed',${plan.contract}
+												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds)
+								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
-									AND ${provider === "poyo" ? credentialPermitsImage(model) : inventoryListedSql({ origin: inventoryOrigin, scope: "image", key: plan.key }, time)})
+									AND ${permits})
 								AND ${authenticated(scope, time)} RETURNING id`);
 											if (!inserted) return false;
-											await claimFileSlots(
-												trx,
-												id,
-												live.files.map(({ position }) => position),
-												plan.send.slots.length,
-											);
+											await claimFileSlots(trx, id, plan.uploads, plan.send.slots.length);
 											// After the last write: a shutdown or an expiry during the writes rolls back.
 											// Shutdown wins: `closing` keeps a lost request's Retry, `stale` would clear it.
 											if (closed) {
@@ -798,10 +946,7 @@ export async function createFileQueue(
 						continue;
 					}
 					// A shutdown during the claim wins over stages that expired meanwhile.
-					if ("stale" in claim)
-						return refuse(
-							closed ? closing : stale(claim.stale.map((index) => live.files[index].position)),
-						);
+					if ("stale" in claim) return refuse(closed ? closing : stale(positionsOf(claim.stale)));
 				} catch (error) {
 					if (error instanceof StageError && error.message === "Upload busy · nothing sent")
 						return refuse(busy);
@@ -865,6 +1010,7 @@ export async function createFileQueue(
 			key: live.entry.key,
 			contract: null,
 			send: live,
+			...imageClaim(live),
 		});
 	}
 
@@ -916,6 +1062,7 @@ export async function createFileQueue(
 				roleCounts(resolved.row, live),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),
+			...imageClaim(live),
 		});
 	}
 
@@ -1049,9 +1196,9 @@ export async function createFileQueue(
 		frames: {
 			review: async (scope: OwnerScope, live: DerivedVideoFileRequest) =>
 				closed ? closing : reviewVideoFile(scope, live),
-			// Not yet claimed here: a frame Queue sends nothing.
-			submit: async (_scope: OwnerScope, _live: DerivedVideoFileRequest) =>
-				closed ? closing : invalid,
+			// While shutting down, a frame Queue answers `closing` and keeps its Retry, as an edit does.
+			submit: (scope: OwnerScope, live: DerivedVideoFileRequest) =>
+				closed ? Promise.resolve(closing) : supervise(submitVideoFile(scope, live)),
 		},
 		async close() {
 			closed = true;

@@ -17,6 +17,7 @@ import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
+import type { VideoFileRequest } from "./transfer";
 import { type DerivedVideoFileRequest, parseVideoFrameFiles } from "./video-frames";
 
 /**
@@ -29,12 +30,32 @@ export type FileSend = {
 	readonly accepts?: (position: number, url: string) => boolean;
 };
 
+/**
+ * One upload of a claimed job: the slot it uploads from, every slot its hosted URL fills, and the
+ * index of the claimed stage whose bytes it sends.
+ */
+export type PlannedUpload = {
+	readonly position: number;
+	readonly positions: readonly number[];
+	readonly handle: number;
+};
+
 /** What the dispatcher reads of a claimed file request: its slots, files, provider and send. */
 export type FileDispatch = {
 	readonly input: { readonly provider: FileRequest["input"]["provider"] };
 	readonly slots: readonly OrderedReference[];
 	readonly files: readonly { position: number; stage: StageDescriptor }[];
-} & FileSend;
+	/** One upload per distinct digest (G8c); without it, one per file from its own stage. */
+	readonly uploads?: readonly PlannedUpload[];
+} & (
+	| (FileSend & { readonly video?: undefined })
+	| {
+			/** A frame job submits one video through Poyo.ai's video adapter (G8c). */
+			readonly video: true;
+			readonly build: (urls: readonly string[]) => VideoFileRequest | null;
+			readonly accepts?: (position: number, url: string) => boolean;
+	  }
+);
 
 /** Seedream's builder: its reviewed edit with each slot's URL in place. */
 const seedreamSend = (input: Parameters<typeof buildSeedreamRequest>[0]): FileSend => ({
