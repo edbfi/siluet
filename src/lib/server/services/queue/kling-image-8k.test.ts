@@ -60,6 +60,7 @@ let status: () => Response;
 let media: () => Response | Promise<Response>;
 /** Automatic reads the tracker schedules; none fires unless a case runs it. */
 let scheduled: (() => Promise<void>)[];
+let delays: number[];
 
 const finished = () =>
 	Response.json({
@@ -104,6 +105,7 @@ beforeEach(async () => {
 	status = () => Response.json({ code: 200, data: { task_id: taskId, status: "running" } });
 	media = served("png67");
 	scheduled = [];
+	delays = [];
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
 	// A balance-verified key without the Seedream check serves every derived row.
@@ -122,8 +124,9 @@ async function open() {
 		fetch,
 		now: () => now,
 		random: () => 0,
-		scheduleRead: (read) => {
+		scheduleRead: (read, delay) => {
 			scheduled.push(read);
+			delays.push(delay);
 			return () => {};
 		},
 		onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
@@ -316,21 +319,22 @@ test("tracking path: at 150 s the job is still tracked, and the scheduled read s
 	expect(posts).toHaveLength(1);
 }, 60_000);
 
-test("Poyo.ai's 300 s first span holds: at 301 s no automatic read is scheduled or sent", async () => {
+test("Poyo.ai's 300 s first span holds: at 301 s no automatic read is sent, and one timer waits for 600 s", async () => {
 	runtime = await open();
 	const { id } = await queueOnce();
+	const acknowledged = now;
 	const queued = scheduled.splice(0);
 	now += 301_000;
-	await runtime.jobs.resume();
-	expect(scheduled).toHaveLength(0);
-	// A read queued before the window ended reads nothing after it.
+	// A read queued before the span ended reads nothing after it, and re-arms for the next span.
 	for (const read of queued) await read();
 	expect(reads).toBe(0);
+	expect(scheduled).toHaveLength(1);
+	expect(delays.at(-1)).toBe(acknowledged + 600_000 - now);
 	expect(await summary(id)).toMatchObject({
 		state: "waiting",
-		tracking: "manual",
+		tracking: "resting",
+		checksResumeAt: acknowledged + 600_000,
 		canRefresh: true,
-		pollDeadline: now - 1_000,
 	});
 }, 60_000);
 

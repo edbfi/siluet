@@ -310,20 +310,18 @@ test("after the upgrade jobs in flight keep their recorded deadline and every se
 			const summary = async (id: string) => (await tracker.list()).find((job) => job.id === id);
 			// Inside the recorded window the legacy images track automatically.
 			for (const id of ["poyo-waiting", "toapis-waiting"])
-				expect(await summary(id)).toMatchObject({
-					tracking: "automatic",
-					pollDeadline: acknowledged + 120_000,
-				});
-			// Past it, they offer Refresh and no automatic read reaches them.
+				expect(await summary(id)).toMatchObject({ tracking: "automatic" });
+			// Past it, they rest until their next span, offer Refresh, and no automatic read reaches them.
 			now = acknowledged + 121_000;
 			for (const id of ["poyo-waiting", "toapis-waiting"])
-				expect(await summary(id)).toMatchObject({ tracking: "manual", canRefresh: true });
+				expect(await summary(id)).toMatchObject({
+					tracking: "resting",
+					checksResumeAt: acknowledged + 420_000,
+					canRefresh: true,
+				});
 			// Both videos keep the 600 s video window.
 			for (const id of ["video-toapis", "video-poyo"])
-				expect(await summary(id)).toMatchObject({
-					tracking: "automatic",
-					pollDeadline: acknowledged + 600_000,
-				});
+				expect(await summary(id)).toMatchObject({ tracking: "automatic", checksResumeAt: null });
 			for (const read of due.splice(0)) await read().catch(() => {});
 			const imageReads = () => reads.filter((url) => /(poyo|toapis)-waiting-task/.test(url));
 			expect(imageReads()).toEqual([]);

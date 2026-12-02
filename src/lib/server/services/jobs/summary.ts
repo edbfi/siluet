@@ -16,14 +16,15 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { SlotOutcome } from "../../db/file-attempt";
 import {
+	cycleSpan,
 	hasCorrelation,
 	type ImageJob,
 	isReadPaused,
 	isVideoJob,
 	type JobState,
-	jobPollDeadline,
 	type StatusNote,
 } from "../../db/image-job-store";
+import { type CycleEnd, cycleAt, endOf, nextCheckAt } from "../../db/status-cycle";
 import type { Rejection, TaskBilling } from "../../providers/image-job";
 import { contractFrames, contractShared, contractSources } from "../queue/contract";
 
@@ -83,12 +84,18 @@ export type JobSummary = {
 	state: JobState | "unsent";
 	createdAt: number;
 	updatedAt: number;
-	/** Null when a NULL image deadline has ended automatic reads. */
-	pollDeadline: number | null;
 	nextReadAt: number | null;
 	/** A pending provider cooldown from a skipped job or a throttled video submission. A fresh Review can queue after it. */
 	submitAfter: number | null;
-	tracking: "automatic" | "manual" | "paused" | "done";
+	/**
+	 * Automatic in a status-check span; resting between spans or while a provider hold runs past
+	 * one; manual once automatic reads have ended (G13e).
+	 */
+	tracking: "automatic" | "resting" | "manual" | "paused" | "done";
+	/** When a resting job's automatic checks resume. */
+	checksResumeAt: number | null;
+	/** What ended a manual job's automatic checks; null for a NULL deadline. */
+	trackingEnd: CycleEnd["kind"] | null;
 	message: string | null;
 	quote: PriceEstimate;
 	billing: TaskBilling | null;
@@ -275,6 +282,28 @@ function libraryState(
 	return job.save_attempt ? "saving" : "waiting";
 }
 
+/**
+ * The status-check cycle as Jobs shows it (G13e). A job rests only when a timer will resume it,
+ * and is manual, naming what ended it, when none will.
+ */
+function trackingCycle(
+	job: ImageJob,
+	note: StatusNote | null,
+	now: number,
+): Pick<JobSummary, "tracking" | "checksResumeAt" | "trackingEnd"> {
+	const idle = { checksResumeAt: null, trackingEnd: null };
+	if (isReadPaused(note)) return { tracking: "paused", ...idle };
+	if (!isActive(job)) return { tracking: "done", ...idle };
+	const span = cycleSpan(job);
+	const next = nextCheckAt(span, job.next_read_at, now, 0);
+	if (next === null)
+		return { tracking: "manual", checksResumeAt: null, trackingEnd: endOf(span)?.kind ?? null };
+	const current = cycleAt(span, now);
+	return !current?.open || next >= current.closesAt
+		? { tracking: "resting", checksResumeAt: next, trackingEnd: null }
+		: { tracking: "automatic", ...idle };
+}
+
 export function summarizeJob(
 	job: ImageJob,
 	readable: boolean,
@@ -364,14 +393,7 @@ export function summarizeJob(
 	}
 	if ((!message || video) && job.expires_at !== null && job.expires_at <= now)
 		message = `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
-	const deadline = jobPollDeadline(job);
-	const tracking = isReadPaused(note)
-		? "paused"
-		: isActive(job)
-			? deadline !== null && now < deadline
-				? "automatic"
-				: "manual"
-			: "done";
+	const cycle = trackingCycle(job, note, now);
 	return {
 		id: job.id,
 		batchId: job.batch_id,
@@ -403,7 +425,6 @@ export function summarizeJob(
 		state: job.skipped ? "unsent" : job.state,
 		createdAt: job.created_at,
 		updatedAt: job.updated_at ?? job.created_at,
-		pollDeadline: deadline,
 		nextReadAt: job.next_read_at ?? (lookupPending ? job.created_at + 5_000 : null),
 		submitAfter:
 			(job.skipped === "cooldown" || (video && job.throttle)) &&
@@ -411,7 +432,7 @@ export function summarizeJob(
 			job.retry_at > now
 				? job.retry_at
 				: null,
-		tracking,
+		...cycle,
 		message,
 		quote: JSON.parse(job.quote) as PriceEstimate,
 		billing:

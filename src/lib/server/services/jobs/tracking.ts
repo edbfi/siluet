@@ -3,19 +3,20 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
+	cycleSpan,
 	hasCorrelation,
 	type ImageJob,
 	imageJobStore,
 	isReadPaused,
 	isVideoJob,
 	jobCredentialAccess,
-	jobPollDeadline,
 	type StatusNote,
 	skipImageSend,
 } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
+import { cycleAt, nextCheckAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
 	type ReviewedImageRequest,
@@ -65,8 +66,11 @@ type TrackingDependencies = {
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: VideoDelivery | null } | null;
 
+// setTimeout's longest delay; a later read wakes early, reads nothing and re-arms.
+const maxTimerMs = 2_147_483_647;
+
 function scheduleReadTimer(read: () => Promise<void>, delay: number) {
-	const timer = setTimeout(() => void read(), delay).unref();
+	const timer = setTimeout(() => void read(), Math.min(maxTimerMs, delay)).unref();
 	return () => clearTimeout(timer);
 }
 
@@ -111,10 +115,9 @@ export function createJobTracking(
 	const shutdown = Promise.withResolvers<void>();
 	const pause = (delay: number) => Promise.race([sleep(delay), shutdown.promise]);
 
-	/** Automatic reads have ended: the deadline passed, or a NULL deadline ended them. */
+	/** No automatic read now: the job is in a pause between spans, or its reads have ended (G13e). */
 	function ended(job: ImageJob) {
-		const deadline = jobPollDeadline(job);
-		return deadline === null || now() >= deadline;
+		return cycleAt(cycleSpan(job), now())?.open !== true;
 	}
 
 	function cancelTimer(id: string) {
@@ -125,9 +128,8 @@ export function createJobTracking(
 	function schedule(job: ImageJob, earliest = 0) {
 		cancelTimer(job.id);
 		if (closed || !autoTrack(job) || job.next_read_at === null) return;
-		const due = Math.max(job.next_read_at, earliest);
-		const deadline = jobPollDeadline(job);
-		if (deadline === null || due >= deadline || now() >= deadline) return;
+		const due = nextCheckAt(cycleSpan(job), job.next_read_at, now(), earliest);
+		if (due === null) return;
 		const cancel = scheduleRead(
 			async () => {
 				timers.delete(job.id);
@@ -135,7 +137,7 @@ export function createJobTracking(
 					schedule(job, now() + initialWait[job.provider]),
 				);
 			},
-			Math.max(0, due - now()),
+			Math.min(maxTimerMs, Math.max(0, due - now())),
 		);
 		timers.set(job.id, cancel);
 	}
@@ -191,15 +193,19 @@ export function createJobTracking(
 		const token = crypto.randomUUID();
 		// The durable reservation covers a read interrupted by a restart before its cooldown is known.
 		const holdMs = statusTimeoutMs + initialWait[job.provider] + intervalJitter[job.provider];
+		let reservedAt = now();
 		const reserved = await store.reserveRead(
 			id,
 			token,
-			now,
+			() => (reservedAt = now()),
 			holdMs,
 			automatic,
 			lookup ? job : undefined,
 		);
 		if (closed || !reserved) return null;
+		// The span open when the read was reserved bounds its ordinary delay, even if it ends later.
+		const cycle = cycleAt(cycleSpan(reserved), reservedAt);
+		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
 		if (automatic && ended(reserved)) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);
 			return null;
@@ -222,7 +228,7 @@ export function createJobTracking(
 		const finished = now();
 		const interval =
 			initialWait[job.provider] + Math.floor(random() * (intervalJitter[job.provider] + 1));
-		const { update, resultUrl } = statusUpdate(reserved, observation, finished, interval);
+		const { update, resultUrl } = statusUpdate(reserved, observation, finished, interval, closesAt);
 		const retry =
 			automatic && reserved.retry_state
 				? retryEvidence(reserved, observation, update.billing, finished, random)

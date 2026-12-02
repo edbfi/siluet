@@ -160,7 +160,6 @@ test("durable acknowledgement resumes automatic reads without resubmitting", asy
 	expect(await latest()).toMatchObject({
 		state: "waiting",
 		nextReadAt: start + 5_000,
-		pollDeadline: start + 300_000,
 		tracking: "automatic",
 	});
 	const restarted = await reopen(async (url, request) => {
@@ -263,11 +262,13 @@ test("automatic tracking starts with the durable acknowledgement even after a sl
 		return acceptToapis();
 	});
 	await dispatch("toapis");
-	expect(await latest()).toMatchObject({ pollDeadline: now + imagePollWindowMs.toapis });
+	expect(await imageJobStore(installation).get("job")).toMatchObject({
+		poll_deadline: now + imagePollWindowMs.toapis,
+	});
 	const restarted = await reopen(async () => Response.json({ id: taskId, status: "queued" }));
 	now = start + 305_000;
 	await restarted.resume();
-	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 325_000 });
+	expect(await latest()).toMatchObject({ tracking: "automatic", checksResumeAt: null });
 });
 
 test("a successful completed status can be saved after its normal read interval", async () => {
@@ -332,7 +333,7 @@ test("Retry-After survives restart, blocks Refresh and Save, and permits one sha
 	);
 });
 
-test("a ToAPIs image tracks automatically for 300 s, then leaves a manual read on the original task", async () => {
+test("a ToAPIs image tracks automatically for 300 s, then rests until its next span, and Refresh reads the original task", async () => {
 	let reads = 0;
 	const read: CheckFetch = async (_url, request) => {
 		if (request.method === "POST") return acceptToapis();
@@ -347,16 +348,21 @@ test("a ToAPIs image tracks automatically for 300 s, then leaves a manual read o
 	const restarted = await reopen(read, timers.scheduleRead);
 	now += 299_000;
 	await restarted.resume();
-	expect(await latest()).toMatchObject({ tracking: "automatic", pollDeadline: start + 300_000 });
+	expect(await latest()).toMatchObject({ tracking: "automatic" });
 	expect(timers.due).toHaveLength(1);
-	// The read queued at +299 s fires after the window ends and reads nothing.
+	// The read queued at +299 s fires after the span ends, reads nothing and waits for the next span.
 	now = start + 300_000;
 	await timers.fire();
-	expect(await latest()).toMatchObject({ tracking: "manual", canRefresh: true });
+	expect(await latest()).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: start + 600_000,
+		canRefresh: true,
+	});
+	expect(timers.due).toMatchObject([{ delay: 300_000 }]);
 	expect(reads).toBe(0);
 	await restarted.refresh("job");
 	expect(reads).toBe(1);
-	expect(await latest()).toMatchObject({ tracking: "manual", state: "running" });
+	expect(await latest()).toMatchObject({ tracking: "resting", state: "running" });
 });
 
 test("a NULL image deadline resumes on manual Refresh with no automatic read", async () => {
@@ -381,8 +387,9 @@ test("a NULL image deadline resumes on manual Refresh with no automatic read", a
 	expect(await latest()).toMatchObject({
 		state: "waiting",
 		tracking: "manual",
+		trackingEnd: null,
+		checksResumeAt: null,
 		canRefresh: true,
-		pollDeadline: null,
 		nextReadAt: start + 5_000,
 	});
 	expect(reads).toBe(0);
@@ -395,7 +402,6 @@ test("a NULL image deadline resumes on manual Refresh with no automatic read", a
 	expect(await latest()).toMatchObject({
 		tracking: "manual",
 		state: "running",
-		pollDeadline: null,
 	});
 });
 
@@ -1039,22 +1045,22 @@ function h3Reader(reads: string[], status = "running") {
 }
 
 function manualTimers() {
-	const due: (() => Promise<void>)[] = [];
+	const due: { read: () => Promise<void>; delay: number }[] = [];
 	return {
 		due,
-		scheduleRead: (read: () => Promise<void>) => {
-			due.push(read);
+		scheduleRead: (read: () => Promise<void>, delay: number) => {
+			due.push({ read, delay });
 			return () => {};
 		},
 		async fire() {
-			const read = due.pop();
-			if (!read) throw new Error("No scheduled read.");
-			await read();
+			const timer = due.pop();
+			if (!timer) throw new Error("No scheduled read.");
+			await timer.read();
 		},
 	};
 }
 
-test("accepted H3 ack records; automatic polling continues past 300 s and stops at 600 s", async () => {
+test("accepted H3 ack records; its 600 s first span outlasts both image windows, and it reads again at 900 s", async () => {
 	// A balance-only Poyo key: Seedream access is not required to poll H3.
 	await providerStore(installation).save("poyo", credential, now, false, 1);
 	await insertH3("h3", 2);
@@ -1088,14 +1094,23 @@ test("accepted H3 ack records; automatic polling continues past 300 s and stops 
 	expect(await latest("h3")).toMatchObject({
 		state: "running",
 		tracking: "automatic",
-		pollDeadline: acknowledged + videoJobPollingWindowMs,
 	});
 	now = acknowledged + videoJobPollingWindowMs;
 	await timers.fire().catch(() => {});
 	expect(reads).toHaveLength(1);
-	expect(await latest("h3")).toMatchObject({ tracking: "manual", canRefresh: true });
-	await tracker.refresh("h3");
+	expect(await latest("h3")).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: acknowledged + 900_000,
+		canRefresh: true,
+	});
+	expect(timers.due.at(-1)?.delay).toBe(300_000);
+	now = acknowledged + 900_000;
+	await timers.fire();
 	expect(reads).toHaveLength(2);
+	expect(await latest("h3")).toMatchObject({ tracking: "automatic" });
+	now += 2_000;
+	await tracker.refresh("h3");
+	expect(reads).toHaveLength(3);
 });
 
 test("replacing the Poyo key pauses H3 reads and discards a read in flight", async () => {
@@ -1526,11 +1541,11 @@ test("keyframe asset review outlasts automatic tracking; Refresh saves it and Re
 		],
 	});
 	expect(await latest("frames")).toMatchObject({ state: "waiting", tracking: "automatic" });
-	// Asset review keeps the task queued past the ten-minute automatic window.
+	// Asset review keeps the task queued past the ten-minute first span, into its first pause.
 	now += videoJobPollingWindowMs + 60_000;
 	expect(await latest("frames")).toMatchObject({
 		state: "waiting",
-		tracking: "manual",
+		tracking: "resting",
 		canRefresh: true,
 	});
 	const transfers: string[] = [];
@@ -1643,10 +1658,7 @@ test.each([
 				poll_deadline: now + 300_000,
 				video_poll_deadline: now + videoJobPollingWindowMs,
 			});
-			expect(await latest("frames")).toMatchObject({
-				tracking: "automatic",
-				pollDeadline: now + videoJobPollingWindowMs,
-			});
+			expect(await latest("frames")).toMatchObject({ tracking: "automatic" });
 		} else expect(job).toMatchObject({ state: "unknown", task_id: null });
 		if (outcome !== "match")
 			expect((await latest("frames"))?.message).toContain("may still cost credits");
@@ -1784,7 +1796,7 @@ test("edit asset review outlasts automatic tracking; Refresh saves it and Retry 
 	now += videoJobPollingWindowMs + 60_000;
 	expect(await latest("edit")).toMatchObject({
 		state: "waiting",
-		tracking: "manual",
+		tracking: "resting",
 		canRefresh: true,
 	});
 	try {
@@ -1937,4 +1949,346 @@ test.each([
 		expect((await latest("edit"))?.message).toContain("may still cost credits");
 	}
 	expect(posts).toBe(1);
+});
+
+// Status-check cycles (G13e): the first span ends at d0, then 300 s pauses separate 300 s spans.
+const inProgressToapis = () => Response.json({ id: taskId, status: "in_progress" });
+const toapisReader =
+	(
+		counter: { reads: number; posts: number },
+		status: () => Response = inProgressToapis,
+	): CheckFetch =>
+	async (_url, request) => {
+		if (request.method === "POST") {
+			counter.posts++;
+			return acceptToapis();
+		}
+		counter.reads++;
+		return status();
+	};
+const imageD0 = start + imagePollWindowMs.toapis;
+
+test("a ToAPIs image reads in its first span, makes no read in the pause, reads again at 600 s and saves with no POST", async () => {
+	const counter = { reads: 0, posts: 0 };
+	let status = inProgressToapis;
+	const { calls, onDelivery } = handoffs();
+	const timers = manualTimers();
+	const jobs = makeTracking(
+		toapisReader(counter, () => status()),
+		onDelivery,
+		timers.scheduleRead,
+	);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = start + 5_000;
+	await timers.fire();
+	now = start + 295_000;
+	await timers.fire();
+	expect(counter.reads).toBe(2);
+	// The span's last ordinary delay stops at its end; the timer waits for the next span.
+	expect(timers.due.at(-1)?.delay).toBe(305_000);
+	for (const at of [300_000, 450_000, 599_999]) {
+		now = start + at;
+		await timers.fire();
+		expect(counter.reads).toBe(2);
+		expect(timers.due.at(-1)?.delay).toBe(600_000 - at);
+	}
+	now = start + 600_000;
+	await timers.fire();
+	expect(counter.reads).toBe(3);
+	expect(await latest()).toMatchObject({ tracking: "automatic", checksResumeAt: null });
+	status = () =>
+		Response.json({
+			id: taskId,
+			status: "completed",
+			expires_at: (start + 86_400_000) / 1_000,
+			result: { type: "image", data: [{ url: signedUrl }] },
+		});
+	now = start + 620_000;
+	await timers.fire();
+	await Bun.sleep(1);
+	expect(counter.reads).toBe(4);
+	expect(calls).toEqual([["job", { url: signedUrl, fallback: null }]]);
+	expect(await latest()).toMatchObject({ state: "completed", library: "waiting" });
+	expect(counter.posts).toBe(1);
+});
+
+test("a restart in a pause makes no read until the next span; mid-span it keeps the stored next read", async () => {
+	const counter = { reads: 0, posts: 0 };
+	const read = toapisReader(counter);
+	const jobs = makeTracking(read, undefined, manualTimers().scheduleRead);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	let timers = manualTimers();
+	let restarted = await reopen(read, timers.scheduleRead);
+	now = start + 450_000;
+	await restarted.resume();
+	expect(timers.due).toMatchObject([{ delay: 150_000 }]);
+	await timers.fire();
+	expect(counter.reads).toBe(0);
+	now = start + 600_000;
+	await timers.fire();
+	expect(counter.reads).toBe(1);
+	timers = manualTimers();
+	restarted = await reopen(read, timers.scheduleRead);
+	now = start + 602_000;
+	await restarted.resume();
+	expect(timers.due).toMatchObject([{ delay: 3_000 }]);
+});
+
+test("a closed app makes up no missed span: stopped at 290 s and reopened at 1,550 s, it reads once at 1,800 s", async () => {
+	const counter = { reads: 0, posts: 0 };
+	const read = toapisReader(counter);
+	const running = manualTimers();
+	const jobs = makeTracking(read, undefined, running.scheduleRead);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = start + 290_000;
+	await running.fire();
+	expect(counter.reads).toBe(1);
+	const timers = manualTimers();
+	const restarted = await reopen(read, timers.scheduleRead);
+	now = start + 1_550_000;
+	await restarted.resume();
+	expect(timers.due).toMatchObject([{ delay: 250_000 }]);
+	await timers.fire();
+	expect(counter.reads).toBe(1);
+	now = start + 1_800_000;
+	await timers.fire();
+	expect(counter.reads).toBe(2);
+});
+
+test.each([
+	["poyo", 3],
+	["toapis", 30],
+] as const)(
+	"a %s image at its %i-day retention is manual with no timer, and Refresh reads once",
+	async (provider, days) => {
+		let reads = 0;
+		const read: CheckFetch = async (url, request) => {
+			if (url.endsWith("/user/balance"))
+				return Response.json({ code: 200, data: { credits_amount: 10 } });
+			if (request.method === "POST")
+				return provider === "poyo"
+					? Response.json({ code: 200, data: { task_id: taskId } })
+					: acceptToapis();
+			reads++;
+			return provider === "poyo"
+				? Response.json({ code: 200, data: { task_id: taskId, status: "running" } })
+				: inProgressToapis();
+		};
+		const jobs = makeTracking(read, undefined, manualTimers().scheduleRead);
+		await jobs.resume();
+		await insert("job", provider);
+		await dispatch(provider);
+		const timers = manualTimers();
+		const restarted = await reopen(read, timers.scheduleRead);
+		now = start + days * 86_400_000;
+		await restarted.resume();
+		expect(timers.due).toHaveLength(0);
+		expect(await latest()).toMatchObject({
+			tracking: "manual",
+			trackingEnd: "retention",
+			checksResumeAt: null,
+			canRefresh: true,
+		});
+		await restarted.refresh("job");
+		expect(reads).toBe(1);
+		expect(timers.due).toHaveLength(0);
+		expect(await latest()).toMatchObject({
+			state: "running",
+			tracking: "manual",
+			trackingEnd: "retention",
+		});
+	},
+);
+
+test("a running ToAPIs video that reports an expiry is read until then, and is manual with the expiry from then on", async () => {
+	let reads = 0;
+	const expiresAt = start + 3_600_000;
+	const timers = manualTimers();
+	const jobs = makeTracking(
+		async (_url, init) => {
+			if (init.method === "POST") return Response.json({ ...frameTask, status: "queued" });
+			reads++;
+			return Response.json({ ...frameTask, status: "in_progress", expires_at: expiresAt / 1_000 });
+		},
+		undefined,
+		timers.scheduleRead,
+	);
+	await insertKeyframes();
+	await jobs.dispatchVideo("frames", credential, frameTarget());
+	now = start + 5_000;
+	await timers.fire();
+	expect(reads).toBe(1);
+	expect(await imageJobStore(installation).get("frames")).toMatchObject({
+		state: "running",
+		expires_at: expiresAt,
+	});
+	expect(await latest("frames")).toMatchObject({ tracking: "automatic" });
+	now = expiresAt;
+	expect(await latest("frames")).toMatchObject({
+		tracking: "manual",
+		trackingEnd: "expiry",
+		checksResumeAt: null,
+	});
+	await timers.fire();
+	expect(reads).toBe(1);
+	expect(timers.due).toHaveLength(0);
+});
+
+test("Refresh in a pause reads once at once and leaves the next span's start unchanged", async () => {
+	const counter = { reads: 0, posts: 0 };
+	const timers = manualTimers();
+	const jobs = makeTracking(toapisReader(counter), undefined, timers.scheduleRead);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = start + 400_000;
+	expect(await latest()).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: start + 600_000,
+		canRefresh: true,
+	});
+	await jobs.refresh("job");
+	expect(counter.reads).toBe(1);
+	expect(await latest()).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: start + 600_000,
+		nextReadAt: start + 405_000,
+	});
+	expect(timers.due.at(-1)?.delay).toBe(200_000);
+});
+
+test.each([
+	["an ordinary read", null],
+	["a 503 with Retry-After: 30", "30"],
+] as const)(
+	"after %s at d0 − 2 s, Refresh past the span's end reads once unless the provider holds it",
+	async (_, retryAfter) => {
+		const counter = { reads: 0, posts: 0 };
+		const jobs = makeTracking(
+			toapisReader(counter, () =>
+				retryAfter
+					? new Response(null, { status: 503, headers: { "Retry-After": retryAfter } })
+					: inProgressToapis(),
+			),
+			undefined,
+			manualTimers().scheduleRead,
+		);
+		await jobs.resume();
+		await insert();
+		await dispatch("toapis");
+		now = imageD0 - 2_000;
+		await jobs.refresh("job");
+		expect(counter.reads).toBe(1);
+		const stored = await imageJobStore(installation).get("job");
+		if (!retryAfter) {
+			expect(stored?.next_read_at).toBe(imageD0);
+			now = imageD0 + 1_000;
+			await jobs.refresh("job");
+			expect(counter.reads).toBe(2);
+			return;
+		}
+		expect(stored?.next_read_at).toBe(imageD0 + 28_000);
+		for (const at of [1_000, 27_999]) {
+			now = imageD0 + at;
+			await jobs.refresh("job");
+			expect(counter.reads).toBe(1);
+		}
+		now = imageD0 + 28_000;
+		await jobs.refresh("job");
+		expect(counter.reads).toBe(2);
+	},
+);
+
+test("a read reserved at d0 − 1 s that ends at d0 + 1 s with a 503 keeps its next read at the span's end", async () => {
+	let reads = 0;
+	const timers = manualTimers();
+	const jobs = makeTracking(
+		async (_url, request) => {
+			if (request.method === "POST") return acceptToapis();
+			reads++;
+			if (reads > 1) return inProgressToapis();
+			now = imageD0 + 1_000;
+			return new Response(null, { status: 503 });
+		},
+		undefined,
+		timers.scheduleRead,
+	);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = imageD0 - 1_000;
+	await timers.fire();
+	expect(reads).toBe(1);
+	expect((await imageJobStore(installation).get("job"))?.next_read_at).toBeLessThanOrEqual(imageD0);
+	now = imageD0 + 2_000;
+	await jobs.refresh("job");
+	expect(reads).toBe(2);
+});
+
+test("a 25-day Retry-After on a ToAPIs job arms the longest timer, whose early wake reads nothing and re-arms", async () => {
+	const counter = { reads: 0, posts: 0 };
+	const timers = manualTimers();
+	const jobs = makeTracking(
+		toapisReader(
+			counter,
+			() => new Response(null, { status: 503, headers: { "Retry-After": String(25 * 86_400) } }),
+		),
+		undefined,
+		timers.scheduleRead,
+	);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = start + 5_000;
+	await timers.fire();
+	expect(counter.reads).toBe(1);
+	const held = now + 25 * 86_400_000;
+	expect((await imageJobStore(installation).get("job"))?.next_read_at).toBe(held);
+	expect(timers.due.at(-1)?.delay).toBe(2_147_483_647);
+	now += 2_147_483_647;
+	await timers.fire();
+	expect(counter.reads).toBe(1);
+	expect(timers.due.at(-1)?.delay).toBe(held - now);
+});
+
+test("a batch attempt whose transient failure appears in its second span keeps retry_state empty and submits nothing", async () => {
+	await installation.use(async (db) => {
+		await db.run(sql`INSERT INTO image_batch(id,binding,provider,revision,quote,accepted_unknown,model,operation,
+			terms_digest,disclosure_version,request_count,retry_limit,created_at,deadline)
+			VALUES ('batch','batch-binding','toapis',1,'{}',1,'doubao-seedream-5-5','generate','terms','batch-terms-v1',1,3,${start},${start + 120_000})`);
+		await db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,poll_deadline,
+			batch_id,slot,attempt,task_id,submission_recorded_at,next_read_at)
+			VALUES ('attempt','attempt-binding','toapis',1,${JSON.stringify(quote)},'waiting',${start},'doubao-seedream-5-5',
+				${imageD0},'batch',1,1,${taskId},${start},${start + 5_000})`);
+	});
+	const counter = { reads: 0, posts: 0 };
+	const timers = manualTimers();
+	const jobs = makeTracking(
+		toapisReader(counter, () =>
+			Response.json({
+				id: taskId,
+				status: "failed",
+				error: { reason: "service_busy" },
+				billing: { status: "refunded", credits: "0", cost_usd: "0" },
+			}),
+		),
+		undefined,
+		timers.scheduleRead,
+	);
+	now = start + 600_000;
+	await jobs.resume();
+	await timers.fire();
+	expect(counter.reads).toBe(1);
+	expect(await imageJobStore(installation).get("attempt")).toMatchObject({
+		state: "failed",
+		transient_failure: "service_busy",
+		retry_state: null,
+	});
+	expect(counter.posts).toBe(0);
 });

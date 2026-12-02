@@ -57,14 +57,21 @@ export function retryEvidence(
 	return { state, at };
 }
 
+/**
+ * What a status read records. `closesAt` is the end of the status-check span open when the read
+ * was reserved (G13e): an ordinary delay never crosses it, so a later next read always comes from
+ * a provider `Retry-After`. It is `Infinity` for a read started outside an open span.
+ */
 export function statusUpdate(
 	job: ImageJob,
 	observation: TaskObservation,
 	now: number,
 	interval: number,
+	closesAt = Infinity,
 ) {
 	const failures = observation.kind === "temporary" ? Math.min(job.read_failures + 1, 8) : 0;
 	const delay = Math.min(60_000, interval * 2 ** failures);
+	const ordinary = Math.min(now + delay, closesAt);
 	let note: StatusNote | null = null;
 	let state = job.state;
 	let failureReason: TaskFailureReason | null = null;
@@ -130,8 +137,11 @@ export function statusUpdate(
 			failures,
 			nextReadAt:
 				observation.kind === "observed" && !isVideoJob(job)
-					? now + delay
-					: Math.max(now + delay, retryTime(observation.retryAfter, now)),
+					? ordinary
+					: Math.max(
+							ordinary,
+							observation.retryAfter === null ? 0 : retryTime(observation.retryAfter, now),
+						),
 			saveHold,
 		},
 		resultUrl,

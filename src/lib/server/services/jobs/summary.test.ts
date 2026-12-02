@@ -139,9 +139,12 @@ test("a throttled video job reports its cooldown and stays uncertain", () => {
 test("every video job uses the video window, retry gate and expiry wording", () => {
 	expect(summarizeJob({ ...h3, state: "running" }, true, 300_000)).toMatchObject({
 		tracking: "automatic",
-		pollDeadline: 600_005,
+		checksResumeAt: null,
 	});
-	expect(summarizeJob({ ...h3, state: "running" }, true, 600_005).tracking).toBe("manual");
+	expect(summarizeJob({ ...h3, state: "running" }, true, 600_005)).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: 900_005,
+	});
 	const failed = { ...h3, save_hold: "failed" } as const;
 	expect(summarizeJob(failed, true, now)).toMatchObject({ retryable: true, video: true });
 	expect(summarizeJob({ ...failed, pause_reason: "authorization" }, true, now).retryable).toBe(
@@ -160,26 +163,78 @@ test("every video job uses the video window, retry gate and expiry wording", () 
 	);
 });
 
-test("a ToAPIs image tracks automatically until its 300 s deadline, then shows the manual note", () => {
-	const image = {
-		...h3,
-		id: "image",
-		provider: "toapis",
-		model: "doubao-seedream-5-5",
-		operation: null,
-		video_terms: null,
-		save_seconds: null,
-		state: "running",
-		poll_deadline: 5 + imagePollWindowMs.toapis,
-	} as const;
-	const deadline = 300_005;
-	expect(summarizeJob(image, true, deadline - 1)).toMatchObject({
+const image = {
+	...h3,
+	id: "image",
+	provider: "toapis",
+	model: "doubao-seedream-5-5",
+	operation: null,
+	video_terms: null,
+	save_seconds: null,
+	state: "running",
+	poll_deadline: 5 + imagePollWindowMs.toapis,
+} as const;
+const d0 = 300_005;
+
+test("a ToAPIs image tracks automatically in a span and rests in a pause, with Refresh", () => {
+	expect(summarizeJob(image, true, d0 - 1)).toMatchObject({
 		tracking: "automatic",
-		pollDeadline: deadline,
+		checksResumeAt: null,
+		trackingEnd: null,
 	});
-	// Jobs shows "Automatic tracking has ended. Refresh status to check the same task." for manual.
-	expect(summarizeJob(image, true, deadline)).toMatchObject({
+	expect(summarizeJob(image, true, d0)).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: d0 + 300_000,
+		trackingEnd: null,
+		canRefresh: true,
+	});
+	// The next span tracks automatically again.
+	expect(summarizeJob(image, true, d0 + 300_000)).toMatchObject({ tracking: "automatic" });
+});
+
+test("a held next read past the next span's start, or at or past an open span's end, rests until it", () => {
+	// A Retry-After past the next span's start keeps the later time.
+	expect(summarizeJob({ ...image, next_read_at: d0 + 330_000 }, true, d0 + 10)).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: d0 + 330_000,
+	});
+	// A hold into the following pause waits for the span after it.
+	expect(summarizeJob({ ...image, next_read_at: d0 + 610_000 }, true, d0 + 10)).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: d0 + 900_000,
+	});
+	// In an open span, a hold at its end rests too.
+	expect(summarizeJob({ ...image, next_read_at: d0 }, true, d0 - 10_000)).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: d0 + 300_000,
+	});
+	expect(summarizeJob({ ...image, next_read_at: d0 - 1 }, true, d0 - 10_000)).toMatchObject({
+		tracking: "automatic",
+		checksResumeAt: null,
+	});
+});
+
+test("no timer, no promise: a hold to or past the end is manual with what ends it", () => {
+	const endAt = 5 + 30 * 86_400_000;
+	expect(summarizeJob({ ...image, next_read_at: endAt }, true, d0 + 10)).toMatchObject({
 		tracking: "manual",
+		checksResumeAt: null,
+		trackingEnd: "retention",
+		canRefresh: true,
+	});
+	expect(summarizeJob(image, true, endAt)).toMatchObject({
+		tracking: "manual",
+		checksResumeAt: null,
+		trackingEnd: "retention",
+	});
+	expect(summarizeJob({ ...image, expires_at: d0 + 10 }, true, d0 + 10)).toMatchObject({
+		tracking: "manual",
+		trackingEnd: "expiry",
+	});
+	expect(summarizeJob({ ...image, poll_deadline: null }, true, d0 - 1)).toMatchObject({
+		tracking: "manual",
+		checksResumeAt: null,
+		trackingEnd: null,
 		canRefresh: true,
 	});
 });
