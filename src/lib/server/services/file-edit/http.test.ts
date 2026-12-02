@@ -135,6 +135,7 @@ test("duplicate positions answer only the signed-in owner's session, before Queu
 				},
 			} as unknown as RequestEvent,
 			"review",
+			"image",
 		);
 	const twice = [
 		{ kind: "file", stage: descriptor },
@@ -202,7 +203,72 @@ test("more local files than Poyo.ai uploads in one request answer 400 uploads wi
 				},
 			} as unknown as RequestEvent,
 			operation,
+			"image",
 		);
 		expect([operation, response.status, await response.json()]).toEqual([operation, 400, answer]);
 	}
+});
+
+test("each file route accepts only its own media: video bodies on image routes and image bodies on video routes are invalid", async () => {
+	const calls: unknown[] = [];
+	const imageBody = {
+		draft: {
+			...createSeedreamDraft("toapis", "edit"),
+			prompt: "Blend them",
+			references: [{ kind: "file", stage: descriptor }],
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	};
+	const videoBody = {
+		draft: {
+			model: "h3-max",
+			operation: "first-frame-to-video",
+			prompt: "The lantern drifts",
+			options: { duration: 5, resolution: "768p" },
+			frames: [{ kind: "file", stage: descriptor }],
+		},
+		operationKey: {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "first-frame-to-video",
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	};
+	const action = (path: string, body: unknown, media: "image" | "video") =>
+		fileAction(
+			{
+				request: new Request(`https://studio.test${path}`, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+				}),
+				locals: {
+					owner: "creator",
+					session: { username: "creator", digest: "d".repeat(64) },
+					studio: {
+						files: {
+							review: async (...args: unknown[]) => {
+								calls.push(args);
+								return { ok: true };
+							},
+						},
+					},
+				},
+			} as unknown as RequestEvent,
+			"review",
+			media,
+		);
+	const wrongImage = await action("/image/file-review", videoBody, "image");
+	expect([wrongImage.status, await wrongImage.json()]).toEqual([400, { error: "invalid" }]);
+	const wrongVideo = await action("/video/file-review", imageBody, "video");
+	expect([wrongVideo.status, await wrongVideo.json()]).toEqual([400, { error: "invalid" }]);
+	expect(calls).toEqual([]);
+	expect((await action("/image/file-review", imageBody, "image")).status).toBe(200);
+	expect((await action("/video/file-review", videoBody, "video")).status).toBe(200);
+	expect(calls).toHaveLength(2);
 });

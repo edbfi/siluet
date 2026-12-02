@@ -67,6 +67,7 @@ import {
 import type { fileDispatcher } from "./dispatch";
 import type { DerivedFileRequest, FileDispatch, FileRequest } from "./request";
 import { uploadSlot } from "./upload-slot";
+import type { DerivedVideoFileRequest } from "./video-frames";
 
 const invalid = { error: "invalid" } as const;
 const busy = { error: "busy" } as const;
@@ -775,8 +776,13 @@ export async function createFileQueue(
 	}
 
 	return {
-		async review(scope: OwnerScope, live: FileRequest | DerivedFileRequest) {
+		async review(
+			scope: OwnerScope,
+			live: FileRequest | DerivedFileRequest | DerivedVideoFileRequest,
+		) {
 			if (closed) return closing;
+			// Local frames on derived video rows are not yet reviewed here.
+			if ("derivedVideoFile" in live) return invalid;
 			if ("derived" in live) return reviewDerived(scope, live);
 			// R1b's single-file Review is gone; open tabs reload to review files.
 			if (live.version !== 3) return invalid;
@@ -835,10 +841,15 @@ export async function createFileQueue(
 		},
 		// While shutting down, Queue sends nothing and answers `closing`, never a refusal,
 		// so a Retry of a claimed request stays available for after the restart.
-		submit: (scope: OwnerScope, live: FileRequest | DerivedFileRequest) =>
+		submit: (
+			scope: OwnerScope,
+			live: FileRequest | DerivedFileRequest | DerivedVideoFileRequest,
+		) =>
 			closed
 				? Promise.resolve(closing)
-				: supervise("derived" in live ? submitDerived(scope, live) : submit(scope, live)),
+				: "derivedVideoFile" in live
+					? Promise.resolve(invalid)
+					: supervise("derived" in live ? submitDerived(scope, live) : submit(scope, live)),
 		async close() {
 			closed = true;
 			while (active.size) await Promise.allSettled(active);

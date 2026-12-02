@@ -705,3 +705,21 @@ test("a reservation that cannot be taken is busy and charges nothing", async () 
 	await result.held.release();
 	expect(freed).toBe(1);
 });
+
+test("two handles with one digest claim once each: the first is read, the second unlinked by release, each once", async () => {
+	const { stages, files, pool } = await setup(64, { buffers: 4 });
+	const first = await stages.put({ ...owner, draft: crypto.randomUUID() }, png(7, 8));
+	const second = await stages.put({ ...owner, draft: crypto.randomUUID() }, png(7, 8));
+	expect(first.digest).toBe(second.digest);
+	expect(await files()).toHaveLength(2);
+	const held = await claimed(stages, [first, second]);
+	// The first stage's verified snapshot; the second is never read.
+	expect([...(await held.next(0))]).toEqual([7, 8]);
+	expect(await files()).toHaveLength(1);
+	await held.release();
+	await held.release();
+	expect(await files()).toEqual([]);
+	expect(pool.used).toBe(0);
+	expect(stages.buffered).toBe(0);
+	await expect(held.next(1)).rejects.toThrow("Claim released.");
+});
