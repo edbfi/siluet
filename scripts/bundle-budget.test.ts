@@ -44,8 +44,8 @@ test("the derived rows would exceed the client budget, which the build enforces"
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);
-	// G8c's measured client bundle (669,921 bytes) cannot also carry every derived row.
-	expect(669_921 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
+	// G8c's measured client bundle (670,657 bytes) cannot also carry every derived row.
+	expect(670_657 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
 	expect(readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8")).toContain(
 		"clientBudget()",
 	);
