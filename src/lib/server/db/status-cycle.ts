@@ -10,11 +10,15 @@ const day = 86_400_000;
  * The first span runs from acknowledgement to the job's stored deadline `d0` (`poll_deadline`, or
  * a video's own window). Then a 300 s pause and a 300 s span repeat, measured from `d0`, until the
  * provider's documented retention from acknowledgement or a reported expiry ends them:
- * - Poyo.ai `index.md` §8 (SHA-256 `00d01043…`, read 2026-12-01): "Generated media files · Stored for
- *   3 days, then automatically deleted". `image-status.md` (`cf439b0a…`) and `video-status.md`
- *   (`4ab63b26…`): "accessible for 3 days after creation".
- * - ToAPIs `tasks/image-status.md` (`b04bbdc8…`) and `tasks/video-status.md` (`ecc10223…`):
- *   "retained for 30 days"; "Expired images cannot be accessed; to regenerate, submit a new task".
+ * - Poyo.ai `index.md` §8 (SHA-256 `00d01043d96b1829b480fd771e9f0a4ea8c343136881cd5957227152d3b6086e`):
+ *   "Generated media files · Stored for 3 days, then automatically deleted". `image-status.md`
+ *   (`cf439b0a…`) and `video-status.md` (`4ab63b2677026a2f01d47c196003e50591c19693723598082eb759bba2d0b2a4`):
+ *   "accessible for 3 days after creation".
+ * - ToAPIs `tasks/image-status.md` (`b04bbdc8…`) and `tasks/video-status.md` (SHA-256
+ *   `f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf`, fetched 2026-12-02):
+ *   "retained for 30 days"; "Expired videos cannot be accessed; to regenerate, submit a new task".
+ *   A stored `expires_at` ends reads defensively: the video page says it is "only returned on
+ *   completion", and Poyo.ai returns none.
  */
 export const statusCycle = {
 	activeMs: 300_000,
