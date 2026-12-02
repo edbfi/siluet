@@ -234,7 +234,7 @@ function submit(id: string, action: Action): SubmitFunction {
 				<p class={styles.note}>
 					Not finished yet. Checking again at
 					{@render date(job.checksResumeAt)}.{#if job.canRefresh && !cooldown}
-						Refresh status to check now.
+						{" "}Refresh status to check now.
 					{/if}
 				</p>
 			{:else if job.tracking === "manual"}

@@ -221,8 +221,9 @@ export function createJobTracking(
 			lookup ? job : undefined,
 		);
 		if (closed || !reserved) return null;
-		// The span open when the read was reserved bounds its ordinary delay, even if it ends later.
-		const cycle = cycleAt(cycleSpan(reserved), reservedAt);
+		// The span open when an automatic read was reserved bounds its ordinary delay, even if the
+		// read ends later. Refresh, Check submission and Save reads keep their own interval.
+		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
 		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
 		if (automatic && ended(reserved)) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);

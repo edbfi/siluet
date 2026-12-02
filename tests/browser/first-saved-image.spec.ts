@@ -594,7 +594,7 @@ test("Jobs shows a pause, a provider hold, a held lookup and the retention end, 
 
 		const resting = page.locator("#job-resting");
 		await expect(resting).toContainText("Not finished yet. Checking again at");
-		await expect(resting).toContainText("Refresh status to check now.");
+		await expect(resting).toContainText(/UTC\. Refresh status to check now\./);
 		const refresh = resting.getByRole("button", { name: "Refresh status" });
 		await expect(refresh).toBeEnabled();
 

@@ -88,7 +88,7 @@ import type { Plugin } from "vite";
  * read by the composer or Review, and the image rows' `contract` digests stay the exception's
  * follow-up, so the budget rose to 657 KiB. G13e's Jobs copy for status-check cycles (the pause
  * line with its resume time, the end notes naming each provider's retention, the button-named hold
- * line and the reload on the next span's start) measured 671,304 bytes on 2026-12-02, 1,464 bytes
+ * line and the reload on the next span's start) measured 671,318 bytes on 2026-12-02, 1,450 bytes
  * under it. The page reads every byte it adds, and the `contract` digests stay the exception's
  * follow-up, so the budget rose to 658 KiB.
  *

@@ -2170,6 +2170,7 @@ test.each([
 	"after %s at d0 − 2 s, Refresh past the span's end reads once unless the provider holds it",
 	async (_, retryAfter) => {
 		const counter = { reads: 0, posts: 0 };
+		const timers = manualTimers();
 		const jobs = makeTracking(
 			toapisReader(counter, () =>
 				retryAfter
@@ -2177,13 +2178,13 @@ test.each([
 					: inProgressToapis(),
 			),
 			undefined,
-			manualTimers().scheduleRead,
+			timers.scheduleRead,
 		);
 		await jobs.resume();
 		await insert();
 		await dispatch("toapis");
 		now = imageD0 - 2_000;
-		await jobs.refresh("job");
+		await timers.fire();
 		expect(counter.reads).toBe(1);
 		const stored = await imageJobStore(installation).get("job");
 		if (!retryAfter) {
@@ -2204,6 +2205,27 @@ test.each([
 		expect(counter.reads).toBe(2);
 	},
 );
+
+test("a Refresh at d0 − 2 s keeps its full interval across the span's end", async () => {
+	const counter = { reads: 0, posts: 0 };
+	const jobs = makeTracking(
+		toapisReader(counter, () => inProgressToapis()),
+		undefined,
+		manualTimers().scheduleRead,
+	);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = imageD0 - 2_000;
+	await jobs.refresh("job");
+	expect(counter.reads).toBe(1);
+	expect((await imageJobStore(installation).get("job"))?.next_read_at).toBeGreaterThanOrEqual(
+		imageD0 + 3_000,
+	);
+	now = imageD0 + 1_000;
+	await jobs.refresh("job");
+	expect(counter.reads).toBe(1);
+});
 
 test("a read reserved at d0 − 1 s that ends at d0 + 1 s with a 503 keeps its next read at the span's end", async () => {
 	let reads = 0;
