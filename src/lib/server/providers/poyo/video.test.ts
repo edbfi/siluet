@@ -200,9 +200,17 @@ describe("status", () => {
 			reason: "missing-task",
 		});
 		expect(await status({ code: 404 })).toMatchObject({ kind: "paused", reason: "missing-task" });
+		// A 429, or code 429 on HTTP 200, is limited (G13e).
 		for (const [value, http] of [
 			[{ code: 429 }, 429],
 			[{ code: 429 }, 200],
+		] as const)
+			expect(await status(value, http)).toEqual({
+				kind: "temporary",
+				retryAfter: "30",
+				limited: true,
+			});
+		for (const [value, http] of [
 			[{ code: 408 }, 408],
 			[{ code: 500 }, 500],
 			[{ code: 503 }, 200],

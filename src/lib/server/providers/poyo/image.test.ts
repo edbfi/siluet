@@ -237,3 +237,33 @@ test("the shared Poyo status reader keeps the image result rules, and a 403 refu
 		} as never),
 	).toEqual({ kind: "rejected", reason: "permission" });
 });
+
+// A rate-limited status read (G13e). Poyo.ai's limiter replies `code: 429` with
+// `rate_limit_error`; the same body on HTTP 200 counts too. Every other temporary failure does not.
+test("a Poyo.ai status 429, or code 429 on HTTP 200, is limited; other temporary failures are not", async () => {
+	const limiter = {
+		code: 429,
+		error: { type: "rate_limit_error", message: "Rate limit exceeded" },
+	};
+	const read = (reply: () => Response | Promise<Response>) =>
+		createPoyoImage(async () => reply()).status(key, taskId);
+	for (const reply of [
+		() => new Response(null, { status: 429, headers: { "Retry-After": "7" } }),
+		() => Response.json(limiter, { status: 429 }),
+		() => Response.json(limiter),
+	])
+		expect(await read(reply)).toMatchObject({ kind: "temporary", limited: true });
+	for (const reply of [
+		() => new Response(null, { status: 500 }),
+		() => new Response(null, { status: 503, headers: { "Retry-After": "25" } }),
+		() => new Response(null, { status: 408 }),
+		() => new Response("{bad", { status: 200 }),
+		async (): Promise<Response> => {
+			throw new DOMException("The operation timed out.", "TimeoutError");
+		},
+	]) {
+		const observed = await read(reply);
+		expect(observed).toMatchObject({ kind: "temporary" });
+		expect(observed).not.toHaveProperty("limited");
+	}
+});

@@ -110,4 +110,9 @@ test("keyframe disclosures are static and leave the Save limit to Review", () =>
 	expect(keyframeDisclosures.join(" ")).not.toContain("Gallery saves");
 	expect(keyframeDisclosures.join(" ")).not.toContain("cdn.example.com");
 	expect(keyframeDisclosures[1]).toContain("20 minutes per round by default");
+	// Status checks continue in cycles (G13e).
+	expect(keyframeDisclosures[1]).toContain(
+		"Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause, until ToAPIs' 30-day retention ends. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait.",
+	);
+	expect(keyframeDisclosures[1]).not.toContain("ten-minute");
 });

@@ -176,3 +176,31 @@ test("only the async submit limiter without acceptance evidence is retryable", a
 	expect(await submit("async_query", {})).toEqual({ kind: "unknown" });
 	expect(await submit("async_submit", { task_id: taskId })).toEqual({ kind: "unknown" });
 });
+
+// A rate-limited status read (G13e): HTTP 429 is limited; every other temporary failure is not.
+test("a ToAPIs image status 429 is limited; other temporary failures are not", async () => {
+	const read = (reply: () => Response | Promise<Response>) =>
+		createToapisImage(async () => reply()).status(key, taskId);
+	for (const reply of [
+		() => new Response(null, { status: 429 }),
+		() =>
+			Response.json(
+				{ error: { code: "rate_limit_exceeded" } },
+				{ status: 429, headers: { "Retry-After": "3" } },
+			),
+	])
+		expect(await read(reply)).toMatchObject({ kind: "temporary", limited: true });
+	for (const reply of [
+		() => new Response(null, { status: 500 }),
+		() => new Response(null, { status: 503 }),
+		() => new Response(null, { status: 408 }),
+		() => new Response("{bad", { status: 200 }),
+		async (): Promise<Response> => {
+			throw new DOMException("The operation timed out.", "TimeoutError");
+		},
+	]) {
+		const observed = await read(reply);
+		expect(observed).toMatchObject({ kind: "temporary" });
+		expect(observed).not.toHaveProperty("limited");
+	}
+});

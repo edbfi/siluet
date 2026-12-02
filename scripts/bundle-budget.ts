@@ -86,13 +86,17 @@ import type { Plugin } from "vite";
  * frame role names and the local-copy code the Video page now shares with the Image page) measured
  * 670,657 bytes on 2026-12-02 with its review fixes, 8,129 bytes over it. Every byte they add is
  * read by the composer or Review, and the image rows' `contract` digests stay the exception's
- * follow-up, so the budget rose to 657 KiB.
+ * follow-up, so the budget rose to 657 KiB. G13e's Jobs copy for status-check cycles (the pause
+ * line with its resume time, the end notes naming each provider's retention, the button-named hold
+ * line and the reload on the next span's start) measured 671,318 bytes on 2026-12-02, 1,450 bytes
+ * under it. The page reads every byte it adds, and the `contract` digests stay the exception's
+ * follow-up, so the budget rose to 658 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 657 * 1024;
+export const clientBudgetBytes = 658 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

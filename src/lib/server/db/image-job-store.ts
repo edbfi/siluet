@@ -20,6 +20,7 @@ import { imagePollWindowMs } from "./image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "./installation";
 import { recordRefusal } from "./model-refusal";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
+import { type CycleSpan, cycleOpenSql } from "./status-cycle";
 import { videoJobPollingWindowMs } from "./video-schema";
 
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
@@ -72,7 +73,7 @@ export type ImageJob = {
 	save_attempt: string | null;
 	save_tries: number;
 	created_at: number;
-	/** The image window's end; NULL (never written today) ends automatic reads. */
+	/** The image window's end, the first status-check span's (G13e); NULL ends automatic reads. */
 	poll_deadline: number | null;
 	business_id: string | null;
 	video_terms: string | null;
@@ -126,7 +127,7 @@ type DeadlineScope = JobKind &
 	Pick<ImageJob, "video_poll_deadline" | "poll_deadline" | "submission_recorded_at" | "task_id">;
 
 /**
- * The automatic polling deadline. A ToAPIs video stores its own. A Poyo video keeps
+ * The first status-check span's end, `d0` (G13e). A ToAPIs video stores its own. A Poyo video keeps
  * video_poll_deadline NULL (its CHECK requires a correlation ID), so the video window runs
  * from its durable acknowledgement. Before an acknowledgement the image window applies. A NULL
  * image deadline means automatic reads have ended; the job waits for Refresh.
@@ -136,6 +137,18 @@ export function jobPollDeadline(job: DeadlineScope): number | null {
 	return isVideoJob(job) && job.submission_recorded_at != null && job.task_id != null
 		? job.submission_recorded_at + videoJobPollingWindowMs
 		: job.poll_deadline;
+}
+
+/** What the status-check cycle reads from a job (G13e): `d0` is its first span's end. */
+export function cycleSpan(
+	job: DeadlineScope & Pick<ImageJob, "provider" | "expires_at">,
+): CycleSpan {
+	return {
+		d0: jobPollDeadline(job),
+		provider: job.provider,
+		acknowledgedAt: job.submission_recorded_at,
+		expiresAt: job.expires_at,
+	};
 }
 
 const videoJobSql = sql`(image_job.video_terms IS NOT NULL OR image_job.business_id IS NOT NULL)`;
@@ -371,7 +384,7 @@ export function imageJobStore({ use }: Installation) {
 						const now = clock();
 						const holdUntil = now + holdMs;
 						const automaticGuard = automatic
-							? sql`AND ${pollDeadlineSql}>${now} AND ((state IN ('waiting','running') AND (pause_reason IS NULL OR pause_reason='temporary')) OR (retry_state IN ('settlement','watch')
+							? sql`AND ${cycleOpenSql(pollDeadlineSql, now)} AND ((state IN ('waiting','running') AND (pause_reason IS NULL OR pause_reason='temporary')) OR (retry_state IN ('settlement','watch')
 					AND EXISTS (SELECT 1 FROM image_batch WHERE id=image_job.batch_id AND closed_reason IS NULL AND deadline>${now})))
 					AND pause_reason IS NOT 'credential-changed'`
 							: sql``;

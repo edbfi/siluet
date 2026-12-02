@@ -324,7 +324,7 @@ describe.each([
 	test("expiry: automatic reads stop at the polling window, and Refresh reads the same task", async () => {
 		runtime = await open();
 		const { id } = await queueOnce();
-		now += 121_000;
+		now += 301_000;
 		await runtime.jobs.resume();
 		expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
 		status = finished;

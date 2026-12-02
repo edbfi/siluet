@@ -60,6 +60,7 @@ let status: () => Response;
 let media: () => Response | Promise<Response>;
 /** Automatic reads the tracker schedules; none fires unless a case runs it. */
 let scheduled: (() => Promise<void>)[];
+let delays: number[];
 
 const finished = () =>
 	Response.json({
@@ -104,6 +105,7 @@ beforeEach(async () => {
 	status = () => Response.json({ code: 200, data: { task_id: taskId, status: "running" } });
 	media = served("png67");
 	scheduled = [];
+	delays = [];
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
 	// A balance-verified key without the Seedream check serves every derived row.
@@ -122,8 +124,9 @@ async function open() {
 		fetch,
 		now: () => now,
 		random: () => 0,
-		scheduleRead: (read) => {
+		scheduleRead: (read, delay) => {
 			scheduled.push(read);
+			delays.push(delay);
 			return () => {};
 		},
 		onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
@@ -299,16 +302,16 @@ test("failed download: a declared length one byte over 257 MiB is a failed downl
 	expect(posts).toHaveLength(1);
 }, 60_000);
 
-test("refresh path: the job completes after the 120 s window, Refresh reads the same task once, and the 8K PNG saves", async () => {
+test("tracking path: at 150 s the job is still tracked, and the scheduled read saves the 8K PNG with no Refresh", async () => {
 	runtime = await open();
 	const { id } = await queueOnce();
-	// Poyo.ai's page says one 8K image takes about 2.5 minutes; tracking ends at 120 s.
+	// Poyo.ai's page says one 8K image takes about 2.5 minutes; its first span is 300 s.
 	now += 150_000;
-	await runtime.jobs.resume();
-	expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
+	expect(await summary(id)).toMatchObject({ state: "waiting", tracking: "automatic" });
 	expect(reads).toBe(0);
 	status = finished;
-	await runtime.jobs.refresh(id);
+	// The read scheduled at acknowledgement fires inside the span.
+	for (const read of scheduled.splice(0)) await read();
 	await settle();
 	expect(reads).toBe(1);
 	expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
@@ -316,21 +319,22 @@ test("refresh path: the job completes after the 120 s window, Refresh reads the 
 	expect(posts).toHaveLength(1);
 }, 60_000);
 
-test("Poyo.ai's 120 s window holds: at 121 s the job is manual and no automatic read is scheduled or sent", async () => {
+test("Poyo.ai's 300 s first span holds: at 301 s no automatic read is sent, and one timer waits for 600 s", async () => {
 	runtime = await open();
 	const { id } = await queueOnce();
+	const acknowledged = now;
 	const queued = scheduled.splice(0);
-	now += 121_000;
-	await runtime.jobs.resume();
-	expect(scheduled).toHaveLength(0);
-	// A read queued before the window ended reads nothing after it.
+	now += 301_000;
+	// A read queued before the span ended reads nothing after it, and re-arms for the next span.
 	for (const read of queued) await read();
 	expect(reads).toBe(0);
+	expect(scheduled).toHaveLength(1);
+	expect(delays.at(-1)).toBe(acknowledged + 600_000 - now);
 	expect(await summary(id)).toMatchObject({
 		state: "waiting",
-		tracking: "manual",
+		tracking: "resting",
+		checksResumeAt: acknowledged + 600_000,
 		canRefresh: true,
-		pollDeadline: now - 1_000,
 	});
 }, 60_000);
 

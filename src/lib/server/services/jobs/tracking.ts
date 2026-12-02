@@ -3,19 +3,20 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
 import {
+	cycleSpan,
 	hasCorrelation,
 	type ImageJob,
 	imageJobStore,
 	isReadPaused,
 	isVideoJob,
 	jobCredentialAccess,
-	jobPollDeadline,
 	type StatusNote,
 	skipImageSend,
 } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import { retryTime } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
+import { cycleAt, nextCheckAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
 	type ReviewedImageRequest,
@@ -65,8 +66,11 @@ type TrackingDependencies = {
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
 type Observed = { delivery: VideoDelivery | null } | null;
 
+// setTimeout's longest delay; a later read wakes early, reads nothing and re-arms.
+const maxTimerMs = 2_147_483_647;
+
 function scheduleReadTimer(read: () => Promise<void>, delay: number) {
-	const timer = setTimeout(() => void read(), delay).unref();
+	const timer = setTimeout(() => void read(), Math.min(maxTimerMs, delay)).unref();
 	return () => clearTimeout(timer);
 }
 
@@ -74,6 +78,22 @@ const initialWait = { poyo: 2_000, toapis: 5_000 };
 // The query gate's span: a refused read for automatic Save looks again after it.
 const saveReadRetryMs = 1_000;
 const intervalJitter = { poyo: 3_000, toapis: 5_000 };
+// ToAPIs `tasks/video-status.md`, for `in_progress`: "Wait 10-15 seconds" (G13e).
+const runningVideoWait = { initial: 10_000, jitter: 5_000 };
+// The longest provider-wide back-off after consecutive 429s; a Retry-After is never capped.
+const limitedBackoffMs = 60_000;
+
+/**
+ * The wait before a job's next read. A ToAPIs video waits 10–15 s once its stored state is
+ * running, so the first `in_progress` read lags by one interval.
+ */
+function readInterval(job: ImageJob, random: () => number) {
+	const wait =
+		job.provider === "toapis" && isVideoJob(job) && job.state === "running"
+			? runningVideoWait
+			: { initial: initialWait[job.provider], jitter: intervalJitter[job.provider] };
+	return wait.initial + Math.floor(random() * (wait.jitter + 1));
+}
 
 function autoTrack(job: ImageJob) {
 	if (job.pause_reason === "credential-changed") return false;
@@ -105,16 +125,17 @@ export function createJobTracking(
 	const adapters = { poyo, toapis: createToapisImage(read) };
 	const timers = new Map<string, () => void>();
 	const inFlight = new Map<string, Promise<Observed>>();
+	// Consecutive rate-limited reads per provider; the gate time itself is durable.
+	const limitedCount: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
 	let start: Promise<void> | undefined;
 	let closed = false;
 	// close() ends every dispatch sleep at once. Each sender checks `closed` after waking.
 	const shutdown = Promise.withResolvers<void>();
 	const pause = (delay: number) => Promise.race([sleep(delay), shutdown.promise]);
 
-	/** Automatic reads have ended: the deadline passed, or a NULL deadline ended them. */
+	/** No automatic read now: the job is in a pause between spans, or its reads have ended (G13e). */
 	function ended(job: ImageJob) {
-		const deadline = jobPollDeadline(job);
-		return deadline === null || now() >= deadline;
+		return cycleAt(cycleSpan(job), now())?.open !== true;
 	}
 
 	function cancelTimer(id: string) {
@@ -125,9 +146,8 @@ export function createJobTracking(
 	function schedule(job: ImageJob, earliest = 0) {
 		cancelTimer(job.id);
 		if (closed || !autoTrack(job) || job.next_read_at === null) return;
-		const due = Math.max(job.next_read_at, earliest);
-		const deadline = jobPollDeadline(job);
-		if (deadline === null || due >= deadline || now() >= deadline) return;
+		const due = nextCheckAt(cycleSpan(job), job.next_read_at, now(), earliest);
+		if (due === null) return;
 		const cancel = scheduleRead(
 			async () => {
 				timers.delete(job.id);
@@ -135,7 +155,7 @@ export function createJobTracking(
 					schedule(job, now() + initialWait[job.provider]),
 				);
 			},
-			Math.max(0, due - now()),
+			Math.min(maxTimerMs, Math.max(0, due - now())),
 		);
 		timers.set(job.id, cancel);
 	}
@@ -191,15 +211,20 @@ export function createJobTracking(
 		const token = crypto.randomUUID();
 		// The durable reservation covers a read interrupted by a restart before its cooldown is known.
 		const holdMs = statusTimeoutMs + initialWait[job.provider] + intervalJitter[job.provider];
+		let reservedAt = now();
 		const reserved = await store.reserveRead(
 			id,
 			token,
-			now,
+			() => (reservedAt = now()),
 			holdMs,
 			automatic,
 			lookup ? job : undefined,
 		);
 		if (closed || !reserved) return null;
+		// The span open when an automatic read was reserved bounds its ordinary delay, even if the
+		// read ends later. Refresh, Check submission and Save reads keep their own interval.
+		const cycle = automatic ? cycleAt(cycleSpan(reserved), reservedAt) : null;
+		const closesAt = cycle?.open ? cycle.closesAt : Infinity;
 		if (automatic && ended(reserved)) {
 			await store.releaseUnread(id, token, job.next_read_at ?? now() + holdMs);
 			return null;
@@ -220,9 +245,15 @@ export function createJobTracking(
 					reserved.task_id ?? "",
 				)));
 		const finished = now();
-		const interval =
-			initialWait[job.provider] + Math.floor(random() * (intervalJitter[job.provider] + 1));
-		const { update, resultUrl } = statusUpdate(reserved, observation, finished, interval);
+		const interval = readInterval(reserved, random);
+		const limited = observation.kind === "temporary" && observation.limited === true;
+		limitedCount[reserved.provider] = limited ? limitedCount[reserved.provider] + 1 : 0;
+		// Poyo.ai: "On rate limit (429) … wait 1s, 2s, 4s, 8s…"; ToAPIs: "use exponential backoff
+		// after 429 or 503". A 429 holds every read on its provider.
+		const limitedUntil = limited
+			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
+			: 0;
+		const { update, resultUrl } = statusUpdate(reserved, observation, finished, interval, closesAt);
 		const retry =
 			automatic && reserved.retry_state
 				? retryEvidence(reserved, observation, update.billing, finished, random)
@@ -236,6 +267,7 @@ export function createJobTracking(
 			queryAfter: Math.max(
 				observation.queryAfter ?? 0,
 				observation.kind === "temporary" ? retryTime(observation.retryAfter, finished) : 0,
+				limitedUntil,
 			),
 		});
 

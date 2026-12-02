@@ -64,6 +64,11 @@ test("edit Review discloses the source, asset review, limits, length and charges
 	expect(editDisclosures[0]).toContain("complete source-clip URL, including any signed query");
 	expect(editDisclosures[0]).toContain("API call logs for 90 days by default");
 	expect(editDisclosures[1]).toContain("20 minutes per round by default");
+	// Status checks continue in cycles (G13e).
+	expect(editDisclosures[1]).toContain(
+		"Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause, until ToAPIs' 30-day retention ends. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait.",
+	);
+	expect(editDisclosures[1]).not.toContain("ten-minute");
 	expect(editDisclosures[2]).toContain("up to 100 MiB");
 	expect(editDisclosures[3]).toBe(
 		"The edit lasts about as long as the source, which Siluet does not measure. A source longer than 30 seconds can be charged for an edit Gallery may not save; Gallery allows the returned clip up to 1 second over its limit for container rounding. A longer source makes a longer, costlier edit.",

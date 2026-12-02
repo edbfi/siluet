@@ -178,7 +178,7 @@ for (const provider of ["poyo", "toapis"] as const)
 	});
 
 for (const [provider, window] of [
-	["poyo", 120_000],
+	["poyo", 300_000],
 	["toapis", 300_000],
 ] as const)
 	test(`${provider}: a file claim and its acknowledgement record the ${window / 1000} s image window`, async () => {

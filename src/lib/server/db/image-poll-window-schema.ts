@@ -30,13 +30,14 @@ export const imagePollWindowMigrationName = "20261202120000_image_poll_window";
  * Queries have their own rate bucket (`rate-limits/async-tasks.md`, `c4d45942…`: "asynchronous
  * task status queries … 3,000" RPM).
  *
- * Poyo.ai: 120 s until the owner decides. `status.md` (`05a97f39a230efc7233ec8bb0e5d7711ef0002f0d4b802d6cd9a818a670f4ef0`),
+ * Poyo.ai: 300 s, by the owner's direction (2026-12-01) to check for 5 minutes and keep
+ * checking in cycles (G13e). `status.md` (`05a97f39a230efc7233ec8bb0e5d7711ef0002f0d4b802d6cd9a818a670f4ef0`),
  * `image-status.md` (`cf439b0ab5bc06c703a00aff90c543b830643de6fb30f0e3214e7e1db0dc0aa4`),
  * `error-codes.md` (`89d9ba01…`) and the public pricing page do not say whether a status query is
- * billed, so its window adds no reads.
+ * billed; the owner chose continuous checking knowing this. Rows acknowledged before keep 120 s.
  */
 export const imagePollWindowMs = {
-	poyo: 120_000,
+	poyo: 300_000,
 	toapis: 300_000,
 } satisfies Record<ProviderId, number>;
 

@@ -442,7 +442,8 @@ describe("claim and dispatch", () => {
 			save_seconds: 15,
 			file_references: 2,
 			file_phase: "edit-recorded",
-			poll_deadline: stored?.created_at === undefined ? 0 : stored.created_at + 120_000,
+			// The acknowledgement writes Poyo.ai's image window; a video reads its own (G13e).
+			poll_deadline: stored?.created_at === undefined ? 0 : stored.created_at + 300_000,
 		});
 		expect(JSON.parse(String(stored?.video_terms))).toContain(
 			"Gallery saves complete H.264/AAC MP4 files up to 15 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",

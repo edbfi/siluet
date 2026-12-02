@@ -243,7 +243,7 @@ test("throttling: the limiter's answer closes the submit gate and the job is not
 test("expiry: automatic reads stop at the polling window, and Refresh still reads the same task", async () => {
 	runtime = await open();
 	const { id } = await queueOnce();
-	now += 121_000;
+	now += 301_000;
 	await runtime.jobs.resume();
 	expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
 	expect(reads).toBe(0);

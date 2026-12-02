@@ -656,7 +656,7 @@ test("manual video reads keep an expired or failed task separate from its charge
 	}
 	const first = await queueOne();
 	now += 600001;
-	expect((await jobs.list())[0].tracking).toBe("manual");
+	expect((await jobs.list())[0].tracking).toBe("resting");
 	status = { ...task, status: "unrecognized", billing: { status: "settled", credits: "99" } };
 	await jobs.refresh(first);
 	expect((await jobs.list())[0]).toMatchObject({

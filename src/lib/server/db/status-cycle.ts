@@ -1,0 +1,91 @@
+import { type SQL, sql } from "drizzle-orm";
+import type { ProviderId } from "../../shared/providers/connections";
+
+const day = 86_400_000;
+
+/**
+ * When automatic status reads run (G13e). The owner's direction (2026-12-01): check for
+ * 5 minutes, pause, then check for the next 5 minutes, respecting the providers' APIs.
+ *
+ * The first span runs from acknowledgement to the job's stored deadline `d0` (`poll_deadline`, or
+ * a video's own window). Then a 300 s pause and a 300 s span repeat, measured from `d0`, until the
+ * provider's documented retention from acknowledgement or a reported expiry ends them:
+ * - Poyo.ai `index.md` §8 (SHA-256 `00d01043d96b1829b480fd771e9f0a4ea8c343136881cd5957227152d3b6086e`):
+ *   "Generated media files · Stored for 3 days, then automatically deleted". `image-status.md`
+ *   (`cf439b0a…`) and `video-status.md` (`4ab63b2677026a2f01d47c196003e50591c19693723598082eb759bba2d0b2a4`):
+ *   "accessible for 3 days after creation".
+ * - ToAPIs `tasks/image-status.md` (`b04bbdc8…`) and `tasks/video-status.md` (SHA-256
+ *   `f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf`, fetched 2026-12-02):
+ *   "retained for 30 days"; "Expired videos cannot be accessed; to regenerate, submit a new task".
+ *   A stored `expires_at` ends reads defensively: the video page says it is "only returned on
+ *   completion", and Poyo.ai returns none.
+ */
+export const statusCycle = {
+	activeMs: 300_000,
+	cooldownMs: 300_000,
+	endMs: { poyo: 3 * day, toapis: 30 * day },
+} satisfies { activeMs: number; cooldownMs: number; endMs: Record<ProviderId, number> };
+
+/** What the schedule reads from a job: its first span's end, provider, acknowledgement and expiry. */
+export type CycleSpan = {
+	d0: number | null;
+	provider: ProviderId;
+	acknowledgedAt: number | null;
+	expiresAt: number | null;
+};
+
+export type CycleEnd = { endAt: number; kind: "retention" | "expiry" };
+export type Cycle = { open: true; closesAt: number } | { open: false; opensAt: number };
+
+/** When automatic reads end: retention from acknowledgement, or an earlier reported expiry. */
+export function endOf({ d0, provider, acknowledgedAt, expiresAt }: CycleSpan): CycleEnd | null {
+	if (d0 === null || acknowledgedAt === null) return null;
+	const retention = acknowledgedAt + statusCycle.endMs[provider];
+	return expiresAt !== null && expiresAt < retention
+		? { endAt: expiresAt, kind: "expiry" }
+		: { endAt: retention, kind: "retention" };
+}
+
+/** The span or pause at `at`, or null once automatic reads have ended. */
+export function cycleAt(span: CycleSpan, at: number): Cycle | null {
+	const end = endOf(span);
+	if (!end || span.d0 === null || at >= end.endAt) return null;
+	const { activeMs, cooldownMs } = statusCycle;
+	const { d0 } = span;
+	let opensAt = d0 + cooldownMs;
+	if (at < d0) return { open: true, closesAt: Math.min(d0, end.endAt) };
+	if (at >= opensAt) {
+		const phase = (at - opensAt) % (activeMs + cooldownMs);
+		if (phase < activeMs)
+			return { open: true, closesAt: Math.min(at - phase + activeMs, end.endAt) };
+		opensAt = at - phase + activeMs + cooldownMs;
+	}
+	return opensAt >= end.endAt ? null : { open: false, opensAt };
+}
+
+/**
+ * The next automatic read: the later of `now`, the stored next read (null counts as 0) and
+ * `earliest`, moved to the next span's start when it falls in a pause. Null when reads have ended.
+ */
+export function nextCheckAt(
+	span: CycleSpan,
+	nextReadAt: number | null,
+	now: number,
+	earliest: number,
+): number | null {
+	const candidate = Math.max(now, nextReadAt ?? 0, earliest);
+	const cycle = cycleAt(span, candidate);
+	if (!cycle) return null;
+	return cycle.open ? candidate : cycle.opensAt;
+}
+
+/** The SQL twin of `cycleAt(span, now)?.open` over image_job, given its deadline expression. */
+export function cycleOpenSql(deadlineSql: SQL, now: number) {
+	const { activeMs, cooldownMs, endMs } = statusCycle;
+	// image_job.provider is CHECKed to poyo or toapis, so the ELSE branch is ToAPIs.
+	const retention = sql`(image_job.submission_recorded_at+CASE image_job.provider WHEN 'poyo' THEN ${endMs.poyo} ELSE ${endMs.toapis} END)`;
+	return sql`(${deadlineSql} IS NOT NULL AND image_job.submission_recorded_at IS NOT NULL
+		AND ${now}<MIN(${retention},COALESCE(image_job.expires_at,${retention}))
+		AND (${now}<${deadlineSql} OR (${now}>=${deadlineSql}+${cooldownMs}
+			AND (${now}-${deadlineSql}-${cooldownMs})%${activeMs + cooldownMs}<${activeMs})))`;
+}

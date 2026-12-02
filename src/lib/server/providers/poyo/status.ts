@@ -72,6 +72,8 @@ export async function readPoyoStatus(
 		return { kind: "paused", reason: "authorization", retryAfter };
 	if (status === 404 || (ok && code === 404))
 		return { kind: "paused", reason: "missing-task", retryAfter };
+	if (status === 429 || (ok && code === 429))
+		return { kind: "temporary", retryAfter, limited: true };
 	if (!ok || !isRecord(body) || code !== 200 || body.error != null || !isRecord(body.data))
 		return { kind: "temporary", retryAfter };
 	const { data } = body;

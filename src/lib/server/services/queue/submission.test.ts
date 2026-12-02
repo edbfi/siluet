@@ -135,7 +135,7 @@ test("a claimed Poyo.ai image job stores its recoverable contract; a ToAPIs job 
 	});
 });
 
-test("each claim records its provider's image window: 300 s for ToAPIs, 120 s for Poyo.ai", async () => {
+test("each claim records its provider's image window: 300 s for each provider", async () => {
 	const api = await queue();
 	const windows: Record<string, number | undefined> = {};
 	for (const provider of ["poyo", "toapis"] as const) {
@@ -155,7 +155,7 @@ test("each claim records its provider's image window: 300 s for ToAPIs, 120 s fo
 		);
 		windows[provider] = row?.window;
 	}
-	expect(windows).toEqual({ poyo: 120_000, toapis: 300_000 });
+	expect(windows).toEqual({ poyo: 300_000, toapis: 300_000 });
 });
 
 test("a legacy generation body with ignored fields can replay only an authenticated existing claim", async () => {
@@ -1026,11 +1026,11 @@ describe("derived text-to-image rows", () => {
 				sql`SELECT model, operation, contract, poll_deadline-created_at AS window FROM image_job WHERE id=${claimed.jobId}`,
 			),
 		);
-		// A derived Poyo.ai claim keeps the 120 s image window.
+		// A derived Poyo.ai claim records the 300 s image window.
 		expect(job).toMatchObject({
 			model: "seedream-4.5",
 			operation: "text-to-image",
-			window: 120_000,
+			window: 300_000,
 		});
 		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 			operationKey: rowOf("seedream-4.5").key,
