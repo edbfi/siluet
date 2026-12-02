@@ -68,3 +68,44 @@ test("a second-role job names its uploading slot and counts each role", () => {
 	expect(fileCountLabel({ references: 3, slots: files(2) })).toBe("3 references · 2 files");
 	expect(fileCountLabel({ references: 1, slots: files(1) })).toBe("1 reference · 1 file");
 });
+
+test("a frame video job names its frames with the article and says video (G8c)", () => {
+	const frames = (...outcomes: FileSlot["outcome"][]) =>
+		outcomes.map((outcome, index) => ({
+			position: index + 1,
+			outcome,
+			label: ["starting frame", "ending frame"][index],
+		}));
+	expect(fileStateLabel("uploading", frames("uploading", "unsent"), true)).toBe(
+		"Uploading the starting frame · file 1 of 2",
+	);
+	expect(fileStateLabel("uploading", frames("stored", "uploading"), true)).toBe(
+		"Uploading the ending frame · file 2 of 2",
+	);
+	expect(fileStateLabel("editing", frames("stored", "stored"), true)).toBe("Submitting video");
+	expect(fileStateLabel("stored", frames("stored", "unsent"), true)).toBe(
+		"1 of 2 files uploaded · video not sent",
+	);
+	expect(fileStateLabel("uploaded", frames("stored", "stored"), true)).toBe(
+		"2 files uploaded · preparing video",
+	);
+	expect(fileStateLabel("uploaded", frames("stored"), true)).toBe(
+		"File uploaded · preparing video",
+	);
+	expect(fileStateLabel("upload-unknown", frames("stored"), true)).toBe(
+		"Upload outcome unknown · video not sent",
+	);
+	expect(fileStateLabel("unsent", frames("unsent"), true)).toBe("No upload or video sent");
+	// Image jobs keep their words.
+	expect(fileStateLabel("editing", frames("stored", "stored"))).toBe("Submitting edit");
+	const frameSources = { frames: ["start", "end"] as const };
+	expect(fileCountLabel({ references: 2, slots: [0], sources: frameSources })).toBe(
+		"Starting frame · Ending frame · 1 file",
+	);
+	expect(fileCountLabel({ references: 2, slots: [0, 1], sources: frameSources })).toBe(
+		"Starting frame · Ending frame · 2 files",
+	);
+	expect(
+		fileCountLabel({ references: 1, slots: [0], sources: { frames: ["start"] as const } }),
+	).toBe("Starting frame · 1 file");
+});

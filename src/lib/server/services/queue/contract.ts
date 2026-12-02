@@ -101,6 +101,24 @@ export function contractFrames(contract: string | null): FrameRole[] | undefined
 	}
 }
 
+/**
+ * The share map a local-frame video contract holds (G8c): each frame filled from another frame's
+ * upload, `{"2": 1}`. Undefined, never throwing, for anything else.
+ */
+export function contractShared(contract: string | null): Record<string, number> | undefined {
+	if (contract === null) return undefined;
+	try {
+		const shared = (JSON.parse(contract) as { shared?: unknown } | null)?.shared;
+		if (!shared || typeof shared !== "object" || Array.isArray(shared)) return undefined;
+		const entries = Object.entries(shared);
+		return entries.length > 0 && entries.every(([target, from]) => target === "2" && from === 1)
+			? (shared as Record<string, number>)
+			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 const adapters = { image: poyoImageAdapter, video: poyoVideoAdapter } as const;
 
 /**

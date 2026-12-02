@@ -181,7 +181,8 @@ function submit(id: string, action: Action): SubmitFunction {
 					<span class={styles.state} data-state={job.state} aria-live="polite"
 						>{job.throttled && job.batchId
 							? "Not admitted · throttled"
-							: ((job.filePhase && fileStateLabel(job.filePhase, job.file?.slots ?? [])) ??
+							: ((job.filePhase &&
+									fileStateLabel(job.filePhase, job.file?.slots ?? [], job.video)) ??
 								states[job.state])}</span
 					>
 				</div>
@@ -233,10 +234,11 @@ function submit(id: string, action: Action): SubmitFunction {
 			<dl class={styles.billing} aria-label="Billing">
 				<div>
 					<dt>
-						{job.filePhase ? "Accepted edit estimate" : "Accepted estimate"}{job.provider ===
-						"toapis"
-							? " · standard route"
-							: ""}
+						{job.filePhase
+							? job.video
+								? "Accepted video estimate"
+								: "Accepted edit estimate"
+							: "Accepted estimate"}{job.provider === "toapis" ? " · standard route" : ""}
 					</dt>
 					<dd>
 						{#if job.quote.status === "known" || job.quote.status === "maximum"}

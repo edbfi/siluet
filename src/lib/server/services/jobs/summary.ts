@@ -1,7 +1,9 @@
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
 import {
 	capitalised,
+	type FrameSources,
 	labelInSentence,
+	labelList,
 	type SlotSources,
 	slotLabel,
 } from "../../../shared/image-studio/references";
@@ -23,7 +25,7 @@ import {
 	type StatusNote,
 } from "../../db/image-job-store";
 import type { Rejection, TaskBilling } from "../../providers/image-job";
-import { contractFrames, contractSources } from "../queue/contract";
+import { contractFrames, contractShared, contractSources } from "../queue/contract";
 
 type JobWallet =
 	| {
@@ -73,7 +75,8 @@ export type JobSummary = {
 	 */
 	file?: {
 		references: number;
-		sources?: SlotSources;
+		/** Role counts, or a local-frame video's frames by role (G8c). */
+		sources?: SlotSources | FrameSources;
 		slots: (FileSlotSummary & { label: string })[];
 		hosted: boolean;
 	};
@@ -104,32 +107,36 @@ export type JobSummary = {
 
 export type FileSlotSummary = { position: number; outcome: SlotOutcome };
 
-/** Why a file job stopped before its edit, naming the slots it concerns, by role where it has them. */
-function fileStopMessage(job: ImageJob, sources?: SlotSources) {
+/**
+ * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
+ * A local-frame video's (G8c) names its frames and says "video" for "edit".
+ */
+function fileStopMessage(job: ImageJob, sources?: SlotSources | FrameSources) {
 	const slot = job.file_stop_slot;
+	const what = sources && "frames" in sources ? "video" : "edit";
 	const slotName = (position: number | null) =>
 		position === null ? `reference ${position}` : labelInSentence(position, sources);
 	switch (job.file_stop) {
 		case "stage-changed":
 			return `${capitalised(slot === null ? `reference ${slot}` : slotLabel(slot, sources))} changed on this computer after Review, so nothing more was sent.`;
 		case "duplicate":
-			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the edit was not sent.`;
+			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the ${what} was not sent.`;
 		case "expired-link":
 			return slot
-				? `The hosted link for ${slotName(slot)} expired before the edit was sent.`
-				: "A hosted link expired before the edit was sent.";
+				? `The hosted link for ${slotName(slot)} expired before the ${what} was sent.`
+				: `A hosted link expired before the ${what} was sent.`;
 		case "unusable":
 			return slot
-				? `The upload for ${slotName(slot)} returned a link the edit cannot use.`
-				: "The uploaded links do not fit this model's request, so the edit was not sent.";
+				? `The upload for ${slotName(slot)} returned a link the ${what} cannot use.`
+				: `The uploaded links do not fit this model's request, so the ${what} was not sent.`;
 		case "interrupted":
 			return slot
 				? `Siluet stopped before ${slotName(slot)} was sent.`
-				: "Siluet stopped before the edit was sent.";
+				: `Siluet stopped before the ${what} was sent.`;
 		case "destination":
 			return slot
 				? `The provider address could not be verified, so ${slotName(slot)} was not sent.`
-				: "The provider address could not be verified, so the edit was not sent.";
+				: `The provider address could not be verified, so the ${what} was not sent.`;
 		default:
 			return null;
 	}
@@ -151,7 +158,8 @@ const keyframeOperations: readonly (string | null)[] = seedanceKeyframeOperation
 );
 function mediaKind(job: ImageJob, video: boolean): MediaKind {
 	if (!video) return "reference";
-	if (job.provider !== "toapis") return "other";
+	// A Poyo.ai frame job (G8, G8c) stores its frames in its contract.
+	if (job.provider !== "toapis") return contractFrames(job.contract) ? "frame" : "other";
 	if (job.operation === seedanceEditOperation.key.operation) return "source";
 	return keyframeOperations.includes(job.operation) ? "frame" : "other";
 }
@@ -164,6 +172,12 @@ const mediaRejections: Record<MediaKind, string> = {
 		"The provider refused a reference image before creating a task. Check that each URL is public and readable.",
 	other: "The provider rejected the request's media input.",
 };
+/**
+ * Poyo.ai's 400 `file_format_error` on a frame body (G8c): a local file's upload, or a link the
+ * creator entered (G8).
+ */
+const poyoFrameRejection = (job: ImageJob) =>
+	`Poyo.ai could not read a frame image and created no task. ${job.file_phase ? "Use a JPEG or PNG still." : "Check that each frame link is public and points to a readable still image."}`;
 const unreadableMedia: Record<MediaKind, string | null> = {
 	frame: "The provider could not read a frame image.",
 	source: "The provider could not read the source clip.",
@@ -269,19 +283,37 @@ export function summarizeJob(
 	slots: readonly FileSlotSummary[] = [],
 ): JobSummary {
 	const canRefresh = job.task_id !== null && readable;
-	// A second-role edit's role counts, read defensively: anything else names positions.
-	const sources = job.file_phase ? contractSources(job.contract, job.file_references) : undefined;
+	// A second-role edit's role counts, or a local-frame video's frames (G8c), read defensively:
+	// anything else names positions.
+	const video = isVideoJob(job);
+	const roles = video && job.file_phase ? contractFrames(job.contract) : undefined;
+	const sources: SlotSources | FrameSources | undefined = roles
+		? { frames: roles }
+		: job.file_phase
+			? contractSources(job.contract, job.file_references)
+			: undefined;
+	// One upload fills every frame its file fills, so its slot names them all.
+	const shared = roles ? (contractShared(job.contract) ?? {}) : {};
+	const uploadLabel = (position: number) => {
+		const targets = Object.keys(shared).flatMap((target) =>
+			shared[target] === position && Number(target) <= (roles?.length ?? 0) ? [Number(target)] : [],
+		);
+		return targets.length
+			? labelList([position, ...targets], sources)
+			: slotLabel(position, sources);
+	};
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
 	const lookupPending = hasCorrelation(job) && job.state === "unknown";
-	const video = isVideoJob(job);
 	const note =
 		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
 	let message = note ? statusNotes[note] : null;
 	if (job.rejection)
 		message =
 			job.rejection === "media-input"
-				? mediaRejections[mediaKind(job, video)]
+				? job.provider === "poyo" && mediaKind(job, video) === "frame"
+					? poyoFrameRejection(job)
+					: mediaRejections[mediaKind(job, video)]
 				: job.provider === "toapis" && video && job.rejection === "authorization"
 					? "ToAPIs denied this submission."
 					: rejections[job.rejection];
@@ -363,7 +395,7 @@ export function summarizeJob(
 			file: {
 				references: job.file_references ?? slots.length,
 				...(sources && { sources }),
-				slots: slots.map((slot) => ({ ...slot, label: slotLabel(slot.position, sources) })),
+				slots: slots.map((slot) => ({ ...slot, label: uploadLabel(slot.position) })),
 				hosted: slots.some(({ outcome }) => outcome !== "unsent" && outcome !== "rejected"),
 			},
 		}),
