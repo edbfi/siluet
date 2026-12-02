@@ -38,6 +38,7 @@ import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
+import { imageContract } from "../../providers/poyo/image-contracts";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { createProviderConnections } from "../providers/connections";
 import { derivedRows, parseDerivedRequest } from "./derived";
@@ -1034,7 +1035,7 @@ describe("derived text-to-image rows", () => {
 		});
 		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 			operationKey: rowOf("seedream-4.5").key,
-			rowDigest: rowOf("seedream-4.5").contract,
+			rowDigest: imageContract(rowOf("seedream-4.5").key),
 			formats: { sent: null, expected: null },
 		});
 		// Shipped Seedream 5.5 still needs the key's Seedream check.
@@ -1260,7 +1261,7 @@ describe("derived text-to-image rows", () => {
 		if (!("token" in review)) throw new Error("Expected Review.");
 		const variants: Parameters<typeof createSubmissionQueue>[7][] = [
 			{ rows: withRow("flux-dev", (row) => ({ ...row, count: null })) },
-			{ rows: withRow("flux-dev", (row) => ({ ...row, contract: "0".repeat(64) })) },
+			{ contracts: () => "0".repeat(64) },
 			{ wording: (row) => ({ ...derivedWording(row), samePath: "Another sentence." }) },
 			{ wording: (row) => ({ ...derivedWording(row), gallery: "Gallery saves anything." }) },
 			{ wording: (row) => ({ ...derivedWording(row), access: "Another access note." }) },
@@ -1737,7 +1738,7 @@ describe("derived URL edits", () => {
 		expect(job).toMatchObject({ model: "kling-o3-image-edit", operation: edit });
 		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 			operationKey: keyOf("kling-o3-image-edit"),
-			rowDigest: rowOf("kling-o3-image-edit").contract,
+			rowDigest: imageContract(rowOf("kling-o3-image-edit").key),
 		});
 	});
 

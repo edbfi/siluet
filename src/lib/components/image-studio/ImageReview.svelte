@@ -90,7 +90,7 @@ let {
 	/** The staged copies of the attached JPEG and PNG files, which Review and Queue send in order. */
 	localCopies?: LocalCopies;
 	/** A Queue-eligible derived row. */
-	catalogRow?: QueueRow | null;
+	catalogRow?: Omit<QueueRow, "contract"> | null;
 	/** The date Poyo.ai refused this model for this key, if it did. It never blocks Queue. */
 	refusedAt?: number | null;
 	/** The Review or Queue in flight. */

@@ -1,6 +1,8 @@
 // The Queue projections of the derived Poyo.ai rows. `bun run catalog:derive` writes
 // src/lib/shared/media-catalog/poyo-queue.json, the image rows the browser's composer and Review
-// read (without the fields only the deriver reads); src/lib/server/providers/poyo/video-queue.json,
+// read (without the fields only the deriver reads and the contract digests);
+// src/lib/server/providers/poyo/image-contracts.json, those digests, which the server binds;
+// src/lib/server/providers/poyo/video-queue.json,
 // the whole text-to-video rows the server reads, and
 // src/lib/shared/media-catalog/poyo-video-queue.json, only what the video composer reads of them;
 // and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
@@ -9,6 +11,8 @@
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import {
+	type ImageQueueOperation,
+	type ImageQueueRow,
 	isVideoQueueOperation,
 	type QueueProjection,
 	type QueueRow,
@@ -68,15 +72,38 @@ export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 	};
 }
 
-/** Canonical compact JSON of the browser's image queue rows, with one final newline. */
+/**
+ * Canonical compact JSON of the browser's image queue rows, with one final newline. Their
+ * contract digests, which only the server reads, stay in `image-contracts.json`.
+ */
 export function renderQueue(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: eligible } = queueProjection(rows);
-	const projection: QueueProjection = {
+	const projection: QueueProjection<ImageQueueOperation, ImageQueueRow> = {
 		revision,
 		publishedAt,
-		rows: eligible.filter((row) => !video(row)).map(shippedRow),
+		rows: eligible
+			.filter((row) => !video(row))
+			.map((row) => {
+				const { contract: _contract, ...shipped } = shippedRow(row);
+				return shipped as ImageQueueRow;
+			}),
 	};
 	return `${canonicalJson(projection)}\n`;
+}
+
+/**
+ * Canonical compact JSON of each image row's contract digest by `<model> <operation>`, with one
+ * final newline: the server binds it into Review and the claim; the browser never reads it.
+ */
+export function renderImageContracts(rows?: DerivedRow[]) {
+	const { rows: eligible } = queueProjection(rows);
+	return `${canonicalJson(
+		Object.fromEntries(
+			eligible
+				.filter((row) => !video(row))
+				.map((row) => [`${row.key.model} ${row.key.operation}`, row.contract]),
+		),
+	)}\n`;
 }
 
 function videoProjection(rows?: DerivedRow[]): QueueProjection<VideoQueueOperation> {
@@ -171,6 +198,10 @@ export const videoQueuePath = new URL(
 );
 export const videoComposerPath = new URL(
 	"../../src/lib/shared/media-catalog/poyo-video-queue.json",
+	import.meta.url,
+);
+export const imageContractsPath = new URL(
+	"../../src/lib/server/providers/poyo/image-contracts.json",
 	import.meta.url,
 );
 export const queueSchemasPath = new URL(

@@ -16,6 +16,7 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
+import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
 import {
@@ -50,6 +51,8 @@ export type DerivedQueueOptions = {
 	) => DerivedWording;
 	/** Runs a ToAPIs Review's automatic check on a stale snapshot. Without it, Review only reads. */
 	readonly inventory?: Pick<Inventory, "review">;
+	/** Where an image row's contract digest resolves; tests stand in for a re-pin here. */
+	readonly contracts?: ImageContracts;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -64,7 +67,12 @@ export async function createSubmissionQueue(
 	now = Date.now,
 	discloseEdit = editDisclosure,
 	discloseZImage = zImageDisclosure,
-	{ rows = derivedRows, wording = derivedWording, inventory }: DerivedQueueOptions = {},
+	{
+		rows = derivedRows,
+		wording = derivedWording,
+		inventory,
+		contracts = imageContract,
+	}: DerivedQueueOptions = {},
 ) {
 	const { dispatch, dispatchBatch } =
 		typeof dispatcher === "function"
@@ -127,7 +135,7 @@ export async function createSubmissionQueue(
 		credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model));
 
 	async function reviewDerived(owner: string, live: DerivedLiveRequest) {
-		const resolved = resolveDerived(live, rows);
+		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
@@ -171,7 +179,7 @@ export async function createSubmissionQueue(
 			row.binding === binding ? { jobId: id } : invalid;
 		const prior = await installation.use((db) => db.get<{ binding: string }>(existing));
 		if (prior) return replay(prior);
-		const resolved = resolveDerived(live, rows);
+		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return stale;
 		const { row, request } = resolved;
 		const bound = wording(row, live.draft.options);

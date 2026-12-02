@@ -191,13 +191,22 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly contract: string;
 };
 
-/** A derived image row, as the image composer and its server path read it. */
-export type ImageQueueRow = QueueRow<ImageQueueOperation>;
+/**
+ * A derived image row, as the image composer and its server path read it: without its contract
+ * digest, which only the server reads (`providers/poyo/image-contracts.json`).
+ */
+export type ImageQueueRow = Omit<QueueRow<ImageQueueOperation>, "contract">;
 
-export type QueueProjection<Op extends QueueOperation = QueueOperation> = {
+/** A derived image row with the contract digest the server binds into Review and the claim. */
+export type ContractedImageRow = QueueRow<ImageQueueOperation>;
+
+export type QueueProjection<
+	Op extends QueueOperation = QueueOperation,
+	Row extends Omit<QueueRow<Op>, "contract"> = QueueRow<Op>,
+> = {
 	/** The pinned catalog revision the rows derive from. */
 	readonly revision: string;
 	/** When Poyo.ai published that revision, as the sources record states it. */
 	readonly publishedAt: string;
-	readonly rows: readonly QueueRow<Op>[];
+	readonly rows: readonly Row[];
 };

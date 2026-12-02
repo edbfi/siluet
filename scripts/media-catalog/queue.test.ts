@@ -15,10 +15,12 @@ import { type DerivedRow, deriveRows, refuseScopedIds } from "./derive";
 import { pickerRows } from "./picker";
 import { sha256 } from "./project";
 import {
+	imageContractsPath,
 	queuePath,
 	queueProjection,
 	queueRow,
 	queueSchemasPath,
+	renderImageContracts,
 	renderQueue,
 	renderQueueSchemas,
 } from "./queue";
@@ -55,6 +57,7 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	for (const [path, render] of [
 		[queuePath, renderQueue],
 		[queueSchemasPath, renderQueueSchemas],
+		[imageContractsPath, renderImageContracts],
 	] as const) {
 		const committed = readFileSync(path, "utf8");
 		expect(render()).toBe(committed);
@@ -67,17 +70,18 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// image table rows measured 51,253 bytes, so it rose to the next KiB again. G6b's guides on the
 	// two Ideogram edits brought it to 51,468 bytes, under it. G7c's scoped rate keys, its 16 price
 	// bindings and 8 billed tiers measured 54,190 bytes, so it rose to the next KiB above them.
-	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it.
+	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it. G16 T0 moved
+	// the contract digests to the server's image-contracts.json: 49,364 bytes.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
 });
 
-test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
+test("the shipped rows leave out the schema digests, the order quote and the contract digest", () => {
 	const shipped = JSON.parse(readFileSync(queuePath, "utf8")) as {
 		rows: Record<string, unknown>[];
 	};
 	expect(shipped.rows).toHaveLength(projection.rows.length);
 	for (const [index, built] of projection.rows.entries()) {
-		const { schemas, references, ...rest } = built;
+		const { schemas, references, contract: _contract, ...rest } = built;
 		const order =
 			references && ("promised" in references.order ? { promised: true } : references.order);
 		expect(shipped.rows[index]).toEqual({
@@ -250,6 +254,19 @@ test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and
 		"no evidence of one output: question 9",
 	);
 	expect(pending("qwen-image-2.1", edit)?.reason).toBe("no evidence of one output: question 9");
+});
+
+test("each image row's contract digest stays on the server, in image-contracts.json", () => {
+	expect(imageContractsPath.pathname).toEndWith(
+		"/src/lib/server/providers/poyo/image-contracts.json",
+	);
+	const digests = JSON.parse(readFileSync(imageContractsPath, "utf8")) as Record<string, string>;
+	expect(Object.keys(digests).sort()).toEqual(
+		projection.rows.map(({ key }) => `${key.model} ${key.operation}`).sort(),
+	);
+	for (const built of projection.rows)
+		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
+	expect(projection.rows).toHaveLength(62);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {

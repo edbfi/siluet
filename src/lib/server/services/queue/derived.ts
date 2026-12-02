@@ -11,6 +11,7 @@ import {
 import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
+	ContractedImageRow,
 	ImageQueueOperation,
 	ImageQueueRow,
 	QueueKey,
@@ -19,6 +20,7 @@ import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
+import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { parseAcknowledgement } from "./acknowledgement";
 
@@ -35,8 +37,11 @@ export type DerivedLiveRequest = {
 	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
 	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
-	/** Resolved at Review; a submit resolves it only after the replay lookup misses. */
-	readonly row?: ImageQueueRow;
+	/**
+	 * Resolved at Review, with its contract digest; a submit resolves it only after the replay
+	 * lookup misses.
+	 */
+	readonly row?: ContractedImageRow;
 	readonly request?: DerivedRequest;
 };
 
@@ -177,13 +182,20 @@ export function parseDerivedRequest(
 }
 
 /**
- * The current row and exact request for a derived draft, or null when the row is gone or no
- * longer accepts the draft: the browser's validation, then both pinned schemas, no defaults.
+ * The current row, with its contract digest, and exact request for a derived draft, or null when
+ * the row is gone or no longer accepts the draft: the browser's validation, then both pinned
+ * schemas, no defaults.
  */
-export function resolveDerived(live: DerivedLiveRequest, rows: DerivedRows = derivedRows) {
-	const row = rows.row(live.key);
+export function resolveDerived(
+	live: DerivedLiveRequest,
+	rows: DerivedRows = derivedRows,
+	contracts: ImageContracts = imageContract,
+) {
+	const found = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
-	if (!row || !schemas) return null;
+	const contract = contracts(live.key);
+	if (!found || !schemas || !contract) return null;
+	const row: ContractedImageRow = { ...found, contract };
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const request = buildDerivedRequest(row, validated.draft);

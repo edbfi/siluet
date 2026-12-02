@@ -19,7 +19,7 @@ import { localReferenceCap } from "../../../shared/image-studio/references";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import type { QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ContractedImageRow, QueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
@@ -51,6 +51,7 @@ import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import { videoClaimWindowMs } from "../../db/video-schema";
+import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
 import { cleanupRules } from "../media-cleanup/rules";
 import {
 	type FileStages,
@@ -138,6 +139,8 @@ export type FileQueueOptions = {
 	inventory?: Pick<Inventory, "review">;
 	/** Where derived rows resolve, and what their Review binds; tests stand in for a re-pin. */
 	rows?: DerivedRows;
+	/** Where a derived image row's contract digest resolves; tests stand in for a re-pin. */
+	contracts?: ImageContracts;
 	wording?: (row: QueueRow, options?: Readonly<Record<string, unknown>>) => DerivedWording;
 	/** Where derived frame rows resolve, and what their Review binds (G8c). */
 	videoRows?: DerivedVideoRows;
@@ -191,10 +194,12 @@ const roleCounts = (row: QueueRow, live: DerivedFileRequest) =>
  * A derived file request's current row, schemas and template, or null when the row is gone or
  * no longer accepts the draft: the shared validation, then both pinned schemas, no defaults.
  */
-function resolveFile(live: DerivedFileRequest, rows: DerivedRows) {
-	const row = rows.row(live.key);
+function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: ImageContracts) {
+	const found = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
-	if (!row || !schemas) return null;
+	const contract = contracts(live.key);
+	if (!found || !schemas || !contract) return null;
+	const row: ContractedImageRow = { ...found, contract };
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const template = buildDerivedTemplate(row, validated.draft);
@@ -291,6 +296,7 @@ export async function createFileQueue(
 		shutdown,
 		inventory,
 		rows = derivedRows,
+		contracts = imageContract,
 		wording = derivedWording,
 		videoRows = derivedVideoRows,
 		videoWording = derivedVideoWording,
@@ -1037,7 +1043,7 @@ export async function createFileQueue(
 			!timingSafeEqual(Buffer.from(signed), Buffer.from(derivedSignature(id, terms, scope, live)))
 		)
 			return invalid;
-		const resolved = resolveFile(live, rows);
+		const resolved = resolveFile(live, rows, contracts);
 		if (!resolved) return stale();
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
@@ -1069,7 +1075,7 @@ export async function createFileQueue(
 	async function reviewDerived(scope: OwnerScope, live: DerivedFileRequest) {
 		const tooMany = uploads(live);
 		if (tooMany) return tooMany;
-		const resolved = resolveFile(live, rows);
+		const resolved = resolveFile(live, rows, contracts);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
