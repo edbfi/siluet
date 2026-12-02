@@ -101,6 +101,7 @@ const statusFor = {
 	invalid: 400,
 	duplicate: 400,
 	uploads: 400,
+	"frame-shape": 400,
 } as const;
 
 /**
@@ -124,6 +125,10 @@ export async function fileAction(
 		return json({ error: "invalid" }, { status: 400 });
 	if (!parsed.files.every(({ stage }) => opaqueId(stage.draft)))
 		return json({ error: "invalid" }, { status: 400 });
-	const result = await event.locals.studio.files[operation](scope, parsed);
+	const { files } = event.locals.studio;
+	const result =
+		"derivedVideoFile" in parsed
+			? await files.frames[operation](scope, parsed)
+			: await files[operation](scope, parsed);
 	return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
 }

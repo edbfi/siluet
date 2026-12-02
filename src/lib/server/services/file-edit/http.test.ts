@@ -256,6 +256,12 @@ test("each file route accepts only its own media: video bodies on image routes a
 								calls.push(args);
 								return { ok: true };
 							},
+							frames: {
+								review: async (...args: unknown[]) => {
+									calls.push(args);
+									return { ok: true };
+								},
+							},
 						},
 					},
 				},

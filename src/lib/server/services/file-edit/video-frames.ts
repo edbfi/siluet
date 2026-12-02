@@ -3,15 +3,31 @@
 // fill both slots. Review and the claim read each distinct stage handle once, and one upload
 // serves every slot that carries its digest.
 import {
+	type DisclosedFile,
+	fileDisclosure,
 	filePlaceholder,
 	type StageDescriptor,
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
-import { type FrameOperation, isFrameOperation } from "../../../shared/media-catalog/frame-roles";
+import { parseReferenceUrl } from "../../../shared/image-studio/references";
+import {
+	type FrameOperation,
+	type FrameRole,
+	isFrameOperation,
+} from "../../../shared/media-catalog/frame-roles";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
+import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-shape";
+import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
+import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
-import { parseDerivedVideoRequest } from "../queue/derived-video";
+import type { StageMode } from "../media-staging/stages";
+import {
+	type DerivedVideoRequest,
+	parseDerivedVideoRequest,
+	redacted,
+} from "../queue/derived-video";
 import type { OrderedReference } from "./request";
 
 /** A frame slot as the signed draft records it: its URL, or `{kind: "file"}` with its stage beside. */
@@ -152,4 +168,191 @@ export function parseVideoFrameFiles(
 		acknowledgeD4: shaped.acknowledgeD4,
 		token: shaped.token,
 	};
+}
+
+/** The answer when a row has not qualified local frames (G8c): every file slot is refused. */
+export const unqualifiedLocalFrames = {
+	error: "invalid",
+	reason: "class not yet qualified: local frames",
+} as const;
+
+/** The draft as G8's link path validates it: each file slot holds its numbered placeholder. */
+export function placeholderRequest(live: DerivedVideoFileRequest): DerivedVideoRequest {
+	return {
+		derivedVideo: true,
+		key: live.key,
+		draft: {
+			...live.draft,
+			frames: live.slots.map((slot, index) =>
+				slot.kind === "url" ? slot.url : slotPlaceholder(index + 1),
+			),
+		},
+		acceptUnknown: live.acceptUnknown,
+		acknowledgeD4: live.acknowledgeD4,
+		token: live.token,
+	};
+}
+
+/** Every slot of the handles at these indexes, as a stale answer names them. */
+export const handlePositions = (
+	live: Pick<DerivedVideoFileRequest, "handles">,
+	indexes: readonly number[],
+) => indexes.flatMap((index) => live.handles[index]?.positions ?? []).sort((a, b) => a - b);
+
+/** The request with each handle's reviewed descriptor in every slot it fills. */
+export function withStages(
+	live: DerivedVideoFileRequest,
+	descriptors: readonly StageDescriptor[],
+): DerivedVideoFileRequest {
+	const byHandle = new Map(descriptors.map((stage) => [stage.handle, stage]));
+	const current = (stage: StageDescriptor) => byHandle.get(stage.handle) ?? stage;
+	return {
+		...live,
+		slots: live.slots.map((slot) =>
+			slot.kind === "file" ? { kind: "file", stage: current(slot.stage) } : slot,
+		),
+		files: live.files.map(({ position, stage }) => ({ position, stage: current(stage) })),
+		handles: live.handles.map(({ stage, positions }) => ({ stage: current(stage), positions })),
+	};
+}
+
+/** Each slot that fills from another slot's upload, by its position: `{"2": 1}`. */
+export const sharedFrames = (live: Pick<DerivedVideoFileRequest, "uploads">) =>
+	Object.fromEntries(
+		live.uploads.flatMap(({ position, positions }) =>
+			positions.filter((other) => other !== position).map((other) => [String(other), position]),
+		),
+	);
+
+/**
+ * Each frame slot as the request template types it, by its wire: a public URL, a staged image to
+ * upload, or the same file as an earlier slot (G8c).
+ */
+export function frameTypedSlots(live: DerivedVideoFileRequest, row: Pick<VideoQueueRow, "frames">) {
+	const wire = (position: number) => {
+		const slot = row.frames?.[position - 1];
+		return slot
+			? slot.index === undefined
+				? slot.wire
+				: `${slot.wire}[${slot.index}]`
+			: String(position);
+	};
+	const shared = sharedFrames(live);
+	return live.slots.map((slot, index) => {
+		const position = index + 1;
+		const from = shared[String(position)];
+		return {
+			position,
+			wire: wire(position),
+			...(slot.kind === "url"
+				? { kind: "url" }
+				: from !== undefined
+					? { kind: `same file as ${wire(from)}` }
+					: { kind: "staged image", mime: slot.stage.mime }),
+		};
+	});
+}
+
+/**
+ * The tier a local starting frame is checked at (G8c): null when no check applies (the row
+ * does not follow its starting frame, or slot 1 is a link), `invalid` when none parses.
+ */
+export function shapeTier(
+	row: Pick<VideoQueueRow, "following" | "fixed">,
+	input: Readonly<Record<string, unknown>>,
+	live: Pick<DerivedVideoFileRequest, "slots">,
+) {
+	if (!row.following || live.slots[0]?.kind !== "file") return null;
+	return frameTier(input, row.fixed) ?? ("invalid" as const);
+}
+
+/** The starting frame's checked size, read from the stage mode of the handle it uses. */
+export function startSize(
+	live: Pick<DerivedVideoFileRequest, "handles">,
+	modes: readonly Pick<StageMode, "width" | "height">[],
+) {
+	const index = live.handles.findIndex(({ positions }) => positions.includes(1));
+	const mode = modes[index];
+	return mode ? { width: mode.width, height: mode.height } : undefined;
+}
+
+/** A refused starting frame, with zero uploads, or null when it fits the tier's stated shape. */
+export function frameShapeAnswer(tier: string, frame: { width: number; height: number }) {
+	return frameShapeFits(tier, frame.width, frame.height)
+		? null
+		: ({
+				error: "frame-shape",
+				position: 1,
+				width: frame.width,
+				height: frame.height,
+				tier,
+			} as const);
+}
+
+/**
+ * The upload disclosure of a frame request: one entry per upload, the frames by role, whether one
+ * file fills both frames and whether a second identical copy is released unread.
+ */
+export function frameDisclosure(
+	live: DerivedVideoFileRequest,
+	modes: readonly Pick<StageMode, "rotated">[],
+	price: "estimate" | "unknown",
+	roles: readonly FrameRole[],
+) {
+	const files: DisclosedFile[] = live.uploads.map(({ position, handle }) => {
+		const { stage } = live.handles[handle];
+		return {
+			position,
+			transform: stage.transform,
+			rotated: stage.transform === "original" && !!modes[handle]?.rotated,
+		};
+	});
+	return fileDisclosure(
+		"poyo",
+		files,
+		price,
+		{ frames: roles },
+		{
+			media: "video",
+			shared: live.uploads.some(({ positions }) => positions.length > 1),
+			unread: live.handles.length > live.uploads.length,
+		},
+	);
+}
+
+/**
+ * What Review lists for each frame: its role and the link's host, a local file, or the same file
+ * as an earlier frame. No URL or file name returns.
+ */
+export function frameFileLabels(live: DerivedVideoFileRequest, roles: readonly FrameRole[]) {
+	const shared = sharedFrames(live);
+	return live.slots.map((slot, index) => {
+		const label = poyoFrameLabels[roles[index]] ?? `Frame ${index + 1}`;
+		if (slot.kind === "url")
+			return `${label} · ${parseReferenceUrl(slot.url)?.hostname ?? "unknown host"}`;
+		const from = shared[String(index + 1)];
+		return from === undefined
+			? `${label} · local file`
+			: `${label} · same file as the ${poyoFrameLabels[roles[from - 1]].toLowerCase()}`;
+	});
+}
+
+/** The outgoing body as Review shows it: links hidden (G8) and each upload slot named by role. */
+export function framePreview(
+	body: PoyoVideoBody,
+	row: Pick<VideoQueueRow, "frames">,
+	live: Pick<DerivedVideoFileRequest, "slots">,
+): PoyoVideoBody {
+	const preview = redacted(body, row);
+	const input: Record<string, unknown> = { ...preview.input };
+	for (const [index, slot] of (row.frames ?? []).entries()) {
+		if (live.slots[index]?.kind !== "file") continue;
+		const shown = `[${poyoFrameLabels[slot.role]} upload]`;
+		if (slot.index === undefined) input[slot.wire] = shown;
+		else if (Array.isArray(input[slot.wire]))
+			input[slot.wire] = (input[slot.wire] as unknown[]).map((value, at) =>
+				at === slot.index ? shown : value,
+			);
+	}
+	return { ...preview, input: input as PoyoVideoBody["input"] };
 }
