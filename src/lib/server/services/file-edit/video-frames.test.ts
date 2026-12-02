@@ -534,7 +534,19 @@ describe("claim and dispatch", () => {
 			expect([sent.uploads.length, sent.videos.length]).toEqual([1, 1]);
 		});
 
-		test("a blocker at the claim refuses before any upload", async () => {
+		test("a blocker that appears after Review refuses inside the claim, before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			// Reviewed with a Save limit, claimed once the row has none: only the claim's check sees it.
+			const { save: _save, ...unbounded } = serverRow("h3-max");
+			const { answer } = await queueFrames("h3-max", [start, link], undefined, () => {
+				override = () => withClass(unbounded as VideoQueueRow);
+			});
+			expect(answer).toEqual({ error: "stale" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a key removed after Review answers unavailable before any upload", async () => {
 			runtime = await open();
 			const start = await staged(2000, 2000, 3);
 			const { answer } = await queueFrames("h3-max", [start, link], undefined, () =>
@@ -544,7 +556,26 @@ describe("claim and dispatch", () => {
 					),
 				),
 			);
-			expect(answer).toMatchObject({ error: expect.stringMatching(/^(stale|unavailable)$/) });
+			expect(answer).toEqual({ error: "unavailable" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a row that follows its frame from Queue but names no tier answers invalid, before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			const tierless = (row: VideoQueueRow) =>
+				({
+					...row,
+					fields: row.fields.filter(({ wire }) => wire !== "resolution"),
+					cells: undefined,
+					price: undefined,
+				}) as VideoQueueRow;
+			// Reviewed while the row did not follow its frame, so Review checked no shape.
+			override = (row) => withClass({ ...tierless(row), following: undefined } as VideoQueueRow);
+			const { answer } = await queueFrames("h3-max", [start, link], { duration: 5 }, () => {
+				override = (row) => withClass(tierless(row));
+			});
+			expect(answer).toEqual({ error: "invalid" });
 			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
 		});
 

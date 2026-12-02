@@ -194,8 +194,9 @@ function submit(id: string, action: Action): SubmitFunction {
 					{job.taskId && (job.batchId || job.file) ? ` · Task ${job.taskId}` : ""}
 				</p>
 			</header>
-			{#if job.frames}
-				<!-- A frame job names its frames by role; their links never return (G8). -->
+			{#if job.frames && !job.file}
+				<!-- A link-frame job names its frames by role; their links never return (G8). A local-frame
+				job names them in its file count instead (G8c). -->
 				<p class={styles.meta}>{job.frames.join(" · ")}</p>
 			{/if}
 			{#if job.progress != null}

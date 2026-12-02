@@ -591,8 +591,17 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await page.getByRole("radio", { name: "First and last frame" }).check();
 		await page.getByRole("textbox", { name: "Prompt" }).fill("The same still at both ends");
 		await chooseFrame(page, "Starting frame", await frameJpeg("same.jpg", 300, 200));
+		// A refused ending file's message clears once the ending frame reuses the starting file.
+		await page.getByLabel("Ending frame file").setInputFiles({
+			name: "huge.jpg",
+			mimeType: "image/jpeg",
+			buffer: Buffer.alloc(16 * 1024 * 1024 + 1, 0xff),
+		});
+		const tooLarge = page.getByText(/^The image exceeds the 16 MiB local preparation limit\./);
+		await expect(tooLarge).toBeVisible();
 		await page.getByRole("button", { name: "Use the starting frame's file" }).click();
 		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(2);
+		await expect(tooLarge).toHaveCount(0);
 		// Leaving the ending frame keeps the starting frame's one copy.
 		await page.getByRole("button", { name: "Remove the ending frame file" }).click();
 		await expect(page.getByText("Cleaned copy ready.")).toHaveCount(1);
@@ -607,11 +616,42 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await expect(
 			review.getByText("The starting and ending frames are the same file; Siluet uploads it once."),
 		).toBeVisible();
-		await review.getByRole("checkbox", { name: singleUploadConsent }).check();
-		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		const consent = review.getByRole("checkbox", { name: singleUploadConsent });
+		await consent.check();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		// A busy upload slot, then a full upload window: nothing was claimed, so the Review and its
+		// consent stay, and Queue sends the same Review afterwards.
+		const holds = [
+			{ status: 503, json: { error: "busy" } },
+			{ status: 409, json: { error: "cooldown", until: Date.parse("2026-11-24T09:59:59.200Z") } },
+		];
+		await page.route("**/video/file-queue", (route) => {
+			const hold = holds.shift();
+			return hold ? route.fulfill(hold) : route.continue();
+		});
+		await queue.press("Enter");
+		await expect(
+			page.getByText(
+				"Upload busy · nothing sent. Queue this Review again when another upload finishes.",
+			),
+		).toBeVisible();
+		await expect(consent).toBeChecked();
+		await queue.press("Enter");
+		await expect(
+			page.getByText(
+				"Nothing sent. Poyo.ai's upload window or cooldown is full. Queue this Review again after 2026-11-24 10:00:00 UTC.",
+			),
+		).toBeVisible();
+		await expect(consent).toBeChecked();
+		await expect(page.getByText(/Queue response was interrupted/)).toHaveCount(0);
+		await queue.press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Starting frame · Ending frame · 1 file")).toBeVisible();
+		// The count line names the frames; no separate frame line repeats them.
+		await expect(article.getByText("Starting frame · Ending frame", { exact: true })).toHaveCount(
+			0,
+		);
 		await expect.poll(() => sent.length, { timeout: 20_000 }).toBe(1);
 		expect(uploads).toHaveLength(1);
 		expect((sent[0] as { input: { image_urls: string[] } }).input.image_urls).toEqual([

@@ -119,6 +119,7 @@ const copyAt = (index: number) => copies.at(index + 1);
 							onclick={() => {
 								files = { ...files, end: files.start };
 								values = { ...values, end: "" };
+								refusal = { ...refusal, end: "" };
 							}}
 						>
 							Use the starting frame's file

@@ -492,6 +492,27 @@ const sendsFiles = (body: string) => {
 	);
 };
 /** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
+/** A file-route answer that claimed and sent nothing: the Review and its consent stay (G8c). */
+function frameHold(status: number, answer: Record<string, unknown> | null, queue: boolean) {
+	const again = queue ? "Queue this Review again" : "Review again";
+	if (status === 409 && answer?.error === "cooldown") {
+		// Rounded up to the second; a time no date can hold reads as "shortly".
+		const until =
+			typeof answer.until === "number" && Number.isFinite(answer.until)
+				? new Date(Math.ceil(answer.until / 1000) * 1000)
+				: null;
+		const valid = until && Number.isFinite(until.getTime()) ? until : null;
+		return `Nothing sent. Poyo.ai's upload window or cooldown is full. ${again}${valid ? ` after ${valid.toISOString().slice(0, 19).replace("T", " ")} UTC` : " shortly"}.`;
+	}
+	if (status !== 503) return null;
+	if (answer?.error === "busy")
+		return `Upload busy · nothing sent. ${again} when another upload finishes.`;
+	if (answer?.error === "unavailable")
+		return `${queue ? "Queue" : "Review"} is unavailable. Nothing was sent. Check the provider connection and try again.`;
+	if (answer?.error === "closing")
+		return `Siluet is shutting down · nothing sent. ${again} after it restarts.`;
+	return null;
+}
 function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 	if (!answer || !derivedRow) return null;
 	if (status === 400 && answer.error === "frame-shape") {
@@ -511,8 +532,6 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 		});
 		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
 	}
-	if (status === 409 && answer.error === "cooldown" && Number.isFinite(answer.until))
-		return `Nothing sent. Poyo.ai's upload window or cooldown is full until ${new Date(answer.until as number).toISOString()}. Review again after that time.`;
 	if (status === 400 && typeof answer.reason === "string")
 		return "This model does not take local frames yet. Use public links instead.";
 	return null;
@@ -592,6 +611,12 @@ async function act(queue: boolean, replay?: string) {
 				.clone()
 				.json()
 				.catch(() => null);
+			const hold = frameHold(response.status, answer, queue);
+			if (hold) {
+				if (body === attempt) attempt = null;
+				notice = hold;
+				return;
+			}
 			const message = frameRefusal(response.status, answer);
 			if (message) {
 				if (body === attempt) attempt = null;
