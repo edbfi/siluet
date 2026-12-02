@@ -135,6 +135,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			if (response.status === 401 || response.status === 403)
 				return { kind: "paused", reason: "authorization", ...limits };
 			if (response.status === 404) return { kind: "paused", reason: "missing-task", ...limits };
+			if (response.status === 429) return { kind: "temporary", limited: true, ...limits };
 			if (!response.ok) return { kind: "temporary", ...limits };
 			const result = task(response.body, business);
 			const state = result && states.get(result.status);

@@ -328,3 +328,34 @@ test.each([
 	expect(JSON.stringify(observed)).not.toContain("secret");
 	expect(JSON.stringify(observed)).not.toContain("TaskTypeConstraint");
 });
+
+// A rate-limited status read (G13e): HTTP 429 is limited; every other temporary failure is not.
+test("a ToAPIs video status 429 is limited; other temporary failures are not", async () => {
+	const read = (reply: () => Response | Promise<Response>) =>
+		createToapisVideo(async () => reply()).status("fixture", "siluet-abc", "task_one");
+	for (const reply of [
+		() => new Response(null, { status: 429 }),
+		() =>
+			Response.json(
+				{ error: { code: "rate_limit_exceeded" } },
+				{ status: 429, headers: { "Retry-After": "3" } },
+			),
+	])
+		expect(await read(reply)).toMatchObject({ kind: "temporary", limited: true });
+	for (const reply of [
+		() => new Response(null, { status: 500 }),
+		() => new Response(null, { status: 503 }),
+		() => new Response(null, { status: 408 }),
+		async (): Promise<Response> => {
+			throw new DOMException("The operation timed out.", "TimeoutError");
+		},
+	]) {
+		const observed = await read(reply);
+		expect(observed).toMatchObject({ kind: "temporary" });
+		expect(observed).not.toHaveProperty("limited");
+	}
+	// A malformed body is a read pause on this reader, and is not limited either.
+	const malformed = await read(() => new Response("{bad", { status: 200 }));
+	expect(malformed).toMatchObject({ kind: "paused", reason: "unknown-status" });
+	expect(malformed).not.toHaveProperty("limited");
+});

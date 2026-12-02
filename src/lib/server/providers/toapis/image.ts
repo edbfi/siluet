@@ -158,6 +158,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 						error?.code === "task_not_exist"))
 			)
 				return { kind: "paused", reason: "missing-task", retryAfter, ...quota };
+			if (status === 429) return { kind: "temporary", retryAfter, limited: true, ...quota };
 			if (!ok || !task) return { kind: "temporary", retryAfter, ...quota };
 			if (error && state !== "failed") return { kind: "temporary", retryAfter, ...quota };
 			const hasOutputs =

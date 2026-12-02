@@ -78,6 +78,22 @@ const initialWait = { poyo: 2_000, toapis: 5_000 };
 // The query gate's span: a refused read for automatic Save looks again after it.
 const saveReadRetryMs = 1_000;
 const intervalJitter = { poyo: 3_000, toapis: 5_000 };
+// ToAPIs `tasks/video-status.md`, for `in_progress`: "Wait 10-15 seconds" (G13e).
+const runningVideoWait = { initial: 10_000, jitter: 5_000 };
+// The longest provider-wide back-off after consecutive 429s; a Retry-After is never capped.
+const limitedBackoffMs = 60_000;
+
+/**
+ * The wait before a job's next read. A ToAPIs video waits 10–15 s once its stored state is
+ * running, so the first `in_progress` read lags by one interval.
+ */
+function readInterval(job: ImageJob, random: () => number) {
+	const wait =
+		job.provider === "toapis" && isVideoJob(job) && job.state === "running"
+			? runningVideoWait
+			: { initial: initialWait[job.provider], jitter: intervalJitter[job.provider] };
+	return wait.initial + Math.floor(random() * (wait.jitter + 1));
+}
 
 function autoTrack(job: ImageJob) {
 	if (job.pause_reason === "credential-changed") return false;
@@ -109,6 +125,8 @@ export function createJobTracking(
 	const adapters = { poyo, toapis: createToapisImage(read) };
 	const timers = new Map<string, () => void>();
 	const inFlight = new Map<string, Promise<Observed>>();
+	// Consecutive rate-limited reads per provider; the gate time itself is durable.
+	const limitedCount: Record<ProviderId, number> = { poyo: 0, toapis: 0 };
 	let start: Promise<void> | undefined;
 	let closed = false;
 	// close() ends every dispatch sleep at once. Each sender checks `closed` after waking.
@@ -226,8 +244,14 @@ export function createJobTracking(
 					reserved.task_id ?? "",
 				)));
 		const finished = now();
-		const interval =
-			initialWait[job.provider] + Math.floor(random() * (intervalJitter[job.provider] + 1));
+		const interval = readInterval(reserved, random);
+		const limited = observation.kind === "temporary" && observation.limited === true;
+		limitedCount[reserved.provider] = limited ? limitedCount[reserved.provider] + 1 : 0;
+		// Poyo.ai: "On rate limit (429) … wait 1s, 2s, 4s, 8s…"; ToAPIs: "use exponential backoff
+		// after 429 or 503". A 429 holds every read on its provider.
+		const limitedUntil = limited
+			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
+			: 0;
 		const { update, resultUrl } = statusUpdate(reserved, observation, finished, interval, closesAt);
 		const retry =
 			automatic && reserved.retry_state
@@ -242,6 +266,7 @@ export function createJobTracking(
 			queryAfter: Math.max(
 				observation.queryAfter ?? 0,
 				observation.kind === "temporary" ? retryTime(observation.retryAfter, finished) : 0,
+				limitedUntil,
 			),
 		});
 

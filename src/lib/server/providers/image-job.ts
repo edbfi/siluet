@@ -45,7 +45,8 @@ export type TaskObservation = { retryAfter: string | null; queryAfter?: number }
 			expiresAt: number | null;
 	  }
 	| { kind: "paused"; reason: StatusPause }
-	| { kind: "temporary" }
+	/** `limited`: the provider rate-limited this read (HTTP 429, or Poyo.ai's code 429). */
+	| { kind: "temporary"; limited?: true }
 );
 
 export const statusTimeoutMs = 5_000;

@@ -2292,3 +2292,202 @@ test("a batch attempt whose transient failure appears in its second span keeps r
 	});
 	expect(counter.posts).toBe(0);
 });
+
+// Rate limits on status reads (G13e): provider-wide back-off, and ToAPIs' video interval.
+const queryAfter = async (provider: ProviderId) =>
+	(
+		await installation.use((db) =>
+			db.get<{ query_after: number }>(
+				sql`SELECT query_after FROM provider_gate WHERE provider=${provider}`,
+			),
+		)
+	)?.query_after ?? 0;
+
+test("a status 429 backs off every job on its provider: 2×, then 4× the interval, capped at 60 s; a non-429 read resets it", async () => {
+	const responses: (() => Response)[] = [];
+	const limited = () => new Response(null, { status: 429 });
+	const jobs = makeTracking(
+		async (_url, request) =>
+			request.method === "POST" ? acceptToapis() : (responses.shift() ?? inProgressToapis)(),
+		undefined,
+		manualTimers().scheduleRead,
+	);
+	await jobs.resume();
+	for (const id of ["a", "b"]) {
+		await insert(id);
+		await dispatch("toapis", id);
+	}
+	const store = imageJobStore(installation);
+	/** One read of `id` as soon as both its own next read and the provider gate allow it. */
+	const readOnce = async (id: string, response: () => Response) => {
+		now = Math.max(now, await queryAfter("toapis"), (await store.get(id))?.next_read_at ?? 0);
+		responses.push(response);
+		await jobs.refresh(id);
+		expect(responses).toHaveLength(0);
+	};
+	await readOnce("a", limited);
+	expect(await queryAfter("toapis")).toBe(now + 10_000);
+	// A second job's 429 doubles it: the count is per provider.
+	await readOnce("b", limited);
+	expect(await queryAfter("toapis")).toBe(now + 20_000);
+	// The job's own next read keeps its own back-off.
+	expect((await store.get("b"))?.next_read_at).toBe(now + 10_000);
+	// A read that is not a 429 resets the count.
+	await readOnce("a", inProgressToapis);
+	await readOnce("b", limited);
+	expect(await queryAfter("toapis")).toBe(now + 10_000);
+	for (const [id, gate] of [
+		["a", 20_000],
+		["b", 40_000],
+		["a", 60_000],
+		["b", 60_000],
+	] as const) {
+		await readOnce(id, limited);
+		expect(await queryAfter("toapis")).toBe(now + gate);
+	}
+});
+
+test("a ToAPIs video reads every 10–15 s once its stored state is running, and every 5–10 s before", async () => {
+	const statuses = ["queued", "in_progress", "in_progress"];
+	for (const [random, low, high] of [
+		[0, 5_000, 10_000],
+		[0.99999, 10_000, 15_000],
+	] as const) {
+		now = start;
+		const queue = [...statuses];
+		tracker?.close();
+		await installation.use((db) => db.run(sql`DELETE FROM image_job`));
+		await installation.use((db) => db.run(sql`DELETE FROM provider_start`));
+		tracker = createJobTracking(installation, providerStore(installation), {
+			fetch: async (_url, init) =>
+				init.method === "POST"
+					? Response.json({ ...frameTask, status: "queued" })
+					: Response.json({ ...frameTask, status: queue.shift() }),
+			now: () => now,
+			random: () => random,
+			scheduleRead: manualTimers().scheduleRead,
+		});
+		await insertKeyframes();
+		await tracker.dispatchVideo("frames", credential, frameTarget());
+		const nextRead = async () =>
+			(await imageJobStore(installation).get("frames"))?.next_read_at ?? 0;
+		// queued: stored waiting, so 5–10 s.
+		now = await nextRead();
+		await tracker.refresh("frames");
+		expect(await nextRead()).toBe(now + low);
+		// The first in_progress read was reserved with waiting stored, so it lags by one interval.
+		now = await nextRead();
+		await tracker.refresh("frames");
+		expect(await imageJobStore(installation).get("frames")).toMatchObject({ state: "running" });
+		expect(await nextRead()).toBe(now + low);
+		// With running stored, 10–15 s.
+		now = await nextRead();
+		await tracker.refresh("frames");
+		expect(await nextRead()).toBe(now + high);
+	}
+});
+
+test("regression: a temporary read's Retry-After holds every job on its provider, uncapped, and a 500 backs off only its own job", async () => {
+	const responses: (() => Response)[] = [];
+	let poyoReads = 0;
+	const jobs = makeTracking(
+		async (url, request) => {
+			if (url.endsWith("/user/balance"))
+				return Response.json({ code: 200, data: { credits_amount: 10 } });
+			if (request.method === "POST")
+				return url.includes("poyo")
+					? Response.json({ code: 200, data: { task_id: taskId } })
+					: acceptToapis();
+			if (url.includes("poyo")) {
+				poyoReads++;
+				return Response.json({ code: 200, data: { task_id: taskId, status: "running" } });
+			}
+			return (responses.shift() ?? inProgressToapis)();
+		},
+		undefined,
+		manualTimers().scheduleRead,
+	);
+	await jobs.resume();
+	for (const id of ["a", "b"]) {
+		await insert(id);
+		await dispatch("toapis", id);
+	}
+	await insert("p", "poyo");
+	await dispatch("poyo", "p");
+	const store = imageJobStore(installation);
+	now = start + 5_000;
+	// A 500 without Retry-After backs off only its own job.
+	responses.push(() => new Response(null, { status: 500 }));
+	await jobs.refresh("a");
+	expect(await queryAfter("toapis")).toBe(0);
+	expect((await store.get("a"))?.next_read_at).toBe(now + 10_000);
+	now += 1_000;
+	responses.push(() => new Response(null, { status: 503, headers: { "Retry-After": "120" } }));
+	await jobs.refresh("b");
+	expect(await queryAfter("toapis")).toBe(now + 120_000);
+	const held = now + 120_000;
+	now += 15_000;
+	await jobs.refresh("a");
+	expect(responses).toHaveLength(0);
+	expect((await store.get("a"))?.next_read_at).toBe(held);
+	await jobs.refresh("p");
+	expect(poyoReads).toBe(1);
+	expect(await queryAfter("poyo")).toBe(0);
+	// An hour's Retry-After is not capped, and on a ToAPIs image it outlasts the span.
+	now = held;
+	responses.push(() => new Response(null, { status: 503, headers: { "Retry-After": "3600" } }));
+	await jobs.refresh("a");
+	expect(await queryAfter("toapis")).toBe(now + 3_600_000);
+	expect((await store.get("a"))?.next_read_at).toBe(now + 3_600_000);
+});
+
+test("regression: a Retry-After that ends in a pause moves the next automatic read to the next span's start", async () => {
+	const timers = manualTimers();
+	const jobs = makeTracking(
+		async (_url, request) =>
+			request.method === "POST"
+				? acceptToapis()
+				: new Response(null, { status: 503, headers: { "Retry-After": "120" } }),
+		undefined,
+		timers.scheduleRead,
+	);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = imageD0 - 20_000;
+	await timers.fire();
+	expect((await imageJobStore(installation).get("job"))?.next_read_at).toBe(imageD0 + 100_000);
+	expect(timers.due.at(-1)?.delay).toBe(imageD0 + 300_000 - now);
+	expect(await latest()).toMatchObject({
+		tracking: "resting",
+		checksResumeAt: imageD0 + 300_000,
+		canRefresh: true,
+	});
+});
+
+test("regression: ToAPIs' depleted async_query bucket still raises the query gate to its reset", async () => {
+	const reset = Math.floor((start + 90_000) / 1_000);
+	const jobs = makeTracking(
+		async (_url, request) =>
+			request.method === "POST"
+				? acceptToapis()
+				: Response.json(
+						{ id: taskId, status: "in_progress" },
+						{
+							headers: {
+								"X-RateLimit-Category": "async_query",
+								"X-RateLimit-Remaining": "0",
+								"X-RateLimit-Reset": String(reset),
+							},
+						},
+					),
+		undefined,
+		manualTimers().scheduleRead,
+	);
+	await jobs.resume();
+	await insert();
+	await dispatch("toapis");
+	now = start + 5_000;
+	await jobs.refresh("job");
+	expect(await queryAfter("toapis")).toBe(reset * 1_000);
+});
