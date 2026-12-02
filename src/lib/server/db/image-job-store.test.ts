@@ -54,7 +54,7 @@ test("jobPollDeadline uses the video window only after a durable acknowledgement
 	expect(jobPollDeadline({ ...h3, submission_recorded_at: null })).toBe(120_100);
 });
 
-test("an acknowledgement re-anchors the image window on its provider: 300 s for ToAPIs, 120 s for Poyo.ai", async () => {
+test("an acknowledgement re-anchors the image window on its provider: 300 s for each provider", async () => {
 	const directory = await createOwnerDirectory();
 	const installation = await openInstallation(directory);
 	try {
@@ -81,7 +81,7 @@ test("an acknowledgement re-anchors the image window on its provider: 300 s for 
 		}
 		expect(deadlines).toEqual({
 			toapis: acknowledged + 300_000,
-			poyo: acknowledged + 120_000,
+			poyo: acknowledged + 300_000,
 		});
 	} finally {
 		await installation.close();

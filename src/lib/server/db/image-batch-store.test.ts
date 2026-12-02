@@ -6,7 +6,7 @@ import { imageBatchStore } from "./image-batch-store";
 import { openInstallation } from "./installation";
 import { providerStore } from "./provider-store";
 
-test("a batch attempt records its provider's image window: 300 s for ToAPIs, 120 s for Poyo.ai", async () => {
+test("a batch attempt records its provider's image window: 300 s for each provider", async () => {
 	const directory = await createOwnerDirectory();
 	const installation = await openInstallation(directory);
 	try {
@@ -37,7 +37,7 @@ test("a batch attempt records its provider's image window: 300 s for ToAPIs, 120
 			);
 			windows[provider] = row?.window;
 		}
-		expect(windows).toEqual({ poyo: 120_000, toapis: 300_000 });
+		expect(windows).toEqual({ poyo: 300_000, toapis: 300_000 });
 	} finally {
 		await installation.close();
 		await rm(directory, { recursive: true, force: true });

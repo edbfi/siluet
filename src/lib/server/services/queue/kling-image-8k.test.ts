@@ -299,16 +299,16 @@ test("failed download: a declared length one byte over 257 MiB is a failed downl
 	expect(posts).toHaveLength(1);
 }, 60_000);
 
-test("refresh path: the job completes after the 120 s window, Refresh reads the same task once, and the 8K PNG saves", async () => {
+test("tracking path: at 150 s the job is still tracked, and the scheduled read saves the 8K PNG with no Refresh", async () => {
 	runtime = await open();
 	const { id } = await queueOnce();
-	// Poyo.ai's page says one 8K image takes about 2.5 minutes; tracking ends at 120 s.
+	// Poyo.ai's page says one 8K image takes about 2.5 minutes; its first span is 300 s.
 	now += 150_000;
-	await runtime.jobs.resume();
-	expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
+	expect(await summary(id)).toMatchObject({ state: "waiting", tracking: "automatic" });
 	expect(reads).toBe(0);
 	status = finished;
-	await runtime.jobs.refresh(id);
+	// The read scheduled at acknowledgement fires inside the span.
+	for (const read of scheduled.splice(0)) await read();
 	await settle();
 	expect(reads).toBe(1);
 	expect(await summary(id)).toMatchObject({ state: "completed", library: "saved" });
@@ -316,11 +316,11 @@ test("refresh path: the job completes after the 120 s window, Refresh reads the 
 	expect(posts).toHaveLength(1);
 }, 60_000);
 
-test("Poyo.ai's 120 s window holds: at 121 s the job is manual and no automatic read is scheduled or sent", async () => {
+test("Poyo.ai's 300 s first span holds: at 301 s no automatic read is scheduled or sent", async () => {
 	runtime = await open();
 	const { id } = await queueOnce();
 	const queued = scheduled.splice(0);
-	now += 121_000;
+	now += 301_000;
 	await runtime.jobs.resume();
 	expect(scheduled).toHaveLength(0);
 	// A read queued before the window ended reads nothing after it.

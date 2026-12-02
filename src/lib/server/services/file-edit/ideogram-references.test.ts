@@ -463,7 +463,7 @@ for (const shape of shapes) {
 			test("expiry: automatic reads stop at the polling window, and Refresh reads the same task", async () => {
 				runtime = await open();
 				const { id } = await queueOnce(shape);
-				now += 121_000;
+				now += 301_000;
 				await runtime.jobs.resume();
 				expect(await summary(id)).toMatchObject({ state: "waiting", canRefresh: true });
 				expect(reads).toBe(0);
