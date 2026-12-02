@@ -3,9 +3,10 @@
 // only when the starting frames it expects to fit reach 5:2. The tier N is the short edge, and
 // each edge rounds up to 16 px: the frame at ratio r ≥ 1 is (roundUp16(r × roundUp16(N)),
 // roundUp16(N)), transposed for r < 1. The area reading, (16/9)·N² at the frame's shape as H3
-// Max's area tier reads, caps it and binds only at 1080p. G8 reads `statedShape` and `frameAt`;
-// `areaFrame`, `fitsShape` and `widestAreaRatio` serve G8c's local shape check, which measures a
-// local frame against both readings.
+// Max's area tier reads, caps it and binds only at 1080p; `areaFrame`, `fitsShape` and
+// `widestAreaRatio` keep its tests' evidence for holding 1080p. G8 reads `statedShape` and
+// `frameAt`. G8c checks a local starting frame against the stated shape as exact integers
+// (`frameShapeFits`), at the tier `frameTier` reads, before any upload.
 import { type Frame, fitsLabelFrame } from "./frame-limits";
 
 /** Rounds a length up to the next multiple of 16 px. */
@@ -67,4 +68,81 @@ export function widestAreaRatio(tier: string) {
 			widest = Math.max(widest, width / height);
 	}
 	return widest;
+}
+
+/**
+ * A tier's stated shape as exact integers, long:short (G8c): 360p 5:1, 480p 4:1, 540p 7:2,
+ * 720p 8:3, 768p 5:2. `shapeTiers` holds the same bounds as ratios.
+ */
+const exactShapes: Readonly<Record<string, readonly [number, number]>> = {
+	"360p": [5, 1],
+	"480p": [4, 1],
+	"540p": [7, 2],
+	"720p": [8, 3],
+	"768p": [5, 2],
+};
+
+/**
+ * Whether a local starting frame `width × height` fits the tier's stated shape `p:q`, in either
+ * orientation: `max(w,h)·q ≤ p·min(w,h)`, in integers. A tier without one never fits.
+ */
+export function frameShapeFits(tier: string, width: number, height: number) {
+	const shape = exactShapes[tier.toLowerCase()];
+	if (!shape || !(width > 0) || !(height > 0)) return false;
+	const [p, q] = shape;
+	return Math.max(width, height) * q <= p * Math.min(width, height);
+}
+
+/**
+ * The `Np` tier a frame request is sent at, lowercased: the body's `resolution`, else the row's
+ * fixed one, read case-insensitively; null when neither names one.
+ */
+export function frameTier(
+	input: Readonly<Record<string, unknown>>,
+	fixed?: Readonly<Record<string, unknown>>,
+) {
+	const value = input.resolution ?? fixed?.resolution;
+	return typeof value === "string" && /^\d+p$/i.test(value) ? value.toLowerCase() : null;
+}
+
+const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+
+/**
+ * A frame's ratio as Review words it: long:short for landscape, short:long for portrait, reduced
+ * when both terms are at most 20, otherwise long ÷ short rounded up to two decimals, so a frame
+ * past a bound never prints as the bound.
+ */
+export function frameRatio(width: number, height: number) {
+	const long = Math.max(width, height);
+	const short = Math.min(width, height);
+	const divisor = gcd(long, short);
+	const [a, b] = [long / divisor, short / divisor];
+	const term =
+		a <= 20 && b <= 20 ? null : String(Math.ceil(Math.round((long / short) * 1e6) / 1e4) / 100);
+	const [l, s] = term ? [term, "1"] : [String(a), String(b)];
+	return width >= height ? `${l}:${s}` : `${s}:${l}`;
+}
+
+const span = ([p, q]: readonly [number, number]) => `${q}:${p} to ${p}:${q}`;
+
+/**
+ * Why a local starting frame cannot queue at this tier: its size and ratio, and the offered tiers
+ * (in the row's order) it fits. It never suggests a link (G8c).
+ */
+export function frameShapeRefusal(
+	tier: string,
+	width: number,
+	height: number,
+	offered: readonly string[],
+) {
+	const [p, q] = exactShapes[tier.toLowerCase()] ?? [0, 0];
+	const fitting = offered.filter(
+		(other) => other.toLowerCase() !== tier.toLowerCase() && frameShapeFits(other, width, height),
+	);
+	const advice = fitting.length
+		? `Crop it or choose ${fitting
+				.map((other) => `${other} (${span(exactShapes[other.toLowerCase()])})`)
+				.join(" or ")}.`
+		: "No resolution this model offers fits it; crop it.";
+	return `At ${tier} Siluet expects a starting frame between ${q}:${p} and ${p}:${q} so the clip fits Gallery. This frame is ${width} × ${height} (${frameRatio(width, height)}). ${advice}`;
 }
