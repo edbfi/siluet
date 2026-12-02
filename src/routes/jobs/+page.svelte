@@ -80,6 +80,8 @@ function libraryText(job: Job) {
 			return "";
 	}
 }
+// Each provider's documented result retention, which ends automatic checks (G13e).
+const retention = { poyo: "Poyo.ai's 3-day", toapis: "ToAPIs' 30-day" };
 const walletReasons = {
 	missing: "A balance reading is missing.",
 	overlap: "Other jobs may have overlapped this attempt.",
@@ -111,8 +113,9 @@ $effect(() => {
 			job.library === "saving"
 		)
 			delay = Math.min(delay, 2000);
-		else if (job.nextReadAt && job.nextReadAt > now)
-			delay = Math.min(delay, job.nextReadAt - now + 50);
+		// A provider hold and the next span's start each reload when they arrive.
+		for (const at of [job.nextReadAt, job.checksResumeAt])
+			if (at && at > now) delay = Math.min(delay, at - now + 50);
 		// Reload when a cooldown ends so its line disappears.
 		if (job.submitAfter && job.submitAfter > now)
 			delay = Math.min(delay, job.submitAfter - now + 50);
@@ -227,9 +230,21 @@ function submit(id: string, action: Action): SubmitFunction {
 					A new attempt can create another copy and incur charges.
 				</p>
 			{/if}
-			{#if job.tracking === "manual"}
+			{#if job.tracking === "resting" && job.checksResumeAt}
 				<p class={styles.note}>
-					Automatic tracking has ended. Refresh status to check the same task.
+					Not finished yet. Checking again at
+					{@render date(job.checksResumeAt)}.{#if job.canRefresh && !cooldown}
+						Refresh status to check now.
+					{/if}
+				</p>
+			{:else if job.tracking === "manual"}
+				<p class={styles.note}>
+					{job.trackingEnd === "retention"
+						? `Automatic checks stopped after ${retention[job.provider]} result retention.`
+						: job.trackingEnd === "expiry"
+							? "Automatic checks stopped at the provider's reported expiry."
+							: "Automatic tracking has ended."}
+					Refresh status to check the same task.
 				</p>
 			{/if}
 			<dl class={styles.billing} aria-label="Billing">
@@ -332,7 +347,10 @@ function submit(id: string, action: Action): SubmitFunction {
 				<p class={styles.meta}>Next submission available after {@render date(job.submitAfter)}.</p>
 			{/if}
 			{#if cooldown && (job.canRefresh || job.canLookup || job.tracking === "automatic")}
-				<p class={styles.meta}>Next status check available {@render date(cooldown)}.</p>
+				<p class={styles.meta}>
+					{job.canLookup && !job.canRefresh ? "Check submission" : "Refresh status"} available
+					{@render date(cooldown)}.
+				</p>
 			{/if}
 			{#if saved ||
 				job.retryable ||

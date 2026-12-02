@@ -1,6 +1,8 @@
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { openInstallation } from "../../src/lib/server/db/installation";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -534,6 +536,96 @@ test("a 429 that arrives after the reviewed rates expire keeps the expiry notice
 		await server?.stop();
 		fixtures.stop();
 		await rm(cacheHome, { recursive: true, force: true });
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+// Status-check cycles (G13e). Rows are seeded relative to the real clock, so the built server
+// sees each one where the case needs it: in a pause, held by a provider, or past retention.
+test("Jobs shows a pause, a provider hold, a held lookup and the retention end, and Refresh reads once in a pause", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	page.setDefaultTimeout(12_000);
+	const dir = await createOwnerDirectory();
+	const fixtures = startProviderFixtures((_request, path) =>
+		path.startsWith("/toapis/status/")
+			? Response.json({ id: path.split("/").at(-1), status: "in_progress" })
+			: null,
+	);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(dir, "0", false, fixtures.env);
+		await connect(page, server, "toapis");
+		const port = server.origin.port;
+		await server.stop();
+		server = undefined;
+		const now = Date.now();
+		const quote = JSON.stringify({ status: "unknown", reason: "missing-feed", maxAttempts: 1 });
+		const db = await openInstallation(dir);
+		try {
+			const image = (id: string, ack: number, nextReadAt: number) =>
+				db.use((tx) =>
+					tx.run(sql`INSERT INTO image_job
+						(id,binding,provider,revision,quote,state,model,operation,created_at,dispatch_started_at,
+							submission_recorded_at,task_id,next_read_at,poll_deadline)
+						VALUES (${id},${`${id}-binding`},'toapis',1,${quote},'waiting','doubao-seedream-5-5','text-to-image',
+							${ack - 2_000},${ack - 2_000},${ack},${`toapis-${id}`},${nextReadAt},${ack + 300_000})`),
+				);
+			// Its first span ended 100 s ago: a pause until 200 s from now.
+			await image("resting", now - 400_000, now - 100_000);
+			// The same pause, with a provider Retry-After holding reads for 120 s.
+			await image("held", now - 400_000, now + 120_000);
+			await image("retained", now - 31 * 86_400_000, now - 31 * 86_400_000 + 5_000);
+			// An uncertain ToAPIs video claim whose lookup a provider hold delays.
+			await db.use((tx) =>
+				tx.run(sql`INSERT INTO image_job
+					(id,binding,provider,revision,quote,state,model,operation,created_at,dispatch_started_at,
+						poll_deadline,business_id,video_terms,save_seconds,next_read_at)
+					VALUES ('lookup','lookup-binding','toapis',1,${quote},'unknown','seedance-2-5','text-to-video',
+						${now - 60_000},${now - 60_000},${now + 60_000},'siluet-00000000-0000-4000-8000-0000000c7c1e','[]',30,${now + 120_000})`),
+			);
+		} finally {
+			await db.close();
+		}
+		server = await startStudio(dir, port, false, fixtures.env);
+		const origin = server.origin.origin;
+		await page.goto(`${origin}/jobs`);
+
+		const resting = page.locator("#job-resting");
+		await expect(resting).toContainText("Not finished yet. Checking again at");
+		await expect(resting).toContainText("Refresh status to check now.");
+		const refresh = resting.getByRole("button", { name: "Refresh status" });
+		await expect(refresh).toBeEnabled();
+
+		const held = page.locator("#job-held");
+		await expect(held).toContainText("Not finished yet. Checking again at");
+		await expect(held).toContainText("Refresh status available");
+		await expect(held).not.toContainText("Refresh status to check now.");
+		await expect(held.getByRole("button", { name: "Refresh status" })).toBeDisabled();
+
+		const lookup = page.locator("#job-lookup");
+		await expect(lookup).toContainText("Check submission available");
+		await expect(lookup.getByRole("button", { name: "Check submission" })).toBeDisabled();
+
+		await expect(page.locator("#job-retained")).toContainText(
+			"Automatic checks stopped after ToAPIs' 30-day result retention. Refresh status to check the same task.",
+		);
+
+		const reads = () =>
+			fixtures.requests.filter((row) => row.path === "/toapis/status/toapis-resting").length;
+		expect(reads()).toBe(0);
+		await refresh.press("Enter");
+		await expect.poll(reads).toBe(1);
+		await expect(resting).toContainText("Running");
+		expect(
+			fixtures.requests
+				.filter((row) => row.path.startsWith("/toapis/status/"))
+				.map((row) => row.path),
+		).toEqual(["/toapis/status/toapis-resting"]);
+	} finally {
+		await server?.stop();
+		fixtures.stop();
 		await rm(dir, { recursive: true, force: true });
 	}
 });
