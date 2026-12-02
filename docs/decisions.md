@@ -63,6 +63,18 @@ Review names the verified model on the same path and the schema date, and states
 
 Live billable calls are zero by default. A new family whose responses cannot be authored from documentation may use one cheapest call. That call needs express owner approval, and its redacted response becomes a fixture.
 
+### Largest output by default
+
+Directed by the owner on 2026-12-01: "The model should always default to the largest output available." Every derived Poyo.ai row and every shipped composer starts on its largest resolution or size tier, and every other option keeps its default ([spec](SPEC-catalog-engine.md#largest-output-by-default-g16)).
+
+- **A tier is a stated number.** A tier label (`4K`, `1080p`) or a pixel area ranks, while `auto`, `adaptive` and ratio presets do not. Custom width and height are not a tier and are never preselected, even where a custom size equals or exceeds every preset (`ideogram-v4.6`, `minimax-h3-image`, Flare and Sunburst).
+- **Verified cells only.** A default is never a cell Siluet cannot verify: Kling 4.0 defaults to 8K only at `1:1`, and video never defaults to a held cell.
+- **Nearest tier on a fallback.** When a later choice refuses the tier, the composer moves to the nearest allowed tier, and a tie goes up, so a tier the creator lowered on purpose stays low.
+- **Ties in area go to the closer ratio, then schema order.** `gpt-image-1.5`'s square default becomes `1024x1536`, and the creator can still choose 1:1.
+- **The price rise is accepted.** Unknown-price consent stays, including H3 Max's 1080p, which Poyo.ai has not priced yet.
+
+Rejected: computing the default in each composer (duplicated logic, more browser code, and the server would not validate the starting request); a Review line saying Siluet chose the largest output (the tier and the price already show it); falling back to the largest allowed tier (it overrides a tier the creator lowered).
+
 ### ToAPIs model inventory
 
 Agreed with the council on 2026-11-22; lands with the catalog engine. Siluet keeps one shared inventory snapshot per provider, origin, scope and credential revision, with its check time and exact model IDs, and replaces it atomically. A model is listed, absent from a fresh snapshot or unknown. The inventory varies by account and group, and a listing is not evidence of entitlement, D4 compatibility or pricing.

@@ -84,7 +84,10 @@ export type QueueField = {
 	readonly maxBytes?: number;
 	/** An enum's offered values, in schema order and sent verbatim. */
 	readonly values?: readonly Json[];
-	/** The value the composer starts on: the effective default, or the first offered value. */
+	/**
+	 * The value the composer starts on: on a resolution or size field, its largest eligible tier
+	 * (G16); otherwise the effective default, or the first offered value.
+	 */
 	readonly preselect?: Json;
 	readonly min?: number;
 	readonly max?: number;
