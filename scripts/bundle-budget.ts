@@ -81,12 +81,18 @@ import type { Plugin } from "vite";
  * The frame rows' composer slots then kept only their roles, since the browser reads no wire or
  * index (the server builds the body from its own rows), and each row says whether it follows its
  * starting frame, which the framing note reads: 660,252 bytes, and the budget fell to 647 KiB.
+ * G8c's local frames (the Video page's file slots with their limit sentences and refusals, its
+ * upload-aware Review and consent, the frame shape refusal, the 413 advice by quoted cap, the
+ * frame role names and the local-copy code the Video page now shares with the Image page) measured
+ * 669,921 bytes on 2026-12-02, 7,393 bytes over it. Every byte they add is read by the composer or
+ * Review, and the image rows' `contract` digests stay the exception's follow-up, so the budget rose
+ * to 657 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 647 * 1024;
+export const clientBudgetBytes = 657 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
