@@ -294,7 +294,7 @@ describe("Review", () => {
 
 	test("without the local frames class the answer names it, with zero uploads", async () => {
 		runtime = await open();
-		override = (row) => row;
+		override = ({ localFrames: _qualified, ...row }) => row;
 		const start = await staged(2000, 2000);
 		expect(await review(body("h3-max", [start, link]))).toEqual({
 			error: "invalid",

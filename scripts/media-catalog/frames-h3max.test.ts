@@ -65,6 +65,26 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
+	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 36 queued frame keys (G8c)", () => {
+		const h3 = derivedVerifiedOperations.filter(({ key }) => key.model === "h3-max");
+		expect(h3.map(({ classes }) => classes)).toEqual([
+			["frames", "local frames"],
+			["frames", "local frames"],
+		]);
+		expect(videoQualifiedClasses()).toContain("local frames");
+		const without = derivedVerifiedOperations.map((entry) =>
+			entry.key.model === "h3-max" ? { ...entry, classes: ["frames"] } : entry,
+		);
+		expect(videoQualifiedClasses(without)).not.toContain("local frames");
+		const framed = queueProjection(rows).rows.filter(({ frames }) => frames);
+		expect(framed).toHaveLength(36);
+		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(36);
+		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(36);
+		const built = queueRow(row("h3-max"), ff, undefined, videoQualifiedClasses(without));
+		expect(typeof built === "object" && built.localFrames).toBeFalsy();
+		expect(typeof built === "object" && built.frames?.length).toBe(1);
+	});
+
 	test("the 25 text-to-video projections are byte-identical after cellVerdict takes the operation", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];

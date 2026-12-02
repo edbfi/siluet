@@ -73,9 +73,11 @@ function verifiedSentence(row: VideoQueueRow) {
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
 	if (!verified) return null;
-	// The frames class is the frames themselves, not an option.
+	// The frame classes are the frames themselves, not options.
 	const what = verified.classes.includes("frames")
-		? "starting and ending frames from public links"
+		? verified.classes.includes("local frames")
+			? "starting and ending frames from public links and local JPEG or PNG files"
+			: "starting and ending frames from public links"
 		: `${verified.classes.join(" and ")} options`;
 	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
 }

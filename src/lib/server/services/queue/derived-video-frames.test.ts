@@ -455,7 +455,7 @@ describe("the framing statement", () => {
 		if (!("token" in at480)) throw new Error("No Review.");
 		expect(at480.wording.framing).toBe(wording("480p"));
 		expect(at480.wording.samePath).toStartWith(
-			"h3-max is verified on Poyo.ai for starting and ending frames from public links.",
+			"h3-max is verified on Poyo.ai for starting and ending frames from public links and local JPEG or PNG files.",
 		);
 		// 1080p is held: Review never offers it.
 		expect(row().cells?.offered.map((cell) => cell.resolution)).toEqual(["480p", "768p"]);

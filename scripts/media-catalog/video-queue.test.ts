@@ -347,11 +347,21 @@ describe("the video queue projection", () => {
 			// A frame row also carries its slots, which the composer names its frame fields by (G8).
 			// An input-following frame row says so, which sets the composer's framing note.
 			expect(Object.keys(entry).sort()).toEqual(
-				["cells", "combinations", "fields", "following", "frames", "key", "prompt"].filter(
+				[
+					"cells",
+					"combinations",
+					"fields",
+					"following",
+					"frames",
+					"key",
+					"localFrames",
+					"prompt",
+				].filter(
 					(name) =>
 						(name !== "cells" || entry.cells) &&
 						(name !== "frames" || entry.frames) &&
-						(name !== "following" || entry.following),
+						(name !== "following" || entry.following) &&
+						(name !== "localFrames" || entry.localFrames),
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();
@@ -365,6 +375,11 @@ describe("the video queue projection", () => {
 		expect(following("seedance-2", "first-frame-to-video")).toBe(true);
 		expect(following("seedance-2", "first-and-last-frame-to-video")).toBeUndefined();
 		expect(following("gemini-omni-1.2-flash", "first-frame-to-video")).toBeUndefined();
+		// Every frame row the composer offers takes local frames (G8c); text rows take none.
+		expect(client.rows.filter((entry: VideoComposerRow) => entry.localFrames)).toEqual(
+			client.rows.filter((entry: VideoComposerRow) => entry.frames),
+		);
+		expect(client.rows.filter((entry: VideoComposerRow) => entry.localFrames)).toHaveLength(36);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);
