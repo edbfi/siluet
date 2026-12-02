@@ -644,7 +644,26 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		).toBeVisible();
 		await expect(consent).toBeChecked();
 		await expect(page.getByText(/Queue response was interrupted/)).toHaveCount(0);
+		// A lost Queue keeps its Retry; a shutdown answered to that Retry proves nothing and keeps it.
+		const lost: ("abort" | "closing")[] = ["abort", "closing"];
+		await page.unroute("**/video/file-queue");
+		await page.route("**/video/file-queue", (route) => {
+			const next = lost.shift();
+			if (next === "abort") return route.abort();
+			return next ? route.fulfill({ status: 503, json: { error: "closing" } }) : route.continue();
+		});
 		await queue.press("Enter");
+		await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await retry.press("Enter");
+		await expect(
+			page.getByText(
+				"Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then.",
+			),
+		).toBeVisible();
+		await expect(retry).toBeVisible();
+		await expect(consent).toBeChecked();
+		await retry.press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
 		const article = page.getByRole("article");
 		await expect(article.getByText("Starting frame · Ending frame · 1 file")).toBeVisible();

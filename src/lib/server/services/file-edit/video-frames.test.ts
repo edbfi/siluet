@@ -537,11 +537,22 @@ describe("claim and dispatch", () => {
 		test("a blocker that appears after Review refuses inside the claim, before any upload", async () => {
 			runtime = await open();
 			const start = await staged(2000, 2000, 3);
-			// Reviewed with a Save limit, claimed once the row has none: only the claim's check sees it.
+			// Reviewed with a Save limit, claimed once the row has none: the claim's terms differ.
 			const { save: _save, ...unbounded } = serverRow("h3-max");
 			const { answer } = await queueFrames("h3-max", [start, link], undefined, () => {
 				override = () => withClass(unbounded as VideoQueueRow);
 			});
+			expect(answer).toEqual({ error: "stale" });
+			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
+		});
+
+		test("a token reviewed while blocked is refused inside the claim, before any upload", async () => {
+			runtime = await open();
+			const start = await staged(2000, 2000, 3);
+			// The same blocker at Review and at the claim: the terms match, so only the blocker check refuses.
+			const { save: _save, ...unbounded } = serverRow("h3-max");
+			override = () => withClass(unbounded as VideoQueueRow);
+			const { answer } = await queueFrames("h3-max", [start, link]);
 			expect(answer).toEqual({ error: "stale" });
 			expect([sent.uploads.length, sent.videos.length]).toEqual([0, 0]);
 		});

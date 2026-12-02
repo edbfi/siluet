@@ -491,10 +491,18 @@ const sendsFiles = (body: string) => {
 		)
 	);
 };
-/** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
-/** A file-route answer that claimed and sent nothing: the Review and its consent stay (G8c). */
-function frameHold(status: number, answer: Record<string, unknown> | null, queue: boolean) {
-	const again = queue ? "Queue this Review again" : "Review again";
+/**
+ * A file-route answer that sent nothing: the Review, its consent and any interrupted request's
+ * Retry stay (G8c). `closing` answers before any lookup, so it proves nothing about an earlier
+ * request, and shutting down discards the staged copies, so a Queue reviews again after it.
+ */
+function frameHold(
+	status: number,
+	answer: Record<string, unknown> | null,
+	queue: boolean,
+	retry: boolean,
+) {
+	const again = retry ? "Retry" : queue ? "Queue this Review again" : "Review again";
 	if (status === 409 && answer?.error === "cooldown") {
 		// Rounded up to the second; a time no date can hold reads as "shortly".
 		const until =
@@ -510,9 +518,12 @@ function frameHold(status: number, answer: Record<string, unknown> | null, queue
 	if (answer?.error === "unavailable")
 		return `${queue ? "Queue" : "Review"} is unavailable. Nothing was sent. Check the provider connection and try again.`;
 	if (answer?.error === "closing")
-		return `Siluet is shutting down · nothing sent. ${again} after it restarts.`;
+		return retry
+			? "Siluet is shutting down · this Retry sent nothing. Check Jobs after it restarts, or Retry then."
+			: "Siluet is shutting down · nothing sent. Review again after it restarts.";
 	return null;
 }
+/** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
 function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 	if (!answer || !derivedRow) return null;
 	if (status === 400 && answer.error === "frame-shape") {
@@ -611,9 +622,8 @@ async function act(queue: boolean, replay?: string) {
 				.clone()
 				.json()
 				.catch(() => null);
-			const hold = frameHold(response.status, answer, queue);
+			const hold = frameHold(response.status, answer, queue, body === attempt);
 			if (hold) {
-				if (body === attempt) attempt = null;
 				notice = hold;
 				return;
 			}
