@@ -100,8 +100,80 @@ const unchangedImage: Record<string, string> = {
 	"ideogram-v4.6-edit reference-image-edit": "larger only through Custom",
 };
 
+/** The 29 video rows whose start G16 moves (plan §1). */
+const changedVideo: Record<string, Record<string, [Json, Json]>> = {
+	"flux-3-max/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
+	"flux-3/text-to-video text-to-video": {
+		aspect_ratio: ["21:9", "4:3"],
+		resolution: ["720p", "1080p"],
+	},
+	"gemini-omni-1.1-flash text-to-video": { resolution: ["720p", "1080p"] },
+	"gemini-omni-1.1-flash first-frame-to-video": { resolution: ["720p", "1080p"] },
+	"gemini-omni-1.1-flash first-and-last-frame-to-video": { resolution: ["720p", "1080p"] },
+	"gemini-omni-1.2-flash text-to-video": { resolution: ["720p", "1080p"] },
+	"gemini-omni-1.2-flash first-frame-to-video": { resolution: ["720p", "1080p"] },
+	"gemini-omni-1.2-flash first-and-last-frame-to-video": { resolution: ["720p", "1080p"] },
+	"grok-imagine-video-1.5 text-to-video": { resolution: ["720p", "1080p"] },
+	"h3-max-turbo text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
+	"pixverse-v6-max text-to-video": { resolution: ["540p", "1080p"] },
+	"pixverse-v6-max first-frame-to-video": { resolution: ["540p", "720p"] },
+	"seedance-1.5-pro text-to-video": { resolution: ["480p", "1080p"] },
+	"seedance-1.5-pro first-frame-to-video": { resolution: ["480p", "1080p"] },
+	"seedance-1.5-pro first-and-last-frame-to-video": { resolution: ["480p", "1080p"] },
+	"seedance-2 text-to-video": { resolution: ["480p", "1080p"] },
+	"seedance-2 first-frame-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2 first-and-last-frame-to-video": { resolution: ["480p", "1080p"] },
+	"seedance-2-fast text-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2-fast first-frame-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2-fast first-and-last-frame-to-video": { resolution: ["480p", "720p"] },
+	"seedance-2.5 text-to-video": { resolution: ["480p", "720p"] },
+	"veo3.1-fast text-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-lite text-to-video": { resolution: ["720p", "1080p"] },
+	"veo3.1-quality text-to-video": { resolution: ["720p", "1080p"] },
+	"wan2.5-text-to-video text-to-video": { aspect_ratio: ["832*480", "1920*1080"] },
+	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
+	"wan3.0-prime-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
+	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
+};
+
+/** The 32 video rows G16 leaves, with the reason (plan §1). */
+const unchangedVideo: Record<string, string> = {
+	"flux-3-max/image-to-video first-frame-to-video": "1080p is held or not offered",
+	"flux-3-max/image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+	"flux-3/first-last-frame-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+	"flux-3/image-to-video first-frame-to-video": "1080p is held or not offered",
+	"h3-max first-frame-to-video": "1080p is held or not offered",
+	"h3-max first-and-last-frame-to-video": "1080p is held or not offered",
+	"h3-max-turbo first-frame-to-video": "1080p is held or not offered",
+	"h3-max-turbo first-and-last-frame-to-video": "1080p is held or not offered",
+	"happy-horse text-to-video": "already at its highest tier that is not held",
+	"happy-horse-1.1 text-to-video": "already at its highest tier that is not held",
+	"kling-4.0-flash text-to-video": "already at its highest tier that is not held",
+	"kling-4.0-flash first-frame-to-video": "its one tier is sent fixed",
+	"ltx-2.5-fast text-to-video": "already at its highest tier that is not held",
+	"ltx-2.5-fast first-frame-to-video": "1080p is held or not offered",
+	"ltx-2.5-fast first-and-last-frame-to-video": "1080p is held or not offered",
+	"ltx-2.5-pro text-to-video": "already at its highest tier that is not held",
+	"ltx-2.5-pro first-frame-to-video": "1080p is held or not offered",
+	"ltx-2.5-pro first-and-last-frame-to-video": "1080p is held or not offered",
+	"seedance-2-mini text-to-video": "already at its highest tier that is not held",
+	"seedance-2-mini first-frame-to-video": "1080p is held or not offered",
+	"seedance-2-mini first-and-last-frame-to-video": "1080p is held or not offered",
+	"seedance-2.5-flash text-to-video": "already at its highest tier that is not held",
+	"seedance-2.5-flash first-frame-to-video": "1080p is held or not offered",
+	"seedance-2.5-flash first-and-last-frame-to-video": "1080p is held or not offered",
+	"veo3.1-fast first-and-last-frame-to-video": "1080p is held or not offered",
+	"veo3.1-quality first-and-last-frame-to-video": "1080p is held or not offered",
+	"wan2.7-image-to-video first-frame-to-video": "1080p is held or not offered",
+	"wan2.7-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+	"wan3.0-image-to-video first-frame-to-video": "1080p is held or not offered",
+	"wan3.0-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+	"wan3.0-prime-image-to-video first-frame-to-video": "1080p is held or not offered",
+	"wan3.0-prime-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+};
+
 /** Every row whose start G16 moves. */
-const changed = { ...changedImage };
+const changed = { ...changedImage, ...changedVideo };
 
 const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
@@ -233,5 +305,81 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 			.map(id)
 			.sort();
 		expect(moved).toEqual(Object.keys(changed).sort());
+	});
+});
+
+const video = built.rows.filter((row) => !isImage(row));
+const videoBefore = before.rows.filter((row) => !isImage(row));
+
+describe("G16 T4: video rows start on their largest offered tier", () => {
+	test("exactly the 29 listed video rows change, each as listed; the 32 others keep their start", () => {
+		expect(video).toHaveLength(61);
+		expect(Object.keys(changedVideo)).toHaveLength(29);
+		expect(Object.keys(unchangedVideo)).toHaveLength(32);
+		for (const row of video) {
+			const was = videoBefore.find((other) => id(other) === id(row));
+			const now = preselects(row.fields);
+			const then = preselects(was?.fields ?? []);
+			const moved = Object.fromEntries(
+				Object.keys(now)
+					.filter((wire) => now[wire] !== then[wire])
+					.map((wire) => [wire, [then[wire], now[wire]]]),
+			);
+			if (Object.hasOwn(changedVideo, id(row)))
+				expect([id(row), moved]).toEqual([id(row), changedVideo[id(row)]]);
+			else
+				expect([id(row), moved, Object.hasOwn(unchangedVideo, id(row))]).toEqual([
+					id(row),
+					{},
+					true,
+				]);
+		}
+	});
+
+	test("each video start is an offered cell at its largest offered tier, never a held one", () => {
+		for (const row of video) {
+			const tier = tierField(row.fields);
+			if (!row.cells?.fields.length || !tier) continue;
+			const start = preselects(row.fields) as Record<string, Json>;
+			const cell = { ...row.fixed, ...start };
+			const same = (a: Record<string, unknown>) =>
+				row.cells?.fields.every(
+					(wire) => String(a[wire]).toLowerCase() === String(cell[wire]).toLowerCase(),
+				);
+			expect([id(row), row.cells.offered.some(same)]).toEqual([id(row), true]);
+			expect([id(row), row.cells.held.some(({ cell: held }) => same(held))]).toEqual([
+				id(row),
+				false,
+			]);
+			const offered = row.cells.offered
+				.map((offer) => tierRank(offer[tier.wire])?.rank ?? 0)
+				.reduce((most, rank) => Math.max(most, rank), 0);
+			expect([id(row), tierRank(start[tier.wire])?.rank]).toEqual([id(row), offered]);
+		}
+	});
+
+	test("no input-following frame key starts at 1080p; seedance-2-fast stays within 480p and 720p", () => {
+		for (const row of video.filter((entry) => entry.following))
+			expect([id(row), preselects(row.fields).resolution]).not.toEqual([id(row), "1080p"]);
+		for (const row of video.filter(({ key }) => key.model === "seedance-2-fast"))
+			expect(["480p", "720p"]).toContain(preselects(row.fields).resolution as string);
+	});
+
+	test("seedance-2's first and last frames start at 1080p and 1:1", () => {
+		const flf = video.find((row) => id(row) === "seedance-2 first-and-last-frame-to-video");
+		expect(preselects(flf?.fields ?? [])).toMatchObject({
+			resolution: "1080p",
+			aspect_ratio: "1:1",
+		});
+	});
+
+	test("a frame key with no tier field keeps its starting cell", () => {
+		// kling-4.0-flash's starting frame sends its one tier fixed, so G8's start stands.
+		const key = "kling-4.0-flash first-frame-to-video";
+		const now = video.find((row) => id(row) === key);
+		const then = videoBefore.find((row) => id(row) === key);
+		expect(now && tierField(now.fields)).toBeUndefined();
+		expect(now?.fixed).toEqual({ resolution: "720p" });
+		expect(now?.fields).toEqual(then?.fields);
 	});
 });

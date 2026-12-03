@@ -90,8 +90,8 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	test.setTimeout(120_000);
 	const studio = await pricedStudio(page, "cached");
 	try {
-		// The composer starts on 720p, one request.
-		const perRequest = credits(bundled.rates["veo3.1-fast"].table["720p"]);
+		// The composer starts on 1080p, one request.
+		const perRequest = credits(bundled.rates["veo3.1-fast"].table["1080p"]);
 		await chooseVideo(page, studio.origin, "veo3.1-fast");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
@@ -127,6 +127,8 @@ test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipp
 	const studio = await pricedStudio(page, "shipped");
 	try {
 		await chooseVideo(page, studio.origin, "seedance-2");
+		// The row opens at 1080p (G16); this quote is 480p's.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("480p");
 		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("5");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");

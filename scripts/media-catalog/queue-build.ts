@@ -91,20 +91,31 @@ export function shippedRow({ schemas, references, ...built }: BuiltQueueRow): Qu
 
 /**
  * Starts a row's tier field on its largest eligible tier (G16): the first of `largestOffered`'s
- * candidates, over the row's own combinations and verified cells, whose request `validates`.
- * When none does, the preselects stay as they were.
+ * candidates, over the row's own combinations, verified cells and, on a video row, its offered
+ * cells, whose request `validates`. When none does, the preselects stay as they were.
  */
 export function startLargest(
 	fields: readonly QueueField[],
 	combinations: readonly QueueCombination[],
 	verified: Readonly<Record<string, VerifiedTiers>>,
 	validates: () => boolean,
+	cells?: OfferedCells,
 ) {
+	// A video row ranks its offered cells, never a held one, over the fields it sends as options.
+	const wires = cells?.fields.filter((wire) => fields.some((item) => item.wire === wire)) ?? [];
 	const ranked = {
 		fields: fields.map((item) =>
 			Object.hasOwn(verified, item.wire) ? { ...item, verified: verified[item.wire] } : item,
 		),
 		combinations,
+		...(cells && {
+			cells: {
+				fields: wires,
+				offered: cells.offered.map(
+					(cell) => Object.fromEntries(wires.map((wire) => [wire, cell[wire] as Json])) as Json,
+				),
+			},
+		}),
 	};
 	const sent = fields.filter((item) => !item.optional && item.preselect !== undefined);
 	const start = Object.fromEntries(sent.map((item) => [item.wire, item.preselect as Json]));
@@ -444,7 +455,8 @@ export function queueRow(
 		else fields.push(made);
 	}
 	// A video row offers only its offered frame cells, and starts on one: a held default is never
-	// preselected, so its frame fields are sent explicitly (decision 12).
+	// preselected, so its frame fields are sent explicitly (decision 12). A row with a tier field
+	// then starts on its largest offered tier (G16) below; this cell is the fallback.
 	const cells = video ? videoCells(row, operation, records) : undefined;
 	if (cells?.fields.length) {
 		if (!cells.offered.length) return "no offered cell";
@@ -511,13 +523,15 @@ export function queueRow(
 	const combinations = (row.combinations ?? []).filter((rule) =>
 		[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
 	);
-	// An image row starts on its largest eligible tier (G16), whose request must validate.
-	if (!video && largest)
+	// A row starts on its largest eligible tier (G16), whose request must validate: an image row
+	// among its values, a video row with frame cells among those it offers.
+	if (largest && (!video || cells?.fields.length))
 		startLargest(
 			fields,
 			combinations,
 			verifiedTiers(row.model, operation, row.catalog),
 			() => invalid() === null,
+			cells,
 		);
 	const error = invalid();
 	if (error) return `the preselected request does not validate: ${error}`;
