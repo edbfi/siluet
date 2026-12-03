@@ -169,6 +169,13 @@ describe("wording", () => {
 		expect(chosenNotice("16:9", "reference 1", shape)).toBe(
 			"You chose 16:9. Reference 1 is 3000 × 2000 (3:2).",
 		);
+		// A field left out is the model default; Custom's empty size is not.
+		expect(chosenNotice(undefined, "reference 1", shape)).toBe(
+			"You chose Model default. Reference 1 is 3000 × 2000 (3:2).",
+		);
+		expect(chosenNotice("", "reference 1", shape)).toBe(
+			"You chose a custom size. Reference 1 is 3000 × 2000 (3:2).",
+		);
 		expect(matchButtonLabel("4:3", false, "reference 1", shape)).toBe(
 			"Use 4:3, closest to 3000 × 2000",
 		);

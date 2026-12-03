@@ -165,9 +165,13 @@ export function matchAnnouncement(
 		: `${sentence(label)} ${String(value)}, the closest this model offers to ${role} (${size(shape)}).`;
 }
 
-/** Why a chosen value stays: "You chose 16:9. Reference 1 is 3000 × 2000 (3:2)." */
+/**
+ * Why a chosen value stays: "You chose 16:9. Reference 1 is 3000 × 2000 (3:2)." A field left out
+ * is the model default; Custom's empty size, still to be typed, is a custom size.
+ */
 export function chosenNotice(value: Json | undefined, role: RatioRole, shape: Shape) {
-	const chosen = value === undefined || value === "" ? "Model default" : String(value);
+	const chosen =
+		value === undefined ? "Model default" : value === "" ? "a custom size" : String(value);
 	return `You chose ${chosen}. ${sentence(role)} is ${shapeLabel(shape)}.`;
 }
 
