@@ -108,6 +108,11 @@ export type QueueField = {
 	 * Kling 4.0's `{"8K": {"size": ["1:1"]}}`. Outside the contract digest.
 	 */
 	readonly verified?: VerifiedTiers;
+	/**
+	 * The value that follows reference 1 on an edit, as its schema quotes it (G15): `auto`, or
+	 * `omit` where leaving the field out does. Outside the contract digest.
+	 */
+	readonly follows?: "auto" | "omit";
 };
 
 /**

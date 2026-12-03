@@ -11,6 +11,7 @@ import {
 	unqualifiedClass,
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
+import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import {
@@ -73,16 +74,41 @@ export type BuiltQueueRow = Omit<QueueRow, "references"> & {
 };
 
 /**
+ * The follow value a reviewed note quotes for one field of a row, while the row's catalog schema
+ * keeps the digest the note is bound to (G15). A note naming a value the field does not offer, or
+ * `omit` on a required field, fails the derivation.
+ */
+function followsOf(key: QueueKey, item: QueueField, catalog: string) {
+	const note = followNotes.find(
+		(entry) =>
+			entry.model === key.model &&
+			entry.operation === key.operation &&
+			entry.field === item.wire &&
+			entry.schemaSha256 === catalog,
+	);
+	if (!note) return undefined;
+	if (note.follows === "omit" ? !item.optional : !item.values?.includes(note.follows))
+		throw new Error(`${key.model} ${item.wire} does not offer ${note.follows}.`);
+	return note.follows;
+}
+
+/**
  * The row the browser and the server read: without the fields only the deriver reads, and with
- * each tier field's verified cells (G16), which sit outside the contract digest.
+ * each tier field's verified cells (G16) and each follow value (G15), which sit outside the
+ * contract digest.
  */
 export function shippedRow({ schemas, references, ...built }: BuiltQueueRow): QueueRow {
 	const verified = verifiedTiers(built.key.model, built.key.operation, schemas.catalog);
 	const row = {
 		...built,
-		fields: built.fields.map((item) =>
-			Object.hasOwn(verified, item.wire) ? { ...item, verified: verified[item.wire] } : item,
-		),
+		fields: built.fields.map((item) => {
+			const follows = followsOf(built.key, item, schemas.catalog);
+			return {
+				...item,
+				...(Object.hasOwn(verified, item.wire) && { verified: verified[item.wire] }),
+				...(follows && { follows }),
+			};
+		}),
 	};
 	if (!references) return row;
 	const order = "promised" in references.order ? { promised: true as const } : references.order;

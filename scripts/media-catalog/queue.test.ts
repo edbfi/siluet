@@ -72,7 +72,8 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// bindings and 8 billed tiers measured 54,190 bytes, so it rose to the next KiB above them.
 	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it. G16 T0 moved
 	// the contract digests to the server's image-contracts.json: 49,364 bytes. G16 T3's verified map
-	// on kling-4.0-image's two rows brought it to 49,431 bytes.
+	// on kling-4.0-image's two rows brought it to 49,431 bytes, and G15's five follow values to
+	// 49,516 bytes.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
 });
 
@@ -85,11 +86,23 @@ test("the shipped rows leave out the schema digests, the order quote and the con
 		const { schemas, references, contract: _contract, ...rest } = built;
 		const order =
 			references && ("promised" in references.order ? { promised: true } : references.order);
-		// Kling 4.0's tier field also carries its verified cells, outside the digest (G16).
+		// Kling 4.0's tier field also carries its verified cells (G16), and five edit size fields
+		// their follow value (G15), outside the digest.
+		const follows: Record<string, string> = {
+			"ideogram-v4.5-edit": "auto",
+			"ideogram-v4.6-edit": "auto",
+			"minimax-h3-image": "auto",
+			"mai-image-2.7": "omit",
+			"mai-image-2.7-flash": "omit",
+		};
 		const fields = rest.fields.map((item) =>
 			built.key.model === "kling-4.0-image" && item.wire === "resolution"
 				? { ...item, verified: { "8K": { size: ["1:1"] } } }
-				: item,
+				: built.key.operation === "reference-image-edit" &&
+						item.wire === "size" &&
+						Object.hasOwn(follows, built.key.model)
+					? { ...item, follows: follows[built.key.model] }
+					: item,
 		);
 		expect(shipped.rows[index]).toEqual({
 			...rest,
