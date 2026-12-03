@@ -13,18 +13,19 @@ export const hintToken = (hint: ReferenceHint, slot: number) =>
 
 /**
  * What the composer shows of a row's hint: each slot's token where a bound quote promises the order,
- * otherwise the hint once without mapping it to a slot; nothing without a hint.
+ * otherwise the hint once without mapping it to a slot; nothing without a hint. The browser's rows
+ * carry the order only beside a hint.
  */
 export function hintDisplay(
 	references: {
-		readonly order: { readonly promised: true } | { readonly caveat: true };
+		readonly order?: { readonly promised: true } | { readonly caveat: true };
 		readonly hint?: ReferenceHint;
 	},
 	slots: number,
 ): { readonly slots: readonly string[] } | { readonly once: string } | null {
-	const { hint } = references;
+	const { hint, order } = references;
 	if (!hint) return null;
-	if ("promised" in references.order)
+	if (order && "promised" in order)
 		return { slots: Array.from({ length: slots }, (_, index) => hintToken(hint, index + 1)) };
 	return {
 		once: `Poyo.ai names references in the prompt as ${hintToken(hint, 1)}, ${hintToken(hint, 2)} and so on.`,

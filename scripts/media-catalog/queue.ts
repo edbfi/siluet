@@ -170,14 +170,14 @@ export function composerRow({
 		...(following && { following }),
 		// The composer offers a local file beside each frame link (G8c).
 		...(localFrames && { localFrames }),
-		// A reference row's count, order and hint (G8b); its wire and documented maximum stay on the
-		// server, and so does any unknown-price reason.
+		// A reference row's count, and its order and hint where it has a hint (G8b): the composer
+		// reads the order only beside a hint. Its wire and documented maximum stay on the server, and
+		// so does any unknown-price reason.
 		...(references && {
 			references: {
 				min: references.min,
 				max: references.max,
-				order: references.order,
-				...(references.hint && { hint: references.hint }),
+				...(references.hint && { order: references.order, hint: references.hint }),
 			},
 		}),
 	};

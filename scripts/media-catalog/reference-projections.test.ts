@@ -56,11 +56,23 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 	const browser = JSON.stringify(composer);
 	expect(browser).not.toContain('"unpriced"');
 	expect(browser).not.toContain('"quote"');
-	// The composer reads a reference row's count, order and hint; its wire stays on the server.
+	// The composer reads a reference row's count, and its order only beside a hint (`hintDisplay`
+	// reads nothing else); the wire stays on the server.
+	const hintless: string[] = [];
 	for (const row of composer.rows.filter((entry) => entry.key.operation === "reference-to-video")) {
 		const keys = Object.keys((row as { references?: object }).references ?? {});
-		expect(keys).toEqual(expect.arrayContaining(["max", "min", "order"]));
+		expect(keys).toEqual(expect.arrayContaining(["max", "min"]));
+		expect([row.key.model, keys.includes("order")]).toEqual([row.key.model, keys.includes("hint")]);
+		if (!keys.includes("hint")) hintless.push(row.key.model);
 		expect(keys).not.toContain("wire");
 		expect(keys).not.toContain("documentedMax");
 	}
+	expect(hintless.sort()).toEqual([
+		"gemini-omni-1.1-flash",
+		"gemini-omni-1.2-flash",
+		"happy-horse-1.1",
+		"wan2.7-reference-to-video",
+	]);
+	// The server keeps every row's order.
+	for (const row of references) expect(row.references).toHaveProperty("order");
 });

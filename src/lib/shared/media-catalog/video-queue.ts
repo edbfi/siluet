@@ -30,10 +30,11 @@ export type VideoComposerRow = Pick<
 	/** A frame row's slot roles in order; the wires, indexes and quotes stay on the server. */
 	readonly frames?: readonly Pick<FrameSlot, "role">[];
 	/**
-	 * A reference row's offered count, order and prompt hint (G8b); the wire and the documented
-	 * maximum stay on the server.
+	 * A reference row's offered count, and its order and prompt hint where it has a hint (G8b); the
+	 * wire and the documented maximum stay on the server.
 	 */
-	readonly references?: Pick<QueueReferences, "min" | "max" | "order" | "hint">;
+	readonly references?: Pick<QueueReferences, "min" | "max" | "hint"> &
+		Partial<Pick<QueueReferences, "order">>;
 };
 
 /** A projection of video rows: the pinned revision, its publication time and the rows. */

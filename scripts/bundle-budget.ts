@@ -126,6 +126,9 @@ import type { Plugin } from "vite";
  * composer reads every field they ship, so the budget rose to 674 KiB. Its four closed-absent
  * reference rows (Gemini Omni 1.1 and 1.2 Flash, Kling 4.0 Flash and Seedance 2.5 Flash) measured
  * 690,992 bytes, 816 over it; the composer reads every field they ship, so it rose to 677 KiB.
+ * Its review fixes leave `references.order` out of the four reference rows without a hint (Gemini
+ * Omni 1.1 and 1.2 Flash, Happy Horse 1.1 and Wan 2.7), since the composer reads it only beside a
+ * hint: 690,925 bytes on 2026-12-03, 2,323 under it, so the budget stayed.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

@@ -37,5 +37,7 @@ describe("a reference row's prompt hint (G8b)", () => {
 	test("a row without a hint shows none", () => {
 		expect(hintDisplay({ order: { caveat: true } }, 4)).toBeNull();
 		expect(hintDisplay({ order: { promised: true } }, 4)).toBeNull();
+		// The browser's hint-less rows carry no order at all.
+		expect(hintDisplay({}, 4)).toBeNull();
 	});
 });
