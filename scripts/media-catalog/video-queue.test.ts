@@ -52,13 +52,14 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("39 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
+	test("42 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		expect(Object.keys(modelPages)).toHaveLength(27);
-		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs).
-		expect(entries).toHaveLength(39);
+		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
+		// and G8b the three Wan reference IDs.
+		expect(entries).toHaveLength(42);
 		expect(notes).toHaveLength(32);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
@@ -68,7 +69,8 @@ describe("one output per request: per-row model-page evidence", () => {
 				problems: [],
 			});
 			expect(pages[url]?.outputSchema?.frames ?? []).toEqual([]);
-			// H3 Max's text keeps its shipped path, and a frame-only ID takes frame notes alone.
+			// H3 Max's text keeps its shipped path, and a frame-only or reference-only ID takes its own
+			// mode's notes alone.
 			if (model === "h3-max" || !row(model).operations.includes("text-to-video")) {
 				expect(notes.some((note) => note.model === model)).toBe(false);
 				continue;
@@ -81,10 +83,11 @@ describe("one output per request: per-row model-page evidence", () => {
 			expect(row(model).counts?.["text-to-video"]).toBeNull();
 		}
 	});
-	test("h3-max keeps its shipped text path; its frame operations derive with their own notes (G8)", () => {
+	test("h3-max keeps its shipped text path; its frame and reference operations derive with their own notes (G8, G8b)", () => {
 		expect(row("h3-max").counts).toEqual({
 			"first-frame-to-video": null,
 			"first-and-last-frame-to-video": null,
+			"reference-to-video": null,
 		});
 		expect(row("h3-max").outputPending).toBeUndefined();
 		expect(pages[modelPageUrl("minimax-h3-max")]?.outputs["h3-max"]).toBeDefined();
@@ -93,7 +96,7 @@ describe("one output per request: per-row model-page evidence", () => {
 				.filter((note) => note.model === "h3-max")
 				.map(({ operation }) => operation)
 				.sort(),
-		).toEqual(["first-and-last-frame-to-video", "first-frame-to-video"]);
+		).toEqual(["first-and-last-frame-to-video", "first-frame-to-video", "reference-to-video"]);
 	});
 	test("a changed page, a note without shape or a failed or stale verdict leaves the row pending", () => {
 		const url = modelPageUrl("wan-3-0");

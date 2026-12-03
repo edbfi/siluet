@@ -1,5 +1,5 @@
 // Whether a Poyo.ai model page (`https://poyo.ai/models/<slug>/llms.txt`) states one output shape
-// for text-to-video (catalog engine spec, "A model page's result example"). A page's example from
+// for text-to-video, the frame modes or reference mode (catalog engine spec, "A model page's result example"). A page's example from
 // another mode counts only when the page has one model-level Output Schema, no output shape that
 // varies by mode, and no text-mode prose promising several outputs. The binding step records this
 // verdict beside the page's hash, and drift re-checks it on every mirrored page.
@@ -26,6 +26,10 @@ const textMode = /text-to-video|text input|from text/i;
 // The frame modes' prose (G8): a sentence about image input or a starting or ending frame.
 const frameMode =
 	/image-to-video|first[ -]frame|last[ -]frame|starting frame|start frame|ending frame|end frame|image input|from an image|frame mode|image mode/i;
+// Reference mode's prose (G8b): a sentence about references or reference-to-video.
+const referenceMode = /reference/i;
+const modeProse = { text: textMode, frames: frameMode, reference: referenceMode } as const;
+const modeNames = { text: "text", frames: "frame", reference: "reference" } as const;
 // A count above one: "up to 4 videos", "two outputs", "multiple files", "a batch of".
 const several =
 	/\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:videos|outputs|files)\b|\bbatch of\b/i;
@@ -44,11 +48,14 @@ function oneVideo(section: string) {
 /**
  * One problem per condition the body fails: more or fewer than one model-level Output Schema, an
  * output shape that varies by mode, an example response whose `files` array is not one video, or a
- * sentence of the mode's own prose (text-to-video, or the frame modes from G8) promising several
- * outputs. The last check is lexical: it sees a contradiction within one sentence, not one spread
- * across sentences.
+ * sentence of the mode's own prose (text-to-video, the frame modes from G8, or reference mode from
+ * G8b) promising several outputs. The last check is lexical: it sees a contradiction within one
+ * sentence, not one spread across sentences.
  */
-export function outputSchemaProblems(body: string, mode: "text" | "frames" = "text"): string[] {
+export function outputSchemaProblems(
+	body: string,
+	mode: "text" | "frames" | "reference" = "text",
+): string[] {
 	const problems: string[] = [];
 	const count = body.split("\n").filter((line) => outputHeading.test(line)).length;
 	if (count !== 1)
@@ -65,13 +72,10 @@ export function outputSchemaProblems(body: string, mode: "text" | "frames" = "te
 		problems.push("the example response's files array holds other than one video");
 	const sentences = prose(body)
 		.split(/(?<=[.!?])\s+|\n+/)
-		.filter(
-			(sentence) =>
-				(mode === "text" ? textMode : frameMode).test(sentence) && several.test(sentence),
-		);
+		.filter((sentence) => modeProse[mode].test(sentence) && several.test(sentence));
 	if (sentences.length)
 		problems.push(
-			`${mode === "text" ? "text" : "frame"}-mode prose promises several outputs: ${JSON.stringify(sentences[0].trim())}`,
+			`${modeNames[mode]}-mode prose promises several outputs: ${JSON.stringify(sentences[0].trim())}`,
 		);
 	return problems;
 }

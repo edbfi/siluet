@@ -23,9 +23,14 @@ const containerNames: Record<string, string> = { webm: "WebM" };
 export const holdSentences = {
 	frame: "Poyo.ai does not document this model's video frame size",
 	save: "Poyo.ai documents no maximum duration for Save",
-	/** Gallery saves MP4 alone (D6), so a model page's example in another container holds the key. */
+	/**
+	 * Gallery saves MP4 alone (D6), so a model page's example in another container holds the key, and
+	 * so does an example that names no file (G8b: `vidu-q4`'s held page).
+	 */
 	output: (container: string) =>
-		`Poyo.ai's example output for this model is ${containerNames[container] ?? container.toUpperCase()}, which Gallery cannot save yet`,
+		container === "none"
+			? "Poyo.ai's example output for this model names no file"
+			: `Poyo.ai's example output for this model is ${containerNames[container] ?? container.toUpperCase()}, which Gallery cannot save yet`,
 } as const;
 /**
  * The classes G7 qualifies after T2: boolean and optional `seed` (T8) and free text (T9). They

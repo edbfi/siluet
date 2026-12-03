@@ -48,6 +48,15 @@ export type WatchedPage = {
 	url: string;
 	sha256: string;
 	note: string;
+	/**
+	 * A model page's recorded Output Schema problems per mode (G8b): drift reports only a problem
+	 * that differs from them, so a held page or a recorded reference-mode problem stays quiet.
+	 */
+	verdict?: {
+		problems: readonly string[];
+		frames?: readonly string[];
+		references?: readonly string[];
+	};
 };
 /** What a re-pin recorded: the source record, the committed projections and the watched pages. */
 export type Baseline = {
@@ -99,6 +108,16 @@ export function committedBaseline(): Baseline {
 			kind: new URL(page.url).host === "poyo.ai" ? "poyo-model" : "rest",
 			url: page.url,
 			sha256: page.sha256,
+			...("outputSchema" in page &&
+				page.outputSchema && {
+					verdict: {
+						problems: page.outputSchema.problems,
+						...("frames" in page.outputSchema && { frames: page.outputSchema.frames }),
+						...("references" in page.outputSchema && {
+							references: page.outputSchema.references,
+						}),
+					},
+				}),
 			note: [
 				// A page read only for one-output evidence has no question-10 fields.
 				...(Object.keys(page.silent).length
@@ -149,6 +168,26 @@ export function committedBaseline(): Baseline {
 				// A page's words that a frame mode follows its starting frame (G8).
 				...("following" in page && page.following
 					? [`following: ${Object.keys(page.following).join(", ")}`]
+					: []),
+				// A page's words a video reference note quotes (G8b).
+				...("references" in page && page.references
+					? [
+							`references: ${Object.entries(page.references)
+								.flatMap(([model, wires]) => Object.keys(wires).map((wire) => `${model} ${wire}`))
+								.join(", ")}`,
+						]
+					: []),
+				// A held page's example, which names no file (G8b).
+				...("examples" in page && page.examples
+					? [
+							`held example: ${Object.entries(page.examples)
+								.flatMap(([model, operations]) =>
+									Object.entries(operations).map(
+										([operation, container]) => `${model} ${operation} ${container}`,
+									),
+								)
+								.join(", ")}`,
+						]
 					: []),
 				// A page's frame-mode example that binds an explicit ratio to the mode (G8).
 				...("ratios" in page && page.ratios
@@ -548,15 +587,25 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 				detail: `sha256 ${short(page.sha256)} → ${short(sha256(text))}; reviewed for ${page.note}`,
 			});
 		// A model page must still meet the one-output conditions, even at an unchanged hash, for
-		// text-to-video and, where its rows bind frame operations, for the frame modes' prose (G8).
-		if (text !== undefined && page.kind === "poyo-model")
-			for (const problem of new Set([
-				...outputSchemaProblems(text),
-				...(/first-(?:and-last-)?frame-to-video/.test(page.note)
-					? outputSchemaProblems(text, "frames")
+		// text-to-video and, where its rows bind them, the frame modes' (G8) and reference mode's
+		// (G8b) prose. A problem its recorded verdict already names stays quiet (G8b): a held page,
+		// or a reference-mode sentence on a page whose reference keys are held.
+		if (text !== undefined && page.kind === "poyo-model") {
+			const recorded = page.verdict;
+			const modes = [
+				["text", recorded?.problems ?? []],
+				...((recorded ? recorded.frames : /first-(?:and-last-)?frame-to-video/.test(page.note))
+					? [["frames", recorded?.frames ?? []] as const]
 					: []),
-			]))
+				...(recorded?.references ? [["reference", recorded.references] as const] : []),
+			] as const;
+			const found = new Set<string>();
+			for (const [mode, known] of modes)
+				for (const problem of outputSchemaProblems(text, mode))
+					if (!known.includes(problem)) found.add(problem);
+			for (const problem of found)
 				findings.push({ source, change: "changed", subject: page.url, detail: problem });
+		}
 	}
 
 	return {

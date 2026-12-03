@@ -180,6 +180,7 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
 	"first-frame-to-video": "Animate a still",
 	"first-and-last-frame-to-video": "First and last frame",
+	"reference-to-video": "Guide with reference images",
 };
 const poyoRoute = "POST /api/generate/submit" as const;
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).

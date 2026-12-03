@@ -47,8 +47,8 @@ export function qualifiedClasses(
  * The option classes the Poyo.ai video family has qualified: `h3-max`'s prompt, enums and integer
  * `duration`, `wan3.0-text-to-video`'s boolean (`audio`) and optional integer `seed`, and
  * `wan2.5-text-to-video`'s free text under the 4,000-byte envelope (G7), plus each class a
- * registered video representative names, such as `h3-max`'s `frames` (G8). A row that sends any
- * other class stays pending.
+ * registered video representative names, such as `h3-max`'s `frames` (G8) and, once a reference
+ * operation registers it, `image references` (G8b). A row that sends any other class stays pending.
  */
 export function videoQualifiedClasses(
 	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,

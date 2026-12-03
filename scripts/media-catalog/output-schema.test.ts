@@ -59,3 +59,16 @@ test("the frame modes read their own prose (G8): several outputs for image input
 	]);
 	expect(outputSchemaProblems(modelPage, "frames")).toEqual([]);
 });
+
+test("reference mode reads its own prose (G8b): several outputs in a reference sentence fail it alone", () => {
+	const body = modelPage.replace(
+		"### Output Schema",
+		"Reference to video returns up to 4 videos per request.\n\n### Output Schema",
+	);
+	expect(outputSchemaProblems(body)).toEqual([]);
+	expect(outputSchemaProblems(body, "frames")).toEqual([]);
+	expect(outputSchemaProblems(body, "reference")).toEqual([
+		'reference-mode prose promises several outputs: "Reference to video returns up to 4 videos per request."',
+	]);
+	expect(outputSchemaProblems(modelPage, "reference")).toEqual([]);
+});

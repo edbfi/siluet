@@ -2,8 +2,10 @@
 // against. A changed schema makes it stale: the construct it replaced is uncovered again, and
 // the override no longer narrows the row. Overrides may only narrow.
 import { galleryImageLimits } from "../gallery/limits";
+import type { ReferenceHint } from "../video-studio/poyo-references";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
 import type { ValueMatch } from "./queue-row";
+import { videoReferenceNotes } from "./reference-notes";
 import type { Body, DisputedCombination, ReviewedRule } from "./schema";
 import videoNotes from "./video-output-notes.json";
 import { videoExclusions, videoOverrides, videoRules } from "./video-rules";
@@ -1606,19 +1608,31 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 ];
 
 /**
- * A reviewed reading of one edit row's `image_urls` description: its documented maximum where no
- * `maxItems` states it, or a promise that the references are used in order. It binds its source,
- * that source's schema digest, the model and the operation; the quote must stand in that
- * source's `image_urls` description. Any other note is stale and derivation fails.
+ * A reviewed reading of one row's references: on an edit, its `image_urls` description's documented
+ * maximum where no `maxItems` states it, or a promise that the references are used in order; on a
+ * video reference mode (G8b), that `reference_image_urls` are its ordered image references, with
+ * the documented maximum, the order promise and the prompt's naming hint where its sources give
+ * them. It binds its source, that source's schema digest, the model and the operation; the quote
+ * must stand in that source's description of the wire, or of the field `quoteAt` names. A video
+ * note may also bind a page's words at the page's reviewed SHA-256, as page-reviews.json records
+ * them under `references`; where the schema describes the wire not at all, the page alone carries
+ * the note. A promised order is the page's quote where the note binds a page, else its own, and a
+ * hint's first token must stand in one of them. Any other note is stale and derivation fails.
  */
 export type ReferenceNote = {
 	readonly source: "catalog" | "rest";
 	readonly schemaSha256: string;
 	readonly model: string;
 	readonly operation: string;
+	/** The wire the note reads; an edit's `image_urls` when absent. */
+	readonly wire?: "image_urls" | "reference_image_urls";
+	/** The top-level field whose description holds the quote, where it is not the wire's own. */
+	readonly quoteAt?: string;
 	readonly quote: string;
 	readonly documentedMax?: number;
 	readonly order?: true;
+	readonly hint?: ReferenceHint;
+	readonly page?: { readonly url: string; readonly sha256: string; readonly quote: string };
 };
 
 const kleinOrder = "Reference images in prompt order";
@@ -1679,6 +1693,7 @@ export const reviewedReferenceNotes: readonly ReferenceNote[] = [
 			documentedMax: 14,
 		}),
 	),
+	...videoReferenceNotes,
 ];
 
 /**

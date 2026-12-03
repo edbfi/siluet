@@ -382,6 +382,26 @@ function tablePrice(row: BindingRow) {
 export const framesClass = "frames";
 /** The class that lets a queued frame operation's slots take local JPEG or PNG files (G8c). */
 export const localFramesClass = "local frames";
+/** The class a reference operation's inputs need: 1–10 ordered public URLs in its wire (G8b). */
+export const imageReferencesClass = "image references";
+
+/**
+ * Why a reference operation cannot queue, or null (G8b): a reference role no note quotes, the
+ * `image references` class not yet qualified, or no offered cell. A reference row has frame fields,
+ * so unlike a frame row an empty offer alone refuses it. Other operations take none of these.
+ */
+export function referenceRefusal(
+	row: DerivedRow,
+	operation: QueueOperation,
+	classes: readonly string[],
+	records?: FrameRecords,
+) {
+	if (operation !== "reference-to-video") return null;
+	if (!row.references) return "reference role not quoted";
+	if (!classes.includes(imageReferencesClass)) return unqualifiedClass(imageReferencesClass);
+	if (!videoCells(row, operation, records).offered.length) return "no offered cell";
+	return null;
+}
 
 /**
  * Why a frame operation cannot queue, before its references are read, or null (G8): a role its
@@ -431,7 +451,9 @@ export function queueRow(
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
-	const frame = frameRefusal(row, operation, classes, records);
+	const frame =
+		frameRefusal(row, operation, classes, records) ??
+		referenceRefusal(row, operation, classes, records);
 	if (frame) return frame;
 	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
 	// slots instead; any other operation sends its own references.
@@ -517,9 +539,10 @@ export function queueRow(
 							fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
 						),
 						...fixed,
-						...(length && {
-							image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
-						}),
+						...(length &&
+							references && {
+								[references.wire]: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
+							}),
 						...(extra && {
 							reference_image_urls: Array.from({ length: extra }, (_, index) =>
 								slotPlaceholder(length + index + 1),

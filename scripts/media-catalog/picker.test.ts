@@ -215,3 +215,18 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1).
 	expect(reviewOnly).toHaveLength(31);
 });
+
+test("a reference operation's refusals read plainly (G8b)", () => {
+	const h3 = rows.find((row) => row.model === "h3-max");
+	if (!h3) throw new Error("h3-max");
+	const only = { ...h3, operations: ["reference-to-video"] };
+	const refused = (reason: string) =>
+		reviewOnlyReason(only, [{ model: "h3-max", operation: "reference-to-video", reason }]);
+	// The image references class is G8b's own: the slice reason, not "options are not qualified".
+	expect(refused("class not yet qualified: image references")).toBe(
+		"Poyo.ai image references are not verified yet (G8b)",
+	);
+	expect(refused("reference role not quoted")).toBe(
+		"Poyo.ai does not say which image each reference is",
+	);
+});

@@ -8,6 +8,7 @@ import { assignment } from "./coverage";
 import { type DerivedRow, deriveRows } from "./derive";
 import { firstHold, holds } from "./holds";
 import { type PendingQueueRow, queueProjection } from "./queue";
+import { imageReferencesClass } from "./queue-build";
 
 // What each engine slice admits, from the spec's slice table.
 const slices: Record<string, string> = {
@@ -46,6 +47,7 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 	[/^no prompt field$/, "Poyo.ai's schema has no prompt field for it"],
 	[/^role not quoted$/, "Poyo.ai does not say which frame each image sets"],
 	[/^role not quoted: one image$/, "Poyo.ai names a starting frame only beside an ending frame"],
+	[/^reference role not quoted$/, "Poyo.ai does not say which image each reference is"],
 	[/^no offered cell$/, "Poyo.ai documents no frame size Gallery can save for it"],
 	[
 		/^it offers no \S+ value Siluet can send$/,
@@ -77,9 +79,12 @@ export function reviewOnlyReason(
 		? undefined
 		: queue?.reason.match(/^class not yet qualified: (.+)$/)?.[1];
 	const video = row.media === "video";
-	if (unqualified && !row.outputPending?.[operation])
+	// The image references class is G8b's own input class: its row reads the slice's sentence.
+	const sliceClass = unqualified === imageReferencesClass;
+	if (unqualified && !sliceClass && !row.outputPending?.[operation])
 		return `its ${unqualified} options are not qualified yet (${video ? "G7" : "G4"})`;
-	const reason = ahead ?? row.outputPending?.[operation] ?? queue?.reason;
+	const reason =
+		ahead ?? row.outputPending?.[operation] ?? (sliceClass ? undefined : queue?.reason);
 	if (reason) {
 		// A frame, Save or output hold is already its plain sentence.
 		if (reason === hold) return hold;

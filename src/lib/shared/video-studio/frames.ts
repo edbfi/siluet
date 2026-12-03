@@ -524,6 +524,9 @@ const codecCells: readonly { model: string; field: string; values: readonly stri
 ];
 export const codecReason = "D6 codec: 10-bit HEVC or HDR";
 
+/** The video reference modes (G8b), whose cells need a reference-mode record. */
+const referenceOperations: readonly string[] = ["reference-to-video", "image-reference-to-video"];
+
 /** The frame-bearing fields of a video row: tier, ratio or explicit frame, and dynamic range. */
 export const frameFields = ["resolution", "aspect_ratio", "dynamic_range"] as const;
 
@@ -698,6 +701,14 @@ export function cellVerdict(
 			(entry) => entry.model === model && entry.operations.includes(operation),
 		);
 		if (!ratioNote) return unknown("no documented frame bound for image mode");
+	}
+	// A reference mode reads its cells as text does only through a record that ties its ratio to
+	// reference mode (G8b, decision 6); without one it fails closed.
+	if (referenceOperations.includes(operation)) {
+		const ratioNote = ratioNotes.some(
+			(entry) => entry.model === model && entry.operations.includes(operation),
+		);
+		if (!ratioNote) return unknown("no documented frame bound for reference mode");
 	}
 	const tier =
 		typeof cell.resolution === "string"
