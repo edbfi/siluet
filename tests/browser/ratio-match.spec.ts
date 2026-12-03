@@ -195,7 +195,9 @@ test("Custom and a typed size are the creator's: a new file keeps them and offer
 		await expect(
 			page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" }),
 		).toBeVisible();
-		// So is a typed size.
+		// So is a typed size, even typed over a matched value.
+		await page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" }).click();
+		await expect(size).toHaveValue("2:3");
 		await custom.fill("4096x2048");
 		await attach(page, 3000, 2000);
 		await expect(custom).toHaveValue("4096x2048");
@@ -240,6 +242,22 @@ test("switching models clears the match announcement", async ({ page }) => {
 		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
 		await expect(status(page)).toHaveText("");
+	});
+});
+
+test("switching operation keeps keyboard focus on Operation (WCAG 3.2.2)", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-1.5");
+		const operation = page.getByLabel("Operation", { exact: true });
+		await operation.focus();
+		await operation.selectOption("reference-image-edit");
+		await expect(operation).toHaveValue("reference-image-edit");
+		await expect(operation).toBeFocused();
+		await operation.selectOption("text-to-image");
+		await expect(operation).toHaveValue("text-to-image");
+		await expect(operation).toBeFocused();
 	});
 });
 

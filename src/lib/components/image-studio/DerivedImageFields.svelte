@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onMount } from "svelte";
 import {
 	chooseOption,
 	type DerivedDraft,
@@ -57,6 +58,7 @@ let {
 	row,
 	operations,
 	onOperation,
+	focusOperation = false,
 	connected,
 	localCopies,
 	duplicateWarning,
@@ -76,6 +78,8 @@ let {
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
 	onOperation: (operation: ImageQueueOperation) => void;
+	/** The fields remount on an operation switch; focus returns to Operation (WCAG 3.2.2). */
+	focusOperation?: boolean;
 	connected: boolean;
 	localCopies: LocalCopies;
 	duplicateWarning: string | null;
@@ -83,6 +87,10 @@ let {
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
+let operationSelect: HTMLSelectElement | undefined = $state();
+onMount(() => {
+	if (focusOperation) operationSelect?.focus();
+});
 const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
@@ -237,6 +245,7 @@ function enter(field: QueueField, text: string) {
 		<div class={[requestField, requestLabel]}>
 			<label for={`${id}-operation`}>Operation</label>
 			<select
+				bind:this={operationSelect}
 				class={requestControl}
 				id={`${id}-operation`}
 				value={row.key.operation}

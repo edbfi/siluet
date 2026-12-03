@@ -1,5 +1,5 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import DerivedImageFields from "#lib/components/image-studio/DerivedImageFields.svelte";
 import {
 	type ComposerDraft,
@@ -174,6 +174,14 @@ function switchOperation(operation: ImageQueueOperation) {
 	ratioSource = "default";
 	previewIndex = 0;
 }
+// An operation switch remounts the fields; only this switch returns focus to Operation.
+let operationFocus = $state(false);
+async function chooseOperation(operation: ImageQueueOperation) {
+	operationFocus = true;
+	switchOperation(operation);
+	await tick();
+	operationFocus = false;
+}
 const derivedRow = $derived(
 	composer.model === "derived"
 		? queueRow(composer.request.model, composer.request.operation)
@@ -345,7 +353,8 @@ $effect(() => {
 						bind:ratioSource
 						row={derivedRow}
 						operations={derivedOffered}
-						onOperation={switchOperation}
+						onOperation={chooseOperation}
+						focusOperation={operationFocus}
 						connected={data.zImageConnected}
 						{localCopies}
 						{duplicateWarning}
