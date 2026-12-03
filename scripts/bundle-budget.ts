@@ -102,12 +102,15 @@ import type { Plugin } from "vite";
  * G15's staged shape (each local copy's oriented size, read to preselect the closest ratio)
  * measured 667,754 bytes on 2026-12-03, 1,942 under it. The composer rows' remaining fields are
  * all read (`basis` and `rateKey` by the estimate, `d4` by Review), so the budget rose to 655 KiB.
+ * Its `follows` marks measured 667,829 bytes. Its matcher (the closest offered ratio, both
+ * composers' filters and the re-ranking after a choice, which the composers run on every choice)
+ * measured 670,581 bytes, 139 under it. Nothing it adds is unread, so the budget rose to 657 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 655 * 1024;
+export const clientBudgetBytes = 657 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

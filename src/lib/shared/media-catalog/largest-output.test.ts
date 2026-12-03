@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
 	largestOffered,
 	nearestTier,
@@ -202,5 +203,13 @@ describe("nearestTier", () => {
 		const mixed = enumField("size", ["2K", "4K", "1:1", "16:9"]);
 		expect(nearestTier(mixed, "16:9", () => true)).toBeUndefined();
 		expect(nearestTier(field, "4K", () => false)).toBeUndefined();
+	});
+});
+
+describe("ties (G15)", () => {
+	test("largest-output ranks ties by the same rule as the ratio matcher", () => {
+		const source = readFileSync(new URL("./largest-output.ts", import.meta.url), "utf8");
+		expect(source).toContain('import { sameDistance } from "./ratio-match"');
+		expect(source).not.toMatch(/const tolerance/);
 	});
 });

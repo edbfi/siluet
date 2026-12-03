@@ -5,8 +5,9 @@
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
-import { nearestTier, tierField } from "../media-catalog/largest-output";
+import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
 import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
+import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
@@ -280,6 +281,7 @@ export function chooseVideoOption(
 	options: Readonly<Record<string, Value>>,
 	wire: string,
 	value: Value,
+	match?: { readonly wire: string; readonly shape: Shape },
 ) {
 	const next: Record<string, Value> = { ...options, [wire]: value };
 	const changes: VideoReset[] = [];
@@ -299,7 +301,18 @@ export function chooseVideoOption(
 		const to = pick(field, (candidate) => !refusedBeside(row, next, field.wire, candidate));
 		if (to !== undefined) move(field.wire, to as Value);
 	}
-	if (offersCell(row.cells, next)) return { options: next, changes };
+	// A matched ratio follows the starting frame at the new options (G15), before the cell check,
+	// so an already-offered cell is matched again too; any change to it is one entry.
+	const rematch = match && match.wire !== wire;
+	if (rematch) {
+		const target = videoRatioFor(row, next, match.shape);
+		if (target !== null) next[match.wire] = target;
+	}
+	const done = () =>
+		rematch
+			? { options: next, changes: oneVideoChange(changes, options, next, match.wire) }
+			: { options: next, changes };
+	if (offersCell(row.cells, next)) return done();
 	for (const field of row.fields.filter(
 		(candidate) => candidate.wire !== wire && frameFields(row).includes(candidate.wire),
 	)) {
@@ -310,5 +323,47 @@ export function chooseVideoOption(
 		move(field.wire, to as Value);
 		break;
 	}
-	return { options: next, changes };
+	return done();
+}
+
+/** The changes with every move of `field` folded into one, from its original value; none if equal. */
+function oneVideoChange(
+	changes: readonly VideoReset[],
+	options: Readonly<Record<string, Value>>,
+	next: Readonly<Record<string, Value>>,
+	field: string,
+): VideoReset[] {
+	const at = changes.findIndex((change) => change.wire === field);
+	const rest = changes.filter((change) => change.wire !== field);
+	if (options[field] === next[field]) return rest;
+	rest.splice(at < 0 ? rest.length : at, 0, { wire: field, from: options[field], to: next[field] });
+	return rest;
+}
+
+/** The values that follow the input where a frame row offers them (S:312, decision 1). */
+const followValues = ["auto", "adaptive"];
+
+/**
+ * The aspect ratio a frame row takes for the starting frame's shape (G15): an offered `auto` or
+ * `adaptive`, which a frame row offers only where its source quotes that it follows the input,
+ * else the closest offered ratio among the cells offered at the current resolution. Null for an
+ * unknown shape, a row without a ratio, a tier with a verified entry, or no candidate.
+ */
+export function videoRatioFor(
+	row: VideoComposerRow,
+	options: Readonly<Record<string, Value>>,
+	shape: Shape | null | undefined,
+): Value | null {
+	const field = row.fields.find((item) => item.wire === "aspect_ratio" && item.kind === "enum");
+	if (!field || knownRatio(shape) === null) return null;
+	if (verifiedRatio(row.fields, options, field.wire)) return null;
+	const passes = (candidate: unknown) =>
+		selectableValue(row, options, field.wire, candidate as Value) &&
+		chooseVideoOption(row, options, field.wire, candidate as Value).changes.length === 0;
+	const follow = followValues.find(
+		(candidate) => field.values?.includes(candidate) && passes(candidate),
+	);
+	if (follow) return follow;
+	const value = closestValue(field.values ?? [], shape, field.preselect, passes);
+	return value === undefined ? null : (value as Value);
 }

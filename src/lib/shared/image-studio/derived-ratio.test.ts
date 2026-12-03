@@ -1,0 +1,138 @@
+// G15: the image edit's shape field follows reference 1, through the same filter `chooseOption`
+// applies, and stays matched after other choices.
+import { expect, test } from "bun:test";
+import { queueRowFor } from "../media-catalog/image-queue";
+import type { ImageQueueRow } from "../media-catalog/queue-row";
+import { chooseOption, createDerivedDraft, ratioFor } from "./derived";
+
+const edit = (model: string) => {
+	const row = queueRowFor({
+		provider: "poyo",
+		model,
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	});
+	if (!row) throw new Error(`${model} has no edit row`);
+	return row;
+};
+const start = (row: ImageQueueRow) => createDerivedDraft(row).options;
+const match = (model: string, width: number, height: number, options?: Record<string, never>) => {
+	const row = edit(model);
+	return ratioFor(row, options ?? start(row), { width, height })?.value;
+};
+
+test("the closest offered ratio at each row's selected tier", () => {
+	const cases: [string, number, number, string][] = [
+		["nano-banana-2-edit", 3000, 2000, "3:2"],
+		["gpt-image-1.5-edit", 3000, 2000, "1536x1024"],
+		["nano-banana-2-edit", 2000, 3000, "2:3"],
+		["gpt-image-1.5-edit", 2000, 3000, "1024x1536"],
+		["nano-banana-2-edit", 2048, 2048, "1:1"],
+		["nano-banana-2-edit", 6000, 1500, "21:9"],
+		["grok-imagine-image-2.0", 6000, 1500, "16:9"],
+		["grok-imagine-image-2.0", 3024, 4032, "2:3"],
+		["gpt-image-1.5-edit", 3024, 4032, "1024x1536"],
+		["nano-banana-2-edit", 1080, 1350, "4:5"],
+		["grok-imagine-image-2.0", 1080, 1350, "2:3"],
+	];
+	for (const [model, width, height, expected] of cases)
+		expect({ model, width, height, value: match(model, width, height) }).toEqual({
+			model,
+			width,
+			height,
+			value: expected,
+		});
+});
+
+test("gpt-image-2-edit at 4K never yields 3:2, because chooseOption is the filter", () => {
+	const row = edit("gpt-image-2-edit");
+	expect(start(row).resolution).toBe("4K");
+	// 3:2 would move 4K down to 2K; only 16:9, 9:16 and 21:9 keep 4K.
+	expect(ratioFor(row, start(row), { width: 3000, height: 2000 })?.value).toBe("16:9");
+	expect(
+		ratioFor(row, { ...start(row), resolution: "2K" }, { width: 3000, height: 2000 })?.value,
+	).toBe("3:2");
+});
+
+test("a follow value keeps its value; an undocumented auto loses only when the shape is known", () => {
+	expect(match("minimax-h3-image", 3000, 2000)).toBe("auto");
+	expect(match("ideogram-v4.6-edit", 3000, 2000)).toBe("auto");
+	const mai = ratioFor(edit("mai-image-2.7"), start(edit("mai-image-2.7")), {
+		width: 3,
+		height: 2,
+	});
+	expect(mai).toEqual({ wire: "size", value: undefined, matched: true });
+	// Undocumented auto: nano-banana-pro-edit starts on it and moves to the closest when known.
+	expect(start(edit("nano-banana-pro-edit")).size).toBe("auto");
+	expect(match("nano-banana-pro-edit", 3000, 2000)).toBe("3:2");
+	expect(
+		ratioFor(edit("nano-banana-pro-edit"), start(edit("nano-banana-pro-edit")), null),
+	).toBeNull();
+});
+
+test("matching is skipped while the size holds a tier or the tier has a verified entry", () => {
+	// Seedream 4.5 and 5.0 Lite start on their 4K and 3K size tiers.
+	expect(match("seedream-4.5-edit", 3000, 2000)).toBeUndefined();
+	expect(match("seedream-5.0-lite-edit", 3000, 2000)).toBeUndefined();
+	// Kling 4.0 at 8K returns to its verified 1:1, without matching.
+	const kling = edit("kling-4.0-image");
+	expect(ratioFor(kling, { resolution: "8K", size: "3:2" }, { width: 3000, height: 2000 })).toEqual(
+		{
+			wire: "size",
+			value: "1:1",
+			matched: false,
+		},
+	);
+	expect(ratioFor(kling, { resolution: "4K", size: "1:1" }, { width: 3000, height: 2000 })).toEqual(
+		{
+			wire: "size",
+			value: "3:2",
+			matched: true,
+		},
+	);
+});
+
+test("with match, a re-rank or a cascade on the matched field is one change, from the original value", () => {
+	const kling = edit("kling-4.0-image");
+	const shape = { width: 3000, height: 2000 };
+	const at4k = { resolution: "4K", size: "3:2" };
+	// To 8K: the verified 1:1, announced once.
+	const up = chooseOption(kling, at4k, "resolution", "8K", { wire: "size", shape });
+	expect(up.options).toEqual({ resolution: "8K", size: "1:1" });
+	expect(up.changes).toEqual([
+		{ wire: "size", from: "3:2", to: "1:1", because: { wire: "resolution", value: "8K" } },
+	]);
+	// Back to 4K: matched again.
+	const down = chooseOption(kling, up.options, "resolution", "4K", { wire: "size", shape });
+	expect(down.options).toEqual({ resolution: "4K", size: "3:2" });
+	expect(down.changes).toHaveLength(1);
+	// Nothing moves: no entry.
+	expect(chooseOption(kling, at4k, "resolution", "2K", { wire: "size", shape }).changes).toEqual(
+		[],
+	);
+	// Without match, today's behaviour.
+	expect(chooseOption(kling, at4k, "resolution", "8K").options).toEqual({
+		resolution: "8K",
+		size: "3:2",
+	});
+});
+
+test("a cascade that refuses the matched value moves to the next closest, as one entry", () => {
+	const fixture = {
+		...edit("nano-banana-2-edit"),
+		combinations: [{ when: { resolution: "2K" }, refuses: { size: ["3:2"] } }],
+	} as ImageQueueRow;
+	const shape = { width: 3000, height: 2000 };
+	const chosen = chooseOption(fixture, { resolution: "4K", size: "3:2" }, "resolution", "2K", {
+		wire: "size",
+		shape,
+	});
+	expect(chosen.options).toEqual({ resolution: "2K", size: "4:3" });
+	expect(chosen.changes).toEqual([
+		{ wire: "size", from: "3:2", to: "4:3", because: { wire: "resolution", value: "2K" } },
+	]);
+	// Without match the first allowed value takes it, as before.
+	expect(
+		chooseOption(fixture, { resolution: "4K", size: "3:2" }, "resolution", "2K").options.size,
+	).toBe("1:1");
+});

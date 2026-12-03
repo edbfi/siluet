@@ -5,13 +5,14 @@
 // the serialized body against both pinned schemas.
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
 import { canonicalSize, customSizeError, isCustomSizeMatch } from "../media-catalog/custom-size";
-import { nearestTier, tierField } from "../media-catalog/largest-output";
+import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
 	QueueField,
 	ValueMatch,
 } from "../media-catalog/queue-row";
+import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
 import {
 	capitalised,
@@ -352,19 +353,24 @@ export type ResetChange = {
 	readonly because: { readonly wire: string; readonly value: Json };
 };
 
+/** A matched shape field and the shape it follows (G15). */
+export type RatioMatch = { readonly wire: string; readonly shape: Shape };
+
 /**
  * Options after one choice, with every other field the choice refuses moved to its first value
  * that no applying combination refuses, or left out when it is optional. Poyo.ai's own page does
  * this: picking size auto resets a prior 2K to 1K. A tier field moves to its nearest allowed tier
  * instead, a tie going up (G16): 1:1 moves 4K to 2K. A reset can refuse a further field in turn
  * (transparent moves jpeg to png, and png leaves out compression), so resets cascade from every
- * field changed so far, never back onto the field just chosen.
+ * field changed so far, never back onto the field just chosen. With `match`, a matched shape
+ * field is then matched again to the new options (G15), and any change to it is one entry.
  */
 export function chooseOption(
 	row: ImageQueueRow,
 	options: Readonly<Record<string, Json>>,
 	wire: string,
 	value: Json,
+	match?: RatioMatch,
 ) {
 	const next: Record<string, Json> = { ...options, [wire]: value };
 	const changes: ResetChange[] = [];
@@ -392,7 +398,97 @@ export function chooseOption(
 		});
 		if (!changed.includes(target)) changed.push(target);
 	}
-	return { options: next, changes };
+	if (!match || match.wire === wire) return { options: next, changes };
+	const target = ratioFor(row, next, match.shape);
+	if (target?.value === undefined && target) delete next[match.wire];
+	else if (target) next[match.wire] = target.value as Json;
+	return { options: next, changes: oneChange(changes, options, next, match.wire, wire) };
+}
+
+/** The changes with every move of `field` folded into one, from its original value; none if equal. */
+function oneChange(
+	changes: readonly ResetChange[],
+	options: Readonly<Record<string, Json>>,
+	next: Readonly<Record<string, Json>>,
+	field: string,
+	because: string,
+): ResetChange[] {
+	const from = options[field];
+	const to = next[field];
+	const at = changes.findIndex((change) => change.wire === field);
+	const rest = changes.filter((change) => change.wire !== field);
+	if (from === to) return rest;
+	const entry = {
+		wire: field,
+		from,
+		...(to !== undefined && { to }),
+		because: { wire: because, value: next[because] },
+	};
+	rest.splice(at < 0 ? rest.length : at, 0, entry);
+	return rest;
+}
+
+/** The field the matcher sets on an edit: `aspect_ratio`, otherwise `size` (G15). */
+export function shapeField(row: ImageQueueRow) {
+	if (!row.references) return undefined;
+	const enums = row.fields.filter((field) => field.kind === "enum");
+	return (
+		enums.find((field) => field.wire === "aspect_ratio") ??
+		enums.find((field) => field.wire === "size")
+	);
+}
+
+/**
+ * Whether the shape field can take a value with nothing else moving: no applying combination
+ * refuses it, and choosing it refuses no other field, so the tier never changes (G15).
+ */
+function ratioPasses(
+	row: ImageQueueRow,
+	options: Readonly<Record<string, Json>>,
+	wire: string,
+	value: Json,
+) {
+	// The values of `wire` an applying combination refuses beside the others, as Review disables them.
+	const refused = row.combinations
+		.filter((combination) => combinationApplies(combination, options))
+		.flatMap((combination) => combination.refuses[wire] ?? []);
+	if (refusedBy(refused, value)) return false;
+	return chooseOption(row, options, wire, value).changes.length === 0;
+}
+
+/** What the shape field follows: a value, or `undefined` to leave an optional field out. */
+export type RatioTarget = {
+	readonly wire: string;
+	readonly value: Json | undefined;
+	/** False where matching is skipped and the value returns to the tier's verified ratio. */
+	readonly matched: boolean;
+};
+
+/**
+ * The value an edit's shape field takes for reference 1's shape (G15): its documented follow value,
+ * else the closest offered ratio that passes the filter. Matching is skipped while the field holds
+ * a ranked tier (Seedream 4.5's `4K`), and at a tier with a verified entry, whose verified ratio it
+ * returns instead. Null when nothing applies: no shape field, an unknown shape or no candidate.
+ */
+export function ratioFor(
+	row: ImageQueueRow,
+	options: Readonly<Record<string, Json>>,
+	shape: Shape | null | undefined,
+): RatioTarget | null {
+	const field = shapeField(row);
+	if (!field || tierRank(options[field.wire])?.kind === "label") return null;
+	const verified = verifiedRatio(row.fields, options, field.wire);
+	if (verified)
+		return verified.value === undefined
+			? null
+			: { wire: field.wire, value: verified.value, matched: false };
+	if (knownRatio(shape) === null) return null;
+	if (field.follows === "omit") return { wire: field.wire, value: undefined, matched: true };
+	const passes = (value: Json) => ratioPasses(row, options, field.wire, value);
+	if (field.follows && passes(field.follows))
+		return { wire: field.wire, value: field.follows, matched: true };
+	const value = closestValue(field.values ?? [], shape, field.preselect, passes);
+	return value === undefined ? null : { wire: field.wire, value, matched: true };
 }
 
 /**
