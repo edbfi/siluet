@@ -178,6 +178,23 @@ describe("reference-mode ratio records (decision 6)", () => {
 			).toBe(false);
 		});
 
+		test("only an explicit W:H ratio binds: auto and adaptive are refused in JSON and YAML, quoted or not", () => {
+			const json = (value: string) =>
+				recorded(geminiExample).replace(/"aspect_ratio": "[^"]+"/, `"aspect_ratio": ${value}`);
+			const yaml = (value: string) =>
+				recorded(fastExample).replace(/aspect_ratio: '9:16'/, `aspect_ratio: ${value}`);
+			const binds = (record: ExplicitRatio, text: string) =>
+				frameRecordBinds(record, true, rows, withText(record, text));
+			for (const value of ["auto", "adaptive"]) {
+				expect([value, binds(geminiExample, json(`"${value}"`))]).toEqual([value, false]);
+				for (const form of [value, `'${value}'`, `"${value}"`])
+					expect([form, binds(fastExample, yaml(form))]).toEqual([form, false]);
+			}
+			expect(binds(geminiExample, json('"16:9"'))).toBe(true);
+			for (const form of ["9:16", "'9:16'", '"9:16"'])
+				expect([form, binds(fastExample, yaml(form))]).toEqual([form, true]);
+		});
+
 		test("the reviewed reference examples stand on their pages: Gemini ×2, Seedance 2 Fast and 2.5 Flash, Wan 2.7", () => {
 			for (const [url, model] of [
 				["https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt", "gemini-omni-1.1-flash"],

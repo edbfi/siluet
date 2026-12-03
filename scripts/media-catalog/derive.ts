@@ -1163,14 +1163,17 @@ export function deriveRow(
 }
 
 /**
- * Whether an example request sends non-empty media on a wire and an explicit `aspect_ratio`, in
- * JSON or YAML, and names only the record's own model (G8b, rule (b)).
+ * Whether an example request sends non-empty media on a wire and an explicit `W:H` `aspect_ratio`,
+ * in JSON or YAML, and names only the record's own model (G8b, rule (b)).
  */
 function exampleSends(text: string, wire: "image_urls" | "reference_image_urls", model: string) {
 	const media =
 		new RegExp(`"${wire}": \\[\\s*"`).test(text) ||
 		new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text);
-	const ratio = /"aspect_ratio": "[^"]+"/.test(text) || /(^|\n)\s*aspect_ratio: \S/.test(text);
+	// An explicit `W:H` ratio only: `auto` or `adaptive` leaves the output shape to the provider.
+	const ratio =
+		/"aspect_ratio": "\d+:\d+"/.test(text) ||
+		/(^|\n)\s*aspect_ratio: (['"]?)\d+:\d+\2(\s|$)/.test(text);
 	const named = [...text.matchAll(/(?:"model": "|(?:^|\n)\s*model: )([^"\n]+)/g)].map((match) =>
 		match[1].trim(),
 	);
