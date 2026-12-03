@@ -1172,9 +1172,13 @@ function exampleSends(text: string, wire: "image_urls" | "reference_image_urls",
 		new RegExp(`"${wire}": \\[\\s*"`).test(text) ||
 		new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text);
 	// An explicit `W:H` ratio only: `auto` or `adaptive` leaves the output shape to the provider.
+	// The excerpt must mention `aspect_ratio` on exactly one line, and that line must be the
+	// example's own key and value, so another block or prose cannot lend a ratio to an `auto` one.
+	const lines = text.split(/\r?\n/).filter((line) => line.includes("aspect_ratio"));
 	const ratio =
-		/"aspect_ratio": "\d+:\d+"/.test(text) ||
-		/(^|\n)\s*aspect_ratio: (['"]?)\d+:\d+\2(\s|$)/.test(text);
+		lines.length === 1 &&
+		(/^\s*"aspect_ratio": "[1-9]\d*:[1-9]\d*",?[ \t]*$/.test(lines[0]) ||
+			/^\s*aspect_ratio: (['"]?)[1-9]\d*:[1-9]\d*\1[ \t]*(#.*)?$/.test(lines[0]));
 	const named = [...text.matchAll(/(?:"model": "|(?:^|\n)\s*model: )([^"\n]+)/g)].map((match) =>
 		match[1].trim(),
 	);
@@ -1189,7 +1193,8 @@ const namesReferenceMode = (quote: string) => /reference/i.test(quote);
  * pinned digest (`following`, or `ratios` per operation for an explicit-ratio record), or a field's
  * description in the row's catalog or REST schema at that schema's digest. An explicit-ratio
  * `example` must send non-empty media (`image_urls` for frames, `reference_image_urls` for a
- * reference mode) with `aspect_ratio`, in JSON or YAML, and name its own model; a reference mode's
+ * reference mode) with an explicit `W:H` `aspect_ratio` (never `auto` or `adaptive`) on the
+ * excerpt's only `aspect_ratio` line, in JSON or YAML, and name its own model; a reference mode's
  * `prose` must name reference mode (G8b). A stale record would widen a row beyond its evidence.
  */
 export function frameRecordBinds(

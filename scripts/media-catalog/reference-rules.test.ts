@@ -174,8 +174,44 @@ describe("reference-mode ratio records (decision 6)", () => {
 					expect([form, binds(fastExample, yaml(form))]).toEqual([form, false]);
 			}
 			expect(binds(geminiExample, json('"16:9"'))).toBe(true);
-			for (const form of ["9:16", "'9:16'", '"9:16"'])
+			for (const form of ["9:16", "'9:16'", '"9:16"', "'9:16' # portrait"])
 				expect([form, binds(fastExample, yaml(form))]).toEqual([form, true]);
+		});
+
+		test("the example's own ratio decides: a second aspect_ratio line or trailing words refuse it", () => {
+			const binds = (record: ExplicitRatio, text: string) =>
+				frameRecordBinds(record, true, rows, withText(record, text));
+			const autoJson = recorded(geminiExample).replace(
+				/"aspect_ratio": "[^"]+"/,
+				'"aspect_ratio": "auto"',
+			);
+			// An `auto` example next to an unrelated numeric ratio, in prose or in another block.
+			for (const extra of [
+				'\nOr send "aspect_ratio": "16:9".',
+				'\n```json\n{"aspect_ratio": "16:9"}\n```',
+			])
+				expect([extra, binds(geminiExample, autoJson + extra)]).toEqual([extra, false]);
+			const autoYaml = recorded(fastExample).replace(/aspect_ratio: '9:16'/, "aspect_ratio: auto");
+			expect(binds(fastExample, `${autoYaml}\naspect_ratio: 16:9\n`)).toBe(false);
+			// Words after the value are not a ratio.
+			const tail = recorded(fastExample).replace(
+				/aspect_ratio: '9:16'/,
+				"aspect_ratio: 9:16 or adaptive",
+			);
+			expect(binds(fastExample, tail)).toBe(false);
+		});
+
+		test("every bound rule (b) excerpt has exactly one aspect_ratio line", () => {
+			const bound = explicitRatios.filter(({ rule }) => rule === "example");
+			expect(bound).toHaveLength(10);
+			for (const record of bound)
+				for (const operation of record.operations) {
+					const text = pages[(record.source as { url: string }).url]?.ratios?.[record.model]?.[
+						operation
+					] as string;
+					const lines = text.split("\n").filter((line) => /aspect_ratio/.test(line));
+					expect([record.model, operation, lines.length]).toEqual([record.model, operation, 1]);
+				}
 		});
 
 		test("the reviewed reference examples stand on their pages: Gemini ×2, Seedance 2 Fast and 2.5 Flash, Wan 2.7", () => {
