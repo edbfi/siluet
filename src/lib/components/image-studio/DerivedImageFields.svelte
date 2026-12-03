@@ -164,9 +164,10 @@ const linkLine = $derived(
 /** Sets one field; any other field the choice refuses is reset and announced. */
 function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
 	if (field.wire === ratioField?.wire) ratio.pick();
-	// A shape field that is not the creator's follows reference 1 after any other choice.
-	const shape = ratioField && field.wire !== ratioField.wire ? ratio.matching : null;
-	const match = shape && ratioField ? { wire: ratioField.wire, shape } : undefined;
+	// A shape field that is not the creator's follows reference 1 after any other choice, and
+	// returns to a tier's verified ratio even while reference 1's shape is unknown.
+	const following = ratioField && field.wire !== ratioField.wire ? ratio.matching : null;
+	const match = following && ratioField ? { wire: ratioField.wire, ...following } : undefined;
 	const { options, changes } = chooseOption(row, draft.options, field.wire, value, match);
 	draft.options = options;
 	if (match) ratio.rematched();

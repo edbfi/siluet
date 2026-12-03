@@ -353,8 +353,11 @@ export type ResetChange = {
 	readonly because: { readonly wire: string; readonly value: Json };
 };
 
-/** A matched shape field and the shape it follows (G15). */
-export type RatioMatch = { readonly wire: string; readonly shape: Shape };
+/**
+ * A shape field the creator did not choose, and the shape it follows (G15): null while unknown,
+ * when only a tier's verified ratio applies.
+ */
+export type RatioMatch = { readonly wire: string; readonly shape: Shape | null };
 
 /**
  * Options after one choice, with every other field the choice refuses moved to its first value

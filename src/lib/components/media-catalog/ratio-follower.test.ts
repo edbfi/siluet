@@ -159,9 +159,20 @@ test("where matching is skipped the value returns to the verified ratio and the 
 	const leaving = await follow({ preselect: "1:1", target: closest });
 	await leaving.input(file("a", landscape));
 	leaving.state.source = "default";
-	expect(leaving.follower.matching).toEqual(landscape);
+	expect(leaving.follower.matching).toEqual({ shape: landscape });
 	leaving.follower.rematched();
 	expect(leaving.state.source as string).toBe("matched");
 	leaving.follower.pick();
 	expect(leaving.follower.matching).toBeNull();
+});
+
+test("a field the creator did not choose follows other choices while its shape is unknown", async () => {
+	// Back to verified needs no shape: a link, or a file staging, failed or unavailable.
+	const it = await follow({ preselect: "1:1", target: closest });
+	await it.input({ kind: "link" });
+	expect(it.follower.matching).toEqual({ shape: null });
+	await it.input(file("a", null));
+	expect(it.follower.matching).toEqual({ shape: null });
+	it.follower.pick();
+	expect(it.follower.matching).toBeNull();
 });

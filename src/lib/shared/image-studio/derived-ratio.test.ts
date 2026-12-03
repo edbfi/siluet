@@ -117,6 +117,26 @@ test("with match, a re-rank or a cascade on the matched field is one change, fro
 	});
 });
 
+test("an unknown shape still returns a ratio the creator did not choose to the verified 1:1", () => {
+	// Kling at 4K on a link, or a file that is staging, failed or unavailable: back to verified at 8K.
+	const kling = edit("kling-4.0-image");
+	const up = chooseOption(kling, { resolution: "4K", size: "3:2" }, "resolution", "8K", {
+		wire: "size",
+		shape: null,
+	});
+	expect(up.options).toEqual({ resolution: "8K", size: "1:1" });
+	expect(up.changes).toEqual([
+		{ wire: "size", from: "3:2", to: "1:1", because: { wire: "resolution", value: "8K" } },
+	]);
+	// Below 8K nothing is matched without a shape: the value stays.
+	expect(
+		chooseOption(kling, { resolution: "4K", size: "3:2" }, "resolution", "2K", {
+			wire: "size",
+			shape: null,
+		}).options,
+	).toEqual({ resolution: "2K", size: "3:2" });
+});
+
 test("a cascade that refuses the matched value moves to the next closest, as one entry", () => {
 	const fixture = {
 		...edit("nano-banana-2-edit"),

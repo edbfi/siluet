@@ -94,9 +94,12 @@ export class RatioFollower {
 		};
 	}
 
-	/** The shape another choice re-matches the field to, while it is not the creator's own. */
-	get matching() {
-		return this.#field.source() === "chosen" ? null : this.shape;
+	/**
+	 * The shape, known or not, another choice re-matches the field to while it is not the
+	 * creator's own: an unknown one still returns it to a tier's verified ratio. Null once chosen.
+	 */
+	get matching(): { readonly shape: Shape | null } | null {
+		return this.#field.source() === "chosen" ? null : { shape: this.shape };
 	}
 
 	/** After another choice re-matched the field: it is matched unless matching was skipped. */

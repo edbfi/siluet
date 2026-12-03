@@ -106,7 +106,7 @@ const linkLine = $derived(
 function choose(field: QueueField, value: Value) {
 	if (ratioField && field.wire === ratioWire) ratio.pick();
 	// A ratio that is not the creator's follows the starting frame after any other choice.
-	const shape = ratioField && field.wire !== ratioWire ? ratio.matching : null;
+	const shape = ratioField && field.wire !== ratioWire ? ratio.matching?.shape : null;
 	const match = shape ? { wire: ratioWire, shape } : undefined;
 	const chosen = chooseVideoOption(row, options, field.wire, value, match);
 	if (match) ratio.rematched();
