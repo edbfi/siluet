@@ -99,12 +99,15 @@ import type { Plugin } from "vite";
  * under it, and the budget stayed. Its video starts measured 666,441 bytes. Its fallbacks to the
  * nearest tier (the composers' tier ranking, which they read on every reset) measured 667,409
  * bytes, 1,263 under it. Nothing unread was left to trim, so the budget rose to 654 KiB.
+ * G15's staged shape (each local copy's oriented size, read to preselect the closest ratio)
+ * measured 667,754 bytes on 2026-12-03, 1,942 under it. The composer rows' remaining fields are
+ * all read (`basis` and `rateKey` by the estimate, `d4` by Review), so the budget rose to 655 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 654 * 1024;
+export const clientBudgetBytes = 655 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

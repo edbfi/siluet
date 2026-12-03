@@ -39,21 +39,26 @@ export async function stageFile(event: RequestEvent) {
 	let admitted: CleaningSetting | null = null;
 	const current = async () =>
 		settingFields(admitted ?? (await locals.studio.cleaning.read().catch(() => null)));
+	// The staged bytes' oriented size, which only this owner's browser reads, to preselect the
+	// closest ratio (G15). The seven-key descriptor stays as it is.
+	let shape: { width: number; height: number } | null = null;
 	try {
 		const stage = await locals.studio.prepareMedia(
 			request.body,
 			request.signal,
-			(media, stop) =>
-				locals.studio.stages.put(scope, media, {
+			(media, stop) => {
+				shape = { width: media.width, height: media.height };
+				return locals.studio.stages.put(scope, media, {
 					...stop,
 					// A bearer expiring mid-upload leaves its session, and so the stage, valid.
 					valid: async () => (await locals.studio.access.live(scope.session)) === scope.owner,
-				}),
+				});
+			},
 			(setting) => {
 				admitted = setting;
 			},
 		);
-		return json({ stage, ...settingFields(admitted) });
+		return json({ stage, shape, ...settingFields(admitted) });
 	} catch (error) {
 		if (error instanceof CleaningChangedError)
 			return json(

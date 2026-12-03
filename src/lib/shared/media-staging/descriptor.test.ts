@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseStageDescriptor } from "./descriptor";
+import { parseStageDescriptor, parseStageShape } from "./descriptor";
 
 const valid = {
 	mime: "image/jpeg" as const,
@@ -35,4 +35,20 @@ test("seven-key descriptors parse and anything else is refused", () => {
 		[],
 	])
 		expect(parseStageDescriptor(bad)).toBeNull();
+});
+
+test("a staged shape parses only as exactly two positive whole pixel counts (G15)", () => {
+	expect(parseStageShape({ width: 3024, height: 4032 })).toEqual({ width: 3024, height: 4032 });
+	for (const bad of [
+		undefined,
+		null,
+		[3, 4],
+		{ width: 0, height: 4 },
+		{ width: 3, height: -4 },
+		{ width: 1.5, height: 4 },
+		{ width: "3", height: 4 },
+		{ width: 3 },
+		{ width: 3, height: 4, depth: 1 },
+	])
+		expect(parseStageShape(bad)).toBeNull();
 });

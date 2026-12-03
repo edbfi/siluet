@@ -3,6 +3,8 @@ import type { CleaningSetting } from "#lib/shared/media-staging/cleaning.ts";
 import {
 	type MediaDescriptor,
 	parseStageDescriptor,
+	parseStageShape,
+	type StageShape,
 } from "#lib/shared/media-staging/descriptor.ts";
 import { localImageLimitRefusal } from "#lib/shared/media-staging/limits.ts";
 import type { SessionInit } from "#lib/shared/owner/authenticated-fetch.ts";
@@ -111,6 +113,13 @@ export class LocalCopy {
 	#pool: Pool;
 	readonly file: File;
 	stage = $state.raw<MediaDescriptor | null>(null);
+	// The staged copy's oriented size, kept with the copy it was measured on (G15).
+	#shaped = $state.raw<{ stage: MediaDescriptor; shape: StageShape | null } | null>(null);
+	/** The current copy's oriented `width × height`, or null while none is staged. */
+	get shape() {
+		const shaped = this.#shaped;
+		return shaped && shaped.stage === this.stage ? shaped.shape : null;
+	}
 	pending = $state(false);
 	/** A failure when `failed`, otherwise why a copy is being prepared again. */
 	message = $state<string | null>(null);
@@ -253,8 +262,9 @@ export class LocalCopy {
 		}
 	}
 
-	#show(staged: MediaDescriptor, serverNow: number) {
+	#show(staged: MediaDescriptor, shape: StageShape | null, serverNow: number) {
 		this.stage = staged;
+		this.#shaped = { stage: staged, shape };
 		this.message = null;
 		this.#schedule(staged, staged.deadline, serverNow);
 	}
@@ -325,7 +335,7 @@ export class LocalCopy {
 					} as SessionInit);
 					const result: unknown = await response.json().catch(() => null);
 					if (this.#preparing !== abort) return;
-					const { stage, error, code } = record(result);
+					const { stage, shape, error, code } = record(result);
 					this.revision = revisionOf(result) ?? this.revision;
 					watch.learn(result);
 					// The setting changed while this file was prepared: prepare it once more at once.
@@ -342,7 +352,11 @@ export class LocalCopy {
 					}
 					staged = response.ok ? parseStageDescriptor(stage) : null;
 					if (staged?.draft === this.#draftId) {
-						this.#show(staged, Date.parse(response.headers.get("date") ?? "") || Date.now());
+						this.#show(
+							staged,
+							parseStageShape(shape),
+							Date.parse(response.headers.get("date") ?? "") || Date.now(),
+						);
 						return;
 					}
 					staged = null;
