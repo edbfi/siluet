@@ -1,0 +1,482 @@
+// The output ratio follows a local reference 1 (G15) in the built image composer: matched,
+// overridden, offered again with Match, and returned to the preselect for a link.
+import { expect, type Page } from "@playwright/test";
+import sharp from "sharp";
+import { signedReference } from "../fixtures/reference-edit";
+import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { test } from "./studio-test";
+
+/** A plain JPEG of the given size, named by it; phone-sized PNGs exceed a preparation limit. */
+async function sized(width: number, height: number) {
+	const buffer = await sharp({
+		create: { width, height, channels: 3, background: { r: 120, g: 140, b: 160 } },
+	})
+		.jpeg({ quality: 80 })
+		.toBuffer();
+	return { name: `image-${width}x${height}.jpg`, mimeType: "image/jpeg", buffer };
+}
+
+async function openEdit(page: Page, origin: string, model: string) {
+	await page.goto(`${origin}/image`);
+	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	const operation = page.getByLabel("Operation", { exact: true });
+	if (await operation.count()) await operation.selectOption("reference-image-edit");
+	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+}
+
+async function attach(page: Page, width: number, height: number, slot = "Reference image 1") {
+	const file = page.getByLabel(slot, { exact: true });
+	await file.setInputFiles(await sized(width, height));
+	await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
+}
+
+async function chooseUrl(page: Page, url: string) {
+	await page.getByText("Use a URL", { exact: true }).first().press("Enter");
+	const field = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 1" });
+	await field.fill(url);
+	await field.press("Enter");
+}
+
+const status = (page: Page) => page.locator("[data-option-status]");
+const linkLine =
+	"Siluet does not open links, so it cannot match reference 1's shape. Choose the size yourself.";
+
+test("nano-banana-2-edit matches a local reference 1, keeps a chosen size, and offers Match", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("1:1");
+		// An empty slot shows no link line.
+		await expect(page.getByText(linkLine)).toHaveCount(0);
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		await expect(status(page)).toHaveText(
+			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+		);
+		// The creator's choice sticks when the file is replaced; Match offers the new closest.
+		await size.selectOption("1:1");
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
+		await attach(page, 2000, 3000);
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText("You chose 1:1. Reference 1 is 2000 × 3000 (2:3).")).toBeVisible();
+		const match = page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" });
+		await match.press("Enter");
+		await expect(size).toHaveValue("2:3");
+		await expect(match).toHaveCount(0);
+		await expect(page.getByText(/^You chose/)).toHaveCount(0);
+		// Another file at position 1 matches again; removing it returns to the preselect.
+		await attach(page, 6000, 1500);
+		await expect(size).toHaveValue("21:9");
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(linkLine)).toHaveCount(0);
+		// A matched value returns to the preselect for a link, which shows the link line.
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		await chooseUrl(page, signedReference);
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(linkLine)).toBeVisible();
+	});
+});
+
+test("a follow row's Match names its follow value, and MAI 2.7's leaves size out", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "minimax-h3-image");
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("auto");
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("auto");
+		await size.selectOption("1:1");
+		await attach(page, 2000, 3000);
+		const auto = page.getByRole("button", { name: "Use auto, which follows reference 1" });
+		await auto.click();
+		await expect(size).toHaveValue("auto");
+		await expect(auto).toHaveCount(0);
+
+		await openEdit(page, origin, "mai-image-2.7");
+		const mai = page.getByLabel("Size (optional)", { exact: true });
+		await expect(mai).toHaveValue("");
+		await mai.selectOption("1:1");
+		await attach(page, 2000, 3000);
+		const omit = page.getByRole("button", {
+			name: "Use Model default, which follows reference 1",
+		});
+		await omit.press("Enter");
+		await expect(mai).toHaveValue("");
+		await expect(omit).toHaveCount(0);
+	});
+});
+
+test("gpt-image-2-edit matches at its tier: 16:9 at 4K, 3:2 once 2K is chosen, with 4K then disabled", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "gpt-image-2-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		const resolution = page.getByLabel("Resolution", { exact: true });
+		await expect(resolution).toHaveValue("4K");
+		// A link keeps the preselect and says why.
+		await chooseUrl(page, signedReference);
+		await expect(size).toHaveValue("16:9");
+		await expect(page.getByText(linkLine)).toBeVisible();
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("16:9");
+		await resolution.selectOption("2K");
+		await expect(size).toHaveValue("3:2");
+		// A re-match is announced as one: 2K does not use 3:2, reference 1 does.
+		await expect(status(page)).toHaveText(
+			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+		);
+		await expect(resolution.locator("option", { hasText: "4K" })).toBeDisabled();
+		// The match stays: a new file matches again at 2K.
+		await attach(page, 2000, 3000);
+		await expect(size).toHaveValue("2:3");
+	});
+});
+
+test("a reorder that puts a link first returns to the preselect, and a file back first matches again", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		await page.getByText("Use a URL", { exact: true }).nth(1).press("Enter");
+		const url = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 2" });
+		await url.fill(signedReference);
+		await url.press("Enter");
+		// Reference 2's shape never sets it; a link moved first returns to the preselect.
+		await expect(size).toHaveValue("3:2");
+		await page.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(linkLine)).toBeVisible();
+		await page.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+		await expect(size).toHaveValue("3:2");
+		await expect(page.getByText(linkLine)).toHaveCount(0);
+		// Switching models starts over at default: a fresh row matches its own reference 1.
+		await size.selectOption("16:9");
+		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
+		await attach(page, 3000, 2000);
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("3:2");
+	});
+});
+
+test("Custom and a typed size are the creator's: a new file keeps them and offers Match", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "flux-3-klein-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		const custom = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		// Choosing Custom is a choice: a new file leaves it and offers Match.
+		await size.selectOption("custom");
+		await attach(page, 2000, 3000);
+		await expect(size).toHaveValue("custom");
+		await expect(
+			page.getByText("You chose a custom size. Reference 1 is 2000 × 3000 (2:3)."),
+		).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" }),
+		).toBeVisible();
+		// So is a typed size, even typed over a matched value.
+		await page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" }).click();
+		await expect(size).toHaveValue("2:3");
+		// Match removes its own button; focus lands on the field it set, not the page body.
+		await expect(size).toBeFocused();
+		await custom.fill("4096x2048");
+		await attach(page, 3000, 2000);
+		await expect(custom).toHaveValue("4096x2048");
+		await expect(
+			page.getByRole("button", { name: "Use 3:2, closest to 3000 × 2000" }),
+		).toBeVisible();
+	});
+});
+
+test("a G6b guide never sets the shape: no match and no Match for a guide file", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "ideogram-v4.6-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("auto");
+		await size.selectOption("1:1");
+		// The guide group's first slot; the source slot stays empty.
+		await attach(page, 2000, 3000, "Reference image 1");
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(/^You chose/)).toHaveCount(0);
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
+		// A source file is reference 1, and offers Match for its own shape.
+		await attach(page, 2000, 3000, "Source image");
+		await expect(
+			page.getByRole("button", { name: "Use auto, which follows reference 1" }),
+		).toBeVisible();
+	});
+});
+
+test("switching models clears the match announcement", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		await attach(page, 3000, 2000);
+		await expect(status(page)).toHaveText(
+			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+		);
+		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
+		await expect(status(page)).toHaveText("");
+	});
+});
+
+test("switching operation keeps keyboard focus on Operation (WCAG 3.2.2)", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-1.5");
+		const operation = page.getByLabel("Operation", { exact: true });
+		await operation.focus();
+		await operation.selectOption("reference-image-edit");
+		await expect(operation).toHaveValue("reference-image-edit");
+		await expect(operation).toBeFocused();
+		await operation.selectOption("text-to-image");
+		await expect(operation).toHaveValue("text-to-image");
+		await expect(operation).toBeFocused();
+	});
+});
+
+test("z-image keeps Provider default for a link reference, with no ratio line", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("z-image");
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		await page.getByRole("textbox", { name: "Public image URL" }).fill(signedReference);
+		await page.getByRole("button", { name: "Use URL", exact: true }).click();
+		await expect(page.getByLabel("Aspect ratio", { exact: true })).toHaveValue("");
+		await expect(page.getByText(/Siluet does not open links/)).toHaveCount(0);
+	});
+});
+
+test("a lost Queue's Retry resends its body unchanged after reference 1's shape changes", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		await attach(page, 3000, 2000);
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await review.getByRole("checkbox", { name: /unknown/ }).check();
+		const bodies: string[] = [];
+		await page.route("**/image/file-queue", async (route) => {
+			bodies.push(route.request().postData() ?? "");
+			await (bodies.length === 1 ? route.abort() : route.continue());
+		});
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		const retry = review.getByRole("button", { name: "Retry", exact: true });
+		await expect(retry).toBeVisible();
+		await attach(page, 2000, 3000);
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("2:3");
+		await retry.press("Enter");
+		await expect.poll(() => bodies.length).toBe(2);
+		expect(bodies[1]).toBe(bodies[0]);
+		expect(JSON.parse(bodies[0]).draft.options.size).toBe("3:2");
+	});
+});
+
+async function openFrames(
+	page: Page,
+	origin: string,
+	model: string,
+	operation = "Animate a still",
+) {
+	await page.goto(`${origin}/video`);
+	await page.getByLabel("Video model and provider").selectOption(model);
+	await page.getByRole("radio", { name: operation }).check();
+}
+
+async function startFrame(page: Page, width: number, height: number, role = "Starting frame") {
+	const remove = page.getByRole("button", { name: `Remove the ${role.toLowerCase()} file` });
+	if (await remove.count()) await remove.click();
+	await page.getByLabel(`${role} file`).setInputFiles(await sized(width, height));
+	await expect(page.getByText("Cleaned copy ready.").first()).toBeVisible({ timeout: 20_000 });
+}
+
+const ratio = (page: Page, value: string) => page.getByRole("radio", { name: value, exact: true });
+const frameStatus = (page: Page) => page.locator("[data-derived-video-fields] > [role=status]");
+const frameLinkLine =
+	"Siluet does not open links, so it cannot match the starting frame's shape. Choose the aspect ratio yourself.";
+
+test("a frame row's aspect ratio follows a local starting frame, keeps a chosen one, and offers Match", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "wan2.7-image-to-video");
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "3:4")).toBeChecked();
+		await expect(frameStatus(page)).toHaveText(
+			"Aspect ratio 3:4, the closest this model offers to the starting frame (2000 × 3000).",
+		);
+		// A chosen ratio sticks across a new frame; Match offers the closest by click.
+		await ratio(page, "16:9").check();
+		await startFrame(page, 3000, 2000);
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await expect(
+			page.getByText("You chose 16:9. The starting frame is 3000 × 2000 (3:2)."),
+		).toBeVisible();
+		await page.getByRole("button", { name: "Use 4:3, closest to 3000 × 2000" }).click();
+		await expect(ratio(page, "4:3")).toBeChecked();
+		await expect(ratio(page, "4:3")).toBeFocused();
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
+		// A link starting frame returns to the preselect, with the starting-frame line.
+		await page.getByRole("button", { name: "Remove the starting frame file" }).click();
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await page
+			.getByRole("textbox", { name: "Starting frame" })
+			.fill("https://frames.example.com/start.png");
+		await expect(page.getByText(frameLinkLine)).toBeVisible();
+
+		// The ending frame never sets the ratio.
+		await openFrames(page, origin, "veo3.1-fast", "First and last frame");
+		await startFrame(page, 2000, 3000, "Ending frame");
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "9:16")).toBeChecked();
+	});
+});
+
+test("a follow row keeps auto, and a matched ratio re-ranks with the resolution", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "flux-3-max/image-to-video");
+		await expect(ratio(page, "auto")).toBeChecked();
+		await startFrame(page, 3000, 2000);
+		await expect(ratio(page, "auto")).toBeChecked();
+		await expect(page.getByText(frameLinkLine)).toHaveCount(0);
+		await ratio(page, "16:9").check();
+		await startFrame(page, 2000, 3000);
+		const follow = page.getByRole("button", { name: "Use auto, which follows the starting frame" });
+		await follow.press("Enter");
+		await expect(ratio(page, "auto")).toBeChecked();
+
+		await openFrames(page, origin, "seedance-1.5-pro");
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		await expect(resolution).toHaveValue("1080p");
+		await startFrame(page, 6000, 1500);
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await resolution.selectOption("720p");
+		await expect(ratio(page, "21:9")).toBeChecked();
+		await expect(frameStatus(page)).toHaveText(
+			"Aspect ratio changed from 16:9 to 21:9, which this model offers with 720p.",
+		);
+		await resolution.selectOption("1080p");
+		await expect(ratio(page, "16:9")).toBeChecked();
+	});
+});
+
+test("a lost frame Queue's Retry resends its body after the starting frame changes", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "wan2.7-image-to-video");
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts");
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "3:4")).toBeChecked();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		const boxes = review.getByRole("checkbox");
+		await expect(boxes.first()).toBeVisible();
+		for (const box of await boxes.all()) await box.check();
+		const bodies: string[] = [];
+		await page.route("**/video/file-queue", async (route) => {
+			bodies.push(route.request().postData() ?? "");
+			await (bodies.length === 1 ? route.abort() : route.continue());
+		});
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await expect(retry).toBeVisible();
+		await startFrame(page, 3000, 2000);
+		await expect(ratio(page, "4:3")).toBeChecked();
+		await retry.press("Enter");
+		await expect.poll(() => bodies.length).toBe(2);
+		expect(bodies[1]).toBe(bodies[0]);
+		expect(JSON.parse(bodies[0]).draft.options.aspect_ratio).toBe("3:4");
+	});
+});
+
+test("a chosen ratio sticks across a new frame until another model starts over", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "wan2.7-image-to-video");
+		await ratio(page, "1:1").check();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "1:1")).toBeChecked();
+		await page.getByLabel("Video model and provider").selectOption("seedance-1.5-pro");
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "3:4")).toBeChecked();
+	});
+});
+
+for (const provider of ["poyo", "toapis"] as const)
+	test(`Seedream 5.5 on ${provider} keeps its size with a local reference: no ratio line and no Match`, async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		await withEditStudio(page, provider, "completed", async ({ origin }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+			const follow = page.getByRole("button", { name: "Follow references" });
+			const mode = page.getByLabel("Size mode", { exact: true });
+			const resolution = page.getByLabel("Resolution", { exact: true });
+			const before =
+				provider === "poyo"
+					? { follow: await follow.getAttribute("aria-pressed") }
+					: { mode: await mode.inputValue(), resolution: await resolution.inputValue() };
+			if (provider === "poyo") expect(before).toEqual({ follow: "true" });
+			const file = page.getByLabel("Reference image 1", { exact: true });
+			await file.setInputFiles(await sized(3024, 4032));
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
+			const after =
+				provider === "poyo"
+					? { follow: await follow.getAttribute("aria-pressed") }
+					: { mode: await mode.inputValue(), resolution: await resolution.inputValue() };
+			expect(after).toEqual(before);
+			await expect(
+				page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+			).toHaveCount(0);
+			await expect(
+				page.getByText(/closest this model offers|Siluet does not open links/),
+			).toHaveCount(0);
+		});
+	});

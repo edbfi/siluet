@@ -57,3 +57,17 @@ export function parseStageDescriptor(value: unknown): MediaDescriptor | null {
 		return null;
 	return { ...profile, draft, handle, digest, size: size as number, deadline: deadline as number };
 }
+
+/** A staged copy's oriented pixel size, which the staging route returns beside its descriptor. */
+export type StageShape = { width: number; height: number };
+
+/** Accept exactly `{width, height}` as two positive whole pixel counts (G15). */
+export function parseStageShape(value: unknown): StageShape | null {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+	const { width, height, ...rest } = value as Record<string, unknown>;
+	const pixels = (side: unknown): side is number =>
+		Number.isSafeInteger(side) && (side as number) > 0;
+	return Object.keys(rest).length === 0 && pixels(width) && pixels(height)
+		? { width, height }
+		: null;
+}

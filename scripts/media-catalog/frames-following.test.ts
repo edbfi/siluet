@@ -158,9 +158,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		expect(kling?.fields.find(({ wire }) => wire === "resolution")?.values).toEqual(["720p"]);
 		// The image projection is unchanged by G8 (`ideogram-v4.6-edit` keeps its one-value enum).
 		// G16 T0 then moved its contract digests to the server's `image-contracts.json`, and T3
-		// set each image row on its largest tier.
+		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
+		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"d8e5e64d816fed3d6820fda5d03bd9f216c37ad25534e5afe09bec594d02a901",
+			"acc1dce402f06ed5c19c673a5c44f7ac9c823855f0927f61515573bddc91d20f",
 		);
 	});
 

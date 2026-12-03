@@ -40,12 +40,12 @@ test("a client bundle over its budget fails the build; the server bundle is not 
 });
 
 test("the derived rows would exceed the client budget, which the build enforces", () => {
-	expect(clientBudgetBytes).toBe(669_696);
+	expect(clientBudgetBytes).toBe(677_888);
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);
-	// G16's measured client bundle (667,409 bytes) cannot also carry every derived row.
-	expect(667_409 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
+	// G15's measured client bundle (675,647 bytes) cannot also carry every derived row.
+	expect(675_647 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
 	expect(readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8")).toContain(
 		"clientBudget()",
 	);
@@ -103,6 +103,19 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"The client bundle includes the server-only src/lib/shared/media-catalog/rules.ts.",
 	);
 	expect(run(10_000, "ssr", rules)).toEqual([]);
+	// The reviewed follow notes are the deriver's (G15); the browser reads each field's `follows`.
+	const notes = {
+		...bundle,
+		"_app/immutable/chunks/notes.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/src/lib/shared/media-catalog/follow-notes.ts"],
+		},
+	};
+	expect(() => run(10_000, "client", notes)).toThrow(
+		"The client bundle includes the server-only src/lib/shared/media-catalog/follow-notes.ts.",
+	);
+	expect(run(10_000, "ssr", notes)).toEqual([]);
 	const browser = {
 		...bundle,
 		"_app/immutable/chunks/queue.js": {

@@ -1,10 +1,14 @@
 <script lang="ts">
+import { onMount, tick } from "svelte";
 import {
 	chooseOption,
 	type DerivedDraft,
 	fieldLabel,
+	linkLineFor,
 	optionalHelp,
+	ratioFor,
 	resetAnnouncement,
+	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	guidesCaveat,
@@ -24,12 +28,15 @@ import type {
 	ImageQueueRow,
 	QueueField,
 } from "#lib/shared/media-catalog/queue-row.ts";
+import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { css } from "#styled-system/css";
+import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import type { ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
+	referenceAction,
 	requestControl,
 	requestError,
 	requestField,
@@ -47,9 +54,11 @@ let {
 	guideSources = $bindable([]),
 	referenceDraft = $bindable(),
 	previewIndex = $bindable(),
+	ratioSource = $bindable("default"),
 	row,
 	operations,
 	onOperation,
+	focusOperation = false,
 	connected,
 	localCopies,
 	duplicateWarning,
@@ -63,10 +72,14 @@ let {
 	guideSources?: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
 	previewIndex: number;
+	/** Where the shape field's value came from (G15): the preselect, the matcher or the creator. */
+	ratioSource?: RatioSource;
 	row: ImageQueueRow;
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
 	onOperation: (operation: ImageQueueOperation) => void;
+	/** The fields remount on an operation switch; focus returns to Operation (WCAG 3.2.2). */
+	focusOperation?: boolean;
 	connected: boolean;
 	localCopies: LocalCopies;
 	duplicateWarning: string | null;
@@ -74,6 +87,17 @@ let {
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
+let operationSelect: HTMLSelectElement | undefined = $state();
+onMount(() => {
+	if (focusOperation) operationSelect?.focus();
+});
+/** Match removes its own button, so focus moves to the shape field it set (WCAG 2.4.3). */
+async function useMatch() {
+	const wire = ratioField?.wire;
+	ratio.match();
+	await tick();
+	if (wire) document.getElementById(`${id}-${wire}`)?.focus();
+}
 const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
@@ -94,18 +118,71 @@ const sourceLabel = (index: number) =>
 	references && references.max > 1 ? `Source image ${index + 1}` : "Source image";
 const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 let selectionStatus = $state("");
-// What a choice changed elsewhere: a field it refuses moves to its first allowed value.
+// What a choice changed elsewhere: a field it refuses moves to its first allowed value. The page
+// keys this component by row, so an announcement or a followed file never outlives its row.
 let optionStatus = $state("");
+
+// The field reference 1's shape sets (G15), and that input: empty, a link, or a local file with
+// its staged copy's shape. A copy still listed for an earlier file at position 1 is not read.
+const ratioField = $derived(shapeField(row));
+const ratioInput = $derived.by((): RatioInput => {
+	const first = sources[0];
+	if (!first) return { kind: "empty" };
+	if (first.kind === "url") return { kind: "link" };
+	const copy = localCopies.at(1);
+	const own = copy?.file === first.file ? copy : null;
+	return { kind: "file", file: first.file, shape: own?.shape ?? null, failed: !!own?.failed };
+});
+/** Sets the shape field, or leaves an optional one out. */
+function setShape(wire: string, value: DerivedDraft["options"][string] | undefined) {
+	const { [wire]: _previous, ...rest } = draft.options;
+	draft.options = value === undefined ? rest : { ...rest, [wire]: value };
+}
+const ratio = new RatioFollower({
+	role: "reference 1",
+	label: () => fieldLabel(ratioField?.wire ?? ""),
+	input: () => (ratioField ? ratioInput : undefined),
+	source: () => ratioSource,
+	setSource: (source) => {
+		ratioSource = source;
+	},
+	value: () => (ratioField ? draft.options[ratioField.wire] : undefined),
+	set: (value) => ratioField && setShape(ratioField.wire, value),
+	target: (shape) => ratioFor(row, draft.options, shape),
+	follows: (value) =>
+		!!ratioField?.follows &&
+		(ratioField.follows === "omit" ? value === undefined : value === ratioField.follows),
+	revert: () => {
+		if (ratioField?.preselect === undefined)
+			return ratioField && setShape(ratioField.wire, undefined);
+		draft.options = chooseOption(row, draft.options, ratioField.wire, ratioField.preselect).options;
+	},
+	announce: (text) => {
+		optionStatus = text;
+	},
+});
+// The status line on a closest-ratio row whose reference 1 is a link, unless matching is skipped.
+const linkLine = $derived(linkLineFor(row, draft.options, ratioInput));
 
 /** Sets one field; any other field the choice refuses is reset and announced. */
 function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
-	const { options, changes } = chooseOption(row, draft.options, field.wire, value);
+	if (field.wire === ratioField?.wire) ratio.pick();
+	// A shape field that is not the creator's follows reference 1 after any other choice, and
+	// returns to a tier's verified ratio even while reference 1's shape is unknown.
+	const following = ratioField && field.wire !== ratioField.wire ? ratio.matching : null;
+	const match = following && ratioField ? { wire: ratioField.wire, ...following } : undefined;
+	const { options, changes } = chooseOption(row, draft.options, field.wire, value, match);
 	draft.options = options;
-	optionStatus = changes.map(resetAnnouncement).join(" ");
+	// A re-matched shape field is announced as a match; a refusal or a verified tier as a reset.
+	const matched = match ? ratio.rematched() : null;
+	optionStatus = changes
+		.map((change) => (matched && change.wire === match?.wire ? matched : resetAnnouncement(change)))
+		.join(" ");
 }
 function choose(field: QueueField, text: string) {
 	// An optional field's empty choice is "Model default": the request leaves it out.
 	if (text === "" && field.optional) {
+		if (field.wire === ratioField?.wire) ratio.pick();
 		const { [field.wire]: _previous, ...rest } = draft.options;
 		draft.options = rest;
 		optionStatus = "";
@@ -126,13 +203,17 @@ function enterSize(field: QueueField, text: string) {
 	}
 	if (field.custom && canonicalSize(typed) && !customSizeError(field.custom, typed))
 		apply(field, typed);
-	else draft.options = { ...draft.options, [field.wire]: typed };
+	else {
+		if (field.wire === ratioField?.wire) ratio.pick();
+		draft.options = { ...draft.options, [field.wire]: typed };
+	}
 }
 /**
  * Choosing Custom drops the listed value, so the field asks for a size instead of sending it.
  * Focus stays on the select: arrow keys change a closed select's value (WCAG 3.2.2).
  */
 function chooseCustom(field: QueueField) {
+	if (field.wire === ratioField?.wire) ratio.pick();
 	draft.options = { ...draft.options, [field.wire]: "" };
 	optionStatus = "";
 }
@@ -171,6 +252,7 @@ function enter(field: QueueField, text: string) {
 		<div class={[requestField, requestLabel]}>
 			<label for={`${id}-operation`}>Operation</label>
 			<select
+				bind:this={operationSelect}
 				class={requestControl}
 				id={`${id}-operation`}
 				value={row.key.operation}
@@ -392,4 +474,16 @@ function enter(field: QueueField, text: string) {
 	>
 		{optionStatus}
 	</p>
+	{#if linkLine}
+		<p class={requestHelp}>{linkLine}</p>
+	{/if}
+	{#if ratio.notice}
+		{@const notice = ratio.notice}
+		<div class={css({ display: "grid", gap: "0.25rem" })}>
+			<p class={requestHelp}>{notice.text}</p>
+			<button class={referenceAction} type="button" onclick={useMatch}>
+				{notice.button}
+			</button>
+		</div>
+	{/if}
 {/if}

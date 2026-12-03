@@ -99,12 +99,28 @@ import type { Plugin } from "vite";
  * under it, and the budget stayed. Its video starts measured 666,441 bytes. Its fallbacks to the
  * nearest tier (the composers' tier ranking, which they read on every reset) measured 667,409
  * bytes, 1,263 under it. Nothing unread was left to trim, so the budget rose to 654 KiB.
+ * G15's staged shape (each local copy's oriented size, read to preselect the closest ratio)
+ * measured 667,754 bytes on 2026-12-03, 1,942 under it. The composer rows' `basis` and `rateKey`
+ * (read by the estimate) and `d4` (read by Review) stay, and the budget rose to 655 KiB.
+ * Its `follows` marks measured 667,829 bytes. Its matcher (the closest offered ratio, both
+ * composers' filters and the re-ranking after a choice, which the composers run on every choice)
+ * measured 670,581 bytes, 139 under it. Nothing it adds is unread, so the budget rose to 657 KiB.
+ * Its image composer (the follower that matches reference 1, keeps a chosen size and offers
+ * Match, with its wording and the remembered source) measured 675,318 bytes, 2,550 over it. The
+ * composer reads every byte it adds, so the budget rose to 662 KiB.
+ * Its video composer (the starting frame's input and the same follower on frame rows) measured
+ * 676,828 bytes, 1,060 under it. The composer reads every byte it adds, so the budget rose to
+ * 663 KiB. The image rows' `formats`, `gallery` and `expected` still shipped unread: Review takes
+ * the format from the sent field and the Gallery statement from the stated pixels. Leaving them
+ * out of `poyo-queue.json` (about 2.2 KB; the contract digests still cover them) measured 674,949
+ * bytes, and the budget fell to 662 KiB, the next KiB at least 2 KiB above it. With its review
+ * fixes G15 measured 675,647 bytes on 2026-12-03, 2,241 under it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 654 * 1024;
+export const clientBudgetBytes = 662 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
@@ -118,6 +134,7 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
+	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 ];
 

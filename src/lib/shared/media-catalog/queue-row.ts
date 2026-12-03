@@ -108,6 +108,11 @@ export type QueueField = {
 	 * Kling 4.0's `{"8K": {"size": ["1:1"]}}`. Outside the contract digest.
 	 */
 	readonly verified?: VerifiedTiers;
+	/**
+	 * The value that follows reference 1 on an edit, as its schema quotes it (G15): `auto`, or
+	 * `omit` where leaving the field out does. Outside the contract digest.
+	 */
+	readonly follows?: "auto" | "omit";
 };
 
 /**
@@ -201,17 +206,27 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 };
 
 /**
+ * A derived row as Siluet reads it: without the output fields the deriver records and the contract
+ * digest covers but no reader uses (`formats`, `gallery`, `expected`). The image projection leaves
+ * them out.
+ */
+export type ReadQueueRow<Op extends QueueOperation = QueueOperation> = Omit<
+	QueueRow<Op>,
+	"formats" | "gallery" | "expected"
+>;
+
+/**
  * A derived image row, as the image composer and its server path read it: without its contract
  * digest, which only the server reads (`providers/poyo/image-contracts.json`).
  */
-export type ImageQueueRow = Omit<QueueRow<ImageQueueOperation>, "contract">;
+export type ImageQueueRow = Omit<ReadQueueRow<ImageQueueOperation>, "contract">;
 
 /** A derived image row with the contract digest the server binds into Review and the claim. */
-export type ContractedImageRow = QueueRow<ImageQueueOperation>;
+export type ContractedImageRow = ReadQueueRow<ImageQueueOperation>;
 
 export type QueueProjection<
 	Op extends QueueOperation = QueueOperation,
-	Row extends Omit<QueueRow<Op>, "contract"> = QueueRow<Op>,
+	Row extends Omit<ReadQueueRow<Op>, "contract"> = QueueRow<Op>,
 > = {
 	/** The pinned catalog revision the rows derive from. */
 	readonly revision: string;

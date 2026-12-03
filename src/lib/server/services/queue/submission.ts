@@ -4,7 +4,7 @@ import { type DerivedWording, derivedWording } from "../../../shared/image-studi
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import type { ImageQueueRow, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import type { ProviderId } from "../../../shared/providers/connections";
@@ -130,7 +130,7 @@ export async function createSubmissionQueue(
 		};
 	}
 
-	const derivedBlocked = (row: QueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
+	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
 	const derivedCredential = (live: DerivedLiveRequest) =>
 		credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model));
 

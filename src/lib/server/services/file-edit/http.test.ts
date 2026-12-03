@@ -20,7 +20,11 @@ const descriptor = {
 
 function event(
 	outcome: () => Promise<unknown>,
-	{ admitted = { enabled: false, revision: 4 }, current = { enabled: true, revision: 5 } } = {},
+	{
+		admitted = { enabled: false, revision: 4 },
+		current = { enabled: true, revision: 5 },
+		media = { width: 30, height: 20 } as PreparedMedia,
+	} = {},
 ) {
 	const request = new Request(`https://studio.test/image/files/${draft}`, {
 		method: "POST",
@@ -40,7 +44,7 @@ function event(
 			noted?.(admitted);
 			const result = await outcome();
 			return result === "commit"
-				? commit({} as PreparedMedia, { signal: request.signal, deadline: Infinity })
+				? commit(media, { signal: request.signal, deadline: Infinity })
 				: result;
 		},
 	};
@@ -58,7 +62,30 @@ function event(
 test("a staged copy carries the admission setting beside its seven-key descriptor", async () => {
 	const response = await stageFile(event(async () => "commit"));
 	expect(response.status).toBe(200);
-	expect(await response.json()).toEqual({ stage: descriptor, enabled: false, revision: 4 });
+	expect(await response.json()).toEqual({
+		stage: descriptor,
+		shape: { width: 30, height: 20 },
+		enabled: false,
+		revision: 4,
+	});
+});
+
+test("a staged copy's oriented size returns as its shape, beside the unchanged descriptor (G15)", async () => {
+	// A sideways phone JPEG staged as 3024 × 4032, whether cleaned or sent as the original.
+	for (const transform of ["reencoded-rotation", "original"])
+		for (const [width, height] of [
+			[3024, 4032],
+			[30, 20],
+		]) {
+			const media = { transform, width, height } as unknown as PreparedMedia;
+			const response = await stageFile(event(async () => "commit", { media }));
+			expect(await response.json()).toEqual({
+				stage: descriptor,
+				shape: { width, height },
+				enabled: false,
+				revision: 4,
+			});
+		}
 });
 
 test("a refusal carries the admission setting", async () => {

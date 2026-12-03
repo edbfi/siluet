@@ -1,5 +1,5 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import DerivedImageFields from "#lib/components/image-studio/DerivedImageFields.svelte";
 import {
 	type ComposerDraft,
@@ -7,6 +7,7 @@ import {
 	createReferenceDraft,
 	getImageDraftContext,
 	referenceLabel,
+	restoredRatioSource,
 } from "#lib/components/image-studio/draft-context.ts";
 import ImageComposer from "#lib/components/image-studio/ImageComposer.svelte";
 import ImageReview from "#lib/components/image-studio/ImageReview.svelte";
@@ -43,6 +44,7 @@ import {
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
 import { reviewOnlyFamily, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
 import type { ImageQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import {
 	releasedImageOperations,
 	seedreamModel,
@@ -106,6 +108,8 @@ const localCopies = new LocalCopies(
 	},
 	() => data.cleaning,
 );
+// Where the derived edit's shape field value came from (G15); a new model or operation starts over.
+let ratioSource = $state<RatioSource>(untrack(() => restoredRatioSource(memory)));
 let shell: ReturnType<typeof ImageComposer>;
 let previewIndex = $state(0);
 // A Review-only row sets the composer's draft aside, so nothing can queue. The draft's fields and
@@ -150,6 +154,7 @@ function switchModel(id: string) {
 	const eligible =
 		queueRow(id, preferred) ??
 		derivedOperations.map((candidate) => queueRow(id, candidate)).find((row) => !!row);
+	ratioSource = "default";
 	composer = eligible
 		? derivedComposer(eligible, prompt)
 		: id === zImageModel.id
@@ -166,7 +171,16 @@ function switchOperation(operation: ImageQueueOperation) {
 	const row = queueRow(composer.request.model, operation);
 	if (!row || row.key.operation === composer.request.operation) return;
 	composer = derivedComposer(row, composer.request.prompt);
+	ratioSource = "default";
 	previewIndex = 0;
+}
+// An operation switch remounts the fields; only this switch returns focus to Operation.
+let operationFocus = $state(false);
+async function chooseOperation(operation: ImageQueueOperation) {
+	operationFocus = true;
+	switchOperation(operation);
+	await tick();
+	operationFocus = false;
 }
 const derivedRow = $derived(
 	composer.model === "derived"
@@ -293,6 +307,7 @@ const preview = $derived.by(() => {
 });
 $effect(() => {
 	memory.draft = composer;
+	memory.ratioSource = ratioSource;
 });
 </script>
 <svelte:head><title>Image Studio · Siluet</title></svelte:head>
@@ -328,21 +343,25 @@ $effect(() => {
 					focusPreview={() => shell.focusPreview()}
 				/>
 			{:else if composer.model === "derived" && derivedRow}
-				<DerivedImageFields
-					bind:draft={composer.request}
-					bind:sources={composer.sources}
-					bind:guideSources={composer.guideSources}
-					bind:referenceDraft={composer.references}
-					bind:previewIndex
-					row={derivedRow}
-					operations={derivedOffered}
-					onOperation={switchOperation}
-					connected={data.zImageConnected}
-					{localCopies}
-					{duplicateWarning}
-					focusPreview={() => shell.focusPreview()}
-					errors={derivedCheck && !derivedCheck.ok ? derivedCheck.errors : {}}
-				/>
+				{#key `${derivedRow.key.model} ${derivedRow.key.operation}`}
+					<DerivedImageFields
+						bind:draft={composer.request}
+						bind:sources={composer.sources}
+						bind:guideSources={composer.guideSources}
+						bind:referenceDraft={composer.references}
+						bind:previewIndex
+						bind:ratioSource
+						row={derivedRow}
+						operations={derivedOffered}
+						onOperation={chooseOperation}
+						focusOperation={operationFocus}
+						connected={data.zImageConnected}
+						{localCopies}
+						{duplicateWarning}
+						focusPreview={() => shell.focusPreview()}
+						errors={derivedCheck && !derivedCheck.ok ? derivedCheck.errors : {}}
+					/>
+				{/key}
 			{:else if composer.model === "z-image"}
 				<ZImageFields
 					bind:draft={composer.request}

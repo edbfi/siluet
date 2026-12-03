@@ -2,8 +2,8 @@ import { createContext } from "svelte";
 import type { DerivedDraft } from "#lib/shared/image-studio/derived.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
-
 import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
+import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 
 export type ReferenceSlotDraft = { key: number; identity: number; privateName: string };
 /**
@@ -34,7 +34,16 @@ export type ComposerDraft =
 
 export type ImageDraftMemory = {
 	draft?: ComposerDraft;
+	/** Where a derived edit's shape field value came from (G15), kept beside its draft. */
+	ratioSource?: RatioSource;
 };
+
+/**
+ * The ratio source a page starts with: a remembered draft's own, `chosen` for a draft remembered
+ * without one, so Siluet never overrides it, and `default` for a fresh draft.
+ */
+export const restoredRatioSource = (memory: ImageDraftMemory): RatioSource =>
+	memory.draft ? (memory.ratioSource ?? "chosen") : "default";
 
 export function createReferenceDraft(): ReferenceDraft {
 	return { slots: [{ key: 0, identity: 0, privateName: "" }], nextIdentity: 1 };

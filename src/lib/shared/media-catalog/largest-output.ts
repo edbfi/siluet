@@ -3,6 +3,7 @@
 // Pure: the deriver ranks with it, the composers' fallbacks and G15's filter read the same rules.
 import { combinationApplies, refusedBy } from "./combination";
 import type { QueueCombination } from "./queue-row";
+import { sameDistance } from "./ratio-match";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -41,8 +42,6 @@ export type TierRank =
 const label = /^(\d+(?:\.\d+)?)([kp])$/i;
 const area = /^(\d+)[x*](\d+)$/i;
 const ratioPreset = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)$/;
-// G15's tolerance: two log ratio distances closer than this are a tie.
-const tolerance = 1e-9;
 
 export function tierRank(value: unknown): TierRank | null {
 	if (typeof value !== "string") return null;
@@ -112,6 +111,23 @@ export function verifiedCell(
 	});
 }
 
+/**
+ * Whether the selected tier of the row's tier field has a verified entry, and the value it
+ * verifies for `wire` (G15): matching is skipped there, and a ratio the creator did not choose
+ * returns to it. Null when the tier has no verified entry.
+ */
+export function verifiedRatio(
+	fields: readonly RankedField[],
+	options: Readonly<Record<string, unknown>>,
+	wire: string,
+): { readonly value: Json | undefined } | null {
+	const tier = tierField(fields);
+	const value = tier && options[tier.wire];
+	if (!tier?.verified || typeof value !== "string" || !Object.hasOwn(tier.verified, value))
+		return null;
+	return { value: tier.verified[value][wire]?.[0] };
+}
+
 /** Whether a combination refuses the options, in either direction. */
 const refused = (row: RankedRow, options: Readonly<Record<string, unknown>>) =>
 	(row.combinations ?? []).some(
@@ -128,9 +144,9 @@ const distance = (value: unknown, target: number | null) => {
 		: Math.abs(Math.log(ratio / target));
 };
 
-/** Closer first; a tie within the tolerance, or two unknown distances, compare equal. */
+/** Closer first; a tie under G15's rule (`sameDistance`), or two unknown distances, compare equal. */
 const closer = (a: number, b: number) =>
-	a === b || Math.abs(a - b) <= tolerance ? 0 : Number.isFinite(a) && a < b ? -1 : 1;
+	sameDistance(a, b) ? 0 : Number.isFinite(a) && a < b ? -1 : 1;
 
 /**
  * Orders values by closeness in ratio to the preselect: the preselect itself first, then the

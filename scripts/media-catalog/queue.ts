@@ -87,7 +87,13 @@ export function renderQueue(rows?: DerivedRow[]) {
 		rows: eligible
 			.filter((row) => !video(row))
 			.map((row) => {
-				const { contract: _contract, ...shipped } = shippedRow(row);
+				const {
+					contract: _contract,
+					formats: _formats,
+					gallery: _gallery,
+					expected: _expected,
+					...shipped
+				} = shippedRow(row);
 				return shipped as ImageQueueRow;
 			}),
 	};
