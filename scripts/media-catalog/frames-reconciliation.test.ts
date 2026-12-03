@@ -1,6 +1,6 @@
 // G8 T8: every Poyo.ai frame key by name. 36 queue (H3 Max's two verified, 34 contract-covered)
-// and 54 stay Review-only, each with the reason the plan gives it; the inventory regenerates at
-// 1,831.
+// and 54 stay Review-only, each with the reason the plan gives it; the inventory regenerated at
+// 1,831, and G8b's reconciliation holds the figure since.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
@@ -205,10 +205,8 @@ describe("every Poyo.ai frame key by name", () => {
 	});
 });
 
-// G8 left the figure at 1,831; it follows G8b's running total until G8b's reconciliation takes it.
-test("catalog:coverage regenerates the inventory at the running total (G8b T7: 1,834)", () => {
-	expect(result.tagBlocking).toBe(1834);
+// G8 left the figure at 1,831; G8b's reconciliation (references-reconciliation.test.ts) holds it now.
+test("catalog:coverage regenerates the inventory", () => {
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result.items)).toBe(inventory);
-	expect(inventory).toContain("**Tag-blocking count: 1834.**");
 });
