@@ -450,7 +450,7 @@ describe("the Poyo.ai price basis", () => {
 				.map(({ key }) => `${key.model} ${key.operation}`)
 				.sort(),
 		);
-		expect(unquoted).toHaveLength(36 + 4);
+		expect(unquoted).toHaveLength(36 + 8);
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {

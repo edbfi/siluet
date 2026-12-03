@@ -1313,6 +1313,11 @@ const frameScoped: readonly [
 	["happy-horse-1.1", reference],
 	["seedance-2-fast", reference],
 	["wan2.7-reference-to-video", reference, "wan2.7-text-to-video"],
+	// The closed-absent reference rows (G8b T7), with no input video.
+	["gemini-omni-1.1-flash", reference],
+	["gemini-omni-1.2-flash", reference],
+	["kling-4.0-flash", reference],
+	["seedance-2.5-flash", reference],
 ];
 
 export const priceForms: readonly PriceForm[] = [

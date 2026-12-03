@@ -245,7 +245,8 @@ describe("the video queue projection", () => {
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);
-		// From G8 closed-absent frame rows queue too, after the same acknowledgement.
+		// From G8 closed-absent frame rows queue too, after the same acknowledgement, and from G8b
+		// closed-absent reference rows.
 		const closedAbsentOther = projection.rows.filter(
 			(entry) =>
 				entry.d4.d4 === "closed-absent" &&
@@ -253,9 +254,13 @@ describe("the video queue projection", () => {
 				entry.key.operation !== "text-to-video",
 		);
 		expect(closedAbsentOther.length).toBeGreaterThan(0);
-		expect(closedAbsentOther.every((entry) => entry.key.operation.includes("frame-to-video"))).toBe(
-			true,
-		);
+		expect(
+			closedAbsentOther.every(
+				(entry) =>
+					entry.key.operation.includes("frame-to-video") ||
+					entry.key.operation === "reference-to-video",
+			),
+		).toBe(true);
 	});
 	test("a text-to-video row sends no references and carries its Save limit, prompt and cells", () => {
 		for (const entry of queued) {
@@ -433,14 +438,18 @@ describe("the picker with the video composer (T7)", () => {
 		// G8 reads x-server-validation for their frame operations, which the frame hold names until
 		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
 		// its reference and edit modes keep the construct.
-		// G8 queues Gemini 1.2's frame operations. G8b reads the construct for reference mode, which
-		// the frame hold names until its group queues it; its edit mode keeps the construct.
-		expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
+		// G8 queues Gemini 1.2's frame operations and G8b its reference mode; its edit mode keeps the
+		// construct.
+		expect(reason("gemini-omni-1.2-flash")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
 		// T6 queues LTX's frame operations; its audio-to-video keeps the construct.
 		expect(reason("ltx-2.5-fast")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);
-		expect(reason("kling-4.0-flash")).toBe(holdSentences.frame);
+		expect(reason("kling-4.0-flash")).toBe(
+			"Poyo.ai's input schema uses forms Siluet does not read yet",
+		);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);

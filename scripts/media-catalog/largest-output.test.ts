@@ -122,6 +122,8 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	// G8b inherits G16: H3 Max's reference mode starts on 1080p, at the offered ratio closest to 21:9.
 	"h3-max reference-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"seedance-2-fast reference-to-video": { resolution: ["480p", "720p"] },
+	"gemini-omni-1.1-flash reference-to-video": { resolution: ["720p", "1080p"] },
+	"gemini-omni-1.2-flash reference-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.7-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
 	"h3-max-turbo text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"pixverse-v6-max text-to-video": { resolution: ["540p", "1080p"] },
@@ -151,6 +153,9 @@ const unchangedVideo: Record<string, string> = {
 	"grok-imagine-video-1.5 reference-to-video": "already on its largest offered tier",
 	"happy-horse reference-to-video": "already on its largest offered tier",
 	"happy-horse-1.1 reference-to-video": "already on its largest offered tier",
+	// Kling 4.0 Flash sends its one 720p fixed, and Seedance 2.5 Flash stops at 720p.
+	"kling-4.0-flash reference-to-video": "already on its largest offered tier",
+	"seedance-2.5-flash reference-to-video": "already on its largest offered tier",
 	"flux-3-max/image-to-video first-frame-to-video": "1080p is held or not offered",
 	"flux-3-max/image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
 	"flux-3/first-last-frame-to-video first-and-last-frame-to-video": "1080p is held or not offered",
@@ -325,10 +330,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 32 listed video rows change, each as listed; the 35 others keep their start", () => {
-		expect(video).toHaveLength(67);
-		expect(Object.keys(changedVideo)).toHaveLength(32);
-		expect(Object.keys(unchangedVideo)).toHaveLength(35);
+	test("exactly the 34 listed video rows change, each as listed; the 37 others keep their start", () => {
+		expect(video).toHaveLength(71);
+		expect(Object.keys(changedVideo)).toHaveLength(34);
+		expect(Object.keys(unchangedVideo)).toHaveLength(37);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

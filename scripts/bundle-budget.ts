@@ -123,13 +123,15 @@ import type { Plugin } from "vite";
  * so nothing was left to trim, and the budget rose to 669 KiB. Its five declared and
  * open-absent reference rows (Grok, Happy Horse and 1.1, Seedance 2 Fast and Wan 2.7: their
  * composer rows, offered cells and hints) measured 687,769 bytes the same day, 2,713 over it. The
- * composer reads every field they ship, so the budget rose to 674 KiB.
+ * composer reads every field they ship, so the budget rose to 674 KiB. Its four closed-absent
+ * reference rows (Gemini Omni 1.1 and 1.2 Flash, Kling 4.0 Flash and Seedance 2.5 Flash) measured
+ * 690,992 bytes, 816 over it; the composer reads every field they ship, so it rose to 677 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 674 * 1024;
+export const clientBudgetBytes = 677 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

@@ -583,9 +583,9 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 
 	test("T3's figure, 1,873, then T4 −6, T5 −21, T6 +2 and T7 −17, and 23 video kling_elements items", () => {
 		const result = coverage({ rows });
-		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), and T6 queues
-		// five reference keys (−30).
-		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30);
+		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
+		// five reference keys (−30) and T7 four more (−16).
+		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

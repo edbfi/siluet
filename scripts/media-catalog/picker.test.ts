@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { deriveRows } from "./derive";
-import { holdSentences } from "./holds";
 import { pickerPath, pickerRows, renderPicker, reviewOnlyReason } from "./picker";
 
 const committed = readFileSync(pickerPath, "utf8");
@@ -108,16 +107,22 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 		"text-to-video",
 		"first-frame-to-video",
 		"first-and-last-frame-to-video",
+		"reference-to-video",
 	]);
-	// G8b reads the construct for reference mode, which the frame hold names until its group
-	// queues it; the edit mode keeps the construct.
-	expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
-	// T5 queues Kling 4.0 Flash's first frame; its reference mode and edit mode follow as above.
+	// G8b queues its reference mode too; the edit mode keeps the construct.
+	expect(reason("gemini-omni-1.2-flash")).toBe(
+		"Poyo.ai's input schema uses forms Siluet does not read yet",
+	);
+	// T5 queues Kling 4.0 Flash's first frame, and G8b its reference mode; its edit mode keeps the
+	// construct.
 	expect(picker.find((row) => row.model === "kling-4.0-flash")?.queue).toEqual([
 		"text-to-video",
 		"first-frame-to-video",
+		"reference-to-video",
 	]);
-	expect(reason("kling-4.0-flash")).toBe(holdSentences.frame);
+	expect(reason("kling-4.0-flash")).toBe(
+		"Poyo.ai's input schema uses forms Siluet does not read yet",
+	);
 	expect(picker.find((row) => row.model === "ltx-2.5-fast")?.queue).toEqual([
 		"text-to-video",
 		"first-frame-to-video",

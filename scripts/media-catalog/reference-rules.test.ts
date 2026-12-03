@@ -54,6 +54,11 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"happy-horse-1.1": "prose",
 	"seedance-2-fast": "example",
 	"wan2.7-reference-to-video": "example",
+	// T7: the closed-absent rows.
+	"gemini-omni-1.1-flash": "example",
+	"gemini-omni-1.2-flash": "example",
+	"kling-4.0-flash": "prose",
+	"seedance-2.5-flash": "example",
 };
 const referenceRecords = explicitRatios.filter((record) => record.operations.includes(r2v));
 const recordOf = (model: string) =>

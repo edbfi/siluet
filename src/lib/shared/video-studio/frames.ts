@@ -419,6 +419,52 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			"Reference to video:",
 		),
 	},
+	// The closed-absent reference rows, which queue after the D4 acknowledgement.
+	...(
+		[
+			[
+				"gemini-omni-1.1-flash",
+				"gemini-omni-1-1-flash",
+				"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
+			],
+			[
+				"gemini-omni-1.2-flash",
+				"gemini-omni-1-2-flash",
+				"4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652",
+			],
+		] as const
+	).map(
+		([model, slug, sha256]): ExplicitRatio => ({
+			model,
+			operations: reference,
+			rule: "example",
+			source: modelPage(slug, sha256, "Reference image video:"),
+		}),
+	),
+	{
+		model: "kling-4.0-flash",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: "166d00d3f049e709803836134ac8ff379d845061f88dab5a85c17dd53927f39a",
+			quote: "Output aspect ratio for text or reference generation only.",
+		},
+	},
+	{
+		model: "seedance-2.5-flash",
+		operations: reference,
+		rule: "example",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
+			accessedAt: "2026-12-03",
+			sha256: "23fd4fffd263007a7332666faac5eda15bd7d190a4731c78adbc3ed4abe122eb",
+			quote: "### Reference to Video",
+		},
+	},
 	{
 		model: "vidu-q4",
 		operations: reference,

@@ -639,6 +639,11 @@ const g8Rates: Record<string, unknown> = {
 				["happy-horse-1.1", ["reference-to-video"]],
 				["seedance-2-fast", ["reference-to-video"]],
 				["wan2.7-reference-to-video", ["reference-to-video"], "wan2.7-text-to-video"],
+				// G8b T7: the closed-absent reference rows.
+				["gemini-omni-1.1-flash", ["reference-to-video"]],
+				["gemini-omni-1.2-flash", ["reference-to-video"]],
+				["kling-4.0-flash", ["reference-to-video"]],
+				["seedance-2.5-flash", ["reference-to-video"]],
 			] as [string, string[], string?][]
 		).flatMap(([model, operations, sibling = model]) =>
 			operations.map((operation) => [
@@ -889,10 +894,10 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 95 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		// G8b T6 adds four reference-to-video forms.
-		expect(formOperations).toHaveLength(95);
-		expect(new Set(formKeys).size).toBe(95);
+	test("each of the 99 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		// G8b T6 and T7 add four reference-to-video forms each.
+		expect(formOperations).toHaveLength(99);
+		expect(new Set(formKeys).size).toBe(99);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),

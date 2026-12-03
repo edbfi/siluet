@@ -251,3 +251,56 @@ test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", a
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("Seedance 2.5 Flash reference-to-video after the D4 acknowledgement: no filtering field, Save", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("seedance-2.5-flash");
+		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("@Image1 is a ginger cat walking through the bookstore in @Image2");
+		const references = page.getByRole("group", { name: "Reference images" });
+		await references
+			.getByRole("textbox", { name: "Reference image 1 · prompt name @Image1" })
+			.fill(subject);
+		await references.getByRole("button", { name: "Add a reference image" }).press("Enter");
+		await references
+			.getByRole("textbox", { name: "Reference image 2 · prompt name @Image2" })
+			.fill(style);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByRole("list", { name: "Reference images" })).toBeVisible();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await review.getByRole("checkbox", { name: /^I accept the / }).check();
+		// The closed-absent row queues only with its own acknowledgement.
+		await expect(queue).toBeDisabled();
+		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(sent).toHaveLength(1);
+		const input = (sent[0] as { input: Record<string, unknown> }).input;
+		expect(input.reference_image_urls).toEqual([subject, style]);
+		expect(input.enable_safety_checker).toBeUndefined();
+		expect(input.image_urls).toBeUndefined();
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

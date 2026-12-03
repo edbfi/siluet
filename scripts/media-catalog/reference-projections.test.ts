@@ -24,6 +24,11 @@ const queued = [
 	"happy-horse-1.1",
 	"seedance-2-fast",
 	"wan2.7-reference-to-video",
+	// T7: the closed-absent rows.
+	"gemini-omni-1.1-flash",
+	"gemini-omni-1.2-flash",
+	"kling-4.0-flash",
+	"seedance-2.5-flash",
 ];
 
 test("the image projection and its contract digests are byte-identical", () => {

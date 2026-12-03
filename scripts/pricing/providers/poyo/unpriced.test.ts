@@ -64,14 +64,15 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// its own form.
 	// G8b T5 queues H3 Max's references, whose price is unknown until Poyo.ai publishes it.
 	// T6 queues five more: four priced by forms and Grok, whose formula is unstated.
-	expect(queued.length).toBe(129);
-	expect(derivedOperations).toHaveLength(129);
+	// T7 queues four more, each priced by its form.
+	expect(queued.length).toBe(133);
+	expect(derivedOperations).toHaveLength(133);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
 	// 75 quote from the bundle re-bundled on 2026-11-30, and G8's 36 frame operations are collected
 	// too, quoting once the published feed carries them; 12 stay unknown, each named.
-	expect(queued.filter(collected)).toHaveLength(115);
+	expect(queued.filter(collected)).toHaveLength(119);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(14);
 });
 
