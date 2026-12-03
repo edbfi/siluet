@@ -1,0 +1,214 @@
+// The output ratio follows a local reference 1 (G15) in the built image composer: matched,
+// overridden, offered again with Match, and returned to the preselect for a link.
+import { expect, type Page } from "@playwright/test";
+import sharp from "sharp";
+import { signedReference } from "../fixtures/reference-edit";
+import { prompt, withEditStudio } from "./edit-studio-fixture";
+import { test } from "./studio-test";
+
+/** A plain JPEG of the given size, named by it; phone-sized PNGs exceed a preparation limit. */
+async function sized(width: number, height: number) {
+	const buffer = await sharp({
+		create: { width, height, channels: 3, background: { r: 120, g: 140, b: 160 } },
+	})
+		.jpeg({ quality: 80 })
+		.toBuffer();
+	return { name: `image-${width}x${height}.jpg`, mimeType: "image/jpeg", buffer };
+}
+
+async function openEdit(page: Page, origin: string, model: string) {
+	await page.goto(`${origin}/image`);
+	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	const operation = page.getByLabel("Operation", { exact: true });
+	if (await operation.count()) await operation.selectOption("reference-image-edit");
+	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+}
+
+async function attach(page: Page, width: number, height: number) {
+	const file = page.getByLabel("Reference image 1", { exact: true });
+	await file.setInputFiles(await sized(width, height));
+	await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
+}
+
+async function chooseUrl(page: Page, url: string) {
+	await page.getByText("Use a URL", { exact: true }).first().press("Enter");
+	const field = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 1" });
+	await field.fill(url);
+	await field.press("Enter");
+}
+
+const status = (page: Page) => page.locator("[data-option-status]");
+const linkLine =
+	"Siluet does not open links, so it cannot match reference 1's shape. Choose the size yourself.";
+
+test("nano-banana-2-edit matches a local reference 1, keeps a chosen size, and offers Match", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("1:1");
+		// An empty slot shows no link line.
+		await expect(page.getByText(linkLine)).toHaveCount(0);
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		await expect(status(page)).toHaveText(
+			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+		);
+		// The creator's choice sticks when the file is replaced; Match offers the new closest.
+		await size.selectOption("1:1");
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
+		await attach(page, 2000, 3000);
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText("You chose 1:1. Reference 1 is 2000 × 3000 (2:3).")).toBeVisible();
+		const match = page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" });
+		await match.press("Enter");
+		await expect(size).toHaveValue("2:3");
+		await expect(match).toHaveCount(0);
+		await expect(page.getByText(/^You chose/)).toHaveCount(0);
+		// Another file at position 1 matches again; removing it returns to the preselect.
+		await attach(page, 6000, 1500);
+		await expect(size).toHaveValue("21:9");
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(linkLine)).toHaveCount(0);
+		// A matched value returns to the preselect for a link, which shows the link line.
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		await chooseUrl(page, signedReference);
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(linkLine)).toBeVisible();
+	});
+});
+
+test("a follow row's Match names its follow value, and MAI 2.7's leaves size out", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "minimax-h3-image");
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("auto");
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("auto");
+		await size.selectOption("1:1");
+		await attach(page, 2000, 3000);
+		const auto = page.getByRole("button", { name: "Use auto, which follows reference 1" });
+		await auto.click();
+		await expect(size).toHaveValue("auto");
+		await expect(auto).toHaveCount(0);
+
+		await openEdit(page, origin, "mai-image-2.7");
+		const mai = page.getByLabel("Size (optional)", { exact: true });
+		await expect(mai).toHaveValue("");
+		await mai.selectOption("1:1");
+		await attach(page, 2000, 3000);
+		const omit = page.getByRole("button", {
+			name: "Use Model default, which follows reference 1",
+		});
+		await omit.press("Enter");
+		await expect(mai).toHaveValue("");
+		await expect(omit).toHaveCount(0);
+	});
+});
+
+test("gpt-image-2-edit matches at its tier: 16:9 at 4K, 3:2 once 2K is chosen, with 4K then disabled", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "gpt-image-2-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		const resolution = page.getByLabel("Resolution", { exact: true });
+		await expect(resolution).toHaveValue("4K");
+		// A link keeps the preselect and says why.
+		await chooseUrl(page, signedReference);
+		await expect(size).toHaveValue("16:9");
+		await expect(page.getByText(linkLine)).toBeVisible();
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("16:9");
+		await resolution.selectOption("2K");
+		await expect(size).toHaveValue("3:2");
+		await expect(status(page)).toHaveText("Size changed to 3:2: 2K uses 3:2.");
+		await expect(resolution.locator("option", { hasText: "4K" })).toBeDisabled();
+		// The match stays: a new file matches again at 2K.
+		await attach(page, 2000, 3000);
+		await expect(size).toHaveValue("2:3");
+	});
+});
+
+test("a reorder that puts a link first returns to the preselect, and a file back first matches again", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		await page.getByText("Use a URL", { exact: true }).nth(1).press("Enter");
+		const url = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 2" });
+		await url.fill(signedReference);
+		await url.press("Enter");
+		// Reference 2's shape never sets it; a link moved first returns to the preselect.
+		await expect(size).toHaveValue("3:2");
+		await page.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(linkLine)).toBeVisible();
+		await page.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+		await expect(size).toHaveValue("3:2");
+		await expect(page.getByText(linkLine)).toHaveCount(0);
+		// Switching models starts over at default: a fresh row matches its own reference 1.
+		await size.selectOption("16:9");
+		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
+		await attach(page, 3000, 2000);
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("3:2");
+	});
+});
+
+test("z-image keeps Provider default for a link reference, with no ratio line", async ({
+	page,
+}) => {
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByLabel("Model", { exact: true }).selectOption("z-image");
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		await page.getByRole("textbox", { name: "Public image URL" }).fill(signedReference);
+		await page.getByRole("button", { name: "Use URL", exact: true }).click();
+		await expect(page.getByLabel("Aspect ratio", { exact: true })).toHaveValue("");
+		await expect(page.getByText(/Siluet does not open links/)).toHaveCount(0);
+	});
+});
+
+test("a lost Queue's Retry resends its body unchanged after reference 1's shape changes", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		await attach(page, 3000, 2000);
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await review.getByRole("checkbox", { name: /unknown/ }).check();
+		const bodies: string[] = [];
+		await page.route("**/image/file-queue", async (route) => {
+			bodies.push(route.request().postData() ?? "");
+			await (bodies.length === 1 ? route.abort() : route.continue());
+		});
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		const retry = review.getByRole("button", { name: "Retry", exact: true });
+		await expect(retry).toBeVisible();
+		await attach(page, 2000, 3000);
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("2:3");
+		await retry.press("Enter");
+		await expect.poll(() => bodies.length).toBe(2);
+		expect(bodies[1]).toBe(bodies[0]);
+		expect(JSON.parse(bodies[0]).draft.options.size).toBe("3:2");
+	});
+});

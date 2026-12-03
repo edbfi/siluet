@@ -4,7 +4,9 @@ import {
 	type DerivedDraft,
 	fieldLabel,
 	optionalHelp,
+	ratioFor,
 	resetAnnouncement,
+	shapeField,
 } from "#lib/shared/image-studio/derived.ts";
 import {
 	guidesCaveat,
@@ -19,17 +21,25 @@ import {
 	customSizeError,
 	isCustomSizeMatch,
 } from "#lib/shared/media-catalog/custom-size.ts";
+import { tierRank, verifiedRatio } from "#lib/shared/media-catalog/largest-output.ts";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
 	QueueField,
 } from "#lib/shared/media-catalog/queue-row.ts";
+import {
+	linkShapeLine,
+	type RatioInput,
+	type RatioSource,
+} from "#lib/shared/media-catalog/ratio-match.ts";
 import { css } from "#styled-system/css";
+import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import type { ReferenceDraft } from "./draft-context.ts";
 import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
+	referenceAction,
 	requestControl,
 	requestError,
 	requestField,
@@ -47,6 +57,7 @@ let {
 	guideSources = $bindable([]),
 	referenceDraft = $bindable(),
 	previewIndex = $bindable(),
+	ratioSource = $bindable("default"),
 	row,
 	operations,
 	onOperation,
@@ -63,6 +74,8 @@ let {
 	guideSources?: SeedreamReference[];
 	referenceDraft: ReferenceDraft;
 	previewIndex: number;
+	/** Where the shape field's value came from (G15): the preselect, the matcher or the creator. */
+	ratioSource?: RatioSource;
 	row: ImageQueueRow;
 	/** The model's Queue-eligible operations; a choice appears when it has more than one. */
 	operations: readonly ImageQueueOperation[];
@@ -97,15 +110,72 @@ let selectionStatus = $state("");
 // What a choice changed elsewhere: a field it refuses moves to its first allowed value.
 let optionStatus = $state("");
 
+// The field reference 1's shape sets (G15), and that input: empty, a link, or a local file with
+// its staged copy's shape. A copy still listed for an earlier file at position 1 is not read.
+const ratioField = $derived(shapeField(row));
+const ratioInput = $derived.by((): RatioInput => {
+	const first = sources[0];
+	if (!first) return { kind: "empty" };
+	if (first.kind === "url") return { kind: "link" };
+	const copy = localCopies.at(1);
+	const own = copy?.file === first.file ? copy : null;
+	return { kind: "file", file: first.file, shape: own?.shape ?? null, failed: !!own?.failed };
+});
+/** Sets the shape field, or leaves an optional one out. */
+function setShape(wire: string, value: DerivedDraft["options"][string] | undefined) {
+	const { [wire]: _previous, ...rest } = draft.options;
+	draft.options = value === undefined ? rest : { ...rest, [wire]: value };
+}
+const ratio = new RatioFollower({
+	role: "reference 1",
+	label: () => fieldLabel(ratioField?.wire ?? ""),
+	input: () => (ratioField ? ratioInput : undefined),
+	source: () => ratioSource,
+	setSource: (source) => {
+		ratioSource = source;
+	},
+	value: () => (ratioField ? draft.options[ratioField.wire] : undefined),
+	set: (value) => ratioField && setShape(ratioField.wire, value),
+	target: (shape) => ratioFor(row, draft.options, shape),
+	follows: (value) =>
+		!!ratioField?.follows &&
+		(ratioField.follows === "omit" ? value === undefined : value === ratioField.follows),
+	revert: () => {
+		if (ratioField?.preselect === undefined)
+			return ratioField && setShape(ratioField.wire, undefined);
+		draft.options = chooseOption(row, draft.options, ratioField.wire, ratioField.preselect).options;
+	},
+	announce: (text) => {
+		optionStatus = text;
+	},
+});
+// The status line on a closest-ratio row whose reference 1 is a link, unless matching is skipped
+// there: the size holds a tier, or the tier has a verified entry.
+const linkLine = $derived(
+	ratioField &&
+		!ratioField.follows &&
+		ratioInput.kind === "link" &&
+		tierRank(draft.options[ratioField.wire])?.kind !== "label" &&
+		!verifiedRatio(row.fields, draft.options, ratioField.wire)
+		? linkShapeLine("reference 1", fieldLabel(ratioField.wire))
+		: "",
+);
+
 /** Sets one field; any other field the choice refuses is reset and announced. */
 function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
-	const { options, changes } = chooseOption(row, draft.options, field.wire, value);
+	if (field.wire === ratioField?.wire) ratio.pick();
+	// A shape field that is not the creator's follows reference 1 after any other choice.
+	const shape = ratioField && field.wire !== ratioField.wire ? ratio.matching : null;
+	const match = shape && ratioField ? { wire: ratioField.wire, shape } : undefined;
+	const { options, changes } = chooseOption(row, draft.options, field.wire, value, match);
 	draft.options = options;
+	if (match) ratio.rematched();
 	optionStatus = changes.map(resetAnnouncement).join(" ");
 }
 function choose(field: QueueField, text: string) {
 	// An optional field's empty choice is "Model default": the request leaves it out.
 	if (text === "" && field.optional) {
+		if (field.wire === ratioField?.wire) ratio.pick();
 		const { [field.wire]: _previous, ...rest } = draft.options;
 		draft.options = rest;
 		optionStatus = "";
@@ -126,13 +196,17 @@ function enterSize(field: QueueField, text: string) {
 	}
 	if (field.custom && canonicalSize(typed) && !customSizeError(field.custom, typed))
 		apply(field, typed);
-	else draft.options = { ...draft.options, [field.wire]: typed };
+	else {
+		if (field.wire === ratioField?.wire) ratio.pick();
+		draft.options = { ...draft.options, [field.wire]: typed };
+	}
 }
 /**
  * Choosing Custom drops the listed value, so the field asks for a size instead of sending it.
  * Focus stays on the select: arrow keys change a closed select's value (WCAG 3.2.2).
  */
 function chooseCustom(field: QueueField) {
+	if (field.wire === ratioField?.wire) ratio.pick();
 	draft.options = { ...draft.options, [field.wire]: "" };
 	optionStatus = "";
 }
@@ -392,4 +466,16 @@ function enter(field: QueueField, text: string) {
 	>
 		{optionStatus}
 	</p>
+	{#if linkLine}
+		<p class={requestHelp}>{linkLine}</p>
+	{/if}
+	{#if ratio.notice}
+		{@const notice = ratio.notice}
+		<div class={css({ display: "grid", gap: "0.25rem" })}>
+			<p class={requestHelp}>{notice.text}</p>
+			<button class={referenceAction} type="button" onclick={() => ratio.match()}>
+				{notice.button}
+			</button>
+		</div>
+	{/if}
 {/if}

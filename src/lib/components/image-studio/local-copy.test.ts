@@ -1,22 +1,9 @@
+import "../runes.fixture.ts";
 import { afterAll, afterEach, beforeAll, expect, mock, test } from "bun:test";
-import { compileModule } from "svelte/compiler";
 import { setSessionClient } from "#lib/shared/owner/session-client.ts";
 
-// Bun has no Svelte loader: compile the runes module for the client as Bun imports it, and stand
-// in for the SvelteKit module and the tab's session it reads, so `LocalCopy` runs against a fetch
-// double.
-Bun.plugin({
-	name: "svelte-runes-module",
-	setup(build) {
-		build.onLoad({ filter: /\.svelte\.ts$/ }, async ({ path }) => {
-			const js = new Bun.Transpiler({ loader: "ts" }).transformSync(await Bun.file(path).text());
-			return {
-				contents: compileModule(js, { filename: path, generate: "client" }).js.code,
-				loader: "js",
-			};
-		});
-	},
-});
+// Stand in for the SvelteKit module and the tab's session LocalCopy reads, so it runs against a
+// fetch double.
 mock.module("$app/navigation", () => ({ invalidateAll: async () => {} }));
 
 type Copies = typeof import("./local-copy.svelte.ts");

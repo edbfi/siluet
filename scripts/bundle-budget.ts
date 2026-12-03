@@ -105,12 +105,15 @@ import type { Plugin } from "vite";
  * Its `follows` marks measured 667,829 bytes. Its matcher (the closest offered ratio, both
  * composers' filters and the re-ranking after a choice, which the composers run on every choice)
  * measured 670,581 bytes, 139 under it. Nothing it adds is unread, so the budget rose to 657 KiB.
+ * Its image composer (the follower that matches reference 1, keeps a chosen size and offers
+ * Match, with its wording and the remembered source) measured 675,318 bytes, 2,550 over it. The
+ * composer reads every byte it adds, so the budget rose to 662 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 657 * 1024;
+export const clientBudgetBytes = 662 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
