@@ -257,9 +257,14 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
-	// On a video row's frame operation, a listed domain of one value is sent fixed, never offered
-	// (G8, ruling 5); text-to-video and image rows keep it as their one-value field.
-	if (row.media === "video" && isFrameOperation(operation) && values.length === 1 && !optional)
+	// On a video row's frame operation (G8, ruling 5) or reference mode (G8b), a listed domain of one
+	// value is sent fixed, never offered; text-to-video and image rows keep it as their one-value field.
+	if (
+		row.media === "video" &&
+		(isFrameOperation(operation) || operation === "reference-to-video") &&
+		values.length === 1 &&
+		!optional
+	)
 		return { fixed: values[0] };
 	// A documented custom range within Gallery's limit is offered once its class is qualified; one
 	// that crosses the limit stays one envelope item, and an undocumented one is never offered.

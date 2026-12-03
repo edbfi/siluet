@@ -166,7 +166,8 @@ describe("T5: the input-following rows without a ratio", () => {
 	});
 
 	test("T5's figure was 1,846; T6 adds two and T7 removes 17 (see below)", () => {
-		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2 - 17);
+		// G8b T3 then narrows reference mode (−10).
+		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2 - 17 - 10);
 	});
 });
 
@@ -313,7 +314,8 @@ describe("T6: the input-following rows with a ratio", () => {
 	});
 
 	test("T6's figure was 1,848; T7 removes 17 (see below)", () => {
-		expect(coverage({ rows }).tagBlocking).toBe(1848 - 17);
+		// G8b T3 then narrows reference mode (−10).
+		expect(coverage({ rows }).tagBlocking).toBe(1848 - 17 - 10);
 	});
 });
 
@@ -379,7 +381,11 @@ describe("T7: the explicit-ratio rows", () => {
 			["schema", "rest", "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d"],
 			["schema", "rest", "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba"],
 		]);
-		const pageNotes = explicitRatios.filter(({ source }) => source.kind === "page");
+		// G8's frame records; G8b's reference records have their own tests.
+		const pageNotes = explicitRatios.filter(
+			({ source, operations }) =>
+				source.kind === "page" && !operations.includes("reference-to-video"),
+		);
 		expect(pageNotes.map(({ model, operations }) => `${model} ${operations.join(",")}`)).toEqual([
 			`gemini-omni-1.1-flash ${flf}`,
 			`gemini-omni-1.2-flash ${flf}`,
@@ -434,6 +440,7 @@ describe("T7: the explicit-ratio rows", () => {
 	});
 
 	test("T7's figure: 1,831", () => {
-		expect(coverage({ rows }).tagBlocking).toBe(1831);
+		// G8b T3 then narrows reference mode (−10).
+		expect(coverage({ rows }).tagBlocking).toBe(1831 - 10);
 	});
 });

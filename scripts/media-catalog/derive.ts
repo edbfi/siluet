@@ -1163,12 +1163,32 @@ export function deriveRow(
 }
 
 /**
- * Whether a frame record still stands where it was read (G8): a page's words in its review at the
- * pinned digest (`following`, or `ratios` per operation for an explicit-ratio example, which must
- * send non-empty `image_urls` with `aspect_ratio`), or a field's description in the row's catalog or
- * REST schema at that schema's digest. A stale record would widen a row beyond its evidence.
+ * Whether an example request sends non-empty media on a wire and an explicit `aspect_ratio`, in
+ * JSON or YAML, and names only the record's own model (G8b, rule (b)).
  */
-function frameRecordBinds(
+function exampleSends(text: string, wire: "image_urls" | "reference_image_urls", model: string) {
+	const media =
+		new RegExp(`"${wire}": \\[\\s*"`).test(text) ||
+		new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text);
+	const ratio = /"aspect_ratio": "[^"]+"/.test(text) || /(^|\n)\s*aspect_ratio: \S/.test(text);
+	const named = [...text.matchAll(/(?:"model": "|(?:^|\n)\s*model: )([^"\n]+)/g)].map((match) =>
+		match[1].trim(),
+	);
+	return media && ratio && named.length > 0 && named.every((name) => name === model);
+}
+
+/** A reference mode's prose must name reference mode (G8b, rule (a)). */
+const namesReferenceMode = (quote: string) => /reference/i.test(quote);
+
+/**
+ * Whether a frame record still stands where it was read (G8): a page's words in its review at the
+ * pinned digest (`following`, or `ratios` per operation for an explicit-ratio record), or a field's
+ * description in the row's catalog or REST schema at that schema's digest. An explicit-ratio
+ * `example` must send non-empty media (`image_urls` for frames, `reference_image_urls` for a
+ * reference mode) with `aspect_ratio`, in JSON or YAML, and name its own model; a reference mode's
+ * `prose` must name reference mode (G8b). A stale record would widen a row beyond its evidence.
+ */
+export function frameRecordBinds(
 	record: InputFollowing | ExplicitRatio,
 	explicit: boolean,
 	rows: readonly DerivedRow[],
@@ -1178,18 +1198,19 @@ function frameRecordBinds(
 	const row = rows.find(({ model }) => model === record.model);
 	if (!row || !record.operations.every((operation) => row.operations.includes(operation)))
 		return false;
+	const rule = "rule" in record ? record.rule : undefined;
+	const reference = record.operations.some((operation) => referenceModes.includes(operation));
+	if (reference && rule === "prose" && !namesReferenceMode(source.quote ?? "")) return false;
 	if (source.kind === "page") {
 		const page = pages[source.url];
 		if (page?.sha256 !== source.sha256) return false;
 		if (!explicit) return !!page.following?.[record.model]?.includes(source.quote);
 		return record.operations.every((operation) => {
 			const text = page.ratios?.[record.model]?.[operation];
-			return (
-				typeof text === "string" &&
-				text.includes(source.quote) &&
-				/"image_urls": \[\s*"/.test(text) &&
-				/"aspect_ratio": "/.test(text)
-			);
+			if (typeof text !== "string" || !text.includes(source.quote)) return false;
+			if (rule === "prose") return true;
+			const wire = referenceModes.includes(operation) ? "reference_image_urls" : "image_urls";
+			return exampleSends(text, wire, record.model);
 		});
 	}
 	const digest = source.source === "catalog" ? row.catalog : row.rest;
@@ -1440,7 +1461,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7", "G8"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7", "G8", "G8b"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {

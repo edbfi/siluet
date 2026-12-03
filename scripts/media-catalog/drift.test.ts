@@ -411,6 +411,12 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			sha256: "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
 			note: "one output: nano-banana text-to-image silent, nano-banana-edit reference-image-edit silent",
 		},
+		// G8b: Seedance 2's docs page, whose Seedance 2 Fast reference example binds its ratio.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
+			sha256: "58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
+			note: "ratios: seedance-2-fast reference-to-video",
+		},
 		{
 			url: `${image}/gpt-image-2.md`,
 			sha256: "a275bf0e5ef120afd7d08d8880a4492ef7e61f4e5865705a11df4bb90554e3d8",
@@ -467,7 +473,7 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
 			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
 			// G8b: its reference ratios, order and naming, which H3 Max's reference note quotes.
-			note: "following: h3-max; references: h3-max reference_image_urls",
+			note: "following: h3-max; references: h3-max reference_image_urls; ratios: h3-max reference-to-video",
 		},
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",

@@ -204,8 +204,14 @@ describe("the video queue projection", () => {
 				?.fields.find(({ wire }) => wire === "seed");
 			expect(seed).toMatchObject({ kind: "integer", optional: true });
 		}
-		// G8 reads x-server-validation for the frame modes too; the reference and edit modes keep it.
-		const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+		// G8 reads x-server-validation for the frame modes too, and G8b for reference mode; the edit
+		// modes keep it.
+		const read = [
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"reference-to-video",
+		];
 		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash", "ltx-2.5-fast"])
 			for (const operation of row(model).operations.filter((op) => !read.includes(op)))
 				expect(row(model).operationPending?.[operation]).toEqual([
@@ -424,17 +430,14 @@ describe("the picker with the video composer (T7)", () => {
 		// G8 reads x-server-validation for their frame operations, which the frame hold names until
 		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
 		// its reference and edit modes keep the construct.
-		// G8 queues Gemini 1.2's frame operations; its reference and edit modes keep the construct.
-		expect(reason("gemini-omni-1.2-flash")).toBe(
-			"Poyo.ai's input schema uses forms Siluet does not read yet",
-		);
+		// G8 queues Gemini 1.2's frame operations. G8b reads the construct for reference mode, which
+		// the frame hold names until its group queues it; its edit mode keeps the construct.
+		expect(reason("gemini-omni-1.2-flash")).toBe(holdSentences.frame);
 		// T6 queues LTX's frame operations; its audio-to-video keeps the construct.
 		expect(reason("ltx-2.5-fast")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);
-		expect(reason("kling-4.0-flash")).toBe(
-			"Poyo.ai's input schema uses forms Siluet does not read yet",
-		);
+		expect(reason("kling-4.0-flash")).toBe(holdSentences.frame);
 		expect(reason("grok-imagine")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);

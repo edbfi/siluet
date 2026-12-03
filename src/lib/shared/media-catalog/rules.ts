@@ -1348,10 +1348,23 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"the six Veo 3.1 Official frame keys are held: their example output is WebM and no frame size is documented",
 		),
 	),
-	scoped(
-		["reference-to-video"],
-		later(veoOfficial, "properties/duration", "supports 8 seconds only", "G8b", "three image_urls"),
-	),
+	// G8b: reference mode's three-image clause names `generation_type: "reference"`, which only
+	// veo3.1-fast-official and -quality-official take.
+	scoped(["reference-to-video"], {
+		schemaSha256: veoOfficial,
+		path: "properties/duration",
+		quote: "supports 8 seconds only",
+		applies: {
+			to: "ruled",
+			rules: {
+				catalog: "veo3.1-official-reference-duration-catalog",
+				rest: "veo3.1-official-reference-duration-rest",
+			},
+			models: ["veo3.1-fast-official", "veo3.1-quality-official"],
+			reason:
+				"The three-image clause names generation_type reference, which veo3.1-lite-official does not support; it has no reference mode.",
+		},
+	}),
 	scoped(
 		["text-to-video"],
 		every(
@@ -1377,8 +1390,8 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			veoOfficial,
 			"properties/image_urls",
 			"supports duration 8 only",
-			"G8b",
-			"the three-image clause qualifies reference-to-video",
+			"question 11",
+			"the three-image clause qualifies reference-to-video, whose two Official keys are held: their example output is WebM, and no note quotes the role of their image_urls references",
 		),
 	),
 	scoped(
@@ -1436,7 +1449,7 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 	...(
 		[
 			[["text-to-video", ...frameModes], null],
-			[referenceModes, "G8b"],
+			[referenceModes, "P3 · character and object elements"],
 			[["multi-shot-video-generation"], "P3 · multi-shot"],
 		] as const
 	).map(([operations, slice]) =>

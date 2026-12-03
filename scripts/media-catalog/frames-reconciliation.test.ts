@@ -205,9 +205,10 @@ describe("every Poyo.ai frame key by name", () => {
 	});
 });
 
-test("catalog:coverage regenerates the inventory at 1,831", () => {
-	expect(result.tagBlocking).toBe(1831);
+// G8 left the figure at 1,831; it follows G8b's running total until G8b's reconciliation takes it.
+test("catalog:coverage regenerates the inventory at the running total (G8b T3: 1,821)", () => {
+	expect(result.tagBlocking).toBe(1821);
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result.items)).toBe(inventory);
-	expect(inventory).toContain("**Tag-blocking count: 1831.**");
+	expect(inventory).toContain("**Tag-blocking count: 1821.**");
 });

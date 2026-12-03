@@ -268,9 +268,14 @@ export function optionObligations(
 	const base = { ...key, slice, option: option.field };
 	const domain = narrowedDomain(row, option, key.operation);
 	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
-	// a video row's frame operation, so is any listed domain of one value (G8, ruling 5).
+	// a video row's frame operation (G8, ruling 5) or reference mode (G8b), so is any listed domain
+	// of one value.
 	if (option.kind === "boolean" && domain.values?.length === 1) return [];
-	if (row.media === "video" && isFrameOperation(key.operation) && domain.values?.length === 1)
+	if (
+		row.media === "video" &&
+		(isFrameOperation(key.operation) || key.operation === "reference-to-video") &&
+		domain.values?.length === 1
+	)
 		return [];
 	const disputed: CoverageItem[] = disputedTails(option).map(({ values }) => ({
 		...base,
@@ -564,14 +569,15 @@ export function coverage({
 		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};
 		const hold = firstHold(held);
 		const withoutPath = !!hold && !!row && !countingBlockers(row, key.operation).length;
+		// The slice follows the first hold: an output Gallery cannot save before the frame (G8b).
 		const holdSlice =
 			hold &&
 			q(
-				held.frame
-					? "documented frame size"
-					: held.save
-						? "documented Save bound"
-						: "documented MP4 output",
+				held.output
+					? "documented MP4 output"
+					: held.frame
+						? "documented frame size"
+						: "documented Save bound",
 			);
 		if (withoutPath)
 			items.push({
@@ -631,18 +637,19 @@ export function coverage({
 						item.state === "verified" ||
 						item.state === "contract-covered",
 				);
-				// A frame-held key's frame-bearing items have no path either (question 11).
+				// A frame-held key's frame-bearing items have no path either (question 11), under the frame
+				// slice and sentence even where an output hold is read first (G8b).
 				items.push(
-					...(withoutPath && hold === holdSentences.frame && frameBearing.has(option.field)
+					...(withoutPath && held.frame && frameBearing.has(option.field)
 						? made.map(
 								(item): CoverageItem =>
 									item.state === "unknown"
 										? item
 										: {
 												...item,
-												slice: holdSlice as string,
+												slice: q("documented frame size"),
 												state: "unknown",
-												reason: hold,
+												reason: holdSentences.frame,
 												question: 11,
 											},
 							)

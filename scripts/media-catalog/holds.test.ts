@@ -132,7 +132,7 @@ describe("narrowings", () => {
 });
 
 describe("pending is per operation", () => {
-	test("x-server-validation stays pending on every operation but text-to-video and the frame modes", () => {
+	test("x-server-validation stays pending on every operation but text-to-video, the frame modes and reference mode", () => {
 		for (const model of [
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -142,8 +142,13 @@ describe("pending is per operation", () => {
 			const derived = row(model);
 			expect(derived.pending).toEqual([]);
 			expect(derived.operationPending?.["text-to-video"]).toBeUndefined();
-			// G8 reads the construct for the frame modes too.
-			const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+			// G8 reads the construct for the frame modes too, and G8b for reference mode.
+			const read = [
+				"text-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+				"reference-to-video",
+			];
 			for (const operation of derived.operations.filter((op) => !read.includes(op)))
 				expect(derived.operationPending?.[operation]).toEqual(["schema uses x-server-validation"]);
 			for (const operation of derived.operations.filter((op) => read.includes(op)))

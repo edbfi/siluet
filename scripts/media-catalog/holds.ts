@@ -156,9 +156,12 @@ export function saveSeconds(row: DerivedRow, operation: string) {
 
 export type Holds = { readonly frame?: string; readonly save?: string; readonly output?: string };
 
-/** Whether a key is G7's or G8's: holds apply to text-to-video and the frame operations alone. */
+/**
+ * Whether a key is G7's, G8's or G8b's: holds apply to text-to-video, the frame operations and the
+ * reference modes alone.
+ */
 const ownsKey = (row: DerivedRow, operation: string) =>
-	["G7", "G8"].includes(
+	["G7", "G8", "G8b"].includes(
 		assignment({ provider: "poyo", model: row.model, route: row.route, operation }, row.d4.d4),
 	);
 
@@ -170,11 +173,13 @@ const ownsKey = (row: DerivedRow, operation: string) =>
 export function holds(row: DerivedRow, operation: string, records?: FrameRecords): Holds {
 	if (row.media !== "video" || !ownsKey(row, operation)) return {};
 	// Frame-held: no cell is offered because every frame cell is undocumented. On a frame operation
-	// a codec D6 refuses does not lift the hold from the other cells (G8: seedance-2.5).
+	// or a reference mode a codec D6 refuses does not lift the hold from the other cells (G8, G8b:
+	// seedance-2 and seedance-2.5).
 	const { offered, held } = videoCells(row, operation, records);
-	const documented = isFrameOperation(operation)
-		? held.filter((cell) => cell.reason !== codecReason)
-		: held;
+	const documented =
+		isFrameOperation(operation) || operation === "reference-to-video"
+			? held.filter((cell) => cell.reason !== codecReason)
+			: held;
 	const undocumented =
 		!offered.length &&
 		documented.length > 0 &&
@@ -187,8 +192,11 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 	};
 }
 
-/** The first hold's sentence, or undefined. */
-export const firstHold = (held: Holds) => held.frame ?? held.save ?? held.output;
+/**
+ * The first hold's sentence, or undefined. An example output Gallery cannot save is read first
+ * (G8b): a WebM key reports WebM, though its frame is undocumented too.
+ */
+export const firstHold = (held: Holds) => held.output ?? held.frame ?? held.save;
 
 /**
  * The blockers that keep a held key R rather than W: the row's or the operation's own pending

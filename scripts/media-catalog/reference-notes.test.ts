@@ -226,9 +226,11 @@ describe("each video reference note binds its source and quotes it", () => {
 
 describe("a reference key has no offered cell until a record ties its ratio to reference mode", () => {
 	test("every non-codec cell is unknown, and codec cells stay codec", () => {
+		// Without a record: T3 adds the records that release a key's cells (reference-rules.test.ts).
 		for (const candidate of referenceRows)
 			for (const operation of candidate.operations.filter((op) => referenceOperations.includes(op)))
-				for (const { cell, verdict } of cellVerdicts(candidate, operation).cells) {
+				for (const { cell, verdict } of cellVerdicts(candidate, operation, { explicit: [] })
+					.cells) {
 					if (verdict.state === "codec") {
 						expect(verdict.reason).toBe(codecReason);
 						continue;
@@ -245,7 +247,7 @@ describe("a reference key has no offered cell until a record ties its ratio to r
 				}
 		// Seedance 2.5's 1080p and 4k and Seedance 2's 4k are codec cells in every mode.
 		const codec = (model: string) =>
-			cellVerdicts(row(model), r2v)
+			cellVerdicts(row(model), r2v, { explicit: [] })
 				.cells.filter(({ verdict }) => verdict.state === "codec")
 				.map(({ cell }) => cell.resolution);
 		expect(new Set(codec("seedance-2.5"))).toEqual(new Set(["1080p", "4k"]));
@@ -259,7 +261,10 @@ describe("queueRow refuses a reference operation before it can queue", () => {
 	test("H3 Max: the image references class, then no offered cell", () => {
 		expect(imageReferencesClass).toBe("image references");
 		expect(queueRow(row("h3-max"), r2v)).toBe("class not yet qualified: image references");
-		expect(queueRow(row("h3-max"), r2v, undefined, withImageReferences)).toBe("no offered cell");
+		// Without its record (from T3 a key with no offered cell takes the frame hold first in queueRow).
+		expect(referenceRefusal(row("h3-max"), r2v, withImageReferences, { explicit: [] })).toBe(
+			"no offered cell",
+		);
 	});
 
 	test("the four image_urls reference keys: reference role not quoted", () => {

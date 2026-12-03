@@ -1,0 +1,477 @@
+// G8b T3: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
+// release, the 15 held reference keys' holds, and the per-row rules of reference mode.
+import { describe, expect, test } from "bun:test";
+import {
+	reviewedFieldExclusions,
+	reviewedOverrides,
+} from "../../src/lib/shared/media-catalog/rules";
+import { validateBody } from "../../src/lib/shared/media-catalog/schema";
+import {
+	dispositionBilling,
+	videoDispositions,
+	videoRules,
+} from "../../src/lib/shared/media-catalog/video-rules";
+import {
+	cellVerdict,
+	type ExplicitRatio,
+	explicitRatios,
+} from "../../src/lib/shared/video-studio/frames";
+import {
+	happyHorsePromptLimit,
+	videoPromptBytes,
+} from "../../src/lib/shared/video-studio/prompt-limit";
+import { coverage } from "./coverage";
+import {
+	deriveRows,
+	frameRecordBinds,
+	narrowedDomain,
+	pinned,
+	qualifierProblems,
+	staleBindings,
+} from "./derive";
+import { firstHold, holdSentences, holds, videoCells } from "./holds";
+import { queueRow, rowSchemas } from "./queue-build";
+
+const rows = deriveRows();
+const row = (model: string) => {
+	const found = rows.find((candidate) => candidate.model === model);
+	if (!found) throw new Error(model);
+	return found;
+};
+const r2v = "reference-to-video";
+const pages = pinned.pages ?? {};
+
+/**
+ * The reference-mode ratio records registered so far: H3 Max's and Vidu Q4's here (T3); each
+ * queueing group registers its own as it queues (T6, T7), as G8's frame groups did.
+ */
+const registeredRecords: Record<string, "prose" | "example"> = {
+	"h3-max": "prose",
+	"vidu-q4": "prose",
+};
+const referenceRecords = explicitRatios.filter((record) => record.operations.includes(r2v));
+const recordOf = (model: string) =>
+	referenceRecords.find((record) => record.model === model) as ExplicitRatio;
+
+/** A rule (b) record on a reviewed page's example, as T6 and T7 register them. */
+const example = (model: string, url: string, sha256: string, quote: string): ExplicitRatio => ({
+	model,
+	operations: [r2v],
+	rule: "example",
+	source: { kind: "page", url, accessedAt: "2026-12-03", sha256, quote },
+});
+const geminiExample = example(
+	"gemini-omni-1.1-flash",
+	"https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
+	"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
+	"Reference image video:",
+);
+const fastExample = example(
+	"seedance-2-fast",
+	"https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
+	"58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
+	"seedance-2-fast-multimodal-reference:",
+);
+
+describe("reference-mode ratio records (decision 6)", () => {
+	test("the records registered so far, each by its rule, and every frame record names its rule too", () => {
+		expect(
+			Object.fromEntries(referenceRecords.map((record) => [record.model, record.rule])),
+		).toEqual(registeredRecords);
+		for (const record of referenceRecords) expect(record.operations).toEqual([r2v]);
+		expect(explicitRatios.every((record) => !!record.rule)).toBe(true);
+		expect(staleBindings(rows)).toEqual([]);
+	});
+
+	test("each record is stale on a changed hash", () => {
+		for (const record of [...referenceRecords, geminiExample, fastExample]) {
+			expect(frameRecordBinds(record, true, rows, pages)).toBe(true);
+			const stale = {
+				...record,
+				source: { ...record.source, sha256: "0".repeat(64) },
+			} as ExplicitRatio;
+			expect(frameRecordBinds(stale, true, rows, pages)).toBe(false);
+			expect(staleBindings(rows, [], [], [], [], undefined, [], [], [], [stale])).toEqual([
+				`${record.model} reference-to-video (ratio note)`,
+			]);
+		}
+	});
+
+	test("rule (a): H3 Max's page prose binds by quote and hash, and a missing quote is refused", () => {
+		const h3 = recordOf("h3-max");
+		expect(h3.source).toMatchObject({
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+			quote: "Reference mode supports the same ratios plus `adaptive`, which is its default.",
+		});
+		const moved = { ...h3, source: { ...h3.source, quote: "Reference mode supports 21:9 only." } };
+		expect(frameRecordBinds(moved as ExplicitRatio, true, rows, pages)).toBe(false);
+		// A prose quote must name reference mode: Gemini's field description does not.
+		const gemini = explicitRatios.find(
+			(record) => record.model === "gemini-omni-1.1-flash" && record.source.kind === "schema",
+		) as ExplicitRatio;
+		expect(
+			frameRecordBinds({ ...gemini, operations: [r2v], rule: "prose" }, true, rows, pages),
+		).toBe(false);
+		// Vidu Q4's catalog prose names reference-to-video.
+		expect(recordOf("vidu-q4").source).toMatchObject({
+			kind: "schema",
+			source: "catalog",
+			quote: "Output aspect ratio for reference-to-video.",
+		});
+	});
+
+	describe("rule (b): the model's own example sends references and a ratio", () => {
+		const withText = (record: ExplicitRatio, text: string) => {
+			const url = (record.source as { url: string }).url;
+			return {
+				...pages,
+				[url]: {
+					...pages[url],
+					ratios: { ...pages[url]?.ratios, [record.model]: { [r2v]: text } },
+				},
+			};
+		};
+		const recorded = (record: ExplicitRatio) =>
+			pages[(record.source as { url: string }).url]?.ratios?.[record.model]?.[r2v] as string;
+
+		test("JSON (Gemini Omni 1.1 Flash) and YAML (Seedance 2 Fast) both bind", () => {
+			expect(recorded(geminiExample)).toContain('"reference_image_urls": [');
+			expect(recorded(fastExample)).toContain("reference_image_urls:\n");
+			expect(recorded(fastExample)).toContain("aspect_ratio: '9:16'");
+		});
+
+		test("an example without a ratio, with empty references, or naming another model is refused", () => {
+			for (const record of [geminiExample, fastExample]) {
+				const noRatio = recorded(record).replace(/.*aspect_ratio.*\n?/, "");
+				expect(frameRecordBinds(record, true, rows, withText(record, noRatio))).toBe(false);
+			}
+			const empty = recorded(geminiExample).replace(
+				/"reference_image_urls": \[[\s\S]*?\]/,
+				'"reference_image_urls": []',
+			);
+			expect(frameRecordBinds(geminiExample, true, rows, withText(geminiExample, empty))).toBe(
+				false,
+			);
+			const yamlEmpty = recorded(fastExample).replace(
+				/reference_image_urls:\n(\s+- .*\n)+/,
+				"reference_image_urls: []\n",
+			);
+			expect(frameRecordBinds(fastExample, true, rows, withText(fastExample, yamlEmpty))).toBe(
+				false,
+			);
+			// Seedance 2 cannot bind Seedance 2 Fast's example: the record must name its own model.
+			const seedance2 = { ...fastExample, model: "seedance-2" };
+			expect(
+				frameRecordBinds(seedance2, true, rows, withText(seedance2, recorded(fastExample))),
+			).toBe(false);
+		});
+
+		test("the reviewed reference examples stand on their pages: Gemini ×2, Seedance 2 Fast and 2.5 Flash, Wan 2.7", () => {
+			for (const [url, model] of [
+				["https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt", "gemini-omni-1.1-flash"],
+				["https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt", "gemini-omni-1.2-flash"],
+				["https://docs.poyo.ai/api-manual/video-series/seedance-2.md", "seedance-2-fast"],
+				[
+					"https://docs.poyo.ai/api-manual/video-series/seedance-2-5-flash.md",
+					"seedance-2.5-flash",
+				],
+				["https://poyo.ai/models/wan-2-7-video/llms.txt", "wan2.7-reference-to-video"],
+			] as const)
+				expect([model, pages[url]?.ratios?.[model]?.[r2v]]).toEqual([
+					model,
+					expect.stringContaining("reference_image_urls"),
+				]);
+		});
+	});
+});
+
+describe("reference cells read as text cells through their record", () => {
+	test("H3 Max: 1080p 21:9 is over Gallery's frame, 1080p 4:3 and 3:4 are area-tier unknowns, adaptive is unknown", () => {
+		const { offered, held } = videoCells(row("h3-max"), r2v);
+		expect(offered).toHaveLength(15);
+		const reason = (resolution: string, ratio: string) =>
+			held.find((cell) => cell.cell.resolution === resolution && cell.cell.aspect_ratio === ratio);
+		expect(reason("1080p", "21:9")).toMatchObject({ state: "pending", envelope: true });
+		expect(reason("1080p", "4:3")).toMatchObject({ state: "unknown", question: 11 });
+		expect(reason("1080p", "3:4")).toMatchObject({ state: "unknown", question: 11 });
+		for (const tier of ["480p", "768p", "1080p"])
+			expect(reason(tier, "adaptive")).toMatchObject({ state: "unknown", question: 11 });
+		expect(held).toHaveLength(6);
+	});
+
+	test("auto stays unknown on reference mode, even where a text-mode auto note reads it as 16:9", () => {
+		const prose = (model: string): ExplicitRatio => ({
+			model,
+			operations: [r2v],
+			rule: "prose",
+			source: { kind: "ratio", source: "catalog", field: "aspect_ratio", sha256: "0".repeat(64) },
+		});
+		for (const model of ["kling-4.0-flash", "seedance-2-fast", "seedance-2.5-flash"]) {
+			const verdict = cellVerdict(
+				model,
+				{ resolution: "720p", aspect_ratio: "auto" },
+				{ explicit: [prose(model)] },
+				r2v,
+			);
+			expect([model, verdict.state]).toEqual([model, "unknown"]);
+		}
+		expect(
+			cellVerdict("kling-4.0-flash", { resolution: "720p", aspect_ratio: "auto" }),
+		).toMatchObject({ state: "offered" });
+	});
+
+	test("H3 Max's two edge cells sit exactly at 1,920 px and are offered", () => {
+		for (const [ratio, width, height] of [
+			["16:9", 1920, 1080],
+			["9:16", 1080, 1920],
+		] as const)
+			expect(
+				cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: ratio }, {}, r2v),
+			).toMatchObject({ state: "offered", frame: { width, height } });
+	});
+});
+
+describe("the 15 Review-only reference keys and their holds", () => {
+	const frame = holdSentences.frame;
+	const webm = holdSentences.output("webm");
+	const expected: Record<string, string> = {
+		"hailuo-03": frame,
+		"kling-o3/4K": frame,
+		"kling-o3/pro": frame,
+		"kling-o3/standard": frame,
+		"omni-flash": webm,
+		"veo3.1-fast-official": webm,
+		"veo3.1-quality-official": webm,
+		"seedance-2": frame,
+		"seedance-2-mini": frame,
+		"seedance-2.5": frame,
+		"veo3.1-fast": frame,
+		"wan3.0-reference-to-video": frame,
+		"wan3.0-prime-reference-to-video": frame,
+		"kling-4.0": frame,
+		"vidu-q4": holdSentences.output("none"),
+	};
+
+	test("each key's first hold, the output hold before the frame hold", () => {
+		for (const [model, sentence] of Object.entries(expected)) {
+			const operation = row(model).operations.find((op) =>
+				/reference-to-video$/.test(op),
+			) as string;
+			expect([model, firstHold(holds(row(model), operation))]).toEqual([model, sentence]);
+		}
+		// The WebM keys are frame-held too: the output hold is read first.
+		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: webm });
+	});
+
+	test("G8's seven WebM frame keys report their WebM output first", () => {
+		const keys = [
+			["omni-flash", "first-frame-to-video"],
+			...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap(
+				(model) => [
+					[model, "first-frame-to-video"],
+					[model, "first-and-last-frame-to-video"],
+				],
+			),
+		] as const;
+		expect(keys).toHaveLength(7);
+		for (const [model, operation] of keys)
+			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
+				model,
+				operation,
+				webm,
+			]);
+	});
+
+	test("the codec filter covers reference mode: Seedance 2 and 2.5 take the frame hold", () => {
+		for (const model of ["seedance-2", "seedance-2.5"]) {
+			const { offered, held } = videoCells(row(model), r2v);
+			expect(offered).toHaveLength(0);
+			expect(held.some((cell) => cell.reason === "D6 codec: 10-bit HEVC or HDR")).toBe(true);
+			expect(holds(row(model), r2v).frame).toBe(frame);
+		}
+	});
+
+	test("G8's 14 WebM frame items stay unknown with question 11, under the frame slice and sentence", () => {
+		const { items } = coverage({ rows });
+		const webmFrame = new Set([
+			"omni-flash",
+			"veo3.1-fast-official",
+			"veo3.1-quality-official",
+			"veo3.1-lite-official",
+		]);
+		const frameItems = items.filter(
+			(item) =>
+				item.provider === "poyo" &&
+				webmFrame.has(item.model) &&
+				/frame-to-video$/.test(item.operation) &&
+				["resolution", "aspect_ratio", "dynamic_range"].includes(item.option ?? ""),
+		);
+		expect(frameItems).toHaveLength(14);
+		for (const item of frameItems)
+			expect(item).toMatchObject({
+				state: "unknown",
+				question: 11,
+				slice: "Q · documented frame size",
+				reason: frame,
+			});
+	});
+});
+
+describe("decision 8: the per-row rules of reference mode", () => {
+	test("Happy Horse and Wan 2.7 reference keys leave their video-edit audio_setting out", () => {
+		const excluded = reviewedFieldExclusions.filter(
+			(entry) => entry.operation === r2v && entry.field === "audio_setting",
+		);
+		expect(excluded.map(({ model, quote }) => [model, quote])).toEqual([
+			["happy-horse", "Video-edit audio handling"],
+			["wan2.7-reference-to-video", "for edit-video"],
+		]);
+		expect(row("wan2.7-reference-to-video").options.map(({ field }) => field)).not.toContain(
+			"audio_setting",
+		);
+	});
+
+	test("Grok's reference mode offers 480p and 720p; the Veo keys send generation_type reference", () => {
+		const domain = (model: string, field: string) => {
+			const option = row(model).options.find((candidate) => candidate.field === field);
+			if (!option) throw new Error(`${model} ${field}`);
+			return narrowedDomain(row(model), option, r2v).values;
+		};
+		expect(domain("grok-imagine-video-1.5", "resolution")).toEqual(["480p", "720p"]);
+		for (const model of ["veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"])
+			expect([model, domain(model, "generation_type")]).toEqual([model, ["reference"]]);
+		expect(domain("veo3.1-fast", "duration")).toEqual([8]);
+		expect(
+			reviewedOverrides.filter((entry) => entry.operation === r2v).map(({ model }) => model),
+		).toEqual(
+			expect.arrayContaining([
+				"grok-imagine-video-1.5",
+				"veo3.1-fast",
+				"veo3.1-fast-official",
+				"veo3.1-quality-official",
+			]),
+		);
+	});
+
+	test("reviewed duration rules: Veo Official 8, Seedance 2 4–15, Wan 2.7 2–10", () => {
+		const duration = (model: string) => {
+			const option = row(model).options.find((candidate) => candidate.field === "duration");
+			if (!option) throw new Error(model);
+			return narrowedDomain(row(model), option, r2v);
+		};
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official"])
+			expect([model, duration(model).values]).toEqual([model, [8]]);
+		for (const model of ["seedance-2", "seedance-2-fast"])
+			expect([model, duration(model).minimum, duration(model).maximum]).toEqual([model, 4, 15]);
+		expect(duration("wan2.7-reference-to-video")).toMatchObject({ minimum: 2, maximum: 10 });
+		const ids = videoRules.filter((rule) => rule.operations?.includes(r2v)).map(({ id }) => id);
+		expect(ids).toEqual(
+			expect.arrayContaining([
+				"veo3.1-official-reference-duration-catalog",
+				"seedance-2-duration-catalog",
+				"happy-horse-prompt-catalog",
+				"wan2.7-reference-to-video-duration-catalog",
+			]),
+		);
+	});
+
+	test("Happy Horse's reference prompt refuses 2,501 Chinese characters", () => {
+		const happy = row("happy-horse");
+		const schemas = rowSchemas(happy);
+		const body = (prompt: string) => ({
+			prompt,
+			reference_image_urls: ["https://media.example/a.png"],
+			enable_safety_checker: false,
+		});
+		const errors = (prompt: string) =>
+			validateBody(schemas, body(prompt), videoRules, {
+				model: "happy-horse",
+				operation: r2v,
+				dispositions: videoDispositions,
+			});
+		expect(happyHorsePromptLimit("马".repeat(2500))).toBe(2500);
+		expect(errors("马".repeat(2500)).filter((error) => error.includes("prompt"))).toEqual([]);
+		expect(errors("马".repeat(2501)).join(" ")).toContain("longer than 2500");
+		expect(videoPromptBytes).toBeGreaterThan(0);
+	});
+
+	test("single-value enums on reference-to-video are sent fixed and are no choice", () => {
+		const { items } = coverage({ rows });
+		const at = (model: string, field: string) =>
+			items.filter(
+				(item) => item.model === model && item.operation === r2v && item.option === field,
+			);
+		for (const [model, field] of [
+			["kling-4.0-flash", "resolution"],
+			["hailuo-03", "resolution"],
+			["veo3.1-fast", "generation_type"],
+			["veo3.1-fast-official", "generation_type"],
+			["veo3.1-quality-official", "generation_type"],
+			["veo3.1-fast", "duration"],
+			["veo3.1-fast-official", "duration"],
+			["veo3.1-quality-official", "duration"],
+		] as const)
+			expect([model, field, at(model, field)]).toEqual([model, field, []]);
+		// The queue row's paired site: a reference row's one-value field is sent fixed. Stand in the
+		// class and a record so Kling Flash's row builds.
+		const klingRecord: ExplicitRatio = {
+			model: "kling-4.0-flash",
+			operations: [r2v],
+			rule: "prose",
+			source: { kind: "ratio", source: "catalog", field: "aspect_ratio", sha256: "0".repeat(64) },
+		};
+		const built = queueRow(row("kling-4.0-flash"), r2v, { explicit: [klingRecord] }, [
+			"prompt",
+			"enum",
+			"integer",
+			"boolean",
+			"optional seed",
+			"free text",
+			"image references",
+		]);
+		if (typeof built === "string") throw new Error(built);
+		expect(built.fixed).toMatchObject({ resolution: "720p" });
+		expect(built.fields.map(({ wire }) => wire)).not.toContain("resolution");
+	});
+
+	test("the reference x-server-validation dispositions on Gemini Omni 1.2 Flash and Kling 4.0 Flash", () => {
+		const byId = (id: string) => videoDispositions.find((entry) => entry.id === id);
+		const gemini = byId("gemini-omni-1.2-flash-server-validation-references");
+		expect(gemini?.operations).toEqual([r2v]);
+		expect(
+			Object.fromEntries(
+				Object.entries(gemini?.effects ?? {}).map(([key, { applies }]) => [key, applies]),
+			),
+		).toEqual({
+			unsupported_fields: true,
+			empty_values: true,
+			billing_duration: true,
+			mode_priority: true,
+			video_duration: false,
+		});
+		const kling = byId("kling-4.0-flash-server-validation-references");
+		expect(
+			Object.fromEntries(
+				Object.entries(kling?.effects ?? {}).map(([key, { applies }]) => [key, applies]),
+			),
+		).toEqual({
+			unsupported_fields: true,
+			billing_duration: true,
+			mode_priority: true,
+			image_count: true,
+			reference_assets: true,
+			video_duration: false,
+		});
+		expect(dispositionBilling["kling-4.0-flash-server-validation-references"]).toEqual([
+			"parameters",
+			"billed_seconds",
+		]);
+		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash"])
+			expect([model, row(model).operationPending?.[r2v]]).toEqual([model, undefined]);
+	});
+
+	test("G8b has landed: every shared-schema qualifier is resolved", () => {
+		expect(qualifierProblems()).toEqual([]);
+	});
+});

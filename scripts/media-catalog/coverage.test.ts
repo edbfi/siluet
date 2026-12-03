@@ -99,6 +99,33 @@ const g7HeldKeys = [
 	"wan2.6-text-to-video",
 ];
 
+/** G8b's held reference keys: the 14 Review-only keys without a pending schema, and each group still to queue. */
+const g8bHeldKeys = [
+	"gemini-omni-1.1-flash",
+	"gemini-omni-1.2-flash",
+	"grok-imagine-video-1.5",
+	"hailuo-03",
+	"happy-horse",
+	"happy-horse-1.1",
+	"kling-4.0-flash",
+	"kling-o3/4K",
+	"kling-o3/pro",
+	"kling-o3/standard",
+	"omni-flash",
+	"seedance-2",
+	"seedance-2-fast",
+	"seedance-2-mini",
+	"seedance-2.5",
+	"seedance-2.5-flash",
+	"veo3.1-fast",
+	"veo3.1-fast-official",
+	"veo3.1-quality-official",
+	"vidu-q4",
+	"wan2.7-reference-to-video",
+	"wan3.0-prime-reference-to-video",
+	"wan3.0-reference-to-video",
+];
+
 test("the tag-blocking count matches the ledger", () => {
 	const keys = expandKeys();
 	const shipped = keys.filter((key) => key.verified);
@@ -186,24 +213,37 @@ test("the tag-blocking count matches the ledger", () => {
 					item.state === "unknown" &&
 					!frameOperations.includes(item.operation),
 			)
-			.map(({ model, operation, question }) => [model, operation, question]),
-	).toEqual([
-		...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
-			(version) => [`gpt-image-${version}`, "reference-image-edit", 9],
-		),
-		["qwen-image-2.1", "reference-image-edit", 9],
-		["seedream-5.0-flash-edit", "reference-image-edit", 9],
-		// G7: text-to-video keys held only by an undocumented frame or Save bound, or a WebM example
-		// output (question 11).
-		...g7HeldKeys.map((model) => [model, "text-to-video", 11]),
-		...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
-			["file-reference-to-video", "webpage-reference-to-video"].map((operation) => [
+			.map(({ model, operation, question }) => [model, operation, question])
+			.sort(byJson),
+	).toEqual(
+		[
+			...["2.5-fixed", "2.5-flare", "2.5-sunburst", "2.6-fixed", "2.6-flare", "2.6-sunburst"].map(
+				(version) => [`gpt-image-${version}`, "reference-image-edit", 9],
+			),
+			["qwen-image-2.1", "reference-image-edit", 9],
+			["seedream-5.0-flash-edit", "reference-image-edit", 9],
+			// G7: text-to-video keys held only by an undocumented frame or Save bound, or a WebM example
+			// output (question 11).
+			...g7HeldKeys.map((model) => [model, "text-to-video", 11]),
+			...["wan3.0-video", "wan3.0-video-prime"].flatMap((model) =>
+				["file-reference-to-video", "webpage-reference-to-video"].map((operation) => [
+					model,
+					operation,
+					references,
+				]),
+			),
+			// G8b: reference keys held by their frame or output hold (question 11). Kling 4.0's schema
+			// keeps its key pending (R), and H3 Max's has its record; each queueing group leaves as it
+			// queues.
+			...g8bHeldKeys.map((model) => [
 				model,
-				operation,
-				references,
+				model.startsWith("kling-o3/") && model !== "kling-o3/4K"
+					? "image-reference-to-video"
+					: "reference-to-video",
+				11,
 			]),
-		),
-	]);
+		].sort(byJson),
+	);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
 	// tests 2 and 6), from T7 and T8 when their keys queue, and H3 Max's stated 2200 × 942.
 	// G13b offers kling-4.0-image's 8K, so no image value is an envelope item any more. G8 T6:
@@ -329,8 +369,10 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// T5: six input-following keys queue; their held items leave question 11 (−8). T6: 21 more
 	// queue, and their held 1080p and above and unquoted auto cells are question 11 (+43 net).
 	// T7: the seven explicit-ratio keys queue; their held items leave question 11 (−8 net).
+	// G8b T3: the frame and output holds take the reference keys, so 56 of their items move from
+	// pending to question 11 (+56).
 	expect(result.blocking.withoutPath).toBe(
-		144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2 - 2 - 6 + 178 - 8 + 43 - 8,
+		144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2 - 2 - 6 + 178 - 8 + 43 - 8 + 56,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -350,6 +392,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// six frame durations the Seedance 2 and Wan 2.7 rules bound join pending (+6).
 	// G8 T4: those 178 held frame items leave pending (−178), and H3 Max's two frame keys are
 	// verified, with their duration and prompt offered and resolution read by its cells (−6).
+	// G8b T3: two reference audio_setting exclusions and eight one-value reference fields leave
+	// (−10), and 56 held reference items leave pending for question 11 (−56).
 	expect(result.blocking.pending).toBe(
 		1974 -
 			6 -
@@ -375,10 +419,33 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 -
 			13 -
 			60 -
-			12,
+			12 -
+			10 -
+			56,
 	);
 	expect(result.tagBlocking).toBe(
-		2133 - 2 + 2 - 7 - 113 - 2 - 19 + 10 - 29 - 51 - 4 + 14 - 2 - 2 - 2 + 2 - 55 - 6 - 21 + 2 - 17,
+		2133 -
+			2 +
+			2 -
+			7 -
+			113 -
+			2 -
+			19 +
+			10 -
+			29 -
+			51 -
+			4 +
+			14 -
+			2 -
+			2 -
+			2 +
+			2 -
+			55 -
+			6 -
+			21 +
+			2 -
+			17 -
+			10,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1324,8 +1391,10 @@ test("G8's figure: 1873, and without each G6b registration its two items return"
 	// queues the six input-following keys without a ratio (pending −13, without a path −8): 1846. T6
 	// queues the 21 with a ratio (pending −60, envelope +19, without a path +43): 1848. T7 queues the
 	// seven explicit-ratio keys (pending −12, envelope +3, without a path −8): 1831.
-	expect(result.tagBlocking).toBe(1831);
-	expect(result.blocking).toMatchObject({ pending: 1354, envelope: 37, withoutPath: 440 });
+	// G8b T3 leaves out two reference audio_setting options and eight one-value reference fields
+	// (−10), and its holds move 56 reference items to question 11: 1821.
+	expect(result.tagBlocking).toBe(1821);
+	expect(result.blocking).toMatchObject({ pending: 1288, envelope: 37, withoutPath: 496 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1370,16 +1439,17 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// of the 19 frame- or Save-held keys to question 11.
 	// G6b's registrations leave from here (the test above); without them the figure is G7's.
 	// G13b moves Kling's two 8K items from the envelope to question 11 here too.
-	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well.
+	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well,
+	// and so do G8b's reference narrowings and holds.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
 		envelope: 37,
-		pending: 1358,
-		withoutPath: 440,
+		pending: 1292,
+		withoutPath: 496,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(g7.tagBlocking).toBe(1835);
+	expect(g7.tagBlocking).toBe(1825);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),

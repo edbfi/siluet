@@ -204,6 +204,22 @@
 				"seedance-2.5-flash": {
 					"reference_image_urls": "* `prompt` (string): Video instructions. Refer to reference media by upload order as `@Image1`, `@Video1`, and `@Audio1`.\n* Reference indexes start at 1 and follow the order of the corresponding input array."
 				}
+			},
+			"ratios": {
+				"seedance-2.5-flash": {
+					"reference-to-video": "### Reference to Video\n\n```json theme={\"dark\"}\n{\n  \"model\": \"seedance-2.5-flash\",\n  \"input\": {\n    \"prompt\": \"@Image1 is the ginger cat. It wears the yellow knitted scarf from @Image2 and is inside the bookstore from @Image3. On a rainy night the cat walks along a bookshelf, jumps down beside a reading lamp, and looks at the camera. Match the slow, cozy rhythm of @Audio1. No subtitles.\",\n    \"reference_image_urls\": [\n      \"https://example.com/cat.png\",\n      \"https://example.com/scarf.png\",\n      \"https://example.com/bookstore.png\"\n    ],\n    \"reference_audio_urls\": [\n      \"https://example.com/rhythm.mp3\"\n    ],\n    \"duration\": 6,\n    \"resolution\": \"480p\",\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+				}
+			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
+			"sha256": "58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
+			"accessed": "2026-12-03",
+			"silent": {},
+			"ratios": {
+				"seedance-2-fast": {
+					"reference-to-video": "              seedance-2-fast-multimodal-reference:\n                summary: Seedance 2 Fast Multimodal Reference-to-Video\n                value:\n                  model: seedance-2-fast\n                  callback_url: https://your-domain.com/callback\n                  input:\n                    prompt: >-\n                      A stylish fashion short with energetic pacing, matching\n                      the movement rhythm of the reference clip\n                    reference_image_urls:\n                      - https://example.com/reference-image.jpg\n                    reference_video_urls:\n                      - https://example.com/reference-video.mp4\n                    reference_audio_urls:\n                      - https://example.com/reference-audio.mp3\n                    aspect_ratio: '9:16'\n                    resolution: 720p\n                    duration: 5\n                    generate_audio: true"
+				}
 			}
 		},
 		{
@@ -369,6 +385,11 @@
 			"references": {
 				"h3-max": {
 					"reference_image_urls": "* `reference_image_urls` accepts up to 9 images.\nMedia URLs must be publicly accessible HTTP(S) download links. Mention references in the prompt as `Image 1`, `Video 1`, and `Audio 1`, following the order in each list."
+				}
+			},
+			"ratios": {
+				"h3-max": {
+					"reference-to-video": "* Reference mode supports the same ratios plus `adaptive`, which is its default."
 				}
 			}
 		},
@@ -565,7 +586,12 @@
 				"frames": [],
 				"references": []
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `corporate-interview-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `corporate-interview-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+			"ratios": {
+				"wan2.7-reference-to-video": {
+					"reference-to-video": "Reference to video:\n\n```json\n{\n  \"model\": \"wan2.7-reference-to-video\",\n  \"input\": {\n    \"prompt\": \"A product reveal video using the reference object, clean studio lighting, smooth motion.\",\n    \"reference_image_urls\": [\n      \"https://example.com/reference.png\"\n    ],\n    \"aspect_ratio\": \"1:1\",\n    \"resolution\": \"720p\",\n    \"duration\": 5,\n    \"multi_shots\": false\n  }\n}\n```"
+				}
+			}
 		},
 		{
 			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
@@ -732,7 +758,8 @@
 			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `first_last_frames-8ab2d99e2eb4f606.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
 			"ratios": {
 				"gemini-omni-1.1-flash": {
-					"first-and-last-frame-to-video": "First and last frame video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.1-flash\",\n  \"input\": {\n    \"prompt\": \"Create a smooth cinematic transition between the two frames\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.webp\",\n      \"https://example.com/last-frame.webp\"\n    ],\n    \"resolution\": \"1080p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+					"first-and-last-frame-to-video": "First and last frame video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.1-flash\",\n  \"input\": {\n    \"prompt\": \"Create a smooth cinematic transition between the two frames\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.webp\",\n      \"https://example.com/last-frame.webp\"\n    ],\n    \"resolution\": \"1080p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```",
+					"reference-to-video": "Reference image video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.1-flash\",\n  \"input\": {\n    \"prompt\": \"Use the references to create a polished product campaign video\",\n    \"reference_image_urls\": [\n      \"https://example.com/product.webp\",\n      \"https://example.com/environment.webp\"\n    ],\n    \"resolution\": \"720p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"9:16\"\n  }\n}\n```"
 				}
 			}
 		},
@@ -758,7 +785,8 @@
 			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `balloon_first_last_frames-a729878aa2716a74.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
 			"ratios": {
 				"gemini-omni-1.2-flash": {
-					"first-and-last-frame-to-video": "First and last frame video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.2-flash\",\n  \"input\": {\n    \"prompt\": \"Create a smooth cinematic transition between the two frames\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.webp\",\n      \"https://example.com/last-frame.webp\"\n    ],\n    \"resolution\": \"1080p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```"
+					"first-and-last-frame-to-video": "First and last frame video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.2-flash\",\n  \"input\": {\n    \"prompt\": \"Create a smooth cinematic transition between the two frames\",\n    \"image_urls\": [\n      \"https://example.com/first-frame.webp\",\n      \"https://example.com/last-frame.webp\"\n    ],\n    \"resolution\": \"1080p\",\n    \"duration\": 8,\n    \"aspect_ratio\": \"16:9\"\n  }\n}\n```",
+					"reference-to-video": "Reference image video:\n\n```json\n{\n  \"model\": \"gemini-omni-1.2-flash\",\n  \"input\": {\n    \"prompt\": \"Use the references to create a polished product campaign video\",\n    \"reference_image_urls\": [\n      \"https://example.com/product.webp\",\n      \"https://example.com/environment.webp\"\n    ],\n    \"resolution\": \"720p\",\n    \"duration\": 10,\n    \"aspect_ratio\": \"9:16\"\n  }\n}\n```"
 				}
 			}
 		},

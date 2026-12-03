@@ -97,13 +97,17 @@ export type InputFollowing = {
 };
 
 /**
- * A frame operation that sends its chosen ratio as setting the output (G8, decision 5): a
- * reviewed note bound to its source's SHA-256 that quotes the per-key evidence. Its cells read as
- * its text cells do.
+ * A frame operation that sends its chosen ratio as setting the output (G8, decision 5), or a
+ * reference mode whose source ties its ratio to that mode (G8b, decision 6): a reviewed note bound
+ * to its source's SHA-256 that quotes the per-key evidence. Its cells read as its text cells do.
+ * `prose` quotes a sentence (a field description, or a page's words under `ratios`); `example`
+ * binds the page's own example request, which must send non-empty media and an explicit ratio and
+ * name the record's own model.
  */
 export type ExplicitRatio = {
 	readonly model: string;
 	readonly operations: readonly string[];
+	readonly rule: "prose" | "example";
 	readonly source: FrameEvidence;
 };
 
@@ -267,6 +271,7 @@ const modelPage = (slug: string, sha256: string, quote: string): FrameEvidence =
 	quote,
 });
 const last = ["first-and-last-frame-to-video"];
+const reference = ["reference-to-video"];
 const geminiRatio =
 	"The aspect ratio of the generated video. 16:9 is landscape, and 9:16 is portrait.";
 
@@ -279,6 +284,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "gemini-omni-1.1-flash",
 		operations: last,
+		rule: "example",
 		source: modelPage(
 			"gemini-omni-1-1-flash",
 			"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
@@ -288,6 +294,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "gemini-omni-1.1-flash",
 		operations: first,
+		rule: "prose",
 		source: {
 			kind: "schema",
 			source: "rest",
@@ -299,6 +306,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "gemini-omni-1.2-flash",
 		operations: last,
+		rule: "example",
 		source: modelPage(
 			"gemini-omni-1-2-flash",
 			"4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652",
@@ -308,6 +316,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "gemini-omni-1.2-flash",
 		operations: first,
+		rule: "prose",
 		source: {
 			kind: "schema",
 			source: "rest",
@@ -319,6 +328,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "seedance-1.5-pro",
 		operations: last,
+		rule: "example",
 		source: modelPage(
 			"seedance-1-5-pro",
 			"21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a",
@@ -328,6 +338,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "seedance-1.5-pro",
 		operations: first,
+		rule: "example",
 		source: modelPage(
 			"seedance-1-5-pro",
 			"21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a",
@@ -337,11 +348,38 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	{
 		model: "seedance-2",
 		operations: last,
+		rule: "example",
 		source: modelPage(
 			"seedance-2",
 			"e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545",
 			"Seedance 2 First and Last Frame:",
 		),
+	},
+	// G8b: reference modes whose own source ties the ratio to reference mode. Each queueing group
+	// registers its records as it queues; Vidu Q4's stays held by its example, which names no file.
+	{
+		model: "h3-max",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
+			accessedAt: "2026-12-03",
+			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
+			quote: "Reference mode supports the same ratios plus `adaptive`, which is its default.",
+		},
+	},
+	{
+		model: "vidu-q4",
+		operations: reference,
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: "52bfed0e7e12fa41091d186fe0f2243aea373c36bc958437a154d099458eefb4",
+			quote: "Output aspect ratio for reference-to-video.",
+		},
 	},
 ];
 
