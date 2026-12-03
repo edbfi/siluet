@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+	referenceAction,
 	requestControl,
 	requestError,
 	requestField,
@@ -9,13 +10,20 @@ import {
 	requestLabel,
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
+import { RatioFollower } from "#lib/components/media-catalog/ratio-follower.svelte.ts";
 import { fieldLabel } from "#lib/shared/image-studio/derived.ts";
 import type { QueueField } from "#lib/shared/media-catalog/queue-row.ts";
+import {
+	linkShapeLine,
+	type RatioInput,
+	type RatioSource,
+} from "#lib/shared/media-catalog/ratio-match.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
 import {
 	chooseVideoOption,
 	frameValueLabel,
 	selectableValue,
+	videoRatioFor,
 } from "#lib/shared/video-studio/derived-video.ts";
 import { css } from "#styled-system/css";
 
@@ -23,11 +31,17 @@ type Value = string | number | boolean;
 let {
 	row,
 	options = $bindable(),
+	ratioSource = $bindable("default"),
+	input,
 	errors = {},
 }: {
 	row: VideoComposerRow;
 	/** One value per field the row sends; an empty optional field is left out. */
 	options: Record<string, Value>;
+	/** Where the aspect ratio came from (G15): the preselect, the matcher or the creator. */
+	ratioSource?: RatioSource;
+	/** A frame row's starting frame, which its aspect ratio follows (G15). */
+	input?: RatioInput;
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
@@ -44,9 +58,58 @@ const listed = (field: QueueField) =>
 // The page keys this component by row, so an announcement never outlives its row.
 let status = $state("");
 
+const ratioWire = "aspect_ratio";
+const ratioField = $derived(
+	input && row.fields.find((field) => field.wire === ratioWire && field.kind === "enum"),
+);
+/** An offered auto or adaptive: a frame row offers one only where it follows the input. */
+const follows = (value: unknown) => value === "auto" || value === "adaptive";
+const ratio = new RatioFollower({
+	role: "the starting frame",
+	label: () => fieldLabel(ratioWire),
+	input: () => (ratioField ? input : undefined),
+	source: () => ratioSource,
+	setSource: (source) => {
+		ratioSource = source;
+	},
+	value: () => options[ratioWire],
+	set: (value) => {
+		options = { ...options, [ratioWire]: value as Value };
+	},
+	target: (shape) => {
+		const value = videoRatioFor(row, options, shape);
+		return value === null ? null : { value, matched: true };
+	},
+	follows,
+	revert: () => {
+		const preselect = ratioField?.preselect;
+		if (preselect !== undefined)
+			options = chooseVideoOption(row, options, ratioWire, preselect as Value).options;
+	},
+	announce: (text) => {
+		status = text;
+	},
+	show: (value) => frameValueLabel(ratioWire, value as Value),
+});
+// The status line on a closest-ratio row whose starting frame is a link.
+const linkLine = $derived(
+	ratioField &&
+		input?.kind === "link" &&
+		!ratioField.values?.some(
+			(value) => follows(value) && selectableValue(row, options, ratioWire, value as Value),
+		)
+		? linkShapeLine("the starting frame", fieldLabel(ratioWire))
+		: "",
+);
+
 /** Sets one field; a frame field the choice leaves on a held cell moves and is announced. */
 function choose(field: QueueField, value: Value) {
-	const chosen = chooseVideoOption(row, options, field.wire, value);
+	if (ratioField && field.wire === ratioWire) ratio.pick();
+	// A ratio that is not the creator's follows the starting frame after any other choice.
+	const shape = ratioField && field.wire !== ratioWire ? ratio.matching : null;
+	const match = shape ? { wire: ratioWire, shape } : undefined;
+	const chosen = chooseVideoOption(row, options, field.wire, value, match);
+	if (match) ratio.rematched();
 	options = chosen.options;
 	const text = chosen.changes
 		.map(
@@ -185,4 +248,16 @@ const choice = css({
 		{/each}
 	</div>
 	<p class={[requestHelp, css({ _empty: { position: "absolute" } })]} role="status">{status}</p>
+	{#if linkLine}
+		<p class={requestHelp}>{linkLine}</p>
+	{/if}
+	{#if ratio.notice}
+		{@const notice = ratio.notice}
+		<div class={css({ display: "grid", gap: "0.25rem" })}>
+			<p class={requestHelp}>{notice.text}</p>
+			<button class={referenceAction} type="button" onclick={() => ratio.match()}>
+				{notice.button}
+			</button>
+		</div>
+	{/if}
 </div>

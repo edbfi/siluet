@@ -213,6 +213,148 @@ test("a lost Queue's Retry resends its body unchanged after reference 1's shape 
 	});
 });
 
+async function openFrames(
+	page: Page,
+	origin: string,
+	model: string,
+	operation = "Animate a still",
+) {
+	await page.goto(`${origin}/video`);
+	await page.getByLabel("Video model and provider").selectOption(model);
+	await page.getByRole("radio", { name: operation }).check();
+}
+
+async function startFrame(page: Page, width: number, height: number, role = "Starting frame") {
+	const remove = page.getByRole("button", { name: `Remove the ${role.toLowerCase()} file` });
+	if (await remove.count()) await remove.click();
+	await page.getByLabel(`${role} file`).setInputFiles(await sized(width, height));
+	await expect(page.getByText("Cleaned copy ready.").first()).toBeVisible({ timeout: 20_000 });
+}
+
+const ratio = (page: Page, value: string) => page.getByRole("radio", { name: value, exact: true });
+const frameStatus = (page: Page) => page.locator("[data-derived-video-fields] > [role=status]");
+const frameLinkLine =
+	"Siluet does not open links, so it cannot match the starting frame's shape. Choose the aspect ratio yourself.";
+
+test("a frame row's aspect ratio follows a local starting frame, keeps a chosen one, and offers Match", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "wan2.7-image-to-video");
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "3:4")).toBeChecked();
+		await expect(frameStatus(page)).toHaveText(
+			"Aspect ratio 3:4, the closest this model offers to the starting frame (2000 × 3000).",
+		);
+		// A chosen ratio sticks across a new frame; Match offers the closest by click.
+		await ratio(page, "16:9").check();
+		await startFrame(page, 3000, 2000);
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await expect(
+			page.getByText("You chose 16:9. The starting frame is 3000 × 2000 (3:2)."),
+		).toBeVisible();
+		await page.getByRole("button", { name: "Use 4:3, closest to 3000 × 2000" }).click();
+		await expect(ratio(page, "4:3")).toBeChecked();
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
+		// A link starting frame returns to the preselect, with the starting-frame line.
+		await page.getByRole("button", { name: "Remove the starting frame file" }).click();
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await page
+			.getByRole("textbox", { name: "Starting frame" })
+			.fill("https://frames.example.com/start.png");
+		await expect(page.getByText(frameLinkLine)).toBeVisible();
+
+		// The ending frame never sets the ratio.
+		await openFrames(page, origin, "veo3.1-fast", "First and last frame");
+		await startFrame(page, 2000, 3000, "Ending frame");
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "9:16")).toBeChecked();
+	});
+});
+
+test("a follow row keeps auto, and a matched ratio re-ranks with the resolution", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "flux-3-max/image-to-video");
+		await expect(ratio(page, "auto")).toBeChecked();
+		await startFrame(page, 3000, 2000);
+		await expect(ratio(page, "auto")).toBeChecked();
+		await expect(page.getByText(frameLinkLine)).toHaveCount(0);
+		await ratio(page, "16:9").check();
+		await startFrame(page, 2000, 3000);
+		const follow = page.getByRole("button", { name: "Use auto, which follows the starting frame" });
+		await follow.press("Enter");
+		await expect(ratio(page, "auto")).toBeChecked();
+
+		await openFrames(page, origin, "seedance-1.5-pro");
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		await expect(resolution).toHaveValue("1080p");
+		await startFrame(page, 6000, 1500);
+		await expect(ratio(page, "16:9")).toBeChecked();
+		await resolution.selectOption("720p");
+		await expect(ratio(page, "21:9")).toBeChecked();
+		await expect(frameStatus(page)).toHaveText(
+			"Aspect ratio changed from 16:9 to 21:9, which this model offers with 720p.",
+		);
+		await resolution.selectOption("1080p");
+		await expect(ratio(page, "16:9")).toBeChecked();
+	});
+});
+
+test("a lost frame Queue's Retry resends its body after the starting frame changes", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "wan2.7-image-to-video");
+		await page.getByRole("textbox", { name: "Prompt" }).fill("A paper boat drifts");
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "3:4")).toBeChecked();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		const boxes = review.getByRole("checkbox");
+		await expect(boxes.first()).toBeVisible();
+		for (const box of await boxes.all()) await box.check();
+		const bodies: string[] = [];
+		await page.route("**/video/file-queue", async (route) => {
+			bodies.push(route.request().postData() ?? "");
+			await (bodies.length === 1 ? route.abort() : route.continue());
+		});
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await expect(retry).toBeVisible();
+		await startFrame(page, 3000, 2000);
+		await expect(ratio(page, "4:3")).toBeChecked();
+		await retry.press("Enter");
+		await expect.poll(() => bodies.length).toBe(2);
+		expect(bodies[1]).toBe(bodies[0]);
+		expect(JSON.parse(bodies[0]).draft.options.aspect_ratio).toBe("3:4");
+	});
+});
+
+test("a chosen ratio sticks across a new frame until another model starts over", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openFrames(page, origin, "wan2.7-image-to-video");
+		await ratio(page, "1:1").check();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "1:1")).toBeChecked();
+		await page.getByLabel("Video model and provider").selectOption("seedance-1.5-pro");
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await startFrame(page, 2000, 3000);
+		await expect(ratio(page, "3:4")).toBeChecked();
+	});
+});
+
 for (const provider of ["poyo", "toapis"] as const)
 	test(`Seedream 5.5 on ${provider} keeps its size with a local reference: no ratio line and no Match`, async ({
 		page,

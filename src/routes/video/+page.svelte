@@ -30,6 +30,7 @@ import {
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker.ts";
 import type { VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
 import {
 	type VideoComposerRow,
@@ -119,6 +120,8 @@ const current = $derived(controls(operation));
 // A queueable derived row: its composer comes from poyo-video-queue.json.
 let derivedRow = $state.raw<VideoComposerRow | null>(null);
 let derivedOptions = $state<Record<string, string | number | boolean>>({});
+// Where its aspect ratio came from (G15), in page memory only; a new row starts over.
+let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
 // Its local JPEG or PNG frames by role (G8c). One File in both slots shares one staged copy.
@@ -130,6 +133,17 @@ const frameFiles = $derived(
 	) ?? [],
 );
 const usesFiles = $derived(frameFiles.some(Boolean));
+// The starting frame the ratio follows (G15): empty, a link, or a local file with its copy's shape.
+// The ending frame never sets it.
+const startInput = $derived.by((): RatioInput => {
+	const file = frameFiles[0];
+	if (file) {
+		const copy = frameCopies.forSlot(1);
+		const own = copy?.file === file ? copy : null;
+		return { kind: "file", file, shape: own?.shape ?? null, failed: !!own?.failed };
+	}
+	return derivedFrames.start?.trim() ? { kind: "link" } : { kind: "empty" };
+});
 // The staged copies of the frame files, which the server reviews and uploads.
 const frameCopies = new LocalCopies(
 	() => frameFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
@@ -356,6 +370,7 @@ function chooseDerived(model: string, chosen: VideoQueueOperation) {
 	derivedRow =
 		videoQueueRowFor({ provider: "poyo", model, route: poyoRoute, operation: chosen }) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
+	ratioSource = "default";
 	derivedFrames = { start: "", end: "" };
 	derivedFrameFiles = { start: null, end: null };
 }
@@ -844,6 +859,8 @@ const frame = css({
 						<DerivedVideoFields
 							row={derivedRow}
 							bind:options={derivedOptions}
+							bind:ratioSource
+							input={derivedRow.frames ? startInput : undefined}
 							errors={derivedErrors}
 						/>
 					{/key}
