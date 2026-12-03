@@ -16,7 +16,10 @@ const file = (path: string) =>
 const others = <Row extends { key: { operation: string } }>(rows: readonly Row[]) =>
 	rows.filter((row) => row.key.operation !== "reference-to-video");
 
-/** The reference keys that queue so far: H3 Max, verified (T5), and T6's declared and open-absent rows. */
+/**
+ * The reference keys that queue: H3 Max, verified, the declared and open-absent rows, and the
+ * closed-absent rows after the D4 acknowledgement.
+ */
 const queued = [
 	"h3-max",
 	"grok-imagine-video-1.5",
@@ -24,7 +27,7 @@ const queued = [
 	"happy-horse-1.1",
 	"seedance-2-fast",
 	"wan2.7-reference-to-video",
-	// T7: the closed-absent rows.
+	// The closed-absent rows.
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",

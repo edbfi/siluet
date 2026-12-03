@@ -99,7 +99,7 @@ const g7HeldKeys = [
 	"wan2.6-text-to-video",
 ];
 
-/** G8b's held reference keys: the 14 Review-only keys without a pending schema, and each group still to queue. */
+/** G8b's Review-only reference keys whose schema is not pending: 14 of the 15 (Kling 4.0's is). */
 const g8bHeldKeys = [
 	"hailuo-03",
 	"kling-o3/4K",
@@ -223,9 +223,8 @@ test("the tag-blocking count matches the ledger", () => {
 					references,
 				]),
 			),
-			// G8b: reference keys held by their frame or output hold (question 11). Kling 4.0's schema
-			// keeps its key pending (R), and H3 Max's has its record; each queueing group leaves as it
-			// queues.
+			// G8b: the reference keys held by their frame or output hold (question 11). Kling 4.0's
+			// schema keeps its key pending (R); H3 Max and the nine derived reference rows queue.
 			...g8bHeldKeys.map((model) => [
 				model,
 				model.startsWith("kling-o3/") && model !== "kling-o3/4K"

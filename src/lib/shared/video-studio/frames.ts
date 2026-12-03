@@ -399,6 +399,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		}),
 	),
 	{
+		// Its example also sends reference video and audio, which G8b never sends (decision 7).
 		model: "seedance-2-fast",
 		operations: reference,
 		rule: "example",
@@ -455,6 +456,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		},
 	},
 	{
+		// Its example also sends reference audio, which G8b never sends (decision 7).
 		model: "seedance-2.5-flash",
 		operations: reference,
 		rule: "example",

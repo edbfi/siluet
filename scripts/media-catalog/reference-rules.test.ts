@@ -1,4 +1,4 @@
-// G8b T3: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
+// G8b: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
 // release, the 15 held reference keys' holds, and the per-row rules of reference mode.
 import { describe, expect, test } from "bun:test";
 import {
@@ -42,19 +42,19 @@ const r2v = "reference-to-video";
 const pages = pinned.pages ?? {};
 
 /**
- * The reference-mode ratio records registered so far: H3 Max's and Vidu Q4's here (T3); each
- * queueing group registers its own as it queues (T6, T7), as G8's frame groups did.
+ * The reference-mode ratio records, each by its rule: H3 Max's and Vidu Q4's, then those of the
+ * rows that queue.
  */
 const registeredRecords: Record<string, "prose" | "example"> = {
 	"h3-max": "prose",
 	"vidu-q4": "prose",
-	// T6: the declared and open-absent rows.
+	// The declared and open-absent rows.
 	"grok-imagine-video-1.5": "prose",
 	"happy-horse": "prose",
 	"happy-horse-1.1": "prose",
 	"seedance-2-fast": "example",
 	"wan2.7-reference-to-video": "example",
-	// T7: the closed-absent rows.
+	// The closed-absent rows.
 	"gemini-omni-1.1-flash": "example",
 	"gemini-omni-1.2-flash": "example",
 	"kling-4.0-flash": "prose",
@@ -63,29 +63,12 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 const referenceRecords = explicitRatios.filter((record) => record.operations.includes(r2v));
 const recordOf = (model: string) =>
 	referenceRecords.find((record) => record.model === model) as ExplicitRatio;
-
-/** A rule (b) record on a reviewed page's example, as T6 and T7 register them. */
-const example = (model: string, url: string, sha256: string, quote: string): ExplicitRatio => ({
-	model,
-	operations: [r2v],
-	rule: "example",
-	source: { kind: "page", url, accessedAt: "2026-12-03", sha256, quote },
-});
-const geminiExample = example(
-	"gemini-omni-1.1-flash",
-	"https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
-	"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
-	"Reference image video:",
-);
-const fastExample = example(
-	"seedance-2-fast",
-	"https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
-	"58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
-	"seedance-2-fast-multimodal-reference:",
-);
+/** The two rule (b) records the example tests vary: one JSON example, one YAML. */
+const geminiExample = recordOf("gemini-omni-1.1-flash");
+const fastExample = recordOf("seedance-2-fast");
 
 describe("reference-mode ratio records (decision 6)", () => {
-	test("the records registered so far, each by its rule, and every frame record names its rule too", () => {
+	test("the registered records, each by its rule, and every frame record names its rule too", () => {
 		expect(
 			Object.fromEntries(referenceRecords.map((record) => [record.model, record.rule])),
 		).toEqual(registeredRecords);
@@ -95,7 +78,7 @@ describe("reference-mode ratio records (decision 6)", () => {
 	});
 
 	test("each record is stale on a changed hash", () => {
-		for (const record of [...referenceRecords, geminiExample, fastExample]) {
+		for (const record of referenceRecords) {
 			expect(frameRecordBinds(record, true, rows, pages)).toBe(true);
 			const stale = {
 				...record,
