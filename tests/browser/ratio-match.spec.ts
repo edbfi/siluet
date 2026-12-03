@@ -24,8 +24,8 @@ async function openEdit(page: Page, origin: string, model: string) {
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 }
 
-async function attach(page: Page, width: number, height: number) {
-	const file = page.getByLabel("Reference image 1", { exact: true });
+async function attach(page: Page, width: number, height: number, slot = "Reference image 1") {
+	const file = page.getByLabel(slot, { exact: true });
 	await file.setInputFiles(await sized(width, height));
 	await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
 }
@@ -172,6 +172,60 @@ test("a reorder that puts a link first returns to the preselect, and a file back
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
 		await attach(page, 3000, 2000);
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("3:2");
+	});
+});
+
+test("Custom and a typed size are the creator's: a new file keeps them and offers Match", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "flux-3-klein-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		const custom = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
+		await attach(page, 3000, 2000);
+		await expect(size).toHaveValue("3:2");
+		// Choosing Custom is a choice: a new file leaves it and offers Match.
+		await size.selectOption("custom");
+		await attach(page, 2000, 3000);
+		await expect(size).toHaveValue("custom");
+		await expect(
+			page.getByText("You chose a custom size. Reference 1 is 2000 × 3000 (2:3)."),
+		).toBeVisible();
+		await expect(
+			page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" }),
+		).toBeVisible();
+		// So is a typed size.
+		await custom.fill("4096x2048");
+		await attach(page, 3000, 2000);
+		await expect(custom).toHaveValue("4096x2048");
+		await expect(
+			page.getByRole("button", { name: "Use 3:2, closest to 3000 × 2000" }),
+		).toBeVisible();
+	});
+});
+
+test("a G6b guide never sets the shape: no match and no Match for a guide file", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "ideogram-v4.6-edit");
+		const size = page.getByLabel("Size", { exact: true });
+		await expect(size).toHaveValue("auto");
+		await size.selectOption("1:1");
+		// The guide group's first slot; the source slot stays empty.
+		await attach(page, 2000, 3000, "Reference image 1");
+		await expect(size).toHaveValue("1:1");
+		await expect(page.getByText(/^You chose/)).toHaveCount(0);
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
+		// A source file is reference 1, and offers Match for its own shape.
+		await attach(page, 2000, 3000, "Source image");
+		await expect(
+			page.getByRole("button", { name: "Use auto, which follows reference 1" }),
+		).toBeVisible();
 	});
 });
 

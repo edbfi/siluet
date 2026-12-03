@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import {
 	largestOffered,
 	nearestTier,
@@ -11,6 +10,7 @@ import {
 } from "./largest-output";
 import imageQueue from "./poyo-queue.json";
 import videoQueue from "./poyo-video-queue.json";
+import { closestValue } from "./ratio-match";
 
 type Row = RankedRow & { key: { model: string; operation: string } };
 const imageRows = imageQueue.rows as unknown as Row[];
@@ -207,9 +207,15 @@ describe("nearestTier", () => {
 });
 
 describe("ties (G15)", () => {
-	test("largest-output ranks ties by the same rule as the ratio matcher", () => {
-		const source = readFileSync(new URL("./largest-output.ts", import.meta.url), "utf8");
-		expect(source).toContain('import { sameDistance } from "./ratio-match"');
-		expect(source).not.toMatch(/const tolerance/);
+	// Two log distances near ln 20 ≈ 3.0 that differ by about 2e-9: within 1e-9 × max(1, a, b),
+	// though not within an absolute 1e-9. Both rankings call them a tie and keep schema order.
+	const values = ["1:20.00000004", "20:1"];
+	test("largestOffered ranks ratios at that distance as a tie, in schema order", () => {
+		const row = { fields: [enumField("resolution", ["2K"]), enumField("aspect_ratio", values)] };
+		const ranked = largestOffered(row, { resolution: "2K", aspect_ratio: "1:1" });
+		expect(ranked.map((options) => options.aspect_ratio)).toEqual(values);
+	});
+	test("the ratio matcher ties them too", () => {
+		expect(closestValue(values, { width: 1, height: 1 }, undefined, () => true)).toBe(values[0]);
 	});
 });

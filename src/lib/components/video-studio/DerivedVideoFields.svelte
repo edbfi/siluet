@@ -109,8 +109,9 @@ function choose(field: QueueField, value: Value) {
 	const shape = ratioField && field.wire !== ratioWire ? ratio.matching?.shape : null;
 	const match = shape ? { wire: ratioWire, shape } : undefined;
 	const chosen = chooseVideoOption(row, options, field.wire, value, match);
-	if (match) ratio.rematched();
 	options = chosen.options;
+	// After the new options are set, so the follower reads the tier the choice left.
+	if (match) ratio.rematched();
 	const text = chosen.changes
 		.map(
 			(change) =>

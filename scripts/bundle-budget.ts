@@ -133,6 +133,7 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
+	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 ];
 
