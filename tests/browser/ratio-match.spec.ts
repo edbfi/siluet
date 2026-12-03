@@ -198,6 +198,8 @@ test("Custom and a typed size are the creator's: a new file keeps them and offer
 		// So is a typed size, even typed over a matched value.
 		await page.getByRole("button", { name: "Use 2:3, closest to 2000 × 3000" }).click();
 		await expect(size).toHaveValue("2:3");
+		// Match removes its own button; focus lands on the field it set, not the page body.
+		await expect(size).toBeFocused();
 		await custom.fill("4096x2048");
 		await attach(page, 3000, 2000);
 		await expect(custom).toHaveValue("4096x2048");
@@ -346,6 +348,7 @@ test("a frame row's aspect ratio follows a local starting frame, keeps a chosen 
 		).toBeVisible();
 		await page.getByRole("button", { name: "Use 4:3, closest to 3000 × 2000" }).click();
 		await expect(ratio(page, "4:3")).toBeChecked();
+		await expect(ratio(page, "4:3")).toBeFocused();
 		await expect(
 			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
 		).toHaveCount(0);

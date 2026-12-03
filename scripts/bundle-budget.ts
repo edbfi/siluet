@@ -114,7 +114,7 @@ import type { Plugin } from "vite";
  * the format from the sent field and the Gallery statement from the stated pixels. Leaving them
  * out of `poyo-queue.json` (about 2.2 KB; the contract digests still cover them) measured 674,949
  * bytes, and the budget fell to 662 KiB, the next KiB at least 2 KiB above it. With its review
- * fixes G15 measured 675,433 bytes on 2026-12-03, 2,455 under it.
+ * fixes G15 measured 675,647 bytes on 2026-12-03, 2,241 under it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

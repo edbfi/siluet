@@ -1,4 +1,5 @@
 <script lang="ts">
+import { tick } from "svelte";
 import {
 	referenceAction,
 	requestControl,
@@ -45,6 +46,14 @@ let {
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
+/** Match removes its own button, so focus moves to the ratio it checked (WCAG 2.4.3). */
+async function useMatch() {
+	ratio.match();
+	await tick();
+	document
+		.querySelector<HTMLInputElement>(`input[name="${CSS.escape(`${id}-${ratioWire}`)}"]:checked`)
+		?.focus();
+}
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const range = (min: number, max: number) =>
 	Array.from({ length: max - min + 1 }, (_, index) => min + index);
@@ -256,7 +265,7 @@ const choice = css({
 		{@const notice = ratio.notice}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			<p class={requestHelp}>{notice.text}</p>
-			<button class={referenceAction} type="button" onclick={() => ratio.match()}>
+			<button class={referenceAction} type="button" onclick={useMatch}>
 				{notice.button}
 			</button>
 		</div>

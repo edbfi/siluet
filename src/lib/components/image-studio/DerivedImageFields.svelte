@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
 import {
 	chooseOption,
 	type DerivedDraft,
@@ -91,6 +91,13 @@ let operationSelect: HTMLSelectElement | undefined = $state();
 onMount(() => {
 	if (focusOperation) operationSelect?.focus();
 });
+/** Match removes its own button, so focus moves to the shape field it set (WCAG 2.4.3). */
+async function useMatch() {
+	const wire = ratioField?.wire;
+	ratio.match();
+	await tick();
+	if (wire) document.getElementById(`${id}-${wire}`)?.focus();
+}
 const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
@@ -474,7 +481,7 @@ function enter(field: QueueField, text: string) {
 		{@const notice = ratio.notice}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			<p class={requestHelp}>{notice.text}</p>
-			<button class={referenceAction} type="button" onclick={() => ratio.match()}>
+			<button class={referenceAction} type="button" onclick={useMatch}>
 				{notice.button}
 			</button>
 		</div>
