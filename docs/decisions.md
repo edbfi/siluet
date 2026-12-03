@@ -75,6 +75,17 @@ Directed by the owner on 2026-12-01: "The model should always default to the lar
 
 Rejected: computing the default in each composer (duplicated logic, more browser code, and the server would not validate the starting request); a Review line saying Siluet chose the largest output (the tier and the price already show it); falling back to the largest allowed tier (it overrides a tier the creator lowered).
 
+### Output ratio follows the input image
+
+Directed by the owner on 2026-12-01: where an operation takes an input image and offers an aspect ratio, the output follows that image, exactly or as closely as the model allows. On the same day the owner narrowed it to the ratio: "I was more thinking of the aspect ratio, not the output size of the image." G15 never chooses a size, pixels or tier; G16's largest tier stays ([spec](SPEC-catalog-engine.md#output-ratio-from-the-input-g15)).
+
+- **Reference 1 or the starting frame sets the shape**, and only a local file's staged copy makes it known. Siluet never opens a link: fetching one would reveal the owner's address to a third party.
+- **A documented follow value wins**, and an undocumented `auto` loses to the closest offered ratio when the shape is known.
+- **The creator's choice sticks.** A chosen ratio is never overwritten; Match applies the suggestion on request.
+- **ToAPIs Seedream 5.5 waits for G10a**, whose tier-and-ratio fields the matcher can set without choosing pixels. Its estimate prices only tiers today.
+
+Rejected: any `auto` wins (those sources promise nothing about the input); preselecting an exact custom size at the preset's area (it locks out other tiers on `flux-3-klein-edit` and has no stated price on `gpt-image-2-edit`); fetching a link for its shape; a pixel suggestion on ToAPIs Seedream 5.5 (it would choose the output size).
+
 ### ToAPIs model inventory
 
 Agreed with the council on 2026-11-22; lands with the catalog engine. Siluet keeps one shared inventory snapshot per provider, origin, scope and credential revision, with its check time and exact model IDs, and replaces it atomically. A model is listed, absent from a fresh snapshot or unknown. The inventory varies by account and group, and a listing is not evidence of entitlement, D4 compatibility or pricing.
