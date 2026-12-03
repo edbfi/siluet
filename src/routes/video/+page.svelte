@@ -15,7 +15,9 @@ import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelt
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
-import VideoReferenceFields from "#lib/components/video-studio/VideoReferenceFields.svelte";
+import VideoReferenceFields, {
+	referenceHelpIds,
+} from "#lib/components/video-studio/VideoReferenceFields.svelte";
 import { slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { labelList } from "#lib/shared/image-studio/references.ts";
 import {
@@ -992,6 +994,7 @@ const frame = css({
 						...(derivedRow
 							? frameRoleNames(derivedRow).map((role) => `${role}-help`)
 							: roles.map((role) => `${role}-help`)),
+						...(derivedRow?.references ? referenceHelpIds(derivedReferences.length) : []),
 					].join(" ")}
 				>
 					Review request

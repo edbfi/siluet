@@ -110,6 +110,19 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		await references.getByRole("button", { name: "Remove reference image 3" }).press("Enter");
 		await expect(second).toBeFocused();
 		await expect(references.getByRole("textbox")).toHaveCount(2);
+		// Each link and the Review button name the link rule and the count line, which carries the
+		// list's own error.
+		const count = "Add 1 to 9 public image links, in the order to send them.";
+		const rule = "Public HTTP or HTTPS image URL. Siluet sends it to Poyo.ai exactly as entered";
+		for (const field of [first, second]) {
+			await expect(field).toHaveAccessibleDescription(new RegExp(rule));
+			await expect(field).toHaveAccessibleDescription(new RegExp(count));
+		}
+		const reviewButton = page.getByRole("button", { name: "Review request" });
+		await expect(reviewButton).toHaveAccessibleDescription(new RegExp(count));
+		await expect(reviewButton).toHaveAccessibleDescription(
+			new RegExp(`${rule}[^]*${rule}`.replaceAll(".", "\\.")),
+		);
 
 		// G15: references never set the shape. The ratio keeps the preselect, with no Match and no
 		// link line for the references.

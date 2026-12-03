@@ -1,3 +1,16 @@
+<script module lang="ts">
+// One reference list per page, as one set of frame fields: its ids are fixed, so the page's Review
+// button can name the same help.
+const id = "video-references";
+const inputId = (index: number) => `${id}-reference-${index}`;
+
+/** The count line, which carries the list's own error, then each reference's help, in order. */
+export const referenceHelpIds = (count: number) => [
+	`${id}-count`,
+	...Array.from({ length: count }, (_, index) => `${inputId(index)}-help`),
+];
+</script>
+
 <script lang="ts">
 import { tick } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
@@ -34,12 +47,10 @@ let {
 	onchange: () => void;
 } = $props();
 
-const id = $props.id();
 let status = $state("");
 let add = $state<HTMLButtonElement>();
 const shown = $derived(hintDisplay(references, values.length));
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
-const inputId = (index: number) => `${id}-reference-${index}`;
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
 async function focusInput(index: number) {
@@ -102,7 +113,7 @@ async function move(index: number, by: -1 | 1) {
 					class={requestControl}
 					required
 					bind:value={values[index]}
-					aria-describedby={`${inputId(index)}-help`}
+					aria-describedby={`${inputId(index)}-help ${id}-count`}
 					aria-invalid={!!error && !!values[index]}
 				></label
 			>
