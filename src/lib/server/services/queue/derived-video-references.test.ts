@@ -431,6 +431,8 @@ describe("zero POSTs for every request H3 Max's references refuse", () => {
 	const nine = Array.from({ length: 9 }, (_, index) => `https://images.example.com/${index}.png`);
 	test("no reference, an empty list, ten references, a non-public link, frames or video beside them, or adaptive", async () => {
 		runtime = await open();
+		// An empty list never parses, as an empty frame list does not.
+		expect(parseDerivedVideoRequest(request([]))).toBeNull();
 		// Ten references parse under the class ceiling, and H3 Max's own 9 refuses them.
 		expect(
 			parseDerivedVideoRequest(request([...nine, "https://images.example.com/9.png"])),
@@ -452,6 +454,8 @@ describe("zero POSTs for every request H3 Max's references refuse", () => {
 				name,
 				expect.objectContaining({ error: expect.any(String) }),
 			]);
+		// The parser refuses the empty list before Review (`reviewOf` answers "unparsed").
+		expect(await reviewOf([])).toEqual({ error: "unparsed" });
 		expect(await reviewOf(nine)).toHaveProperty("token");
 		expect(posts).toEqual([]);
 	});

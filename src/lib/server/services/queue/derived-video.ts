@@ -149,6 +149,7 @@ export function parseDerivedVideoRequest(
 		!exactly(draft, framed ? frameDraftKeys : referenced ? referenceDraftKeys : draftKeys) ||
 		(referenced &&
 			(!Array.isArray(draft.references) ||
+				draft.references.length < 1 ||
 				draft.references.length > referenceLimit ||
 				!draft.references.every(
 					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
