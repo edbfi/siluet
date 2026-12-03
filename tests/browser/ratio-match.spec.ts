@@ -172,6 +172,20 @@ test("a reorder that puts a link first returns to the preselect, and a file back
 	});
 });
 
+test("switching models clears the match announcement", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await openEdit(page, origin, "nano-banana-2-edit");
+		await attach(page, 3000, 2000);
+		await expect(status(page)).toHaveText(
+			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+		);
+		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
+		await expect(status(page)).toHaveText("");
+	});
+});
+
 test("z-image keeps Provider default for a link reference, with no ratio line", async ({
 	page,
 }) => {

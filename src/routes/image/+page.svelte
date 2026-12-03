@@ -335,22 +335,24 @@ $effect(() => {
 					focusPreview={() => shell.focusPreview()}
 				/>
 			{:else if composer.model === "derived" && derivedRow}
-				<DerivedImageFields
-					bind:draft={composer.request}
-					bind:sources={composer.sources}
-					bind:guideSources={composer.guideSources}
-					bind:referenceDraft={composer.references}
-					bind:previewIndex
-					bind:ratioSource
-					row={derivedRow}
-					operations={derivedOffered}
-					onOperation={switchOperation}
-					connected={data.zImageConnected}
-					{localCopies}
-					{duplicateWarning}
-					focusPreview={() => shell.focusPreview()}
-					errors={derivedCheck && !derivedCheck.ok ? derivedCheck.errors : {}}
-				/>
+				{#key `${derivedRow.key.model} ${derivedRow.key.operation}`}
+					<DerivedImageFields
+						bind:draft={composer.request}
+						bind:sources={composer.sources}
+						bind:guideSources={composer.guideSources}
+						bind:referenceDraft={composer.references}
+						bind:previewIndex
+						bind:ratioSource
+						row={derivedRow}
+						operations={derivedOffered}
+						onOperation={switchOperation}
+						connected={data.zImageConnected}
+						{localCopies}
+						{duplicateWarning}
+						focusPreview={() => shell.focusPreview()}
+						errors={derivedCheck && !derivedCheck.ok ? derivedCheck.errors : {}}
+					/>
+				{/key}
 			{:else if composer.model === "z-image"}
 				<ZImageFields
 					bind:draft={composer.request}

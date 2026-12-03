@@ -107,7 +107,8 @@ const sourceLabel = (index: number) =>
 	references && references.max > 1 ? `Source image ${index + 1}` : "Source image";
 const preparation = $derived(localCopies.cleaned ? "cleans" : "checks and sends unchanged");
 let selectionStatus = $state("");
-// What a choice changed elsewhere: a field it refuses moves to its first allowed value.
+// What a choice changed elsewhere: a field it refuses moves to its first allowed value. The page
+// keys this component by row, so an announcement or a followed file never outlives its row.
 let optionStatus = $state("");
 
 // The field reference 1's shape sets (G15), and that input: empty, a link, or a local file with
