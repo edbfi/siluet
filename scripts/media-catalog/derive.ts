@@ -74,7 +74,11 @@ import {
 	type InputFollowing,
 	inputFollowing,
 } from "../../src/lib/shared/video-studio/frames";
-import { hintToken, type ReferenceHint } from "../../src/lib/shared/video-studio/poyo-references";
+import {
+	hintToken,
+	type ReferenceHint,
+	referenceOperations,
+} from "../../src/lib/shared/video-studio/poyo-references";
 import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
@@ -386,9 +390,6 @@ function disputedQuotes(
 	];
 }
 
-/** The video reference modes (G8b): the operations that send ordered image references. */
-export const referenceModes: readonly string[] = ["reference-to-video", "image-reference-to-video"];
-
 /**
  * The field sets one operation's minimal request tries: text-to-video its required inputs and the
  * prompt, text-to-image its required inputs, an edit or background removal its references too, a
@@ -410,7 +411,7 @@ export function minimalAttempts(
 		const base = Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required;
 		return [base, ...inputs.map((input) => [...base, input])];
 	}
-	if (referenceModes.includes(operation)) {
+	if (referenceOperations.includes(operation)) {
 		const wire = inputs.includes("reference_image_urls") ? "reference_image_urls" : "image_urls";
 		return [
 			[...new Set([...required, ...(Object.hasOwn(properties, "prompt") ? ["prompt"] : []), wire])],
@@ -1108,7 +1109,7 @@ export function deriveRow(
 			? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages)
 			: // A video reference mode's references, where a reviewed note types them (G8b).
 				row.media === "video" &&
-					row.operations.some((operation) => referenceModes.includes(operation)) &&
+					row.operations.some((operation) => referenceOperations.includes(operation)) &&
 					inputs.includes("reference_image_urls")
 				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, true)
 				: undefined;
@@ -1202,7 +1203,7 @@ export function frameRecordBinds(
 	if (!row || !record.operations.every((operation) => row.operations.includes(operation)))
 		return false;
 	const rule = "rule" in record ? record.rule : undefined;
-	const reference = record.operations.some((operation) => referenceModes.includes(operation));
+	const reference = record.operations.some((operation) => referenceOperations.includes(operation));
 	if (reference && rule === "prose" && !namesReferenceMode(source.quote ?? "")) return false;
 	if (source.kind === "page") {
 		const page = pages[source.url];
@@ -1212,7 +1213,7 @@ export function frameRecordBinds(
 			const text = page.ratios?.[record.model]?.[operation];
 			if (typeof text !== "string" || !text.includes(source.quote)) return false;
 			if (rule === "prose") return true;
-			const wire = referenceModes.includes(operation) ? "reference_image_urls" : "image_urls";
+			const wire = referenceOperations.includes(operation) ? "reference_image_urls" : "image_urls";
 			return exampleSends(text, wire, record.model);
 		});
 	}
@@ -1354,7 +1355,7 @@ const binds = (
 	row.operations.includes(note.operation) &&
 	(note.operation === "reference-image-edit"
 		? (note.wire ?? "image_urls") === "image_urls"
-		: referenceModes.includes(note.operation) && note.wire === "reference_image_urls") &&
+		: referenceOperations.includes(note.operation) && note.wire === "reference_image_urls") &&
 	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest);
 
 /** Whether a video note's page quote stands in its page's `references` review at its digest. */

@@ -2,7 +2,7 @@
 // against. A changed schema makes it stale: the construct it replaced is uncovered again, and
 // the override no longer narrows the row. Overrides may only narrow.
 import { galleryImageLimits } from "../gallery/limits";
-import type { ReferenceHint } from "../video-studio/poyo-references";
+import { type ReferenceHint, referenceOperations } from "../video-studio/poyo-references";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
 import type { ValueMatch } from "./queue-row";
 import { videoReferenceNotes } from "./reference-notes";
@@ -1204,7 +1204,6 @@ const scoped = (
 	disposition: QualifierDisposition,
 ): QualifierDisposition => ({ ...disposition, operations });
 const frameModes = ["first-frame-to-video", "first-and-last-frame-to-video"];
-const referenceModes = ["reference-to-video", "image-reference-to-video"];
 
 const narrowed = (
 	schemaSha256: string,
@@ -1385,7 +1384,7 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		),
 	),
 	scoped(
-		referenceModes,
+		referenceOperations,
 		later(
 			veoOfficial,
 			"properties/image_urls",
@@ -1449,7 +1448,7 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 	...(
 		[
 			[["text-to-video", ...frameModes], null],
-			[referenceModes, "P3 · character and object elements"],
+			[referenceOperations, "P3 · character and object elements"],
 			[["multi-shot-video-generation"], "P3 · multi-shot"],
 		] as const
 	).map(([operations, slice]) =>

@@ -4,6 +4,12 @@
 // public links only; Siluet never opens them.
 import { parseReferenceUrl } from "../image-studio/references";
 
+/** The video reference modes (G8b): the operations that send ordered image references. */
+export const referenceOperations: readonly string[] = [
+	"reference-to-video",
+	"image-reference-to-video",
+];
+
 /** How the prompt names the references, as a bound quote gives it. */
 export type ReferenceHint = { readonly template: string; readonly first: number };
 

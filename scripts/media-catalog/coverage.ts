@@ -12,6 +12,7 @@ import {
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
+import { referenceOperations } from "../../src/lib/shared/video-studio/poyo-references";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
 	type DerivedOption,
@@ -476,8 +477,6 @@ export function cellItems(
 /** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
 export const elementsFamily = p3("character and object elements");
 
-/** The video reference modes (G8b). */
-const referenceOperations: readonly string[] = ["reference-to-video", "image-reference-to-video"];
 /** More than 10 video references: the documented tail above Siluet's offer (G8b, decision 5). */
 const manyVideoReferences = p3("more than 10 video references");
 /** Video and audio references, which G8b never sends (decision 7). */

@@ -7,6 +7,7 @@ import { isFrameOperation } from "../media-catalog/frame-roles";
 import type { Cell } from "./cells";
 import { type Frame, fitsLabelFrame, labelFrameLimits } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
+import { referenceOperations } from "./poyo-references";
 
 /** A stated frame or bound: the page and its words, with the body's SHA-256 where it reproduces. */
 export type StatedSource = {
@@ -657,9 +658,6 @@ const codecCells: readonly { model: string; field: string; values: readonly stri
 	{ model: "kling-4.0", field: "dynamic_range", values: ["hdr"] },
 ];
 export const codecReason = "D6 codec: 10-bit HEVC or HDR";
-
-/** The video reference modes (G8b), whose cells need a reference-mode record. */
-const referenceOperations: readonly string[] = ["reference-to-video", "image-reference-to-video"];
 
 /** The frame-bearing fields of a video row: tier, ratio or explicit frame, and dynamic range. */
 export const frameFields = ["resolution", "aspect_ratio", "dynamic_range"] as const;
