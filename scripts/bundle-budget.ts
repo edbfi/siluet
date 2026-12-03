@@ -128,7 +128,9 @@ import type { Plugin } from "vite";
  * 690,992 bytes, 816 over it; the composer reads every field they ship, so it rose to 677 KiB.
  * Its review fixes leave `references.order` out of the four reference rows without a hint (Gemini
  * Omni 1.1 and 1.2 Flash, Happy Horse 1.1 and Wan 2.7), since the composer reads it only beside a
- * hint: 690,925 bytes on 2026-12-03, 2,323 under it, so the budget stayed.
+ * hint: 690,925 bytes on 2026-12-03, 2,323 under it, so the budget stayed. With the reference
+ * help named by each link and the Review button, and one shared list of reference operations, it
+ * measured 691,074 bytes the same day, 2,174 under it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
