@@ -268,11 +268,12 @@ test.each(providers)(
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
 			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
-			// G8 adds h3-max's two frame operations, verified for frames.
-			review: provider === "poyo" ? 13 : 6,
-			queue: provider === "poyo" ? 13 : 6,
-			partialOptions: provider === "poyo" ? 13 : 6,
-			addedSinceBaseline: provider === "poyo" ? 11 : 4,
+			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
+			// verified for image references.
+			review: provider === "poyo" ? 14 : 6,
+			queue: provider === "poyo" ? 14 : 6,
+			partialOptions: provider === "poyo" ? 14 : 6,
+			addedSinceBaseline: provider === "poyo" ? 12 : 4,
 		});
 	},
 );
@@ -352,6 +353,7 @@ test("H3 key never resolves to ToAPIs", () => {
 		"text-to-video": h3MaxOperation.profile,
 		"first-frame-to-video": "h3-max-animate",
 		"first-and-last-frame-to-video": "h3-max-interpolate",
+		"reference-to-video": "h3-max-references",
 	});
 	expect(ledger.supportProfiles[h3MaxOperation.profile]).toMatchObject({
 		addedSinceBaseline: true,

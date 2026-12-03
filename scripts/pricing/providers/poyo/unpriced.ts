@@ -4,8 +4,8 @@
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 
 export type Disposition = {
-	/** Permanently unknown, or question 7. */
-	readonly slice: "permanent" | "question 7";
+	/** Permanently unknown, question 7, or unknown until Poyo.ai publishes a usable rate (G8b). */
+	readonly slice: "permanent" | "question 7" | "until published";
 	readonly reason: string;
 };
 
@@ -43,6 +43,16 @@ export const unpriced: readonly Entry[] = [
 		slice: "permanent",
 		reason:
 			"It bills tokens, and its reserve depends on the prompt's length by a rule Poyo.ai does not publish, so it has no exact price and no computable maximum.",
+	},
+	{
+		// `token`: "... + max(0, reference_tokens - free_reference_tokens) *
+		// reference_credits_per_1000_tokens / 1000", where reference_tokens is "Server-computed ...
+		// never client supplied". No source publishes how Poyo.ai counts them.
+		models: ["h3-max"],
+		operations: ["reference-to-video"],
+		slice: "until published",
+		reason:
+			"H3 Max bills reference tokens that Poyo.ai computes on its server and never takes from the request, so its price is unknown until Poyo.ai publishes a usable token formula or rate.",
 	},
 	{
 		models: ["gpt-image-2.6-fixed"],

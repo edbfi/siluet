@@ -115,12 +115,18 @@ import type { Plugin } from "vite";
  * out of `poyo-queue.json` (about 2.2 KB; the contract digests still cover them) measured 674,949
  * bytes, and the budget fell to 662 KiB, the next KiB at least 2 KiB above it. With its review
  * fixes G15 measured 675,647 bytes on 2026-12-03, 2,241 under it.
+ * G8b's typed references and their Review-only picker sentences measured 675,724 bytes. Its H3
+ * Max reference row (the composer's offered count, order and prompt hint; the wire, documented
+ * maximum and unknown-price reason stay on the server), the ordered reference fields with their
+ * add, move and remove controls, and the Review's reference list and price line measured 682,191
+ * bytes on 2026-12-03, 4,303 over it. Every field each projection row ships has a browser reader,
+ * so nothing was left to trim, and the budget rose to 669 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 662 * 1024;
+export const clientBudgetBytes = 669 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

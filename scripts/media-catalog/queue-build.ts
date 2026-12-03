@@ -45,6 +45,7 @@ import {
 	priceFormFor,
 	rateKeyFor,
 } from "../pricing/providers/poyo/forms";
+import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
@@ -94,13 +95,15 @@ function followsOf(key: QueueKey, item: QueueField, catalog: string) {
 
 /**
  * The row the browser and the server read: without the fields only the deriver reads, and with
- * each tier field's verified cells (G16) and each follow value (G15), which sit outside the
- * contract digest.
+ * each tier field's verified cells (G16), each follow value (G15) and a video row's unknown-price
+ * reason (G8b), which sit outside the contract digest.
  */
 export function shippedRow({ schemas, references, ...built }: BuiltQueueRow): QueueRow {
 	const verified = verifiedTiers(built.key.model, built.key.operation, schemas.catalog);
+	const unpriced = built.save && unpricedFor(built.key.model, built.key.operation)?.reason;
 	const row = {
 		...built,
+		...(unpriced && { unpriced }),
 		fields: built.fields.map((item) => {
 			const follows = followsOf(built.key, item, schemas.catalog);
 			return {

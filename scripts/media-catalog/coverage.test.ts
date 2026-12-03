@@ -131,8 +131,8 @@ test("the tag-blocking count matches the ledger", () => {
 	const shipped = keys.filter((key) => key.verified);
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
-	// derived path, and from G8 h3-max's two frame operations.
-	expect(shipped).toHaveLength(19);
+	// derived path, from G8 h3-max's two frame operations, and from G8b its reference mode.
+	expect(shipped).toHaveLength(20);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -250,9 +250,16 @@ test("the tag-blocking count matches the ledger", () => {
 	// the stated text-mode frames over the caps on Flux 3's and LTX Fast's frame keys (8 each) and
 	// Seedance 2's first frame (3) are held with the envelope (+19). T7: Seedance 2's first and last
 	// frame reads its stated frames as text, three of them over the caps (+3).
-	expect(result.blocking.envelope).toBe(15 + 19 + 3);
+	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
+	expect(result.blocking.envelope).toBe(15 + 19 + 3 + 1);
 	const envelope = result.items.filter((item) => item.envelope);
-	const frames = envelope.filter((item) => item.operation !== "text-to-video");
+	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
+	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
+		["h3-max", '"21:9" × "1080p"'],
+	]);
+	const frames = envelope.filter(
+		(item) => item.operation !== "text-to-video" && item.operation !== "reference-to-video",
+	);
 	expect(frames).toHaveLength(22);
 	expect(
 		frames.filter(
@@ -349,7 +356,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// and T8 adds the twelve A1 text cells of flux-3, ltx-2.5-fast and seedance-2 that queue then.
 	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
-	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3);
+	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -371,8 +379,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// T7: the seven explicit-ratio keys queue; their held items leave question 11 (−8 net).
 	// G8b T3: the frame and output holds take the reference keys, so 56 of their items move from
 	// pending to question 11 (+56). T4: Wan 3.0's file and webpage references are question items (+4).
+	// T5: H3 Max's verified reference mode holds 1080p 4:3 and 3:4 and its three adaptive cells (+5).
 	expect(result.blocking.withoutPath).toBe(
-		144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2 - 2 - 6 + 178 - 8 + 43 - 8 + 56 + 4,
+		144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2 - 2 - 6 + 178 - 8 + 43 - 8 + 56 + 4 + 5,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -395,7 +404,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G8b T3: two reference audio_setting exclusions and eight one-value reference fields leave
 	// (−10), and 56 held reference items leave pending for question 11 (−56). T4 counts 55 pending
 	// reference inputs: 25 reference counts, 24 video or audio references, Omni Flash's source video
-	// and five frames beside references (+55).
+	// and five frames beside references (+55). T5 verifies H3 Max's reference mode: its key, four
+	// options and its count item leave (−6).
 	expect(result.blocking.pending).toBe(
 		1974 -
 			6 -
@@ -424,7 +434,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			12 -
 			10 -
 			56 +
-			55,
+			55 -
+			6,
 	);
 	expect(result.tagBlocking).toBe(
 		2133 -
@@ -1407,9 +1418,11 @@ test("G8's figure: 1873, and without each G6b registration its two items return"
 	// seven explicit-ratio keys (pending −12, envelope +3, without a path −8): 1831.
 	// G8b T3 leaves out two reference audio_setting options and eight one-value reference fields
 	// (−10), and its holds move 56 reference items to question 11: 1821. T4 counts the 59 reference
-	// inputs Siluet does not send (pending +55, without a path +4): 1880.
+	// inputs Siluet does not send (pending +55, without a path +4): 1880. T5 verifies H3 Max's
+	// reference mode: its key, options and count item leave and six held cells arrive (pending −6,
+	// envelope +1, without a path +5): 1880.
 	expect(result.tagBlocking).toBe(1880);
-	expect(result.blocking).toMatchObject({ pending: 1343, envelope: 37, withoutPath: 500 });
+	expect(result.blocking).toMatchObject({ pending: 1337, envelope: 38, withoutPath: 505 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1463,9 +1476,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// and so do G8b's reference narrowings and holds.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
-		envelope: 37,
-		pending: 1347,
-		withoutPath: 500,
+		envelope: 38,
+		pending: 1341,
+		withoutPath: 505,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});

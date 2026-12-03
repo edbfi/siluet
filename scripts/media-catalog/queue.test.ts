@@ -31,7 +31,12 @@ const rows = deriveRows();
 // The image projection; text-to-video and frame rows have their own tests (video-queue.test.ts,
 // frame-slots.test.ts).
 const projected = queueProjection(rows);
-const videoOperations = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+const videoOperations = [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+	"reference-to-video",
+];
 const image = ({ operation }: { operation: string }) => !videoOperations.includes(operation);
 const projection = {
 	...projected,

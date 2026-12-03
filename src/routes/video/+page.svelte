@@ -15,6 +15,7 @@ import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelt
 import DerivedVideoFields from "#lib/components/video-studio/DerivedVideoFields.svelte";
 import KeyframeFields from "#lib/components/video-studio/KeyframeFields.svelte";
 import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte";
+import VideoReferenceFields from "#lib/components/video-studio/VideoReferenceFields.svelte";
 import { slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { labelList } from "#lib/shared/image-studio/references.ts";
 import {
@@ -124,6 +125,8 @@ let derivedOptions = $state<Record<string, string | number | boolean>>({});
 let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
+// A reference row's public image links, in the order sent, in this page's memory only (G8b).
+let derivedReferences = $state<string[]>([]);
 // Its local JPEG or PNG frames by role (G8c). One File in both slots shares one staged copy.
 let derivedFrameFiles = $state<Record<string, File | null>>({ start: null, end: null });
 /** Each frame slot's local File, or null where it holds a link or the row takes none. */
@@ -188,12 +191,18 @@ const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
 const queueVideoModels = queueVideoRows.filter((row) => !shippedPoyo.has(row.model));
-/** The derived operations a Poyo.ai model queues: a shipped model's frame operations only. */
+/**
+ * The derived operations a Poyo.ai model queues: a shipped model's frame and reference operations
+ * only (G8, G8b).
+ */
 const derivedOperationsOf = (model: string) =>
 	videoQueueRows
 		.filter(
 			(row) =>
-				row.key.model === model && (!shippedPoyo.has(model) || isFrameOperation(row.key.operation)),
+				row.key.model === model &&
+				(!shippedPoyo.has(model) ||
+					isFrameOperation(row.key.operation) ||
+					row.key.operation === "reference-to-video"),
 		)
 		.map((row) => row.key.operation);
 const poyo = $derived(!!derivedRow || operation.key.provider === "poyo");
@@ -253,6 +262,10 @@ let reviewed = $state<{
 	access: { state: string; text: string } | null;
 	/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
 	acknowledgement?: string;
+	/** A reference Review's references by position and host (G8b). */
+	references?: string[];
+	/** Why a derived row's price is unknown, beside the consent (G8b). */
+	price?: string | null;
 } | null>(null);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
 let acknowledgedToken = $state<string | null>(null);
@@ -306,7 +319,12 @@ const size = $derived(promptSize(promptLimit, draft.prompt));
 const derivedErrors = $derived.by(() => {
 	if (!derivedRow) return {};
 	const checked = validateDerivedVideoDraft(derivedRow, {
-		...createDerivedVideoDraft(derivedRow, draft.prompt || "x", derivedFrameValues),
+		...createDerivedVideoDraft(
+			derivedRow,
+			draft.prompt || "x",
+			derivedFrameValues,
+			derivedRow.references ? derivedReferences : undefined,
+		),
 		options: derivedOptions,
 	});
 	return checked.ok ? {} : checked.errors;
@@ -372,6 +390,9 @@ function chooseDerived(model: string, chosen: VideoQueueOperation) {
 		videoQueueRowFor({ provider: "poyo", model, route: poyoRoute, operation: chosen }) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
 	ratioSource = "default";
+	derivedReferences = derivedRow?.references
+		? Array.from({ length: derivedRow.references.min }, () => "")
+		: [];
 	derivedFrames = { start: "", end: "" };
 	derivedFrameFiles = { start: null, end: null };
 }
@@ -470,6 +491,8 @@ type DerivedWording = {
 	output: string;
 	access: string;
 	framing: string | null;
+	references: string[] | null;
+	price: string | null;
 };
 /**
  * A Review as this page shows it. A derived Review states its wording as disclosures, and a
@@ -483,7 +506,7 @@ function shown(
 	},
 ) {
 	if (!result.wording) return result;
-	const { samePath, d4, save, output, access, framing } = result.wording;
+	const { samePath, d4, save, output, access, framing, references, price } = result.wording;
 	// A local-frame Review (G8c) adds its upload disclosure after the frame statement.
 	const uploads = result.uploadDisclosure ?? [];
 	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
@@ -493,9 +516,19 @@ function shown(
 		frames: result.frames ?? [],
 		access: null,
 		acknowledgement,
-		disclosures: [samePath, ...rest, framing, ...uploads, save, output, access].filter(
-			(part): part is string => !!part,
-		),
+		// A reference request states its frame expectation, order and hint after the frame statement,
+		// and its unknown-price reason beside the consent (G8b).
+		price,
+		disclosures: [
+			samePath,
+			...rest,
+			framing,
+			...(references ?? []),
+			...uploads,
+			save,
+			output,
+			access,
+		].filter((part): part is string => !!part),
 	};
 }
 const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
@@ -601,6 +634,7 @@ async function act(queue: boolean, replay?: string) {
 									return { kind: "file", stage };
 								}),
 							}),
+							...(derivedRow.references && { references: derivedReferences }),
 						},
 						operationKey: derivedRow.key,
 						count: 1,
@@ -857,6 +891,14 @@ const frame = css({
 								limitNote={frameLimitNote(derivedRow.key.model)}
 							/>
 						{/if}
+						{#if derivedRow.references}
+							<VideoReferenceFields
+								references={derivedRow.references}
+								bind:values={derivedReferences}
+								errors={derivedErrors}
+								onchange={edit}
+							/>
+						{/if}
 						<DerivedVideoFields
 							row={derivedRow}
 							bind:options={derivedOptions}
@@ -1003,6 +1045,13 @@ const frame = css({
 						{/each}
 					</ul>
 				{/if}
+				{#if reviewed.references?.length}
+					<ul class={cx(style.mediaList, style.detail)} aria-label="Reference images">
+						{#each reviewed.references as reference (reference)}
+							<li>{reference}</li>
+						{/each}
+					</ul>
+				{/if}
 				{#if reviewed.quote.status === "known" && reviewed.quote.unit === "poyo_credit"}
 					<p>
 						Estimated {reviewed.quote.perRequest} Poyo.ai credits ·
@@ -1070,6 +1119,9 @@ const frame = css({
 							>
 							{reviewed.acknowledgement}</label
 						>
+					{/if}
+					{#if reviewed.price}
+						<p>{reviewed.price}</p>
 					{/if}
 					<label
 						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>

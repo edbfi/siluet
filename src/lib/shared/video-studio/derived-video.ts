@@ -11,6 +11,7 @@ import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-mat
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
+import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
 import {
 	documentedPrompt,
@@ -29,6 +30,8 @@ export type DerivedVideoDraft = {
 	options: Record<string, Value>;
 	/** A frame row's public frame URLs, in its slots' role order (G8). */
 	frames?: string[];
+	/** A reference row's public image URLs, in the order sent (G8b). */
+	references?: string[];
 };
 
 type Errors = Partial<Record<string, string>>;
@@ -38,6 +41,7 @@ export type DerivedVideoValidation =
 
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
+const referenceDraftKeys = [...draftKeys, "references"];
 
 const plain = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" &&
@@ -56,12 +60,14 @@ export function rowPromptLimit(row: VideoComposerRow, prompt: string): PromptLim
 
 /**
  * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
- * explicitly, so a held provider default never applies (decision 12).
+ * explicitly, so a held provider default never applies (decision 12). A reference row starts with
+ * one empty reference (G8b).
  */
 export function createDerivedVideoDraft(
 	row: VideoComposerRow,
 	prompt = "",
 	frames?: readonly string[],
+	references?: readonly string[],
 ): DerivedVideoDraft {
 	return {
 		model: row.key.model,
@@ -73,6 +79,7 @@ export function createDerivedVideoDraft(
 				.map((field) => [field.wire, field.preselect as Value]),
 		),
 		...(row.frames && { frames: row.frames.map((_, index) => frames?.[index] ?? "") }),
+		...(row.references && { references: references ? [...references] : [""] }),
 	};
 }
 
@@ -110,7 +117,7 @@ export function validateDerivedVideoDraft(
 	row: VideoComposerRow,
 	value: unknown,
 ): DerivedVideoValidation {
-	const keys = row.frames ? frameDraftKeys : draftKeys;
+	const keys = row.frames ? frameDraftKeys : row.references ? referenceDraftKeys : draftKeys;
 	if (
 		!plain(value) ||
 		Object.keys(value).length !== keys.length ||
@@ -184,6 +191,25 @@ export function validateDerivedVideoDraft(
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
 		}
 	}
+	// A reference row's URLs, in the order sent: trimmed and sent exactly, never opened (G8b). The
+	// row offers its own documented maximum, so H3 Max refuses a tenth.
+	let references: string[] | undefined;
+	if (row.references) {
+		const given = value.references;
+		if (!Array.isArray(given) || !given.every((entry) => typeof entry === "string"))
+			return { ok: false, errors: { draft: "Enter this operation's reference images again." } };
+		references = given.map((entry: string) => entry.trim());
+		const { min, max } = row.references;
+		if (references.length < min || references.length > max)
+			errors.references =
+				min === max
+					? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
+					: `Add ${min} to ${max} reference images.`;
+		for (const [index, link] of references.entries()) {
+			const problem = poyoReferenceProblem(index + 1, link);
+			if (problem) errors[referenceErrorKey(index + 1)] = problem;
+		}
+	}
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
 		ok: true,
@@ -193,6 +219,7 @@ export function validateDerivedVideoDraft(
 			prompt,
 			options: chosen,
 			...(frames && { frames }),
+			...(references && { references }),
 		},
 	};
 }
@@ -215,6 +242,8 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 			...((draft.prompt !== "" || !row.prompt.optional) && { prompt: draft.prompt }),
 			...options,
 			...(row.frames && frameInput(row.frames, draft.frames ?? [])),
+			// A reference row's links, in order, on its reference wire (G8b).
+			...(row.references && { [row.references.wire]: draft.references ?? [] }),
 			...(row.fixed as Record<string, Value> | undefined),
 			// A closed-absent row omits the field after its acknowledgement (spec, D4).
 			...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),

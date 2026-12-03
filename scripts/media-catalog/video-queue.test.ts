@@ -365,12 +365,15 @@ describe("the video queue projection", () => {
 					"key",
 					"localFrames",
 					"prompt",
+					"references",
 				].filter(
 					(name) =>
 						(name !== "cells" || entry.cells) &&
 						(name !== "frames" || entry.frames) &&
 						(name !== "following" || entry.following) &&
-						(name !== "localFrames" || entry.localFrames),
+						(name !== "localFrames" || entry.localFrames) &&
+						// A reference row carries its count, order and hint (G8b).
+						(name !== "references" || "references" in entry),
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();

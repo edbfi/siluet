@@ -1,0 +1,154 @@
+<script lang="ts">
+import { tick } from "svelte";
+import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import {
+	referenceAction,
+	requestControl,
+	requestField,
+	requestFieldset,
+	requestLabel,
+	requestLegend,
+} from "#lib/components/image-studio/request-styles.ts";
+import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
+import {
+	hintDisplay,
+	poyoReferenceHint,
+	poyoReferenceLabel,
+	referenceErrorKey,
+} from "#lib/shared/video-studio/poyo-references.ts";
+import { css } from "#styled-system/css";
+
+// A Poyo.ai reference row's ordered image links (G8b): public URLs only, sent in this order and
+// never opened. A row whose order is promised names each slot's prompt token; any other row shows
+// its hint once. Adding, removing and moving keep keyboard focus on the list.
+let {
+	references,
+	values = $bindable(),
+	errors,
+	onchange,
+}: {
+	references: NonNullable<VideoComposerRow["references"]>;
+	values: string[];
+	errors: Partial<Record<string, string>>;
+	/** Called after a change that is not typing, so the page sets its Review aside. */
+	onchange: () => void;
+} = $props();
+
+const id = $props.id();
+let status = $state("");
+let add = $state<HTMLButtonElement>();
+const shown = $derived(hintDisplay(references, values.length));
+const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
+const inputId = (index: number) => `${id}-reference-${index}`;
+const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
+
+async function focusInput(index: number) {
+	await tick();
+	document.getElementById(inputId(index))?.focus();
+}
+async function append() {
+	values = [...values, ""];
+	status = "";
+	onchange();
+	await focusInput(values.length - 1);
+}
+async function remove(index: number) {
+	values = values.filter((_, at) => at !== index);
+	status = `${poyoReferenceLabel(index + 1)} removed.`;
+	onchange();
+	// Focus stays on the list: the reference that took its place, the one before it, or Add.
+	await tick();
+	const next = document.getElementById(inputId(Math.min(index, values.length - 1)));
+	(next ?? add)?.focus();
+}
+async function move(index: number, by: -1 | 1) {
+	const target = index + by;
+	const next = [...values];
+	[next[index], next[target]] = [next[target], next[index]];
+	values = next;
+	status = `${poyoReferenceLabel(index + 1)} moved to position ${target + 1} of ${values.length}.`;
+	onchange();
+	await tick();
+	const preferred = document.getElementById(
+		`${inputId(target)}-${by === -1 ? "up" : "down"}`,
+	) as HTMLButtonElement | null;
+	const alternate = document.getElementById(
+		`${inputId(target)}-${by === -1 ? "down" : "up"}`,
+	) as HTMLButtonElement | null;
+	(preferred && !preferred.disabled ? preferred : (alternate ?? null))?.focus();
+}
+</script>
+
+<fieldset class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}>
+	<legend class={requestLegend}>Reference images</legend>
+	<p class={style.note} id={`${id}-count`}>
+		{references.min === references.max
+			? `Add ${references.max} public image link${references.max === 1 ? "" : "s"}.`
+			: `Add ${references.min} to ${references.max} public image links, in the order to send them.`}
+		{errors.references ?? ""}
+	</p>
+	{#each values as _, index (index)}
+		{@const label = poyoReferenceLabel(index + 1)}
+		{@const error = errors[referenceErrorKey(index + 1)]}
+		<div class={css({ display: "grid", gap: "0.25rem" })}>
+			<label class={requestField}
+				><span class={requestLabel}>{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}</span>
+				<input
+					id={inputId(index)}
+					type="text"
+					inputmode="url"
+					autocomplete="off"
+					spellcheck="false"
+					class={requestControl}
+					required
+					bind:value={values[index]}
+					aria-describedby={`${inputId(index)}-help`}
+					aria-invalid={!!error && !!values[index]}
+				></label
+			>
+			<p class={style.note} id={`${inputId(index)}-help`}>
+				{(values[index] && error) || poyoReferenceHint}
+			</p>
+			<div class={actions}>
+				<button
+					class={referenceAction}
+					type="button"
+					id={`${inputId(index)}-up`}
+					disabled={index === 0}
+					onclick={() => move(index, -1)}
+					aria-label={`Move up ${label.toLowerCase()}`}
+				>
+					Move up
+				</button>
+				<button
+					class={referenceAction}
+					type="button"
+					id={`${inputId(index)}-down`}
+					disabled={index === values.length - 1}
+					onclick={() => move(index, 1)}
+					aria-label={`Move down ${label.toLowerCase()}`}
+				>
+					Move down
+				</button>
+				<button
+					class={referenceAction}
+					type="button"
+					disabled={values.length <= references.min}
+					onclick={() => remove(index)}
+					aria-label={`Remove ${label.toLowerCase()}`}
+				>
+					Remove
+				</button>
+			</div>
+		</div>
+	{/each}
+	{#if values.length < references.max}
+		<button class={referenceAction} type="button" bind:this={add} onclick={append}>
+			Add a reference image
+		</button>
+	{/if}
+	{#if shown && "once" in shown}
+		<p class={style.note}>{shown.once}</p>
+	{/if}
+	<p class={[style.note, css({ _empty: { position: "absolute" } })]} role="status">{status}</p>
+</fieldset>

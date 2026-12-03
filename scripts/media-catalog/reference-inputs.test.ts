@@ -40,7 +40,10 @@ describe("decision 7: 59 reference input items", () => {
 				(item.option === "reference_image_urls" || item.option === "image_urls") &&
 				!item.slice.includes("frames with image references"),
 		);
-		expect(count).toHaveLength(25);
+		// From T5 H3 Max's reference mode is verified and offers its documented 9 whole: its count
+		// item leaves.
+		expect(count).toHaveLength(24);
+		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
 			"veo3.1-fast",
@@ -48,7 +51,7 @@ describe("decision 7: 59 reference input items", () => {
 			"veo3.1-quality-official",
 		]);
 		// A pending key counts its whole range; the four whose role no note quotes say so.
-		expect(count.find((item) => item.model === "h3-max")).toMatchObject({
+		expect(count.find((item) => item.model === "happy-horse")).toMatchObject({
 			values: "1–9",
 			state: "pending",
 		});
@@ -107,8 +110,8 @@ describe("decision 7: 59 reference input items", () => {
 		]);
 	});
 
-	test("59 in all, counted once each", () => {
-		expect(items).toHaveLength(59);
+	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5)", () => {
+		expect(items).toHaveLength(58);
 		expect(result.tagBlocking).toBe(1880);
 	});
 });

@@ -1,0 +1,54 @@
+// G8b: queueing a reference key changes no other projection. The image rows, their contract
+// digests, and the 25 text and 36 frame video rows stay byte-identical; the browser's composer rows
+// carry no unknown-price reason and no quote.
+import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import server from "../../src/lib/server/providers/poyo/video-queue.json";
+import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import composer from "../../src/lib/shared/media-catalog/poyo-video-queue.json";
+
+const digest = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
+const file = (path: string) =>
+	createHash("sha256")
+		.update(readFileSync(new URL(path, import.meta.url)))
+		.digest("hex");
+const others = <Row extends { key: { operation: string } }>(rows: readonly Row[]) =>
+	rows.filter((row) => row.key.operation !== "reference-to-video");
+
+/** The reference keys that queue so far: H3 Max, verified (T5). */
+const queued = ["h3-max"];
+
+test("the image projection and its contract digests are byte-identical", () => {
+	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
+		"acc1dce402f06ed5c19c673a5c44f7ac9c823855f0927f61515573bddc91d20f",
+	);
+	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
+		"7fa0cc65e181000149c0e01916b0b941fc25948abb9c97ad33acaf20d2b8f0f3",
+	);
+});
+
+test("the 25 text and 36 frame video rows are byte-identical, on the server and in the composer", () => {
+	expect(others(server.rows)).toHaveLength(61);
+	expect(digest(others(server.rows))).toBe(
+		"47b2dd59e690ba0dff5306ed31b51efefc580d593db0d5dd54c303251f3b2ef8",
+	);
+	expect(digest(others(composer.rows))).toBe(
+		"572530de20ce3179ea168e2cf9a9fbdf15cf32374b450ef5f1fc5ddde8b33134",
+	);
+});
+
+test("the reference rows that queue, and what the browser reads of them", () => {
+	const references = server.rows.filter((row) => row.key.operation === "reference-to-video");
+	expect(references.map(({ key }) => key.model).sort()).toEqual([...queued].sort());
+	const browser = JSON.stringify(composer);
+	expect(browser).not.toContain('"unpriced"');
+	expect(browser).not.toContain('"quote"');
+	// The composer reads a reference row's count, order and hint; its wire stays on the server.
+	for (const row of composer.rows.filter((entry) => entry.key.operation === "reference-to-video")) {
+		const keys = Object.keys((row as { references?: object }).references ?? {});
+		expect(keys).toEqual(expect.arrayContaining(["max", "min", "order"]));
+		expect(keys).not.toContain("wire");
+		expect(keys).not.toContain("documentedMax");
+	}
+});

@@ -201,6 +201,9 @@ function submit(id: string, action: Action): SubmitFunction {
 				<!-- A link-frame job names its frames by role; their links never return (G8). A local-frame
 				job names them in its file count instead (G8c). -->
 				<p class={styles.meta}>{job.frames.join(" · ")}</p>
+			{:else if job.references}
+				<!-- A reference job names its references by position; their links never return (G8b). -->
+				<p class={styles.meta}>{job.references.join(" · ")}</p>
 			{/if}
 			{#if job.progress != null}
 				<p class={styles.meta}>{job.progress}% complete</p>

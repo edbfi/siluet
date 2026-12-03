@@ -5,7 +5,13 @@
 import type { OfferedCells } from "../video-studio/cells";
 import type { FrameSlot } from "./frame-roles";
 import projection from "./poyo-video-queue.json";
-import { type QueueKey, type QueueRow, sameQueueKey, type VideoQueueOperation } from "./queue-row";
+import {
+	type QueueKey,
+	type QueueReferences,
+	type QueueRow,
+	sameQueueKey,
+	type VideoQueueOperation,
+} from "./queue-row";
 
 /** A derived video row, text or frames, as the server's Queue path reads it. */
 export type VideoQueueRow = QueueRow<VideoQueueOperation>;
@@ -23,6 +29,11 @@ export type VideoComposerRow = Pick<
 	readonly cells?: ComposerCells;
 	/** A frame row's slot roles in order; the wires, indexes and quotes stay on the server. */
 	readonly frames?: readonly Pick<FrameSlot, "role">[];
+	/**
+	 * A reference row's offered count, order and prompt hint (G8b); the wire and the documented
+	 * maximum stay on the server.
+	 */
+	readonly references?: Pick<QueueReferences, "min" | "max" | "order" | "hint">;
 };
 
 /** A projection of video rows: the pinned revision, its publication time and the rows. */

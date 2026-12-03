@@ -209,6 +209,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	/** The frame operation takes local JPEG or PNG frames beside links (G8c). */
 	readonly localFrames?: true;
 	/**
+	 * Why a video row's price is unknown, where `unpriced.ts` names it (G8b): Review states it beside
+	 * the consent, and the terms digest binds it. Server-only, outside the contract digest.
+	 */
+	readonly unpriced?: string;
+	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the
 	 * deriver and the server's schema projection (`queue-schemas.json`) read.

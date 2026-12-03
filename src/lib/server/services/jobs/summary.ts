@@ -14,6 +14,7 @@ import {
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
+import { poyoReferenceLabel } from "../../../shared/video-studio/poyo-references";
 import type { SlotOutcome } from "../../db/file-attempt";
 import {
 	cycleSpan,
@@ -26,7 +27,12 @@ import {
 } from "../../db/image-job-store";
 import { type CycleEnd, cycleAt, endOf, nextCheckAt } from "../../db/status-cycle";
 import type { Rejection, TaskBilling } from "../../providers/image-job";
-import { contractFrames, contractShared, contractSources } from "../queue/contract";
+import {
+	contractFrames,
+	contractReferences,
+	contractShared,
+	contractSources,
+} from "../queue/contract";
 
 type JobWallet =
 	| {
@@ -110,6 +116,8 @@ export type JobSummary = {
 	video: boolean;
 	/** A frame job's frames by role, from its stored contract (G8). */
 	frames?: string[];
+	/** A reference job's references by position, from its stored contract (G8b). */
+	references?: string[];
 };
 
 export type FileSlotSummary = { position: number; outcome: SlotOutcome };
@@ -165,8 +173,14 @@ const keyframeOperations: readonly (string | null)[] = seedanceKeyframeOperation
 );
 function mediaKind(job: ImageJob, video: boolean): MediaKind {
 	if (!video) return "reference";
-	// A Poyo.ai frame job (G8, G8c) stores its frames in its contract.
-	if (job.provider !== "toapis") return contractFrames(job.contract) ? "frame" : "other";
+	// A Poyo.ai frame job (G8, G8c) stores its frames in its contract, and a reference job (G8b) how
+	// many references it sent.
+	if (job.provider !== "toapis")
+		return contractFrames(job.contract)
+			? "frame"
+			: contractReferences(job.contract)
+				? "reference"
+				: "other";
 	if (job.operation === seedanceEditOperation.key.operation) return "source";
 	return keyframeOperations.includes(job.operation) ? "frame" : "other";
 }
@@ -411,6 +425,13 @@ export function summarizeJob(
 		...(video &&
 			contractFrames(job.contract) && {
 				frames: contractFrames(job.contract)?.map((role) => poyoFrameLabels[role]),
+			}),
+		// A reference job's references by position; their links never return (G8b).
+		...(video &&
+			contractReferences(job.contract) && {
+				references: Array.from({ length: contractReferences(job.contract) ?? 0 }, (_, index) =>
+					poyoReferenceLabel(index + 1),
+				),
 			}),
 		...(job.file_phase && {
 			filePhase: job.file_phase,

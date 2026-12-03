@@ -25,7 +25,12 @@ const preselects = (fields: readonly QueueField[]) =>
 			.filter((item) => item.preselect !== undefined)
 			.map((item) => [item.wire, item.preselect]),
 	);
-const videoOperations = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+const videoOperations = [
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+	"reference-to-video",
+];
 const isImage = (row: { key: { operation: string } }) =>
 	!videoOperations.includes(row.key.operation);
 
@@ -114,6 +119,8 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"gemini-omni-1.2-flash first-frame-to-video": { resolution: ["720p", "1080p"] },
 	"gemini-omni-1.2-flash first-and-last-frame-to-video": { resolution: ["720p", "1080p"] },
 	"grok-imagine-video-1.5 text-to-video": { resolution: ["720p", "1080p"] },
+	// G8b inherits G16: H3 Max's reference mode starts on 1080p, at the offered ratio closest to 21:9.
+	"h3-max reference-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"h3-max-turbo text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"pixverse-v6-max text-to-video": { resolution: ["540p", "1080p"] },
 	"pixverse-v6-max first-frame-to-video": { resolution: ["540p", "720p"] },
@@ -312,9 +319,9 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 29 listed video rows change, each as listed; the 32 others keep their start", () => {
-		expect(video).toHaveLength(61);
-		expect(Object.keys(changedVideo)).toHaveLength(29);
+	test("exactly the 30 listed video rows change, each as listed; the 32 others keep their start", () => {
+		expect(video).toHaveLength(62);
+		expect(Object.keys(changedVideo)).toHaveLength(30);
 		expect(Object.keys(unchangedVideo)).toHaveLength(32);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));

@@ -665,6 +665,8 @@ const unknownForGood: readonly DerivedOperation[] = [
 		"mai-image-2.7",
 		"mai-image-2.7-flash",
 	].map((model): DerivedOperation => ({ model, operation: "reference-image-edit" })),
+	// G8b: H3 Max's reference tokens are computed on Poyo.ai's server, until it publishes how.
+	{ model: "h3-max", operation: "reference-to-video" },
 ];
 const namedGap = ({ model, operation }: DerivedOperation): [string, string] => {
 	const disposition = unpricedFor(model, operation);
@@ -1221,8 +1223,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 12 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(12);
+	test("each of the 13 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(13);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});
