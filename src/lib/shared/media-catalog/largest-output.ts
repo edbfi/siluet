@@ -203,3 +203,25 @@ export function largestOffered(
 	}
 	return candidates.filter((candidate) => !refused(row, candidate) && accepts(candidate));
 }
+
+/**
+ * The allowed value of a tier field nearest its current value (G16, decision 4f): nearest by
+ * position among the field's ranked values in rank order, a tie going to the larger. Undefined when
+ * the current value is unranked or no ranked value is allowed; the caller then keeps its own rule.
+ */
+export function nearestTier(
+	field: Pick<RankedField, "kind" | "values">,
+	current: unknown,
+	allowed: (value: Json) => boolean,
+): Json | undefined {
+	const ranked = rankedValues(field).sort((a, b) => a.rank.rank - b.rank.rank);
+	const at = ranked.findIndex(({ value }) => value === current);
+	if (at < 0) return undefined;
+	let nearest: { value: Json; gap: number } | undefined;
+	for (const [index, { value }] of ranked.entries()) {
+		const gap = Math.abs(index - at);
+		// Ranks ascend, so on a tie the later value is the larger.
+		if (allowed(value) && (!nearest || gap <= nearest.gap)) nearest = { value, gap };
+	}
+	return nearest?.value;
+}

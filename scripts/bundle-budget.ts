@@ -96,13 +96,15 @@ import type { Plugin } from "vite";
  * the next KiB at least 2 KiB above it. G16's largest-output defaults and Kling 4.0's verified
  * map measured 666,665 bytes, under 2 KiB below it, so Review stopped bundling the Gallery
  * profiles' bounds it never reads and now reads only their stated pixels: 666,418 bytes, 2,254
- * under it, and the budget stayed.
+ * under it, and the budget stayed. Its video starts measured 666,441 bytes. Its fallbacks to the
+ * nearest tier (the composers' tier ranking, which they read on every reset) measured 667,409
+ * bytes, 1,263 under it. Nothing unread was left to trim, so the budget rose to 654 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 653 * 1024;
+export const clientBudgetBytes = 654 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

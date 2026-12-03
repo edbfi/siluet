@@ -5,6 +5,7 @@
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
+import { nearestTier, tierField } from "../media-catalog/largest-output";
 import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
@@ -271,7 +272,8 @@ export type VideoReset = { readonly wire: string; readonly from: Value; readonly
 /**
  * Options after one choice. A field the choice now refuses moves to its first allowed value, and
  * when the resulting cell is not offered, the first following frame field that can make an offered
- * cell moves too, as the composer then shows it.
+ * cell moves too, as the composer then shows it. A tier field moves to its nearest allowed tier
+ * instead, a tie going up (G16): 21:9 moves seedance-2's 1080p to 720p.
  */
 export function chooseVideoOption(
 	row: VideoComposerRow,
@@ -285,20 +287,24 @@ export function chooseVideoOption(
 		changes.push({ wire: field, from: next[field], to });
 		next[field] = to;
 	};
+	const tier = tierField(row.fields);
+	// The nearest allowed tier on the tier field, else the first allowed value.
+	const pick = (field: QueueField, allows: (candidate: Value) => boolean) =>
+		(field === tier
+			? nearestTier(field, next[field.wire], (value) => allows(value as Value))
+			: undefined) ?? (field.values ?? []).find((candidate) => allows(candidate as Value));
 	for (const field of row.fields.filter((candidate) => candidate.wire !== wire)) {
 		if (!Object.hasOwn(next, field.wire) || !refusedBeside(row, next, field.wire, next[field.wire]))
 			continue;
-		const to = (field.values ?? []).find(
-			(candidate) => !refusedBeside(row, next, field.wire, candidate as Value),
-		);
+		const to = pick(field, (candidate) => !refusedBeside(row, next, field.wire, candidate));
 		if (to !== undefined) move(field.wire, to as Value);
 	}
 	if (offersCell(row.cells, next)) return { options: next, changes };
 	for (const field of row.fields.filter(
 		(candidate) => candidate.wire !== wire && frameFields(row).includes(candidate.wire),
 	)) {
-		const to = (field.values ?? []).find((candidate) =>
-			offersCell(row.cells, { ...next, [field.wire]: candidate as Value }),
+		const to = pick(field, (candidate) =>
+			offersCell(row.cells, { ...next, [field.wire]: candidate }),
 		);
 		if (to === undefined) continue;
 		move(field.wire, to as Value);

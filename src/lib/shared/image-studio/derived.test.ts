@@ -923,3 +923,59 @@ test("G16: a new draft starts on the largest verifiable tier, a link edit includ
 		createDerivedDraft(row("seedream-5.0-lite-edit", "reference-image-edit")).options.size,
 	).toBe("3K");
 });
+
+test("G16: a refused tier moves to the nearest allowed tier, ties going up", () => {
+	const gpt = row("gpt-image-2");
+	const start = createDerivedDraft(gpt).options;
+	expect(start).toMatchObject({ resolution: "4K", size: "16:9" });
+	// 1:1 refuses 4K: the nearest allowed tier is 2K, not the first allowed, 1K.
+	const square = chooseOption(gpt, start, "size", "1:1");
+	expect(square.options.resolution).toBe("2K");
+	expect(square.changes.map(resetAnnouncement)).toEqual(["Resolution changed to 2K: 1:1 uses 2K."]);
+	// auto allows only 1K.
+	expect(chooseOption(gpt, start, "size", "auto").options.resolution).toBe("1K");
+	// A custom size refuses 1K; its 3840-pixel edge allows 2K and 4K, and 2K is nearer.
+	const lowered = { ...start, resolution: "1K", size: "1:1" };
+	expect(chooseOption(gpt, lowered, "size", "3840x2160").options.resolution).toBe("2K");
+	// Two allowed tiers at the same distance: the larger wins.
+	const tie: ImageQueueRow = {
+		...gpt,
+		fields: [
+			{ wire: "resolution", kind: "enum", values: ["1K", "2K", "4K"], preselect: "2K" },
+			{ wire: "size", kind: "enum", values: ["1:1", "16:9"], preselect: "1:1" },
+		],
+		combinations: [{ when: { size: "16:9" }, refuses: { resolution: ["2K"] } }],
+	};
+	expect(
+		chooseOption(tie, { resolution: "2K", size: "1:1" }, "size", "16:9").options.resolution,
+	).toBe("4K");
+	// An unranked current value keeps the first allowed value.
+	const mixed: ImageQueueRow = {
+		...gpt,
+		fields: [
+			{ wire: "size", kind: "enum", values: ["2K", "4K", "1:1", "16:9"], preselect: "16:9" },
+			{ wire: "quality", kind: "enum", values: ["low", "high"], preselect: "low" },
+		],
+		combinations: [{ when: { quality: "high" }, refuses: { size: ["16:9"] } }],
+	};
+	expect(
+		chooseOption(mixed, { size: "16:9", quality: "low" }, "quality", "high").options.size,
+	).toBe("2K");
+});
+
+test("G16: fields that are not tiers keep their first allowed value", () => {
+	// MAI's transparent background moves jpeg to png, the first allowed format.
+	const mai = row("mai-image-2.7");
+	const transparent = chooseOption(
+		mai,
+		{ ...createDerivedDraft(mai).options, output_format: "jpeg" },
+		"background",
+		"transparent",
+	);
+	expect(transparent.options.output_format).toBe("png");
+	// A custom size on flux-3-klein still selects the tier its long edge names.
+	const klein = row("flux-3-klein");
+	expect(
+		chooseOption(klein, createDerivedDraft(klein).options, "size", "1024x768").options.resolution,
+	).toBe("1K");
+});

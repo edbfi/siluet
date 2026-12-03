@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	largestOffered,
+	nearestTier,
 	type RankedRow,
 	ratioOf,
 	tierField,
@@ -185,5 +186,21 @@ describe("largestOffered", () => {
 		expect(
 			largestOffered({ fields: [enumField("size", ["auto", "1:1"])] }, { size: "auto" }),
 		).toEqual([]);
+	});
+});
+
+describe("nearestTier", () => {
+	const field = enumField("resolution", ["1K", "2K", "4K"]);
+	test("the nearest allowed tier wins, and a tie goes up", () => {
+		expect(nearestTier(field, "4K", (value) => value !== "4K")).toBe("2K");
+		expect(nearestTier(field, "1K", (value) => value !== "1K")).toBe("2K");
+		expect(nearestTier(field, "2K", (value) => value !== "2K")).toBe("4K");
+		expect(nearestTier(field, "4K", (value) => value === "1K")).toBe("1K");
+	});
+
+	test("an unranked current value, or no allowed tier, gives none", () => {
+		const mixed = enumField("size", ["2K", "4K", "1:1", "16:9"]);
+		expect(nearestTier(mixed, "16:9", () => true)).toBeUndefined();
+		expect(nearestTier(field, "4K", () => false)).toBeUndefined();
 	});
 });
