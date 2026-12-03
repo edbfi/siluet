@@ -3,6 +3,7 @@ import {
 	chooseOption,
 	type DerivedDraft,
 	fieldLabel,
+	linkLineFor,
 	optionalHelp,
 	ratioFor,
 	resetAnnouncement,
@@ -21,17 +22,12 @@ import {
 	customSizeError,
 	isCustomSizeMatch,
 } from "#lib/shared/media-catalog/custom-size.ts";
-import { tierRank, verifiedRatio } from "#lib/shared/media-catalog/largest-output.ts";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
 	QueueField,
 } from "#lib/shared/media-catalog/queue-row.ts";
-import {
-	linkShapeLine,
-	type RatioInput,
-	type RatioSource,
-} from "#lib/shared/media-catalog/ratio-match.ts";
+import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { css } from "#styled-system/css";
 import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import type { ReferenceDraft } from "./draft-context.ts";
@@ -150,17 +146,8 @@ const ratio = new RatioFollower({
 		optionStatus = text;
 	},
 });
-// The status line on a closest-ratio row whose reference 1 is a link, unless matching is skipped
-// there: the size holds a tier, or the tier has a verified entry.
-const linkLine = $derived(
-	ratioField &&
-		!ratioField.follows &&
-		ratioInput.kind === "link" &&
-		tierRank(draft.options[ratioField.wire])?.kind !== "label" &&
-		!verifiedRatio(row.fields, draft.options, ratioField.wire)
-		? linkShapeLine("reference 1", fieldLabel(ratioField.wire))
-		: "",
-);
+// The status line on a closest-ratio row whose reference 1 is a link, unless matching is skipped.
+const linkLine = $derived(linkLineFor(row, draft.options, ratioInput));
 
 /** Sets one field; any other field the choice refuses is reset and announced. */
 function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {

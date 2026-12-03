@@ -12,7 +12,13 @@ import type {
 	QueueField,
 	ValueMatch,
 } from "../media-catalog/queue-row";
-import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
+import {
+	closestValue,
+	knownRatio,
+	linkShapeLine,
+	type RatioInput,
+	type Shape,
+} from "../media-catalog/ratio-match";
 import { filePlaceholder, slotPlaceholder } from "./file-edit";
 import {
 	capitalised,
@@ -492,6 +498,23 @@ export function ratioFor(
 		return { wire: field.wire, value: field.follows, matched: true };
 	const value = closestValue(field.values ?? [], shape, field.preselect, passes);
 	return value === undefined ? null : { wire: field.wire, value, matched: true };
+}
+
+/**
+ * The status line on a closest-ratio edit whose reference 1 is a link (G15), or "": never on a
+ * follow row, and not while matching is skipped (the size holds a tier, or the tier has a
+ * verified entry).
+ */
+export function linkLineFor(
+	row: ImageQueueRow,
+	options: Readonly<Record<string, Json>>,
+	input: RatioInput,
+) {
+	const field = shapeField(row);
+	if (!field || field.follows || input.kind !== "link") return "";
+	if (tierRank(options[field.wire])?.kind === "label") return "";
+	if (verifiedRatio(row.fields, options, field.wire)) return "";
+	return linkShapeLine("reference 1", fieldLabel(field.wire));
 }
 
 /**

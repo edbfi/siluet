@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { queueRowFor } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
-import { chooseOption, createDerivedDraft, ratioFor } from "./derived";
+import { chooseOption, createDerivedDraft, linkLineFor, ratioFor } from "./derived";
 
 const edit = (model: string) => {
 	const row = queueRowFor({
@@ -155,4 +155,30 @@ test("a cascade that refuses the matched value moves to the next closest, as one
 	expect(
 		chooseOption(fixture, { resolution: "4K", size: "3:2" }, "resolution", "2K").options.size,
 	).toBe("1:1");
+});
+
+test("the link line shows on a closest-ratio row whose reference 1 is a link, unless matching is skipped", () => {
+	const line =
+		"Siluet does not open links, so it cannot match reference 1's shape. Choose the size yourself.";
+	const link = { kind: "link" } as const;
+	const kling = edit("kling-4.0-image");
+	expect(linkLineFor(kling, { resolution: "4K", size: "1:1" }, link)).toBe(line);
+	// At 8K the tier has a verified entry, so nothing is matched and nothing is said.
+	expect(linkLineFor(kling, { resolution: "8K", size: "1:1" }, link)).toBe("");
+	// Seedream 4.5's size holds its 4K tier; once a ratio is chosen it shows.
+	const seedream = edit("seedream-4.5-edit");
+	expect(start(seedream).size).toBe("4K");
+	expect(linkLineFor(seedream, { size: "4K" }, link)).toBe("");
+	expect(linkLineFor(seedream, { size: "3:2" }, link)).toBe(line);
+	// Never for an empty slot, a local file, or a follow row.
+	expect(linkLineFor(kling, { resolution: "4K", size: "1:1" }, { kind: "empty" })).toBe("");
+	expect(
+		linkLineFor(
+			kling,
+			{ resolution: "4K", size: "1:1" },
+			{ kind: "file", file: "a", shape: null, failed: true },
+		),
+	).toBe("");
+	const minimax = edit("minimax-h3-image");
+	expect(linkLineFor(minimax, start(minimax), link)).toBe("");
 });
