@@ -176,3 +176,38 @@ test("a field the creator did not choose follows other choices while its shape i
 	it.follower.pick();
 	expect(it.follower.matching).toBeNull();
 });
+
+test("a re-match after another choice is announced as a match; a skipped one is not", async () => {
+	const it = await follow({ preselect: "1:1", target: closest });
+	await it.input(file("a", landscape));
+	// The composer has set the re-matched value; the follower words it.
+	it.state.value = "4:3";
+	expect(it.follower.rematched()).toBe(
+		"Size 4:3, the closest this model offers to reference 1 (3000 × 2000).",
+	);
+	const skipped = await follow({
+		preselect: "1:1",
+		target: () => ({ value: "1:1", matched: false }),
+	});
+	await skipped.input(file("a", landscape));
+	expect(skipped.follower.rematched()).toBeNull();
+	// An unknown shape has nothing to announce as a match.
+	const unknown = await follow({ preselect: "1:1", target: closest });
+	await unknown.input({ kind: "link" });
+	expect(unknown.follower.rematched()).toBeNull();
+});
+
+test("a new file whose match leaves the value unchanged clears the last file's announcement", async () => {
+	const it = await follow({ preselect: "1:1", target: closest });
+	await it.input(file("a", landscape));
+	expect(it.state.status).toBe(
+		"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+	);
+	await it.input(file("b", { width: 3300, height: 2200 }));
+	expect([it.state.value, it.state.status]).toEqual(["3:2", ""]);
+	// The same file staging again keeps whatever the status says.
+	it.state.status = "Something else.";
+	await it.input(file("b", null));
+	await it.input(file("b", { width: 3300, height: 2200 }));
+	expect(it.state.status).toBe("Something else.");
+});

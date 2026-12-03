@@ -171,8 +171,11 @@ function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
 	const match = following && ratioField ? { wire: ratioField.wire, ...following } : undefined;
 	const { options, changes } = chooseOption(row, draft.options, field.wire, value, match);
 	draft.options = options;
-	if (match) ratio.rematched();
-	optionStatus = changes.map(resetAnnouncement).join(" ");
+	// A re-matched shape field is announced as a match; a refusal or a verified tier as a reset.
+	const matched = match ? ratio.rematched() : null;
+	optionStatus = changes
+		.map((change) => (matched && change.wire === match?.wire ? matched : resetAnnouncement(change)))
+		.join(" ");
 }
 function choose(field: QueueField, text: string) {
 	// An optional field's empty choice is "Model default": the request leaves it out.

@@ -134,7 +134,10 @@ test("gpt-image-2-edit matches at its tier: 16:9 at 4K, 3:2 once 2K is chosen, w
 		await expect(size).toHaveValue("16:9");
 		await resolution.selectOption("2K");
 		await expect(size).toHaveValue("3:2");
-		await expect(status(page)).toHaveText("Size changed to 3:2: 2K uses 3:2.");
+		// A re-match is announced as one: 2K does not use 3:2, reference 1 does.
+		await expect(status(page)).toHaveText(
+			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
+		);
 		await expect(resolution.locator("option", { hasText: "4K" })).toBeDisabled();
 		// The match stays: a new file matches again at 2K.
 		await attach(page, 2000, 3000);

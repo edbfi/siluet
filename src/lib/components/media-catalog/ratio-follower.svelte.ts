@@ -102,10 +102,16 @@ export class RatioFollower {
 		return this.#field.source() === "chosen" ? null : { shape: this.shape };
 	}
 
-	/** After another choice re-matched the field: it is matched unless matching was skipped. */
+	/**
+	 * After another choice re-matched the field, with its new value set: it is matched unless
+	 * matching was skipped or the shape is unknown. Returns how a change to it is announced, as a
+	 * match ("Size 3:2, the closest … (3000 × 2000)."), or null where it was not matched.
+	 */
 	rematched() {
 		const { shape } = this;
-		if (shape && this.#field.target(shape)?.matched) this.#source("shape");
+		if (!shape || !this.#field.target(shape)?.matched) return null;
+		this.#source("shape");
+		return this.#announcement(this.#field.value(), shape);
 	}
 
 	/** The creator picked the field's value, which Siluet never overrides. */
@@ -159,6 +165,8 @@ export class RatioFollower {
 			return;
 		}
 		if (input.kind !== "file" || !input.shape) return;
+		// A new file, not the same one staging again: the last file's announcement no longer holds.
+		const fresh = input.file !== this.#matched;
 		this.#matched = input.file;
 		if (field.source() === "chosen") return;
 		const target = field.target(input.shape);
@@ -168,5 +176,6 @@ export class RatioFollower {
 		if (!target.matched) return;
 		this.#source("shape");
 		if (before !== target.value) field.announce(this.#announcement(target.value, input.shape));
+		else if (fresh) field.announce("");
 	}
 }
