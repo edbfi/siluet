@@ -71,7 +71,8 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// two Ideogram edits brought it to 51,468 bytes, under it. G7c's scoped rate keys, its 16 price
 	// bindings and 8 billed tiers measured 54,190 bytes, so it rose to the next KiB above them.
 	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it. G16 T0 moved
-	// the contract digests to the server's image-contracts.json: 49,364 bytes.
+	// the contract digests to the server's image-contracts.json: 49,364 bytes. G16 T3's verified map
+	// on kling-4.0-image's two rows brought it to 49,431 bytes.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
 });
 
