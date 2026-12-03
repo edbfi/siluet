@@ -212,3 +212,37 @@ test("a lost Queue's Retry resends its body unchanged after reference 1's shape 
 		expect(JSON.parse(bodies[0]).draft.options.size).toBe("3:2");
 	});
 });
+
+for (const provider of ["poyo", "toapis"] as const)
+	test(`Seedream 5.5 on ${provider} keeps its size with a local reference: no ratio line and no Match`, async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		await withEditStudio(page, provider, "completed", async ({ origin }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+			const follow = page.getByRole("button", { name: "Follow references" });
+			const mode = page.getByLabel("Size mode", { exact: true });
+			const resolution = page.getByLabel("Resolution", { exact: true });
+			const before =
+				provider === "poyo"
+					? { follow: await follow.getAttribute("aria-pressed") }
+					: { mode: await mode.inputValue(), resolution: await resolution.inputValue() };
+			if (provider === "poyo") expect(before).toEqual({ follow: "true" });
+			const file = page.getByLabel("Reference image 1", { exact: true });
+			await file.setInputFiles(await sized(3024, 4032));
+			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
+			const after =
+				provider === "poyo"
+					? { follow: await follow.getAttribute("aria-pressed") }
+					: { mode: await mode.inputValue(), resolution: await resolution.inputValue() };
+			expect(after).toEqual(before);
+			await expect(
+				page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+			).toHaveCount(0);
+			await expect(
+				page.getByText(/closest this model offers|Siluet does not open links/),
+			).toHaveCount(0);
+		});
+	});
