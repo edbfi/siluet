@@ -47,7 +47,9 @@ export const h3Max = {
 	label: "H3 Max",
 	family: "MiniMax / Hailuo",
 	operation: "text-to-video",
-	defaults: { duration: 5, resolution: "768p", aspect_ratio: "16:9" },
+	// The largest tier, at 16:9, which 1080p offers (G16). Its price stays unknown until Poyo.ai
+	// publishes a 1080p rate.
+	defaults: { duration: 5, resolution: "1080p", aspect_ratio: "16:9" },
 	fields: {
 		duration: { kind: "int", min: 5, max: 15 },
 		resolution: { kind: "enum", values: resolutions },

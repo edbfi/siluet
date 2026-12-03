@@ -34,7 +34,8 @@ test("H3 golden default body", () => {
 		input: {
 			prompt: "A paper boat.",
 			duration: 5,
-			resolution: "768p",
+			// The largest tier (G16).
+			resolution: "1080p",
 			aspect_ratio: "16:9",
 			enable_safety_checker: false,
 		},

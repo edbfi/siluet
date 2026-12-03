@@ -375,6 +375,8 @@ test("H3 Max announces the ratio a resolution change moves, as the derived rows 
 		const picker = page.getByLabel("Video model and provider");
 		await picker.selectOption("h3-max");
 		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
+		// H3 Max opens at 1080p (G16), where 21:9 is held, so 21:9 is chosen at 768p first.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		await page.getByRole("radio", { name: "21:9" }).check();
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
 		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
