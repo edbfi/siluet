@@ -120,13 +120,16 @@ import type { Plugin } from "vite";
  * maximum and unknown-price reason stay on the server), the ordered reference fields with their
  * add, move and remove controls, and the Review's reference list and price line measured 682,191
  * bytes on 2026-12-03, 4,303 over it. Every field each projection row ships has a browser reader,
- * so nothing was left to trim, and the budget rose to 669 KiB.
+ * so nothing was left to trim, and the budget rose to 669 KiB. Its five declared and
+ * open-absent reference rows (Grok, Happy Horse and 1.1, Seedance 2 Fast and Wan 2.7: their
+ * composer rows, offered cells and hints) measured 687,769 bytes the same day, 2,713 over it. The
+ * composer reads every field they ship, so the budget rose to 674 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 669 * 1024;
+export const clientBudgetBytes = 674 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

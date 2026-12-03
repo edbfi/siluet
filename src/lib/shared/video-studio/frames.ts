@@ -369,6 +369,56 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			quote: "Reference mode supports the same ratios plus `adaptive`, which is its default.",
 		},
 	},
+	// The declared and open-absent reference rows: prose that names reference mode, or the model's
+	// own reference example with a ratio.
+	...(
+		[
+			[
+				"grok-imagine-video-1.5",
+				"2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
+				"Only for text and reference modes.",
+			],
+			[
+				"happy-horse",
+				"b6d466e548eaafbec500c17b2738bb26ed913feec0afc91282fa03d3afc65c00",
+				"Output aspect ratio for text-to-video and reference-to-video",
+			],
+			[
+				"happy-horse-1.1",
+				"997dc360e2a13661ec4cfd9810b28465e96ab91cf2d60104f5782256009151f1",
+				"Output aspect ratio for text-to-video and reference-to-video",
+			],
+		] as const
+	).map(
+		([model, sha256, quote]): ExplicitRatio => ({
+			model,
+			operations: reference,
+			rule: "prose",
+			source: { kind: "schema", source: "catalog", field: "aspect_ratio", sha256, quote },
+		}),
+	),
+	{
+		model: "seedance-2-fast",
+		operations: reference,
+		rule: "example",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
+			accessedAt: "2026-12-03",
+			sha256: "58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
+			quote: "seedance-2-fast-multimodal-reference:",
+		},
+	},
+	{
+		model: "wan2.7-reference-to-video",
+		operations: reference,
+		rule: "example",
+		source: modelPage(
+			"wan-2-7-video",
+			"0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032",
+			"Reference to video:",
+		),
+	},
 	{
 		model: "vidu-q4",
 		operations: reference,

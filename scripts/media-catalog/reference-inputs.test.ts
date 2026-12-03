@@ -42,7 +42,8 @@ describe("decision 7: 59 reference input items", () => {
 		);
 		// From T5 H3 Max's reference mode is verified and offers its documented 9 whole: its count
 		// item leaves.
-		expect(count).toHaveLength(24);
+		// T6's five keys leave too, but Wan 2.7, whose maximum no source states, keeps its tail.
+		expect(count).toHaveLength(20);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
@@ -51,11 +52,15 @@ describe("decision 7: 59 reference input items", () => {
 			"veo3.1-quality-official",
 		]);
 		// A pending key counts its whole range; the four whose role no note quotes say so.
-		expect(count.find((item) => item.model === "happy-horse")).toMatchObject({
-			values: "1–9",
+		expect(count.find((item) => item.model === "vidu-q4")).toMatchObject({
+			values: "1–12",
 			state: "pending",
 		});
-		expect(count.find((item) => item.model === "wan2.7-reference-to-video")?.values).toBe("1–…");
+		expect(count.find((item) => item.model === "wan2.7-reference-to-video")).toMatchObject({
+			values: "11–…",
+			state: "unknown",
+			question: 11,
+		});
 		expect(count.find((item) => item.model === "seedance-2.5")?.values).toBe("1–30");
 		for (const model of ["omni-flash", "veo3.1-fast"])
 			expect(count.find((item) => item.model === model)).toMatchObject({
@@ -110,9 +115,9 @@ describe("decision 7: 59 reference input items", () => {
 		]);
 	});
 
-	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5)", () => {
-		expect(items).toHaveLength(58);
-		expect(result.tagBlocking).toBe(1880);
+	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6", () => {
+		expect(items).toHaveLength(54);
+		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });
 

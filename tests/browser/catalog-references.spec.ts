@@ -199,3 +199,55 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		await rm(directory, { recursive: true, force: true });
 	}
 });
+
+test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", async ({ page }) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan2.7-reference-to-video");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("A product reveal with the reference object on a turntable");
+		const references = page.getByRole("group", { name: "Reference images" });
+		// No source promises Wan 2.7's order or names its references: no prompt token per slot.
+		await references.getByRole("textbox", { name: "Reference image 1" }).fill(subject);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+		).toHaveText([`Reference image 1 · ${referenceHost}`]);
+		await expect(
+			review.getByText(
+				"Siluet sends the references in this order. Poyo.ai does not say whether order matters for this model.",
+			),
+		).toBeVisible();
+		await review.getByRole("checkbox", { name: /^I accept the / }).check();
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByText("Reference image 1", { exact: true })).toBeVisible();
+		await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(sent).toHaveLength(1);
+		const input = (sent[0] as { input: Record<string, unknown> }).input;
+		expect(input).toMatchObject({
+			reference_image_urls: [subject],
+			resolution: "1080p",
+			enable_safety_checker: false,
+		});
+		expect(input.image_urls).toBeUndefined();
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

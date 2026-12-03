@@ -103,17 +103,13 @@ const g7HeldKeys = [
 const g8bHeldKeys = [
 	"gemini-omni-1.1-flash",
 	"gemini-omni-1.2-flash",
-	"grok-imagine-video-1.5",
 	"hailuo-03",
-	"happy-horse",
-	"happy-horse-1.1",
 	"kling-4.0-flash",
 	"kling-o3/4K",
 	"kling-o3/pro",
 	"kling-o3/standard",
 	"omni-flash",
 	"seedance-2",
-	"seedance-2-fast",
 	"seedance-2-mini",
 	"seedance-2.5",
 	"seedance-2.5-flash",
@@ -121,7 +117,6 @@ const g8bHeldKeys = [
 	"veo3.1-fast-official",
 	"veo3.1-quality-official",
 	"vidu-q4",
-	"wan2.7-reference-to-video",
 	"wan3.0-prime-reference-to-video",
 	"wan3.0-reference-to-video",
 ];
@@ -380,8 +375,30 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G8b T3: the frame and output holds take the reference keys, so 56 of their items move from
 	// pending to question 11 (+56). T4: Wan 3.0's file and webpage references are question items (+4).
 	// T5: H3 Max's verified reference mode holds 1080p 4:3 and 3:4 and its three adaptive cells (+5).
+	// T6: five reference keys queue; their held items leave question 11 (−10 net).
 	expect(result.blocking.withoutPath).toBe(
-		144 + 12 + 6 + 4 + 7 + 27 + 2 + 12 + 29 + 4 - 6 + 2 - 2 - 6 + 178 - 8 + 43 - 8 + 56 + 4 + 5,
+		144 +
+			12 +
+			6 +
+			4 +
+			7 +
+			27 +
+			2 +
+			12 +
+			29 +
+			4 -
+			6 +
+			2 -
+			2 -
+			6 +
+			178 -
+			8 +
+			43 -
+			8 +
+			56 +
+			4 +
+			5 -
+			10,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -405,7 +422,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// (−10), and 56 held reference items leave pending for question 11 (−56). T4 counts 55 pending
 	// reference inputs: 25 reference counts, 24 video or audio references, Omni Flash's source video
 	// and five frames beside references (+55). T5 verifies H3 Max's reference mode: its key, four
-	// options and its count item leave (−6).
+	// options and its count item leave (−6). T6 queues five more reference keys (−20).
 	expect(result.blocking.pending).toBe(
 		1974 -
 			6 -
@@ -435,7 +452,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 -
 			56 +
 			55 -
-			6,
+			6 -
+			20,
 	);
 	expect(result.tagBlocking).toBe(
 		2133 -
@@ -460,7 +478,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 -
 			17 -
 			10 +
-			59,
+			59 -
+			30,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1420,9 +1439,10 @@ test("G8's figure: 1873, and without each G6b registration its two items return"
 	// (−10), and its holds move 56 reference items to question 11: 1821. T4 counts the 59 reference
 	// inputs Siluet does not send (pending +55, without a path +4): 1880. T5 verifies H3 Max's
 	// reference mode: its key, options and count item leave and six held cells arrive (pending −6,
-	// envelope +1, without a path +5): 1880.
-	expect(result.tagBlocking).toBe(1880);
-	expect(result.blocking).toMatchObject({ pending: 1337, envelope: 38, withoutPath: 505 });
+	// envelope +1, without a path +5): 1880. T6 queues the declared and open-absent reference rows
+	// (pending −20, without a path −10): 1850.
+	expect(result.tagBlocking).toBe(1850);
+	expect(result.blocking).toMatchObject({ pending: 1317, envelope: 38, withoutPath: 495 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1477,12 +1497,12 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
 		envelope: 38,
-		pending: 1341,
-		withoutPath: 505,
+		pending: 1321,
+		withoutPath: 495,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(g7.tagBlocking).toBe(1884);
+	expect(g7.tagBlocking).toBe(1854);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),

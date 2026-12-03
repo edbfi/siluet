@@ -121,6 +121,8 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"grok-imagine-video-1.5 text-to-video": { resolution: ["720p", "1080p"] },
 	// G8b inherits G16: H3 Max's reference mode starts on 1080p, at the offered ratio closest to 21:9.
 	"h3-max reference-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
+	"seedance-2-fast reference-to-video": { resolution: ["480p", "720p"] },
+	"wan2.7-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
 	"h3-max-turbo text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"pixverse-v6-max text-to-video": { resolution: ["540p", "1080p"] },
 	"pixverse-v6-max first-frame-to-video": { resolution: ["540p", "720p"] },
@@ -145,6 +147,10 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 
 /** The 32 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
+	// G8b: Grok's reference mode offers 720p at most, and Happy Horse and 1.1 already start at 1080p.
+	"grok-imagine-video-1.5 reference-to-video": "already on its largest offered tier",
+	"happy-horse reference-to-video": "already on its largest offered tier",
+	"happy-horse-1.1 reference-to-video": "already on its largest offered tier",
 	"flux-3-max/image-to-video first-frame-to-video": "1080p is held or not offered",
 	"flux-3-max/image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
 	"flux-3/first-last-frame-to-video first-and-last-frame-to-video": "1080p is held or not offered",
@@ -319,10 +325,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 30 listed video rows change, each as listed; the 32 others keep their start", () => {
-		expect(video).toHaveLength(62);
-		expect(Object.keys(changedVideo)).toHaveLength(30);
-		expect(Object.keys(unchangedVideo)).toHaveLength(32);
+	test("exactly the 32 listed video rows change, each as listed; the 35 others keep their start", () => {
+		expect(video).toHaveLength(67);
+		expect(Object.keys(changedVideo)).toHaveLength(32);
+		expect(Object.keys(unchangedVideo)).toHaveLength(35);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

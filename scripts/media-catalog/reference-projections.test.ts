@@ -16,8 +16,15 @@ const file = (path: string) =>
 const others = <Row extends { key: { operation: string } }>(rows: readonly Row[]) =>
 	rows.filter((row) => row.key.operation !== "reference-to-video");
 
-/** The reference keys that queue so far: H3 Max, verified (T5). */
-const queued = ["h3-max"];
+/** The reference keys that queue so far: H3 Max, verified (T5), and T6's declared and open-absent rows. */
+const queued = [
+	"h3-max",
+	"grok-imagine-video-1.5",
+	"happy-horse",
+	"happy-horse-1.1",
+	"seedance-2-fast",
+	"wan2.7-reference-to-video",
+];
 
 test("the image projection and its contract digests are byte-identical", () => {
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(

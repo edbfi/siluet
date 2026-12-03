@@ -1273,13 +1273,14 @@ type FrameOperation = "first-frame-to-video" | "first-and-last-frame-to-video";
 const both: readonly FrameOperation[] = ["first-frame-to-video", "first-and-last-frame-to-video"];
 const first: readonly FrameOperation[] = ["first-frame-to-video"];
 const last: readonly FrameOperation[] = ["first-and-last-frame-to-video"];
+const reference = ["reference-to-video"] as const;
 /**
  * A frame-only model ID bills with the same block as its text sibling (the `-image-to-video` and
  * Flux 3 frame IDs), so its form is the sibling's, matched against its own billing.
  */
 const frameScoped: readonly [
 	model: string,
-	operations: readonly FrameOperation[],
+	operations: readonly (FrameOperation | "reference-to-video")[],
 	sibling?: string,
 ][] = [
 	// The input-following frame rows without a ratio.
@@ -1306,6 +1307,12 @@ const frameScoped: readonly [
 	["gemini-omni-1.2-flash", both],
 	["seedance-1.5-pro", both],
 	["seedance-2", last],
+	// The declared and open-absent reference rows (G8b): reference mode bills as text does, with no
+	// input video (`without_video`, the `generate` mode).
+	["happy-horse", reference],
+	["happy-horse-1.1", reference],
+	["seedance-2-fast", reference],
+	["wan2.7-reference-to-video", reference, "wan2.7-text-to-video"],
 ];
 
 export const priceForms: readonly PriceForm[] = [

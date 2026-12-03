@@ -48,6 +48,12 @@ const pages = pinned.pages ?? {};
 const registeredRecords: Record<string, "prose" | "example"> = {
 	"h3-max": "prose",
 	"vidu-q4": "prose",
+	// T6: the declared and open-absent rows.
+	"grok-imagine-video-1.5": "prose",
+	"happy-horse": "prose",
+	"happy-horse-1.1": "prose",
+	"seedance-2-fast": "example",
+	"wan2.7-reference-to-video": "example",
 };
 const referenceRecords = explicitRatios.filter((record) => record.operations.includes(r2v));
 const recordOf = (model: string) =>
