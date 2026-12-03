@@ -13,7 +13,13 @@ import {
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import {
+	largestOffered,
+	type VerifiedTiers,
+	verifiedCell,
+} from "../../src/lib/shared/media-catalog/largest-output";
 import type {
+	QueueCombination,
 	QueueField,
 	QueueKey,
 	QueueOperation,
@@ -39,7 +45,7 @@ import {
 	rateKeyFor,
 } from "../pricing/providers/poyo/forms";
 import type { DerivedOption, DerivedRow } from "./derive";
-import { excludedOn, narrowedDomain, offeredDomain } from "./domains";
+import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-ec73207.json";
@@ -66,11 +72,63 @@ export type BuiltQueueRow = Omit<QueueRow, "references"> & {
 	readonly schemas: { readonly catalog: string; readonly rest: string | null };
 };
 
-/** The row the browser and the server read: without the fields only the deriver reads. */
-export function shippedRow({ schemas: _schemas, references, ...row }: BuiltQueueRow): QueueRow {
+/**
+ * The row the browser and the server read: without the fields only the deriver reads, and with
+ * each tier field's verified cells (G16), which sit outside the contract digest.
+ */
+export function shippedRow({ schemas, references, ...built }: BuiltQueueRow): QueueRow {
+	const verified = verifiedTiers(built.key.model, built.key.operation, schemas.catalog);
+	const row = {
+		...built,
+		fields: built.fields.map((item) =>
+			Object.hasOwn(verified, item.wire) ? { ...item, verified: verified[item.wire] } : item,
+		),
+	};
 	if (!references) return row;
 	const order = "promised" in references.order ? { promised: true as const } : references.order;
 	return { ...row, references: { ...references, order } };
+}
+
+/**
+ * Starts a row's tier field on its largest eligible tier (G16): the first of `largestOffered`'s
+ * candidates, over the row's own combinations, verified cells and, on a video row, its offered
+ * cells, whose request `validates`. When none does, the preselects stay as they were.
+ */
+export function startLargest(
+	fields: readonly QueueField[],
+	combinations: readonly QueueCombination[],
+	verified: Readonly<Record<string, VerifiedTiers>>,
+	validates: () => boolean,
+	cells?: OfferedCells,
+) {
+	// A video row ranks its offered cells, never a held one, over the fields it sends as options.
+	const wires = cells?.fields.filter((wire) => fields.some((item) => item.wire === wire)) ?? [];
+	const ranked = {
+		fields: fields.map((item) =>
+			Object.hasOwn(verified, item.wire) ? { ...item, verified: verified[item.wire] } : item,
+		),
+		combinations,
+		...(cells && {
+			cells: {
+				fields: wires,
+				offered: cells.offered.map(
+					(cell) => Object.fromEntries(wires.map((wire) => [wire, cell[wire] as Json])) as Json,
+				),
+			},
+		}),
+	};
+	const sent = fields.filter((item) => !item.optional && item.preselect !== undefined);
+	const start = Object.fromEntries(sent.map((item) => [item.wire, item.preselect as Json]));
+	const set = (options: Readonly<Record<string, Json>>) => {
+		for (const item of sent) Object.assign(item, { preselect: options[item.wire] });
+	};
+	for (const candidate of largestOffered(ranked, start, (options) =>
+		verifiedCell(ranked, options),
+	)) {
+		set(candidate);
+		if (validates()) return;
+	}
+	set(start);
 }
 
 /** The schemas behind a row, by the SHA-256 the row records. */
@@ -326,13 +384,15 @@ export function frameRefusal(
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
  * the projection admits only queueing states. `classes` are the video family's qualified classes;
- * tests pass their own to stand in for a registration.
+ * tests pass their own to stand in for a registration, and build without `largest` to show what
+ * G16's largest-output start changes.
  */
 export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
 	records?: FrameRecords,
 	classes: readonly string[] = videoQualifiedClasses(),
+	largest = true,
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	if (row.pending.length) return row.pending[0];
@@ -395,7 +455,8 @@ export function queueRow(
 		else fields.push(made);
 	}
 	// A video row offers only its offered frame cells, and starts on one: a held default is never
-	// preselected, so its frame fields are sent explicitly (decision 12).
+	// preselected, so its frame fields are sent explicitly (decision 12). A row with a tier field
+	// then starts on its largest offered tier (G16) below; this cell is the fallback.
 	const cells = video ? videoCells(row, operation, records) : undefined;
 	if (cells?.fields.length) {
 		if (!cells.offered.length) return "no offered cell";
@@ -420,41 +481,60 @@ export function queueRow(
 	const prompts = optional ? [undefined, "A".repeat(min)] : ["A".repeat(min)];
 	// With guides, each count again with none and with the most (an empty list is never sent).
 	const guideCounts = guides ? [...new Set([guides.min, guides.max])] : [0];
-	for (const length of references ? [references.min, references.max] : [0])
-		for (const extra of guideCounts)
-			for (const text of prompts) {
-				const body = {
-					...(text !== undefined && { prompt: text }),
-					...Object.fromEntries(
-						fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
-					),
-					...fixed,
-					...(length && {
-						image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
-					}),
-					...(extra && {
-						reference_image_urls: Array.from({ length: extra }, (_, index) =>
-							slotPlaceholder(length + index + 1),
+	const invalid = () => {
+		for (const length of references ? [references.min, references.max] : [0])
+			for (const extra of guideCounts)
+				for (const text of prompts) {
+					const body = {
+						...(text !== undefined && { prompt: text }),
+						...Object.fromEntries(
+							fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
 						),
-					}),
-					// A frame operation's slots: array wires in index order, scalar wires alone.
-					...(slots &&
-						frameInput(
-							slots,
-							slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
-						)),
-					...(count === 1 && { n: 1 }),
-					// A closed-absent row omits the field (spec, D4); every other row sends `false`.
-					...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
-				};
-				const errors = validateBody(schemas, body, reviewedRules, {
-					model: row.model,
-					operation,
-					dispositions: videoDispositions,
-				});
-				if (errors.length) return `the preselected request does not validate: ${errors[0]}`;
-			}
+						...fixed,
+						...(length && {
+							image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
+						}),
+						...(extra && {
+							reference_image_urls: Array.from({ length: extra }, (_, index) =>
+								slotPlaceholder(length + index + 1),
+							),
+						}),
+						// A frame operation's slots: array wires in index order, scalar wires alone.
+						...(slots &&
+							frameInput(
+								slots,
+								slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
+							)),
+						...(count === 1 && { n: 1 }),
+						// A closed-absent row omits the field (spec, D4); every other row sends `false`.
+						...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+					};
+					const errors = validateBody(schemas, body, reviewedRules, {
+						model: row.model,
+						operation,
+						dispositions: videoDispositions,
+					});
+					if (errors.length) return errors[0];
+				}
+		return null;
+	};
+	// The browser's combinations: only those whose every field the row offers.
 	const offered = new Set(fields.map((item) => item.wire));
+	const combinations = (row.combinations ?? []).filter((rule) =>
+		[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
+	);
+	// A row starts on its largest eligible tier (G16), whose request must validate: an image row
+	// among its values, a video row with frame cells among those it offers.
+	if (largest && (!video || cells?.fields.length))
+		startLargest(
+			fields,
+			combinations,
+			verifiedTiers(row.model, operation, row.catalog),
+			() => invalid() === null,
+			cells,
+		);
+	const error = invalid();
+	if (error) return `the preselected request does not validate: ${error}`;
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
 	const expected = row.expected?.[operation];
@@ -477,9 +557,7 @@ export function queueRow(
 		count,
 		fields,
 		...(Object.keys(fixed).length && { fixed }),
-		combinations: (row.combinations ?? []).filter((rule) =>
-			[...Object.keys(rule.when), ...Object.keys(rule.refuses)].every((name) => offered.has(name)),
-		),
+		combinations,
 		...(references && { references }),
 		...(guides && { guides }),
 		d4: row.d4,

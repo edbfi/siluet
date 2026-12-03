@@ -295,7 +295,8 @@ test("mai-image-2.7 asks for the acknowledgement and the consent, queues a custo
 					prompt,
 					background: "opaque",
 					output_format: "png",
-					resolution: "1K",
+					// The largest tier (G16), which a custom size keeps.
+					resolution: "2K",
 					size: "2048x1536",
 				},
 			},

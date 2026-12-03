@@ -522,8 +522,8 @@ describe("a derived video's published price", () => {
 		const seen = calls();
 		const { queue } = await connected(seen, { feeds: priced });
 		const review = await reviewOf(queue, "h3-max-turbo");
-		// The composer starts on 768p for 5 s: 8 credits per second in the pinned table.
-		expect(review.quote).toMatchObject({ status: "known", perRequest: "40" });
+		// The composer starts on 1080p (G16) for 5 s: 16 credits per second in the pinned table.
+		expect(review.quote).toMatchObject({ status: "known", perRequest: "80" });
 		expect(review.requiresConsent).toBe(false);
 		const claimed = await queue.submit(
 			"owner",

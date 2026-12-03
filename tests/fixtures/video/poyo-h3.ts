@@ -21,7 +21,10 @@ export const h3Finished = () =>
 		},
 	});
 
-/** The text-mode per-second rate the collector publishes from the pinned catalog. */
+/**
+ * The text-mode per-second rates the collector publishes from the pinned catalog: 480p and 768p.
+ * No 1080p rate is published, so H3 Max's 1080p default stays unknown-price.
+ */
 export const h3Rate = {
 	kind: "per-second-by-resolution",
 	resolutions: { "480p": "10", "768p": "16" },

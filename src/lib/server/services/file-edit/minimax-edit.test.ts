@@ -236,7 +236,8 @@ const minimaxBody = {
 	input: {
 		prompt,
 		output_format: "png",
-		resolution: "2K",
+		// The largest tier (G16).
+		resolution: "4K",
 		size: "auto",
 		image_urls: [pond, "https://files.poyo.ai/minimax-upload-1.png"],
 	},

@@ -14,7 +14,7 @@ Label the route **H3 Max · Poyo.ai**. Compose and Review locally, including whe
 
 Use the Video Studio controls and accessibility contract in [First saved video](SPEC-first-saved-video.md#compose-and-review). Preserve the prompt on a model switch, apply the target model’s defaults to incompatible duration or resolution, clear its unsupported controls, remove audio controls for H3 Max, and require fresh Review. Redact URLs in prompt text in the outgoing preview. Use the framing guide and keyboard aspect selector. Keep native playback inline, manually started and named, with a download link available when playback fails. Announce state changes once.
 
-Send one Bearer-authenticated JSON `POST https://api.poyo.ai/api/generate/submit`. The complete default request is below. The prompt goes to Poyo. Omit uploads, media arrays, callbacks, client IDs and output-count, format or audio controls. One submission requests one ordinary video. [H3 Max contract](https://docs.poyo.ai/api-manual/video-series/h3-max.md)
+Send one Bearer-authenticated JSON `POST https://api.poyo.ai/api/generate/submit`. The complete default request is below. The composer starts at 1080p and 16:9, the largest output ([G16](SPEC-catalog-engine.md#largest-output-by-default-g16)), whose total stays unknown and needs explicit consent until the 1080p rate is published (below). The prompt goes to Poyo. Omit uploads, media arrays, callbacks, client IDs and output-count, format or audio controls. One submission requests one ordinary video. [H3 Max contract](https://docs.poyo.ai/api-manual/video-series/h3-max.md)
 
 ```json
 {
@@ -22,7 +22,7 @@ Send one Bearer-authenticated JSON `POST https://api.poyo.ai/api/generate/submit
   "input": {
     "prompt": "A paper boat drifts under a footbridge.",
     "duration": 5,
-    "resolution": "768p",
+    "resolution": "1080p",
     "aspect_ratio": "16:9",
     "enable_safety_checker": false
   }

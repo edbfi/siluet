@@ -10,7 +10,7 @@ import {
 	sameQueueKey,
 } from "./queue-row";
 
-const queue = projection as unknown as QueueProjection<ImageQueueOperation>;
+const queue = projection as unknown as QueueProjection<ImageQueueOperation, ImageQueueRow>;
 
 /** The pinned catalog revision the Queue rows derive from. */
 export const queueRevision = queue.revision;

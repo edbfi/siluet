@@ -15,10 +15,12 @@ import { type DerivedRow, deriveRows, refuseScopedIds } from "./derive";
 import { pickerRows } from "./picker";
 import { sha256 } from "./project";
 import {
+	imageContractsPath,
 	queuePath,
 	queueProjection,
 	queueRow,
 	queueSchemasPath,
+	renderImageContracts,
 	renderQueue,
 	renderQueueSchemas,
 } from "./queue";
@@ -55,6 +57,7 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	for (const [path, render] of [
 		[queuePath, renderQueue],
 		[queueSchemasPath, renderQueueSchemas],
+		[imageContractsPath, renderImageContracts],
 	] as const) {
 		const committed = readFileSync(path, "utf8");
 		expect(render()).toBe(committed);
@@ -67,21 +70,30 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// image table rows measured 51,253 bytes, so it rose to the next KiB again. G6b's guides on the
 	// two Ideogram edits brought it to 51,468 bytes, under it. G7c's scoped rate keys, its 16 price
 	// bindings and 8 billed tiers measured 54,190 bytes, so it rose to the next KiB above them.
-	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it.
+	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it. G16 T0 moved
+	// the contract digests to the server's image-contracts.json: 49,364 bytes. G16 T3's verified map
+	// on kling-4.0-image's two rows brought it to 49,431 bytes.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
 });
 
-test("the shipped rows leave out the schema digests and the order quote, which their contract binds", () => {
+test("the shipped rows leave out the schema digests, the order quote and the contract digest", () => {
 	const shipped = JSON.parse(readFileSync(queuePath, "utf8")) as {
 		rows: Record<string, unknown>[];
 	};
 	expect(shipped.rows).toHaveLength(projection.rows.length);
 	for (const [index, built] of projection.rows.entries()) {
-		const { schemas, references, ...rest } = built;
+		const { schemas, references, contract: _contract, ...rest } = built;
 		const order =
 			references && ("promised" in references.order ? { promised: true } : references.order);
+		// Kling 4.0's tier field also carries its verified cells, outside the digest (G16).
+		const fields = rest.fields.map((item) =>
+			built.key.model === "kling-4.0-image" && item.wire === "resolution"
+				? { ...item, verified: { "8K": { size: ["1:1"] } } }
+				: item,
+		);
 		expect(shipped.rows[index]).toEqual({
 			...rest,
+			fields,
 			...(references && { references: { ...references, order } }),
 		});
 		expect(schemas.catalog).toMatch(/^[0-9a-f]{64}$/);
@@ -252,6 +264,19 @@ test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and
 	expect(pending("qwen-image-2.1", edit)?.reason).toBe("no evidence of one output: question 9");
 });
 
+test("each image row's contract digest stays on the server, in image-contracts.json", () => {
+	expect(imageContractsPath.pathname).toEndWith(
+		"/src/lib/server/providers/poyo/image-contracts.json",
+	);
+	const digests = JSON.parse(readFileSync(imageContractsPath, "utf8")) as Record<string, string>;
+	expect(Object.keys(digests).sort()).toEqual(
+		projection.rows.map(({ key }) => `${key.model} ${key.operation}`).sort(),
+	);
+	for (const built of projection.rows)
+		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
+	expect(projection.rows).toHaveLength(62);
+});
+
 test("flux-dev projects both keys with their own contract digests", () => {
 	const both = projection.rows.filter(({ key }) => key.model === "flux-dev");
 	expect(both.map(({ key }) => key.operation)).toEqual(["text-to-image", edit]);
@@ -309,7 +334,8 @@ test("Seedream 4.5 and 5.0 Lite listed sizes qualify as an enum, 4.5's 4K includ
 		wire: "size",
 		kind: "enum",
 		values: ["2K", "4K", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"],
-		preselect: "1:1",
+		// The largest tier the field offers (G16).
+		preselect: "4K",
 	});
 	expect(row("seedream-5.0-lite")?.fields.find((field) => field.wire === "size")?.values).toContain(
 		"3K",
@@ -322,7 +348,8 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 		wire: "size",
 		kind: "enum",
 		values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
-		preselect: "auto",
+		// auto refuses G16's 4K default, which 16:9 offers first in schema order.
+		preselect: "16:9",
 		// G6 qualifies the custom-size class: the pinned page's custom range is offered.
 		custom: {
 			multipleOf: 16,

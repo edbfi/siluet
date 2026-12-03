@@ -115,7 +115,9 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
 		await expect(promptField).toHaveValue(prompt);
 		await expect(page.getByLabel("Duration (seconds)")).toHaveValue("5");
-		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("768p");
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+		// 1080p has no published rate; this journey quotes and queues 768p.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		await expect(page.getByText("Generate audio")).toHaveCount(0);
 		await expect(page.getByRole("checkbox", { name: /I accept/ })).toHaveCount(0);
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toHaveCount(0);
@@ -237,6 +239,8 @@ test("a dropped Queue response stays retryable after the rates expire and replay
 		const { origin } = server.origin;
 		await signInWithPoyo(page, server);
 		await page.goto(`${origin}/video?model=h3-max`);
+		// H3 Max opens at 1080p (G16), which has no published rate; this test quotes 768p.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
 		const reviewed = page.waitForResponse((r) => new URL(r.url()).pathname === "/video/review");
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
@@ -287,6 +291,8 @@ test("a refused retry of a request that never arrived keeps the newer Review", a
 		const { origin } = server.origin;
 		await signInWithPoyo(page, server);
 		await page.goto(`${origin}/video?model=h3-max`);
+		// H3 Max opens at 1080p (G16), which has no published rate; this test quotes 768p.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		const promptField = page.getByRole("textbox", { name: "Prompt" });
 		await promptField.fill(prompt);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
@@ -340,6 +346,8 @@ test("a refused retry of the displayed Review clears it, and an unauthenticated 
 		const { origin } = server.origin;
 		await signInWithPoyo(page, server);
 		await page.goto(`${origin}/video?model=h3-max`);
+		// H3 Max opens at 1080p (G16), which has no published rate; this test quotes 768p.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("768p");
 		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await page.getByRole("checkbox", { name: /I accept/ }).check();
@@ -439,3 +447,72 @@ test("an unknown H3 price needs consent naming it, and a Security change clears 
 		await rm(cache, { recursive: true, force: true });
 	}
 });
+
+test("H3 Max opens at 1080p and 16:9, its unknown 1080p price needs consent, and its frames start at 768p", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const directory = await createOwnerDirectory();
+	const cache = await createOwnerDirectory();
+	const counts = { posts: 0 };
+	const fixture = poyoFixtures(new Uint8Array(0), counts);
+	let server: Studio | undefined;
+	try {
+		// Poyo.ai publishes H3 Max rates for 480p and 768p only.
+		await writeReviewPricing(cache, 0, undefined, { "h3-max": h3Rate });
+		server = await startStudio(directory, "0", false, { ...fixture.env, XDG_CACHE_HOME: cache });
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video?model=h3-max`);
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+		await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+		for (const ratio of ["21:9", "4:3", "3:4"])
+			await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeDisabled();
+		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		await expect(page.getByText(/Total unknown\./)).toBeVisible();
+		await expect(
+			page.getByRole("checkbox", {
+				name: "I accept the unknown price and Gallery Save limitations.",
+			}),
+		).toBeVisible();
+		// A derived H3 Max frame key starts at 768p: 1080p is held for frames.
+		await page.getByRole("radio", { name: "Animate a still" }).check();
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("768p");
+		expect(counts.posts).toBe(0);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+		await rm(cache, { recursive: true, force: true });
+	}
+});
+
+for (const ratio of ["3:4", "4:3", "21:9"])
+	test(`ToAPIs Seedance at 720p and ${ratio}, switched to H3 Max, opens at 1080p and 16:9 and says why`, async ({
+		page,
+	}) => {
+		test.setTimeout(60_000);
+		const directory = await createOwnerDirectory();
+		const fixture = poyoFixtures(new Uint8Array(0), { posts: 0 });
+		let server: Studio | undefined;
+		try {
+			server = await startStudio(directory, "0", false, fixture.env);
+			await signInWithPoyo(page, server);
+			await page.goto(`${server.origin.origin}/video`);
+			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+			await page.getByRole("radio", { name: ratio, exact: true }).check();
+			await page.getByLabel("Video model and provider").selectOption("h3-max");
+			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+			await expect(
+				page.getByText(
+					`Aspect ratio changed from ${ratio} to 16:9, which this model offers with 1080p.`,
+				),
+			).toBeVisible();
+		} finally {
+			await server?.stop();
+			fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});

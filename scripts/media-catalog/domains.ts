@@ -1,6 +1,8 @@
 // The documented and offered domains of one derived option on one operation, after the reviewed
 // value overrides. Coverage, the queue rows and the verified options share it. It reads no
 // derived rows and imports no deriver at runtime.
+
+import type { VerifiedTiers } from "../../src/lib/shared/media-catalog/largest-output";
 import {
 	type DocumentedTier,
 	documentedTiers,
@@ -159,4 +161,29 @@ export function offeredDomain(
 	operation: string,
 ): Domain {
 	return narrowedDomain(row, option, operation);
+}
+
+/**
+ * The cells each tier field's size-scoped tiers are verified at, on one operation of a row bound
+ * to its catalog schema (G16): `{resolution: {"8K": {size: ["1:1"]}}}` on Kling 4.0. The ranking
+ * and the shipped row read the same map, so a default is always a cell Siluet can verify.
+ */
+export function verifiedTiers(
+	model: string,
+	operation: string,
+	catalog: string | null | undefined,
+): Readonly<Record<string, VerifiedTiers>> {
+	const verified: Record<string, Record<string, Record<string, string[]>>> = {};
+	for (const tier of documentedTiers)
+		if (
+			tier.size !== undefined &&
+			tier.model === model &&
+			tier.operation === operation &&
+			tier.schemaSha256 === catalog
+		) {
+			const field = verified[tier.field] ?? {};
+			verified[tier.field] = field;
+			field[tier.value] = { size: [...(field[tier.value]?.size ?? []), tier.size] };
+		}
+	return verified;
 }

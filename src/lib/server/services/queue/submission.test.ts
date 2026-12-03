@@ -38,6 +38,7 @@ import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
+import { imageContract } from "../../providers/poyo/image-contracts";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { createProviderConnections } from "../providers/connections";
 import { derivedRows, parseDerivedRequest } from "./derived";
@@ -948,11 +949,16 @@ describe("derived text-to-image rows", () => {
 		if (!found) throw new Error(`${model} is not a queue row.`);
 		return found;
 	};
-	const derivedInput = (model: string, prompt = derivedPrompt) => {
+	const derivedInput = (
+		model: string,
+		prompt = derivedPrompt,
+		options: Record<string, unknown> = {},
+	) => {
 		const row = rowOf(model);
+		const draft = createDerivedDraft(row);
 		const parsed = parseDerivedRequest(
 			{
-				draft: { ...createDerivedDraft(row), prompt },
+				draft: { ...draft, prompt, options: { ...draft.options, ...options } },
 				operationKey: row.key,
 				count: 1,
 				retryLimit: 0,
@@ -1034,7 +1040,7 @@ describe("derived text-to-image rows", () => {
 		});
 		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 			operationKey: rowOf("seedream-4.5").key,
-			rowDigest: rowOf("seedream-4.5").contract,
+			rowDigest: imageContract(rowOf("seedream-4.5").key),
 			formats: { sent: null, expected: null },
 		});
 		// Shipped Seedream 5.5 still needs the key's Seedream check.
@@ -1260,7 +1266,7 @@ describe("derived text-to-image rows", () => {
 		if (!("token" in review)) throw new Error("Expected Review.");
 		const variants: Parameters<typeof createSubmissionQueue>[7][] = [
 			{ rows: withRow("flux-dev", (row) => ({ ...row, count: null })) },
-			{ rows: withRow("flux-dev", (row) => ({ ...row, contract: "0".repeat(64) })) },
+			{ contracts: () => "0".repeat(64) },
 			{ wording: (row) => ({ ...derivedWording(row), samePath: "Another sentence." }) },
 			{ wording: (row) => ({ ...derivedWording(row), gallery: "Gallery saves anything." }) },
 			{ wording: (row) => ({ ...derivedWording(row), access: "Another access note." }) },
@@ -1450,7 +1456,8 @@ describe("derived text-to-image rows", () => {
 			() => ({ poyo: feed, poyoBasis: basis }),
 			() => time,
 		);
-		const input = derivedInput("kling-o3-image");
+		// The pair fixture prices kling-o3-image at 1K and 2K only, so this draft leaves G16's 4K.
+		const input = derivedInput("kling-o3-image", undefined, { resolution: "2K" });
 		const review = await api.review("owner", input);
 		if (!("token" in review)) throw new Error("Expected Review.");
 		expect(review.quote).toMatchObject({ status: "known", perRequest: "3.5" });
@@ -1502,14 +1509,15 @@ describe("derived text-to-image rows", () => {
 			const input = derivedInput("gpt-image-2.5-flare");
 			expect(input.request?.body.input).toMatchObject({
 				size: "1:1",
-				resolution: "1K",
+				// The largest tier (G16).
+				resolution: "4K",
 				quality: "high",
 			});
 			const review = await api.review("owner", input);
 			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
 			expect(review.quote).toMatchObject({
 				status: "maximum",
-				perRequest: "10.58",
+				perRequest: "35.64",
 				maxAttempts: 1,
 			});
 			expect(review.requiresConsent).toBe(false);
@@ -1595,7 +1603,7 @@ describe("derived text-to-image rows", () => {
 			const input = derivedInput("gpt-image-2.5-flare");
 			const review = await api.review("owner", input);
 			if (!("token" in review)) throw new Error("Expected Review.");
-			expect(review.quote).toMatchObject({ status: "maximum", perRequest: "10.58" });
+			expect(review.quote).toMatchObject({ status: "maximum", perRequest: "35.64" });
 			time += 1000;
 			expect(await api.submit("owner", flareClick(input, review.token))).toMatchObject({
 				error: "stale",
@@ -1737,7 +1745,7 @@ describe("derived URL edits", () => {
 		expect(job).toMatchObject({ model: "kling-o3-image-edit", operation: edit });
 		expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 			operationKey: keyOf("kling-o3-image-edit"),
-			rowDigest: rowOf("kling-o3-image-edit").contract,
+			rowDigest: imageContract(rowOf("kling-o3-image-edit").key),
 		});
 	});
 

@@ -43,11 +43,12 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 		acceptUnknown: false,
 		acknowledgeD4: false,
 		token: undefined,
-		row,
+		// The server binds the row's digest, which the browser's row leaves out.
+		row: { ...row, contract: "0".repeat(64) },
 	} as const;
 	const server = derivedTerms(live, buildDerivedRequest(row, draft), {} as never, feeds, 1, now);
-	// 1K at low quality, one image: 8 credits in the pinned price table.
-	expect(browser).toMatchObject({ status: "known", perRequest: "8" });
+	// 2K, the largest tier (G16), at low quality, one image: 12 credits in the pinned price table.
+	expect(browser).toMatchObject({ status: "known", perRequest: "12" });
 	expect(server.quote).toEqual(browser);
 });
 

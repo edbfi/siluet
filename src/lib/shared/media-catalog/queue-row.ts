@@ -5,6 +5,7 @@ import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
 import { type FrameSlot, frameOperations } from "./frame-roles";
+import type { VerifiedTiers } from "./largest-output";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
@@ -84,7 +85,10 @@ export type QueueField = {
 	readonly maxBytes?: number;
 	/** An enum's offered values, in schema order and sent verbatim. */
 	readonly values?: readonly Json[];
-	/** The value the composer starts on: the effective default, or the first offered value. */
+	/**
+	 * The value the composer starts on: on a resolution or size field, its largest eligible tier
+	 * (G16); otherwise the effective default, or the first offered value.
+	 */
 	readonly preselect?: Json;
 	readonly min?: number;
 	readonly max?: number;
@@ -99,6 +103,11 @@ export type QueueField = {
 	readonly omitted?: string;
 	/** How Poyo.ai bills this size's tier; Review states the tier a draft is billed at. */
 	readonly billedTier?: BilledTier;
+	/**
+	 * A tier field's tiers whose documented size binds them to some cells, and those cells (G16):
+	 * Kling 4.0's `{"8K": {"size": ["1:1"]}}`. Outside the contract digest.
+	 */
+	readonly verified?: VerifiedTiers;
 };
 
 /**
@@ -191,13 +200,22 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly contract: string;
 };
 
-/** A derived image row, as the image composer and its server path read it. */
-export type ImageQueueRow = QueueRow<ImageQueueOperation>;
+/**
+ * A derived image row, as the image composer and its server path read it: without its contract
+ * digest, which only the server reads (`providers/poyo/image-contracts.json`).
+ */
+export type ImageQueueRow = Omit<QueueRow<ImageQueueOperation>, "contract">;
 
-export type QueueProjection<Op extends QueueOperation = QueueOperation> = {
+/** A derived image row with the contract digest the server binds into Review and the claim. */
+export type ContractedImageRow = QueueRow<ImageQueueOperation>;
+
+export type QueueProjection<
+	Op extends QueueOperation = QueueOperation,
+	Row extends Omit<QueueRow<Op>, "contract"> = QueueRow<Op>,
+> = {
 	/** The pinned catalog revision the rows derive from. */
 	readonly revision: string;
 	/** When Poyo.ai published that revision, as the sources record states it. */
 	readonly publishedAt: string;
-	readonly rows: readonly QueueRow<Op>[];
+	readonly rows: readonly Row[];
 };

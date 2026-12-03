@@ -17,6 +17,7 @@ import { imageJobStore } from "../../db/image-job-store";
 import { addSession, claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
+import { imageContract } from "../../providers/poyo/image-contracts";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { derivedRows } from "../queue/derived";
 import { fileDispatcher } from "./dispatch";
@@ -664,7 +665,7 @@ describe("derived file edits", () => {
 			expect(job).toMatchObject({ model: "wan-2.7-image", operation: "reference-image-edit" });
 			expect(JSON.parse(job?.contract ?? "")).toMatchObject({
 				operationKey: wan.key,
-				rowDigest: wan.contract,
+				rowDigest: imageContract(wan.key),
 			});
 		} finally {
 			await h.close();
@@ -898,7 +899,7 @@ describe("derived file edits", () => {
 				},
 				{ wording: () => ({ ...bound, edit: { ...edit, order: "Poyo.ai ignores the order." } }) },
 				{ wording: () => ({ ...bound, gallery: "Gallery saves anything." }) },
-				{ rows: withRow("wan-2.7-image", (row) => ({ ...row, contract: "0".repeat(64) })) },
+				{ contracts: () => "0".repeat(64) },
 				{ loadFeeds: async () => ({ poyo: await loadBundledPricing("poyo") }) as PricingFeeds },
 			] as Parameters<typeof createFileQueue>[5][])
 				expect(

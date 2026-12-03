@@ -3,6 +3,8 @@
 // the pinned catalog and nothing of the collector's forms; it holds its own copy only of the three
 // mappings no billing block states, each with the page line it is copied from.
 import { describe, expect, test } from "bun:test";
+import bundledV2 from "../../../../pricing/v2/poyo.json";
+import bundledBasis from "../../../../pricing/v2/poyo-basis.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
 import { poyoV1Feed } from "../../../../tests/fixtures/poyo-v2-feed";
@@ -22,6 +24,7 @@ import {
 import { estimateDerivedPrice } from "./derived-estimate";
 import { decodePricingFeed, pricingMaxAgeMs } from "./feed";
 import type { PricingFeeds } from "./feeds";
+import { decodePoyoBasis } from "./poyo-basis";
 import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "./poyo-feed";
 
 type Input = Readonly<Record<string, unknown>>;
@@ -364,4 +367,34 @@ describe("an unknown quote, with its reason", () => {
 	])("%s is unsupported input", (_, value) => {
 		expect(reason(quoteOf(row, value))).toBe("unsupported-input");
 	});
+});
+
+test("G16's video defaults quote from the bundled feed; frame keys stay unknown", () => {
+	const bundled: PricingFeeds = {
+		poyo: decodePoyoV2Feed(bundledV2) as PoyoPricingFeedV2,
+		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
+	};
+	const at = Date.parse((bundled.poyo as PoyoPricingFeedV2).confirmedAt) + 1000;
+	const credits = (model: string, operation = "text-to-video") => {
+		const row = videoQueueRows.find(
+			({ key }) => key.model === model && key.operation === operation,
+		);
+		if (!row) throw new Error(`${model} ${operation} is not queued.`);
+		const frames = row.frames?.map((_, index) => `https://media.example.com/${index}.png`);
+		const draft = createDerivedVideoDraft(row, "A lighthouse at dusk", frames);
+		const quote = estimateDerivedPrice(bundled, row, buildDerivedVideoBody(row, draft).input, at);
+		return quote.status === "unknown" ? quote.status : quote.perRequest;
+	};
+	expect(credits("seedance-2")).toBe("360");
+	expect(credits("seedance-1.5-pro")).toBe("40");
+	expect(credits("pixverse-v6-max")).toBe("88");
+	expect(credits("wan2.5-text-to-video")).toBe("90");
+	expect(credits("veo3.1-fast")).toBe("36");
+	for (const [model, operation] of [
+		["seedance-2", "first-frame-to-video"],
+		["seedance-2", "first-and-last-frame-to-video"],
+		["gemini-omni-1.2-flash", "first-frame-to-video"],
+		["pixverse-v6-max", "first-frame-to-video"],
+	])
+		expect(credits(model, operation)).toBe("unknown");
 });

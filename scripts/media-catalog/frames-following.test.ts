@@ -156,9 +156,11 @@ describe("T5: the input-following rows without a ratio", () => {
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === "text-to-video",
 		);
 		expect(kling?.fields.find(({ wire }) => wire === "resolution")?.values).toEqual(["720p"]);
-		// The image projection is unchanged since main (`ideogram-v4.6-edit` keeps its one-value enum).
+		// The image projection is unchanged by G8 (`ideogram-v4.6-edit` keeps its one-value enum).
+		// G16 T0 then moved its contract digests to the server's `image-contracts.json`, and T3
+		// set each image row on its largest tier.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"34b4c3d065319971638575327e72331068ab414f5a44cb23d2f07a6351893646",
+			"d8e5e64d816fed3d6820fda5d03bd9f216c37ad25534e5afe09bec594d02a901",
 		);
 	});
 

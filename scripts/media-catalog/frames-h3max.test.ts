@@ -91,12 +91,13 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
 		expect(text).toHaveLength(25);
-		// The contract digests of main's 25 rows at 7ab9d54a, joined in order.
+		// The contract digests of the 25 rows, joined in order: main's at 7ab9d54a, then G16 T4's,
+		// which starts 18 of them on their largest tier (largest-output.test.ts lists them).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("dd77393a386e1e53f02e169e491ce747c26a5865def7821ba4f12441b8d722d8");
+		).toBe("dbe92424962d5032c326c3cae045098b9eec1acc911a21dc4c6e8534beaf02ca");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

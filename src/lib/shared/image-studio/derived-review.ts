@@ -3,10 +3,10 @@
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
 import {
-	type GalleryProfile,
 	galleryMegapixels,
-	galleryProfile,
-	largeProfile,
+	largeStatedPixels,
+	type StatedPixels,
+	statedPixels,
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
@@ -15,6 +15,10 @@ import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-c
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type { QueueField, QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
+
+/** A row as Review reads it: an image row ships without its contract digest. */
+type ReviewedRow = Omit<QueueRow, "contract">;
+
 import type { BilledTier } from "../media-catalog/schema";
 import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
@@ -25,7 +29,7 @@ const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate}
 export const samePathSentence = `Same request path as verified Seedream 5.5 on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
 
 /** A verified representative's own sentence: the classes it was verified for. */
-function verifiedSentence(row: QueueRow) {
+function verifiedSentence(row: ReviewedRow) {
 	const verified = derivedVerifiedOperations.find(
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
@@ -43,13 +47,13 @@ export const galleryStatement = `Gallery saves images up to ${galleryMegapixels}
 /** Whole megapixels, rounded down, so Review never states more than Save accepts. */
 const megapixels = (pixels: number) => Math.floor(pixels / 1_000_000);
 /** Review's statement for a profile whose PNG limit differs from JPEG's and WebP's. */
-const formatStatement = (profile: GalleryProfile) =>
+const formatStatement = (profile: StatedPixels) =>
 	`Gallery saves PNG images up to ${megapixels(profile.pngPixels)} megapixels and JPEG and WebP images up to ${megapixels(profile.pixels)} megapixels. A completed billable image over its limit stays with the provider.`;
 /** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
-export const largeGalleryStatement = formatStatement(largeProfile);
+export const largeGalleryStatement = formatStatement(largeStatedPixels);
 /** The statement for the profile the row's jobs save on. */
-const gallerySentence = (row: QueueRow) => {
-	const profile = galleryProfile(row.key.provider, row.key.model, row.key.operation);
+const gallerySentence = (row: ReviewedRow) => {
+	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
 
@@ -134,7 +138,7 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
  * draft's options, it also states the billed tier and each omitted optional field's default.
  */
 export function derivedWording(
-	row: QueueRow,
+	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>> = {},
 ): DerivedWording {
 	const tier = row.fields
@@ -173,7 +177,7 @@ export const refusalNote = (refusedAt: number) =>
  * The values each field cannot take with the others chosen, under the row's combinations: listed
  * values, a custom-size matcher or `{any: true}`. `refusedBy()` asks whether one value is among them.
  */
-export function refusedValues(row: QueueRow, options: Readonly<Record<string, unknown>>) {
+export function refusedValues(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
 	const refused: Record<string, ValueMatch[]> = {};
 	for (const combination of row.combinations) {
 		if (!combinationApplies(combination, options)) continue;

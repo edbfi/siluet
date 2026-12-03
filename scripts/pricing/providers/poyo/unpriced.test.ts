@@ -38,7 +38,7 @@ const tables = [
  * Whether the collector prices this row: its rate, with a binding exactly when it is a table, a
  * reserve exactly on a maximum table and counted references exactly on a reference table.
  */
-function collected(row: QueueRow) {
+function collected(row: Omit<QueueRow, "contract">) {
 	const rate = row.rateKey === null ? undefined : rates[row.rateKey];
 	if (!rate || rate.kind === "unavailable") return false;
 	const { price } = row;
@@ -50,14 +50,14 @@ function collected(row: QueueRow) {
 }
 
 /** The queued operations with no disposition, or with both a rate and a named one. */
-function undisposed(rows: readonly QueueRow[]) {
+function undisposed(rows: readonly Omit<QueueRow, "contract">[]) {
 	return rows.flatMap((row) => {
 		const named = unpricedFor(row.key.model, row.key.operation) !== undefined;
 		return collected(row) === named ? [`${row.key.model} ${row.key.operation}`] : [];
 	});
 }
 
-const queued: readonly QueueRow[] = [...queueRows, ...videoQueueRows];
+const queued: readonly Omit<QueueRow, "contract">[] = [...queueRows, ...videoQueueRows];
 
 test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// G8 T4 queues H3 Max's two frame operations, T5 six more, T6 21 and T7 seven, each priced by

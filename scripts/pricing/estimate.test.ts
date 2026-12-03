@@ -148,7 +148,7 @@ test("the release bundles estimate both providers offline with an empty cache", 
 				],
 				"10.2",
 			],
-			["poyo", ["--model", "h3-max"], "80"],
+			["poyo", ["--model", "h3-max", "--resolution", "768p"], "80"],
 			["toapis", ["--model", "doubao-seedream-5-5", "--size", "2K"], "5.6"],
 		] as const) {
 			// One hour after that provider's bundle was confirmed or observed.
@@ -165,19 +165,25 @@ test("the release bundles estimate both providers offline with an empty cache", 
 				status: "known",
 				perRequest: credits,
 			});
+			// H3 Max's 1080p default has no bundled rate, so its bare estimate is unknown.
+			if (provider === "poyo" && args[1] === "h3-max")
+				expect(
+					estimatePrice(feed, readEstimateArgs(["--provider", provider, "--model", "h3-max"]), now),
+				).toMatchObject({ status: "unknown" });
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("a v2-backed CLI request for 5 s at 768p returns 80 credits", async () => {
+test("a v2-backed CLI request quotes 768p at 80 credits; H3 Max's 1080p default is unknown", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "siluet-h3-rates-"));
 	try {
 		const cache = pricingCachePath(directory, "poyo-v2");
 		await mkdir(dirname(cache), { recursive: true });
-		// A later cached confirmation of the bundled revision; the cache, not the bundle, is
-		// read. An older confirmation would be a rollback, so the bundled feed would win.
+		// A later cached confirmation of the bundled revision with h3-rate.v2.json's H3 Max rates.
+		// The same revision with other rates is a conflict, so the bundled feed is read, and it
+		// publishes 480p and 768p only.
 		const confirmedAt = new Date(Date.parse(bundledV2.confirmedAt) + 3_600_000)
 			.toISOString()
 			.replace(".000Z", "Z");
@@ -196,11 +202,16 @@ test("a v2-backed CLI request for 5 s at 768p returns 80 credits", async () => {
 		const defaults = readEstimateArgs(["--model", "h3-max"]);
 		expect(defaults.options).toEqual({
 			duration: 5,
-			resolution: "768p",
+			resolution: "1080p",
 			aspect_ratio: "16:9",
 			enable_safety_checker: false,
 		});
-		expect(estimatePrice(feed, defaults, now)).toMatchObject({ status: "known", perRequest: "80" });
+		expect(estimatePrice(feed, defaults, now)).toMatchObject({
+			status: "unknown",
+			reason: "unsupported-input",
+		});
+		const lower = readEstimateArgs(["--model", "h3-max", "--resolution", "768p"]);
+		expect(estimatePrice(feed, lower, now)).toMatchObject({ status: "known", perRequest: "80" });
 		const ten = readEstimateArgs(["--model", "h3-max", "--duration", "10", "--resolution", "480p"]);
 		expect(estimatePrice(feed, ten, now)).toMatchObject({ status: "known", perRequest: "100" });
 		expect(

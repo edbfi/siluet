@@ -221,7 +221,8 @@ function expectedBody(shape: Shape) {
 		input: {
 			prompt,
 			output_format: "png",
-			resolution: "2K",
+			// The largest tier (G16).
+			resolution: "4K",
 			size: "auto",
 			image_urls: Array.from({ length: shape.total }, (_, index) =>
 				shape.files.includes(index + 1) ? hostedOf(++upload) : linkOf(index + 1),

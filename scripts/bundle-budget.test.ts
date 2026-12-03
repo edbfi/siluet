@@ -40,12 +40,12 @@ test("a client bundle over its budget fails the build; the server bundle is not 
 });
 
 test("the derived rows would exceed the client budget, which the build enforces", () => {
-	expect(clientBudgetBytes).toBe(673_792);
+	expect(clientBudgetBytes).toBe(669_696);
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);
-	// G13e's measured client bundle (671,318 bytes) cannot also carry every derived row.
-	expect(671_318 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
+	// G16's measured client bundle (667,409 bytes) cannot also carry every derived row.
+	expect(667_409 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
 	expect(readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8")).toContain(
 		"clientBudget()",
 	);
@@ -76,6 +76,33 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 	expect(() => run(10_000, "client", rows)).toThrow(
 		"The client bundle includes the server-only src/lib/server/providers/poyo/video-queue.json.",
 	);
+	// The image rows' contract digests are the server's too (G15 decision 6, taken by G16 T0).
+	const contracts = {
+		...bundle,
+		"_app/immutable/chunks/contracts.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/src/lib/server/providers/poyo/image-contracts.json"],
+		},
+	};
+	expect(() => run(10_000, "client", contracts)).toThrow(
+		"The client bundle includes the server-only src/lib/server/providers/poyo/image-contracts.json.",
+	);
+	expect(run(10_000, "ssr", contracts)).toEqual([]);
+	// The reviewed catalog rules are the server's and the deriver's; the browser reads only what
+	// the projections carry, such as a tier field's verified cells (G16).
+	const rules = {
+		...bundle,
+		"_app/immutable/chunks/rules.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/src/lib/shared/media-catalog/rules.ts"],
+		},
+	};
+	expect(() => run(10_000, "client", rules)).toThrow(
+		"The client bundle includes the server-only src/lib/shared/media-catalog/rules.ts.",
+	);
+	expect(run(10_000, "ssr", rules)).toEqual([]);
 	const browser = {
 		...bundle,
 		"_app/immutable/chunks/queue.js": {

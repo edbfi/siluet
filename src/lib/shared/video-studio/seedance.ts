@@ -1,6 +1,8 @@
 import { type SeedanceOperation, seedanceOperation } from "../media-catalog/registry";
 import { readFrames } from "./keyframes";
 export const videoRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
+/** The tiers ToAPIs Seedance offers; the default is the largest (G16). */
+export const seedanceResolutions = ["480p", "720p"] as const;
 export const videoDisclosures = [
 	"The prompt is sent to ToAPIs for one potentially billable submission.",
 	"The total charge is unknown. Fallback may be available on eligible accounts and regions. Its route and price are unknown.",
@@ -31,11 +33,12 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 				d.duration <= 10
 			? d.duration
 			: null;
+	const resolution =
+		"resolution" in d && seedanceResolutions.find((value) => value === d.resolution);
 	if (
 		Object.keys(d).some((k) => (keys ? !keys.includes(k) : !Object.hasOwn(videoDefaults, k))) ||
 		duration === null ||
-		!("resolution" in d) ||
-		(d.resolution !== "480p" && d.resolution !== "720p") ||
+		!resolution ||
 		!("generate_audio" in d) ||
 		typeof d.generate_audio !== "boolean"
 	)
@@ -51,7 +54,7 @@ export function seedanceRequest(operation: SeedanceOperation, d: object, prompt:
 		video_operation: edit ? "edit" : "generate",
 		duration,
 		aspect_ratio: ratio,
-		resolution: d.resolution,
+		resolution,
 		generate_audio: d.generate_audio,
 		output_format: "mp4",
 		return_last_frame: false,

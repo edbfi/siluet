@@ -21,12 +21,12 @@ import { test } from "./studio-test";
 const task = "poyo_priced_video_1";
 /** Credits as Review prints them: a bundled rate times its billed seconds. */
 const credits = (rate: string, seconds = 1) => formatCredits(creditUnits(rate) * BigInt(seconds));
-/** Flare's reserve at 1K, quality high: the composer's starting cell. */
-const flareReserve = bundled.rates["gpt-image-2.5-flare"].table["1K"].high;
-/** MiniMax's edit at 2K with three references, each charged on top of the tier. */
+/** Flare's reserve at 4K, quality high: the composer's starting cell, its largest tier (G16). */
+const flareReserve = bundled.rates["gpt-image-2.5-flare"].table["4K"].high;
+/** MiniMax's edit at 4K, its largest tier (G16), with three references charged on top. */
 const minimaxEdit = (() => {
 	const rate = bundled.rates["minimax-h3-image:reference-image-edit"];
-	return formatCredits(creditUnits(rate.table["2K"]) + creditUnits(rate.perReference) * 3n);
+	return formatCredits(creditUnits(rate.table["4K"]) + creditUnits(rate.perReference) * 3n);
 })();
 
 /**
@@ -90,8 +90,8 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	test.setTimeout(120_000);
 	const studio = await pricedStudio(page, "cached");
 	try {
-		// The composer starts on 720p, one request.
-		const perRequest = credits(bundled.rates["veo3.1-fast"].table["720p"]);
+		// The composer starts on 1080p, one request.
+		const perRequest = credits(bundled.rates["veo3.1-fast"].table["1080p"]);
 		await chooseVideo(page, studio.origin, "veo3.1-fast");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
@@ -127,6 +127,8 @@ test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipp
 	const studio = await pricedStudio(page, "shipped");
 	try {
 		await chooseVideo(page, studio.origin, "seedance-2");
+		// The row opens at 1080p (G16); this quote is 480p's.
+		await page.getByRole("combobox", { name: "Resolution" }).selectOption("480p");
 		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("5");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
@@ -180,9 +182,9 @@ test("Flare's published reserve quotes as at most its cell, needs no consent, an
 		await page.goto(`${studio.origin}/image`);
 		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-2.5-flare");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A lighthouse at dusk");
-		// The composer starts on 1:1 at 1K, quality high.
+		// The composer starts on 1:1 at 4K, its largest tier (G16), quality high.
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
-		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("1K");
+		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("4K");
 		await expect(page.getByLabel("Quality", { exact: true })).toHaveValue("high");
 		const review = page.getByRole("region", { name: "Review request" });
 		await review.getByRole("button", { name: "Review request" }).click();
@@ -242,7 +244,7 @@ test("a MiniMax edit with a local file quotes its references at Review, and its 
 		await file.setInputFiles(await markedFile("png", 3));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		const review = page.getByRole("region", { name: "Review request", exact: true });
-		// Offline, at 2K: the bundled tier plus three references at the bundled per-reference rate.
+		// Offline, at 4K: the bundled tier plus three references at the bundled per-reference rate.
 		await expect(
 			review.getByText(`Estimated ${minimaxEdit} Poyo.ai credits per request`),
 		).toBeVisible();
@@ -254,7 +256,7 @@ test("a MiniMax edit with a local file quotes its references at Review, and its 
 			review.getByText("Upload cost unknown. The estimate below covers the edit."),
 		).toBeVisible();
 		await expect(review.locator("[data-studio-billed-tier]")).toHaveText(
-			"Poyo.ai bills this size at the 2K tier.",
+			"Poyo.ai bills this size at the 4K tier.",
 		);
 		await expect(
 			review.getByText(

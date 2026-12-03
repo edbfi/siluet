@@ -5,6 +5,7 @@
 // the serialized body against both pinned schemas.
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
 import { canonicalSize, customSizeError, isCustomSizeMatch } from "../media-catalog/custom-size";
+import { nearestTier, tierField } from "../media-catalog/largest-output";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
@@ -354,7 +355,8 @@ export type ResetChange = {
 /**
  * Options after one choice, with every other field the choice refuses moved to its first value
  * that no applying combination refuses, or left out when it is optional. Poyo.ai's own page does
- * this: picking size auto resets a prior 2K to 1K. A reset can refuse a further field in turn
+ * this: picking size auto resets a prior 2K to 1K. A tier field moves to its nearest allowed tier
+ * instead, a tie going up (G16): 1:1 moves 4K to 2K. A reset can refuse a further field in turn
  * (transparent moves jpeg to png, and png leaves out compression), so resets cascade from every
  * field changed so far, never back onto the field just chosen.
  */
@@ -376,7 +378,10 @@ export function chooseOption(
 		const refused = row.combinations
 			.filter((combination) => combinationApplies(combination, next))
 			.flatMap((combination) => combination.refuses[target] ?? []);
-		const allowed = (field.values ?? []).find((candidate) => !refusedBy(refused, candidate));
+		const allows = (candidate: Json) => !refusedBy(refused, candidate);
+		const allowed =
+			(tierField(row.fields) === field ? nearestTier(field, current, allows) : undefined) ??
+			(field.values ?? []).find(allows);
 		if (field.optional || allowed === undefined) delete next[target];
 		else next[target] = allowed;
 		changes.push({

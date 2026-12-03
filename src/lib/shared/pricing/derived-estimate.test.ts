@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import bundledV2 from "../../../../pricing/v2/poyo.json";
+import bundledBasis from "../../../../pricing/v2/poyo-basis.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys";
 import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import {
+	buildDerivedRequest,
 	buildDerivedTemplate,
 	createDerivedDraft,
 	validateDerivedDraft,
@@ -619,4 +622,43 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 		expect(checked).toBeGreaterThan(10_000);
 		expect([...statuses].sort()).toEqual(["known", "maximum", "unknown"]);
 	});
+});
+
+test("G16's defaults quote from the bundled feed with one link reference on edits", () => {
+	const bundled: PricingFeeds = {
+		poyo: decodePoyoV2Feed(bundledV2) as PoyoPricingFeedV2,
+		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
+	};
+	const at = Date.parse((bundled.poyo as PoyoPricingFeedV2).confirmedAt) + 1000;
+	const start = (model: string, operation = "text-to-image") => {
+		const target = queueRows.find(
+			({ key }) => key.model === model && key.operation === operation,
+		) as ImageQueueRow;
+		const draft = createDerivedDraft(target, "A lighthouse at dusk");
+		const references = target.references
+			? { references: [{ kind: "url" as const, url: "https://media.example.com/a.png" }] }
+			: {};
+		const checked = validateDerivedDraft(target, { ...draft, ...references });
+		if (!checked.ok) throw new Error(`${model} ${operation}: ${JSON.stringify(checked.errors)}`);
+		return estimateDerivedPrice(
+			bundled,
+			target,
+			buildDerivedRequest(target, checked.draft).body.input,
+			at,
+		);
+	};
+	const credits = (model: string, operation?: string) => {
+		const quote = start(model, operation);
+		return quote.status === "unknown" ? quote.status : quote.perRequest;
+	};
+	expect(credits("kling-4.0-image")).toBe("32");
+	expect(credits("kling-4.0-image", "reference-image-edit")).toBe("33");
+	expect(credits("minimax-h3-image")).toBe("11.2");
+	expect(credits("nano-banana-pro")).toBe("35");
+	expect(credits("nano-banana-2")).toBe("8");
+	expect(credits("gpt-image-2")).toBe("8");
+	expect(credits("grok-imagine-image-2.0", "reference-image-edit")).toBe("18");
+	expect(start("gpt-image-2.5-flare")).toMatchObject({ status: "maximum", perRequest: "35.64" });
+	for (const model of ["mai-image-2.6", "mai-image-2.7", "mai-image-2.7-flash"])
+		expect(credits(model)).toBe("unknown");
 });

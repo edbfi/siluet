@@ -90,22 +90,35 @@ import type { Plugin } from "vite";
  * line with its resume time, the end notes naming each provider's retention, the button-named hold
  * line and the reload on the next span's start) measured 671,318 bytes on 2026-12-02, 1,450 bytes
  * under it. The page reads every byte it adds, and the `contract` digests stay the exception's
- * follow-up, so the budget rose to 658 KiB.
+ * follow-up, so the budget rose to 658 KiB. G16 then took that follow-up: the image rows'
+ * `contract` digests moved to the server-only `providers/poyo/image-contracts.json`, which ends
+ * the exception. The client measured 666,606 bytes on 2026-12-03, and the budget fell to 653 KiB,
+ * the next KiB at least 2 KiB above it. G16's largest-output defaults and Kling 4.0's verified
+ * map measured 666,665 bytes, under 2 KiB below it, so Review stopped bundling the Gallery
+ * profiles' bounds it never reads and now reads only their stated pixels: 666,418 bytes, 2,254
+ * under it, and the budget stayed. Its video starts measured 666,441 bytes. Its fallbacks to the
+ * nearest tier (the composers' tier ranking, which they read on every reset) measured 667,409
+ * bytes, 1,263 under it. Nothing unread was left to trim, so the budget rose to 654 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 658 * 1024;
+export const clientBudgetBytes = 654 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
 	| { type: "asset"; source: string | Uint8Array };
 
-/** Generated projections only the server reads. The browser must never bundle them. */
+/**
+ * Modules only the server and the deriver read: generated projections and the reviewed catalog
+ * rules. The browser must never bundle them.
+ */
 const serverOnly = [
+	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
+	"src/lib/shared/media-catalog/rules.ts",
 ];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */

@@ -65,7 +65,11 @@ import {
 	promptProblem,
 	promptSize,
 } from "#lib/shared/video-studio/prompt-limit.ts";
-import { videoDefaults, videoRatios } from "#lib/shared/video-studio/seedance.ts";
+import {
+	seedanceResolutions,
+	videoDefaults,
+	videoRatios,
+} from "#lib/shared/video-studio/seedance.ts";
 import { editAcceptance } from "#lib/shared/video-studio/source-edit.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -89,7 +93,7 @@ function controls(operation: Operation) {
 	if (!("descriptor" in operation))
 		return {
 			durations: range(4, 10),
-			resolutions: ["480p", "720p"],
+			resolutions: [...seedanceResolutions] as string[],
 			ratios: [...videoRatios] as string[],
 			defaults: videoDefaults as Record<string, string | number | boolean>,
 			audio: true,

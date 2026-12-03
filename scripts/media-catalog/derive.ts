@@ -1845,8 +1845,10 @@ if (import.meta.main) {
 	writeFileSync(formatsPath, formats);
 	console.log(`poyo-formats.json ${sha256(formats)} (${formats.length} bytes)`);
 	const {
+		imageContractsPath,
 		queuePath,
 		queueSchemasPath,
+		renderImageContracts,
 		renderQueue,
 		renderQueueSchemas,
 		renderVideoComposer,
@@ -1856,6 +1858,7 @@ if (import.meta.main) {
 	} = await import("./queue");
 	for (const [path, text, name] of [
 		[queuePath, renderQueue(), "poyo-queue.json"],
+		[imageContractsPath, renderImageContracts(), "image-contracts.json"],
 		[videoQueuePath, renderVideoQueue(), "video-queue.json"],
 		[videoComposerPath, renderVideoComposer(), "poyo-video-queue.json"],
 		[queueSchemasPath, renderQueueSchemas(), "queue-schemas.json"],
