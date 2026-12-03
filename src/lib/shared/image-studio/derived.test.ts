@@ -205,7 +205,6 @@ const bria: ImageQueueRow = {
 	count: null,
 	fields: [],
 	combinations: [],
-	formats: null,
 	references: {
 		wire: "image_urls",
 		min: 1,

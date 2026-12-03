@@ -5,7 +5,7 @@
 import { expect, test } from "bun:test";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
-import type { QueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
+import type { ReadQueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
 import { derivedOperations, normalizeRates } from "./catalog.ts";
 import { unpriced, unpricedFor } from "./unpriced.ts";
@@ -38,7 +38,7 @@ const tables = [
  * Whether the collector prices this row: its rate, with a binding exactly when it is a table, a
  * reserve exactly on a maximum table and counted references exactly on a reference table.
  */
-function collected(row: Omit<QueueRow, "contract">) {
+function collected(row: Omit<ReadQueueRow, "contract">) {
 	const rate = row.rateKey === null ? undefined : rates[row.rateKey];
 	if (!rate || rate.kind === "unavailable") return false;
 	const { price } = row;
@@ -50,14 +50,14 @@ function collected(row: Omit<QueueRow, "contract">) {
 }
 
 /** The queued operations with no disposition, or with both a rate and a named one. */
-function undisposed(rows: readonly Omit<QueueRow, "contract">[]) {
+function undisposed(rows: readonly Omit<ReadQueueRow, "contract">[]) {
 	return rows.flatMap((row) => {
 		const named = unpricedFor(row.key.model, row.key.operation) !== undefined;
 		return collected(row) === named ? [`${row.key.model} ${row.key.operation}`] : [];
 	});
 }
 
-const queued: readonly Omit<QueueRow, "contract">[] = [...queueRows, ...videoQueueRows];
+const queued: readonly Omit<ReadQueueRow, "contract">[] = [...queueRows, ...videoQueueRows];
 
 test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// G8 T4 queues H3 Max's two frame operations, T5 six more, T6 21 and T7 seven, each priced by
@@ -90,7 +90,7 @@ test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4
 });
 
 test("a new queued operation without a rate or a named disposition fails the guard", () => {
-	const text = queueRows.find(({ key }) => key.operation === "text-to-image") as QueueRow;
+	const text = queueRows.find(({ key }) => key.operation === "text-to-image") as ReadQueueRow;
 	const added = { ...text, key: { ...text.key, model: "new-model" }, rateKey: "new-model" };
 	expect(undisposed([added])).toEqual(["new-model text-to-image"]);
 	const edit = {
@@ -100,7 +100,7 @@ test("a new queued operation without a rate or a named disposition fails the gua
 	};
 	expect(undisposed([edit])).toEqual(["new-model reference-image-edit"]);
 	// A rate whose binding disagrees with its kind is no disposition either.
-	const flare = queueRows.find(({ key }) => key.model === "gpt-image-2.5-flare") as QueueRow;
+	const flare = queueRows.find(({ key }) => key.model === "gpt-image-2.5-flare") as ReadQueueRow;
 	const { maximum: _, ...exact } = flare.price ?? { dims: [] };
 	expect(undisposed([{ ...flare, price: exact }])).toEqual(["gpt-image-2.5-flare text-to-image"]);
 });

@@ -14,10 +14,15 @@ import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
 import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
-import type { QueueField, QueueReferences, QueueRow, ValueMatch } from "../media-catalog/queue-row";
+import type {
+	QueueField,
+	QueueReferences,
+	ReadQueueRow,
+	ValueMatch,
+} from "../media-catalog/queue-row";
 
 /** A row as Review reads it: an image row ships without its contract digest. */
-type ReviewedRow = Omit<QueueRow, "contract">;
+type ReviewedRow = Omit<ReadQueueRow, "contract">;
 
 import type { BilledTier } from "../media-catalog/schema";
 import { fieldLabel } from "./derived";

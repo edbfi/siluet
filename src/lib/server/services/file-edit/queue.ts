@@ -19,7 +19,7 @@ import { localReferenceCap } from "../../../shared/image-studio/references";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
-import type { ContractedImageRow, QueueRow } from "../../../shared/media-catalog/queue-row";
+import type { ContractedImageRow, ReadQueueRow } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
@@ -141,7 +141,7 @@ export type FileQueueOptions = {
 	rows?: DerivedRows;
 	/** Where a derived image row's contract digest resolves; tests stand in for a re-pin. */
 	contracts?: ImageContracts;
-	wording?: (row: QueueRow, options?: Readonly<Record<string, unknown>>) => DerivedWording;
+	wording?: (row: ReadQueueRow, options?: Readonly<Record<string, unknown>>) => DerivedWording;
 	/** Where derived frame rows resolve, and what their Review binds (G8c). */
 	videoRows?: DerivedVideoRows;
 	videoWording?: typeof derivedVideoWording;
@@ -165,7 +165,7 @@ const filteringBlocked = (live: FileRequest) =>
  * binds its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
  * closed-absent one.
  */
-const derivedBlocked = (row: QueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
+const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
 
 /**
  * Each slot as the request template types it: a public URL, or a staged image to upload. A draft
@@ -185,7 +185,7 @@ const typedSlots = (live: Pick<DerivedFileRequest, "slots" | "draft">) => {
 };
 
 /** A second-role row's role counts for the stored contract, 0 guides included (G6b). */
-const roleCounts = (row: QueueRow, live: DerivedFileRequest) =>
+const roleCounts = (row: ReadQueueRow, live: DerivedFileRequest) =>
 	row.guides
 		? { references: live.draft.references?.length ?? 0, guides: live.draft.guides?.length ?? 0 }
 		: undefined;
@@ -401,7 +401,7 @@ export async function createFileQueue(
 	 */
 	function derivedTermsFor(
 		live: DerivedFileRequest,
-		resolved: { row: QueueRow; template: DerivedRequest },
+		resolved: { row: ReadQueueRow; template: DerivedRequest },
 		bound: DerivedWording,
 		revision: number,
 		feeds: PricingFeeds,

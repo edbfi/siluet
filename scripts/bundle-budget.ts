@@ -100,8 +100,8 @@ import type { Plugin } from "vite";
  * nearest tier (the composers' tier ranking, which they read on every reset) measured 667,409
  * bytes, 1,263 under it. Nothing unread was left to trim, so the budget rose to 654 KiB.
  * G15's staged shape (each local copy's oriented size, read to preselect the closest ratio)
- * measured 667,754 bytes on 2026-12-03, 1,942 under it. The composer rows' remaining fields are
- * all read (`basis` and `rateKey` by the estimate, `d4` by Review), so the budget rose to 655 KiB.
+ * measured 667,754 bytes on 2026-12-03, 1,942 under it. The composer rows' `basis` and `rateKey`
+ * (read by the estimate) and `d4` (read by Review) stay, and the budget rose to 655 KiB.
  * Its `follows` marks measured 667,829 bytes. Its matcher (the closest offered ratio, both
  * composers' filters and the re-ranking after a choice, which the composers run on every choice)
  * measured 670,581 bytes, 139 under it. Nothing it adds is unread, so the budget rose to 657 KiB.
@@ -110,13 +110,16 @@ import type { Plugin } from "vite";
  * composer reads every byte it adds, so the budget rose to 662 KiB.
  * Its video composer (the starting frame's input and the same follower on frame rows) measured
  * 676,828 bytes, 1,060 under it. The composer reads every byte it adds, so the budget rose to
- * 663 KiB.
+ * 663 KiB. The image rows' `formats`, `gallery` and `expected` still shipped unread: Review takes
+ * the format from the sent field and the Gallery statement from the stated pixels. Leaving them
+ * out of `poyo-queue.json` (about 2.2 KB; the contract digests still cover them) measured 674,949
+ * bytes, and the budget fell to 662 KiB, the next KiB at least 2 KiB above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 663 * 1024;
+export const clientBudgetBytes = 662 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

@@ -73,17 +73,27 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// G13b's 8K on kling-4.0-image's two rows brought it to 54,200 bytes, under it. G16 T0 moved
 	// the contract digests to the server's image-contracts.json: 49,364 bytes. G16 T3's verified map
 	// on kling-4.0-image's two rows brought it to 49,431 bytes, and G15's five follow values to
-	// 49,516 bytes.
+	// 49,516 bytes. Leaving out the unread `formats`, `gallery` and `expected` brought it to 47,255.
 	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
 });
 
-test("the shipped rows leave out the schema digests, the order quote and the contract digest", () => {
+test("the shipped rows leave out the schema digests, the order quote, the contract digest and the unread output fields", () => {
 	const shipped = JSON.parse(readFileSync(queuePath, "utf8")) as {
 		rows: Record<string, unknown>[];
 	};
 	expect(shipped.rows).toHaveLength(projection.rows.length);
 	for (const [index, built] of projection.rows.entries()) {
-		const { schemas, references, contract: _contract, ...rest } = built;
+		// The browser reads none of `formats`, `gallery` or `expected`: Review takes the format from
+		// the sent field and the Gallery statement from the stated pixels.
+		const {
+			schemas,
+			references,
+			contract: _contract,
+			formats: _formats,
+			gallery: _gallery,
+			expected: _expected,
+			...rest
+		} = built;
 		const order =
 			references && ("promised" in references.order ? { promised: true } : references.order);
 		// Kling 4.0's tier field also carries its verified cells (G16), and five edit size fields

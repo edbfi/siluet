@@ -42,7 +42,7 @@ import {
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import { type ZImageDraft, zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import type { FilteringEvidence } from "#lib/shared/media-catalog/filtering.ts";
-import type { ImageQueueRow, QueueKey, QueueRow } from "#lib/shared/media-catalog/queue-row.ts";
+import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
 import { type ReleasedImageOperation, zImageModel } from "#lib/shared/media-catalog/registry.ts";
 import { sumAmounts } from "#lib/shared/pricing/decimal.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
@@ -90,7 +90,7 @@ let {
 	/** The staged copies of the attached JPEG and PNG files, which Review and Queue send in order. */
 	localCopies?: LocalCopies;
 	/** A Queue-eligible derived row. */
-	catalogRow?: Omit<QueueRow, "contract"> | null;
+	catalogRow?: Omit<ReadQueueRow, "contract"> | null;
 	/** The date Poyo.ai refused this model for this key, if it did. It never blocks Queue. */
 	refusedAt?: number | null;
 	/** The Review or Queue in flight. */
