@@ -252,7 +252,8 @@ test("a new draft starts on each field's preselected value and leaves an optiona
 		model: "seedream-4.5",
 		operation: "text-to-image",
 		prompt: "",
-		options: { size: "1:1" },
+		// Its largest tier (G16).
+		options: { size: "4K" },
 	});
 	expect(createDerivedDraft(qwen).options).toEqual({
 		background: "opaque",
@@ -901,4 +902,24 @@ test("on a guide row the add, invalid-URL and repeat messages name each role", (
 		references:
 			"Reference image 2. Enter a public HTTP or HTTPS URL without a username or password.",
 	});
+});
+
+test("G16: a new draft starts on the largest verifiable tier, a link edit included", () => {
+	const link = [{ kind: "url", url: "https://media.example.com/a.png" }];
+	// gpt-image-2-edit with a link reference: 4K at 16:9, since auto refuses 4K (decision 4e).
+	const gpt = row("gpt-image-2-edit", "reference-image-edit");
+	const edit = { ...createDerivedDraft(gpt, prompt), references: link };
+	expect(edit.options).toMatchObject({ resolution: "4K", size: "16:9" });
+	expect(validateDerivedDraft(gpt, edit).ok).toBe(true);
+	for (const operation of ["text-to-image", "reference-image-edit"] as const)
+		expect(createDerivedDraft(row("kling-4.0-image", operation)).options).toEqual({
+			resolution: "8K",
+			size: "1:1",
+		});
+	expect(createDerivedDraft(row("seedream-4.5-edit", "reference-image-edit")).options.size).toBe(
+		"4K",
+	);
+	expect(
+		createDerivedDraft(row("seedream-5.0-lite-edit", "reference-image-edit")).options.size,
+	).toBe("3K");
 });

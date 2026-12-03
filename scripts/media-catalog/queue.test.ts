@@ -84,8 +84,15 @@ test("the shipped rows leave out the schema digests, the order quote and the con
 		const { schemas, references, contract: _contract, ...rest } = built;
 		const order =
 			references && ("promised" in references.order ? { promised: true } : references.order);
+		// Kling 4.0's tier field also carries its verified cells, outside the digest (G16).
+		const fields = rest.fields.map((item) =>
+			built.key.model === "kling-4.0-image" && item.wire === "resolution"
+				? { ...item, verified: { "8K": { size: ["1:1"] } } }
+				: item,
+		);
 		expect(shipped.rows[index]).toEqual({
 			...rest,
+			fields,
 			...(references && { references: { ...references, order } }),
 		});
 		expect(schemas.catalog).toMatch(/^[0-9a-f]{64}$/);
@@ -326,7 +333,8 @@ test("Seedream 4.5 and 5.0 Lite listed sizes qualify as an enum, 4.5's 4K includ
 		wire: "size",
 		kind: "enum",
 		values: ["2K", "4K", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"],
-		preselect: "1:1",
+		// The largest tier the field offers (G16).
+		preselect: "4K",
 	});
 	expect(row("seedream-5.0-lite")?.fields.find((field) => field.wire === "size")?.values).toContain(
 		"3K",
@@ -339,7 +347,8 @@ test("gpt-image-2 queues with its eleven typed presets, refusing auto with a hig
 		wire: "size",
 		kind: "enum",
 		values: ["auto", "1:1", "2:3", "3:2", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"],
-		preselect: "auto",
+		// auto refuses G16's 4K default, which 16:9 offers first in schema order.
+		preselect: "16:9",
 		// G6 qualifies the custom-size class: the pinned page's custom range is offered.
 		custom: {
 			multipleOf: 16,

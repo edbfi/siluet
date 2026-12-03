@@ -105,15 +105,35 @@ export const largeImageKeys = [
 	{ provider: "poyo", model: "kling-4.0-image", operation: "reference-image-edit" },
 ] as const;
 
+/** Whether a job saves on the 8K profile; a job without an operation does not. */
+const savesLarge = (provider: string, model: string, operation: string | null) =>
+	largeImageKeys.some(
+		(key) => key.provider === provider && key.model === model && key.operation === operation,
+	);
+
 /** The profile a job saves on; a job without an operation takes the standard one. */
 export function galleryProfile(
 	provider: string,
 	model: string,
 	operation: string | null,
 ): GalleryProfile {
-	return largeImageKeys.some(
-		(key) => key.provider === provider && key.model === model && key.operation === operation,
-	)
-		? largeProfile
-		: standardProfile;
+	return savesLarge(provider, model, operation) ? largeProfile : standardProfile;
+}
+
+/** The pixel limits Review states: JPEG and WebP, and PNG. */
+export type StatedPixels = Pick<GalleryProfile, "pixels" | "pngPixels">;
+
+/** The 8K profile's pixel limits, as Review states them. */
+export const largeStatedPixels: StatedPixels = { pixels, pngPixels: largePngPixels };
+
+/**
+ * The pixel limits of the profile a job saves on, as Review states them. The browser reads only
+ * these, so the profiles' other bounds stay out of its bundle.
+ */
+export function statedPixels(
+	provider: string,
+	model: string,
+	operation: string | null,
+): StatedPixels {
+	return savesLarge(provider, model, operation) ? largeStatedPixels : { pixels, pngPixels: pixels };
 }

@@ -50,8 +50,11 @@ const queueing = new Set(queueingD4);
 
 export type PendingQueueRow = { model: string; operation: string; reason: string };
 
-/** Every Queue-eligible text-to-image and edit key, and why each other candidate is pending. */
-export function queueProjection(rows: DerivedRow[] = deriveRows()) {
+/**
+ * Every Queue-eligible key, and why each other candidate is pending. Without `largest`, each row
+ * keeps its pre-G16 start, which tests compare against.
+ */
+export function queueProjection(rows: DerivedRow[] = deriveRows(), largest = true) {
 	const eligible: BuiltQueueRow[] = [];
 	const pending: PendingQueueRow[] = [];
 	for (const row of rows) {
@@ -59,7 +62,7 @@ export function queueProjection(rows: DerivedRow[] = deriveRows()) {
 		for (const operation of operations) {
 			if (!row.operations.includes(operation) || released.has(`${row.model} ${operation}`))
 				continue;
-			const made = queueRow(row, operation);
+			const made = queueRow(row, operation, undefined, undefined, largest);
 			if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
 			else eligible.push(made);
 		}

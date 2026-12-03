@@ -93,7 +93,10 @@ import type { Plugin } from "vite";
  * follow-up, so the budget rose to 658 KiB. G16 then took that follow-up: the image rows'
  * `contract` digests moved to the server-only `providers/poyo/image-contracts.json`, which ends
  * the exception. The client measured 666,606 bytes on 2026-12-03, and the budget fell to 653 KiB,
- * the next KiB at least 2 KiB above it.
+ * the next KiB at least 2 KiB above it. G16's largest-output defaults and Kling 4.0's verified
+ * map measured 666,665 bytes, under 2 KiB below it, so Review stopped bundling the Gallery
+ * profiles' bounds it never reads and now reads only their stated pixels: 666,418 bytes, 2,254
+ * under it, and the budget stayed.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
@@ -105,11 +108,15 @@ type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
 	| { type: "asset"; source: string | Uint8Array };
 
-/** Generated projections only the server reads. The browser must never bundle them. */
+/**
+ * Modules only the server and the deriver read: generated projections and the reviewed catalog
+ * rules. The browser must never bundle them.
+ */
 const serverOnly = [
 	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
+	"src/lib/shared/media-catalog/rules.ts",
 ];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */

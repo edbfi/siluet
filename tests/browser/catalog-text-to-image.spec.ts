@@ -133,7 +133,8 @@ test("Qwen Image 2.1 queues once with its boolean and seed, saves the verified i
 			background: "opaque",
 			output_format: "png",
 			prompt_extend: false,
-			resolution: "1K",
+			// The largest tier (G16).
+			resolution: "2K",
 			seed: 42,
 			size: "1:1",
 			enable_safety_checker: false,

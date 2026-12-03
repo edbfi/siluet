@@ -3,10 +3,10 @@
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
 import {
-	type GalleryProfile,
 	galleryMegapixels,
-	galleryProfile,
-	largeProfile,
+	largeStatedPixels,
+	type StatedPixels,
+	statedPixels,
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
@@ -47,13 +47,13 @@ export const galleryStatement = `Gallery saves images up to ${galleryMegapixels}
 /** Whole megapixels, rounded down, so Review never states more than Save accepts. */
 const megapixels = (pixels: number) => Math.floor(pixels / 1_000_000);
 /** Review's statement for a profile whose PNG limit differs from JPEG's and WebP's. */
-const formatStatement = (profile: GalleryProfile) =>
+const formatStatement = (profile: StatedPixels) =>
 	`Gallery saves PNG images up to ${megapixels(profile.pngPixels)} megapixels and JPEG and WebP images up to ${megapixels(profile.pixels)} megapixels. A completed billable image over its limit stays with the provider.`;
 /** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
-export const largeGalleryStatement = formatStatement(largeProfile);
+export const largeGalleryStatement = formatStatement(largeStatedPixels);
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: ReviewedRow) => {
-	const profile = galleryProfile(row.key.provider, row.key.model, row.key.operation);
+	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
 

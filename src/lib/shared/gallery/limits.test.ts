@@ -9,7 +9,9 @@ import {
 	largeImageKeys,
 	largeImageLimits,
 	largeProfile,
+	largeStatedPixels,
 	standardProfile,
+	statedPixels,
 } from "./limits";
 
 test("Review states Gallery's pixel limit in whole megapixels, read from the shared limit", () => {
@@ -120,4 +122,21 @@ test("only Poyo.ai kling-4.0-image's two operations take the 8K profile", () => 
 		["toapis", "kling-image-4.0", "text-to-image"],
 	] as const)
 		expect(galleryProfile(provider, model, operation)).toBe(standardProfile);
+});
+
+test("Review's stated pixels are the pixels of the profile each job saves on", () => {
+	for (const [provider, model, operation] of [
+		["poyo", "kling-4.0-image", "text-to-image"],
+		["poyo", "kling-4.0-image", "reference-image-edit"],
+		["poyo", "kling-4.0-image", null],
+		["poyo", "flux-dev", "text-to-image"],
+		["toapis", "kling-4.0-image", "text-to-image"],
+	] as const) {
+		const { pixels, pngPixels } = galleryProfile(provider, model, operation);
+		expect(statedPixels(provider, model, operation)).toEqual({ pixels, pngPixels });
+	}
+	expect(largeStatedPixels).toEqual({
+		pixels: largeProfile.pixels,
+		pngPixels: largeProfile.pngPixels,
+	});
 });

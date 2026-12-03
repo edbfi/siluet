@@ -5,6 +5,7 @@ import type { OfferedCells } from "../video-studio/cells";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
 import { type FrameSlot, frameOperations } from "./frame-roles";
+import type { VerifiedTiers } from "./largest-output";
 import type { BilledTier } from "./schema";
 
 /** A video row's Save limit: the longest output Poyo.ai documents for the operation. */
@@ -102,6 +103,11 @@ export type QueueField = {
 	readonly omitted?: string;
 	/** How Poyo.ai bills this size's tier; Review states the tier a draft is billed at. */
 	readonly billedTier?: BilledTier;
+	/**
+	 * A tier field's tiers whose documented size binds them to some cells, and those cells (G16):
+	 * Kling 4.0's `{"8K": {"size": ["1:1"]}}`. Outside the contract digest.
+	 */
+	readonly verified?: VerifiedTiers;
 };
 
 /**

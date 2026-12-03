@@ -181,15 +181,15 @@ async function review(model: string, total: number, filePositions: readonly numb
 	return { row, reviewed, offline, click };
 }
 
-test("a MiniMax edit with 10 files and 6 URLs at 2K quotes 11.2 offline, at Review and at the claim, and keeps the upload consent", async () => {
+test("a MiniMax edit with 10 files and 6 URLs at 4K quotes 19.2 offline, at Review and at the claim, and keeps the upload consent", async () => {
 	const local = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 	const { row, reviewed, offline, click } = await review("minimax-h3-image", 16, local);
-	// 2K at 3.2 credits plus 16 references at 0.5 each.
+	// 4K, its largest tier (G16), at 11.2 credits plus 16 references at 0.5 each.
 	expect(derivedOfflineQuote(feeds, row, offline, now)).toMatchObject({
 		status: "known",
-		perRequest: "11.2",
+		perRequest: "19.2",
 	});
-	expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "11.2" });
+	expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "19.2" });
 	expect(reviewed.editDisclosure.at(-1)).toBe(
 		"The edit estimate excludes the uploads. Upload price and settlement time are unknown. Starting again can create other copies and incur charges.",
 	);
@@ -203,7 +203,7 @@ test("a MiniMax edit with 10 files and 6 URLs at 2K quotes 11.2 offline, at Revi
 	const job = await imageJobStore(installation).get(claimed.jobId);
 	// The upload consent is stored as shipped.
 	expect(job).toMatchObject({ accepted_unknown: 1 });
-	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "11.2" });
+	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "19.2" });
 });
 
 test("a local-file Ideogram 4.6 edit at auto quotes at most its 4K price, discloses the estimate and keeps the upload consent", async () => {
