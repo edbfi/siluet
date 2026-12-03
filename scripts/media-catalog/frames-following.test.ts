@@ -166,8 +166,8 @@ describe("T5: the input-following rows without a ratio", () => {
 	});
 
 	test("T5's figure was 1,846; T6 adds two and T7 removes 17 (see below)", () => {
-		// G8b T3 then narrows reference mode (−10).
-		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2 - 17 - 10);
+		// G8b T3 then narrows reference mode (−10), and T4 counts its unsent inputs (+59).
+		expect(coverage({ rows }).tagBlocking).toBe(1846 + 2 - 17 - 10 + 59);
 	});
 });
 
@@ -314,8 +314,8 @@ describe("T6: the input-following rows with a ratio", () => {
 	});
 
 	test("T6's figure was 1,848; T7 removes 17 (see below)", () => {
-		// G8b T3 then narrows reference mode (−10).
-		expect(coverage({ rows }).tagBlocking).toBe(1848 - 17 - 10);
+		// G8b T3 then narrows reference mode (−10), and T4 counts its unsent inputs (+59).
+		expect(coverage({ rows }).tagBlocking).toBe(1848 - 17 - 10 + 59);
 	});
 });
 
@@ -440,7 +440,7 @@ describe("T7: the explicit-ratio rows", () => {
 	});
 
 	test("T7's figure: 1,831", () => {
-		// G8b T3 then narrows reference mode (−10).
-		expect(coverage({ rows }).tagBlocking).toBe(1831 - 10);
+		// G8b T3 then narrows reference mode (−10), and T4 counts its unsent inputs (+59).
+		expect(coverage({ rows }).tagBlocking).toBe(1831 - 10 + 59);
 	});
 });
