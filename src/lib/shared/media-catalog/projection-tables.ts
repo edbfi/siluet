@@ -67,7 +67,10 @@ export function expandRows<Row>({ shared = {}, tables = {}, rows }: Tabulated): 
 	});
 }
 
-/** Throws on a value `canonicalJson` would drop, or a key JavaScript would order first. */
+/**
+ * Throws on a value `canonicalJson` would drop, a key JavaScript would order first, or a
+ * `__proto__` key, which `expandRows`' assignment would take as the prototype and drop.
+ */
 function checkValue(value: unknown, path: string) {
 	if (value === undefined) throw new Error(`${path} is undefined.`);
 	if (Array.isArray(value))
@@ -75,6 +78,7 @@ function checkValue(value: unknown, path: string) {
 	else if (isPlain(value))
 		for (const [key, item] of Object.entries(value)) {
 			if (/^(0|[1-9]\d*)$/.test(key)) throw new Error(`${path} has the integer-like key ${key}.`);
+			if (key === "__proto__") throw new Error(`${path} has the key __proto__.`);
 			checkValue(item, `${path}.${key}`);
 		}
 }

@@ -179,6 +179,16 @@ describe("tabulate", () => {
 		expect(() => tabulate([{ a: 1 }], { shared: { "0": 1 } })).toThrow(
 			"shared has the integer-like key 0.",
 		);
+		// An assigned `__proto__` key sets the prototype instead, at any depth.
+		expect(() => tabulate([JSON.parse('{"a":{"__proto__":{"b":1}}}')])).toThrow(
+			"rows[0].a has the key __proto__.",
+		);
+		expect(() => tabulate([JSON.parse('{"__proto__":1}')])).toThrow(
+			"rows[0] has the key __proto__.",
+		);
+		expect(() => tabulate([{ a: 1 }], { shared: JSON.parse('{"__proto__":{}}') })).toThrow(
+			"shared has the key __proto__.",
+		);
 		// Keys that only look numeric are fine.
 		expect(() => tabulate([{ "01": 1, "1.5": 2, "-1": 3 }])).not.toThrow();
 	});
