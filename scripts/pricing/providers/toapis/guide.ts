@@ -1,0 +1,355 @@
+// Reads one public ToAPIs model guide: its quote data, embedded in the page's Next.js flight
+// strings, checked against the price table the page shows. A guide that fails any check is not
+// read at all.
+import { creditUnits, isCreditRate } from "../../../../src/lib/shared/pricing/decimal.ts";
+import type { GuideSpec } from "./catalog.ts";
+
+export type GuideRate = Readonly<{ tier: Readonly<Record<string, string>>; usd: string }>;
+/**
+ * Per request: the number of reference images the base rate covers, and the charge for each
+ * further reference when the page states one.
+ */
+export type GuideReferences = Readonly<{ covered: number; usdEach?: string }>;
+export type GuideRates = Readonly<{ rates: readonly GuideRate[]; references?: GuideReferences }>;
+
+export const toapisGuideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
+
+type Node = { tag: string; href?: string | null; rel?: string | null; children: (Node | string)[] };
+
+/** The page's elements with their text, so nested tables keep their own rows. */
+function readTree(html: string): Node {
+	const root: Node = { tag: "#root", children: [] };
+	const stack = [root];
+	new HTMLRewriter()
+		.on("*", {
+			element(element) {
+				const node: Node = { tag: element.tagName, children: [] };
+				if (element.tagName === "link") {
+					node.rel = element.getAttribute("rel");
+					node.href = element.getAttribute("href");
+				}
+				stack[stack.length - 1].children.push(node);
+				if (!element.canHaveContent || element.selfClosing) return;
+				stack.push(node);
+				element.onEndTag(() => {
+					const at = stack.lastIndexOf(node);
+					if (at > 0) stack.length = at;
+				});
+			},
+		})
+		.onDocument({
+			text(chunk) {
+				if (chunk.text) stack[stack.length - 1].children.push(chunk.text);
+			},
+		})
+		.transform(html);
+	return root;
+}
+
+const entities: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+
+function textOf(node: Node | string): string {
+	if (typeof node === "string") return node;
+	if (node.tag === "script" || node.tag === "style") return "";
+	return node.children.map(textOf).join("");
+}
+
+function normalize(text: string): string {
+	return text
+		.replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => entities[name])
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+/** Descendants that match, without entering a nested element that `stop` names. */
+function findAll(node: Node, match: (node: Node) => boolean, stop?: string): Node[] {
+	return node.children.flatMap((child) => {
+		if (typeof child === "string") return [];
+		const own = match(child) ? [child] : [];
+		return child.tag === stop ? own : [...own, ...findAll(child, match, stop)];
+	});
+}
+
+const byTag = (tag: string) => (node: Node) => node.tag === tag;
+
+// One Next.js flight chunk: self.__next_f.push([1,"<JSON string literal>"]).
+const flightChunk = /^self\.__next_f\.push\(\[\d+(?:,("(?:[^"\\]|\\.)*"))?\]\)$/;
+const quoteMarker = "initialPricingRatesByModel";
+
+/** The JSON object that starts at `start`, by bracket depth outside strings. */
+function jsonObjectAt(text: string, start: number): string | undefined {
+	if (text[start] !== "{") return;
+	let depth = 0;
+	let inString = false;
+	for (let at = start; at < text.length; at++) {
+		const character = text[at];
+		if (inString) {
+			if (character === "\\") at++;
+			else if (character === '"') inString = false;
+		} else if (character === '"') inString = true;
+		else if (character === "{" || character === "[") depth++;
+		else if (character === "}" || character === "]") {
+			depth--;
+			if (depth === 0) return text.slice(start, at + 1);
+		}
+	}
+}
+
+/** The page's quote data by model, read from its flight strings in order. */
+function readQuoteData(html: string, root: Node, title: string): Record<string, unknown> {
+	const payload = findAll(root, byTag("script"))
+		.map((script) => {
+			const source = script.children.filter((child) => typeof child === "string").join("");
+			const literal = flightChunk.exec(source.trim())?.[1];
+			if (literal === undefined) return "";
+			try {
+				const chunk: unknown = JSON.parse(literal);
+				return typeof chunk === "string" ? chunk : "";
+			} catch {
+				throw new Error(`Unreadable ToAPIs ${title} page data.`);
+			}
+		})
+		.join("");
+	const key = `"${quoteMarker}":`;
+	const start = payload.indexOf(key);
+	// Any other copy, escaped or not, makes the source ambiguous.
+	if (start < 0 || payload.indexOf(key, start + 1) >= 0 || html.split(quoteMarker).length !== 2) {
+		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+	}
+	const json = jsonObjectAt(payload, start + key.length);
+	let data: unknown;
+	try {
+		data = JSON.parse(json ?? "");
+	} catch {
+		throw new Error(`Unreadable ToAPIs ${title} quote data.`);
+	}
+	if (!isRecord(data)) throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+	return data;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A rate in the page data as a bounded positive decimal string. */
+function decimal(value: unknown): string | undefined {
+	if (typeof value !== "number" || !Number.isFinite(value)) return;
+	const text = String(value);
+	return /^\d+(?:\.\d+)?$/.test(text) && isCreditRate(text) ? text : undefined;
+}
+
+/** Whether `usd` rounds half up to `shown`, which the page writes to at most 4 places. */
+function roundsTo(usd: string, shown: string): boolean {
+	if (!/^\d+(?:\.\d{1,4})?$/.test(shown)) return false;
+	return ((creditUnits(usd) + 50n) / 100n) * 100n === creditUnits(shown);
+}
+
+type PriceRow = { label: string; price: string };
+
+/** The rows of the one table headed by Item / Spec, below any group headings. */
+function readPriceTable(root: Node, title: string): PriceRow[] {
+	const tables = findAll(root, byTag("table")).filter((table) => {
+		const head = findAll(table, byTag("th"), "table").map((cell) => normalize(textOf(cell)));
+		return head[0] === "Item / Spec";
+	});
+	const changed = new Error(`Unexpected ToAPIs ${title} price table.`);
+	if (tables.length !== 1) throw changed;
+	const head = findAll(tables[0], byTag("th"), "table").map((cell) => normalize(textOf(cell)));
+	if (
+		head.length !== 5 ||
+		head[1] !== "Credit Price (Est.)" ||
+		(head[2] !== "ToAPIs Price" && head[2] !== "Total per request") ||
+		head[3] !== "Official API" ||
+		head[4] !== "Savings"
+	)
+		throw changed;
+	const rows = findAll(tables[0], byTag("tr"), "table")
+		.map((row) => findAll(row, byTag("td"), "table").map((cell) => normalize(textOf(cell))))
+		// The head row has no data cells, and a group heading has one.
+		.filter((cells) => cells.length > 1);
+	if (!rows.length || rows.some((cells) => cells.length !== 5)) throw changed;
+	return rows.map(([label, , price]) => ({ label, price }));
+}
+
+/** The cost each Common Cost Examples card shows, by its spec line. */
+function readCostExamples(root: Node): Map<string, string> {
+	const sections = findAll(root, byTag("section")).filter((section) =>
+		findAll(section, byTag("h2")).some(
+			(heading) => normalize(textOf(heading)) === "Common Cost Examples",
+		),
+	);
+	const costs = new Map<string, string>();
+	for (const article of sections.flatMap((section) => findAll(section, byTag("article")))) {
+		const spec = findAll(article, byTag("p")).map((node) => normalize(textOf(node)));
+		const shown = findAll(article, byTag("div"))
+			.filter((node) => node.children.every((child) => typeof child === "string"))
+			.map((node) => /^\$(\d+(?:\.\d+)?)$/.exec(normalize(textOf(node)))?.[1])
+			.filter((cost) => cost !== undefined);
+		if (spec.length === 1 && shown.length === 1) costs.set(spec[0].toLowerCase(), shown[0]);
+	}
+	return costs;
+}
+
+const referenceNote = "Includes 1 reference image.";
+const quotingPrice = /^Quoting…\s*\/\s*req\b/;
+
+function tierParts(tier: Readonly<Record<string, string>>): string[] {
+	return Object.values(tier)
+		.filter((value) => value !== "true" && value !== "false")
+		.map((value) => value.toLowerCase());
+}
+
+function sameParts(label: string, tier: Readonly<Record<string, string>>): boolean {
+	const parts = tierParts(tier);
+	if (!parts.length) return label === "Default";
+	const shown = label.split("·").map((part) => part.trim().toLowerCase());
+	return shown.length === parts.length && parts.every((part) => shown.includes(part));
+}
+
+/** One model's rates from its guide page, or an error naming what changed. */
+export function readGuide(html: string, spec: GuideSpec): GuideRates {
+	const { model, title } = spec;
+	const root = readTree(html);
+	const canonical = findAll(root, (node) => node.tag === "link" && node.rel === "canonical");
+	if (canonical.length !== 1 || canonical[0].href !== toapisGuideUrl(spec.slug)) {
+		throw new Error(`Unexpected ToAPIs canonical URL for ${title}.`);
+	}
+	const main = findAll(root, byTag("main"));
+	const headings = main.flatMap((node) => findAll(node, byTag("h1")));
+	if (main.length !== 1 || headings.length !== 1 || normalize(textOf(headings[0])) !== title) {
+		throw new Error(`Unexpected ToAPIs page title for ${title}.`);
+	}
+
+	const shown = readPriceTable(main[0], title);
+	const data = readQuoteData(html, root, title);
+	const changed = (what: string) =>
+		new Error(`The ToAPIs ${title} quote data has changed: ${what}.`);
+	const record = Object.hasOwn(data, model) ? data[model] : undefined;
+	if (!isRecord(record) || record.model !== model) {
+		throw new Error(`The ToAPIs ${title} quote data has changed or is missing.`);
+	}
+	if (record.sales_region !== "global") throw changed("not the global site");
+	if (record.currency !== "USD") throw changed("not in USD");
+	const rows = record.rows;
+	if (!Array.isArray(rows) || rows.length !== shown.length) {
+		throw changed("its rows differ from the visible table");
+	}
+
+	const tokens = spec.unit === "million-total-tokens";
+	const costs = readCostExamples(main[0]);
+	const seen = new Set<string>();
+	let counted: boolean | undefined;
+	const referenceRates = new Set<string | undefined>();
+	const rates = rows.map((row: unknown, index): GuideRate => {
+		if (!isRecord(row) || !isRecord(row.quote)) throw changed("a row has no quote");
+		const { quote } = row;
+		if (quote.model !== model) throw changed("a row quotes another model");
+		if (
+			tokens
+				? quote.charge_type !== "per_token" ||
+					quote.price_basis !== "total_tokens" ||
+					quote.unit !== "1m_tokens"
+				: quote.charge_type !== "per_request"
+		)
+			throw changed("another charge type");
+		const usd = decimal(quote.unit_price);
+		if (!usd) throw changed("an unreadable rate");
+		// A quote whose estimate adds to its rate charges something this rate does not show.
+		if (quote.estimated_price !== quote.unit_price) throw changed("an estimate above the rate");
+
+		// The billed parameters: the spec's tier, its fixed values, and a reference count.
+		const params = row.params ?? {};
+		if (!isRecord(params)) throw changed("unreadable parameters");
+		const tier: Record<string, string> = {};
+		const expected = new Set([...spec.tier, ...Object.keys(spec.fixed ?? {})]);
+		const count = Object.hasOwn(params, "input_image_count");
+		for (const [key, value] of Object.entries(params)) {
+			const text =
+				typeof value === "string" || typeof value === "boolean" ? String(value) : undefined;
+			if (key === "input_image_count") {
+				if (value !== 1) throw changed("unexpected parameters");
+			} else if (!expected.has(key) || text === undefined) {
+				throw changed("unexpected parameters");
+			} else if (spec.fixed && Object.hasOwn(spec.fixed, key)) {
+				if (spec.fixed[key] !== text) throw changed("unexpected parameters");
+			} else tier[key] = text;
+		}
+		if (spec.tier.some((key) => !Object.hasOwn(tier, key))) throw changed("unexpected parameters");
+		if (counted !== undefined && counted !== count) throw changed("unexpected parameters");
+		counted = count;
+		const name = spec.tier.map((key) => `${key}=${tier[key].toLowerCase()}`).join("|");
+		if (seen.has(name)) throw changed(`a tier appears twice`);
+		seen.add(name);
+		referenceRates.add(
+			quote.input_image_unit_price === undefined
+				? undefined
+				: (decimal(quote.input_image_unit_price) ?? "invalid"),
+		);
+
+		// The page shows each rate rounded to 4 places, or "Quoting…" with a Common Cost Example.
+		const display =
+			typeof quote.display_price === "string"
+				? /^\$\$(\d+(?:\.\d+)?)(\/1M total tokens)?$/.exec(quote.display_price)
+				: null;
+		if (!display || !roundsTo(usd, display[1]) || Boolean(display[2]) !== tokens) {
+			throw changed("the display price does not match the rate");
+		}
+		const { label, price } = shown[index];
+		const note = label.endsWith(referenceNote);
+		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
+		if (note !== count || !sameParts(plain, tier))
+			throw changed(`a visible label for another tier`);
+		const visible = new RegExp(
+			`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${tokens ? "1M total tokens" : "req"}(?=~|$)`,
+		).exec(price);
+		if (visible) {
+			if (!roundsTo(usd, visible[1])) throw changed("a visible price the rate does not round to");
+		} else if (tokens || !quotingPrice.test(price)) {
+			throw changed("a visible price in another form");
+		} else {
+			const example = [...costs].filter(([line]) =>
+				sameParts(line.split("·").slice(0, -1).join("·").trim(), tier),
+			);
+			if (example.length !== 1 || !roundsTo(usd, example[0][1])) {
+				throw changed("no visible price or Common Cost Example for a rate");
+			}
+		}
+		return { tier, usd };
+	});
+	if (tokens) {
+		if (referenceRates.size !== 1 || !referenceRates.has(undefined) || counted) {
+			throw changed("a reference rate on a token rate");
+		}
+		return { rates };
+	}
+	return { rates, references: readReferences(record, referenceRates, counted === true, changed) };
+}
+
+/** What a request's reference images add, from the record's capability and its rows. */
+function readReferences(
+	record: Record<string, unknown>,
+	perRow: Set<string | undefined>,
+	counted: boolean,
+	changed: (what: string) => Error,
+): GuideReferences {
+	const capability = isRecord(record.capabilities)
+		? record.capabilities.reference_image
+		: undefined;
+	const capabilityRate = isRecord(capability) ? capability.input_image_unit_price : undefined;
+	if (perRow.size !== 1) throw changed("the reference rate differs by row");
+	const [rowRate] = perRow;
+	if (rowRate === undefined) {
+		if (capabilityRate !== undefined) throw changed("the reference rate differs by row");
+		// Rows priced for one reference cover one; any other count is not priced.
+		return { covered: counted ? 1 : 0 };
+	}
+	// A rate per reference on rows priced for a count would make the count's charge ambiguous.
+	if (counted || !isRecord(capability) || decimal(capabilityRate) !== rowRate) {
+		throw changed("the reference rate is ambiguous");
+	}
+	const free = capability.free_count;
+	if (typeof free !== "number" || !Number.isSafeInteger(free) || free < 0) {
+		throw changed("the reference allowance is unreadable");
+	}
+	return { covered: free, usdEach: rowRate };
+}

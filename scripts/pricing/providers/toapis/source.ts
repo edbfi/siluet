@@ -1,13 +1,11 @@
-import { decodeToapisPricingFeed } from "../../../../src/lib/shared/pricing/toapis-feed.ts";
 import {
 	conversionSourceUrl,
-	imageSourceUrl,
+	type GuideSpec,
 	type PricingPage,
 	readCreditConversion,
-	readImageRates,
-	readVideoRates,
-	videoSourceUrl,
+	requiredGuides,
 } from "./catalog.ts";
+import { type GuideReferences, readGuide, toapisGuideUrl } from "./guide.ts";
 
 type SourceFetch = (url: string, init: RequestInit) => Promise<Response>;
 const maxBodyBytes = 512 * 1024;
@@ -73,38 +71,69 @@ function receiptDelay(page: ReceivedPage, observedMs: number) {
 	return elapsed;
 }
 
+type ModelSnapshot = {
+	source: string;
+	unit: GuideSpec["unit"];
+	cacheAgeSeconds: number | null;
+	receiptDelaySeconds: number;
+	references?: GuideReferences;
+};
+
+/** One collection: when it ended, the conversion, and each model's rates with its page's age. */
+export type ToapisSnapshot = {
+	provider: "toapis";
+	observedAt: string;
+	creditsPerUsd: string;
+	conversion: { cacheAgeSeconds: number | null; receiptDelaySeconds: number };
+	models: Record<string, ModelSnapshot>;
+	gaps: Record<string, string>;
+	rates: { model: string; tier: Readonly<Record<string, string>>; usd: string }[];
+};
+
 export async function collectToapisPricing(
 	fetchSource: SourceFetch = fetch,
 	now: Date | (() => Date) = () => new Date(),
-) {
+): Promise<ToapisSnapshot> {
 	const clock = typeof now === "function" ? now : () => now;
 	const conversion = await readPage(fetchSource, conversionSourceUrl, clock);
 	const creditsPerUsd = readCreditConversion(conversion);
-	const image = await readPage(fetchSource, imageSourceUrl, clock);
-	const imageRates = readImageRates(image);
-	const video = await readPage(fetchSource, videoSourceUrl, clock);
-	const videoRates = readVideoRates(video);
+	const guides: { spec: GuideSpec; page: ReceivedPage; read: ReturnType<typeof readGuide> }[] = [];
+	for (const spec of requiredGuides) {
+		const page = await readPage(fetchSource, toapisGuideUrl(spec.slug), clock);
+		guides.push({ spec, page, read: readGuide(page.html, spec) });
+	}
 	const observed = clock();
-	const feed = decodeToapisPricingFeed({
-		version: 2,
+	const observedMs = observed.getTime();
+	const age = (page: ReceivedPage) => {
+		const receiptDelaySeconds = receiptDelay(page, observedMs);
+		if (
+			page.cacheAgeSeconds !== null &&
+			(receiptDelaySeconds + page.cacheAgeSeconds) * 1000 > observedMs
+		)
+			throw new Error("Invalid ToAPIs public page cache age.");
+		return { cacheAgeSeconds: page.cacheAgeSeconds, receiptDelaySeconds };
+	};
+	return {
 		provider: "toapis",
 		observedAt: observed.toISOString().replace(/\.\d{3}Z$/, "Z"),
 		creditsPerUsd,
-		conversionSourceUrl,
-		conversionCacheAgeSeconds: conversion.cacheAgeSeconds,
-		receiptDelaySeconds: {
-			conversion: receiptDelay(conversion, observed.getTime()),
-			image: receiptDelay(image, observed.getTime()),
-			video: receiptDelay(video, observed.getTime()),
-		},
-		rates: [...imageRates, ...videoRates],
-		gaps: [
-			{ model: "doubao-seedream-5-5", reason: "unpriced-image-options" },
-			{ model: "seedance-2-5", reason: "token-usage-unknown" },
-		],
-	});
-	if (!feed) throw new Error("Invalid ToAPIs pricing snapshot.");
-	return feed;
+		conversion: age(conversion),
+		models: Object.fromEntries(
+			guides.map(({ spec, page, read }) => [
+				spec.model,
+				{
+					source: spec.slug,
+					unit: spec.unit,
+					...age(page),
+					...(read.references && { references: read.references }),
+				},
+			]),
+		),
+		gaps: {},
+		rates: guides.flatMap(({ spec, read }) =>
+			read.rates.map(({ tier, usd }) => ({ model: spec.model, tier, usd })),
+		),
+	};
 }
 
 if (import.meta.main) {
