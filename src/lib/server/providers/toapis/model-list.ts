@@ -4,14 +4,14 @@ import { type CheckFetch, isRecord, readJson } from "../connection-check";
  * ToAPIs' per-key model list, the inventory snapshot's only source.
  *
  * https://docs.toapis.com/docs/en/api-reference/chat/list-models (Markdown SHA-256
- * `79dcc852…`, scripts/media-catalog/sources/toapis-pages.json):
+ * `d8289762…`, read 2026-12-04, scripts/media-catalog/sources/toapis-pages.json):
  * - `GET https://toapis.com/v1/models?type=text|chat|image|video|audio|all`, default `text`.
  *   Siluet reads only `type=<scope>` for the operation's output media, never the union.
  * - The envelope is `{success, object: "list", data: [{id, object: "model", created, owned_by,
  *   supported_endpoint_types}]}`.
- * - Results are "filtered dynamically based on token model restrictions, user group, enabled
- *   channels, and model pricing configuration". A listing is not evidence of entitlement,
- *   filtering compatibility or price.
+ * - Results are "filtered dynamically based on token model restrictions, user group, platform
+ *   available model configurations, and model pricing configuration". A listing is not evidence
+ *   of entitlement, filtering compatibility or price.
  *
  * Unknowns: the page says nothing about billing or metering of this request, rate limits,
  * pagination or an error envelope. Siluet treats a body-less GET as non-billable, reads one page,

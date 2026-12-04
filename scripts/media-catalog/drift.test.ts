@@ -22,7 +22,7 @@ import { projectCatalog, projectOpenApi, sha256 } from "./project";
 import record from "./sources/sources.json";
 
 // Fresh fixtures: a three-entry catalog, a docs index with two specs, two reviewed REST pages,
-// one ToAPIs descriptor page, the ToAPIs model list and the ToAPIs public catalog.
+// one ToAPIs descriptor page, the ToAPIs model list, public catalog and docs index.
 const entry = (model_id: string, category: string, extra: object = {}) => ({
 	model_id,
 	category,
@@ -66,6 +66,7 @@ const pages = {
 	descriptor: "https://docs.toapis.com/docs/en/api-reference/images/fixture/generation.md",
 	list: "https://docs.toapis.com/docs/en/api-reference/chat/list-models.md",
 	catalog: "https://docs.toapis.com/docs/en/api-reference/models.md",
+	index: "https://docs.toapis.com/docs/en.md",
 };
 type Files = Record<string, string>;
 const upstreamFiles = (): Files => ({
@@ -80,6 +81,7 @@ const upstreamFiles = (): Files => ({
 	[mirrorPath(pages.descriptor)]: "# Fixture ToAPIs image\n",
 	[mirrorPath(pages.list)]: "# List Models\n",
 	[mirrorPath(pages.catalog)]: "# Public Model Catalog\n\n- fixture\n",
+	[mirrorPath(pages.index)]: "# ToAPIs\n",
 });
 
 /** A baseline pinned to the fixture upstream as it stands, the way a re-pin records it. */
@@ -127,6 +129,12 @@ function fixtureBaseline(files = upstreamFiles()): Baseline {
 			sha256: sha256(files[mirrorPath(pages.catalog)]),
 			note: "public catalog",
 		},
+		{
+			kind: "toapis-index",
+			url: pages.index,
+			sha256: sha256(files[mirrorPath(pages.index)]),
+			note: "docs index",
+		},
 	];
 	return { record: fixtureRecord, catalog, openapi, pages: watched };
 }
@@ -136,7 +144,6 @@ test("an unchanged upstream passes", () => {
 	const files = upstreamFiles();
 	const result = drift(fixtureBaseline(files), reader(files));
 	expect(result.findings).toEqual([]);
-	expect(result.notCovered).toEqual([]);
 	expect(renderReport(result)).toContain("No drift");
 });
 
@@ -302,12 +309,13 @@ test("a changed docs index fails and lists the specs it adds and removes", () =>
 	expect(result.findings[3].detail).toBe("spec /api-manual/two.json → /api-manual/three.json");
 });
 
-test("a changed REST page, ToAPIs descriptor page, ToAPIs model list or ToAPIs public catalog fails the same way", () => {
+test("a changed REST page, ToAPIs descriptor page, model list, public catalog or docs index fails the same way", () => {
 	for (const [kind, url] of [
 		["rest", pages.rest],
 		["toapis-descriptor", pages.descriptor],
 		["toapis-model-list", pages.list],
 		["toapis-catalog", pages.catalog],
+		["toapis-index", pages.index],
 	] as const) {
 		const files = upstreamFiles();
 		const baseline = fixtureBaseline(files);
@@ -321,6 +329,7 @@ test("a changed REST page, ToAPIs descriptor page, ToAPIs model list or ToAPIs p
 				"toapis-descriptor": "ToAPIs descriptor page",
 				"toapis-model-list": "ToAPIs model list",
 				"toapis-catalog": "ToAPIs public catalog",
+				"toapis-index": "ToAPIs docs index",
 			}[kind],
 		);
 		expect(result.findings[0].detail).toContain(
@@ -345,7 +354,7 @@ test("a source that could not be fetched fails rather than passing unseen", () =
 	}
 });
 
-test("the committed baseline watches every reviewed REST page and both ToAPIs model pages", () => {
+test("the committed baseline watches every reviewed REST page, the ToAPIs index pages and each ToAPIs descriptor page", () => {
 	const baseline = committedBaseline();
 	const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
 	const reviews = read("./sources/page-reviews.json");
@@ -493,32 +502,54 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			note: "references: happy-horse reference_image_urls",
 		},
 	]);
-	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
-	// baseline date.
+	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the
+	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
-	expect(toapis.accessed).toBe("2026-11-28");
+	expect(toapis.accessed).toBe("2026-12-04");
 	expect(
-		baseline.pages.filter((page) => page.kind !== "rest" && page.kind !== "poyo-model"),
+		baseline.pages
+			.filter((page) => page.kind !== "rest" && page.kind !== "poyo-model")
+			.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	).toEqual([
-		{ ...toapis.pages[0], kind: "toapis-model-list", url: `${ledger.keyList}.md` },
-		{ ...toapis.pages[1], kind: "toapis-catalog", url: `${ledger.snapshot}.md` },
+		{
+			kind: "toapis-model-list",
+			url: `${ledger.keyList}.md`,
+			sha256: "d8289762f5971ab8d264b53f55389cf7e61f0ab670e719be5c0275cc3cb775a7",
+		},
+		{
+			kind: "toapis-catalog",
+			url: `${ledger.snapshot}.md`,
+			sha256: "5060d57c0a523d6d849d30b7c889b2ed8bb4c552bd0213139c5862d963559d46",
+		},
+		{
+			kind: "toapis-index",
+			url: "https://docs.toapis.com/docs/en.md",
+			sha256: "0cc0d98eddce24f7ee8eb5ca0971eff0f7a1d52d7e5901f2edf4455db6f51449",
+		},
+		{
+			kind: "toapis-descriptor",
+			url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md",
+			sha256: "baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+		},
 	]);
 	for (const page of baseline.pages) expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);
 	expect(sha256(baseline.catalog)).toBe(record.catalog.projectionSha256);
 	expect(sha256(baseline.openapi)).toBe(record.openapi.projectionSha256);
-	const result = drift(baseline, () => undefined);
-	expect(result.notCovered).toEqual([
-		"ToAPIs descriptor pages: no descriptor is recorded yet. Each descriptor that a later slice adds records its page digest.",
-	]);
-	for (const line of result.notCovered) expect(renderReport(result)).toContain(line);
+	// Every kind of page is watched, so the report names nothing as not yet covered.
+	const report = renderReport(drift(baseline, () => undefined));
+	expect(report).not.toContain("Not yet covered");
+	expect(report).toContain(
+		"ToAPIs descriptor page unreadable: `https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md`",
+	);
+	expect(report).toContain("ToAPIs docs index unreadable: `https://docs.toapis.com/docs/en.md`");
 });
 
 test("a re-pin check passes only when the pinned upstream reproduces the committed projections byte for byte", () => {
 	const files = upstreamFiles();
 	const baseline = fixtureBaseline(files);
 	expect(repinCheck(baseline, reader(files))).toEqual([]);
-	expect(renderReport({ findings: [], notCovered: [] }, [], "repin")).toContain("**Reproduced.**");
+	expect(renderReport({ findings: [] }, [], "repin")).toContain("**Reproduced.**");
 	const edited = {
 		...baseline,
 		catalog: baseline.catalog.replace("fixture-video", "fixture-vide0"),
@@ -648,6 +679,7 @@ function fakeUpstream(files: Files, revision = pinned) {
 		[pages.descriptor, files[mirrorPath(pages.descriptor)]],
 		[pages.list, files[mirrorPath(pages.list)]],
 		[pages.catalog, files[mirrorPath(pages.catalog)]],
+		[pages.index, files[mirrorPath(pages.index)]],
 	]);
 	if (files["pinned-capability-catalog.json"] !== undefined)
 		routes.set(
@@ -919,7 +951,7 @@ test("a 4 MiB malformed catalog entry and a flood of findings keep the report sm
 		subject: `/${at}.json${"y".repeat(5000)}`,
 		detail: "z".repeat(5000),
 	}));
-	const big = renderReport({ findings: flood, notCovered: [] }, [
+	const big = renderReport({ findings: flood }, [
 		...Array.from({ length: 5000 }, () => ({ url: "u".repeat(5000), reason: "r".repeat(5000) })),
 	]);
 	expect(big).toContain("**Drift: 5000 findings.**");

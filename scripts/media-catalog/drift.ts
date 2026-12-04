@@ -25,6 +25,7 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
@@ -44,7 +45,13 @@ const short = (digest: string) => `${digest.slice(0, 12)}…`;
 type SourceRecord = typeof sourceRecord;
 /** A page whose digest a reviewed state depends on. */
 export type WatchedPage = {
-	kind: "rest" | "poyo-model" | "toapis-descriptor" | "toapis-model-list" | "toapis-catalog";
+	kind:
+		| "rest"
+		| "poyo-model"
+		| "toapis-descriptor"
+		| "toapis-model-list"
+		| "toapis-catalog"
+		| "toapis-index";
 	url: string;
 	sha256: string;
 	note: string;
@@ -76,7 +83,6 @@ export type DriftResult = {
 	findings: Finding[];
 	/** Changes that cannot affect eligibility: reported, never failing. */
 	notices: Finding[];
-	notCovered: string[];
 	pinned: string;
 	pages: number;
 	specs: number;
@@ -90,13 +96,8 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"toapis-descriptor": "ToAPIs descriptor page",
 	"toapis-model-list": "ToAPIs model list",
 	"toapis-catalog": "ToAPIs public catalog",
+	"toapis-index": "ToAPIs docs index",
 };
-const notCoveredKinds: [WatchedPage["kind"], string][] = [
-	[
-		"toapis-descriptor",
-		"ToAPIs descriptor pages: no descriptor is recorded yet. Each descriptor that a later slice adds records its page digest.",
-	],
-];
 
 /** The baseline the repository records today. */
 export function committedBaseline(): Baseline {
@@ -220,15 +221,23 @@ export function committedBaseline(): Baseline {
 			].join("; "),
 		}),
 	);
-	// The ledger's ToAPIs model list and public catalog, as Markdown, at their recorded digests.
+	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at their
+	// recorded digests, then each descriptor's page at the digest it binds.
 	const { keyList, snapshot } = ledger.providers.toapis.sources;
-	const [list, catalog] = toapisPages.pages;
+	const { modelList, catalog, index } = toapisPages.pages;
 	const toapis: WatchedPage[] = [
-		{ ...list, kind: "toapis-model-list", url: `${keyList}.md` },
+		{ ...modelList, kind: "toapis-model-list", url: `${keyList}.md` },
 		{ ...catalog, kind: "toapis-catalog", url: `${snapshot}.md` },
+		{ ...index, kind: "toapis-index" },
+		...toapisDescriptorPages.map(
+			(page): WatchedPage => ({
+				kind: "toapis-descriptor",
+				url: `${page.url}.md`,
+				sha256: page.markdownSha256,
+				note: `descriptor: ${page.models.join(", ")}`,
+			}),
+		),
 	];
-	// ToAPIs descriptors (G10a, G11a) record no page digest yet, so none is watched, and the
-	// report says so.
 	return {
 		record: sourceRecord,
 		catalog: read(sourceRecord.catalog.file),
@@ -612,9 +621,6 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 		...(head && { head }),
 		findings,
 		notices,
-		notCovered: notCoveredKinds
-			.filter(([kind]) => !baseline.pages.some((page) => page.kind === kind))
-			.map(([, text]) => text),
 		pinned: record.catalog.revision,
 		pages: baseline.pages.length,
 		specs,
@@ -872,7 +878,7 @@ const bullets = <T>(list: T[], line: (item: T) => string, noun: string) => [
  * fetched source or an error goes through `untrusted`, and each list is capped.
  */
 export function renderReport(
-	result: Pick<DriftResult, "findings" | "notCovered"> & Partial<DriftResult>,
+	result: Pick<DriftResult, "findings"> & Partial<DriftResult>,
 	failures: { url: string; reason: string }[] = [],
 	mode: "drift" | "repin" = "drift",
 ) {
@@ -930,10 +936,6 @@ export function renderReport(
 				"sources",
 			),
 		);
-	if (result.notCovered.length) {
-		lines.push("", "### Not yet covered", "");
-		for (const text of result.notCovered) lines.push(`- ${text}`);
-	}
 	return `${lines.join("\n")}\n`;
 }
 
@@ -973,7 +975,6 @@ if (import.meta.main) {
 	const result = repinMode
 		? {
 				findings: repinCheck(baseline, readMirror(dir)),
-				notCovered: [],
 				pinned: baseline.record.catalog.revision,
 			}
 		: drift(baseline, readMirror(dir));

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { expectedImageType, offeredFormats } from "./formats";
-import { seedream55Page } from "./toapis/seedream-5.5";
+import { seedream55Nsfw, seedream55Page } from "./toapis/seedream-5.5";
 
 test("a row offers only its schema's formats that Gallery saves, verbatim and never gif", () => {
 	expect(offeredFormats({ values: ["png", "jpeg", "webp", "gif"], default: "png" })).toEqual({
@@ -59,7 +59,10 @@ test("Review's expected type follows the format the request sends, or is the pro
 
 test("the ToAPIs Seedream 5.5 page records its formats with the quote and page digest", () => {
 	expect(seedream55Page.models).toEqual(["doubao-seedream-5-5"]);
-	expect(seedream55Page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
+	expect(seedream55Page.accessed).toBe("2026-12-04");
+	expect(seedream55Page.markdownSha256).toBe(
+		"baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+	);
 	expect(seedream55Page.outputFormat.quote).toContain(
 		"Accepts `png` or `jpeg`, defaulting to `png`",
 	);
@@ -67,5 +70,15 @@ test("the ToAPIs Seedream 5.5 page records its formats with the quote and page d
 		state: "offered",
 		values: ["png", "jpeg"],
 		preselected: "png",
+	});
+});
+
+test("the re-bound Seedream 5.5 page declares disable_nsfw by eligibility and documents no fallback", () => {
+	expect(seedream55Nsfw).toEqual({
+		state: "declared",
+		field: "disable_nsfw",
+		line: 46,
+		quote: "`false`: Allow NSFW content generation (subject to account and regional eligibility)",
+		fallback: "not documented",
 	});
 });

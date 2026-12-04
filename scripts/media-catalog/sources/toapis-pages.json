@@ -1,14 +1,19 @@
 {
-	"accessed": "2026-11-28",
-	"note": "Markdown digests of the ToAPIs model list and public catalog the ledger records as sources.keyList and sources.snapshot, read anonymously on the access date. G2d first read both on 2026-11-27, and G9 re-read both on 2026-11-28 at the same digests. They are the drift baseline from those dates only: changes between the catalog's 2026-11-10 snapshot and 2026-11-27 are not verified by them, and G10a re-reads both pages.",
-	"pages": [
-		{
-			"sha256": "79dcc852d162a98b5a7b55624acdb8336490bc6775cb3334270ace083a20a8d0",
+	"accessed": "2026-12-04",
+	"note": "Markdown digests of the ToAPIs pages behind the ledger and every ToAPIs descriptor: the model list (sources.keyList), the public catalog (sources.snapshot) and the docs index, read anonymously on the access date. G10a re-read all three on 2026-12-04. The model list changed from G9's 79dcc852… (2026-11-28). The catalog changed from 99fa2168…: it is now checked on 2026-12-01, and it does not list gemini-3-pro-image-preview-vip, gemini-3.1-flash-image-preview-vip or gpt-4o-image. A second read the same day differs from the first (79a59244…) only by two added audio models, doubao-seed-audio-1-5 and doubao-seed-tts-3-0. The docs index is new to the baseline: it states the one origin, https://toapis.com/v1, that each descriptor's page also states.",
+	"pages": {
+		"modelList": {
+			"sha256": "d8289762f5971ab8d264b53f55389cf7e61f0ab670e719be5c0275cc3cb775a7",
 			"note": "the model-key inventory endpoint (sources.keyList)"
 		},
-		{
-			"sha256": "99fa2168afd97926ed4e0dcf2d313c6310ec9a55faeb6c60647dde2c56337002",
-			"note": "the public catalog snapshot dated 2026-11-10 (sources.snapshot)"
+		"catalog": {
+			"sha256": "5060d57c0a523d6d849d30b7c889b2ed8bb4c552bd0213139c5862d963559d46",
+			"note": "the public catalog checked on 2026-12-01 (sources.snapshot)"
+		},
+		"index": {
+			"url": "https://docs.toapis.com/docs/en.md",
+			"sha256": "0cc0d98eddce24f7ee8eb5ca0971eff0f7a1d52d7e5901f2edf4455db6f51449",
+			"note": "the docs index: one unified endpoint at https://toapis.com/v1"
 		}
-	]
+	}
 }
