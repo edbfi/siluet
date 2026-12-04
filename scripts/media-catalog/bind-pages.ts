@@ -1,10 +1,12 @@
 // bun scripts/media-catalog/bind-pages.ts <directory> <accessed>: binds the Poyo.ai model pages
-// that carry each text-to-video row's one-output evidence, and its frame operations' (G8). The
-// directory holds each fetched
+// that carry each text-to-video row's one-output evidence, and its frame operations' (G8) and
+// reference mode's (G8b). The directory holds each fetched
 // `https://poyo.ai/models/<slug>/llms.txt` body as `<slug>.txt`. For each page it records the
 // body's SHA-256, the verbatim Output Schema section per row and the `outputSchemaProblems()`
 // verdict in page-reviews.json beside the page's own hand-read note, and writes the rows' notes to
-// video-output-notes.json. A page whose body fails a condition is refused, never recorded.
+// video-output-notes.json. A page whose body fails a condition is refused, never recorded, unless
+// it is a held page (G8b): one whose example names no file is recorded with its problems and that
+// example, and writes no note.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,15 +48,19 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `tiny-fox-director-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
 	"wan-2-7-video": {
-		models: ["wan2.7-text-to-video", "wan2.7-image-to-video"],
+		models: ["wan2.7-text-to-video", "wan2.7-image-to-video", "wan2.7-reference-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `corporate-interview-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
 	"wan-3-0": {
-		models: ["wan3.0-text-to-video", "wan3.0-image-to-video"],
+		models: ["wan3.0-text-to-video", "wan3.0-image-to-video", "wan3.0-reference-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"wan-3-0-video-prime": {
-		models: ["wan3.0-prime-text-to-video", "wan3.0-prime-image-to-video"],
+		models: [
+			"wan3.0-prime-text-to-video",
+			"wan3.0-prime-image-to-video",
+			"wan3.0-prime-reference-to-video",
+		],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"flux-3": {
@@ -126,6 +132,16 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `image-to-video-4bf077a52907f1f1.mp4`, an image-to-video example that counts under the one model-level section; no text-mode sentence promises several outputs.",
 	},
 };
+/**
+ * Pages whose example names no file (G8b): recorded with their problems and that
+ * example, never as one-output evidence. Their reference keys are held (question 11).
+ */
+export const heldPages: Readonly<Record<string, ModelPage>> = {
+	"vidu-q4": {
+		models: ["vidu-q4"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one entry with an empty `file_url` and `file_type` `file`, so the example names no file and no container; held with question 11.",
+	},
+};
 export const modelPageUrl = (slug: string) => `https://poyo.ai/models/${slug}/llms.txt`;
 export const shapeQuote = "Completed media is in `data.files`.";
 /** The example response's one-item `files` array, as the section states it. */
@@ -135,8 +151,9 @@ export const filesQuote = (section: string) =>
 type Page = Record<string, unknown> & { url: string };
 
 /**
- * The operations a page binds for one model: its text-to-video and, from G8, its frame operations,
- * as the ledger lists them. A frame-only model ID (`wan3.0-image-to-video`) binds its frames alone.
+ * The operations a page binds for one model: its text-to-video, from G8 its frame operations and
+ * from G8b its reference-to-video, as the ledger lists them. A frame-only model ID
+ * (`wan3.0-image-to-video`) binds its frames alone, and a reference-only one its references.
  */
 export function pageOperationsOf(model: string): string[] {
 	const row = ledger.providers.poyo.rows.find(
@@ -144,8 +161,27 @@ export function pageOperationsOf(model: string): string[] {
 	);
 	if (!row) return ["text-to-video"];
 	return row.operations.filter(
-		(operation) => operation === "text-to-video" || isFrameOperation(operation),
+		(operation) =>
+			operation === "text-to-video" || isFrameOperation(operation) || operation === referenceMode,
 	);
+}
+
+const referenceMode = "reference-to-video";
+
+/** Each mode's Output Schema verdict a page records for the operations its rows take. */
+function verdicts(
+	body: string,
+	models: readonly string[],
+	operationsOf: (model: string) => readonly string[],
+) {
+	const operations = models.flatMap((model) => operationsOf(model));
+	return {
+		problems: outputSchemaProblems(body),
+		...(operations.some(isFrameOperation) && { frames: outputSchemaProblems(body, "frames") }),
+		...(operations.includes(referenceMode) && {
+			references: outputSchemaProblems(body, "reference"),
+		}),
+	};
 }
 
 /**
@@ -167,7 +203,6 @@ export function bindPage(
 		throw new Error(`${url} fails a one-output condition: ${problems.join("; ")}`);
 	const sha256 = createHash("sha256").update(body).digest("hex");
 	const section = outputSchemaSection(body) ?? "";
-	const framed = entry.models.some((model) => operationsOf(model).some(isFrameOperation));
 	return {
 		url,
 		sha256,
@@ -179,11 +214,54 @@ export function bindPage(
 				Object.fromEntries(operationsOf(model).map((operation) => [operation, section])),
 			]),
 		),
-		outputSchema: {
-			sha256,
-			problems,
-			...(framed && { frames: outputSchemaProblems(body, "frames") }),
-		},
+		outputSchema: { sha256, ...verdicts(body, entry.models, operationsOf) },
+		note: entry.note,
+	};
+}
+
+/** Whether the Output Schema's first example response holds one file whose URL is empty. */
+function namesNoFile(body: string) {
+	const example = /```json\n([\s\S]*?)```/.exec(outputSchemaSection(body) ?? "")?.[1];
+	try {
+		const files = example === undefined ? undefined : JSON.parse(example)?.data?.files;
+		return Array.isArray(files) && files.length === 1 && files[0]?.file_url === "";
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * A held page's review entry (G8b): the body's SHA-256, each mode's problems and, for each row's
+ * reference-to-video, the example `none`, with its hand-read note and no Output Schema section, so
+ * no one-output note binds it. A page whose example names a file is bound the ordinary way.
+ */
+export function bindHeldPage(
+	slug: string,
+	entry: ModelPage,
+	body: string,
+	accessed: string,
+	operationsOf: (model: string) => readonly string[] = pageOperationsOf,
+): Page {
+	const url = modelPageUrl(slug);
+	if (!namesNoFile(body))
+		throw new Error(`${url} names a file in its example: bind it, not hold it.`);
+	const sha256 = createHash("sha256").update(body).digest("hex");
+	return {
+		url,
+		sha256,
+		accessed,
+		silent: {},
+		examples: Object.fromEntries(
+			entry.models.map((model) => [
+				model,
+				Object.fromEntries(
+					operationsOf(model)
+						.filter((operation) => operation === referenceMode)
+						.map((operation) => [operation, "none"]),
+				),
+			]),
+		),
+		outputSchema: { sha256, ...verdicts(body, entry.models, operationsOf) },
 		note: entry.note,
 	};
 }
@@ -195,13 +273,7 @@ if (import.meta.main) {
 	const reviewsPath = new URL("./sources/page-reviews.json", import.meta.url);
 	const reviews = JSON.parse(readFileSync(reviewsPath, "utf8")) as { pages: Page[] };
 	const notes: unknown[] = [];
-	for (const [slug, entry] of Object.entries(modelPages)) {
-		const page = bindPage(
-			slug,
-			entry,
-			readFileSync(join(directory, `${slug}.txt`), "utf8"),
-			accessed,
-		);
+	const record = (page: Page) => {
 		const index = reviews.pages.findIndex((existing) => existing.url === page.url);
 		// A page read again at the same digest keeps the date it was first read.
 		if (index >= 0 && reviews.pages[index].sha256 === page.sha256)
@@ -211,6 +283,13 @@ if (import.meta.main) {
 		else
 			reviews.pages[index] =
 				reviews.pages[index].sha256 === page.sha256 ? { ...reviews.pages[index], ...page } : page;
+	};
+	const read = (slug: string) => readFileSync(join(directory, `${slug}.txt`), "utf8");
+	for (const [slug, entry] of Object.entries(heldPages))
+		record(bindHeldPage(slug, entry, read(slug), accessed));
+	for (const [slug, entry] of Object.entries(modelPages)) {
+		const page = bindPage(slug, entry, read(slug), accessed);
+		record(page);
 		const outputs = page.outputs as Record<string, Record<string, string>>;
 		const quote = filesQuote(Object.values(outputs[entry.models[0]])[0]);
 		// H3 Max's text keeps its shipped path; its frame operations derive (G8).
@@ -230,5 +309,7 @@ if (import.meta.main) {
 		new URL("../../src/lib/shared/media-catalog/video-output-notes.json", import.meta.url),
 		`${JSON.stringify(notes, null, "\t")}\n`,
 	);
-	console.log(`${Object.keys(modelPages).length} pages, ${notes.length} notes`);
+	console.log(
+		`${Object.keys(modelPages).length} pages, ${Object.keys(heldPages).length} held, ${notes.length} notes`,
+	);
 }

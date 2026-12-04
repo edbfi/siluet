@@ -45,6 +45,7 @@ import {
 	priceFormFor,
 	rateKeyFor,
 } from "../pricing/providers/poyo/forms";
+import { unpricedFor } from "../pricing/providers/poyo/unpriced";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
@@ -94,13 +95,15 @@ function followsOf(key: QueueKey, item: QueueField, catalog: string) {
 
 /**
  * The row the browser and the server read: without the fields only the deriver reads, and with
- * each tier field's verified cells (G16) and each follow value (G15), which sit outside the
- * contract digest.
+ * each tier field's verified cells (G16), each follow value (G15) and a video row's unknown-price
+ * reason (G8b), which sit outside the contract digest.
  */
 export function shippedRow({ schemas, references, ...built }: BuiltQueueRow): QueueRow {
 	const verified = verifiedTiers(built.key.model, built.key.operation, schemas.catalog);
+	const unpriced = built.save && unpricedFor(built.key.model, built.key.operation)?.reason;
 	const row = {
 		...built,
+		...(unpriced && { unpriced }),
 		fields: built.fields.map((item) => {
 			const follows = followsOf(built.key, item, schemas.catalog);
 			return {
@@ -257,9 +260,14 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
-	// On a video row's frame operation, a listed domain of one value is sent fixed, never offered
-	// (G8, ruling 5); text-to-video and image rows keep it as their one-value field.
-	if (row.media === "video" && isFrameOperation(operation) && values.length === 1 && !optional)
+	// On a video row's frame operation (G8) or reference mode (G8b), a listed domain of one
+	// value is sent fixed, never offered; text-to-video and image rows keep it as their one-value field.
+	if (
+		row.media === "video" &&
+		(isFrameOperation(operation) || operation === "reference-to-video") &&
+		values.length === 1 &&
+		!optional
+	)
 		return { fixed: values[0] };
 	// A documented custom range within Gallery's limit is offered once its class is qualified; one
 	// that crosses the limit stays one envelope item, and an undocumented one is never offered.
@@ -382,6 +390,26 @@ function tablePrice(row: BindingRow) {
 export const framesClass = "frames";
 /** The class that lets a queued frame operation's slots take local JPEG or PNG files (G8c). */
 export const localFramesClass = "local frames";
+/** The class a reference operation's inputs need: 1–10 ordered public URLs in its wire (G8b). */
+export const imageReferencesClass = "image references";
+
+/**
+ * Why a reference operation cannot queue, or null (G8b): a reference role no note quotes, the
+ * `image references` class not yet qualified, or no offered cell. A reference row has frame fields,
+ * so unlike a frame row an empty offer alone refuses it. Other operations take none of these.
+ */
+export function referenceRefusal(
+	row: DerivedRow,
+	operation: QueueOperation,
+	classes: readonly string[],
+	records?: FrameRecords,
+) {
+	if (operation !== "reference-to-video") return null;
+	if (!row.references) return "reference role not quoted";
+	if (!classes.includes(imageReferencesClass)) return unqualifiedClass(imageReferencesClass);
+	if (!videoCells(row, operation, records).offered.length) return "no offered cell";
+	return null;
+}
 
 /**
  * Why a frame operation cannot queue, before its references are read, or null (G8): a role its
@@ -431,7 +459,9 @@ export function queueRow(
 	if (output) return output;
 	const count = row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
-	const frame = frameRefusal(row, operation, classes, records);
+	const frame =
+		frameRefusal(row, operation, classes, records) ??
+		referenceRefusal(row, operation, classes, records);
 	if (frame) return frame;
 	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
 	// slots instead; any other operation sends its own references.
@@ -517,9 +547,10 @@ export function queueRow(
 							fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
 						),
 						...fixed,
-						...(length && {
-							image_urls: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
-						}),
+						...(length &&
+							references && {
+								[references.wire]: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
+							}),
 						...(extra && {
 							reference_image_urls: Array.from({ length: extra }, (_, index) =>
 								slotPlaceholder(length + index + 1),

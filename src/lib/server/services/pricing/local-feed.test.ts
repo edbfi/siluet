@@ -438,14 +438,19 @@ describe("the Poyo.ai price basis", () => {
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		// Every frame row G8 queues, and no other row, waits for that publish.
+		// Every frame row G8 queues and every priced reference row G8b queues, and no other row,
+		// waits for that publish.
 		expect(unquoted.sort()).toEqual(
 			derived
-				.filter(({ key }) => key.operation.includes("frame-to-video"))
+				.filter(
+					({ key }) =>
+						key.operation.includes("frame-to-video") || key.operation === "reference-to-video",
+				)
+				.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 				.map(({ key }) => `${key.model} ${key.operation}`)
 				.sort(),
 		);
-		expect(unquoted).toHaveLength(36);
+		expect(unquoted).toHaveLength(36 + 8);
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {

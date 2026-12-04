@@ -1,0 +1,319 @@
+// Poyo.ai image references in the built app (G8b): H3 Max's derived reference mode sits beside its
+// shipped text-to-video. The journey reviews two public reference links that nothing opens, queues
+// one request against offline provider fixtures, saves the one video automatically and reopens it
+// offline after a restart.
+import { rm } from "node:fs/promises";
+import { expect, type Page } from "@playwright/test";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { h3MaxShape } from "../fixtures/video/real-clips";
+import { startStudio } from "./built-studio";
+import { claimOwner, ownerRequest } from "./owner-session";
+import { seekThenPlay } from "./saved-video-playback";
+import { test } from "./studio-test";
+
+type Studio = Awaited<ReturnType<typeof startStudio>>;
+const task = "poyo_references_video_1";
+const resultUrl = "https://93.184.216.34/result/video?signature=references-private";
+const referenceHost = "references.example.com";
+const subject = `https://${referenceHost}/subject.png?X-Amz-Signature=subject-sentinel`;
+const style = `https://${referenceHost}/style.jpg?X-Amz-Signature=style-sentinel`;
+const secrets = [
+	"X-Amz-Signature",
+	"subject-sentinel",
+	"style-sentinel",
+	"subject.png",
+	"style.jpg",
+];
+
+/** Offline Poyo.ai fixtures: one acknowledged submit, a finished task, then the clip itself. */
+function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, sent: unknown[]) {
+	return startProviderFixtures(async (request, path) => {
+		if (path === "/poyo/submit") {
+			sent.push(await request.json());
+			return Response.json({ code: 200, data: { task_id: task, status: "not_started" } });
+		}
+		if (path === `/poyo/status/${task}`)
+			return Response.json({
+				code: 200,
+				data: {
+					task_id: task,
+					status: "finished",
+					files: [{ file_type: "video", file_url: resultUrl }],
+				},
+			});
+		if (path === "/media/video") return new Response(bytes);
+		return null;
+	});
+}
+
+async function signInWithPoyo(page: Page, server: Studio) {
+	const { origin } = server.origin;
+	await expect.poll(server.token).not.toBe("");
+	await claimOwner(page, server, crypto.randomUUID());
+	const response = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		headers: { origin, accept: "text/html" },
+		form: { provider: "poyo", key: providerFixtureKeys.poyo },
+	});
+	expect(response.ok()).toBe(true);
+}
+
+test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save and offline reopen", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	const browserReads: string[] = [];
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin, port } = server.origin;
+		await page.route("**/*", (route) => {
+			const url = route.request().url();
+			if (new URL(url).origin === origin) return route.continue();
+			browserReads.push(url);
+			return route.abort();
+		});
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video?model=h3-max`);
+		await expect(page.getByRole("heading", { name: "H3 Max · Poyo.ai" })).toBeVisible();
+		await expect(page.getByRole("radio", { name: "Create video" })).toBeChecked();
+		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("Image 1 walks through the scene of Image 2 at dusk");
+		const references = page.getByRole("group", { name: "Reference images" });
+		// The order is promised, so each slot names its prompt token.
+		const first = references.getByRole("textbox", {
+			name: "Reference image 1 · prompt name Image 1",
+		});
+		await first.fill(style);
+		// Add keeps focus on the list: on the new field.
+		await references.getByRole("button", { name: "Add a reference image" }).press("Enter");
+		const second = references.getByRole("textbox", {
+			name: "Reference image 2 · prompt name Image 2",
+		});
+		await expect(second).toBeFocused();
+		await second.fill(subject);
+		// Moving the second link up keeps focus on its moved slot's Move up control's neighbour.
+		await references.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
+		await expect(
+			references.getByRole("button", { name: "Move down reference image 1" }),
+		).toBeFocused();
+		await expect(first).toHaveValue(subject);
+		await expect(second).toHaveValue(style);
+		// A third link added and removed leaves focus on the list.
+		await references.getByRole("button", { name: "Add a reference image" }).press("Enter");
+		await references.getByRole("button", { name: "Remove reference image 3" }).press("Enter");
+		await expect(second).toBeFocused();
+		await expect(references.getByRole("textbox")).toHaveCount(2);
+		// Each link and the Review button name the link rule and the count line, which carries the
+		// list's own error.
+		const count = "Add 1 to 9 public image links, in the order to send them.";
+		const rule = "Public HTTP or HTTPS image URL. Siluet sends it to Poyo.ai exactly as entered";
+		for (const field of [first, second]) {
+			await expect(field).toHaveAccessibleDescription(new RegExp(rule));
+			await expect(field).toHaveAccessibleDescription(new RegExp(count));
+		}
+		const reviewButton = page.getByRole("button", { name: "Review request" });
+		await expect(reviewButton).toHaveAccessibleDescription(new RegExp(count));
+		await expect(reviewButton).toHaveAccessibleDescription(
+			new RegExp(`${rule}[^]*${rule}`.replaceAll(".", "\\.")),
+		);
+
+		// G15: references never set the shape. The ratio keeps the preselect, with no Match and no
+		// link line for the references.
+		await expect(page.getByRole("button", { name: /^Use / })).toHaveCount(0);
+		await expect(page.getByText("Siluet does not open links")).toHaveCount(0);
+		const tiers = page.getByRole("combobox", { name: "Resolution" });
+		// G16: the row starts on its largest offered tier.
+		await expect(tiers).toHaveValue("1080p");
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+		await tiers.selectOption("768p");
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+
+		const reviewResponse = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === "/video/review",
+		);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const reviewText = await (await reviewResponse).text();
+		for (const secret of secrets) expect(reviewText).not.toContain(secret);
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+		).toHaveText([`Reference image 1 · ${referenceHost}`, `Reference image 2 · ${referenceHost}`]);
+		await expect(
+			review.getByText("At 768p and 16:9, Siluet expects a 1365 × 768 clip"),
+		).toBeVisible();
+		await expect(review.getByText("Poyo.ai uses the references in this order.")).toBeVisible();
+		await expect(
+			review.getByText("H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9"),
+		).toBeVisible();
+		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+		await expect(
+			review.getByText("H3 Max bills reference tokens that Poyo.ai computes on its server"),
+		).toBeVisible();
+		await review
+			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.check();
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(
+			article.getByText("Reference image 1 · Reference image 2", { exact: true }),
+		).toBeVisible();
+		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		const jobsHtml = await page.content();
+		for (const secret of secrets) expect(jobsHtml).not.toContain(secret);
+		// The server's own output (its diagnostics) names no reference link either.
+		for (const secret of secrets) expect(server.diagnostics()).not.toContain(secret);
+		const open = article.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 20_000 });
+		await open.press("Enter");
+		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
+		const path = new URL(page.url()).pathname;
+		await server.stop();
+		server = await startStudio(directory, port, false, fixture.env);
+		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+			headers: { origin, accept: "text/html" },
+			form: { provider: "poyo" },
+		});
+		await page.goto(origin + path);
+		const video = page.getByLabel("Saved video playback");
+		await expect(video).toBeVisible();
+		await seekThenPlay(page, video);
+		expect(
+			await (await ownerRequest(page).get(`${origin + path}/media?download=1`)).body(),
+		).toEqual(Buffer.from(bytes));
+		// One POST with the references in their chosen order and an explicit ratio; nothing read a
+		// reference host.
+		expect(sent).toEqual([
+			{
+				model: "h3-max",
+				input: {
+					prompt: "Image 1 walks through the scene of Image 2 at dusk",
+					aspect_ratio: "16:9",
+					duration: 5,
+					resolution: "768p",
+					reference_image_urls: [subject, style],
+					enable_safety_checker: false,
+				},
+			},
+		]);
+		expect(fixture.requests.filter((request) => request.path === "/poyo/submit")).toHaveLength(1);
+		expect(browserReads.filter((url) => url.includes(referenceHost))).toEqual([]);
+		expect(fixture.requests.some((request) => request.path.includes("subject.png"))).toBe(false);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", async ({ page }) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan2.7-reference-to-video");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("A product reveal with the reference object on a turntable");
+		const references = page.getByRole("group", { name: "Reference images" });
+		// No source promises Wan 2.7's order or names its references: no prompt token per slot.
+		await references.getByRole("textbox", { name: "Reference image 1" }).fill(subject);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByRole("list", { name: "Reference images" }).getByRole("listitem"),
+		).toHaveText([`Reference image 1 · ${referenceHost}`]);
+		await expect(
+			review.getByText(
+				"Siluet sends the references in this order. Poyo.ai does not say whether order matters for this model.",
+			),
+		).toBeVisible();
+		await review.getByRole("checkbox", { name: /^I accept the / }).check();
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByText("Reference image 1", { exact: true })).toBeVisible();
+		await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(sent).toHaveLength(1);
+		const input = (sent[0] as { input: Record<string, unknown> }).input;
+		expect(input).toMatchObject({
+			reference_image_urls: [subject],
+			resolution: "1080p",
+			enable_safety_checker: false,
+		});
+		expect(input.image_urls).toBeUndefined();
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("Seedance 2.5 Flash reference-to-video after the D4 acknowledgement: no filtering field, Save", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("seedance-2.5-flash");
+		await page.getByRole("radio", { name: "Guide with reference images" }).check();
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("@Image1 is a ginger cat walking through the bookstore in @Image2");
+		const references = page.getByRole("group", { name: "Reference images" });
+		await references
+			.getByRole("textbox", { name: "Reference image 1 · prompt name @Image1" })
+			.fill(subject);
+		await references.getByRole("button", { name: "Add a reference image" }).press("Enter");
+		await references
+			.getByRole("textbox", { name: "Reference image 2 · prompt name @Image2" })
+			.fill(style);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(review.getByRole("list", { name: "Reference images" })).toBeVisible();
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await review.getByRole("checkbox", { name: /^I accept the / }).check();
+		// The closed-absent row queues only with its own acknowledgement.
+		await expect(queue).toBeDisabled();
+		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article.getByRole("link", { name: "Open saved video" })).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(sent).toHaveLength(1);
+		const input = (sent[0] as { input: Record<string, unknown> }).input;
+		expect(input.reference_image_urls).toEqual([subject, style]);
+		expect(input.enable_safety_checker).toBeUndefined();
+		expect(input.image_urls).toBeUndefined();
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});

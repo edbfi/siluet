@@ -74,6 +74,11 @@ import {
 	type InputFollowing,
 	inputFollowing,
 } from "../../src/lib/shared/video-studio/frames";
+import {
+	hintToken,
+	type ReferenceHint,
+	referenceOperations,
+} from "../../src/lib/shared/video-studio/poyo-references";
 import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
@@ -183,15 +188,19 @@ export type Combination = {
 /**
  * How a reference edit sends its ordered `image_urls`: 1 to the documented maximum, at most 10
  * (an undocumented maximum keeps Siluet's cap). Order is promised only where a reviewed quote
- * says so on each source; otherwise Review states the caveat.
+ * says so on each source; otherwise Review states the caveat. A video reference mode (G8b) sends
+ * `reference_image_urls`, 1 to the smaller of its documented maximum and 10, with its order
+ * promised where a bound quote says so and the prompt's naming hint where one is quoted.
  */
 export type References = {
-	wire: "image_urls";
+	wire: "image_urls" | "reference_image_urls";
 	min: number;
 	max: number;
 	/** The documented maximum: a `maxItems` or a bound reference note, or null when undocumented. */
 	documentedMax: number | null;
 	order: { promised: true; quote: string } | { caveat: true };
+	/** How the prompt names the references, as a bound quote gives it (G8b). */
+	hint?: ReferenceHint;
 };
 /**
  * A second-role input an edit sends beside its references (G6b): Ideogram's `reference_image_urls`,
@@ -383,11 +392,12 @@ function disputedQuotes(
 
 /**
  * The field sets one operation's minimal request tries: text-to-video its required inputs and the
- * prompt, text-to-image its required inputs, an edit or background removal its references too, and
- * a frame mode its prompt alone and with each media input.
- * An operation no landed slice maps tries the required inputs alone and with each media input.
+ * prompt, text-to-image its required inputs, an edit or background removal its references too, a
+ * frame mode its prompt alone and with each media input, and a reference mode (G8b) its prompt and
+ * its reference wire. An operation no landed slice maps tries the required inputs alone and with
+ * each media input.
  */
-function minimalAttempts(
+export function minimalAttempts(
 	operation: string,
 	required: string[],
 	inputs: string[],
@@ -400,6 +410,12 @@ function minimalAttempts(
 	if (isFrameOperation(operation)) {
 		const base = Object.hasOwn(properties, "prompt") ? [...required, "prompt"] : required;
 		return [base, ...inputs.map((input) => [...base, input])];
+	}
+	if (referenceOperations.includes(operation)) {
+		const wire = inputs.includes("reference_image_urls") ? "reference_image_urls" : "image_urls";
+		return [
+			[...new Set([...required, ...(Object.hasOwn(properties, "prompt") ? ["prompt"] : []), wire])],
+		];
 	}
 	if (
 		(operation === "reference-image-edit" || operation === "image-background-removal") &&
@@ -452,6 +468,8 @@ export type OutputSchemaVerdict = {
 	readonly problems: readonly string[];
 	/** The frame modes' verdict, recorded where the page's rows take frame operations (G8). */
 	readonly frames?: readonly string[];
+	/** Reference mode's verdict, recorded where the page's rows take reference-to-video (G8b). */
+	readonly references?: readonly string[];
 };
 
 /** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
@@ -512,6 +530,13 @@ export type RowSources = {
 				following?: Readonly<Record<string, string>>;
 				/** Per model and operation, the page's frame-mode example that sends a ratio (G8). */
 				ratios?: PageConstraints;
+				/** Per model and wire, the page's words a video reference note quotes (G8b). */
+				references?: PageConstraints;
+				/**
+				 * Per model and operation, a held page's example container (G8b): `none` where its
+				 * example names no file. No one-output note binds a held page.
+				 */
+				examples?: PageConstraints;
 			}
 		>
 	>;
@@ -543,6 +568,8 @@ export const pinned: RowSources = {
 				roles: (("roles" in page && page.roles) || {}) as PageConstraints,
 				following: (("following" in page && page.following) || {}) as Record<string, string>,
 				ratios: (("ratios" in page && page.ratios) || {}) as PageConstraints,
+				references: (("references" in page && page.references) || {}) as PageConstraints,
+				examples: (("examples" in page && page.examples) || {}) as PageConstraints,
 				...("outputSchema" in page && { outputSchema: page.outputSchema as OutputSchemaVerdict }),
 			},
 		]),
@@ -565,9 +592,9 @@ const releasedPairs = new Set<string>(
 const queueing = new Set(queueingD4);
 /**
  * The operations whose output count derive evaluates: text-to-image, reference edits,
- * text-to-video (G7) and the frame operations (G8) on a queueing D4 state (closed-absent since
- * G6), and background removal whatever its D4 state. Mask edits, image sets, SVG, GIF and the other
- * video modes wait for their own slices.
+ * text-to-video (G7), the frame operations (G8) and reference-to-video (G8b) on a queueing D4 state
+ * (closed-absent since G6), and background removal whatever its D4 state. Mask edits, image sets,
+ * SVG, GIF and the other video modes wait for their own slices.
  */
 function evaluatesOutput(operation: string, d4: string) {
 	if (operation === "image-background-removal") return true;
@@ -575,6 +602,7 @@ function evaluatesOutput(operation: string, d4: string) {
 		(operation === "text-to-image" ||
 			operation === "reference-image-edit" ||
 			operation === "text-to-video" ||
+			operation === "reference-to-video" ||
 			isFrameOperation(operation)) &&
 		queueing.has(d4)
 	);
@@ -671,10 +699,14 @@ function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages
 	const verdict = page?.outputSchema;
 	if (!verdict || verdict.sha256 !== page.sha256)
 		return "the page's Output Schema is not checked at its pinned hash";
-	// The frame modes read their own prose (G8).
+	// The frame modes read their own prose (G8), and so does reference mode (G8b).
 	if (isFrameOperation(note.operation)) {
 		if (!verdict.frames) return "the page's frame-mode prose is not checked";
 		return verdict.problems[0] ?? verdict.frames[0] ?? null;
+	}
+	if (note.operation === "reference-to-video") {
+		if (!verdict.references) return "the page's reference-mode prose is not checked";
+		return verdict.problems[0] ?? verdict.references[0] ?? null;
 	}
 	return verdict.problems[0] ?? null;
 }
@@ -1030,6 +1062,14 @@ export function deriveRow(
 			if (note?.expected) expected[operation] = note.expected;
 			const container = note && exampleContainer(note);
 			if (container) examples[operation] = container;
+			// A held page's example names no file (G8b): its reference key records that, with no count.
+			const held =
+				operation === "reference-to-video"
+					? Object.values(sources.pages ?? {}).find(
+							(page) => typeof page.examples?.[model]?.[operation] === "string",
+						)?.examples?.[model]?.[operation]
+					: undefined;
+			if (held && !container) examples[operation] = held;
 			if (accepts) counts[operation] = 1;
 			else if (note) counts[operation] = null;
 			else
@@ -1056,22 +1096,23 @@ export function deriveRow(
 			].map((rule) => [canonicalJson(rule), rule]),
 		).values(),
 	];
+	const sides = bindings.map(({ schema, sha256: digest, source }) => ({
+		schema,
+		digest: digest as string,
+		source,
+	}));
 	const references =
 		row.media === "image" &&
 		(row.operations.includes("reference-image-edit") ||
 			row.operations.includes("image-background-removal")) &&
 		inputs.includes("image_urls")
-			? referencesOf(
-					model,
-					row.operations,
-					bindings.map(({ schema, sha256: digest, source }) => ({
-						schema,
-						digest: digest as string,
-						source,
-					})),
-					sources.referenceNotes ?? [],
-				)
-			: undefined;
+			? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages)
+			: // A video reference mode's references, where a reviewed note types them (G8b).
+				row.media === "video" &&
+					row.operations.some((operation) => referenceOperations.includes(operation)) &&
+					inputs.includes("reference_image_urls")
+				? referencesOf(model, row.operations, sides, sources.referenceNotes ?? [], pages, true)
+				: undefined;
 	const guides =
 		row.media === "image" &&
 		row.operations.includes("reference-image-edit") &&
@@ -1123,12 +1164,46 @@ export function deriveRow(
 }
 
 /**
- * Whether a frame record still stands where it was read (G8): a page's words in its review at the
- * pinned digest (`following`, or `ratios` per operation for an explicit-ratio example, which must
- * send non-empty `image_urls` with `aspect_ratio`), or a field's description in the row's catalog or
- * REST schema at that schema's digest. A stale record would widen a row beyond its evidence.
+ * Whether an example request sends non-empty media on a wire and an explicit `W:H` `aspect_ratio`,
+ * in JSON or YAML, and names only the record's own model, each on the excerpt's one line for it
+ * (G8b, rule (b)).
  */
-function frameRecordBinds(
+function exampleSends(excerpt: string, wire: "image_urls" | "reference_image_urls", model: string) {
+	const text = excerpt.replace(/\r\n/g, "\n");
+	const lines = text.split("\n");
+	// The wire, `aspect_ratio` and `model` each appear on exactly one line of the excerpt, so
+	// another block or prose cannot lend the example its media, its ratio or its model.
+	const once = (key: RegExp) => lines.filter((line) => key.test(line)).length === 1;
+	const media =
+		once(new RegExp(`(^|[^\\w])${wire}\\b`)) &&
+		(new RegExp(`(^|\\n)\\s*"${wire}": \\[\\s*"`).test(text) ||
+			new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text));
+	// An explicit `W:H` ratio only: `auto` or `adaptive` leaves the output shape to the provider.
+	// In YAML only a `#` after whitespace starts a comment; `9:16#x` is one plain string.
+	const ratioLines = lines.filter((line) => line.includes("aspect_ratio"));
+	const ratio =
+		ratioLines.length === 1 &&
+		(/^\s*"aspect_ratio": "[1-9]\d*:[1-9]\d*",?[ \t]*$/.test(ratioLines[0]) ||
+			/^\s*aspect_ratio: (['"]?)[1-9]\d*:[1-9]\d*\1(?:[ \t]+#.*|[ \t]*)$/.test(ratioLines[0]));
+	const named = [...text.matchAll(/(?:"model": "|(?:^|\n)\s*model: )([^"\n]+)/g)].map((match) =>
+		match[1].trim(),
+	);
+	return media && ratio && named.length === 1 && named[0] === model;
+}
+
+/** A reference mode's prose must name reference mode (G8b, rule (a)). */
+const namesReferenceMode = (quote: string) => /reference/i.test(quote);
+
+/**
+ * Whether a frame record still stands where it was read (G8): a page's words in its review at the
+ * pinned digest (`following`, or `ratios` per operation for an explicit-ratio record), or a field's
+ * description in the row's catalog or REST schema at that schema's digest. An explicit-ratio
+ * `example` must send non-empty media (`image_urls` for frames, `reference_image_urls` for a
+ * reference mode) with an explicit `W:H` `aspect_ratio` (never `auto` or `adaptive`) on the
+ * excerpt's only `aspect_ratio` line, in JSON or YAML, and name its own model; a reference mode's
+ * `prose` must name reference mode (G8b). A stale record would widen a row beyond its evidence.
+ */
+export function frameRecordBinds(
 	record: InputFollowing | ExplicitRatio,
 	explicit: boolean,
 	rows: readonly DerivedRow[],
@@ -1138,18 +1213,19 @@ function frameRecordBinds(
 	const row = rows.find(({ model }) => model === record.model);
 	if (!row || !record.operations.every((operation) => row.operations.includes(operation)))
 		return false;
+	const rule = "rule" in record ? record.rule : undefined;
+	const reference = record.operations.some((operation) => referenceOperations.includes(operation));
+	if (reference && rule === "prose" && !namesReferenceMode(source.quote ?? "")) return false;
 	if (source.kind === "page") {
 		const page = pages[source.url];
 		if (page?.sha256 !== source.sha256) return false;
 		if (!explicit) return !!page.following?.[record.model]?.includes(source.quote);
 		return record.operations.every((operation) => {
 			const text = page.ratios?.[record.model]?.[operation];
-			return (
-				typeof text === "string" &&
-				text.includes(source.quote) &&
-				/"image_urls": \[\s*"/.test(text) &&
-				/"aspect_ratio": "/.test(text)
-			);
+			if (typeof text !== "string" || !text.includes(source.quote)) return false;
+			if (rule === "prose") return true;
+			const wire = referenceOperations.includes(operation) ? "reference_image_urls" : "image_urls";
+			return exampleSends(text, wire, record.model);
 		});
 	}
 	const digest = source.source === "catalog" ? row.catalog : row.rest;
@@ -1273,7 +1349,10 @@ function guidesOf(
 	};
 }
 
-/** A reference note binds when its source, digest, model and operation are this row's. */
+/**
+ * A reference note binds when its source, digest, model and operation are this row's: an edit's
+ * `image_urls`, or a video reference mode's `reference_image_urls` (G8b).
+ */
 const binds = (
 	note: ReferenceNote,
 	row: {
@@ -1285,19 +1364,40 @@ const binds = (
 ) =>
 	note.model === row.model &&
 	row.operations.includes(note.operation) &&
-	note.operation === "reference-image-edit" &&
+	(note.operation === "reference-image-edit"
+		? (note.wire ?? "image_urls") === "image_urls"
+		: referenceOperations.includes(note.operation) && note.wire === "reference_image_urls") &&
 	note.schemaSha256 === (note.source === "catalog" ? row.catalog : row.rest);
 
+/** Whether a video note's page quote stands in its page's `references` review at its digest. */
+const pageBinds = (note: ReferenceNote, pages: NonNullable<RowSources["pages"]>) => {
+	if (!note.page) return true;
+	const page = pages[note.page.url];
+	const text = page?.references?.[note.model]?.[note.wire ?? "image_urls"];
+	return (
+		page?.sha256 === note.page.sha256 &&
+		typeof text === "string" &&
+		!!note.page.quote &&
+		text.includes(note.page.quote)
+	);
+};
+
 /**
- * One edit row's references: the documented maximum from `maxItems` or a bound note, the offered
- * range within Siluet's cap, and order only where each source carries a bound order quote.
+ * One row's references: the documented maximum from `maxItems` or a bound note, the offered range
+ * within Siluet's cap, and order only where each source carries a bound order quote. A video
+ * reference mode (G8b) reads `reference_image_urls` and needs a bound note, without which it has
+ * none; it offers at most 10, so a documented maximum above Siluet's 16 stored image positions
+ * still derives, and its order is promised where any bound note promises it.
  */
 function referencesOf(
 	model: string,
 	operations: readonly string[],
 	sides: readonly { schema: Schema; digest: string; source: "catalog" | "rest" }[],
 	notes: readonly ReferenceNote[],
-): References {
+	pages: NonNullable<RowSources["pages"]>,
+	video = false,
+): References | undefined {
+	const wire = video ? "reference_image_urls" : "image_urls";
 	const digest = (source: "catalog" | "rest") =>
 		sides.find((side) => side.source === source)?.digest ?? null;
 	const row = {
@@ -1306,18 +1406,25 @@ function referencesOf(
 		catalog: digest("catalog"),
 		rest: digest("rest"),
 	};
-	const bound = notes.filter((note) => binds(note, row));
-	for (const note of bound)
-		quoted(
-			note.quote,
-			ownDeclaration(
-				sides.find((side) => side.source === note.source)?.schema ?? null,
-				"image_urls",
-			),
-			`The ${model} reference note`,
-		);
+	const bound = notes.filter((note) => binds(note, row) && (note.wire ?? "image_urls") === wire);
+	if (video && !bound.length) return undefined;
+	for (const note of bound) {
+		const name = `The ${model} reference note`;
+		const schema = sides.find((side) => side.source === note.source)?.schema ?? null;
+		const declaration = ownDeclaration(schema, note.quoteAt ?? wire);
+		// Only a note whose schema describes the wire not at all binds by its page alone.
+		if (note.quote || !note.page || typeof declaration?.description === "string")
+			quoted(note.quote, declaration, name);
+		if (!pageBinds(note, pages))
+			throw new Error(`${name} quotes page text its pinned review lacks.`);
+		if (note.hint) {
+			const token = hintToken(note.hint, 1);
+			if (![note.quote, note.page?.quote].some((quote) => quote?.includes(token)))
+				throw new Error(`${name}'s hint ${token} stands in no bound quote.`);
+		}
+	}
 	const declarations = sides
-		.map(({ schema }) => ownDeclaration(schema, "image_urls"))
+		.map(({ schema }) => ownDeclaration(schema, wire))
 		.filter((declaration): declaration is Schema => !!declaration);
 	const numbers = (key: "minItems" | "maxItems") =>
 		declarations
@@ -1328,6 +1435,22 @@ function referencesOf(
 		...bound.flatMap((note) => (note.documentedMax === undefined ? [] : [note.documentedMax])),
 	];
 	const documentedMax = documented.length ? Math.min(...documented) : null;
+	const min = Math.max(1, ...numbers("minItems"));
+	if (video) {
+		// A video row offers at most Siluet's 10 (G8b); coverage counts the rest as its tail.
+		const promise = bound.find((note) => note.order);
+		const hint = bound.find((note) => note.hint)?.hint;
+		return {
+			wire,
+			min,
+			max: Math.min(documentedMax ?? referenceCap, referenceCap),
+			documentedMax,
+			order: promise
+				? { promised: true, quote: promise.page?.quote ?? promise.quote }
+				: { caveat: true },
+			...(hint && { hint }),
+		};
+	}
 	if (documentedMax !== null && documentedMax > maxReferenceSlots)
 		throw new Error(
 			`${model} documents up to ${documentedMax} references, above the ${maxReferenceSlots} Siluet stores.`,
@@ -1337,8 +1460,8 @@ function referencesOf(
 	);
 	const promised = ordered.length > 0 && ordered.every((note) => !!note);
 	return {
-		wire: "image_urls",
-		min: Math.max(1, ...numbers("minItems")),
+		wire,
+		min,
 		// A documented maximum is offered whole (G6b); an undocumented one keeps Siluet's cap.
 		max: documentedMax ?? referenceCap,
 		documentedMax,
@@ -1353,7 +1476,7 @@ const qualifier = /\bonly\b|also supports|supports up to/i;
  * Slices that have landed. A disposition still waiting for one is unresolved: the slice owned the
  * operation it qualifies and had to resolve it there.
  */
-const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7", "G8"]);
+const landedSlices = new Set(["G4", "G5", "G6", "G6b", "G7", "G8", "G8b"]);
 
 /** Each description at any depth of a schema, with its path. */
 function descriptions(schema: unknown, path: string[] = []): [string, string][] {
@@ -1722,7 +1845,10 @@ export function staleBindings(
 			.map((entry) => `${entry.id} (disposition)`),
 		...notes
 			.filter((note) => !rows.some((row) => binds(note, row)))
-			.map((note) => `${note.model} image_urls (${note.source} note)`),
+			.map((note) => `${note.model} ${note.wire ?? "image_urls"} (${note.source} note)`),
+		...notes
+			.filter((note) => note.page && !pageBinds(note, pages))
+			.map((note) => `${note.model} ${note.wire ?? "image_urls"} (page ${note.page?.url})`),
 		...roleNotes
 			.filter((note) => !rows.some((row) => roleBinds(note, row, pages)))
 			.map((note) => `${note.model} ${note.wire} (${note.source} role note)`),

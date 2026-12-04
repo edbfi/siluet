@@ -90,6 +90,18 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "wan2.5-text-to-video-generate",
 		evidence: { d4: "open-absent" },
 	},
+	{
+		// 1–9 ordered public URLs in `reference_image_urls` on Poyo.ai video (G8b); local files are G8d's.
+		key: {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "reference-to-video",
+		},
+		classes: ["image references"],
+		profile: "h3-max-references",
+		evidence: { d4: "declared" },
+	},
 	// Public-URL starting and ending frames on Poyo.ai video (G8): H3 Max's text keeps its
 	// descriptor, and its frame operations derive.
 	...(

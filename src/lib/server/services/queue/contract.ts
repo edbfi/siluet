@@ -1,6 +1,10 @@
 // The recoverable contract a claimed Poyo.ai job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
-import { type SlotSources, validSources } from "../../../shared/image-studio/references";
+import {
+	referenceCap,
+	type SlotSources,
+	validSources,
+} from "../../../shared/image-studio/references";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
@@ -63,14 +67,16 @@ export function contractSources(contract: string | null, total: number | null) {
 /**
  * The contract JSON for one derived video claim, bound to its queue row's contract digest. A frame
  * claim also stores its frames' roles (G8), and a local-frame claim whose file fills more than one
- * frame stores the share map last (G8c), `{"2": 1}`, so Jobs names each frame after a restart;
- * older contracts read unchanged.
+ * frame stores the share map last (G8c), `{"2": 1}`, so Jobs names each frame after a restart; a
+ * reference claim stores how many references it sent after the frames (G8b). Older contracts read
+ * unchanged.
  */
 export function videoJobContract(
 	operationKey: OperationKey,
 	rowDigest: string,
 	frames?: readonly FrameRole[],
 	shared?: Readonly<Record<string, number>>,
+	references?: number,
 ) {
 	return JSON.stringify({
 		v: 1,
@@ -81,8 +87,24 @@ export function videoJobContract(
 		statusRoute,
 		result: { envelope: poyoVideoAdapter, responseModel: "none" },
 		...(frames?.length && { frames }),
+		...(references && { references }),
 		...(shared && Object.keys(shared).length && { shared }),
 	});
+}
+
+/** How many references a stored video contract sent (G8b), or undefined, never throwing. */
+export function contractReferences(contract: string | null): number | undefined {
+	if (contract === null) return undefined;
+	try {
+		const references = (JSON.parse(contract) as { references?: unknown } | null)?.references;
+		return Number.isSafeInteger(references) &&
+			(references as number) >= 1 &&
+			(references as number) <= referenceCap
+			? (references as number)
+			: undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** The frame roles a stored video contract holds, or undefined, never throwing. */

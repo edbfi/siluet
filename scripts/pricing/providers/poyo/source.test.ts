@@ -634,6 +634,16 @@ const g8Rates: Record<string, unknown> = {
 				["gemini-omni-1.2-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["seedance-1.5-pro", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["seedance-2-fast", ["first-frame-to-video", "first-and-last-frame-to-video"]],
+				// G8b T6: the declared and open-absent reference rows bill as their text-to-video does.
+				["happy-horse", ["reference-to-video"]],
+				["happy-horse-1.1", ["reference-to-video"]],
+				["seedance-2-fast", ["reference-to-video"]],
+				["wan2.7-reference-to-video", ["reference-to-video"], "wan2.7-text-to-video"],
+				// G8b T7: the closed-absent reference rows.
+				["gemini-omni-1.1-flash", ["reference-to-video"]],
+				["gemini-omni-1.2-flash", ["reference-to-video"]],
+				["kling-4.0-flash", ["reference-to-video"]],
+				["seedance-2.5-flash", ["reference-to-video"]],
 			] as [string, string[], string?][]
 		).flatMap(([model, operations, sibling = model]) =>
 			operations.map((operation) => [
@@ -665,6 +675,10 @@ const unknownForGood: readonly DerivedOperation[] = [
 		"mai-image-2.7",
 		"mai-image-2.7-flash",
 	].map((model): DerivedOperation => ({ model, operation: "reference-image-edit" })),
+	// G8b: H3 Max's reference tokens are computed on Poyo.ai's server, until it publishes how, and
+	// Grok states no formula for its reference images.
+	{ model: "h3-max", operation: "reference-to-video" },
+	{ model: "grok-imagine-video-1.5", operation: "reference-to-video" },
 ];
 const namedGap = ({ model, operation }: DerivedOperation): [string, string] => {
 	const disposition = unpricedFor(model, operation);
@@ -880,9 +894,10 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 91 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		expect(formOperations).toHaveLength(91);
-		expect(new Set(formKeys).size).toBe(91);
+	test("each of the 99 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		// G8b T6 and T7 add four reference-to-video forms each.
+		expect(formOperations).toHaveLength(99);
+		expect(new Set(formKeys).size).toBe(99);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1207,6 +1222,8 @@ describe("reviewed price forms", () => {
 			"gpt-image-2.6-sunburst",
 			"grok-imagine-video-1.5",
 			"happy-horse",
+			// G8b T6: its reference-to-video form keeps the same page.
+			"happy-horse",
 			"veo3.1-fast-official",
 			"veo3.1-quality-official",
 			"wan2.5-text-to-video",
@@ -1221,8 +1238,8 @@ describe("reviewed price forms", () => {
 		}
 	});
 
-	test("each of the 12 queued operations left unpriced reports its named disposition", async () => {
-		expect(unknownForGood).toHaveLength(12);
+	test("each of the 14 queued operations left unpriced reports its named disposition", async () => {
+		expect(unknownForGood).toHaveLength(14);
 		const gaps = await gapsOf(entriesOf(unknownForGood), unknownForGood);
 		expect(gaps).toEqual(unknownForGood.map(namedGap));
 	});

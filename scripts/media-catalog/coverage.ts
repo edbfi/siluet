@@ -12,6 +12,7 @@ import {
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
+import { referenceOperations } from "../../src/lib/shared/video-studio/poyo-references";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
 	type DerivedOption,
@@ -268,9 +269,14 @@ export function optionObligations(
 	const base = { ...key, slice, option: option.field };
 	const domain = narrowedDomain(row, option, key.operation);
 	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
-	// a video row's frame operation, so is any listed domain of one value (G8, ruling 5).
+	// a video row's frame operation (G8) or reference mode (G8b), so is any listed domain
+	// of one value.
 	if (option.kind === "boolean" && domain.values?.length === 1) return [];
-	if (row.media === "video" && isFrameOperation(key.operation) && domain.values?.length === 1)
+	if (
+		row.media === "video" &&
+		(isFrameOperation(key.operation) || key.operation === "reference-to-video") &&
+		domain.values?.length === 1
+	)
 		return [];
 	const disputed: CoverageItem[] = disputedTails(option).map(({ values }) => ({
 		...base,
@@ -471,6 +477,91 @@ export function cellItems(
 /** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
 export const elementsFamily = p3("character and object elements");
 
+/** More than 10 video references: the documented tail above Siluet's offer (G8b). */
+const manyVideoReferences = p3("more than 10 video references");
+/** Video and audio references, which G8b never sends. */
+const mediaReferences = p3("video or audio references");
+const fileReferences = q("file and webpage references (accepted types, who fetches)");
+
+/**
+ * Reference modes that also document a start frame beside their references (G8b), each
+ * with the words of its catalog `image_urls` description. G8b sends no frame beside references, so
+ * each is one Phase 3 item.
+ */
+export const framesWithReferences: Readonly<Record<string, string>> = {
+	"kling-4.0": "Reference generation allows only one first frame",
+	"kling-4.0-flash": "Start frame for image-to-video or reference generation.",
+	...Object.fromEntries(
+		["kling-o3/4K", "kling-o3/pro", "kling-o3/standard"].map((model) => [
+			model,
+			"In `reference-to-video`, `image_urls[0]` and `image_urls[1]` are used as optional `start_image_url` and `end_image_url` anchors",
+		]),
+	),
+};
+
+/**
+ * A video reference key's media inputs (G8b): one count item on its reference wire, its
+ * whole range while the key is pending and only its tail once covered; video and audio references
+ * (Phase 3); Omni Flash's source video (Phase 3); Wan 3.0's file and webpage references (question);
+ * and a start frame documented beside references (Phase 3).
+ */
+function referenceObligations(
+	key: Key & { verified: boolean },
+	row: DerivedRow,
+	slice: string,
+	covered: "verified" | "contract-covered" | null,
+): CoverageItem[] {
+	const items: CoverageItem[] = [];
+	const { references } = row;
+	const wire =
+		references?.wire ??
+		(row.inputs.includes("reference_image_urls") ? "reference_image_urls" : "image_urls");
+	const base = { ...key, slice, option: wire };
+	if (!references) items.push({ ...base, state: "pending", reason: "reference role not quoted" });
+	else if (!covered) {
+		const reasons = keyReasons(row, key.operation);
+		items.push({
+			...base,
+			values: `${references.min}–${references.documentedMax ?? "…"}`,
+			state: "pending",
+			reason: reasons.length ? reasons.join("; ") : slice,
+		});
+	} else if (references.documentedMax === null)
+		items.push({
+			...base,
+			values: `${references.max + 1}–…`,
+			state: "unknown",
+			reason: "Poyo.ai does not document how many references this model accepts",
+			question: 11,
+		});
+	else if (references.documentedMax > references.max)
+		items.push({
+			...base,
+			slice: manyVideoReferences,
+			values: `${references.max + 1}–${references.documentedMax}`,
+			state: "pending",
+			reason: manyVideoReferences,
+		});
+	const input = (option: string, at: string, state: "pending" | "unknown") =>
+		items.push({
+			...key,
+			slice: at,
+			option,
+			state,
+			reason: at,
+			...(state === "unknown" && { question: at.slice(4) }),
+		});
+	for (const option of ["reference_video_urls", "reference_audio_urls"])
+		if (row.inputs.includes(option)) input(option, mediaReferences, "pending");
+	if (row.inputs.includes("video_urls"))
+		input("video_urls", p3("source-video operations on Poyo.ai"), "pending");
+	for (const option of ["reference_file_urls", "reference_link_urls"])
+		if (row.inputs.includes(option)) input(option, fileReferences, "unknown");
+	if (Object.hasOwn(framesWithReferences, row.model) && row.inputs.includes("image_urls"))
+		input("image_urls", p3("frames with image references"), "pending");
+	return items;
+}
+
 /**
  * The obligations of one key's media inputs that the full contract documents (spec, "Option
  * obligations"). A reference edit counts its references once: a covered key only its tail above
@@ -485,6 +576,8 @@ export function inputObligations(
 	qualified: readonly string[] = qualifiedClasses(),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
+	if (row.media === "video" && referenceOperations.includes(key.operation))
+		items.push(...referenceObligations(key, row, slice, covered));
 	const { references } = row;
 	if (references && key.operation === "reference-image-edit") {
 		const base = { ...key, slice, option: references.wire };
@@ -564,14 +657,15 @@ export function coverage({
 		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};
 		const hold = firstHold(held);
 		const withoutPath = !!hold && !!row && !countingBlockers(row, key.operation).length;
+		// The slice follows the first hold: an output Gallery cannot save before the frame (G8b).
 		const holdSlice =
 			hold &&
 			q(
-				held.frame
-					? "documented frame size"
-					: held.save
-						? "documented Save bound"
-						: "documented MP4 output",
+				held.output
+					? "documented MP4 output"
+					: held.frame
+						? "documented frame size"
+						: "documented Save bound",
 			);
 		if (withoutPath)
 			items.push({
@@ -631,18 +725,19 @@ export function coverage({
 						item.state === "verified" ||
 						item.state === "contract-covered",
 				);
-				// A frame-held key's frame-bearing items have no path either (question 11).
+				// A frame-held key's frame-bearing items have no path either (question 11), under the frame
+				// slice and sentence even where an output hold is read first (G8b).
 				items.push(
-					...(withoutPath && hold === holdSentences.frame && frameBearing.has(option.field)
+					...(withoutPath && held.frame && frameBearing.has(option.field)
 						? made.map(
 								(item): CoverageItem =>
 									item.state === "unknown"
 										? item
 										: {
 												...item,
-												slice: holdSlice as string,
+												slice: q("documented frame size"),
 												state: "unknown",
-												reason: hold,
+												reason: holdSentences.frame,
 												question: 11,
 											},
 							)

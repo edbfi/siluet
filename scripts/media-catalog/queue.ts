@@ -144,6 +144,7 @@ export function composerRow({
 	frames,
 	following,
 	localFrames,
+	references,
 	fixed = {},
 }: QueueRow<VideoQueueOperation>): VideoComposerRow {
 	// A fixed frame field never reaches the browser's cells (G8, decision 8): the composer reads
@@ -169,6 +170,16 @@ export function composerRow({
 		...(following && { following }),
 		// The composer offers a local file beside each frame link (G8c).
 		...(localFrames && { localFrames }),
+		// A reference row's count, and its order and hint where it has a hint (G8b): the composer
+		// reads the order only beside a hint. Its wire and documented maximum stay on the server, and
+		// so does any unknown-price reason.
+		...(references && {
+			references: {
+				min: references.min,
+				max: references.max,
+				...(references.hint && { order: references.order, hint: references.hint }),
+			},
+		}),
 	};
 }
 

@@ -1,0 +1,324 @@
+// G8b T2: each reference-to-video row's references come from a reviewed reference note, its cells
+// are unknown until a record ties its ratio to reference mode, and its operation is refused before
+// it can queue: for an unquoted role, then the unqualified `image references` class, then for no
+// offered cell.
+import { describe, expect, test } from "bun:test";
+import ledger from "../../docs/media-catalog.v1.json";
+import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
+import {
+	type ReferenceNote,
+	reviewedReferenceNotes,
+} from "../../src/lib/shared/media-catalog/rules";
+import { codecReason } from "../../src/lib/shared/video-studio/frames";
+import {
+	type CatalogEntry,
+	deriveRow,
+	deriveRows,
+	type LedgerRow,
+	minimalAttempts,
+	pinned,
+	staleBindings,
+} from "./derive";
+import { cellVerdicts, holdSentences } from "./holds";
+import { queueRow } from "./queue";
+import { imageReferencesClass, referenceRefusal } from "./queue-build";
+import catalogSource from "./sources/poyo-ec73207.json";
+
+const rows = deriveRows();
+const row = (model: string) => {
+	const found = rows.find((candidate) => candidate.model === model);
+	if (!found) throw new Error(model);
+	return found;
+};
+const r2v = "reference-to-video";
+const ir2v = "image-reference-to-video";
+const referenceOperations: readonly string[] = [r2v, ir2v];
+
+type Expected = [
+	operation: string,
+	offered: [min: number, max: number],
+	documentedMax: number | null,
+	order: "promised" | "caveat",
+	hint: [template: string, first: number] | null,
+];
+/** The 21 rows whose reference mode sends `reference_image_urls`, as their notes type them. */
+const expected: Record<string, Expected> = {
+	"gemini-omni-1.1-flash": [r2v, [1, 7], 7, "caveat", null],
+	"gemini-omni-1.2-flash": [r2v, [1, 10], 10, "caveat", null],
+	"grok-imagine-video-1.5": [r2v, [1, 7], 7, "caveat", ["<IMAGE_{n}>", 0]],
+	"h3-max": [r2v, [1, 9], 9, "promised", ["Image {n}", 1]],
+	"hailuo-03": [r2v, [1, 9], 9, "promised", ["Image {n}", 1]],
+	"happy-horse": [r2v, [1, 9], 9, "promised", ["character{n}", 1]],
+	"happy-horse-1.1": [r2v, [1, 9], 9, "caveat", null],
+	"kling-4.0": [r2v, [1, 10], 10, "promised", ["@Image{n}", 1]],
+	"kling-4.0-flash": [r2v, [1, 10], 10, "promised", ["@Image{n}", 1]],
+	"kling-o3/4K": [r2v, [1, 4], 4, "caveat", null],
+	"kling-o3/pro": [ir2v, [1, 4], 4, "caveat", null],
+	"kling-o3/standard": [ir2v, [1, 4], 4, "caveat", null],
+	"seedance-2": [r2v, [1, 9], 9, "promised", ["@Image{n}", 1]],
+	"seedance-2-fast": [r2v, [1, 9], 9, "promised", ["@Image{n}", 1]],
+	"seedance-2-mini": [r2v, [1, 9], 9, "caveat", null],
+	// Seedance 2.5 and Vidu Q4 document more than 10: the row offers 10, and the rest is its tail.
+	"seedance-2.5": [r2v, [1, 10], 30, "caveat", ["@Image{n}", 1]],
+	"seedance-2.5-flash": [r2v, [1, 10], 10, "promised", ["@Image{n}", 1]],
+	"vidu-q4": [r2v, [1, 10], 12, "caveat", null],
+	// No source states Wan 2.7's maximum: it offers Siluet's 10, and 11 and up is question 11.
+	"wan2.7-reference-to-video": [r2v, [1, 10], null, "caveat", null],
+	"wan3.0-prime-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
+	"wan3.0-reference-to-video": [r2v, [1, 10], 10, "caveat", null],
+};
+/** The reference keys whose references ride in `image_urls`: no note names their role. */
+const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
+
+const referenceRows = rows.filter((candidate) =>
+	candidate.operations.some((operation) => referenceOperations.includes(operation)),
+);
+const videoNotes = reviewedReferenceNotes.filter((note) =>
+	referenceOperations.includes(note.operation),
+);
+
+describe("reference rows are typed from reviewed reference notes", () => {
+	test("the 25 reference keys: 21 typed in reference_image_urls, 4 without a quoted role", () => {
+		expect(referenceRows).toHaveLength(25);
+		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
+			[...Object.keys(expected), ...unquoted].sort(),
+		);
+		for (const [model, [operation, [min, max], documentedMax, order, hint]] of Object.entries(
+			expected,
+		)) {
+			const references = row(model).references;
+			expect([model, row(model).operations.includes(operation)]).toEqual([model, true]);
+			expect([
+				model,
+				references?.wire,
+				references?.min,
+				references?.max,
+				references?.documentedMax,
+				references && ("promised" in references.order ? "promised" : "caveat"),
+				references?.hint ? [references.hint.template, references.hint.first] : null,
+			]).toEqual([model, "reference_image_urls", min, max, documentedMax, order, hint]);
+		}
+		for (const model of unquoted)
+			expect([model, row(model).references]).toEqual([model, undefined]);
+	});
+
+	test("a promised order carries the quote that promises it", () => {
+		const quoteOf = (model: string) => {
+			const order = row(model).references?.order;
+			return order && "promised" in order ? order.quote : null;
+		};
+		expect(quoteOf("h3-max")).toBe(
+			"Mention references in the prompt as `Image 1`, `Video 1`, and `Audio 1`, following the order in each list.",
+		);
+		expect(quoteOf("happy-horse")).toBe(
+			"Reference the images in prompt text as `character1`, `character2`, and so on, matching the order of `reference_image_urls`.",
+		);
+		expect(quoteOf("seedance-2.5-flash")).toBe(
+			"Reference indexes start at 1 and follow the order of the corresponding input array.",
+		);
+		expect(quoteOf("kling-4.0-flash")).toBe(
+			"Reference images, referenced as @Image1, @Image2, and so on, in array order.",
+		);
+		expect(quoteOf("seedance-2-fast")).toBe(
+			"You can reference images in the prompt by order, such as @Image1 or @Image2.",
+		);
+	});
+
+	test("no video reference row throws for more than 16 documented references; an image row still does", () => {
+		expect(row("seedance-2.5").references?.documentedMax).toBe(30);
+		expect(row("vidu-q4").references?.documentedMax).toBe(12);
+		const edit = (maxItems: number): CatalogEntry => ({
+			model_id: "fixture-edit",
+			category: "img2img",
+			status: "stable",
+			service_type: "generate",
+			execution_mode: "async",
+			billing: { type: "fixed", credits: 1 },
+			input_schema: {
+				type: "object",
+				required: ["prompt", "image_urls"],
+				properties: {
+					prompt: { type: "string", maxLength: 100 },
+					image_urls: { type: "array", items: { type: "string", format: "uri" }, maxItems },
+				},
+			},
+		});
+		const image: LedgerRow = {
+			media: "image",
+			route: "POST /api/generate/submit",
+			operations: ["reference-image-edit"],
+		};
+		expect(deriveRow(image, "fixture-edit", edit(16), pinned).references?.max).toBe(16);
+		expect(() => deriveRow(image, "fixture-edit", edit(17), pinned)).toThrow(
+			"above the 16 Siluet stores",
+		);
+	});
+});
+
+describe("each video reference note binds its source and quotes it", () => {
+	const ledgerRow = (model: string) =>
+		ledger.providers.poyo.rows.find((candidate) => candidate.ids.includes(model)) as LedgerRow;
+	const entryOf = (model: string) =>
+		catalogSource.entries.find(
+			(candidate) => candidate.model_id === model,
+		) as unknown as CatalogEntry;
+	const derive = (model: string, notes: readonly ReferenceNote[]) =>
+		deriveRow(ledgerRow(model), model, entryOf(model), { ...pinned, referenceNotes: notes });
+	const swap = (note: ReferenceNote, next: ReferenceNote) =>
+		derive(
+			note.model,
+			reviewedReferenceNotes.map((entry) => (entry === note ? next : entry)),
+		);
+
+	test("one note per reference row, and each passes, fails on a changed quote and is stale on a changed hash", () => {
+		expect(videoNotes.map(({ model }) => model).sort()).toEqual(Object.keys(expected).sort());
+		for (const note of videoNotes) {
+			expect(swap(note, note).references?.wire).toBe("reference_image_urls");
+			expect(() => swap(note, { ...note, quote: `${note.quote} (changed)` })).toThrow(
+				"reference note",
+			);
+			const stale = { ...note, schemaSha256: "0".repeat(64) };
+			// A note on another hash binds no row: the row has no references and the note is stale.
+			expect(swap(note, stale).references).toBeUndefined();
+			expect(staleBindings(rows, undefined, [stale], [], [], undefined, [], [], [], [])).toEqual([
+				`${note.model} reference_image_urls (${note.source} note)`,
+			]);
+		}
+		expect(staleBindings(rows)).toEqual([]);
+	});
+
+	test("a page-backed quote stands in the page's references review at its pinned digest", () => {
+		const paged = videoNotes.filter((note) => note.page);
+		expect(paged.map(({ model }) => model).sort()).toEqual([
+			"grok-imagine-video-1.5",
+			"h3-max",
+			"happy-horse",
+			"seedance-2.5",
+			"seedance-2.5-flash",
+		]);
+		for (const note of paged) {
+			const page = note.page as NonNullable<ReferenceNote["page"]>;
+			expect(() =>
+				swap(note, { ...note, page: { ...page, quote: `${page.quote} (changed)` } }),
+			).toThrow("pinned review lacks");
+			const moved = { ...note, page: { ...page, sha256: "1".repeat(64) } };
+			expect(() => swap(note, moved)).toThrow("pinned review lacks");
+			expect(staleBindings(rows, undefined, [moved], [], [], undefined, [], [], [], [])).toEqual([
+				`${note.model} reference_image_urls (page ${page.url})`,
+			]);
+		}
+	});
+
+	test("a hint's first token must stand in a bound quote", () => {
+		const h3 = videoNotes.find((note) => note.model === "h3-max") as ReferenceNote;
+		expect(() => swap(h3, { ...h3, hint: { template: "Image {n}", first: 0 } })).toThrow("hint");
+		const grok = videoNotes.find(
+			(note) => note.model === "grok-imagine-video-1.5",
+		) as ReferenceNote;
+		expect(() =>
+			swap(grok, { ...grok, hint: { template: "<IMAGE_{n}>", first: 1 } }),
+		).not.toThrow();
+		expect(() => swap(grok, { ...grok, hint: { template: "<IMG_{n}>", first: 0 } })).toThrow(
+			"hint",
+		);
+	});
+});
+
+describe("a reference key has no offered cell until a record ties its ratio to reference mode", () => {
+	test("every non-codec cell is unknown, and codec cells stay codec", () => {
+		// Without a record: T3 adds the records that release a key's cells (reference-rules.test.ts).
+		for (const candidate of referenceRows)
+			for (const operation of candidate.operations.filter((op) => referenceOperations.includes(op)))
+				for (const { cell, verdict } of cellVerdicts(candidate, operation, { explicit: [] })
+					.cells) {
+					if (verdict.state === "codec") {
+						expect(verdict.reason).toBe(codecReason);
+						continue;
+					}
+					expect([candidate.model, cell, verdict]).toEqual([
+						candidate.model,
+						cell,
+						{
+							state: "unknown",
+							question: 11,
+							reason: "no documented frame bound for reference mode",
+						},
+					]);
+				}
+		// Seedance 2.5's 1080p and 4k and Seedance 2's 4k are codec cells in every mode.
+		const codec = (model: string) =>
+			cellVerdicts(row(model), r2v, { explicit: [] })
+				.cells.filter(({ verdict }) => verdict.state === "codec")
+				.map(({ cell }) => cell.resolution);
+		expect(new Set(codec("seedance-2.5"))).toEqual(new Set(["1080p", "4k"]));
+		expect(new Set(codec("seedance-2"))).toEqual(new Set(["4k"]));
+	});
+});
+
+describe("queueRow refuses a reference operation before it can queue", () => {
+	const withImageReferences = [...videoQualifiedClasses(), imageReferencesClass];
+
+	test("H3 Max: the image references class, then no offered cell", () => {
+		expect(imageReferencesClass).toBe("image references");
+		// Without H3 Max's registration (T5), the class is unqualified.
+		const unregistered = videoQualifiedClasses().filter((name) => name !== imageReferencesClass);
+		expect(queueRow(row("h3-max"), r2v, undefined, unregistered)).toBe(
+			"class not yet qualified: image references",
+		);
+		// Without its record (from T3 a key with no offered cell takes the frame hold first in queueRow).
+		expect(referenceRefusal(row("h3-max"), r2v, withImageReferences, { explicit: [] })).toBe(
+			"no offered cell",
+		);
+	});
+
+	test("the four image_urls reference keys: reference role not quoted", () => {
+		for (const model of unquoted)
+			expect([model, referenceRefusal(row(model), r2v, withImageReferences)]).toEqual([
+				model,
+				"reference role not quoted",
+			]);
+	});
+
+	test("only reference-to-video takes the refusal", () => {
+		expect(referenceRefusal(row("h3-max"), "first-frame-to-video", [])).toBeNull();
+		expect(referenceRefusal(row("h3-max"), "text-to-video", [])).toBeNull();
+	});
+});
+
+describe("the minimal request of a reference operation", () => {
+	test("sends the required inputs, the prompt and the row's reference wire", () => {
+		const properties = { prompt: {}, reference_image_urls: {}, image_urls: {} };
+		expect(
+			minimalAttempts(r2v, ["prompt"], ["image_urls", "reference_image_urls"], properties),
+		).toEqual([["prompt", "reference_image_urls"]]);
+		expect(minimalAttempts(r2v, [], ["image_urls"], { prompt: {}, image_urls: {} })).toEqual([
+			["prompt", "image_urls"],
+		]);
+	});
+});
+
+describe("reference mode's one output comes from the model page", () => {
+	test("H3 Max's reference key reads its page's one MP4", () => {
+		expect(row("h3-max").counts?.[r2v]).toBeNull();
+		expect(row("h3-max").examples?.[r2v]).toBe("mp4");
+	});
+
+	test("Wan 3.0's pages promise up to 5 reference videos, so their reference keys have no evidence", () => {
+		for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
+			expect(row(model).outputPending?.[r2v]).toStartWith(
+				"no evidence of one output: reference-mode prose promises several outputs",
+			);
+	});
+
+	test("Vidu Q4's held page names no file: no count, and its reference key records the example", () => {
+		const vidu = row("vidu-q4");
+		expect(vidu.examples?.[r2v]).toBe("none");
+		expect(vidu.counts?.[r2v]).toBeUndefined();
+		expect(vidu.outputPending?.[r2v]).toBeDefined();
+		// Its first frame reads no example: only reference-to-video takes a held page's.
+		expect(vidu.examples?.["first-frame-to-video"]).toBeUndefined();
+		expect(holdSentences.output("none")).toBe(
+			"Poyo.ai's example output for this model names no file",
+		);
+	});
+});

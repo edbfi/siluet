@@ -1508,8 +1508,12 @@ describe("references on edit rows", () => {
 		});
 	});
 	test("the eleven rows documented above 10 offer it; the nine outside G6b's slice stay out of the queue", () => {
+		// Edit rows only: a video reference row offers at most 10 and counts the rest as its tail (G8b).
 		const above = rows
-			.filter((candidate) => (candidate.references?.documentedMax ?? 0) > referenceCap)
+			.filter(
+				(candidate) =>
+					candidate.media === "image" && (candidate.references?.documentedMax ?? 0) > referenceCap,
+			)
 			.map((candidate) => [candidate.model, candidate.references?.max]);
 		expect(above).toEqual([
 			["gpt-image-2.5-fixed", 16],

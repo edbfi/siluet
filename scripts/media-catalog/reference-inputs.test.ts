@@ -1,0 +1,168 @@
+// G8b T4: the reference inputs Siluet does not send are counted (G8b): one reference count
+// item per reference key, video and audio references, Omni Flash's source video, Wan 3.0's file
+// and webpage references, and a start frame documented beside references.
+import { describe, expect, test } from "bun:test";
+import {
+	type CoverageItem,
+	coverage,
+	expandKeys,
+	framesWithReferences,
+	inputObligations,
+} from "./coverage";
+import { deriveRows } from "./derive";
+import catalogSource from "./sources/poyo-ec73207.json";
+
+const rows = deriveRows();
+const row = (model: string) => {
+	const found = rows.find((candidate) => candidate.model === model);
+	if (!found) throw new Error(model);
+	return found;
+};
+const referenceOperations = ["reference-to-video", "image-reference-to-video"];
+const result = coverage({ rows });
+const inputs = [
+	"reference_image_urls",
+	"image_urls",
+	"reference_video_urls",
+	"reference_audio_urls",
+];
+const counted = (item: CoverageItem) =>
+	item.provider === "poyo" &&
+	referenceOperations.includes(item.operation) &&
+	!!item.option &&
+	[...inputs, "video_urls", "reference_file_urls", "reference_link_urls"].includes(item.option);
+const items = result.items.filter(counted);
+
+describe("G8b: 59 reference input items", () => {
+	test("25 reference count items: reference_image_urls on 21 keys, image_urls on Veo ×3 and Omni Flash", () => {
+		const count = items.filter(
+			(item) =>
+				(item.option === "reference_image_urls" || item.option === "image_urls") &&
+				!item.slice.includes("frames with image references"),
+		);
+		// From T5 H3 Max's reference mode is verified and offers its documented 9 whole: its count
+		// item leaves.
+		// T6's five keys leave too, but Wan 2.7, whose maximum no source states, keeps its tail.
+		// T7's four keys offer their documented maximum whole, so theirs leave as well.
+		expect(count).toHaveLength(16);
+		expect(count.some((item) => item.model === "h3-max")).toBe(false);
+		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
+			"omni-flash",
+			"veo3.1-fast",
+			"veo3.1-fast-official",
+			"veo3.1-quality-official",
+		]);
+		// A pending key counts its whole range; the four whose role no note quotes say so.
+		expect(count.find((item) => item.model === "vidu-q4")).toMatchObject({
+			values: "1–12",
+			state: "pending",
+		});
+		expect(count.find((item) => item.model === "wan2.7-reference-to-video")).toMatchObject({
+			values: "11–…",
+			state: "unknown",
+			question: 11,
+		});
+		expect(count.find((item) => item.model === "seedance-2.5")?.values).toBe("1–30");
+		for (const model of ["omni-flash", "veo3.1-fast"])
+			expect(count.find((item) => item.model === model)).toMatchObject({
+				state: "pending",
+				reason: "reference role not quoted",
+			});
+	});
+
+	test("24 video or audio reference items: reference_video_urls on 14 keys and reference_audio_urls on 10", () => {
+		const media = items.filter((item) => item.slice === "P3 · video or audio references");
+		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(14);
+		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(10);
+		for (const item of media)
+			expect(item).toMatchObject({ state: "pending", reason: "P3 · video or audio references" });
+	});
+
+	test("Omni Flash's video_urls is a source-video item", () => {
+		expect(
+			items
+				.filter((item) => item.option === "video_urls")
+				.map(({ model, slice, state }) => [model, slice, state]),
+		).toEqual([["omni-flash", "P3 · source-video operations on Poyo.ai", "pending"]]);
+	});
+
+	test("Wan 3.0's file and webpage references are question items", () => {
+		const question = "file and webpage references (accepted types, who fetches)";
+		expect(
+			items
+				.filter(
+					(item) => item.option === "reference_file_urls" || item.option === "reference_link_urls",
+				)
+				.map(({ model, option, state, question: asked }) => [model, option, state, asked]),
+		).toEqual(
+			["wan3.0-prime-reference-to-video", "wan3.0-reference-to-video"].sort().flatMap((model) => [
+				[model, "reference_file_urls", "unknown", question],
+				[model, "reference_link_urls", "unknown", question],
+			]),
+		);
+	});
+
+	test("a start frame documented beside references: Kling 4.0, Kling 4.0 Flash and Kling O3 ×3", () => {
+		expect(
+			items
+				.filter((item) => item.slice === "P3 · frames with image references")
+				.map(({ model, operation, option }) => [model, operation, option]),
+		).toEqual([
+			["kling-4.0", "reference-to-video", "image_urls"],
+			["kling-4.0-flash", "reference-to-video", "image_urls"],
+			["kling-o3/4K", "reference-to-video", "image_urls"],
+			["kling-o3/pro", "image-reference-to-video", "image_urls"],
+			["kling-o3/standard", "image-reference-to-video", "image_urls"],
+		]);
+	});
+
+	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7", () => {
+		expect(items).toHaveLength(50);
+		// The running total lives in the reconciliation tests (1,880 at T4).
+	});
+});
+
+describe("a covered reference key keeps only its tail", () => {
+	const key = (model: string) => {
+		const found = expandKeys().find(
+			(candidate) =>
+				candidate.provider === "poyo" &&
+				candidate.model === model &&
+				candidate.operation === "reference-to-video",
+		);
+		if (!found) throw new Error(model);
+		return found;
+	};
+	const tail = (model: string) =>
+		inputObligations(key(model), row(model), "G8b", "contract-covered").filter(
+			(item) => item.option === "reference_image_urls",
+		);
+
+	test("a documented tail above 10 is pending under Phase 3; an undocumented one is question 11", () => {
+		expect(tail("seedance-2.5")).toEqual([
+			expect.objectContaining({
+				values: "11–30",
+				state: "pending",
+				slice: "P3 · more than 10 video references",
+				reason: "P3 · more than 10 video references",
+			}),
+		]);
+		expect(tail("vidu-q4")[0]).toMatchObject({ values: "11–12", state: "pending" });
+		expect(tail("wan2.7-reference-to-video")).toEqual([
+			expect.objectContaining({ values: "11–…", state: "unknown", question: 11 }),
+		]);
+		// H3 Max offers its documented 9 whole: no tail.
+		expect(tail("h3-max")).toEqual([]);
+	});
+});
+
+test("each frames-beside-references quote stands in its row's catalog image_urls description", () => {
+	for (const [model, quote] of Object.entries(framesWithReferences)) {
+		const entry = catalogSource.entries.find((candidate) => candidate.model_id === model);
+		const properties = (entry?.input_schema.properties ?? {}) as unknown as Record<
+			string,
+			{ description?: string }
+		>;
+		expect([model, properties.image_urls?.description?.includes(quote)]).toEqual([model, true]);
+	}
+});

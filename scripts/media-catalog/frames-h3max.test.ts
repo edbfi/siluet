@@ -26,7 +26,10 @@ const flf = "first-and-last-frame-to-video";
 
 describe("H3 Max's frames derive beside its shipped text", () => {
 	test("the projection queues h3-max's two frame operations and never its text", () => {
-		const h3 = queueProjection(rows).rows.filter(({ key }) => key.model === "h3-max");
+		// G8b adds its reference mode beside them (derived-video-references.test.ts).
+		const h3 = queueProjection(rows).rows.filter(
+			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
+		);
 		expect(h3.map(({ key }) => key.operation)).toEqual([ff, flf]);
 		for (const entry of h3) {
 			expect(entry.following).toBe(true);
@@ -39,10 +42,10 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			expect(entry.price).toEqual({ dims: ["resolution"], seconds: "duration" });
 		}
 		const picker = pickerRows(rows).find((entry) => entry.model === "h3-max");
+		// G8b T5 queues its reference mode too: every derived operation queues, so no reason is read.
 		expect(picker).toMatchObject({
 			operations: [ff, flf, "reference-to-video"],
-			queue: [ff, flf],
-			reason: "Poyo.ai image references are not verified yet (G8b)",
+			queue: [ff, flf, "reference-to-video"],
 		});
 	});
 
@@ -66,7 +69,9 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 	});
 
 	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 36 queued frame keys (G8c)", () => {
-		const h3 = derivedVerifiedOperations.filter(({ key }) => key.model === "h3-max");
+		const h3 = derivedVerifiedOperations.filter(
+			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
+		);
 		expect(h3.map(({ classes }) => classes)).toEqual([
 			["frames", "local frames"],
 			["frames", "local frames"],

@@ -115,12 +115,28 @@ import type { Plugin } from "vite";
  * out of `poyo-queue.json` (about 2.2 KB; the contract digests still cover them) measured 674,949
  * bytes, and the budget fell to 662 KiB, the next KiB at least 2 KiB above it. With its review
  * fixes G15 measured 675,647 bytes on 2026-12-03, 2,241 under it.
+ * G8b's typed references and their Review-only picker sentences measured 675,724 bytes. Its H3
+ * Max reference row (the composer's offered count, order and prompt hint; the wire, documented
+ * maximum and unknown-price reason stay on the server), the ordered reference fields with their
+ * add, move and remove controls, and the Review's reference list and price line measured 682,191
+ * bytes on 2026-12-03, 4,303 over it. Every field each projection row ships has a browser reader,
+ * so nothing was left to trim, and the budget rose to 669 KiB. Its five declared and
+ * open-absent reference rows (Grok, Happy Horse and 1.1, Seedance 2 Fast and Wan 2.7: their
+ * composer rows, offered cells and hints) measured 687,769 bytes the same day, 2,713 over it. The
+ * composer reads every field they ship, so the budget rose to 674 KiB. Its four closed-absent
+ * reference rows (Gemini Omni 1.1 and 1.2 Flash, Kling 4.0 Flash and Seedance 2.5 Flash) measured
+ * 690,992 bytes, 816 over it; the composer reads every field they ship, so it rose to 677 KiB.
+ * Its review fixes leave `references.order` out of the four reference rows without a hint (Gemini
+ * Omni 1.1 and 1.2 Flash, Happy Horse 1.1 and Wan 2.7), since the composer reads it only beside a
+ * hint: 690,925 bytes on 2026-12-03, 2,323 under it, so the budget stayed. With the reference
+ * help named by each link and the Review button, and one shared list of reference operations, it
+ * measured 691,074 bytes the same day, 2,174 under it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 662 * 1024;
+export const clientBudgetBytes = 677 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
@@ -135,6 +151,7 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
+	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 ];
 

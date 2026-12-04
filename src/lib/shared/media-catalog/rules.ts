@@ -2,8 +2,10 @@
 // against. A changed schema makes it stale: the construct it replaced is uncovered again, and
 // the override no longer narrows the row. Overrides may only narrow.
 import { galleryImageLimits } from "../gallery/limits";
+import { type ReferenceHint, referenceOperations } from "../video-studio/poyo-references";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
 import type { ValueMatch } from "./queue-row";
+import { videoReferenceNotes } from "./reference-notes";
 import type { Body, DisputedCombination, ReviewedRule } from "./schema";
 import videoNotes from "./video-output-notes.json";
 import { videoExclusions, videoOverrides, videoRules } from "./video-rules";
@@ -1202,7 +1204,6 @@ const scoped = (
 	disposition: QualifierDisposition,
 ): QualifierDisposition => ({ ...disposition, operations });
 const frameModes = ["first-frame-to-video", "first-and-last-frame-to-video"];
-const referenceModes = ["reference-to-video", "image-reference-to-video"];
 
 const narrowed = (
 	schemaSha256: string,
@@ -1346,10 +1347,23 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"the six Veo 3.1 Official frame keys are held: their example output is WebM and no frame size is documented",
 		),
 	),
-	scoped(
-		["reference-to-video"],
-		later(veoOfficial, "properties/duration", "supports 8 seconds only", "G8b", "three image_urls"),
-	),
+	// G8b: reference mode's three-image clause names `generation_type: "reference"`, which only
+	// veo3.1-fast-official and -quality-official take.
+	scoped(["reference-to-video"], {
+		schemaSha256: veoOfficial,
+		path: "properties/duration",
+		quote: "supports 8 seconds only",
+		applies: {
+			to: "ruled",
+			rules: {
+				catalog: "veo3.1-official-reference-duration-catalog",
+				rest: "veo3.1-official-reference-duration-rest",
+			},
+			models: ["veo3.1-fast-official", "veo3.1-quality-official"],
+			reason:
+				"The three-image clause names generation_type reference, which veo3.1-lite-official does not support; it has no reference mode.",
+		},
+	}),
 	scoped(
 		["text-to-video"],
 		every(
@@ -1370,13 +1384,13 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 		),
 	),
 	scoped(
-		referenceModes,
+		referenceOperations,
 		later(
 			veoOfficial,
 			"properties/image_urls",
 			"supports duration 8 only",
-			"G8b",
-			"the three-image clause qualifies reference-to-video",
+			"question 11",
+			"the three-image clause qualifies reference-to-video, whose two Official keys are held: their example output is WebM, and no note quotes the role of their image_urls references",
 		),
 	),
 	scoped(
@@ -1434,7 +1448,7 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 	...(
 		[
 			[["text-to-video", ...frameModes], null],
-			[referenceModes, "G8b"],
+			[referenceOperations, "P3 · character and object elements"],
 			[["multi-shot-video-generation"], "P3 · multi-shot"],
 		] as const
 	).map(([operations, slice]) =>
@@ -1606,19 +1620,31 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 ];
 
 /**
- * A reviewed reading of one edit row's `image_urls` description: its documented maximum where no
- * `maxItems` states it, or a promise that the references are used in order. It binds its source,
- * that source's schema digest, the model and the operation; the quote must stand in that
- * source's `image_urls` description. Any other note is stale and derivation fails.
+ * A reviewed reading of one row's references: on an edit, its `image_urls` description's documented
+ * maximum where no `maxItems` states it, or a promise that the references are used in order; on a
+ * video reference mode (G8b), that `reference_image_urls` are its ordered image references, with
+ * the documented maximum, the order promise and the prompt's naming hint where its sources give
+ * them. It binds its source, that source's schema digest, the model and the operation; the quote
+ * must stand in that source's description of the wire, or of the field `quoteAt` names. A video
+ * note may also bind a page's words at the page's reviewed SHA-256, as page-reviews.json records
+ * them under `references`; where the schema describes the wire not at all, the page alone carries
+ * the note. A promised order is the page's quote where the note binds a page, else its own, and a
+ * hint's first token must stand in one of them. Any other note is stale and derivation fails.
  */
 export type ReferenceNote = {
 	readonly source: "catalog" | "rest";
 	readonly schemaSha256: string;
 	readonly model: string;
 	readonly operation: string;
+	/** The wire the note reads; an edit's `image_urls` when absent. */
+	readonly wire?: "image_urls" | "reference_image_urls";
+	/** The top-level field whose description holds the quote, where it is not the wire's own. */
+	readonly quoteAt?: string;
 	readonly quote: string;
 	readonly documentedMax?: number;
 	readonly order?: true;
+	readonly hint?: ReferenceHint;
+	readonly page?: { readonly url: string; readonly sha256: string; readonly quote: string };
 };
 
 const kleinOrder = "Reference images in prompt order";
@@ -1679,6 +1705,7 @@ export const reviewedReferenceNotes: readonly ReferenceNote[] = [
 			documentedMax: 14,
 		}),
 	),
+	...videoReferenceNotes,
 ];
 
 /**

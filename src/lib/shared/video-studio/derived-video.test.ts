@@ -37,11 +37,17 @@ function serverRowOf(model: string, key: QueueKey = keyOf(model)) {
 
 test("every projected row starts on an offered cell and sends each frame field explicitly", () => {
 	for (const row of videoQueueRows) {
-		// A frame row's draft carries one public link per slot (G8).
+		// A frame row's draft carries one public link per slot (G8), and a reference row its
+		// fewest references (G8b).
 		const draft = createDerivedVideoDraft(
 			row,
 			"A kite over dunes",
 			row.frames?.map((_, index) => `https://frames.example.com/${index}.png`),
+			row.references &&
+				Array.from(
+					{ length: row.references.min },
+					(_, index) => `https://references.example.com/${index}.png`,
+				),
 		);
 		expect([row.key.model, offersCell(row.cells, draft.options)]).toEqual([row.key.model, true]);
 		const validated = validateDerivedVideoDraft(row, draft);

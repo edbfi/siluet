@@ -13,6 +13,8 @@ const ff = "first-frame-to-video";
 const flf = "first-and-last-frame-to-video";
 /** G8's frame operations. */
 const frames = [ff, flf] as const;
+/** G8b's reference mode. */
+const r2v = "reference-to-video";
 const veo = "e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86";
 const veoOfficial = "0637c6a9e37f88c8f3c50c25b19bf27799c4e82942861b5fe3086d6442f7b841";
 const flux3 = "aed6ace1167e8e0ca5b9b7d6ef919d925c7bc992e64dc8bbccbe963dde13a95c";
@@ -138,8 +140,9 @@ export const videoRules: readonly ReviewedRule[] = [
 			id: `seedance-2-duration-${source}`,
 			model: "seedance-2",
 			models: ["seedance-2", "seedance-2-fast"],
-			// The schema's words cover every mode they name; G8 extends them to the frame modes.
-			operations: [...text, ...frames],
+			// The schema's words cover every mode they name; G8 extends them to the frame modes and
+			// G8b to reference mode.
+			operations: [...text, ...frames, r2v],
 			source,
 			schemaSha256: seedance2,
 			field: "duration",
@@ -157,7 +160,8 @@ export const videoRules: readonly ReviewedRule[] = [
 		(source): ReviewedRule => ({
 			id: `happy-horse-prompt-${source}`,
 			model: "happy-horse",
-			operations: text,
+			// "Required for text-to-video, reference-to-video, and video-edit" (G8b).
+			operations: [...text, r2v],
 			source,
 			schemaSha256: happyHorse[source],
 			field: "prompt",
@@ -269,6 +273,39 @@ export const videoRules: readonly ReviewedRule[] = [
 			maximum: 10,
 		},
 	]),
+	// G8b: reference mode's durations. Veo Official's three-image clause names `generation_type:
+	// "reference"`, which veo3.1-lite-official does not take; Wan 2.7 states its own range.
+	...sources.flatMap((source): ReviewedRule[] => [
+		{
+			id: `veo3.1-official-reference-duration-${source}`,
+			model: "veo3.1-fast-official",
+			models: ["veo3.1-fast-official", "veo3.1-quality-official"],
+			operations: [r2v],
+			source,
+			schemaSha256: veoOfficial,
+			field: "duration",
+			constructs: [],
+			quote: '`generation_type: "reference"` with three `image_urls` supports 8 seconds only.',
+			check: listed([8]),
+			values: [8],
+		},
+		{
+			id: `wan2.7-reference-to-video-duration-${source}`,
+			model: "wan2.7-reference-to-video",
+			operations: [r2v],
+			source,
+			schemaSha256: wan27,
+			field: "duration",
+			constructs: [],
+			quote: "Reference-to-video supports 2-10.",
+			check: (value) =>
+				Number.isInteger(value) && (value as number) >= 2 && (value as number) <= 10
+					? null
+					: "must be an integer from 2 to 10",
+			minimum: 2,
+			maximum: 10,
+		},
+	]),
 	// G8: Flux 3's shared `image_urls` states each frame ID's count; the role notes type the slots.
 	...(
 		[
@@ -325,6 +362,16 @@ const framePriority = {
 	reason: "With image_urls and no other media, the request selects image mode.",
 };
 const frameMedia = (reason: string) => ({ applies: false, reason });
+/** G8b: the same keys read for reference mode, which sends `reference_image_urls` alone. */
+const referenceFields = {
+	applies: true,
+	reason: "Siluet sends only the fields reference mode takes.",
+};
+const referencePriority = {
+	applies: true,
+	reason: "With reference_image_urls and no video_url, the request selects reference mode.",
+};
+const referenceMedia = (reason: string) => ({ applies: false, reason });
 export const videoDispositions: readonly ConstructDisposition[] = [
 	...(
 		[
@@ -474,12 +521,69 @@ export const videoDispositions: readonly ConstructDisposition[] = [
 			video_duration: media("It constrains input videos, which text mode never sends."),
 		},
 	},
+	{
+		id: "gemini-omni-1.2-flash-server-validation-references",
+		models: ["gemini-omni-1.2-flash"],
+		source: "catalog",
+		schemaSha256: gemini12.catalog,
+		construct: "x-server-validation",
+		operations: [r2v],
+		effects: {
+			unsupported_fields: referenceFields,
+			empty_values: {
+				applies: true,
+				reason: "Siluet never sends an empty value or an empty reference list.",
+				quote: "Empty arrays and empty strings are treated as omitted.",
+			},
+			billing_duration: {
+				applies: true,
+				reason: "Billing follows the requested duration.",
+				quote: "Generation bills the requested duration.",
+			},
+			mode_priority: referencePriority,
+			video_duration: referenceMedia(
+				"It constrains input videos, which reference mode as Siluet sends it never carries.",
+			),
+		},
+	},
+	{
+		id: "kling-4.0-flash-server-validation-references",
+		models: ["kling-4.0-flash"],
+		source: "catalog",
+		schemaSha256: klingFlash.catalog,
+		construct: "x-server-validation",
+		operations: [r2v],
+		effects: {
+			unsupported_fields: referenceFields,
+			billing_duration: {
+				applies: true,
+				reason:
+					"Siluet sends no input video, so reference mode bills its duration, as billing.parameters.billed_seconds says.",
+				quote: "duration without video input",
+			},
+			mode_priority: referencePriority,
+			image_count: {
+				applies: true,
+				reason: "Siluet sends at most 10 reference images and no start frame, within its total.",
+				quote: "start frame and reference_image_urls together must total at most 10 images",
+			},
+			reference_assets: {
+				applies: true,
+				reason: "Siluet sends at most 10 reference images and no other material, within 15.",
+				quote: "must total at most 15 assets",
+			},
+			video_duration: referenceMedia(
+				"It constrains input videos, which reference mode as Siluet sends it never carries.",
+			),
+		},
+	},
 ];
 
 /** Where a disposition's billing quote stands in its row's catalog entry, by disposition. */
 export const dispositionBilling: Readonly<Record<string, readonly string[]>> = {
 	"kling-4.0-flash-server-validation-text": ["parameters", "billed_seconds"],
 	"kling-4.0-flash-server-validation-frames": ["parameters", "billed_seconds"],
+	"kling-4.0-flash-server-validation-references": ["parameters", "billed_seconds"],
 };
 
 const exclusion = (
@@ -690,6 +794,9 @@ function frameExclusions(): ReviewedFieldExclusion[] {
 			wan27,
 			"Optional audio setting for edit-video.",
 		),
+		// G8b: reference mode does not take the video-edit audio handling.
+		...on("happy-horse", "audio_setting", happyHorse.catalog, "Video-edit audio handling", [r2v]),
+		...on("wan2.7-reference-to-video", "audio_setting", wan27, "for edit-video", [r2v]),
 	];
 }
 
@@ -791,6 +898,32 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		schemaSha256: seedance2,
 		excludes: ["1080p", "4k"],
 		quote: "`seedance-2-fast` supports `480p` and `720p` only.",
+	})),
+	// G8b: reference mode's own values. Grok's reference mode takes 480p and 720p; each Veo
+	// reference key sends `generation_type: "reference"`, the three-image mode.
+	{
+		model: "grok-imagine-video-1.5",
+		operation: r2v,
+		field: "resolution",
+		schemaSha256: "2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
+		excludes: ["1080p"],
+		quote: "Reference-to-video supports only 480p and 720p.",
+	},
+	{
+		model: "veo3.1-fast",
+		operation: r2v,
+		field: "generation_type",
+		schemaSha256: veo,
+		excludes: ["frame"],
+		quote: "`reference`: Reference image-to-video (three images).",
+	},
+	...["veo3.1-fast-official", "veo3.1-quality-official"].map((model) => ({
+		model,
+		operation: r2v,
+		field: "generation_type",
+		schemaSha256: veoOfficial,
+		excludes: ["frame"],
+		quote: "`reference`: requires exactly 3 `image_urls`",
 	})),
 	// Text-to-video sends the prompt; multi-shot is its own operation.
 	...(

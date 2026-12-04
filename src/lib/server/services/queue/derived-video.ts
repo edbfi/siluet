@@ -4,6 +4,7 @@
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { referenceCap } from "../../../shared/image-studio/references";
 import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
@@ -30,6 +31,10 @@ import {
 	derivedVideoWording,
 } from "../../../shared/video-studio/derived-video-review";
 import { poyoFrameLabels, poyoFrameLabelsFor } from "../../../shared/video-studio/poyo-frames";
+import {
+	hiddenReference,
+	poyoReferenceLabelsFor,
+} from "../../../shared/video-studio/poyo-references";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import type { Installation } from "../../db/installation";
@@ -84,10 +89,14 @@ const requestKeys = [
 ];
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
+const referenceDraftKeys = [...draftKeys, "references"];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
 const frameUrlCeiling = 8192;
 const frameLimit = 2;
+// The image references class bounds the wire at Siluet's reference cap (G8b); each row checks its
+// own maximum.
+const referenceLimit = referenceCap;
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
 const maxOptions = 64;
@@ -124,6 +133,8 @@ export function parseDerivedVideoRequest(
 	const draft = value.draft;
 	// A frame operation's draft carries its frame URLs, and only a frame operation's (G8).
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
+	// A reference operation's draft carries its reference URLs, and only its (G8b).
+	const referenced = plain(key) && key.operation === "reference-to-video";
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -137,7 +148,14 @@ export function parseDerivedVideoRequest(
 		key.model.includes("..") ||
 		resolveOperationKey(key) !== undefined ||
 		!plain(draft) ||
-		!exactly(draft, framed ? frameDraftKeys : draftKeys) ||
+		!exactly(draft, framed ? frameDraftKeys : referenced ? referenceDraftKeys : draftKeys) ||
+		(referenced &&
+			(!Array.isArray(draft.references) ||
+				draft.references.length < 1 ||
+				draft.references.length > referenceLimit ||
+				!draft.references.every(
+					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
+				))) ||
 		(framed &&
 			(!Array.isArray(draft.frames) ||
 				draft.frames.length < 1 ||
@@ -183,14 +201,23 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 		dispositions: videoDispositions,
 	};
 	if (validateBody(schemas, body.input, reviewedRules, target).length) return null;
-	return { row, body, frames: validated.draft.frames ?? [] };
+	return {
+		row,
+		body,
+		frames: validated.draft.frames ?? [],
+		references: validated.draft.references ?? [],
+	};
 }
 
 /**
- * The outgoing body as Review shows it: any link in the prompt redacted, and every value at a frame
- * slot's wire replaced by its role, read from the row's slot metadata (G8), so no frame URL returns.
+ * The outgoing body as Review shows it: any link in the prompt redacted, every value at a frame
+ * slot's wire replaced by its role, read from the row's slot metadata (G8), and every value at a
+ * reference row's wire replaced by its position (G8b), so no frame or reference URL returns.
  */
-export function redacted(body: PoyoVideoBody, row?: Pick<VideoQueueRow, "frames">): PoyoVideoBody {
+export function redacted(
+	body: PoyoVideoBody,
+	row?: Pick<VideoQueueRow, "frames" | "references">,
+): PoyoVideoBody {
 	// A blank optional prompt was left out, and stays out (G8).
 	const input: Record<string, unknown> = {
 		...body.input,
@@ -204,14 +231,24 @@ export function redacted(body: PoyoVideoBody, row?: Pick<VideoQueueRow, "frames"
 				index === slot.index ? hidden : value,
 			);
 	}
+	const wire = row?.references?.wire;
+	if (wire && Array.isArray(input[wire]))
+		input[wire] = (input[wire] as unknown[]).map((_, index) => hiddenReference(index + 1));
 	return { ...body, input: input as PoyoVideoBody["input"] };
 }
 
 /** The statements a claim stores beside the job, as a shipped video job stores its disclosures. */
 export const statements = (bound: DerivedVideoWording) =>
-	[bound.samePath, ...bound.d4, bound.save, bound.output, bound.access, bound.framing].filter(
-		(statement): statement is string => !!statement,
-	);
+	[
+		bound.samePath,
+		...bound.d4,
+		bound.save,
+		bound.output,
+		bound.access,
+		bound.framing,
+		...(bound.references ?? []),
+		bound.price,
+	].filter((statement): statement is string => !!statement);
 
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
@@ -283,7 +320,7 @@ export async function createDerivedVideoQueue(
 	async function review(owner: string, live: DerivedVideoRequest) {
 		const resolved = resolveDerivedVideo(live, rows);
 		if (!resolved) return invalid;
-		const { row, body, frames } = resolved;
+		const { row, body, frames, references } = resolved;
 		const bound = wording(row, body.input);
 		if (d4Blocked(row.d4, bound.d4)) return invalid;
 		const { record } = await access.current("poyo");
@@ -309,6 +346,8 @@ export async function createDerivedVideoQueue(
 			preview: redacted(body, row),
 			// Each frame by role and host; the complete URL never returns (G8).
 			frames: poyoFrameLabelsFor(row.frames ?? [], frames),
+			// Each reference by position and host (G8b).
+			...(row.references && { references: poyoReferenceLabelsFor(references) }),
 		};
 	}
 
@@ -327,7 +366,7 @@ export async function createDerivedVideoQueue(
 		if (prior) return replay(prior);
 		const resolved = resolveDerivedVideo(live, rows);
 		if (!resolved) return stale;
-		const { row, body } = resolved;
+		const { row, body, references } = resolved;
 		const bound = wording(row, body.input);
 		if (d4Blocked(row.d4, bound.d4)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
@@ -359,6 +398,8 @@ export async function createDerivedVideoQueue(
 							row.key,
 							row.contract,
 							row.frames?.map(({ role }) => role),
+							undefined,
+							row.references ? references.length : undefined,
 						)})`);
 					return { key: context.saved.key };
 				},

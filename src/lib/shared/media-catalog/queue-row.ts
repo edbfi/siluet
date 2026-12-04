@@ -2,6 +2,7 @@
 // writes the projection; nothing here reads it beyond comparing keys.
 
 import type { OfferedCells } from "../video-studio/cells";
+import type { ReferenceHint } from "../video-studio/poyo-references";
 import type { CustomRange, CustomSizeMatch } from "./custom-size";
 import type { FilteringEvidence } from "./filtering";
 import { type FrameSlot, frameOperations } from "./frame-roles";
@@ -23,8 +24,15 @@ export type ImageQueueOperation =
 	| "reference-image-edit"
 	| "image-background-removal";
 
-/** The operations a derived Poyo.ai video row can be built for: text and frames (G8). */
-export const videoQueueOperations = ["text-to-video", ...frameOperations] as const;
+/**
+ * The operations a derived Poyo.ai video row can be built for: text, frames (G8) and image
+ * references (G8b).
+ */
+export const videoQueueOperations = [
+	"text-to-video",
+	...frameOperations,
+	"reference-to-video",
+] as const;
 export type VideoQueueOperation = (typeof videoQueueOperations)[number];
 
 /** Whether an operation is one a derived Poyo.ai video row can be built for. */
@@ -51,17 +59,20 @@ export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
 
 /**
  * The ordered references an edit sends in `image_urls`: 1 to its documented maximum (up to 16),
- * at most 10 of them local files.
+ * at most 10 of them local files; or those a video reference mode sends in `reference_image_urls`
+ * (G8b), 1 to the smaller of its documented maximum and 10, public URLs only.
  * Order is promised only on a reviewed quote, which the deriver checks and the contract digest
  * binds; otherwise Review states the caveat.
  */
 export type QueueReferences = {
-	readonly wire: "image_urls";
+	readonly wire: "image_urls" | "reference_image_urls";
 	readonly min: number;
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
 	readonly order: { readonly promised: true } | { readonly caveat: true };
+	/** How the prompt names each reference, as a bound quote gives it (G8b). */
+	readonly hint?: ReferenceHint;
 };
 
 /**
@@ -197,6 +208,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly following?: true;
 	/** The frame operation takes local JPEG or PNG frames beside links (G8c). */
 	readonly localFrames?: true;
+	/**
+	 * Why a video row's price is unknown, where `unpriced.ts` names it (G8b): Review states it beside
+	 * the consent, and the terms digest binds it. Server-only, outside the contract digest.
+	 */
+	readonly unpriced?: string;
 	/**
 	 * SHA-256 of the canonical row as the deriver built it, without this field, bound into Review
 	 * and the claim. That row also holds the schema digests and the order quote, which only the

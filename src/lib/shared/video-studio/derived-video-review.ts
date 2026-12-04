@@ -1,6 +1,7 @@
 // What a derived Poyo.ai text-to-video Review states and binds (catalog engine spec, "Families and
 // admission", condition 5 and D6). Review shows each part, and the Review terms bind them, so a
 // change to any of them makes an unclaimed Review stale.
+import { orderSentence } from "../image-studio/derived-review";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
 import { poyoAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
@@ -11,6 +12,8 @@ import {
 } from "../media-catalog/video-queue";
 import { labelFrameLimits } from "./frame-limits";
 import { statedShape } from "./frame-shape";
+import { cellVerdict } from "./frames";
+import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
@@ -38,6 +41,14 @@ export type DerivedVideoWording = {
 	 * decision 4); null on every other request.
 	 */
 	readonly framing: string | null;
+	/**
+	 * On a reference request (G8b): Siluet's frame expectation at the chosen cell, the order promise or
+	 * caveat, the prompt's names for the references, and the model's own reference note; null on
+	 * every other request.
+	 */
+	readonly references: readonly string[] | null;
+	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
+	readonly price: string | null;
 };
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -67,18 +78,57 @@ export function framingStatement(
 	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
 }
 
+/** A model's own words on references Siluet cannot check (G8b). */
+const referenceNotes: Readonly<Record<string, string>> = {
+	"h3-max":
+		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
+};
+
+/**
+ * The statements a reference request binds at Review (G8b): the frame Siluet
+ * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
+ * reference-mode frame size; the order promise or caveat; the prompt's names for the references
+ * sent; and the model's own note. Null on a row without references.
+ */
+export function referenceStatements(
+	row: Pick<VideoQueueRow, "key" | "references" | "cells">,
+	input?: Readonly<Record<string, unknown>>,
+) {
+	const { references } = row;
+	if (!references) return null;
+	const fields = row.cells?.fields ?? [];
+	const cell = Object.fromEntries(
+		fields.map((field) => [field, input?.[field] as string | number | boolean]),
+	);
+	const verdict = cellVerdict(row.key.model, cell, {}, row.key.operation);
+	const at = [input?.resolution, input?.aspect_ratio].filter((value) => value !== undefined);
+	const frame =
+		verdict.state === "offered"
+			? `Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+			: null;
+	const sent = input?.[references.wire];
+	return [
+		frame,
+		orderSentence(references),
+		hintSentence(references, Array.isArray(sent) ? sent.length : references.min),
+		referenceNotes[row.key.model] ?? null,
+	].filter((statement): statement is string => !!statement);
+}
+
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
 	const verified = derivedVerifiedOperations.find(
 		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
 	);
 	if (!verified) return null;
-	// The frame classes are the frames themselves, not options.
-	const what = verified.classes.includes("frames")
-		? verified.classes.includes("local frames")
-			? "starting and ending frames from public links and local JPEG or PNG files"
-			: "starting and ending frames from public links"
-		: `${verified.classes.join(" and ")} options`;
+	// The frame and reference classes are the media themselves, not options.
+	const what = verified.classes.includes("image references")
+		? "image references from public links"
+		: verified.classes.includes("frames")
+			? verified.classes.includes("local frames")
+				? "starting and ending frames from public links and local JPEG or PNG files"
+				: "starting and ending frames from public links"
+			: `${verified.classes.join(" and ")} options`;
 	return `${row.key.model} is verified on Poyo.ai for ${what}. ${schemaSentence}`;
 }
 
@@ -99,5 +149,7 @@ export function derivedVideoWording(
 		output: videoOutputSentence,
 		access: poyoAccessNote,
 		framing: framingStatement(row, input, frame),
+		references: referenceStatements(row, input),
+		price: row.unpriced ?? null,
 	};
 }

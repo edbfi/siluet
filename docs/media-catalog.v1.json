@@ -21,6 +21,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, zero uploads, zero retries",
 			"optionCoverage": "partial"
 		},
+		"h3-max-references": {
+			"addedSinceBaseline": true,
+			"review": "Poyo video image references representative (G8b): 1–9 ordered public HTTP(S) URLs in reference_image_urls, 5–15 seconds at 480p, 768p or 1080p on the ratios reference mode offers, adaptive and the 1080p area ratios held, with the reference-mode statement",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero uploads, zero retries",
+			"optionCoverage": "partial"
+		},
 		"h3-max-generate": {
 			"addedSinceBaseline": true,
 			"review": "Poyo video family representative: one prompt up to 50,000 code points and 200,000 UTF-8 bytes, six fixed ratios, 5–15 seconds at 480p, 768p or 1080p, with three 1080p cells held",
@@ -1337,7 +1343,8 @@
 					"support": {
 						"text-to-video": "h3-max-generate",
 						"first-frame-to-video": "h3-max-animate",
-						"first-and-last-frame-to-video": "h3-max-interpolate"
+						"first-and-last-frame-to-video": "h3-max-interpolate",
+						"reference-to-video": "h3-max-references"
 					},
 					"catalogCategory": "video",
 					"d4": "declared"

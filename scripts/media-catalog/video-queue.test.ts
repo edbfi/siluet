@@ -52,13 +52,14 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("39 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
+	test("42 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
 		expect(Object.keys(modelPages)).toHaveLength(27);
-		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs).
-		expect(entries).toHaveLength(39);
+		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
+		// and G8b the three Wan reference IDs.
+		expect(entries).toHaveLength(42);
 		expect(notes).toHaveLength(32);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
@@ -68,7 +69,8 @@ describe("one output per request: per-row model-page evidence", () => {
 				problems: [],
 			});
 			expect(pages[url]?.outputSchema?.frames ?? []).toEqual([]);
-			// H3 Max's text keeps its shipped path, and a frame-only ID takes frame notes alone.
+			// H3 Max's text keeps its shipped path, and a frame-only or reference-only ID takes its own
+			// mode's notes alone.
 			if (model === "h3-max" || !row(model).operations.includes("text-to-video")) {
 				expect(notes.some((note) => note.model === model)).toBe(false);
 				continue;
@@ -81,10 +83,11 @@ describe("one output per request: per-row model-page evidence", () => {
 			expect(row(model).counts?.["text-to-video"]).toBeNull();
 		}
 	});
-	test("h3-max keeps its shipped text path; its frame operations derive with their own notes (G8)", () => {
+	test("h3-max keeps its shipped text path; its frame and reference operations derive with their own notes (G8, G8b)", () => {
 		expect(row("h3-max").counts).toEqual({
 			"first-frame-to-video": null,
 			"first-and-last-frame-to-video": null,
+			"reference-to-video": null,
 		});
 		expect(row("h3-max").outputPending).toBeUndefined();
 		expect(pages[modelPageUrl("minimax-h3-max")]?.outputs["h3-max"]).toBeDefined();
@@ -93,7 +96,7 @@ describe("one output per request: per-row model-page evidence", () => {
 				.filter((note) => note.model === "h3-max")
 				.map(({ operation }) => operation)
 				.sort(),
-		).toEqual(["first-and-last-frame-to-video", "first-frame-to-video"]);
+		).toEqual(["first-and-last-frame-to-video", "first-frame-to-video", "reference-to-video"]);
 	});
 	test("a changed page, a note without shape or a failed or stale verdict leaves the row pending", () => {
 		const url = modelPageUrl("wan-3-0");
@@ -201,8 +204,14 @@ describe("the video queue projection", () => {
 				?.fields.find(({ wire }) => wire === "seed");
 			expect(seed).toMatchObject({ kind: "integer", optional: true });
 		}
-		// G8 reads x-server-validation for the frame modes too; the reference and edit modes keep it.
-		const read = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+		// G8 reads x-server-validation for the frame modes too, and G8b for reference mode; the edit
+		// modes keep it.
+		const read = [
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"reference-to-video",
+		];
 		for (const model of ["gemini-omni-1.2-flash", "kling-4.0-flash", "ltx-2.5-fast"])
 			for (const operation of row(model).operations.filter((op) => !read.includes(op)))
 				expect(row(model).operationPending?.[operation]).toEqual([
@@ -236,7 +245,8 @@ describe("the video queue projection", () => {
 			"seedance-2.5",
 			"seedance-2.5-flash",
 		]);
-		// From G8 closed-absent frame rows queue too, after the same acknowledgement.
+		// From G8 closed-absent frame rows queue too, after the same acknowledgement, and from G8b
+		// closed-absent reference rows.
 		const closedAbsentOther = projection.rows.filter(
 			(entry) =>
 				entry.d4.d4 === "closed-absent" &&
@@ -244,9 +254,13 @@ describe("the video queue projection", () => {
 				entry.key.operation !== "text-to-video",
 		);
 		expect(closedAbsentOther.length).toBeGreaterThan(0);
-		expect(closedAbsentOther.every((entry) => entry.key.operation.includes("frame-to-video"))).toBe(
-			true,
-		);
+		expect(
+			closedAbsentOther.every(
+				(entry) =>
+					entry.key.operation.includes("frame-to-video") ||
+					entry.key.operation === "reference-to-video",
+			),
+		).toBe(true);
 	});
 	test("a text-to-video row sends no references and carries its Save limit, prompt and cells", () => {
 		for (const entry of queued) {
@@ -356,12 +370,15 @@ describe("the video queue projection", () => {
 					"key",
 					"localFrames",
 					"prompt",
+					"references",
 				].filter(
 					(name) =>
 						(name !== "cells" || entry.cells) &&
 						(name !== "frames" || entry.frames) &&
 						(name !== "following" || entry.following) &&
-						(name !== "localFrames" || entry.localFrames),
+						(name !== "localFrames" || entry.localFrames) &&
+						// A reference row carries its count, order and hint (G8b).
+						(name !== "references" || "references" in entry),
 				),
 			);
 			expect(entry.cells?.held).toBeUndefined();
@@ -421,7 +438,8 @@ describe("the picker with the video composer (T7)", () => {
 		// G8 reads x-server-validation for their frame operations, which the frame hold names until
 		// their own task queues them (R4.4, R5.2); Kling 4.0 Flash's first frame queues from T5, and
 		// its reference and edit modes keep the construct.
-		// G8 queues Gemini 1.2's frame operations; its reference and edit modes keep the construct.
+		// G8 queues Gemini 1.2's frame operations and G8b its reference mode; its edit mode keeps the
+		// construct.
 		expect(reason("gemini-omni-1.2-flash")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);

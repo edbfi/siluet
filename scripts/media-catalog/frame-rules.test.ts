@@ -296,10 +296,12 @@ describe("frame rules", () => {
 		expect(ltx.operations).toEqual(["text-to-video", ff, flf]);
 		expect(ltx.check(12, { duration: 12, resolution: "1080p", fps: 48 })).not.toBeNull();
 		for (const source of ["catalog", "rest"]) {
+			// G8b extends the same words to reference mode.
 			expect(frameRule(`seedance-2-duration-${source}`).operations).toEqual([
 				"text-to-video",
 				ff,
 				flf,
+				"reference-to-video",
 			]);
 			const wan = frameRule(`wan2.7-image-to-video-duration-${source}`);
 			expect(wan.operations).toEqual([ff, flf]);
@@ -581,7 +583,9 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 
 	test("T3's figure, 1,873, then T4 −6, T5 −21, T6 +2 and T7 −17, and 23 video kling_elements items", () => {
 		const result = coverage({ rows });
-		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2 - 17);
+		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
+		// five reference keys (−30) and T7 four more (−16).
+		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

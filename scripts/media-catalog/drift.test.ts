@@ -354,8 +354,9 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// G7: the 27 Poyo.ai model pages behind the text-to-video rows' one-output evidence.
-	expect(models).toHaveLength(27);
+	// G7: the 27 Poyo.ai model pages behind the text-to-video rows' one-output evidence, and G8b's
+	// held Vidu Q4 page.
+	expect(models).toHaveLength(28);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -409,6 +410,12 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			url: `${image}/nano-banana.md`,
 			sha256: "0fab78a7b724775e707a12c485848b9c87b79dca6992b0487d10e9207f315858",
 			note: "one output: nano-banana text-to-image silent, nano-banana-edit reference-image-edit silent",
+		},
+		// G8b: Seedance 2's docs page, whose Seedance 2 Fast reference example binds its ratio.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-2.md",
+			sha256: "58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7",
+			note: "ratios: seedance-2-fast reference-to-video",
 		},
 		{
 			url: `${image}/gpt-image-2.md`,
@@ -465,7 +472,8 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max.md",
 			sha256: "41b23fb871d980dd8c8b68f0b5f085dab67a1805e1301cb9deca69249f867a09",
-			note: "following: h3-max",
+			// G8b: its reference ratios, order and naming, which H3 Max's reference note quotes.
+			note: "following: h3-max; references: h3-max reference_image_urls; ratios: h3-max reference-to-video",
 		},
 		{
 			url: "https://docs.poyo.ai/api-manual/video-series/h3-max-turbo.md",
@@ -477,6 +485,12 @@ test("the committed baseline watches every reviewed REST page and both ToAPIs mo
 			url: "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
 			sha256: "9215de8bfd6bcf70a4c8b9cf1cc83f772ec619ffa0abb961cdb3616b387814f8",
 			note: "following: pixverse-v6-max; roles: pixverse-v6-max image_urls",
+		},
+		// G8b: Happy Horse's reference mode, whose order and naming its reference note quotes.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/happy-horse.md",
+			sha256: "978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
+			note: "references: happy-horse reference_image_urls",
 		},
 	]);
 	// The ledger's ToAPIs model list and public catalog, as Markdown, at the digests read on the
@@ -965,5 +979,45 @@ describe("Poyo.ai model pages (G7)", () => {
 			expect(found).toHaveLength(1);
 			expect(found[0].source).toBe("Poyo.ai model page");
 		}
+	});
+	test("a recorded problem stays quiet, and only a problem that differs from it is reported (G8b)", () => {
+		const held = body.replace(
+			'"file_url": "https://storage.example.test/clip.mp4",\n        "file_type": "video"',
+			'"file_url": "",\n        "file_type": "file"',
+		);
+		const recorded = "the example response's files array holds other than one video";
+		const watched: WatchedPage = {
+			kind: "poyo-model",
+			url: "https://poyo.ai/models/example/llms.txt",
+			sha256: sha256(held),
+			note: "held page",
+			verdict: { problems: [recorded], references: [recorded] },
+		};
+		const findings = (text: string) =>
+			drift({ ...baseline, pages: [{ ...watched, sha256: sha256(text) }] }, (path) =>
+				path === mirrorPath(watched.url) ? text : undefined,
+			).findings.filter((finding) => finding.subject === watched.url);
+		expect(findings(held)).toEqual([]);
+		const worse = held.replace(
+			"### Output Schema",
+			"Reference to video returns up to 4 videos.\n\n### Output Schema",
+		);
+		expect(findings(worse).map(({ detail }) => detail)).toEqual([
+			'reference-mode prose promises several outputs: "Reference to video returns up to 4 videos."',
+		]);
+	});
+
+	test("Vidu Q4's and Wan 3.0's recorded problems are their pages' verdicts (G8b)", () => {
+		const verdict = (slug: string) =>
+			baseline.pages.find((entry) => entry.url === `https://poyo.ai/models/${slug}/llms.txt`)
+				?.verdict;
+		expect(verdict("vidu-q4")?.problems).toContain(
+			"the example response's files array holds other than one video",
+		);
+		for (const slug of ["wan-3-0", "wan-3-0-video-prime"])
+			expect(verdict(slug)?.references?.[0]).toStartWith(
+				"reference-mode prose promises several outputs:",
+			);
+		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
 	});
 });

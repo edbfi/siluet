@@ -62,15 +62,18 @@ const queued: readonly Omit<ReadQueueRow, "contract">[] = [...queueRows, ...vide
 test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// G8 T4 queues H3 Max's two frame operations, T5 six more, T6 21 and T7 seven, each priced by
 	// its own form.
-	expect(queued.length).toBe(123);
-	expect(derivedOperations).toHaveLength(123);
+	// G8b T5 queues H3 Max's references, whose price is unknown until Poyo.ai publishes it.
+	// T6 queues five more: four priced by forms and Grok, whose formula is unstated.
+	// T7 queues four more, each priced by its form.
+	expect(queued.length).toBe(133);
+	expect(derivedOperations).toHaveLength(133);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
 	// 75 quote from the bundle re-bundled on 2026-11-30, and G8's 36 frame operations are collected
 	// too, quoting once the published feed carries them; 12 stay unknown, each named.
-	expect(queued.filter(collected)).toHaveLength(111);
-	expect(queued.filter((row) => !collected(row))).toHaveLength(12);
+	expect(queued.filter(collected)).toHaveLength(119);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(14);
 });
 
 test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {
@@ -115,4 +118,12 @@ test("no named disposition names an operation that is not queued", () => {
 					operation,
 					true,
 				]);
+});
+
+test("H3 Max's reference mode is unknown until Poyo.ai publishes a usable token formula (G8b)", () => {
+	expect(unpricedFor("h3-max", "reference-to-video")).toMatchObject({
+		slice: "until published",
+		reason:
+			"H3 Max bills reference tokens that Poyo.ai computes on its server and never takes from the request, so its price is unknown until Poyo.ai publishes a usable token formula or rate.",
+	});
 });

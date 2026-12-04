@@ -107,14 +107,18 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 		"text-to-video",
 		"first-frame-to-video",
 		"first-and-last-frame-to-video",
+		"reference-to-video",
 	]);
+	// G8b queues its reference mode too; the edit mode keeps the construct.
 	expect(reason("gemini-omni-1.2-flash")).toBe(
 		"Poyo.ai's input schema uses forms Siluet does not read yet",
 	);
-	// T5 queues Kling 4.0 Flash's first frame; its reference and edit modes keep the construct.
+	// T5 queues Kling 4.0 Flash's first frame, and G8b its reference mode; its edit mode keeps the
+	// construct.
 	expect(picker.find((row) => row.model === "kling-4.0-flash")?.queue).toEqual([
 		"text-to-video",
 		"first-frame-to-video",
+		"reference-to-video",
 	]);
 	expect(reason("kling-4.0-flash")).toBe(
 		"Poyo.ai's input schema uses forms Siluet does not read yet",
@@ -214,4 +218,19 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	expect(queueGroup.length + reviewOnly.length).toBe(listed.length);
 	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1).
 	expect(reviewOnly).toHaveLength(31);
+});
+
+test("a reference operation's refusals read plainly (G8b)", () => {
+	const h3 = rows.find((row) => row.model === "h3-max");
+	if (!h3) throw new Error("h3-max");
+	const only = { ...h3, operations: ["reference-to-video"] };
+	const refused = (reason: string) =>
+		reviewOnlyReason(only, [{ model: "h3-max", operation: "reference-to-video", reason }]);
+	// The image references class is G8b's own: the slice reason, not "options are not qualified".
+	expect(refused("class not yet qualified: image references")).toBe(
+		"Poyo.ai image references are not verified yet (G8b)",
+	);
+	expect(refused("reference role not quoted")).toBe(
+		"Poyo.ai does not say which image each reference is",
+	);
 });
