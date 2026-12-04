@@ -1015,6 +1015,19 @@ function disputedCombinations(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** Each key a provider's own page shows it does not support, with that evidence (S:418). */
+function unsupportedPairs(items: readonly CoverageItem[]) {
+	const pairs = items.filter((item) => item.option === undefined && item.state === "unsupported");
+	return [
+		"| Provider | ID | Operation | Evidence |",
+		"| --- | --- | --- | --- |",
+		...pairs.map(
+			(item) =>
+				`| ${providerNames[item.provider]} | \`${item.model}\` | \`${item.operation}\` | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
+		),
+	].join("\n");
+}
+
 export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", import.meta.url);
 
 /** The inventory with each generated section replaced by its current output. */
@@ -1025,6 +1038,7 @@ export function renderInventory(current: string, items = coverage().items) {
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),
+		"unsupported-pairs": unsupportedPairs(items),
 	};
 	return current.replace(
 		/(<!-- catalog:coverage (\S+) -->\n)[\s\S]*?(\n<!-- \/catalog:coverage -->)/g,

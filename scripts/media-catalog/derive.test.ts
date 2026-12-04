@@ -341,7 +341,8 @@ test("no file reads a browser projection's rows except through its reader", () =
 			),
 		);
 	expect(found).toEqual(pendingRawReaders);
-});
+	// It reads every source file once per projection: slow on a loaded host.
+}, 30_000);
 
 describe("the raw-row check", () => {
 	// `@image` stands for the image projection's path and `@image.json` for its file, so this file's

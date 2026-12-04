@@ -758,7 +758,14 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result.items)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(5);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(6);
+	// G10a: the release notes' provider-unsupported pairs, each with its evidence.
+	const unsupported = inventory.slice(
+		inventory.indexOf("<!-- catalog:coverage unsupported-pairs -->"),
+		inventory.indexOf("<!-- catalog:coverage option-gaps -->"),
+	);
+	expect(unsupported.match(/^\| ToAPIs \| `gemini-3[^`]*-vip` \|/gm)).toHaveLength(4);
+	expect(unsupported).toContain("line 13, observed 2026-12-04");
 });
 
 test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
