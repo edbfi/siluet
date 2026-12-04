@@ -2,13 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import poyoFeed from "../../../../../pricing/v1/feed.json";
-import poyoV2Bundle from "../../../../../pricing/v2/poyo.json";
-import poyoBasisBundle from "../../../../../pricing/v2/poyo-basis.json";
-import toapisFeed from "../../../../../pricing/v2/toapis.json";
+import poyoBundle from "../../../../../pricing/v1/poyo.json";
+import poyoBasisBundle from "../../../../../pricing/v1/poyo-basis.json";
+import toapisFeed from "../../../../../pricing/v1/toapis.json";
 import pinned from "../../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import { unpricedFor } from "../../../../../scripts/pricing/providers/poyo/unpriced";
-import h3Fixture from "../../../../../tests/fixtures/h3-rate.v2.json";
+import h3Fixture from "../../../../../tests/fixtures/h3-rate.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import { buildDerivedTemplate, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
@@ -17,10 +16,12 @@ import type { ImageQueueOperation, ImageQueueRow } from "../../../shared/media-c
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
-import { decodePoyoV2Feed } from "../../../shared/pricing/poyo-feed";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
+import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
+	loadLocalPricing,
 	poyoBasisPairs,
 	poyoBasisPath,
 	poyoFeedSha256,
@@ -50,24 +51,25 @@ function iso(ms: number) {
 }
 
 test("Studio resolves each provider from embedded pricing and a valid newer local cache", async () => {
-	// A cache replaces the bundle only when its source is newer than the bundled v2 feed.
-	const sourceTime = Math.max(Date.parse(poyoFeed.sourceDate), Date.parse(poyoV2Bundle.sourceDate));
+	// A cache replaces the bundle only when its source and confirmation are newer.
+	const sourceTime = Date.parse(poyoBundle.confirmedAt);
 	const now = sourceTime + 2 * day;
 	const check = new Date(now).toISOString();
 	const candidate = {
-		...poyoFeed,
-		revision: (poyoFeed.revision[0] === "a" ? "b" : "a").repeat(40),
-		sourceDate: new Date(sourceTime + day).toISOString(),
+		...poyoBundle,
+		revision: (poyoBundle.revision[0] === "a" ? "b" : "a").repeat(40),
+		sourceDate: iso(sourceTime + day),
+		confirmedAt: iso(sourceTime + day),
 	};
-	// Older than the bundled v1 feed, so the v1 cache is rejected as a rollback.
+	// Older than the bundled source, so the cache is rejected as a rollback.
 	const rollback = {
 		...candidate,
-		sourceDate: new Date(Date.parse(poyoFeed.sourceDate) - day).toISOString(),
+		sourceDate: iso(Date.parse(poyoBundle.sourceDate) - day),
 	};
 	const path = pricingCachePath(directory, "poyo");
-	// The bundled v2 feed arrives with its basis. A selected v1 feed carries none.
+	// The bundled feed arrives with its basis. A cached feed without its own basis carries none.
 	expect<unknown>(await loadStudioPricingFeeds(now, directory)).toEqual({
-		poyo: poyoV2Bundle,
+		poyo: poyoBundle,
 		poyoBasis: poyoBasisBundle,
 		toapis: toapisFeed,
 	});
@@ -79,60 +81,154 @@ test("Studio resolves each provider from embedded pricing and a valid newer loca
 	for (const invalid of [{ checkedAt: check, feed: rollback }, "not json"]) {
 		await writeCache(path, invalid);
 		expect<unknown>(await loadStudioPricingFeeds(now, directory)).toEqual({
-			poyo: poyoV2Bundle,
+			poyo: poyoBundle,
 			poyoBasis: poyoBasisBundle,
 			toapis: toapisFeed,
 		});
 	}
 });
 
-test("ToAPIs rates live under pricing/v2, and a v1 ToAPIs cache is never read", async () => {
-	expect(pricingCachePath("/custom/cache", "toapis")).toBe(
-		"/custom/cache/siluet/pricing/v2/toapis.json",
-	);
+describe("ToAPIs local rates", () => {
 	const observed = Date.parse(toapisFeed.observedAt);
 	const now = observed + 2 * day;
 	const checkedAt = new Date(now).toISOString();
-	// An installation upgraded from v1 still holds a newer v1 ToAPIs cache.
-	const { receiptDelaySeconds: _delays, ...v1Fields } = toapisFeed;
-	const v1 = {
-		...v1Fields,
-		version: 1,
-		observedAt: iso(observed + day),
-		rates: toapisFeed.rates.filter((rate) => rate.unit !== "reference-image"),
-	};
-	await writeCache(join(directory, "siluet", "pricing", "v1", "toapis.json"), {
-		checkedAt,
-		feed: v1,
+	const studio = async () => (await loadStudioPricingFeeds(now, directory)).toapis;
+	/** The bundled feed observed later, with one model's page older than the bundle's. */
+	function later(stale?: string) {
+		return {
+			...toapisFeed,
+			observedAt: iso(observed + day),
+			models: Object.fromEntries(
+				Object.entries(toapisFeed.models).map(([model, entry]) => [
+					model,
+					model === stale ? { ...entry, cacheAgeSeconds: 2 * 86_400 } : entry,
+				]),
+			),
+		};
+	}
+
+	test("live under pricing/v1", () => {
+		expect(pricingCachePath("/custom/cache", "toapis")).toBe(
+			"/custom/cache/siluet/pricing/v1/toapis.json",
+		);
 	});
-	expect<unknown>((await loadStudioPricingFeeds(now, directory)).toapis).toEqual(toapisFeed);
-	await writeCache(pricingCachePath(directory, "toapis"), { checkedAt, feed: v1 });
-	expect<unknown>((await loadStudioPricingFeeds(now, directory)).toapis).toEqual(toapisFeed);
+
+	test("a newer cache replaces the bundle unless one model's page moved back", async () => {
+		await writeCache(pricingCachePath(directory, "toapis"), { checkedAt, feed: later() });
+		expect<unknown>(await studio()).toEqual(later());
+		await writeCache(pricingCachePath(directory, "toapis"), {
+			checkedAt,
+			feed: later("kling-image-4.0"),
+		});
+		expect<unknown>(await studio()).toEqual(toapisFeed);
+	});
+
+	test("a model absent from the cache is a gap, not a rollback", async () => {
+		const { "flux-2-pro": _, ...models } = later().models;
+		const index = toapisFeed.tables.model.indexOf("flux-2-pro");
+		const gap = {
+			...later(),
+			models,
+			gaps: { "flux-2-pro": "changed" },
+			tables: {
+				...toapisFeed.tables,
+				model: toapisFeed.tables.model.filter((model) => model !== "flux-2-pro"),
+			},
+			rows: toapisFeed.rows
+				.filter((row) => row.model !== index)
+				.map((row) => ({ ...row, model: row.model > index ? row.model - 1 : row.model })),
+		};
+		const tiers = new Set(gap.rows.map((row) => row.tier));
+		// Keep only the tiers the remaining rows name, renumbered.
+		const kept = toapisFeed.tables.tier.flatMap((tier, at) => (tiers.has(at) ? [tier] : []));
+		const renumber = new Map([...tiers].sort((a, b) => a - b).map((at, to) => [at, to]));
+		const compact = {
+			...gap,
+			tables: { ...gap.tables, tier: kept },
+			rows: gap.rows.map((row) => ({ ...row, tier: renumber.get(row.tier) ?? -1 })),
+		};
+		await writeCache(pricingCachePath(directory, "toapis"), { checkedAt, feed: compact });
+		expect<unknown>(await studio()).toEqual(compact);
+	});
+
+	test("compares each page with the same model's page, not its neighbour's", async () => {
+		// Seedream 4.5 is a gap in the cache. Seedream 5.0's cached page is a second older than
+		// its installed page, yet as new as the installed Seedream 4.5 page beside it.
+		const { tables, rows } = toapisFeed;
+		const gone = tables.model.indexOf("doubao-seedream-4-5");
+		const { "doubao-seedream-4-5": dropped, ...models } = toapisFeed.models;
+		const next = { ...models["doubao-seedream-5-0"], cacheAgeSeconds: null };
+		const installed = decodeToapisPricingFeed({
+			...toapisFeed,
+			models: {
+				...toapisFeed.models,
+				"doubao-seedream-4-5": {
+					...dropped,
+					cacheAgeSeconds: null,
+					receiptDelaySeconds: next.receiptDelaySeconds + 1,
+				},
+				"doubao-seedream-5-0": next,
+			},
+		});
+		const shift = 60;
+		const cached = decodeToapisPricingFeed({
+			...toapisFeed,
+			observedAt: iso(observed + shift * 1000),
+			models: { ...models, "doubao-seedream-5-0": { ...next, cacheAgeSeconds: shift + 1 } },
+			gaps: { "doubao-seedream-4-5": "unavailable" },
+			tables: { ...tables, model: tables.model.filter((_, at) => at !== gone) },
+			rows: rows
+				.filter((row) => row.model !== gone)
+				.map((row) => ({ ...row, model: row.model > gone ? row.model - 1 : row.model })),
+		});
+		if (!installed || !cached) throw new Error("The test feeds must decode.");
+		const cachePath = pricingCachePath(directory, "toapis");
+		await writeCache(cachePath, { checkedAt, feed: cached });
+		const options = { provider: "toapis", bundledFeeds: { toapis: installed }, cachePath } as const;
+		expect<unknown>(await loadLocalPricing(now, options)).toEqual(installed);
+		expect(pricingFeedConflict(cached, installed)).toBe("rollback");
+	});
+
+	test("a cached feed in the earlier format counts as absent", async () => {
+		const earlier = {
+			version: 2,
+			provider: "toapis",
+			observedAt: iso(observed + day),
+			creditsPerUsd: "200",
+			conversionSourceUrl: "https://toapis.com/pricing",
+			conversionCacheAgeSeconds: null,
+			receiptDelaySeconds: { conversion: 0, image: 0, video: 0 },
+			rates: [],
+			gaps: [],
+		};
+		await writeCache(pricingCachePath(directory, "toapis"), { checkedAt, feed: earlier });
+		expect<unknown>(await studio()).toEqual(toapisFeed);
+	});
 });
 
-describe("confirmed PoYo v2 cache", () => {
-	const bundled = decodePoyoV2Feed(poyoV2Bundle);
-	if (!bundled) throw new Error("Invalid bundled v2 feed");
+describe("confirmed PoYo cache", () => {
+	const bundled = decodePoyoPricingFeed(poyoBundle);
+	if (!bundled) throw new Error("Invalid bundled feed");
 	const confirmed = Date.parse(bundled.confirmedAt);
 	const later = { ...bundled, confirmedAt: iso(confirmed + 3 * day) };
 	const now = confirmed + 4 * day;
 	const checkedAt = new Date(now).toISOString();
 	const studio = () => loadStudioPricingFeeds(now, directory).then(({ poyo }) => poyo);
-	const v2Path = () => pricingCachePath(directory, "poyo-v2");
+	const cachePath = () => pricingCachePath(directory, "poyo");
 
-	test("lives beside the v1 cache under pricing/v2", () => {
-		expect(pricingCachePath("/custom/cache", "poyo-v2")).toBe(
-			"/custom/cache/siluet/pricing/v2/poyo.json",
+	test("lives under pricing/v1", () => {
+		expect(pricingCachePath("/custom/cache", "poyo")).toBe(
+			"/custom/cache/siluet/pricing/v1/poyo.json",
 		);
 	});
 
 	test("selects a later confirmation of the bundled revision", async () => {
-		await writeCache(v2Path(), { checkedAt, feed: later });
+		await writeCache(cachePath(), { checkedAt, feed: later });
 		expect<unknown>(await studio()).toEqual(later);
 	});
 
 	test("rejects a cache confirmed after its check", async () => {
-		await writeCache(v2Path(), { checkedAt: iso(confirmed + 2 * day), feed: later });
+		await writeCache(cachePath(), { checkedAt: iso(confirmed + 2 * day), feed: later });
 		expect<unknown>(await studio()).toEqual(bundled);
 	});
 
@@ -149,7 +245,7 @@ describe("confirmed PoYo v2 cache", () => {
 	});
 
 	test("rejects a removed key or a changed unfamiliar rate at the same revision", () => {
-		const current = decodePoyoV2Feed(h3Fixture);
+		const current = decodePoyoPricingFeed(h3Fixture);
 		if (!current) throw new Error("Invalid H3 fixture");
 		const { "h3-max": _, ...withoutH3 } = current.rates;
 		const changed = {
@@ -174,9 +270,9 @@ describe("confirmed PoYo v2 cache", () => {
 	});
 
 	test("ignores key order when comparing rates", () => {
-		const current = decodePoyoV2Feed(h3Fixture);
+		const current = decodePoyoPricingFeed(h3Fixture);
 		if (!current) throw new Error("Invalid H3 fixture");
-		const reordered = decodePoyoV2Feed(
+		const reordered = decodePoyoPricingFeed(
 			JSON.parse(
 				JSON.stringify({
 					...h3Fixture,
@@ -199,26 +295,29 @@ describe("confirmed PoYo v2 cache", () => {
 		expect(pricingFeedConflict(reordered, current)).toBeUndefined();
 	});
 
-	test("prefers v2 unless the selected v1 has a strictly newer source", async () => {
-		const v1Path = pricingCachePath(directory, "poyo");
-		const v1 = { ...poyoFeed, revision: "d".repeat(40) };
-		await writeCache(v2Path(), { checkedAt, feed: later });
-		await writeCache(v1Path, { checkedAt, feed: { ...v1, sourceDate: bundled.sourceDate } });
-		expect<unknown>(await studio()).toEqual(later);
-		const newer = { ...v1, sourceDate: iso(confirmed + day) };
-		await writeCache(v1Path, { checkedAt, feed: newer });
-		expect<unknown>(await studio()).toEqual(newer);
+	test("ignores key order when comparing ToAPIs feeds observed at the same time", () => {
+		const current = decodeToapisPricingFeed(toapisFeed);
+		const reversed = <T extends object>(value: T) =>
+			Object.fromEntries(Object.entries(value).reverse()) as T;
+		const reordered = decodeToapisPricingFeed(
+			reversed({ ...toapisFeed, models: reversed(toapisFeed.models) }),
+		);
+		if (!current || !reordered) throw new Error("Invalid ToAPIs fixture");
+		expect(pricingFeedConflict(reordered, current)).toBeUndefined();
 	});
 
 	test("bounds cache files at 256 KiB", async () => {
 		const bytes = 256 * 1024 + 1;
-		await writeCache(v2Path(), `${JSON.stringify({ checkedAt, feed: later })}${" ".repeat(bytes)}`);
+		await writeCache(
+			cachePath(),
+			`${JSON.stringify({ checkedAt, feed: later })}${" ".repeat(bytes)}`,
+		);
 		expect<unknown>(await studio()).toEqual(bundled);
 	});
 });
 
 describe("the Poyo.ai price basis", () => {
-	const feed = decodePoyoV2Feed(pair.feed);
+	const feed = decodePoyoPricingFeed(pair.feed);
 	const basis = decodePoyoBasis(pair.basis);
 	if (!feed || !basis) throw new Error("The basis fixture does not decode.");
 	const now = Date.parse(feed.confirmedAt) + day;
@@ -236,11 +335,10 @@ describe("the Poyo.ai price basis", () => {
 		retryLimit: 0,
 	};
 	const paths = () => ({
-		v2CachePath: pricingCachePath(directory, "poyo-v2"),
 		cachePath: pricingCachePath(directory, "poyo"),
-		bundledFeeds: { "poyo-v2": feed, "poyo-basis": basis },
+		bundledFeeds: { poyo: feed, "poyo-basis": basis },
 	});
-	const basisCache = () => poyoBasisPath(pricingCachePath(directory, "poyo-v2"));
+	const basisCache = () => poyoBasisPath(pricingCachePath(directory, "poyo"));
 	/** What Review sees: the derived quote, and the verified Z-Image quote beside it. */
 	async function quotes(options: Parameters<typeof loadLocalPoyoPricing>[1] = paths()) {
 		const pricing = await loadLocalPoyoPricing(now, options);
@@ -254,9 +352,9 @@ describe("the Poyo.ai price basis", () => {
 	const later = { ...feed, confirmedAt: iso(Date.parse(feed.confirmedAt) + 1000) };
 	const laterBasis = { ...basis, feedSha256: poyoFeedSha256(later) };
 
-	test("the basis sits beside the v2 file it pairs with", () => {
-		expect(poyoBasisPath("/custom/cache/siluet/pricing/v2/poyo.json")).toBe(
-			"/custom/cache/siluet/pricing/v2/poyo-basis.json",
+	test("the basis sits beside the feed it pairs with", () => {
+		expect(poyoBasisPath("/custom/cache/siluet/pricing/v1/poyo.json")).toBe(
+			"/custom/cache/siluet/pricing/v1/poyo-basis.json",
 		);
 		expect(poyoBasisPairs(feed, basis)).toBe(true);
 		expect(poyoBasisPairs(later, basis)).toBe(false);
@@ -271,7 +369,7 @@ describe("the Poyo.ai price basis", () => {
 	});
 
 	test("a cached pair replaces the bundled pair, and a restart reads it again", async () => {
-		await writeCache(pricingCachePath(directory, "poyo-v2"), { checkedAt, feed: later });
+		await writeCache(pricingCachePath(directory, "poyo"), { checkedAt, feed: later });
 		await writeCache(basisCache(), laterBasis);
 		for (let run = 0; run < 2; run++) {
 			expect(await quotes()).toEqual({
@@ -283,19 +381,19 @@ describe("the Poyo.ai price basis", () => {
 	});
 
 	test.each([
-		["a missing bundled basis", () => ({ ...paths(), bundledFeeds: { "poyo-v2": feed } })],
+		["a missing bundled basis", () => ({ ...paths(), bundledFeeds: { poyo: feed } })],
 		[
 			"a bundled basis for another revision",
 			() => ({
 				...paths(),
-				bundledFeeds: { "poyo-v2": feed, "poyo-basis": { ...basis, revision: "f".repeat(40) } },
+				bundledFeeds: { poyo: feed, "poyo-basis": { ...basis, revision: "f".repeat(40) } },
 			}),
 		],
 		[
 			"a bundled basis for another body",
 			() => ({
 				...paths(),
-				bundledFeeds: { "poyo-v2": feed, "poyo-basis": { ...basis, feedSha256: "f".repeat(64) } },
+				bundledFeeds: { poyo: feed, "poyo-basis": { ...basis, feedSha256: "f".repeat(64) } },
 			}),
 		],
 	])("%s makes derived rates unknown while verified rates quote", async (_, options) => {
@@ -305,9 +403,9 @@ describe("the Poyo.ai price basis", () => {
 	});
 
 	test("a cached feed never pairs with the bundled basis", async () => {
-		await writeCache(pricingCachePath(directory, "poyo-v2"), { checkedAt, feed: later });
+		await writeCache(pricingCachePath(directory, "poyo"), { checkedAt, feed: later });
 		// The bundled basis would pair with the cached feed if the sources could mix.
-		const options = { ...paths(), bundledFeeds: { "poyo-v2": feed, "poyo-basis": laterBasis } };
+		const options = { ...paths(), bundledFeeds: { poyo: feed, "poyo-basis": laterBasis } };
 		const { pricing, derived, verified } = await quotes(options);
 		expect(pricing).toEqual({ feed: later });
 		expect([derived, verified]).toEqual(["unknown", "known"]);
@@ -315,7 +413,7 @@ describe("the Poyo.ai price basis", () => {
 
 	test("a refresh that stopped between the two files leaves derived rates unknown", async () => {
 		// The new feed landed, and the basis beside it still pairs with the earlier feed.
-		await writeCache(pricingCachePath(directory, "poyo-v2"), { checkedAt, feed: later });
+		await writeCache(pricingCachePath(directory, "poyo"), { checkedAt, feed: later });
 		await writeCache(basisCache(), basis);
 		const { pricing, derived, verified } = await quotes();
 		expect(pricing).toEqual({ feed: later });
@@ -325,7 +423,7 @@ describe("the Poyo.ai price basis", () => {
 	});
 
 	test("a cached basis pairs up to the basis limit and not one byte more", async () => {
-		await writeCache(pricingCachePath(directory, "poyo-v2"), { checkedAt, feed: later });
+		await writeCache(pricingCachePath(directory, "poyo"), { checkedAt, feed: later });
 		const json = JSON.stringify(laterBasis);
 		const pad = (bytes: number) => `${json}${" ".repeat(bytes - json.length)}`;
 		await writeCache(basisCache(), pad(poyoBasisByteLimit));
@@ -334,23 +432,9 @@ describe("the Poyo.ai price basis", () => {
 		expect((await quotes()).pricing).toEqual({ feed: later });
 	});
 
-	test("a selected v1 feed carries no basis", async () => {
-		const v1 = {
-			version: 1,
-			provider: "poyo",
-			revision: "d".repeat(40),
-			sourceDate: iso(Date.parse(feed.sourceDate) + 1000),
-			rates: { "z-image": feed.rates["z-image"], "seedream-5.5": feed.rates["seedream-5.5"] },
-		};
-		await writeCache(pricingCachePath(directory, "poyo"), { checkedAt, feed: v1 });
-		const { pricing, derived, verified } = await quotes();
-		expect<unknown>(pricing).toEqual({ feed: v1 });
-		expect([derived, verified]).toEqual(["unknown", "known"]);
-	});
-
 	test("Studio offers the basis only with the feed it pairs with", async () => {
-		const bundled = decodePoyoV2Feed(poyoV2Bundle);
-		if (!bundled) throw new Error("Invalid bundled v2 feed");
+		const bundled = decodePoyoPricingFeed(poyoBundle);
+		if (!bundled) throw new Error("Invalid bundled feed");
 		const confirmed = Date.parse(bundled.confirmedAt) + day;
 		const at = confirmed + day;
 		const cached = {
@@ -363,7 +447,7 @@ describe("the Poyo.ai price basis", () => {
 			feedSha256: poyoFeedSha256(cached),
 			digests: { "gpt-4o-image": target.basis },
 		};
-		await writeCache(pricingCachePath(directory, "poyo-v2"), {
+		await writeCache(pricingCachePath(directory, "poyo"), {
 			checkedAt: new Date(at).toISOString(),
 			feed: cached,
 		});
@@ -378,18 +462,18 @@ describe("the Poyo.ai price basis", () => {
 		});
 	});
 
-	test("the bundled basis pairs with the bundled v2 feed and is embedded", async () => {
+	test("the bundled basis pairs with the bundled feed and is embedded", async () => {
 		const decoded = decodePoyoBasis(poyoBasisBundle);
-		const bundledFeed = decodePoyoV2Feed(poyoV2Bundle);
+		const bundledFeed = decodePoyoPricingFeed(poyoBundle);
 		if (!decoded || !bundledFeed) throw new Error("The bundled pair does not decode.");
 		expect(decoded.revision).toBe(bundledFeed.revision);
 		expect(decoded.feedSha256).toBe(poyoFeedSha256(bundledFeed));
-		const studio = await loadStudioPricingFeeds(Date.parse(poyoV2Bundle.confirmedAt), directory);
+		const studio = await loadStudioPricingFeeds(Date.parse(poyoBundle.confirmedAt), directory);
 		expect(studio.poyoBasis).toEqual(decoded);
 	});
 
 	test("the bundled pair quotes every derived row without a named disposition", async () => {
-		const at = Date.parse(poyoV2Bundle.confirmedAt);
+		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		const digests: Readonly<Record<string, string>> = poyoBasisBundle.digests;
 		const derived = [...queueRows, ...videoQueueRows];
@@ -432,29 +516,17 @@ describe("the Poyo.ai price basis", () => {
 		]);
 		for (const row of bound.filter((row) => status(row) !== "maximum"))
 			expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
-		// The rest stay unknown with a named disposition (unpriced.ts), apart from G8's frame rates,
-		// which quote once the post-merge publish and re-bundle carry them.
+		// The rest stay unknown with a named disposition (unpriced.ts). The bundle at 30fb3ca
+		// carries G8's frame rates and G8b's reference rates, so no other row waits for a publish.
 		const unquoted = derived
 			.filter((row) => !bound.includes(row))
 			.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
 			.map(({ key }) => `${key.model} ${key.operation}`);
-		// Every frame row G8 queues and every priced reference row G8b queues, and no other row,
-		// waits for that publish.
-		expect(unquoted.sort()).toEqual(
-			derived
-				.filter(
-					({ key }) =>
-						key.operation.includes("frame-to-video") || key.operation === "reference-to-video",
-				)
-				.filter(({ key }) => unpricedFor(key.model, key.operation) === undefined)
-				.map(({ key }) => `${key.model} ${key.operation}`)
-				.sort(),
-		);
-		expect(unquoted).toHaveLength(36 + 8);
+		expect(unquoted).toEqual([]);
 	});
 
 	test("kling-4.0-image's 8K quotes the bundled table's cell on both operations, as the pinned billing states", async () => {
-		const at = Date.parse(poyoV2Bundle.confirmedAt);
+		const at = Date.parse(poyoBundle.confirmedAt);
 		const studio = await loadStudioPricingFeeds(at, directory);
 		// "n * resolution_credits[resolution] + reference_credits * (len(image_urls) + len(kling_elements))"
 		const billing = pinned.entries.find(({ model_id }) => model_id === "kling-4.0-image")?.billing;

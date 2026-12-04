@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import sharp from "sharp";
-import bundled from "../../pricing/v2/poyo.json";
+import bundled from "../../pricing/v1/poyo.json";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";
 import { bundledPricingHome } from "../fixtures/derived-pricing";

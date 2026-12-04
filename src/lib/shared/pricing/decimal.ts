@@ -1,4 +1,4 @@
-// Bound v1 rates to 12 whole and 6 fractional digits. Use millionths for arithmetic.
+// Bound rates to 12 whole and 6 fractional digits. Use millionths for arithmetic.
 const scale = 1_000_000n;
 const decimal = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/;
 

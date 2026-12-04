@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import bundledV2 from "../../pricing/v2/poyo.json";
-import bundledToapis from "../../pricing/v2/toapis.json";
+import bundledPoyo from "../../pricing/v1/poyo.json";
+import bundledToapis from "../../pricing/v1/toapis.json";
 import { estimatePrice } from "../../src/lib/shared/pricing/estimate";
-import h3Feed from "../../tests/fixtures/h3-rate.v2.json";
-import { toapisRates } from "../../tests/fixtures/toapis-feed";
+import h3Feed from "../../tests/fixtures/h3-rate.json";
+import { toapisFeed, toapisRates, toapisSnapshot } from "../../tests/fixtures/toapis-feed";
 import { readEstimateArgs } from "./estimate";
 import { loadLocalPricing, pricingCachePath } from "./local-feed";
 
@@ -48,14 +48,13 @@ test("the offline CLI selects the ToAPIs cache and uses the same tier and attemp
 	try {
 		const cache = pricingCachePath(directory, "toapis");
 		const now = new Date().toISOString();
-		const rate = toapisRates.rates.find(({ usd }) => usd === "0.028");
-		const fixture = {
-			...toapisRates,
+		const fixture = toapisFeed({
+			...toapisSnapshot,
 			observedAt: now.replace(/\.\d{3}Z$/, "Z"),
-			rates: toapisRates.rates.map((entry) =>
-				entry === rate ? { ...entry, usd: "0.03", approximateCredits: "6" } : entry,
+			rates: toapisSnapshot.rates.map((entry) =>
+				entry.usd === "0.028" ? { ...entry, usd: "0.03" } : entry,
 			),
-		};
+		});
 		await mkdir(dirname(cache), { recursive: true });
 		await writeFile(cache, JSON.stringify({ checkedAt: now, feed: fixture }));
 		const proc = Bun.spawn(
@@ -106,7 +105,7 @@ test("the offline CLI selects the ToAPIs cache and uses the same tier and attemp
 });
 
 test("the CLI distinguishes image, mixed and unspecified Seedance sources", () => {
-	const args = ["--provider", "toapis", "--model", "seedance-2-5"];
+	const args = ["--provider", "toapis", "--model", "seedance-2-5", "--resolution", "720p"];
 	const now = Date.parse("2026-11-21T12:00:00Z");
 	for (const [media, usd] of [
 		[["--source-kind", "image"], "10"],
@@ -124,6 +123,14 @@ test("the CLI distinguishes image, mixed and unspecified Seedance sources", () =
 		status: "unknown",
 		reason: "unsupported-input",
 	});
+	// Seedance is billed by resolution, so a request without one has no advertised rate.
+	expect(
+		estimatePrice(
+			toapisRates,
+			readEstimateArgs(["--provider", "toapis", "--model", "seedance-2-5"]),
+			now,
+		),
+	).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
 	expect(() => readEstimateArgs([...args, "--source-kind", "file"])).toThrow();
 	expect(() =>
 		readEstimateArgs([...args, "--references", "2", "--source-kind", "image"]),
@@ -153,51 +160,48 @@ test("the release bundles estimate both providers offline with an empty cache", 
 		] as const) {
 			// One hour after that provider's bundle was confirmed or observed.
 			const now =
-				Date.parse(provider === "poyo" ? bundledV2.confirmedAt : bundledToapis.observedAt) +
+				Date.parse(provider === "poyo" ? bundledPoyo.confirmedAt : bundledToapis.observedAt) +
 				3_600_000;
 			const feed = await loadLocalPricing(now, {
 				provider,
 				cachePath: pricingCachePath(directory, provider),
-				v2CachePath: pricingCachePath(directory, "poyo-v2"),
 			});
 			const input = readEstimateArgs(["--provider", provider, ...args]);
 			expect(estimatePrice(feed, input, now)).toMatchObject({
 				status: "known",
 				perRequest: credits,
 			});
-			// H3 Max's 1080p default has no bundled rate, so its bare estimate is unknown.
+			// The bundle at 30fb3ca prices H3 Max's 1080p default: 5 s at 32 credits a second.
 			if (provider === "poyo" && args[1] === "h3-max")
 				expect(
 					estimatePrice(feed, readEstimateArgs(["--provider", provider, "--model", "h3-max"]), now),
-				).toMatchObject({ status: "unknown" });
+				).toMatchObject({ status: "known", perRequest: "160" });
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("a v2-backed CLI request quotes 768p at 80 credits; H3 Max's 1080p default is unknown", async () => {
+test("a CLI request quotes H3 Max at 480p, 768p and its 1080p default", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "siluet-h3-rates-"));
 	try {
-		const cache = pricingCachePath(directory, "poyo-v2");
+		const cache = pricingCachePath(directory, "poyo");
 		await mkdir(dirname(cache), { recursive: true });
-		// A later cached confirmation of the bundled revision with h3-rate.v2.json's H3 Max rates.
-		// The same revision with other rates is a conflict, so the bundled feed is read, and it
-		// publishes 480p and 768p only.
-		const confirmedAt = new Date(Date.parse(bundledV2.confirmedAt) + 3_600_000)
+		// A later cached confirmation of the bundled revision with h3-rate.json's H3 Max rates,
+		// which equal the bundled ones, so the cache is read.
+		const confirmedAt = new Date(Date.parse(bundledPoyo.confirmedAt) + 3_600_000)
 			.toISOString()
 			.replace(".000Z", "Z");
 		const confirmed = {
-			...bundledV2,
+			...bundledPoyo,
 			confirmedAt,
-			rates: { ...bundledV2.rates, "h3-max": h3Feed.rates["h3-max"] },
+			rates: { ...bundledPoyo.rates, "h3-max": h3Feed.rates["h3-max"] },
 		};
 		await writeFile(cache, JSON.stringify({ checkedAt: confirmedAt, feed: confirmed }));
 		const now = Date.parse(confirmedAt) + 86_400_000;
 		const feed = await loadLocalPricing(now, {
 			provider: "poyo",
-			cachePath: pricingCachePath(directory, "poyo"),
-			v2CachePath: cache,
+			cachePath: cache,
 		});
 		const defaults = readEstimateArgs(["--model", "h3-max"]);
 		expect(defaults.options).toEqual({
@@ -207,8 +211,8 @@ test("a v2-backed CLI request quotes 768p at 80 credits; H3 Max's 1080p default 
 			enable_safety_checker: false,
 		});
 		expect(estimatePrice(feed, defaults, now)).toMatchObject({
-			status: "unknown",
-			reason: "unsupported-input",
+			status: "known",
+			perRequest: "160",
 		});
 		const lower = readEstimateArgs(["--model", "h3-max", "--resolution", "768p"]);
 		expect(estimatePrice(feed, lower, now)).toMatchObject({ status: "known", perRequest: "80" });

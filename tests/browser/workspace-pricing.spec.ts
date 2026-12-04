@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import { exportWorkspace } from "../../design/workspace/export";
-import type { PricingFeed } from "../../src/lib/shared/pricing/feed";
+import type { PoyoPricingFeed } from "../../src/lib/shared/pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../../src/lib/shared/pricing/toapis-feed";
 import { toapisRates } from "../fixtures/toapis-feed";
 import { test } from "./studio-test";
@@ -13,10 +13,10 @@ import { reloadTest, reloadUrl } from "./workspace-reload";
 const workspace = new URL("../../design/workspace/", import.meta.url);
 // https://github.com/PoyoAPI/poyo-devtools/blob/747e5d75319585d66396a3c05bd1b97d9390ce74/artifacts/capability-catalog.json
 const pinnedRates = {
-	version: 1,
 	provider: "poyo",
 	revision: "747e5d75319585d66396a3c05bd1b97d9390ce74",
 	sourceDate: "2026-11-19T13:42:30Z",
+	confirmedAt: "2026-11-19T13:42:30Z",
 	rates: {
 		"z-image": { kind: "per-request", credits: "2" },
 		"seedream-5.5": {
@@ -25,7 +25,7 @@ const pinnedRates = {
 			perReference: "1.6",
 		},
 	},
-} satisfies PricingFeed;
+} satisfies PoyoPricingFeed;
 const reviewedAt = new Date("2026-11-21T12:00:00Z");
 const expiredAt = new Date("2027-01-01T12:00:00Z");
 let previewDirectory: string;

@@ -5,11 +5,11 @@ import { resolve } from "node:path";
 
 const script = resolve(import.meta.dir, "stage-feeds.sh");
 const specs = [
-	"pricing-data:pricing/v2/poyo.json:poyo-v2.json",
-	"pricing-data:pricing/v1/feed.json:poyo-v1.json",
-	"pricing-data-toapis:pricing/v2/toapis.json:toapis.json",
-	"main:pricing/v2/poyo.json:bundled-poyo.json",
-	"main:pricing/v2/toapis.json:bundled-toapis.json",
+	"pricing-data:pricing/v1/poyo.json:poyo.json",
+	"pricing-data:pricing/v1/poyo-basis.json:poyo-basis.json",
+	"pricing-data-toapis:pricing/v1/toapis.json:toapis.json",
+	"main:pricing/v1/poyo.json:bundled-poyo.json",
+	"main:pricing/v1/toapis.json:bundled-toapis.json",
 ];
 let sandbox: string;
 let remote: string;
@@ -68,37 +68,40 @@ afterEach(() => {
 });
 
 test("stages every available feed when a branch or file is absent", () => {
-	branch("pricing-data", { "pricing/v1/feed.json": "v1\n" });
-	branch("main", { "pricing/v2/poyo.json": "bundled\n" });
+	branch("pricing-data", { "pricing/v1/poyo.json": "poyo\n" });
+	branch("main", { "pricing/v1/poyo.json": "bundled\n" });
 	const result = stage();
 	expect(result.err).toBe("");
 	expect(result.exitCode).toBe(0);
-	expect(result.out).toContain("pricing/v2/poyo.json does not exist on the pricing-data branch.");
+	expect(result.out).toContain(
+		"pricing/v1/poyo-basis.json does not exist on the pricing-data branch.",
+	);
 	expect(result.out).toContain("The pricing-data-toapis branch does not exist.");
 	expect(result.out).not.toContain("::error");
-	expect(readdirSync(feeds).sort()).toEqual(["bundled-poyo.json", "poyo-v1.json"]);
-	expect(readFileSync(resolve(feeds, "poyo-v1.json"), "utf8")).toBe("v1\n");
+	expect(readdirSync(feeds).sort()).toEqual(["bundled-poyo.json", "poyo.json"]);
+	expect(readFileSync(resolve(feeds, "poyo.json"), "utf8")).toBe("poyo\n");
 	expect(readFileSync(resolve(feeds, "bundled-poyo.json"), "utf8")).toBe("bundled\n");
 });
 
-test("stages a published v2 feed beside v1", () => {
-	branch("pricing-data", { "pricing/v1/feed.json": "v1\n", "pricing/v2/poyo.json": "v2\n" });
-	branch("pricing-data-toapis", {
-		"pricing/v1/toapis.json": "frozen\n",
-		"pricing/v2/toapis.json": "toapis\n",
+test("stages each published feed and the basis beside the PoYo feed", () => {
+	branch("pricing-data", {
+		"pricing/v1/LICENSE.poyo": "license\n",
+		"pricing/v1/poyo.json": "poyo\n",
+		"pricing/v1/poyo-basis.json": "basis\n",
 	});
+	branch("pricing-data-toapis", { "pricing/v1/toapis.json": "toapis\n" });
 	const result = stage();
 	expect(result.exitCode).toBe(0);
-	expect(readdirSync(feeds).sort()).toEqual(["poyo-v1.json", "poyo-v2.json", "toapis.json"]);
-	expect(readFileSync(resolve(feeds, "poyo-v2.json"), "utf8")).toBe("v2\n");
+	expect(readdirSync(feeds).sort()).toEqual(["poyo-basis.json", "poyo.json", "toapis.json"]);
+	expect(readFileSync(resolve(feeds, "poyo.json"), "utf8")).toBe("poyo\n");
 	expect(readFileSync(resolve(feeds, "toapis.json"), "utf8")).toBe("toapis\n");
 });
 
-test("leaves ToAPIs unstaged while only the frozen v1 feed is published", () => {
-	branch("pricing-data-toapis", { "pricing/v1/toapis.json": "frozen\n" });
+test("stages nothing from an emptied data branch", () => {
+	branch("pricing-data-toapis", {});
 	const result = stage();
 	expect(result.out).toContain(
-		"pricing/v2/toapis.json does not exist on the pricing-data-toapis branch.",
+		"pricing/v1/toapis.json does not exist on the pricing-data-toapis branch.",
 	);
 	expect(readdirSync(feeds)).not.toContain("toapis.json");
 });

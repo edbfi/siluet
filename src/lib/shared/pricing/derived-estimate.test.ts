@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import bundledV2 from "../../../../pricing/v2/poyo.json";
-import bundledBasis from "../../../../pricing/v2/poyo-basis.json";
+import bundledFeed from "../../../../pricing/v1/poyo.json";
+import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
+import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys";
-import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import {
 	buildDerivedRequest,
 	buildDerivedTemplate,
@@ -16,12 +16,12 @@ import type { ImageQueueRow, QueueField, QueuePrice } from "../media-catalog/que
 import type { BilledTier } from "../media-catalog/schema";
 import { estimateDerivedPrice, type PricedRow } from "./derived-estimate";
 import { estimatePrice } from "./estimate";
-import { decodePricingFeed, pricingMaxAgeMs } from "./feed";
+import { pricingMaxAgeMs } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import { decodePoyoBasis } from "./poyo-basis";
-import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "./poyo-feed";
+import { decodePoyoPricingFeed, type PoyoPricingFeed } from "./poyo-feed";
 
-const feed = decodePoyoV2Feed(pair.feed) as PoyoPricingFeedV2;
+const feed = decodePoyoPricingFeed(pair.feed) as PoyoPricingFeed;
 const basis = decodePoyoBasis(pair.basis);
 if (!feed || !basis) throw new Error("The basis fixture does not decode.");
 const feeds: PricingFeeds = { poyo: feed, poyoBasis: basis };
@@ -81,7 +81,7 @@ test("a tier matches case-insensitively and after the collector's key normalisat
 			...feed.rates,
 			"kling-o3-image": { kind: "per-request-by-resolution", resolutions },
 		};
-		return [target, { ...feeds, poyo: { ...feed, rates } as PoyoPricingFeedV2 }];
+		return [target, { ...feeds, poyo: { ...feed, rates } as PoyoPricingFeed }];
 	};
 	const [upper, upperFeeds] = tiers({ "1080P": "5" }, ["1080p"]);
 	expect<unknown>(quote(upper, {}, now, upperFeeds)).toEqual(known("5"));
@@ -95,18 +95,16 @@ test("an unpaired, missing or unbound basis makes the derived rate unknown while
 	const target = row("gpt-4o-image");
 	const another = { ...basis, revision: "f".repeat(40) };
 	const unbound = { ...basis, digests: { ...basis.digests, "gpt-4o-image": "f".repeat(64) } };
-	const v1 = decodePricingFeed({
-		version: 1,
-		provider: "poyo",
-		revision: feed.revision,
-		sourceDate: feed.sourceDate,
+	// The same revision without the derived rate: its basis still names the row, but no rate quotes.
+	const shipped = decodePoyoPricingFeed({
+		...feed,
 		rates: { "z-image": feed.rates["z-image"], "seedream-5.5": feed.rates["seedream-5.5"] },
 	});
 	const cases: [PricingFeeds, string][] = [
 		[{ poyo: feed }, "rate-unavailable"],
 		[{ poyo: feed, poyoBasis: another }, "rate-unavailable"],
 		[{ poyo: feed, poyoBasis: unbound }, "rate-unavailable"],
-		[{ poyo: v1, poyoBasis: basis }, "rate-unavailable"],
+		[{ poyo: shipped, poyoBasis: basis }, "rate-unavailable"],
 		[{ poyoBasis: basis }, "missing-feed"],
 	];
 	for (const [from, reason] of cases) {
@@ -135,7 +133,7 @@ test("a gap, an expired feed and a clock before the source each stay unknown", (
 });
 
 describe("tier dimensions, references by role and maximums (G7c)", () => {
-	const g7c = decodePoyoV2Feed(g7cFixture);
+	const g7c = decodePoyoPricingFeed(g7cFixture);
 	if (!g7c) throw new Error("The G7c fixture must decode.");
 	const at = Date.parse(g7c.confirmedAt) + 1000;
 	const digest = "b".repeat(64);
@@ -571,7 +569,7 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 	const range = (min: number, max: number) =>
 		Array.from({ length: max - min + 1 }, (_, index) => min + index);
 
-	const g7c = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+	const g7c = decodePoyoPricingFeed(g7cFixture) as PoyoPricingFeed;
 	const g7cKeys = [...g7cRateKeys];
 	const at7c = Date.parse(g7c.confirmedAt) + 1000;
 
@@ -626,10 +624,10 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 
 test("G16's defaults quote from the bundled feed with one link reference on edits", () => {
 	const bundled: PricingFeeds = {
-		poyo: decodePoyoV2Feed(bundledV2) as PoyoPricingFeedV2,
+		poyo: decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed,
 		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
 	};
-	const at = Date.parse((bundled.poyo as PoyoPricingFeedV2).confirmedAt) + 1000;
+	const at = Date.parse((bundled.poyo as PoyoPricingFeed).confirmedAt) + 1000;
 	const start = (model: string, operation = "text-to-image") => {
 		const target = queueRows.find(
 			({ key }) => key.model === model && key.operation === operation,

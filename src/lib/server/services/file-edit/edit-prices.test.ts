@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import g7cFixture from "../../../../../tests/fixtures/poyo-v2-g7c.json";
+import g7cFixture from "../../../../../tests/fixtures/poyo-g7c.json";
 import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { derivedOfflineQuote } from "../../../components/image-studio/offline-quote";
 import { createDerivedDraft, type DerivedDraft } from "../../../shared/image-studio/derived";
@@ -14,7 +14,7 @@ import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "../../../shared/pricing/poyo-feed";
+import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { imageJobStore } from "../../db/image-job-store";
 import { claimOwner } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
@@ -28,7 +28,7 @@ import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
 import { openTestStages } from "./stages.fixture";
 
-const feed = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+const feed = decodePoyoPricingFeed(g7cFixture) as PoyoPricingFeed;
 const edit = (model: string): QueueKey => ({
 	provider: "poyo",
 	model,

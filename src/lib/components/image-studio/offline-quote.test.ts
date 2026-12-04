@@ -1,16 +1,16 @@
 import { expect, test } from "bun:test";
-import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
-import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
+import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
+import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { reviewBinding } from "../../server/services/queue/review-binding";
 import { buildDerivedRequest, createDerivedDraft } from "../../shared/image-studio/derived";
 import { editDisclosure } from "../../shared/image-studio/edit-disclosure";
 import { queueRows } from "../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../shared/pricing/feeds";
-import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "../../shared/pricing/poyo-feed";
+import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../shared/pricing/poyo-feed";
 import { derivedOfflineQuote } from "./offline-quote";
 
-const feed = decodePoyoV2Feed(derivedFixture) as PoyoPricingFeedV2;
+const feed = decodePoyoPricingFeed(derivedFixture) as PoyoPricingFeed;
 const now = Date.parse(feed.confirmedAt) + 1000;
 
 test("the browser's offline quote equals the server's for a row whose billed field is fixed", () => {
@@ -53,7 +53,7 @@ test("the browser's offline quote equals the server's for a row whose billed fie
 });
 
 test("an Ideogram v4.6 edit's guides change nothing, and auto at high quotes at most its 4K cell", () => {
-	const g7c = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+	const g7c = decodePoyoPricingFeed(g7cFixture) as PoyoPricingFeed;
 	const row = queueRows.find(
 		({ key }) => key.model === "ideogram-v4.6-edit" && key.operation === "reference-image-edit",
 	) as ImageQueueRow;

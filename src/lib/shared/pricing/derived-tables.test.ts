@@ -3,11 +3,10 @@
 // the pinned catalog and nothing of the collector's forms; it holds its own copy only of the three
 // mappings no billing block states, each with the page line it is copied from.
 import { describe, expect, test } from "bun:test";
-import bundledV2 from "../../../../pricing/v2/poyo.json";
-import bundledBasis from "../../../../pricing/v2/poyo-basis.json";
+import bundledFeed from "../../../../pricing/v1/poyo.json";
+import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
-import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
-import { poyoV1Feed } from "../../../../tests/fixtures/poyo-v2-feed";
+import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import { videoQueueRows } from "../../server/providers/poyo/video-queue";
 import {
 	buildDerivedTemplate,
@@ -22,10 +21,10 @@ import {
 	validateDerivedVideoDraft,
 } from "../video-studio/derived-video";
 import { estimateDerivedPrice } from "./derived-estimate";
-import { decodePricingFeed, pricingMaxAgeMs } from "./feed";
+import { pricingMaxAgeMs } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import { decodePoyoBasis } from "./poyo-basis";
-import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "./poyo-feed";
+import { decodePoyoPricingFeed, type PoyoPricingFeed } from "./poyo-feed";
 
 type Input = Readonly<Record<string, unknown>>;
 const billing = (model: string): unknown =>
@@ -158,7 +157,7 @@ function oracle(model: string, input: Input): string | undefined {
 	throw new Error(`The oracle has no rule for ${model}.`);
 }
 
-const feed = decodePoyoV2Feed(derivedFixture) as PoyoPricingFeedV2;
+const feed = decodePoyoPricingFeed(derivedFixture) as PoyoPricingFeed;
 const now = Date.parse(feed.confirmedAt) + 1000;
 const feedsFor = (row: Pick<QueueRow, "rateKey" | "basis">): PricingFeeds => ({
 	poyo: feed,
@@ -314,7 +313,7 @@ describe("an unknown quote, with its reason", () => {
 	const reason = (value: ReturnType<typeof estimateDerivedPrice>) =>
 		value.status === "unknown" ? value.reason : value.perRequest;
 
-	test("a stale or foreign basis, a v1 feed and an expired feed", () => {
+	test("a stale or foreign basis, a feed without the rate and an expired feed", () => {
 		const feeds = feedsFor(row);
 		const basis = feeds.poyoBasis as NonNullable<PricingFeeds["poyoBasis"]>;
 		const stale = {
@@ -322,10 +321,17 @@ describe("an unknown quote, with its reason", () => {
 			poyoBasis: { ...basis, digests: { [row.rateKey as string]: "1".repeat(64) } },
 		};
 		const foreign = { ...feeds, poyoBasis: { ...basis, revision: "a".repeat(40) } };
-		const v1 = { ...feeds, poyo: decodePricingFeed(poyoV1Feed) };
+		const poyo = feeds.poyo as PoyoPricingFeed;
+		const without = {
+			...feeds,
+			poyo: {
+				...poyo,
+				rates: { "z-image": poyo.rates["z-image"], "seedream-5.5": poyo.rates["seedream-5.5"] },
+			},
+		};
 		expect(reason(quoteOf(row, input, stale))).toBe("rate-unavailable");
 		expect(reason(quoteOf(row, input, foreign))).toBe("rate-unavailable");
-		expect(reason(quoteOf(row, input, v1 as PricingFeeds))).toBe("rate-unavailable");
+		expect(reason(quoteOf(row, input, without))).toBe("rate-unavailable");
 		const expired = Date.parse(feed.confirmedAt) + pricingMaxAgeMs;
 		expect(reason(estimateDerivedPrice(feeds, row, input, expired))).toBe("expired-feed");
 	});
@@ -369,12 +375,12 @@ describe("an unknown quote, with its reason", () => {
 	});
 });
 
-test("G16's video defaults quote from the bundled feed; frame keys stay unknown", () => {
+test("G16's video and frame defaults quote from the bundled feed", () => {
 	const bundled: PricingFeeds = {
-		poyo: decodePoyoV2Feed(bundledV2) as PoyoPricingFeedV2,
+		poyo: decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed,
 		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
 	};
-	const at = Date.parse((bundled.poyo as PoyoPricingFeedV2).confirmedAt) + 1000;
+	const at = Date.parse((bundled.poyo as PoyoPricingFeed).confirmedAt) + 1000;
 	const credits = (model: string, operation = "text-to-video") => {
 		const row = videoQueueRows.find(
 			({ key }) => key.model === model && key.operation === operation,
@@ -390,11 +396,9 @@ test("G16's video defaults quote from the bundled feed; frame keys stay unknown"
 	expect(credits("pixverse-v6-max")).toBe("88");
 	expect(credits("wan2.5-text-to-video")).toBe("90");
 	expect(credits("veo3.1-fast")).toBe("36");
-	for (const [model, operation] of [
-		["seedance-2", "first-frame-to-video"],
-		["seedance-2", "first-and-last-frame-to-video"],
-		["gemini-omni-1.2-flash", "first-frame-to-video"],
-		["pixverse-v6-max", "first-frame-to-video"],
-	])
-		expect(credits(model, operation)).toBe("unknown");
+	// The bundle at 30fb3ca carries G8's frame rates.
+	expect(credits("seedance-2", "first-frame-to-video")).toBe("160");
+	expect(credits("seedance-2", "first-and-last-frame-to-video")).toBe("360");
+	expect(credits("gemini-omni-1.2-flash", "first-frame-to-video")).toBe("196.64");
+	expect(credits("pixverse-v6-max", "first-frame-to-video")).toBe("44");
 });

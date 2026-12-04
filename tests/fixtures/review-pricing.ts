@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import poyoBundle from "../../pricing/v2/poyo.json";
-import toapisBundle from "../../pricing/v2/toapis.json";
+import poyoBundle from "../../pricing/v1/poyo.json";
+import toapisBundle from "../../pricing/v1/toapis.json";
 import { pricingCachePath } from "../../src/lib/server/services/pricing/local-feed";
 import { toapisRates } from "./toapis-feed";
 
@@ -18,7 +18,6 @@ export async function writeReviewPricing(
 	// A cache replaces the bundle only with a confirmation at least as recent as the bundle's.
 	const confirmedAt = [observedAt, poyoBundle.confirmedAt].sort().at(-1) ?? observedAt;
 	const poyo = {
-		version: 2,
 		provider: "poyo",
 		revision: (poyoBundle.revision[0] === "a" ? "b" : "a").repeat(40),
 		sourceDate: observedAt,
@@ -35,8 +34,12 @@ export async function writeReviewPricing(
 			...extraPoyoRates,
 		},
 	};
-	const toapis = { ...toapisRates, observedAt, conversionCacheAgeSeconds: cachedSeconds };
-	const poyoPath = pricingCachePath(cacheHome, "poyo-v2");
+	const toapis = {
+		...toapisRates,
+		observedAt,
+		conversion: { cacheAgeSeconds: cachedSeconds, receiptDelaySeconds: 0 },
+	};
+	const poyoPath = pricingCachePath(cacheHome, "poyo");
 	const toapisPath = pricingCachePath(cacheHome, "toapis");
 	await Promise.all(
 		[poyoPath, toapisPath].map((path) => mkdir(dirname(path), { recursive: true })),

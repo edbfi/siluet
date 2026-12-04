@@ -1,7 +1,18 @@
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
-import { type ToapisPricingFeed, toapisRateExpiryMs } from "./toapis-feed";
+import {
+	findToapisRate,
+	type ToapisPricingFeed,
+	toapisConversionUrl,
+	toapisRateExpiryMs,
+	toapisRateSource,
+} from "./toapis-feed";
+
+// Seedream 5.5's size tiers. "`3K` is not supported in layer decomposition mode" (the `resolution`
+// field, https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation), so layer
+// decomposition, which this estimate already leaves unknown, never reaches it.
+const shippedSizes = ["1K", "1.5K", "2K", "3K"] as const;
 
 function standardMetadata(value: unknown): boolean {
 	if (!isPricingRecord(value)) return false;
@@ -75,26 +86,112 @@ function seedanceVideoInput(input: PriceInput): boolean | undefined {
 	}
 }
 
+/** One ToAPIs per-request image request, as its rate is looked up. */
+export type ToapisImageRequest = Readonly<{
+	model: string;
+	/** The parameters the model's guide bills by, as the request sends them: `{ resolution: "2K" }`. */
+	tier: Readonly<Record<string, string>>;
+	/** Reference images the request sends. */
+	references: number;
+	/** Gemini web search grounding, billed per executed query, which no rate covers. */
+	grounding?: boolean;
+}>;
+
+type Unknown = Extract<PriceEstimate, { status: "unknown" }>["reason"];
+
+// Kling 4.0 ("The rate depends on the account's pricing region and the resolution tier",
+// https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation) and Qwen 3.0
+// ("rates vary by model ..., pricing region, and resolution tier",
+// https://docs.toapis.com/docs/en/api-reference/images/qwen-image-3.0/generation).
+const regionalModels = new Set(["kling-image-4.0", "qwen-image-3.0", "qwen-image-3.0-pro"]);
+
+/** What Review says about where a ToAPIs rate applies. */
+export function toapisPriceScope(model: string): string[] {
+	const scope = ["Public advertised ToAPIs rate, global site."];
+	if (regionalModels.has(model))
+		scope.push(
+			"ToAPIs says this rate depends on your account's pricing region, so yours may differ.",
+		);
+	return scope;
+}
+
+/**
+ * The estimate for one per-request image request: the model's rate at the request's tier, plus
+ * the stated charge for each reference beyond those the rate covers. A reference the guide does
+ * not price, a tier it does not list, grounding and an expired page leave the total unknown.
+ */
+export function estimateToapisImage(
+	feed: ToapisPricingFeed | undefined,
+	{ model, tier, references, grounding }: ToapisImageRequest,
+	nowMs: number,
+	count = 1,
+	maxAttempts: number = count,
+): PriceEstimate {
+	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
+	if (
+		grounding ||
+		!Number.isSafeInteger(references) ||
+		references < 0 ||
+		!Number.isSafeInteger(count) ||
+		count < 1
+	)
+		return unknown("unsupported-input");
+	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
+	if (!feed) return unknown("missing-feed");
+	if (nowMs < parsePricingInstant(feed.observedAt)) return unknown("invalid-clock");
+	const terms = Object.hasOwn(feed.models, model) ? feed.models[model].references : undefined;
+	const rate = terms && findToapisRate(feed, model, tier);
+	// References the rate covers add nothing; any further one needs a stated charge.
+	const charged = Math.max(0, references - (terms?.covered ?? 0));
+	if (!terms || !rate || (charged > 0 && terms.usdEach === undefined))
+		return unknown("rate-unavailable");
+	const expiry = toapisRateExpiryMs(feed, model);
+	if (nowMs >= expiry) return unknown("expired-feed");
+	const perCredit = BigInt(feed.creditsPerUsd);
+	const each = terms.usdEach && charged ? creditUnits(terms.usdEach) : 0n;
+	const usd = creditUnits(rate.usd) + BigInt(charged) * each;
+	return {
+		status: "known",
+		unit: "toapis_credit",
+		perRequest: formatCredits(usd * perCredit),
+		batch: formatCredits(usd * perCredit * BigInt(count)),
+		usd: { perRequest: formatCredits(usd), batch: formatCredits(usd * BigInt(count)) },
+		maxAttempts,
+		...(terms.usdEach &&
+			charged > 0 && {
+				referenceImages: {
+					count: charged,
+					usdEach: terms.usdEach,
+					approximateCreditsEach: formatCredits(each * perCredit),
+				},
+			}),
+		...provenance(feed, model, expiry),
+	};
+}
+
+function provenance(feed: ToapisPricingFeed, model: string, expiry: number) {
+	return {
+		sourceDate: feed.observedAt,
+		source: toapisRateSource(feed, model),
+		creditsPerUsd: feed.creditsPerUsd,
+		conversionSourceUrl: toapisConversionUrl,
+		conversionCacheAgeSeconds: feed.conversion.cacheAgeSeconds,
+		expiresAt: new Date(expiry).toISOString(),
+	};
+}
+
+/** The shipped models: Seedream 5.5 by its size tier, Seedance 2.5 by its advertised token rate. */
 export function estimateToapis(
 	feed: ToapisPricingFeed | undefined,
 	input: PriceInput,
 	nowMs: number,
 	maxAttempts: number,
 ): PriceEstimate {
-	const unknown = (
-		reason: Extract<PriceEstimate, { status: "unknown" }>["reason"],
-	): PriceEstimate => ({
-		status: "unknown",
-		reason,
-		maxAttempts,
-	});
+	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
 	const { model, sourceCount, options, operation, count } = input;
 	const isImage = model === "doubao-seedream-5-5";
 	if (!isImage && model !== "seedance-2-5") return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
-	const wireOperation =
-		operation === "animate" || operation === "interpolate" ? "generate" : operation;
-	const videoInput = isImage ? undefined : seedanceVideoInput(input);
 	if (isImage) {
 		const validSources =
 			operation === "generate"
@@ -104,85 +201,45 @@ export function estimateToapis(
 					sourceCount >= 1 &&
 					sourceCount <= 10 &&
 					(!input.sourceKinds || input.sourceKinds.every((kind) => kind === "image"));
-		if (
-			!validSources ||
-			!standardImageOptions(options) ||
-			!["1K", "1.5K", "2K"].some((size) => size === options.size)
-		)
+		const size = shippedSizes.find((tier) => tier === options.size);
+		if (!validSources || !standardImageOptions(options) || !size)
 			return unknown("unsupported-input");
-	} else if (videoInput === undefined || !standardVideoOptions(options, wireOperation)) {
-		return unknown("unsupported-input");
+		// Seedream's size names its billed resolution.
+		return estimateToapisImage(
+			feed,
+			{ model, tier: { resolution: size }, references: sourceCount },
+			nowMs,
+			count,
+			maxAttempts,
+		);
 	}
+	const wireOperation =
+		operation === "animate" || operation === "interpolate" ? "generate" : operation;
+	const videoInput = seedanceVideoInput(input);
+	if (videoInput === undefined || !standardVideoOptions(options, wireOperation))
+		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (!feed) return unknown("missing-feed");
-	const sourceDate = feed.observedAt;
-	if (nowMs < parsePricingInstant(sourceDate)) return unknown("invalid-clock");
-	// Match each rate by its unit, so the reference-image charge never stands in for a tier.
-	const rate = feed.rates.find(
-		(rate) =>
-			rate.model === model &&
-			rate.operations.some((operation) => operation === wireOperation) &&
-			(isImage
-				? rate.unit === "image" && rate.conditions.size === options.size
-				: rate.unit === "million-total-tokens" && rate.conditions.videoInput === videoInput),
-	);
-	// Each reference image in an edit is charged on top of the output tier.
-	const references = isImage ? sourceCount : 0;
-	const reference = references
-		? feed.rates.find(
-				(rate) =>
-					rate.model === model &&
-					rate.unit === "reference-image" &&
-					rate.operations.some((operation) => operation === wireOperation),
-			)
-		: undefined;
-	if (!rate || (references && !reference)) return unknown("rate-unavailable");
-	const expiry = Math.min(
-		toapisRateExpiryMs(feed, rate),
-		reference ? toapisRateExpiryMs(feed, reference) : Number.POSITIVE_INFINITY,
-	);
+	if (nowMs < parsePricingInstant(feed.observedAt)) return unknown("invalid-clock");
+	// Seedance is billed by video input and resolution; a resolution without its own rate stays
+	// unknown, so 1080p is never quoted at 720p's rate.
+	const rate = findToapisRate(feed, model, {
+		has_video_input: String(videoInput),
+		resolution: typeof options.resolution === "string" ? options.resolution : "",
+	});
+	if (!rate || feed.models[model]?.unit !== "million-total-tokens")
+		return unknown("rate-unavailable");
+	const expiry = toapisRateExpiryMs(feed, model);
 	if (nowMs >= expiry) return unknown("expired-feed");
-	const { creditsPerUsd, conversionSourceUrl, conversionCacheAgeSeconds } = feed;
-	const extra = BigInt(references);
-	const credits =
-		creditUnits(rate.approximateCredits) +
-		extra * (reference ? creditUnits(reference.approximateCredits) : 0n);
-	const usd = creditUnits(rate.usd) + extra * (reference ? creditUnits(reference.usd) : 0n);
-	const provenance = {
-		sourceDate,
-		source: rate.source,
-		creditsPerUsd,
-		conversionSourceUrl,
-		conversionCacheAgeSeconds,
-		expiresAt: new Date(expiry).toISOString(),
-	};
-	if (rate.unit === "million-total-tokens") {
-		return {
-			status: "unknown",
-			reason: "token-usage-unknown",
-			maxAttempts,
-			advertisedUnitRate: {
-				unit: rate.unit,
-				usd: formatCredits(usd),
-				approximateCredits: formatCredits(credits),
-				...provenance,
-			},
-		};
-	}
 	return {
-		status: "known",
-		unit: "toapis_credit",
-		perRequest: formatCredits(credits),
-		batch: formatCredits(credits * BigInt(count)),
-		usd: { perRequest: formatCredits(usd), batch: formatCredits(usd * BigInt(count)) },
+		status: "unknown",
+		reason: "token-usage-unknown",
 		maxAttempts,
-		...(reference && {
-			referenceImages: {
-				count: references,
-				usdEach: reference.usd,
-				approximateCreditsEach: reference.approximateCredits,
-			},
-		}),
-		...provenance,
+		advertisedUnitRate: {
+			unit: "million-total-tokens",
+			usd: rate.usd,
+			approximateCredits: rate.approximateCredits,
+			...provenance(feed, model, expiry),
+		},
 	};
 }

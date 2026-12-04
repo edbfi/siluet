@@ -1,6 +1,6 @@
 /**
  * The 29 rate keys G7c (#102) added to the published Poyo.ai feed at revision 053ca47: the keys of
- * `poyo-v2-g7c.json` absent from the feed bundled before its re-bundle (4f9fc6ea). The bundled feed
+ * `poyo-g7c.json` absent from the feed bundled before its re-bundle (4f9fc6ea). The bundled feed
  * now carries them too, so tests that check G7c's additions name them here.
  */
 export const g7cRateKeys: readonly string[] = [

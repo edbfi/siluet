@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import bundled from "../../pricing/v2/poyo.json";
+import bundled from "../../pricing/v1/poyo.json";
 import { imageJobStore } from "../../src/lib/server/db/image-job-store";
 import { openInstallation } from "../../src/lib/server/db/installation";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";

@@ -1,13 +1,17 @@
 import { expect, test } from "bun:test";
-import { toapisRates } from "../../../../tests/fixtures/toapis-feed";
+import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../tests/fixtures/toapis-feed";
 import { estimatePrice, type PriceInput } from "./estimate";
+import { estimateToapisImage, toapisPriceScope } from "./toapis-estimate";
 import {
 	decodeToapisPricingFeed,
+	findToapisRate,
 	toapisEffectiveObservations,
+	toapisFeedExpiryMs,
 	toapisRateExpiryMs,
 } from "./toapis-feed";
 
 const now = Date.parse("2026-11-21T12:00:00Z");
+const day = 86_400_000;
 const image: PriceInput = {
 	provider: "toapis",
 	model: "doubao-seedream-5-5",
@@ -21,6 +25,15 @@ const image: PriceInput = {
 	count: 5,
 	retryLimit: 3,
 };
+const feedWith = (change: Partial<typeof toapisSnapshot>) =>
+	toapisFeed({ ...toapisSnapshot, ...change });
+const withModel = (model: string, change: Record<string, unknown>) =>
+	feedWith({
+		models: {
+			...toapisSnapshot.models,
+			[model]: { ...toapisSnapshot.models[model as keyof typeof toapisSnapshot.models], ...change },
+		} as typeof toapisSnapshot.models,
+	});
 
 test("quotes the public rate for a tier and initial batch in approximate ToAPIs credits and USD", () => {
 	const feed = decodeToapisPricingFeed(toapisRates);
@@ -33,7 +46,13 @@ test("quotes the public rate for a tier and initial batch in approximate ToAPIs 
 		usd: { perRequest: "0.028", batch: "0.14" },
 		maxAttempts: 20,
 		sourceDate: toapisRates.observedAt,
-		source: { scope: "public-advertised", publishedAt: null },
+		source: {
+			url: "https://toapis.com/model-guide/doubao-seedream-5-5",
+			scope: "public-advertised",
+			region: "global-site",
+			publishedAt: null,
+		},
+		conversionSourceUrl: "https://toapis.com/pricing",
 	});
 	expect(
 		estimatePrice(
@@ -84,17 +103,10 @@ test.each([
 	},
 );
 
-test("an edit expires with the older of its tier and reference evidence", () => {
-	const feed = decodeToapisPricingFeed({
-		...toapisRates,
-		rates: toapisRates.rates.map((rate) =>
-			rate.model === "doubao-seedream-5-5"
-				? { ...rate, source: { ...rate.source, cacheAgeSeconds: 120 } }
-				: rate,
-		),
-	});
+test("an edit expires with the older of its model page and the conversion page", () => {
+	const feed = decodeToapisPricingFeed(withModel("doubao-seedream-5-5", { cacheAgeSeconds: 120 }));
 	const edit = { ...image, operation: "edit", sourceCount: 2 };
-	const expiry = Date.parse(toapisRates.observedAt) + 30 * 86400_000 - 120_000;
+	const expiry = Date.parse(toapisRates.observedAt) + 30 * day - 120_000;
 	expect(estimatePrice(feed, edit, expiry - 1)).toMatchObject({
 		status: "known",
 		expiresAt: new Date(expiry).toISOString(),
@@ -122,6 +134,17 @@ test.each([
 	});
 });
 
+const seedance = (
+	resolution: unknown,
+	sourceKinds: NonNullable<PriceInput["sourceKinds"]> = [],
+): PriceInput => ({
+	...image,
+	model: "seedance-2-5",
+	options: resolution === undefined ? {} : { resolution },
+	sourceKinds,
+	sourceCount: sourceKinds.length,
+});
+
 test.each([
 	["generate", [], "10"],
 	["generate", ["image"], "10"],
@@ -132,20 +155,44 @@ test.each([
 	["edit", ["video"], "6"],
 	["generate", ["video", "unknown"], "6"],
 ] as const)("uses the actual input media for Seedance %s %j", (operation, sourceKinds, usd) => {
-	const input = {
-		...image,
-		model: "seedance-2-5",
-		options: {},
-		operation,
-		sourceKinds,
-		sourceCount: sourceKinds.length,
-	};
-	expect(estimatePrice(toapisRates, input, now)).toMatchObject({
+	expect(
+		estimatePrice(toapisRates, { ...seedance("720p", sourceKinds), operation }, now),
+	).toMatchObject({
 		status: "unknown",
 		reason: "token-usage-unknown",
-		advertisedUnitRate: { unit: "million-total-tokens", usd },
+		advertisedUnitRate: {
+			unit: "million-total-tokens",
+			usd,
+			source: { url: "https://toapis.com/model-guide/seedance-2-5" },
+		},
 	});
 });
+
+test.each([
+	["480p", [], "10"],
+	["1080p", [], "11"],
+	["1080p", ["video"], "6.571429"],
+	// The guide writes 4k; a request may send either case.
+	["4k", [], "4.7"],
+	["4K", ["video"], "2.9"],
+] as const)("matches Seedance's advertised rate at %s with inputs %j", (resolution, kinds, usd) => {
+	expect(estimatePrice(toapisRates, seedance(resolution, kinds), now)).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: { usd },
+	});
+});
+
+test.each([["1440p"], [undefined], [["720p"]]])(
+	"never states another resolution's Seedance rate for %j",
+	(resolution) => {
+		expect(estimatePrice(toapisRates, seedance(resolution), now)).toEqual({
+			status: "unknown",
+			reason: "rate-unavailable",
+			maxAttempts: 20,
+		});
+	},
+);
 
 test.each([
 	{ operation: "edit", sourceCount: 1 },
@@ -153,7 +200,7 @@ test.each([
 	{ operation: "edit", sourceCount: 1, sourceKinds: ["image"] },
 	{ operation: "generate", sourceCount: 2, sourceKinds: ["video"] },
 ] as const)("leaves the unit rate unknown for ambiguous or invalid Seedance media %#", (media) => {
-	const input = { ...image, model: "seedance-2-5", options: {}, ...media };
+	const input = { ...image, model: "seedance-2-5", options: { resolution: "720p" }, ...media };
 	expect(estimatePrice(toapisRates, input, now)).toEqual({
 		status: "unknown",
 		reason: "unsupported-input",
@@ -161,22 +208,11 @@ test.each([
 	});
 });
 
-test("rejects wrong conversion, duplicate rate conditions and private source metadata", () => {
-	const [rate, ...remaining] = toapisRates.rates;
-	for (const invalid of [
-		{ ...rate, approximateCredits: "5" },
-		{ ...rate, ...remaining[0] },
-		{ ...rate, source: { ...rate.source, scope: "account" } },
-	]) {
-		expect(
-			decodeToapisPricingFeed({ ...toapisRates, rates: [invalid, ...remaining] }),
-		).toBeUndefined();
-	}
-});
-
 test("uses the older model or conversion evidence for expiry", () => {
-	const feed = decodeToapisPricingFeed({ ...toapisRates, conversionCacheAgeSeconds: 60 });
-	const expiry = Date.parse(toapisRates.observedAt) + 30 * 86400_000 - 60_000;
+	const feed = decodeToapisPricingFeed(
+		feedWith({ conversion: { cacheAgeSeconds: 60, receiptDelaySeconds: 0 } }),
+	);
+	const expiry = Date.parse(toapisRates.observedAt) + 30 * day - 60_000;
 	expect(estimatePrice(feed, image, expiry - 1)).toMatchObject({ status: "known" });
 	expect(estimatePrice(feed, image, expiry)).toMatchObject({
 		status: "unknown",
@@ -196,124 +232,325 @@ test("covers the advertised 2K transparent PNG example", () => {
 	});
 });
 
-test("rejects inconsistent paired rates and per-model age plus noncanonical observations", () => {
-	for (const invalid of [
-		{ ...toapisRates, observedAt: "2026-11-20T12:00:00.125Z" },
-		{ ...toapisRates, observedAt: "2026-11-20T12:00:00+00:00" },
-		{
-			...toapisRates,
-			rates: toapisRates.rates.map((rate, index) =>
-				index === 1 ? { ...rate, usd: "0.017", approximateCredits: "3.4" } : rate,
-			),
-		},
-		{
-			...toapisRates,
-			rates: toapisRates.rates.map((rate, index) =>
-				index === 2 || index === 4
-					? { ...rate, source: { ...rate.source, cacheAgeSeconds: 25 } }
-					: rate,
-			),
-		},
-		{ ...toapisRates, rates: [...toapisRates.rates].reverse() },
-	]) {
-		expect(decodeToapisPricingFeed(invalid)).toBeUndefined();
-	}
-});
-
-test("receipt delays and reported cache ages both count toward rate expiry", () => {
-	const feed = decodeToapisPricingFeed({
-		...toapisRates,
-		conversionCacheAgeSeconds: null,
-		receiptDelaySeconds: { conversion: 4, image: 2, video: 0 },
-		rates: toapisRates.rates.map((rate) => ({
-			...rate,
-			source: {
-				...rate.source,
-				cacheAgeSeconds: rate.model === "doubao-seedream-5-5" ? 9 : null,
+test("keys each page's observation by model, and ages each rate with its own page", () => {
+	const feed = decodeToapisPricingFeed(
+		feedWith({
+			conversion: { cacheAgeSeconds: null, receiptDelaySeconds: 4 },
+			models: {
+				"doubao-seedream-5-5": {
+					...toapisSnapshot.models["doubao-seedream-5-5"],
+					cacheAgeSeconds: 9,
+					receiptDelaySeconds: 2,
+				},
+				"seedance-2-5": toapisSnapshot.models["seedance-2-5"],
 			},
-		})),
-	});
+		}),
+	);
 	if (!feed) throw new Error("Valid staggered feed was rejected.");
 	const observed = Date.parse(feed.observedAt);
-	expect(toapisEffectiveObservations(feed).map((value) => (observed - value) / 1000)).toEqual([
-		4, 11, 11, 11, 11, 0, 0,
-	]);
-	const expiry = observed + 30 * 86400 * 1000;
-	expect(toapisRateExpiryMs(feed, feed.rates[0])).toBe(expiry - 11000);
-	expect(toapisRateExpiryMs(feed, feed.rates[4])).toBe(expiry - 4000);
+	const seconds = Object.fromEntries(
+		Object.entries(toapisEffectiveObservations(feed)).map(([page, time]) => [
+			page,
+			(observed - time) / 1000,
+		]),
+	);
+	expect(seconds).toEqual({ conversion: 4, "doubao-seedream-5-5": 11, "seedance-2-5": 0 });
+	const expiry = observed + 30 * day;
+	expect(toapisRateExpiryMs(feed, "doubao-seedream-5-5")).toBe(expiry - 11_000);
+	expect(toapisRateExpiryMs(feed, "seedance-2-5")).toBe(expiry - 4000);
+	expect(toapisFeedExpiryMs(feed)).toBe(expiry - 11_000);
 });
 
-test("the reference-image rate ages with the Seedream page, not the Seedance page", () => {
-	const feed = decodeToapisPricingFeed({
-		...toapisRates,
-		receiptDelaySeconds: { conversion: 3, image: 2, video: 0 },
-	});
-	if (!feed) throw new Error("Valid staggered feed was rejected.");
-	const observed = Date.parse(feed.observedAt);
-	const reference = feed.rates.find((rate) => rate.unit === "reference-image");
-	if (!reference) throw new Error("Missing reference-image rate.");
-	expect(toapisEffectiveObservations(feed).map((value) => (observed - value) / 1000)).toEqual([
-		3, 2, 2, 2, 2, 0, 0,
-	]);
-	expect(toapisRateExpiryMs(feed, reference)).toBe(observed + 30 * 86400 * 1000 - 3000);
-});
-
-test("decodes the v2 feed with one flat reference-image rate and no free allowance", () => {
+test("finds a rate by its exact parameters, matching values without regard to case", () => {
 	const feed = decodeToapisPricingFeed(toapisRates);
-	expect(feed?.version).toBe(2);
-	expect(feed?.rates[3]).toMatchObject({
-		model: "doubao-seedream-5-5",
-		operations: ["generate", "edit"],
-		unit: "reference-image",
-		conditions: { freeAllowance: 0 },
-		usd: "0.0064",
-		approximateCredits: "1.28",
-		source: toapisRates.rates[0].source,
+	if (!feed) throw new Error("The fixture did not decode.");
+	expect(
+		findToapisRate(feed, "seedance-2-5", { has_video_input: "true", resolution: "4K" }),
+	).toEqual({
+		model: "seedance-2-5",
+		tier: { has_video_input: "true", resolution: "4k" },
+		usd: "2.9",
+		approximateCredits: "580",
 	});
+	expect(findToapisRate(feed, "seedance-2-5", { resolution: "4k" })).toBeUndefined();
+	expect(findToapisRate(feed, "doubao-seedream-4-0", {})).toBeUndefined();
+});
+
+test("decodes the published form unchanged", () => {
+	expect<unknown>(decodeToapisPricingFeed(toapisRates)).toEqual(toapisRates);
+});
+
+// The format published before 2026-12-04, which a build now treats as absent.
+const earlierFormat = {
+	version: 2,
+	provider: "toapis",
+	observedAt: "2026-11-30T05:40:12Z",
+	creditsPerUsd: "200",
+	conversionSourceUrl: "https://toapis.com/pricing",
+	conversionCacheAgeSeconds: null,
+	receiptDelaySeconds: { conversion: 1, image: 0, video: 0 },
+	rates: [],
+	gaps: [],
+};
+
+const [firstRow, ...otherRows] = toapisRates.rows;
+test.each([
+	["the earlier published format", earlierFormat],
+	["a version field", { ...toapisRates, version: 1 }],
+	["another provider", { ...toapisRates, provider: "poyo" }],
+	["another conversion", { ...toapisRates, creditsPerUsd: "100" }],
+	["a fractional observation", { ...toapisRates, observedAt: "2026-11-20T12:00:00.125Z" }],
+	["an offset observation", { ...toapisRates, observedAt: "2026-11-20T12:00:00+00:00" }],
+	[
+		"a shipped model missing",
+		toapisFeed({
+			...toapisSnapshot,
+			models: { "seedance-2-5": toapisSnapshot.models["seedance-2-5"] },
+			rates: toapisSnapshot.rates.filter((rate) => rate.model === "seedance-2-5"),
+		}),
+	],
+	[
+		"a model without rates",
+		withModel("doubao-seedream-4-0", {
+			...toapisSnapshot.models["doubao-seedream-5-5"],
+			source: "doubao-seedream-4-0",
+		}),
+	],
+	["a row naming no model", { ...toapisRates, rows: [{ ...firstRow, model: 9 }, ...otherRows] }],
+	["a row naming no tier", { ...toapisRates, rows: [{ ...firstRow, tier: 99 }, ...otherRows] }],
+	["a zero rate", { ...toapisRates, rows: [{ ...firstRow, usd: "0" }, ...otherRows] }],
+	[
+		"a rate beyond six places",
+		{ ...toapisRates, rows: [{ ...firstRow, usd: "0.0160001" }, ...otherRows] },
+	],
+	[
+		"a row with another field",
+		{ ...toapisRates, rows: [{ ...firstRow, unit: "image" }, ...otherRows] },
+	],
+	[
+		"one tier twice",
+		{ ...toapisRates, rows: [firstRow, ...otherRows, { ...firstRow, usd: "0.02" }] },
+	],
+	[
+		"one tier twice by case",
+		feedWith({
+			rates: [
+				...toapisSnapshot.rates,
+				{ model: "doubao-seedream-5-5", tier: { resolution: "1k" }, usd: "0.02" },
+			],
+		}),
+	],
+	[
+		"tiers with other parameters",
+		feedWith({
+			rates: [
+				...toapisSnapshot.rates,
+				{ model: "doubao-seedream-5-5", tier: { quality: "low" }, usd: "0.02" },
+			],
+		}),
+	],
+	["a gap for a priced model", feedWith({ gaps: { "seedance-2-5": "changed" } })],
+	["a gap with another reason", feedWith({ gaps: { "flux-2-pro": "skipped" } })],
+	["references on a token rate", withModel("seedance-2-5", { references: { covered: 0 } })],
+	[
+		"an image model without its references",
+		withModel("doubao-seedream-5-5", { references: undefined }),
+	],
+	[
+		"a free allowance beyond any page",
+		withModel("doubao-seedream-5-5", { references: { covered: 17 } }),
+	],
+	[
+		"a zero reference charge",
+		withModel("doubao-seedream-5-5", { references: { covered: 0, usdEach: "0" } }),
+	],
+	["another unit", withModel("doubao-seedream-5-5", { unit: "image" })],
+	[
+		"a source URL instead of a slug",
+		withModel("doubao-seedream-5-5", {
+			source: "https://toapis.com/model-guide/doubao-seedream-5-5",
+		}),
+	],
+	[
+		"a page older than the epoch",
+		withModel("seedance-2-5", { cacheAgeSeconds: Number.MAX_SAFE_INTEGER }),
+	],
+	[
+		"a negative receipt delay",
+		feedWith({ conversion: { cacheAgeSeconds: null, receiptDelaySeconds: -1 } }),
+	],
+] as const)("rejects %s", (_reason, feed) => {
+	expect(decodeToapisPricingFeed(feed)).toBeUndefined();
+});
+
+// Derived ToAPIs image rows (B1-C's C7) quote through this per-model lookup.
+const page = { cacheAgeSeconds: null, receiptDelaySeconds: 0 };
+const imageModel = (source: string, references: { covered: number; usdEach?: string }) => ({
+	source,
+	unit: "request",
+	...page,
+	references,
+});
+const guides = decodeToapisPricingFeed(
+	toapisFeed({
+		...toapisSnapshot,
+		models: {
+			...toapisSnapshot.models,
+			"kling-image-4.0": {
+				...imageModel("kling-image-4-0", { covered: 0, usdEach: "0.003" }),
+				receiptDelaySeconds: 60,
+			},
+			"gpt-image-2.5-flare": imageModel("gpt-image-2-5", { covered: 1 }),
+			"doubao-seedream-4-0": imageModel("doubao-seedream-4-0", { covered: 0 }),
+			"doubao-seedream-5-0-pro": imageModel("doubao-seedream-5-0-pro", { covered: 1 }),
+			"gemini-3-pro-image-preview": imageModel("gemini-3-pro-image-preview", { covered: 0 }),
+			"qwen-image-3.0": imageModel("qwen-image-3-0", { covered: 0, usdEach: "0.0021" }),
+		},
+		gaps: { "flux-2-pro": "changed" },
+		rates: [
+			...toapisSnapshot.rates,
+			{ model: "kling-image-4.0", tier: { resolution: "2K" }, usd: "0.063" },
+			{ model: "kling-image-4.0", tier: { resolution: "8K" }, usd: "0.157" },
+			{ model: "gpt-image-2.5-flare", tier: { resolution: "1K" }, usd: "0.0225" },
+			{ model: "doubao-seedream-4-0", tier: {}, usd: "0.0285" },
+			{ model: "doubao-seedream-5-0-pro", tier: { resolution: "1k" }, usd: "0.042857" },
+			{ model: "gemini-3-pro-image-preview", tier: { resolution: "2K" }, usd: "0.05" },
+			{ model: "qwen-image-3.0", tier: { resolution: "1K" }, usd: "0.021" },
+		],
+	}),
+);
+const quoteImage = (request: Parameters<typeof estimateToapisImage>[1], at = now) =>
+	estimateToapisImage(guides, request, at);
+
+test.each([
+	["a stated charge per reference", "kling-image-4.0", { resolution: "2K" }, 3, "0.072", "14.4"],
+	[
+		"no references on a rate covering one",
+		"gpt-image-2.5-flare",
+		{ resolution: "1K" },
+		0,
+		"0.0225",
+		"4.5",
+	],
+	[
+		"the one reference a rate covers",
+		"gpt-image-2.5-flare",
+		{ resolution: "1K" },
+		1,
+		"0.0225",
+		"4.5",
+	],
+	["a Default rate without references", "doubao-seedream-4-0", {}, 0, "0.0285", "5.7"],
+	[
+		"an unrounded rate in another case",
+		"doubao-seedream-5-0-pro",
+		{ resolution: "1K" },
+		1,
+		"0.042857",
+		"8.5714",
+	],
+] as const)("quotes %s", (_reason, model, tier, references, usd, credits) => {
+	expect(quoteImage({ model, tier, references })).toMatchObject({
+		status: "known",
+		unit: "toapis_credit",
+		perRequest: credits,
+		usd: { perRequest: usd },
+		source: { url: expect.stringContaining("https://toapis.com/model-guide/") },
+	});
+});
+
+test("states the charge per reference beyond those the rate covers", () => {
+	expect(
+		quoteImage({ model: "kling-image-4.0", tier: { resolution: "2K" }, references: 3 }),
+	).toMatchObject({
+		referenceImages: { count: 3, usdEach: "0.003", approximateCreditsEach: "0.6" },
+	});
+	expect(
+		quoteImage({ model: "gpt-image-2.5-flare", tier: { resolution: "1K" }, references: 1 }),
+	).not.toHaveProperty("referenceImages");
 });
 
 test.each([
-	["a nonzero free allowance", { conditions: { freeAllowance: 1 } }],
-	["an extra condition", { conditions: { freeAllowance: 0, size: "1K" } }],
-	["an extra rate key", { note: "per image" }],
-	["a zero amount", { usd: "0", approximateCredits: "0" }],
-	["the wrong conversion", { approximateCredits: "1.3" }],
-	["another model", { model: "seedance-2-5", source: toapisRates.rates[5].source }],
-	[
-		"a source cache age that differs from the tiers",
-		{ source: { ...toapisRates.rates[3].source, cacheAgeSeconds: 5 } },
-	],
-])("rejects a reference-image rate with %s", (_reason, change) => {
-	const rates = toapisRates.rates.map((rate, index) =>
-		index === 3 ? { ...rate, ...change } : rate,
+	// The rate is keyed by one reference and no source prices a second (R1.9).
+	["a second reference on a rate covering one", "gpt-image-2.5-flare", { resolution: "1K" }, 2],
+	["references where none is priced", "doubao-seedream-4-0", {}, 1],
+	["a second reference on Seedream 5.0 Pro", "doubao-seedream-5-0-pro", { resolution: "1k" }, 2],
+	["a tier the page does not price", "kling-image-4.0", { resolution: "4K" }, 0],
+	["another parameter", "kling-image-4.0", { resolution: "2K", quality: "high" }, 0],
+	["a model whose guide is a gap", "flux-2-pro", { resolution: "1K" }, 0],
+	["a model the feed does not carry", "gpt-image-2", { resolution: "1K" }, 0],
+	["a token-billed model", "seedance-2-5", { has_video_input: "false", resolution: "720p" }, 0],
+] as const)("leaves %s unknown", (_reason, model, tier, references) => {
+	expect(quoteImage({ model, tier, references })).toEqual({
+		status: "unknown",
+		reason: "rate-unavailable",
+		maxAttempts: 1,
+	});
+});
+
+test("leaves a request with grounding on, or an invalid reference count, unknown", () => {
+	const request = {
+		model: "gemini-3-pro-image-preview",
+		tier: { resolution: "2K" },
+		references: 0,
+	};
+	expect(quoteImage(request)).toMatchObject({ status: "known", perRequest: "10" });
+	for (const invalid of [
+		{ ...request, grounding: true },
+		{ ...request, references: -1 },
+		{ ...request, references: 1.5 },
+	]) {
+		expect(quoteImage(invalid)).toMatchObject({ status: "unknown", reason: "unsupported-input" });
+	}
+});
+
+test("a derived quote ages with its own model page and checks the clock and feed", () => {
+	const request = { model: "kling-image-4.0", tier: { resolution: "8K" }, references: 0 };
+	const expiry = Date.parse(toapisSnapshot.observedAt) + 30 * day - 60_000;
+	expect(quoteImage(request, expiry - 1)).toMatchObject({
+		status: "known",
+		expiresAt: new Date(expiry).toISOString(),
+	});
+	expect(quoteImage(request, expiry)).toMatchObject({ reason: "expired-feed" });
+	expect(quoteImage(request, Date.parse(toapisSnapshot.observedAt) - 1)).toMatchObject({
+		reason: "invalid-clock",
+	});
+	expect(estimateToapisImage(undefined, request, now)).toMatchObject({ reason: "missing-feed" });
+});
+
+test.each([0, -1, 1.5, Number.NaN])("a derived quote refuses a request count of %p", (count) => {
+	const request = { model: "kling-image-4.0", tier: { resolution: "8K" }, references: 0 };
+	expect(estimateToapisImage(guides, request, now, count)).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-input",
+	});
+});
+
+test("Review states the public, global-site scope and, where ToAPIs says so, the account region", () => {
+	const global = "Public advertised ToAPIs rate, global site.";
+	const region =
+		"ToAPIs says this rate depends on your account's pricing region, so yours may differ.";
+	expect(toapisPriceScope("doubao-seedream-5-5")).toEqual([global]);
+	for (const model of ["kling-image-4.0", "qwen-image-3.0", "qwen-image-3.0-pro"])
+		expect(toapisPriceScope(model)).toEqual([global, region]);
+});
+
+test("shipped Seedream 5.5 quotes its 3K tier", () => {
+	const quote = estimatePrice(
+		decodeToapisPricingFeed(toapisRates),
+		{ ...image, count: 1, retryLimit: 0, options: { ...image.options, size: "3K" } },
+		now,
 	);
-	expect(decodeToapisPricingFeed({ ...toapisRates, rates })).toBeUndefined();
-});
-
-test("rejects the frozen v1 feed and v1 data labelled as v2", () => {
-	const { receiptDelaySeconds: _delays, ...fields } = toapisRates;
-	const rates = toapisRates.rates.filter((rate) => rate.unit !== "reference-image");
-	for (const invalid of [
-		{ ...fields, version: 1, rates },
-		{ ...toapisRates, version: 1, rates },
-		{ ...toapisRates, version: 1 },
-		{ ...toapisRates, rates },
-	]) {
-		expect(decodeToapisPricingFeed(invalid)).toBeUndefined();
-	}
-});
-
-test("rejects a v2 feed without the reference rate, out of order, or without receipt delays", () => {
-	const { receiptDelaySeconds: _delays, ...withoutDelays } = toapisRates;
-	const [one, oneAndHalf, two, reference, ...video] = toapisRates.rates;
-	for (const invalid of [
-		{ ...toapisRates, rates: [one, oneAndHalf, two, ...video] },
-		{ ...toapisRates, rates: [reference, one, oneAndHalf, two, ...video] },
-		{ ...toapisRates, rates: [one, oneAndHalf, two, ...video, reference] },
-		{ ...toapisRates, rates: [one, oneAndHalf, two, reference, reference, ...video] },
-		withoutDelays,
-		{ ...toapisRates, version: 3 },
-	]) {
-		expect(decodeToapisPricingFeed(invalid)).toBeUndefined();
-	}
+	expect(quote).toMatchObject({
+		status: "known",
+		perRequest: "12.64",
+		usd: { perRequest: "0.0632" },
+	});
+	expect(
+		estimatePrice(
+			decodeToapisPricingFeed(toapisRates),
+			{ ...image, operation: "edit", sourceCount: 2, options: { size: "3K" } },
+			now,
+		),
+	).toMatchObject({ status: "known", perRequest: "15.2", referenceImages: { count: 2 } });
 });

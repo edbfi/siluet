@@ -1,0 +1,321 @@
+// Authored ToAPIs model guide pages for the collector tests, in the layout the public guides used
+// on 2026-12-04: the price table nested inside the model card, Common Cost Examples above it, and
+// the page's quote data embedded in its Next.js flight strings. No downloaded page is copied here.
+
+export type GuideTier = {
+	/** The first cell, e.g. `1K` or `1K · low`. */
+	label: string;
+	/** Appended to the first cell in its own span, e.g. `Includes 1 reference image.` */
+	note?: string;
+	/** A group heading row placed before this row, e.g. `Without video input`. */
+	group?: string;
+	/** The price shown, e.g. `$0.016`, or `Quoting…`. */
+	shown: string;
+	params: Record<string, string | number | boolean> | null;
+	/** The embedded `unit_price`. */
+	unitPrice: number;
+	/** The embedded `display_price` without the flight escape, by default `unitPrice` to 4 places. */
+	display?: string;
+	/** Other quote fields, e.g. `input_image_unit_price`. */
+	quote?: Record<string, unknown>;
+};
+
+export type GuidePage = {
+	slug: string;
+	model: string;
+	title: string;
+	unit?: "req" | "1M total tokens";
+	priceColumn?: "ToAPIs Price" | "Total per request";
+	tiers: GuideTier[];
+	capabilities?: Record<string, unknown>;
+	/** Common Cost Examples: the spec line and the cost shown, e.g. `["1K · 1 text-to-image", "$0.0429"]`. */
+	costs?: [string, string][];
+	/** Other models' quote data on the same page. */
+	others?: Record<string, unknown>;
+	/** Change the model's quote record before it is embedded. */
+	record?: (record: Record<string, unknown>) => unknown;
+	/** Split the flight data across this many chunks. */
+	chunks?: number;
+	/** Replace the whole flight data, e.g. to remove or duplicate it. */
+	flight?: string;
+	canonical?: string;
+	/** The status line under the price table. */
+	status?: string;
+	/** Extra markup at the end of the page body. */
+	tail?: string;
+};
+
+export const guideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
+
+const tokenSuffix = "/1M total tokens";
+
+function round4(value: number): string {
+	return value.toFixed(4);
+}
+
+function quoteRecord(page: GuidePage) {
+	const tokens = page.unit === "1M total tokens";
+	const rows = page.tiers.map(({ params, unitPrice, display, quote }, index) => ({
+		key: params
+			? Object.entries(params)
+					.map(([key, value]) => `${key}=${value}`)
+					.join("|")
+			: "default",
+		params,
+		...(index === 0 && { is_default: true }),
+		quote: {
+			model: page.model,
+			model_name: page.model,
+			charge_type: tokens ? "per_token" : "per_request",
+			unit_price: unitPrice,
+			estimated_price: unitPrice,
+			// The flight encoding escapes a leading `$` as `$$`.
+			display_price: `$$${display ?? round4(unitPrice)}${tokens ? tokenSuffix : ""}`,
+			estimated_price_type: tokens ? "unit_price" : "normal",
+			...(tokens && { price_basis: "total_tokens", unit: "1m_tokens" }),
+			...quote,
+		},
+	}));
+	const record: Record<string, unknown> = {
+		model: page.model,
+		sales_region: "global",
+		currency: "USD",
+		dimensions: [],
+		capabilities: page.capabilities ?? {},
+		default_row_key: rows[0]?.key,
+		rows,
+	};
+	return page.record ? page.record(record) : record;
+}
+
+/** The page's flight scripts: a layout row, then the props row that carries the quote data. */
+export function flightScripts(payload: string, chunks = 1): string {
+	const size = Math.ceil(payload.length / chunks);
+	const parts = Array.from({ length: chunks }, (_, index) =>
+		payload.slice(index * size, (index + 1) * size),
+	);
+	return [
+		"<script>self.__next_f.push([0])</script>",
+		...parts.map((part) => `<script>self.__next_f.push([1,${JSON.stringify(part)}])</script>`),
+	].join("");
+}
+
+export function quoteFlight(data: Record<string, unknown>): string {
+	return `0:["$","div",null,{}]\n1a:${JSON.stringify({ initialPricingRatesByModel: data, initialModel: Object.keys(data)[0] })}\n`;
+}
+
+function priceCell(shown: string, unit: string) {
+	return `<td><div>${shown}<span>/ <!-- -->${unit}</span></div><div data-pricing-budget="">~100 ${unit} / $10</div></td>`;
+}
+
+export function guidePage(page: GuidePage): string {
+	const unit = page.unit ?? "req";
+	const rows = page.tiers
+		.map(
+			({ label, note, group, shown }) =>
+				`${group ? `<tr><td colspan="5">${group}</td></tr>` : ""}<tr><td>${label}${note ? `<span>${note}</span>` : ""}</td><td data-label="Credit Price (Est.)">1 credits / ${unit}</td>${priceCell(shown, unit)}<td data-label="Official API">—</td><td>—</td></tr>`,
+		)
+		.join("");
+	const costs = page.costs
+		? `<section id="module-cost"><div><h2>Common Cost Examples</h2></div><div>${page.costs
+				.map(
+					([spec, cost]) =>
+						`<article><div><h3>Example</h3><p>${spec}</p></div><div><div><div>${cost}</div><div>1 credits</div></div></div></article>`,
+				)
+				.join("")}</div></section>`
+		: "";
+	const flight =
+		page.flight ??
+		flightScripts(quoteFlight({ [page.model]: quoteRecord(page), ...page.others }), page.chunks);
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4"><div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">${page.status ?? "Base generation fee only."}</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
+}
+
+/** Seedream 5.5 as its guide showed it on 2026-12-04: four tiers and the reference rate in data only. */
+export const seedream55: GuidePage = {
+	slug: "doubao-seedream-5-5",
+	model: "doubao-seedream-5-5",
+	title: "Seedream 5.5",
+	priceColumn: "Total per request",
+	capabilities: {
+		reference_image: {
+			enabled: true,
+			min_count: 0,
+			max_count: 10,
+			free_count: 0,
+			input_image_unit_price: 0.0064,
+		},
+	},
+	tiers: (
+		[
+			["1K", "$0.016", 0.016],
+			["1.5K", "$0.016", 0.016],
+			["2K", "$0.028", 0.028],
+			["3K", "$0.0632", 0.0632],
+		] as const
+	).map(([resolution, shown, unitPrice]) => ({
+		label: resolution,
+		shown,
+		params: { resolution },
+		unitPrice,
+		quote: { input_image_unit_price: 0.0064 },
+	})),
+};
+
+const seedanceRates = [
+	[false, "480p", "$10.00", 10],
+	[false, "720p", "$10.00", 10],
+	[false, "1080p", "$11.00", 11],
+	[false, "4k", "$4.70", 4.7],
+	[true, "480p", "$6.00", 6],
+	[true, "720p", "$6.00", 6],
+	[true, "1080p", "$6.5714", 6.571429],
+	[true, "4k", "$2.90", 2.9],
+] as const;
+
+/** Seedance 2.5 as its guide showed it on 2026-12-04: token rates by video input and resolution. */
+export const seedance25: GuidePage = {
+	slug: "seedance-2-5",
+	model: "seedance-2-5",
+	title: "Seedance 2.5",
+	unit: "1M total tokens",
+	tiers: seedanceRates.map(([video, resolution, shown, unitPrice], index) => ({
+		label: resolution === "4k" ? "4K" : resolution,
+		...(index % 4 === 0 && { group: video ? "With video input" : "Without video input" }),
+		shown,
+		params: { duration: "30", has_video_input: video, resolution },
+		unitPrice,
+	})),
+	// The page also carries the extension model's per-request rates.
+	others: {
+		"seedance-2.5-ext": {
+			model: "seedance-2.5-ext",
+			sales_region: "global",
+			currency: "USD",
+			rows: [
+				{
+					key: "duration=14|spec=4–14s",
+					params: { duration: "14", spec: "4–14s" },
+					quote: {
+						model: "seedance-2.5-ext",
+						charge_type: "per_request",
+						unit_price: 1.25,
+						estimated_price: 1.25,
+						display_price: "$$1.2500",
+					},
+				},
+			],
+		},
+	},
+};
+
+export const conversionUrl = "https://toapis.com/pricing";
+
+export const conversionPage = `<!doctype html><html><head><link rel="canonical" href="${conversionUrl}"/></head><body><main><h1>Pricing</h1><a href="/dashboard/billing"><span>1 credit ≈ $0.005</span></a></main></body></html>`;
+
+/** gpt-image-2.5-flare: its guide lives at another slug, under a family title, and each rate includes one reference. */
+export const gptImage25Flare: GuidePage = {
+	slug: "gpt-image-2-5",
+	model: "gpt-image-2.5-flare",
+	title: "GPT-Image-2.5",
+	tiers: (
+		[
+			["1K", "$0.0225", 0.0225],
+			["2K", "$0.03", 0.03],
+			["4K", "$0.0375", 0.0375],
+		] as const
+	).map(([resolution, shown, unitPrice]) => ({
+		label: resolution,
+		note: "Includes 1 reference image.",
+		shown,
+		params: { input_image_count: 1, resolution },
+		unitPrice,
+	})),
+};
+
+/** Doubao Seedream 5.0 Pro: its table shows "Quoting…", and Common Cost Examples carry the rates. */
+export const seedream50Pro: GuidePage = {
+	slug: "doubao-seedream-5-0-pro",
+	model: "doubao-seedream-5-0-pro",
+	title: "Doubao Seedream 5.0 Pro",
+	priceColumn: "Total per request",
+	// This guide states the included reference under the table, not on each row.
+	status: "Includes 1 reference image. Quoting…",
+	capabilities: { reference_image: { enabled: true, min_count: 1, max_count: 10, free_count: 0 } },
+	costs: [
+		["1K · 1 text-to-image", "$0.0429"],
+		["2K · 1 text-to-image", "$0.0857"],
+	],
+	tiers: (
+		[
+			["1k", 0.042857],
+			["2k", 0.085714],
+		] as const
+	).map(([resolution, unitPrice]) => ({
+		label: resolution.toUpperCase(),
+		shown: "Quoting…",
+		params: { input_image_count: 1, resolution },
+		unitPrice,
+	})),
+};
+
+/** Grok Image 2.0: tiers by quality at one resolution, and a stated charge per reference. */
+export const grokImage20: GuidePage = {
+	slug: "grok-image-2-0",
+	model: "grok-image-2.0",
+	title: "Grok Image 2.0",
+	priceColumn: "Total per request",
+	capabilities: {
+		reference_image: {
+			enabled: true,
+			min_count: 0,
+			max_count: 5,
+			free_count: 0,
+			input_image_unit_price: 0.008,
+		},
+	},
+	tiers: (
+		[
+			["low", "$0.032", 0.032],
+			["medium", "$0.048", 0.048],
+		] as const
+	).map(([quality, shown, unitPrice]) => ({
+		label: `1K · ${quality}`,
+		shown,
+		params: { quality, resolution: "1k" },
+		unitPrice,
+		quote: { input_image_unit_price: 0.008 },
+	})),
+};
+
+/** Seedream 4.0: one Default rate and no reference pricing. */
+export const seedream40: GuidePage = {
+	slug: "doubao-seedream-4-0",
+	model: "doubao-seedream-4-0",
+	title: "Seedream 4.0",
+	tiers: [{ label: "Default", shown: "$0.0285", params: null, unitPrice: 0.0285 }],
+};
+
+/** A one-rate guide for any per-request spec, for runs that read every guide. */
+export function plainGuide(spec: {
+	model: string;
+	slug: string;
+	title: string;
+	tier: readonly string[];
+}): GuidePage {
+	const params = Object.fromEntries(
+		spec.tier.map((key) => [key, key === "quality" ? "low" : "1K"]),
+	);
+	return {
+		slug: spec.slug,
+		model: spec.model,
+		title: spec.title,
+		tiers: [
+			{
+				label: spec.tier.length ? Object.values(params).reverse().join(" · ") : "Default",
+				shown: "$0.02",
+				params: spec.tier.length ? params : null,
+				unitPrice: 0.02,
+			},
+		],
+	};
+}

@@ -1,18 +1,32 @@
-import { decodeToapisPricingFeed } from "../../../../src/lib/shared/pricing/toapis-feed.ts";
+import { tabulate } from "../../../../src/lib/shared/media-catalog/projection-tables.ts";
 import {
+	decodeToapisPricingFeed,
+	type ToapisPricingFeed,
+} from "../../../../src/lib/shared/pricing/toapis-feed.ts";
+import {
+	bestEffortGuides,
 	conversionSourceUrl,
-	imageSourceUrl,
+	type GuideSpec,
 	type PricingPage,
 	readCreditConversion,
-	readImageRates,
-	readVideoRates,
-	videoSourceUrl,
+	requiredGuides,
 } from "./catalog.ts";
+import { readGuide, toapisGuideUrl } from "./guide.ts";
+
+/** The site asked the collector to slow down or prove it is a browser: read nothing more. */
+class Throttled extends Error {}
 
 type SourceFetch = (url: string, init: RequestInit) => Promise<Response>;
 const maxBodyBytes = 512 * 1024;
 
 type ReceivedPage = PricingPage & { receivedMs: number };
+type Gap = "unavailable" | "changed";
+type Guide = { spec: GuideSpec; page: ReceivedPage; read: ReturnType<typeof readGuide> };
+
+/** `publish.sh`'s ToAPIs feed limit, applied to the compact JSON the workflow hands it plus its newline. */
+const publishedByteLimit = 16 * 1024;
+const publishedBytes = (feed: ToapisPricingFeed) =>
+	new TextEncoder().encode(`${JSON.stringify(feed)}\n`).byteLength;
 
 async function readPage(
 	fetchSource: SourceFetch,
@@ -30,11 +44,12 @@ async function readPage(
 	const { body, headers, status } = response;
 	if (status !== 200) {
 		await body?.cancel().catch(() => {});
-		throw new Error(`ToAPIs public page unavailable (HTTP ${status}).`);
+		const message = `ToAPIs public page unavailable (HTTP ${status}).`;
+		throw status === 429 ? new Throttled(message) : new Error(message);
 	}
 	if (headers.get("cf-mitigated") === "challenge") {
 		await body?.cancel().catch(() => {});
-		throw new Error("The ToAPIs public page returned a challenge.");
+		throw new Throttled("The ToAPIs public page returned a challenge.");
 	}
 	if (!body || !/^text\/html(?:\s*;|$)/i.test(headers.get("content-type") ?? "")) {
 		await body?.cancel().catch(() => {});
@@ -76,33 +91,98 @@ function receiptDelay(page: ReceivedPage, observedMs: number) {
 export async function collectToapisPricing(
 	fetchSource: SourceFetch = fetch,
 	now: Date | (() => Date) = () => new Date(),
-) {
+): Promise<ToapisPricingFeed> {
 	const clock = typeof now === "function" ? now : () => now;
 	const conversion = await readPage(fetchSource, conversionSourceUrl, clock);
 	const creditsPerUsd = readCreditConversion(conversion);
-	const image = await readPage(fetchSource, imageSourceUrl, clock);
-	const imageRates = readImageRates(image);
-	const video = await readPage(fetchSource, videoSourceUrl, clock);
-	const videoRates = readVideoRates(video);
+	const required: Guide[] = [];
+	for (const spec of requiredGuides) {
+		const page = await readPage(fetchSource, toapisGuideUrl(spec.slug), clock);
+		required.push({ spec, page, read: readGuide(page.html, spec) });
+	}
+	// Any other guide that fails is left out of this run as a gap; its model's price stays unknown.
+	const gaps: Record<string, Gap> = {};
+	const read: Guide[] = [];
+	let throttled = false;
+	for (const spec of bestEffortGuides) {
+		if (throttled) {
+			gaps[spec.model] = "unavailable";
+			continue;
+		}
+		let page: ReceivedPage;
+		try {
+			page = await readPage(fetchSource, toapisGuideUrl(spec.slug), clock);
+		} catch (error) {
+			throttled = error instanceof Throttled;
+			gaps[spec.model] = "unavailable";
+			continue;
+		}
+		try {
+			read.push({ spec, page, read: readGuide(page.html, spec) });
+		} catch {
+			gaps[spec.model] = "changed";
+		}
+	}
 	const observed = clock();
-	const feed = decodeToapisPricingFeed({
-		version: 2,
-		provider: "toapis",
-		observedAt: observed.toISOString().replace(/\.\d{3}Z$/, "Z"),
-		creditsPerUsd,
-		conversionSourceUrl,
-		conversionCacheAgeSeconds: conversion.cacheAgeSeconds,
-		receiptDelaySeconds: {
-			conversion: receiptDelay(conversion, observed.getTime()),
-			image: receiptDelay(image, observed.getTime()),
-			video: receiptDelay(video, observed.getTime()),
-		},
-		rates: [...imageRates, ...videoRates],
-		gaps: [
-			{ model: "doubao-seedream-5-5", reason: "unpriced-image-options" },
-			{ model: "seedance-2-5", reason: "token-usage-unknown" },
-		],
-	});
+	const observedMs = observed.getTime();
+	const age = (page: ReceivedPage) => {
+		const receiptDelaySeconds = receiptDelay(page, observedMs);
+		if (
+			page.cacheAgeSeconds !== null &&
+			(receiptDelaySeconds + page.cacheAgeSeconds) * 1000 > observedMs
+		)
+			throw new Error("Invalid ToAPIs public page cache age.");
+		return { cacheAgeSeconds: page.cacheAgeSeconds, receiptDelaySeconds };
+	};
+	const snapshot = (guides: readonly Guide[], gapsNow: Readonly<Record<string, Gap>>) => {
+		const { rows, tables } = tabulate(
+			guides.flatMap(({ spec, read }) =>
+				read.rates.map(({ tier, usd }) => ({ model: spec.model, tier, usd })),
+			),
+			{ tables: ["model", "tier"] },
+		);
+		const feed = decodeToapisPricingFeed({
+			provider: "toapis",
+			observedAt: observed.toISOString().replace(/\.\d{3}Z$/, "Z"),
+			creditsPerUsd,
+			conversion: age(conversion),
+			models: Object.fromEntries(
+				guides.map(({ spec, page, read }) => [
+					spec.model,
+					{
+						source: spec.slug,
+						unit: spec.unit,
+						...age(page),
+						...(read.references && { references: read.references }),
+					},
+				]),
+			),
+			gaps: gapsNow,
+			tables,
+			rows,
+		});
+		return feed && publishedBytes(feed) <= publishedByteLimit ? feed : undefined;
+	};
+	// Each best-effort guide joins only if the feed still decodes and fits once it does, with
+	// every guide not yet accepted counted as the longest gap reason, so later gaps cannot overflow it.
+	const accepted = [...required];
+	const worstGaps = (joining?: Guide) =>
+		Object.fromEntries(
+			bestEffortGuides
+				.filter(({ model }) => model !== joining?.spec.model)
+				.filter(({ model }) => !accepted.some(({ spec }) => spec.model === model))
+				.map(({ model }) => [model, "unavailable" as const]),
+		);
+	if (!snapshot(accepted, worstGaps())) throw new Error("Invalid ToAPIs pricing snapshot.");
+	for (const guide of read) {
+		let fits = false;
+		try {
+			fits = !!snapshot([...accepted, guide], worstGaps(guide));
+		} catch {}
+		if (fits) accepted.push(guide);
+		else gaps[guide.spec.model] = "changed";
+	}
+	const feed = snapshot(accepted, gaps);
 	if (!feed) throw new Error("Invalid ToAPIs pricing snapshot.");
 	return feed;
 }

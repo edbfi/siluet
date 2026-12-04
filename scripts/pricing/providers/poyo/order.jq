@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Order a v2 candidate after the published v2 feed, or after v1 before v2 exists.
+# Order a candidate after the published feed.
 # Prints "confirmation" when only the confirmation moves, else "update".
 
 . as $candidate
 | $previous[0] as $old
-| ($old.confirmedAt // $old.sourceDate) as $old_confirmed
-| if .confirmedAt < $old_confirmed then
+| if .confirmedAt < $old.confirmedAt then
     error("The PoYo candidate has an older confirmation than the published feed.")
   elif .revision == $old.revision then
     if .sourceDate != $old.sourceDate or $license != "same" then

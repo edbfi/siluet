@@ -23,24 +23,25 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
 - [ ] Short release notes list the blocked, provider-unsupported and unknown pairs and the families with real-clip evidence, and say Safari is untested beyond Playwright WebKit.
 - [ ] A security review of the release candidate is recorded in D11, with every blocker resolved or accepted.
 - [ ] On the commit to tag: the local checks, both archived real clips through `verifyVideoFile`, the pricing check below and hosted `ci-ok` pass, and the README is current. Then the owner tags `0.1.0` and titles the release `v0.1.0`.
-- [x] Within two days of G7b's merge, dispatch `pricing.yml`: it publishes the derived table rates as an update, and `pricing:refresh` reports "updated". While upstream stays at `053ca47`, `h3-max` keeps `{480p, 768p}`; at a later revision its 1080p publishes. Then re-bundle `pricing-data`'s v2 feed and basis and `pricing-data-toapis`'s v2 feed byte for byte, as #92 did. Each queued derived operation without a rate keeps its named disposition in `scripts/pricing/providers/poyo/unpriced.ts` (G7c, permanent or question 7). Re-bundled on 2026-11-30 from `pricing-data` `bb5f7ed` (49 rates, 46 digests) and `pricing-data-toapis` `42d5c0d`; both are conflict-free updates of the prior bundle, 46 derived rows quote, the other 41 keep their dispositions, and `h3-max` stays `{480p, 768p}`. After G7c, re-bundled on 2026-11-30 from `pricing-data` `8599cfe` (78 rates, 75 digests) and the unchanged `pricing-data-toapis` `42d5c0d`, again conflict-free at `053ca47`: 75 of the 87 queued operations quote, 5 of them as a maximum, and the other 12 keep their dispositions in `unpriced.ts`.
-- [ ] On the commit to tag, after `git fetch origin pricing-data pricing-data-toapis`, the four-feed check passes, and the feeds price every shipped priced operation; it fails at 14 days or fewer. Leave out `--poyo-v1`, which would stand in for a missing Poyo.ai v2 feed. The G7c re-bundle on 2026-11-30 brought the Poyo.ai feed at `053ca47`, confirmed 2026-11-30T18:06:54Z, with the basis for its 75 derived rates, and kept the ToAPIs feed observed 2026-11-30T08:05:14Z. Both bundled feeds expire on 2026-12-30 and fail this from 2026-12-16 (ToAPIs at 08:05:12Z, Poyo.ai at 18:06:54Z); refresh the feeds again if the tag comes later.
+- [x] Within two days of G7b's merge, dispatch `pricing.yml`: it publishes the derived table rates as an update, and `pricing:refresh` reports "updated". While upstream stays at `053ca47`, `h3-max` keeps `{480p, 768p}`; at a later revision its 1080p publishes. Then re-bundle `pricing-data`'s feed and basis and `pricing-data-toapis`'s feed byte for byte, as #92 did. Each queued derived operation without a rate keeps its named disposition in `scripts/pricing/providers/poyo/unpriced.ts` (G7c, permanent or question 7). Re-bundled on 2026-11-30 from `pricing-data` `bb5f7ed` (49 rates, 46 digests) and `pricing-data-toapis` `42d5c0d`; both are conflict-free updates of the prior bundle, 46 derived rows quote, the other 41 keep their dispositions, and `h3-max` stays `{480p, 768p}`. After G7c, re-bundled on 2026-11-30 from `pricing-data` `8599cfe` (78 rates, 75 digests) and the unchanged `pricing-data-toapis` `42d5c0d`, again conflict-free at `053ca47`: 75 of the 87 queued operations quote, 5 of them as a maximum, and the other 12 keep their dispositions in `unpriced.ts`.
+- [ ] On the commit to tag, after `git fetch origin pricing-data pricing-data-toapis`, the four-feed check passes, and the feeds price every shipped priced operation; it fails at 14 days or fewer. The bundled Poyo.ai feed is at `30fb3ca`, confirmed 2026-12-04T14:47:06Z, with the basis for its 119 derived rates; the bundled ToAPIs feed was observed 2026-12-04T14:47:30Z. Both expire on 2027-01-03 and fail this check from 2026-12-20. Refresh the feeds again if the tag comes after the check starts failing.
   ```sh
-  git show origin/pricing-data:pricing/v2/poyo.json > /tmp/poyo-v2.json
-  git show origin/pricing-data:pricing/v2/poyo-basis.json > /tmp/poyo-basis.json
-  git show origin/pricing-data-toapis:pricing/v2/toapis.json > /tmp/toapis-v2.json
-  bun scripts/pricing/freshness.ts --fail-within-days 14 --poyo-v2 /tmp/poyo-v2.json \
-    --poyo-basis /tmp/poyo-basis.json --toapis /tmp/toapis-v2.json \
-    --bundled-poyo pricing/v2/poyo.json --bundled-poyo-basis pricing/v2/poyo-basis.json \
-    --bundled-toapis pricing/v2/toapis.json
+  git show origin/pricing-data:pricing/v1/poyo.json > /tmp/poyo.json
+  git show origin/pricing-data:pricing/v1/poyo-basis.json > /tmp/poyo-basis.json
+  git show origin/pricing-data-toapis:pricing/v1/toapis.json > /tmp/toapis.json
+  bun scripts/pricing/freshness.ts --fail-within-days 14 --poyo /tmp/poyo.json \
+    --poyo-basis /tmp/poyo-basis.json --toapis /tmp/toapis.json \
+    --bundled-poyo pricing/v1/poyo.json --bundled-poyo-basis pricing/v1/poyo-basis.json \
+    --bundled-toapis pricing/v1/toapis.json
   ```
+- [ ] After the one-format pricing PR merges, empty `pricing-data` and `pricing-data-toapis` with one ordinary commit each, then dispatch `pricing.yml`. `pricing-data` then holds `pricing/v1/LICENSE.poyo`, `poyo.json` and `poyo-basis.json`, `pricing-data-toapis` holds `pricing/v1/toapis.json`, and the freshness check passes. Re-bundle both feeds from them.
 
 ## v0.1.0 scoped preview (superseded 2026-11-26)
 
 Preparation for the earlier scoped preview.
 
-- [x] The bundled Poyo.ai v2 feed is refreshed first. `pricing/v2/poyo.json` includes `h3-max` (on `pricing-data` since `db0551e`, 2026-11-23) and matches `pricing-data` semantically ([#63](https://github.com/edbfi/siluet/pull/63)). On 2026-11-25 the rates equal `pricing-data` `b08488a`; only `confirmedAt` differs.
-- [x] The ToAPIs collector publishes a v2 feed (`pricing-data-toapis:pricing/v2/toapis.json`) with the Seedream reference-image rate, still fails closed on any other change, and is bundled. Review adds $0.0064 per reference image to ToAPIs edits. `freshness.ts --toapis` reads v2, `--bundled-toapis` exists, and both freshness jobs (`pricing.yml` `check-freshness`, `ci.yml` `pricing-freshness`) check the published v2 feed, with `check-freshness` also checking the bundled one. [#66](https://github.com/edbfi/siluet/pull/66); [pricing run](https://github.com/edbfi/siluet/actions/runs/45527357589) published the v2 feed and kept the v1 blob, and the [dispatched CI run](https://github.com/edbfi/siluet/actions/runs/45527441871) passed `pricing-freshness`.
+- [x] The bundled Poyo.ai feed is refreshed first. It includes `h3-max` (on `pricing-data` since `db0551e`, 2026-11-23) and matches `pricing-data` semantically ([#63](https://github.com/edbfi/siluet/pull/63)). On 2026-11-25 the rates equal `pricing-data` `b08488a`; only `confirmedAt` differs.
+- [x] The ToAPIs collector publishes a feed with the Seedream reference-image rate, still fails closed on any other change, and is bundled. Review adds $0.0064 per reference image to ToAPIs edits. `freshness.ts --toapis` and `--bundled-toapis` exist, and both freshness jobs (`pricing.yml` `check-freshness`, `ci.yml` `pricing-freshness`) check the published feed, with `check-freshness` also checking the bundled one. [#66](https://github.com/edbfi/siluet/pull/66); a [pricing run](https://github.com/edbfi/siluet/actions/runs/45527357589) published it, and the [dispatched CI run](https://github.com/edbfi/siluet/actions/runs/45527441871) passed `pricing-freshness`.
 - [x] Superseded by the pricing check above; passed on 2026-11-25.
 - [x] Documentation sync, done by [#64](https://github.com/edbfi/siluet/pull/64): capability map through #61, D11, D12, the promoted decisions and the plan.
 - [x] Generate one real clip per shipped video family with owner approval (2026-11-24): Poyo.ai H3 Max 5 s 480p for 50 credits, ToAPIs Seedance 2.5 4 s 480p for 77.66 credits. Both fail `verifyVideoFile` on `5321d7f`. Originals are kept outside git in `audit/realclip/`, SHA-256 `0942ac5a…be96d` (H3 Max) and `bad803dc…76363` (Seedance).
@@ -58,10 +59,10 @@ Preparation for the earlier scoped preview.
 ## R0 operations
 
 - [ ] Each R0 PR passes the local checks, `ci-ok` and `pr-policy`. The pricing PRs also pass their pricing run and the failing tests listed in each PR body.
-- [ ] Dispatch `pricing.yml`. `pricing-data` gains `pricing/v2/poyo.json` with `sourceDate` 2026-11-19T13:42:30Z and that day's `confirmedAt`, and the v1 blob ID is unchanged. A same-day rerun prints the skip notice. The first part holds on `pricing-data` `e763945` (2026-11-22); the skip notice is unverified.
+- [ ] A same-day rerun of `pricing.yml` prints the skip notice (unverified).
 - [ ] `check-freshness` passes for the published feeds and reports the bundled feed. `pricing:refresh` reports "updated" with both dates.
 - [ ] Dispatch the `ci.yml` `pricing-freshness` job and see it pass. The last editors of the `pricing.yml` and `ci.yml` cron lines receive scheduled-failure email.
-- ~~Refresh the bundled v2 feed.~~ Superseded by the v0.1.0 bundle refresh.
+- ~~Refresh the bundled feed.~~ Superseded by the v0.1.0 bundle refresh.
 - [ ] The scheduled `immortality.yml` run on 2026-12-01 succeeds.
 
 ## Poyo.ai video family (R3)

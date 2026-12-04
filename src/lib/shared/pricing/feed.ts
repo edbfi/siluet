@@ -1,25 +1,5 @@
-import { isCreditRate } from "./decimal";
-
+// What every pricing feed shares: the 30-day evidence window and the record and instant checks.
 export const pricingMaxAgeMs = 30 * 24 * 60 * 60 * 1_000;
-
-export type Unavailable = Readonly<{ kind: "unavailable" }>;
-export type FixedRate = Readonly<{ kind: "per-request"; credits: string }>;
-export type ReferenceRate = Readonly<{
-	kind: "per-image-with-references";
-	resolutions: Readonly<Record<"1K" | "1.5K" | "2K", string>>;
-	perReference: string;
-}>;
-
-export type PricingFeed = Readonly<{
-	version: 1;
-	provider: "poyo";
-	revision: string;
-	sourceDate: string;
-	rates: Readonly<{
-		"z-image": FixedRate | Unavailable;
-		"seedream-5.5": ReferenceRate | Unavailable;
-	}>;
-}>;
 
 export function isPricingRecord(value: unknown): value is Record<string, unknown> {
 	if (!value || typeof value !== "object") return false;
@@ -50,45 +30,4 @@ export function parsePricingInstant(value: unknown): number {
 
 export function isPricingClock(nowMs: number): boolean {
 	return Number.isSafeInteger(nowMs) && nowMs >= 0 && nowMs <= 8_640_000_000_000_000;
-}
-
-export function isUnavailable(value: unknown): boolean {
-	return hasKeys(value, ["kind"]) && value.kind === "unavailable";
-}
-
-export function decodeFixedRate(value: unknown): FixedRate | Unavailable | undefined {
-	if (isUnavailable(value)) return { kind: "unavailable" };
-	if (!hasKeys(value, ["kind", "credits"]) || value.kind !== "per-request") return;
-	if (!isCreditRate(value.credits)) return;
-	return { kind: value.kind, credits: value.credits };
-}
-
-export function decodeReferenceRate(value: unknown): ReferenceRate | Unavailable | undefined {
-	if (isUnavailable(value)) return { kind: "unavailable" };
-	if (!hasKeys(value, ["kind", "resolutions", "perReference"])) return;
-	const { kind, resolutions, perReference } = value;
-	if (kind !== "per-image-with-references" || !isCreditRate(perReference)) return;
-	if (!hasKeys(resolutions, ["1K", "1.5K", "2K"])) return;
-	const { "1K": one, "1.5K": oneAndHalf, "2K": two } = resolutions;
-	if (!isCreditRate(one) || !isCreditRate(oneAndHalf) || !isCreditRate(two)) return;
-	return { kind, resolutions: { "1K": one, "1.5K": oneAndHalf, "2K": two }, perReference };
-}
-
-export function decodePricingFeed(value: unknown): PricingFeed | undefined {
-	if (!hasKeys(value, ["version", "provider", "revision", "sourceDate", "rates"])) return;
-	const { version, provider, revision, sourceDate, rates } = value;
-	if (version !== 1 || provider !== "poyo") return;
-	if (typeof revision !== "string" || !/^[a-f\d]{40}$/i.test(revision)) return;
-	if (typeof sourceDate !== "string" || !Number.isFinite(parsePricingInstant(sourceDate))) return;
-	if (!hasKeys(rates, ["z-image", "seedream-5.5"])) return;
-	const fixed = decodeFixedRate(rates["z-image"]);
-	const withReferences = decodeReferenceRate(rates["seedream-5.5"]);
-	if (!fixed || !withReferences) return;
-	return {
-		version,
-		provider,
-		revision: revision.toLowerCase(),
-		sourceDate,
-		rates: { "z-image": fixed, "seedream-5.5": withReferences },
-	};
 }

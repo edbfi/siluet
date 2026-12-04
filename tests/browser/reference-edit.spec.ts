@@ -1,10 +1,10 @@
 import { type APIResponse, expect, type Page } from "@playwright/test";
-import poyoBundle from "../../pricing/v2/poyo.json";
-import toapisBundle from "../../pricing/v2/toapis.json";
+import poyoBundle from "../../pricing/v1/poyo.json";
+import toapisBundle from "../../pricing/v1/toapis.json";
 import { pricingCachePath } from "../../src/lib/server/services/pricing/local-feed";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
 import type { SeedreamProvider } from "../../src/lib/shared/image-studio/seedream-options";
-import { decodePoyoV2Feed, poyoFeedExpiryMs } from "../../src/lib/shared/pricing/poyo-feed";
+import { decodePoyoPricingFeed, poyoFeedExpiryMs } from "../../src/lib/shared/pricing/poyo-feed";
 import {
 	decodeToapisPricingFeed,
 	toapisFeedExpiryMs,
@@ -29,7 +29,7 @@ import {
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-const bundledPoyo = decodePoyoV2Feed(poyoBundle);
+const bundledPoyo = decodePoyoPricingFeed(poyoBundle);
 if (!bundledPoyo) throw new Error("Invalid bundled Poyo.ai rates");
 const bundledToapis = decodeToapisPricingFeed(toapisBundle);
 if (!bundledToapis) throw new Error("Invalid bundled ToAPIs rates");
@@ -527,7 +527,7 @@ test("direct edit guards reject invalid scope and stale authorization before any
 			// Change the active price evidence while keeping the same draft and credential.
 			const cachePath = pricingCachePath(cacheHome, "toapis");
 			const cached = await Bun.file(cachePath).json();
-			cached.feed.conversionCacheAgeSeconds = 1;
+			cached.feed.conversion.cacheAgeSeconds = 1;
 			await Bun.write(cachePath, JSON.stringify(cached));
 			const stalePrice = await post("/image/queue", click);
 			expect(stalePrice.status()).toBe(409);

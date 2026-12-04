@@ -5,7 +5,6 @@ on:
     paths:
       - '.github/workflows/pricing.yml'
       - 'pricing/v1/**'
-      - 'pricing/v2/**'
       - 'scripts/pricing/**'
       - 'src/lib/shared/pricing/**'
   schedule:
@@ -106,9 +105,9 @@ jobs:
           script_dir="$RUNNER_TEMP/pricing-scripts"
           paths=(publish.sh publish-validation.jq "providers/$PRICING_PROVIDER/publish.jq")
           if [[ "$PRICING_PROVIDER" == toapis ]]; then
-            paths+=(providers/toapis/{rates,publish-v2,freshness}.jq)
+            paths+=(providers/toapis/freshness.jq)
           else
-            paths+=(providers/poyo/{rates,publish-v2,project-v1,order}.jq)
+            paths+=(providers/poyo/order.jq)
           fi
           for path in "${paths[@]}"; do
             mkdir -p -- "$(dirname -- "$script_dir/$path")"
@@ -173,20 +172,18 @@ jobs:
       - name: Read the published and bundled feeds
         run: >-
           bash scripts/pricing/stage-feeds.sh "$RUNNER_TEMP/pricing-feeds"
-          pricing-data:pricing/v2/poyo.json:poyo-v2.json
-          pricing-data:pricing/v2/poyo-basis.json:poyo-basis.json
-          pricing-data:pricing/v1/feed.json:poyo-v1.json
-          pricing-data-toapis:pricing/v2/toapis.json:toapis.json
-          main:pricing/v2/poyo.json:bundled-poyo.json
-          main:pricing/v2/poyo-basis.json:bundled-poyo-basis.json
-          main:pricing/v2/toapis.json:bundled-toapis.json
+          pricing-data:pricing/v1/poyo.json:poyo.json
+          pricing-data:pricing/v1/poyo-basis.json:poyo-basis.json
+          pricing-data-toapis:pricing/v1/toapis.json:toapis.json
+          main:pricing/v1/poyo.json:bundled-poyo.json
+          main:pricing/v1/poyo-basis.json:bundled-poyo-basis.json
+          main:pricing/v1/toapis.json:bundled-toapis.json
       - name: Check the published and bundled rates
         if: ${{ !cancelled() }}
         run: >-
           bun scripts/pricing/freshness.ts --fail-within-days 7
-          --poyo-v2 "$RUNNER_TEMP/pricing-feeds/poyo-v2.json"
+          --poyo "$RUNNER_TEMP/pricing-feeds/poyo.json"
           --poyo-basis "$RUNNER_TEMP/pricing-feeds/poyo-basis.json"
-          --poyo-v1 "$RUNNER_TEMP/pricing-feeds/poyo-v1.json"
           --toapis "$RUNNER_TEMP/pricing-feeds/toapis.json"
           --bundled-poyo "$RUNNER_TEMP/pricing-feeds/bundled-poyo.json"
           --bundled-poyo-basis "$RUNNER_TEMP/pricing-feeds/bundled-poyo-basis.json"

@@ -2,6 +2,17 @@ import { expect, test } from "bun:test";
 import { toapisRates } from "../../../tests/fixtures/toapis-feed";
 import { restoreToapisAttempt } from "../attempt-estimate";
 
+// A quote's rate source as Review stores it: the model's guide on the global site.
+const source = {
+	url: "https://toapis.com/model-guide/doubao-seedream-5-5",
+	scope: "public-advertised",
+	region: "global-site",
+	tier: null,
+	publishedAt: null,
+	cacheAgeSeconds: null,
+};
+const conversionSourceUrl = "https://toapis.com/pricing";
+
 test("saved ToAPIs estimates must agree with their conversion and public source", () => {
 	const model = "doubao-seedream-5-5";
 	const estimate = {
@@ -9,10 +20,10 @@ test("saved ToAPIs estimates must agree with their conversion and public source"
 		unit: "toapis_credit",
 		perRequest: "5.6",
 		usd: { perRequest: "0.028" },
-		source: toapisRates.rates[0].source,
+		source: source,
 		sourceDate: toapisRates.observedAt,
 		creditsPerUsd: toapisRates.creditsPerUsd,
-		conversionSourceUrl: toapisRates.conversionSourceUrl,
+		conversionSourceUrl,
 		conversionCacheAgeSeconds: null,
 	};
 	expect(restoreToapisAttempt(estimate, model, 0)).toEqual(estimate);
@@ -34,10 +45,10 @@ test("a saved ToAPIs edit keeps a consistent per-reference charge", () => {
 		perRequest: "8.16",
 		usd: { perRequest: "0.0408" },
 		referenceImages,
-		source: toapisRates.rates[0].source,
+		source: source,
 		sourceDate: toapisRates.observedAt,
 		creditsPerUsd: toapisRates.creditsPerUsd,
-		conversionSourceUrl: toapisRates.conversionSourceUrl,
+		conversionSourceUrl,
 		conversionCacheAgeSeconds: null,
 	};
 	expect(restoreToapisAttempt(estimate, model, 2)).toEqual(estimate);
