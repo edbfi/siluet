@@ -15,7 +15,7 @@ def timestamp:
   type == "string" and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")
   and (. as $stamp | try (fromdateiso8601 | todateiso8601 == $stamp) catch false);
 
-# The PoYo price basis that pairs with the v2 feed: its revision, the SHA-256 of its canonical
+# The PoYo price basis that pairs with the feed: its revision, the SHA-256 of its canonical
 # JSON without the trailing LF, and one SHA-256 per rate key.
 def sha256_hex: type == "string" and test("\\A[a-f0-9]{64}\\z");
 

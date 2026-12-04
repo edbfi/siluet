@@ -1,10 +1,9 @@
 import { appendFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { decodePricingFeed, parsePricingInstant } from "../../src/lib/shared/pricing/feed";
+import { parsePricingInstant } from "../../src/lib/shared/pricing/feed";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../src/lib/shared/pricing/poyo-basis";
 import {
 	decodePoyoPricingFeed,
-	decodePoyoV2Feed,
 	type PoyoPricingFeed,
 	poyoConfirmationMs,
 	poyoFeedExpiryMs,
@@ -17,20 +16,18 @@ import { poyoBasisPairs } from "./local-feed";
 
 const day = 24 * 60 * 60 * 1000;
 // Published blobs, trailing LF included, as publish.sh limits them. Bundled files are local.
-const publishedPoyoV2ByteLimit = 64 * 1024;
-const publishedPoyoV1ByteLimit = 4096;
-const publishedToapisByteLimit = 4096;
+const publishedPoyoByteLimit = 64 * 1024;
+const publishedToapisByteLimit = 16 * 1024;
 const bundledByteLimit = 256 * 1024;
 
 type Level = "notice" | "warning" | "error";
 export type FreshnessCheck = { level: Level; message: string };
 export type FreshnessOptions = {
-	poyoV2?: string;
-	poyoV1?: string;
+	poyo?: string;
 	toapis?: string;
 	bundledPoyo?: string;
 	bundledToapis?: string;
-	/** The price basis beside the published v2 feed, and beside the bundled feed on main. */
+	/** The price basis beside the published Poyo.ai feed, and beside the bundled feed on main. */
 	poyoBasis?: string;
 	bundledPoyoBasis?: string;
 	warnWithinDays: number;
@@ -49,7 +46,7 @@ function poyoEvidence(feed: PoyoPricingFeed | undefined): Evidence | undefined {
 	return { evidenceMs: poyoConfirmationMs(feed), expiresMs: poyoFeedExpiryMs(feed) };
 }
 
-/** Only v2 ToAPIs feeds decode. The frozen v1 feed is never checked. */
+/** A ToAPIs feed's earliest page observation, across the models it carries, sets its expiry. */
 function toapisEvidence(value: unknown): Evidence | undefined {
 	const feed = decodeToapisPricingFeed(value);
 	if (!feed) return;
@@ -57,18 +54,13 @@ function toapisEvidence(value: unknown): Evidence | undefined {
 }
 
 const feeds = {
-	poyoV2: {
-		label: "Published PoYo v2 rates",
-		byteLimit: publishedPoyoV2ByteLimit,
-		read: (value) => poyoEvidence(decodePoyoV2Feed(value)),
-	},
-	poyoV1: {
-		label: "Published PoYo v1 rates",
-		byteLimit: publishedPoyoV1ByteLimit,
-		read: (value) => poyoEvidence(decodePricingFeed(value)),
+	poyo: {
+		label: "Published PoYo rates",
+		byteLimit: publishedPoyoByteLimit,
+		read: (value) => poyoEvidence(decodePoyoPricingFeed(value)),
 	},
 	toapis: {
-		label: "Published ToAPIs v2 rates",
+		label: "Published ToAPIs rates",
 		byteLimit: publishedToapisByteLimit,
 		read: toapisEvidence,
 	},
@@ -118,7 +110,7 @@ function classify(
 const bases = {
 	published: {
 		label: "Published PoYo price basis",
-		feeds: "the published v2 rates",
+		feeds: "the published rates",
 		// An unreadable or oversized published file counts as missing.
 		unreadableIsAbsent: true,
 		// Review quotes no derived rate from an unpaired basis, so a published gap fails the run.
@@ -153,7 +145,7 @@ async function checkBasis(
 	const json = await readJson(path, poyoBasisByteLimit);
 	if (json === undefined || (unreadableIsAbsent && json === null)) return absent(label);
 	const basis = decodePoyoBasis(json);
-	const feed = decodePoyoV2Feed(feedJson);
+	const feed = decodePoyoPricingFeed(feedJson);
 	if (!basis || !feed || !poyoBasisPairs(feed, basis)) {
 		return { level: mismatch, message: `${label} does not pair with ${feeds}.${remedy}` };
 	}
@@ -173,16 +165,11 @@ export async function checkPricingFreshness(
 		const json = value === undefined ? await readJson(path, feed.byteLimit) : value;
 		checks.push(classify(feed, json === undefined ? undefined : feed.read(json), nowMs, options));
 	};
-	if (options.poyoV2 !== undefined) {
-		const v2 = await readJson(options.poyoV2, feeds.poyoV2.byteLimit);
-		// The published v1 feed deliberately ages once v2 exists.
-		if (v2 !== undefined || options.poyoV1 === undefined) {
-			await check(feeds.poyoV2, options.poyoV2, v2);
-			if (options.poyoBasis !== undefined)
-				checks.push(await checkBasis("published", v2, options.poyoBasis));
-		} else await check(feeds.poyoV1, options.poyoV1);
-	} else if (options.poyoV1 !== undefined) {
-		await check(feeds.poyoV1, options.poyoV1);
+	if (options.poyo !== undefined) {
+		const published = await readJson(options.poyo, feeds.poyo.byteLimit);
+		await check(feeds.poyo, options.poyo, published);
+		if (options.poyoBasis !== undefined)
+			checks.push(await checkBasis("published", published, options.poyoBasis));
 	}
 	if (options.toapis !== undefined) await check(feeds.toapis, options.toapis);
 	if (options.bundledPoyo !== undefined) {
@@ -206,8 +193,7 @@ export function readFreshnessArgs(args: string[]): FreshnessOptions {
 		strict: true,
 		allowPositionals: false,
 		options: {
-			"poyo-v2": { type: "string" },
-			"poyo-v1": { type: "string" },
+			poyo: { type: "string" },
 			toapis: { type: "string" },
 			"bundled-poyo": { type: "string" },
 			"bundled-toapis": { type: "string" },
@@ -218,8 +204,7 @@ export function readFreshnessArgs(args: string[]): FreshnessOptions {
 		},
 	});
 	const options = {
-		poyoV2: values["poyo-v2"],
-		poyoV1: values["poyo-v1"],
+		poyo: values.poyo,
 		toapis: values.toapis,
 		bundledPoyo: values["bundled-poyo"],
 		bundledToapis: values["bundled-toapis"],
@@ -228,21 +213,13 @@ export function readFreshnessArgs(args: string[]): FreshnessOptions {
 		warnWithinDays: days(values["warn-within-days"], "warn-within-days"),
 		failWithinDays: days(values["fail-within-days"], "fail-within-days"),
 	};
-	const files = [
-		options.poyoV2,
-		options.poyoV1,
-		options.toapis,
-		options.bundledPoyo,
-		options.bundledToapis,
-	];
+	const files = [options.poyo, options.toapis, options.bundledPoyo, options.bundledToapis];
 	if (!files.some(Boolean)) {
-		throw new Error(
-			"Choose at least one of --poyo-v2, --poyo-v1, --toapis, --bundled-poyo or --bundled-toapis.",
-		);
+		throw new Error("Choose at least one of --poyo, --toapis, --bundled-poyo or --bundled-toapis.");
 	}
 	// A basis is checked only as one half of a pair.
-	if (options.poyoBasis !== undefined && options.poyoV2 === undefined)
-		throw new Error("--poyo-basis needs --poyo-v2.");
+	if (options.poyoBasis !== undefined && options.poyo === undefined)
+		throw new Error("--poyo-basis needs --poyo.");
 	if (options.bundledPoyoBasis !== undefined && options.bundledPoyo === undefined)
 		throw new Error("--bundled-poyo-basis needs --bundled-poyo.");
 	if (options.warnWithinDays < options.failWithinDays) {

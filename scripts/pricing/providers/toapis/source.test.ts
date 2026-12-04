@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { ToapisPricingFeed } from "../../../../src/lib/shared/pricing/toapis-feed.ts";
 import { bestEffortGuides } from "./catalog.ts";
 import {
 	conversionPage,
@@ -10,7 +11,21 @@ import {
 	seedream40,
 	seedream55,
 } from "./guide-pages.ts";
-import { collectToapisPricing } from "./source.ts";
+import { collectToapisPricing as collectFeed } from "./source.ts";
+
+/** The feed with its rows expanded, as the collector read them. */
+function expand({ tables, rows, ...feed }: ToapisPricingFeed) {
+	return {
+		...feed,
+		rates: rows.map(({ model, tier, usd }) => ({
+			model: tables.model[model],
+			tier: tables.tier[tier],
+			usd,
+		})),
+	};
+}
+const collectToapisPricing = async (...args: Parameters<typeof collectFeed>) =>
+	expand(await collectFeed(...args));
 
 const imageUrl = guideUrl("doubao-seedream-5-5");
 const videoUrl = guideUrl("seedance-2-5");

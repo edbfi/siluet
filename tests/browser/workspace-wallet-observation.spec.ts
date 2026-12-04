@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import { exportWorkspace } from "../../design/workspace/export";
-import poyoBundle from "../../pricing/v2/poyo.json";
+import poyoBundle from "../../pricing/v1/poyo.json";
 import { loadBundledPricing } from "../../scripts/pricing/local-feed";
 import { test } from "./studio-test";
 import { reloadOrigin, reloadTest, reloadUrl } from "./workspace-reload";

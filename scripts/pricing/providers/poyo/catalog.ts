@@ -7,15 +7,18 @@ import type {
 	QueueOperation,
 } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import { isCreditRate } from "../../../../src/lib/shared/pricing/decimal.ts";
-import { isPricingRecord, type PricingFeed } from "../../../../src/lib/shared/pricing/feed.ts";
+import { isPricingRecord } from "../../../../src/lib/shared/pricing/feed.ts";
 import {
 	type DerivedRate,
+	type FixedRate,
 	type MaximumTableRate,
 	type PerSecondRate,
 	type PriceTable,
 	poyoRateKey,
 	poyoTierKey,
+	type ReferenceRate,
 	type ReferenceTableRate,
+	type Unavailable,
 } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
 import { type FormPage, type PriceForm, price, priceFormFor, rateKeyFor } from "./forms.ts";
@@ -30,8 +33,11 @@ const models = ["z-image", "seedream-5.5", "h3-max"] as const;
 const h3Resolutions = ["480p", "768p", "1080p"] as const;
 
 type Model = (typeof models)[number];
-type Unavailable = { kind: "unavailable" };
-type ShippedRates = PricingFeed["rates"] & { "h3-max": PerSecondRate | Unavailable };
+type ShippedRates = {
+	"z-image": FixedRate | Unavailable;
+	"seedream-5.5": ReferenceRate | Unavailable;
+	"h3-max": PerSecondRate | Unavailable;
+};
 /** A rate the collector emits for a derived operation, including G7c's maximum and reference tables. */
 type CollectedRate = DerivedRate | MaximumTableRate | ReferenceTableRate;
 type Rates = ShippedRates & Record<string, CollectedRate | ShippedRates[Model]>;

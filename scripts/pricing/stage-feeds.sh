@@ -4,8 +4,8 @@
 # Usage: stage-feeds.sh DIR BRANCH:PATH:NAME...
 #
 # A branch or file that is confirmed absent is left unstaged, so freshness.ts reports it as
-# missing (or checks PoYo v1 while v2 is absent). A failed read is reported as an error and
-# fails this script only after every other feed has been staged.
+# missing. A failed read is reported as an error and fails this script only after every other
+# feed has been staged.
 set -uo pipefail
 export LC_ALL=C GIT_TERMINAL_PROMPT=0
 

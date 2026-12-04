@@ -4,8 +4,8 @@ import { contractDeclaresField, d4Acknowledgement, d4Disclosure } from "../media
 import { queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "../pricing/derived-estimate";
-import type { PricingFeed } from "../pricing/feed";
 import { decodePricingFeeds } from "../pricing/feeds";
+import type { PoyoPricingFeed } from "../pricing/poyo-feed";
 import { buildDerivedRequest, createDerivedDraft, validateDerivedDraft } from "./derived";
 import {
 	derivedWording,
@@ -71,10 +71,10 @@ const toapisWire = {
 	},
 } as const;
 const poyoFeed = {
-	version: 1,
 	provider: "poyo",
 	revision: "a".repeat(40),
 	sourceDate: "2026-11-19T13:27:00Z",
+	confirmedAt: "2026-11-19T13:27:00Z",
 	rates: {
 		"z-image": { kind: "unavailable" },
 		"seedream-5.5": {
@@ -83,7 +83,7 @@ const poyoFeed = {
 			perReference: "1.6",
 		},
 	},
-} satisfies PricingFeed;
+} satisfies PoyoPricingFeed;
 const feeds = decodePricingFeeds({ poyo: poyoFeed, toapis: toapisRates });
 const now = Date.parse("2026-11-22T00:00:00Z");
 
@@ -348,7 +348,7 @@ test("Review explains missing or expired evidence and retains a verified usage-b
 			provider: "toapis",
 			model: "seedance-2-5",
 			operation: "generate",
-			options: {},
+			options: { resolution: "720p" },
 			sourceCount: 0,
 		},
 		batch,
@@ -569,7 +569,7 @@ describe("derived text-to-image Review", () => {
 				enable_safety_checker: false,
 			},
 		});
-		// No feed means no rate, and a v2 feed without a paired basis quotes no derived row.
+		// No feed means no rate, and a feed without a paired basis quotes no derived row.
 		expect(estimateDerivedPrice({}, target, validated.draft.options, Date.now())).toEqual({
 			status: "unknown",
 			reason: "missing-feed",

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
-import toapisBundle from "../../../../../pricing/v2/toapis.json";
+import toapisBundle from "../../../../../pricing/v1/toapis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import {
 	d4Wording,

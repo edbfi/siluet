@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
-import poyoFeed from "../../pricing/v2/poyo.json";
+import poyoFeed from "../../pricing/v1/poyo.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	indexedSpecs,

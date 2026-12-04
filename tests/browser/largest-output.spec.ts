@@ -2,7 +2,7 @@
 // video rows, shipped H3 Max, and the ToAPIs composers, whose defaults were already their largest.
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import bundled from "../../pricing/v2/poyo.json";
+import bundled from "../../pricing/v1/poyo.json";
 import { largeGalleryStatement } from "../../src/lib/shared/image-studio/derived-review";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { creditUnits, formatCredits } from "../../src/lib/shared/pricing/decimal";

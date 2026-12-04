@@ -4,8 +4,8 @@
 import { mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import bundledFeed from "../../pricing/v2/poyo.json";
-import bundledBasis from "../../pricing/v2/poyo-basis.json";
+import bundledFeed from "../../pricing/v1/poyo.json";
+import bundledBasis from "../../pricing/v1/poyo-basis.json";
 import {
 	canonicalJson,
 	poyoBasisPath,
@@ -18,7 +18,7 @@ export async function writeBundledPricing(cacheHome: string, { basis = true } = 
 	const now = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString().replace(".000Z", "Z");
 	const confirmedAt = [now, bundledFeed.confirmedAt].sort().at(-1) ?? now;
 	const feed = { ...bundledFeed, confirmedAt };
-	const feedPath = pricingCachePath(cacheHome, "poyo-v2");
+	const feedPath = pricingCachePath(cacheHome, "poyo");
 	await mkdir(dirname(feedPath), { recursive: true });
 	await Bun.write(feedPath, JSON.stringify({ checkedAt: confirmedAt, feed }));
 	if (!basis) return;

@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { estimateDerivedPrice } from "../../src/lib/shared/pricing/derived-estimate";
 import { estimatePrice } from "../../src/lib/shared/pricing/estimate";
-import type { PricingFeed } from "../../src/lib/shared/pricing/feed";
 import { poyoBasisByteLimit } from "../../src/lib/shared/pricing/poyo-basis";
-import h3Fixture from "../../tests/fixtures/h3-rate.v2.json";
+import type { PoyoPricingFeed } from "../../src/lib/shared/pricing/poyo-feed";
+import h3Fixture from "../../tests/fixtures/h3-rate.json";
 import pair from "../../tests/fixtures/poyo-basis-pair.json";
-import { poyoV2Feed, sizedPoyoV2Feed } from "../../tests/fixtures/poyo-v2-feed";
-import { toapisRates } from "../../tests/fixtures/toapis-feed";
+import { poyoFeed, sizedPoyoFeed } from "../../tests/fixtures/poyo-feed";
+import { toapisRates, toapisSnapshot } from "../../tests/fixtures/toapis-feed";
 import {
 	canonicalJson,
 	loadLocalPoyoPricing,
@@ -24,17 +24,16 @@ import {
 	encodeBasisCache,
 	encodeCacheEntry,
 	poyoBasisPricingUrl,
-	poyoV2PricingFeedUrl,
-	pricingFeedUrl,
+	poyoPricingFeedUrl,
 	refreshPricingFeed,
 	toapisPricingFeedUrl,
 } from "./refresh";
 
-const initial: PricingFeed = {
-	version: 1,
+const initial: PoyoPricingFeed = {
 	provider: "poyo",
 	revision: "a".repeat(40),
 	sourceDate: "2026-11-19T00:00:00Z",
+	confirmedAt: "2026-11-19T00:00:00Z",
 	rates: {
 		"z-image": { kind: "per-request", credits: "2.5" },
 		"seedream-5.5": {
@@ -44,10 +43,11 @@ const initial: PricingFeed = {
 		},
 	},
 };
-const newer: PricingFeed = {
+const newer: PoyoPricingFeed = {
 	...initial,
 	revision: "b".repeat(40),
 	sourceDate: "2026-11-20T00:00:00Z",
+	confirmedAt: "2026-11-20T00:00:00Z",
 	rates: { ...initial.rates, "z-image": { kind: "unavailable" } },
 };
 const checkedAt = "2026-11-21T15:00:00.000Z";
@@ -55,16 +55,11 @@ const nowMs = Date.parse(checkedAt);
 let directory: string;
 let bundledPath: string;
 let cachePath: string;
-let v2BundledPath: string;
-let v2CachePath: string;
 
 beforeEach(async () => {
 	directory = await mkdtemp(join(tmpdir(), "siluet-pricing-"));
 	bundledPath = join(directory, "bundled.json");
-	cachePath = join(directory, "local", "feed.json");
-	// The v1 tests run without a bundled v2 feed, as before v2 publication.
-	v2BundledPath = join(directory, "bundled-v2.json");
-	v2CachePath = join(directory, "local-v2", "poyo.json");
+	cachePath = join(directory, "local", "poyo.json");
 	await writeFile(bundledPath, JSON.stringify(initial));
 });
 
@@ -73,7 +68,7 @@ afterEach(async () => {
 });
 
 function poyoPaths() {
-	return { bundledPath, cachePath, v2BundledPath, v2CachePath };
+	return { bundledPath, cachePath };
 }
 
 function refresh(
@@ -83,16 +78,16 @@ function refresh(
 	return refreshPricingFeed({ ...poyoPaths(), fetchFeed, now: () => nowMs, timeoutMs });
 }
 
-/** Serve the v1 feed from `reply` while the v2 feed is not yet published. */
-function v1Only(reply: (url: string, init: RequestInit) => Promise<Response>) {
+/** Serve the feed from `reply` with no price basis published beside it. */
+function withoutBasis(reply: (url: string, init: RequestInit) => Promise<Response>) {
 	return async (url: string, init: RequestInit) =>
-		url === poyoV2PricingFeedUrl
+		url === poyoBasisPricingUrl
 			? new Response("404: Not Found", { status: 404 })
 			: reply(url, init);
 }
 
 function jsonResponse(value: unknown) {
-	return v1Only(async () => Response.json(value));
+	return withoutBasis(async () => Response.json(value));
 }
 
 describe("opt-in pricing refresh", () => {
@@ -102,12 +97,12 @@ describe("opt-in pricing refresh", () => {
 			requests.push({ url, init });
 			return jsonResponse(newer)(url, init);
 		});
-		expect(requests.map(({ url }) => url)).toEqual([poyoV2PricingFeedUrl, pricingFeedUrl]);
-		expect(requests[1]).toMatchObject({
-			url: "https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v1/feed.json",
+		expect(requests.map(({ url }) => url)).toEqual([poyoPricingFeedUrl, poyoBasisPricingUrl]);
+		expect(requests[0]).toMatchObject({
+			url: "https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v1/poyo.json",
 			init: { method: "GET", redirect: "error", credentials: "omit" },
 		});
-		expect(requests[0].init).toMatchObject({
+		expect(requests[1].init).toMatchObject({
 			method: "GET",
 			redirect: "error",
 			credentials: "omit",
@@ -115,7 +110,7 @@ describe("opt-in pricing refresh", () => {
 		expect(result).toEqual({ status: "updated", checkedAt, feed: newer, cachePath });
 		expect(JSON.parse(await readFile(cachePath, "utf8"))).toEqual({ checkedAt, feed: newer });
 		expect(await readFile(bundledPath, "utf8")).toBe(JSON.stringify(initial));
-		expect(await readdir(join(directory, "local"))).toEqual(["feed.json"]);
+		expect(await readdir(join(directory, "local"))).toEqual(["poyo.json"]);
 	});
 
 	test("refuses a cache path that resolves to the bundled feed", async () => {
@@ -151,6 +146,7 @@ describe("opt-in pricing refresh", () => {
 				...newer,
 				revision: "c".repeat(40),
 				sourceDate: "2026-11-22T00:00:00Z",
+				confirmedAt: "2026-11-22T00:00:00Z",
 			}),
 			now: () => Date.parse("2026-11-22T00:00:00Z"),
 		});
@@ -202,24 +198,40 @@ describe("opt-in pricing refresh", () => {
 		},
 		{
 			name: "new date on a previously seen revision",
-			candidate: { ...initial, sourceDate: checkedAt },
+			candidate: {
+				...initial,
+				sourceDate: "2026-11-21T15:00:00Z",
+				confirmedAt: "2026-11-21T15:00:00Z",
+			},
 		},
 	])("preserves the cache on rollback or revision conflict from $name", async ({ candidate }) => {
 		await refresh(jsonResponse(newer));
 		const saved = await readFile(cachePath, "utf8");
 		await expect(refresh(jsonResponse(candidate))).rejects.toThrow(/rollback|conflict/i);
 		expect(await readFile(cachePath, "utf8")).toBe(saved);
-		expect(await readdir(join(directory, "local"))).toEqual(["feed.json"]);
+		expect(await readdir(join(directory, "local"))).toEqual(["poyo.json"]);
 	});
 
 	test("rejects stale and future source dates before touching the cache", async () => {
 		await refresh(jsonResponse(newer));
 		const saved = await readFile(cachePath, "utf8");
 		await expect(
-			refresh(jsonResponse({ ...newer, sourceDate: "2026-11-22T00:00:00Z" })),
+			refresh(
+				jsonResponse({
+					...newer,
+					sourceDate: "2026-11-22T00:00:00Z",
+					confirmedAt: "2026-11-22T00:00:00Z",
+				}),
+			),
 		).rejects.toThrow(/future/i);
 		await expect(
-			refresh(jsonResponse({ ...newer, sourceDate: "2026-10-22T15:00:00Z" })),
+			refresh(
+				jsonResponse({
+					...newer,
+					sourceDate: "2026-10-22T15:00:00Z",
+					confirmedAt: "2026-10-22T15:00:00Z",
+				}),
+			),
 		).rejects.toThrow(/expired/i);
 		expect(await readFile(cachePath, "utf8")).toBe(saved);
 	});
@@ -241,19 +253,19 @@ describe("opt-in pricing refresh", () => {
 	test("bounds declared and streamed bytes", async () => {
 		await expect(
 			refresh(
-				v1Only(
+				withoutBasis(
 					async () => new Response("x", { headers: { "content-length": String(128 * 1024) } }),
 				),
 			),
 		).rejects.toThrow(/size/i);
 		await expect(
 			refresh(
-				v1Only(
+				withoutBasis(
 					async () =>
 						new Response(
 							new ReadableStream<Uint8Array>({
 								start(controller) {
-									for (let index = 0; index < 32; index++) controller.enqueue(new Uint8Array(1024));
+									for (let index = 0; index < 65; index++) controller.enqueue(new Uint8Array(1024));
 									controller.close();
 								},
 							}),
@@ -298,7 +310,7 @@ describe("opt-in pricing refresh", () => {
 
 	test("leaves the newer revision when an older refresh response finishes later", async () => {
 		const { promise, resolve } = Promise.withResolvers<Response>();
-		const pending = refresh(v1Only(() => promise));
+		const pending = refresh(withoutBasis(() => promise));
 		await refresh(jsonResponse(newer));
 		resolve(Response.json(initial));
 		await expect(pending).rejects.toThrow(/rollback/i);
@@ -308,9 +320,9 @@ describe("opt-in pricing refresh", () => {
 
 describe("offline local pricing selection", () => {
 	test("resolves cache locations outside the checkout", () => {
-		expect(pricingCachePath("/custom/cache")).toBe("/custom/cache/siluet/pricing/v1/feed.json");
+		expect(pricingCachePath("/custom/cache")).toBe("/custom/cache/siluet/pricing/v1/poyo.json");
 		expect(pricingCachePath("relative")).toBe(
-			join(homedir(), ".cache", "siluet", "pricing", "v1", "feed.json"),
+			join(homedir(), ".cache", "siluet", "pricing", "v1", "poyo.json"),
 		);
 	});
 
@@ -324,7 +336,10 @@ describe("offline local pricing selection", () => {
 			JSON.stringify({ checkedAt, feed: { ...newer, sourceDate: "2026-11-21T16:00:00Z" } }),
 			JSON.stringify({ checkedAt: "2026-11-18T00:00:00Z", feed: newer }),
 			JSON.stringify({ checkedAt, feed: { ...newer, sourceDate: "2026-11-18T00:00:00Z" } }),
-			JSON.stringify({ checkedAt, feed: { ...newer, sourceDate: initial.sourceDate } }),
+			JSON.stringify({
+				checkedAt,
+				feed: { ...newer, sourceDate: initial.sourceDate, confirmedAt: initial.confirmedAt },
+			}),
 			JSON.stringify({ checkedAt, feed: { ...newer, revision: initial.revision } }),
 		]) {
 			await writeFile(cachePath, invalid);
@@ -339,7 +354,7 @@ describe("offline local pricing selection", () => {
 });
 
 describe("PoYo client recovery", () => {
-	const unavailable: PricingFeed = {
+	const unavailable: PoyoPricingFeed = {
 		...initial,
 		rates: { ...initial.rates, "z-image": { kind: "unavailable" } },
 	};
@@ -374,9 +389,9 @@ describe("PoYo client recovery", () => {
 });
 
 describe("ToAPIs advertised pricing refresh", () => {
-	test("fetches only the v2 feed and keeps the bundled rates before it is published", async () => {
+	test("keeps the bundled rates while no feed is published", async () => {
 		expect(toapisPricingFeedUrl).toBe(
-			"https://raw.githubusercontent.com/edbfi/siluet/pricing-data-toapis/pricing/v2/toapis.json",
+			"https://raw.githubusercontent.com/edbfi/siluet/pricing-data-toapis/pricing/v1/toapis.json",
 		);
 		const provider = "toapis";
 		const publicBundle = join(directory, "bundled-toapis.json");
@@ -394,7 +409,9 @@ describe("ToAPIs advertised pricing refresh", () => {
 					return new Response("404: Not Found", { status: 404 });
 				},
 			}),
-		).rejects.toThrow("ToAPIs v2 rates are not published yet; bundled rates stay in use.");
+		).rejects.toThrow(
+			"ToAPIs rates are not published in a format this build reads; bundled rates stay in use.",
+		);
 		expect(requested).toEqual([toapisPricingFeedUrl]);
 		expect(await Bun.file(publicCache).exists()).toBe(false);
 	});
@@ -424,16 +441,23 @@ describe("ToAPIs advertised pricing refresh", () => {
 		const saved = await readFile(publicCache, "utf8");
 		for (const [bad, reason] of [
 			[toapisRates, /rollback/i],
-			[{ ...observation, conversionCacheAgeSeconds: 10 }, /conflict/i],
+			[
+				{ ...observation, conversion: { cacheAgeSeconds: 10, receiptDelaySeconds: 0 } },
+				/conflict/i,
+			],
 			[
 				{
 					...observation,
 					observedAt: "2026-11-21T11:00:00Z",
-					conversionCacheAgeSeconds: 30 * 86400,
+					conversion: { cacheAgeSeconds: 30 * 86400, receiptDelaySeconds: 0 },
 				},
 				/expired/i,
 			],
-			[initial, /schema/i],
+			[initial, /format this build reads/i],
+			[
+				{ ...observation, observedAt: "2026-11-21T12:00:00Z", version: 2 },
+				/format this build reads/i,
+			],
 		] as const) {
 			await expect(
 				refreshPricingFeed({
@@ -456,7 +480,7 @@ test("rejects newer ToAPIs wrappers over older model or conversion evidence", as
 	const latest = {
 		...toapisRates,
 		observedAt: "2026-11-21T10:00:00Z",
-		conversionCacheAgeSeconds: 30,
+		conversion: { cacheAgeSeconds: 30, receiptDelaySeconds: 0 },
 	};
 	await refreshPricingFeed({
 		...paths,
@@ -465,15 +489,12 @@ test("rejects newer ToAPIs wrappers over older model or conversion evidence", as
 	});
 	const saved = await readFile(cachePath, "utf8");
 	const later = { ...latest, observedAt: "2026-11-21T11:00:00Z" };
+	const seedream = toapisSnapshot.models["doubao-seedream-5-5"];
 	for (const feed of [
-		{ ...later, conversionCacheAgeSeconds: 3631 },
+		{ ...later, conversion: { cacheAgeSeconds: 3631, receiptDelaySeconds: 0 } },
 		{
 			...later,
-			rates: later.rates.map((rate) =>
-				rate.model === "doubao-seedream-5-5"
-					? { ...rate, source: { ...rate.source, cacheAgeSeconds: 3601 } }
-					: rate,
-			),
+			models: { ...later.models, "doubao-seedream-5-5": { ...seedream, cacheAgeSeconds: 3601 } },
 		},
 	]) {
 		await expect(
@@ -481,7 +502,10 @@ test("rejects newer ToAPIs wrappers over older model or conversion evidence", as
 		).rejects.toThrow(/rollback/i);
 		expect(await readFile(cachePath, "utf8")).toBe(saved);
 	}
-	const rolledBackPastBundle = { ...later, conversionCacheAgeSeconds: 24 * 3600 };
+	const rolledBackPastBundle = {
+		...later,
+		conversion: { cacheAgeSeconds: 24 * 3600, receiptDelaySeconds: 0 },
+	};
 	await writeFile(cachePath, JSON.stringify({ checkedAt, feed: rolledBackPastBundle }));
 	expect(await loadLocalPricing(nowMs, paths)).toMatchObject({
 		provider,
@@ -498,18 +522,18 @@ test("rejects newer ToAPIs wrappers over older model or conversion evidence", as
 
 const notFound = Symbol("not published");
 
-describe("confirmed PoYo v2 refresh", () => {
-	const v2Now = Date.parse("2026-11-25T00:00:00Z");
-	const v2CheckedAt = new Date(v2Now).toISOString();
-	const bundledV2 = { ...poyoV2Feed, confirmedAt: poyoV2Feed.sourceDate };
-	const confirmed = { ...poyoV2Feed, confirmedAt: "2026-11-24T13:30:00Z" };
+describe("confirmed PoYo refresh", () => {
+	const refreshNow = Date.parse("2026-11-25T00:00:00Z");
+	const refreshCheckedAt = new Date(refreshNow).toISOString();
+	const bundledFeed = { ...poyoFeed, confirmedAt: poyoFeed.sourceDate };
+	const confirmed = { ...poyoFeed, confirmedAt: "2026-11-24T13:30:00Z" };
 
 	beforeEach(async () => {
-		await writeFile(v2BundledPath, JSON.stringify(bundledV2));
+		await writeFile(bundledPath, JSON.stringify(bundledFeed));
 	});
 
-	/** Serve `reply` as the v2 feed and `basis` as its price basis, which is unpublished by default. */
-	function refreshV2(reply: unknown, at = v2Now, basis: unknown = notFound) {
+	/** Serve `reply` as the feed and `basis` as its price basis, which is unpublished by default. */
+	function refreshFeed(reply: unknown, at = refreshNow, basis: unknown = notFound) {
 		const requests: string[] = [];
 		const result = refreshPricingFeed({
 			...poyoPaths(),
@@ -525,22 +549,21 @@ describe("confirmed PoYo v2 refresh", () => {
 		return { result, requests };
 	}
 
-	test("fetches the published v2 feed and caches it compactly beside v1", async () => {
-		const { result, requests } = refreshV2(confirmed);
+	test("fetches the published feed and caches it compactly", async () => {
+		const { result, requests } = refreshFeed(confirmed);
 		expect(await result).toEqual({
 			status: "updated",
-			checkedAt: v2CheckedAt,
+			checkedAt: refreshCheckedAt,
 			feed: confirmed,
-			cachePath: v2CachePath,
+			cachePath: cachePath,
 		});
 		expect(requests).toEqual([
-			"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v2/poyo.json",
-			"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v2/poyo-basis.json",
+			"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v1/poyo.json",
+			"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v1/poyo-basis.json",
 		]);
-		const saved = await readFile(v2CachePath, "utf8");
-		expect(saved).toBe(`${JSON.stringify({ checkedAt: v2CheckedAt, feed: confirmed })}\n`);
-		expect(await Bun.file(cachePath).exists()).toBe(false);
-		expect(await loadLocalPricing(v2Now, poyoPaths())).toEqual(confirmed);
+		const saved = await readFile(cachePath, "utf8");
+		expect(saved).toBe(`${JSON.stringify({ checkedAt: refreshCheckedAt, feed: confirmed })}\n`);
+		expect(await loadLocalPricing(refreshNow, poyoPaths())).toEqual(confirmed);
 	});
 
 	test("reports a published feed in sorted key order as unchanged", async () => {
@@ -552,99 +575,110 @@ describe("confirmed PoYo v2 refresh", () => {
 							.map(([key, field]) => [key, sorted(field)]),
 					)
 				: value;
-		const published = sorted(bundledV2);
-		expect(JSON.stringify(published)).not.toBe(JSON.stringify(bundledV2));
-		expect(await refreshV2(published).result).toMatchObject({
+		const published = sorted(bundledFeed);
+		expect(JSON.stringify(published)).not.toBe(JSON.stringify(bundledFeed));
+		expect(await refreshFeed(published).result).toMatchObject({
 			status: "unchanged",
-			feed: bundledV2,
+			feed: bundledFeed,
 		});
 	});
 
-	test("falls back to the v1 feed only when the v2 feed is not found", async () => {
-		const { result } = refreshV2(new Response("error", { status: 503 }));
-		await expect(result).rejects.toThrow(/HTTP 503/);
-		expect(await refresh(jsonResponse(newer))).toMatchObject({ cachePath, feed: newer });
-		expect(await Bun.file(v2CachePath).exists()).toBe(false);
+	test.each([
+		["is not published", new Response("404: Not Found", { status: 404 })],
+		["is in the earlier format", Response.json({ ...confirmed, version: 2 })],
+	])("keeps the bundled rates when the feed %s, and never writes the cache", async (_, reply) => {
+		await expect(refreshFeed(reply).result).rejects.toThrow(
+			"Poyo.ai rates are not published in a format this build reads; bundled rates stay in use.",
+		);
+		expect(await Bun.file(cachePath).exists()).toBe(false);
+		expect<unknown>(await loadLocalPricing(refreshNow, poyoPaths())).toEqual(bundledFeed);
+	});
+
+	test("stops on a server error without writing the cache", async () => {
+		await expect(refreshFeed(new Response("error", { status: 503 })).result).rejects.toThrow(
+			/HTTP 503/,
+		);
+		expect(await Bun.file(cachePath).exists()).toBe(false);
 	});
 
 	test.each([
 		{
 			name: "30 days old",
-			feed: { ...poyoV2Feed, confirmedAt: "2026-11-25T00:00:00Z" },
+			feed: { ...poyoFeed, confirmedAt: "2026-11-25T00:00:00Z" },
 			at: Date.parse("2026-12-25T00:00:00Z"),
 			reason: /expired/i,
 		},
 		{
 			name: "dated after the clock",
-			feed: { ...poyoV2Feed, confirmedAt: "2026-11-25T00:00:01Z" },
-			at: v2Now,
+			feed: { ...poyoFeed, confirmedAt: "2026-11-25T00:00:01Z" },
+			at: refreshNow,
 			reason: /future/i,
 		},
 	])("rejects a confirmation $name before writing", async ({ feed, at, reason }) => {
-		await refreshV2(confirmed).result;
-		const saved = await readFile(v2CachePath, "utf8");
-		await expect(refreshV2(feed, at).result).rejects.toThrow(reason);
-		expect(await readFile(v2CachePath, "utf8")).toBe(saved);
+		await refreshFeed(confirmed).result;
+		const saved = await readFile(cachePath, "utf8");
+		await expect(refreshFeed(feed, at).result).rejects.toThrow(reason);
+		expect(await readFile(cachePath, "utf8")).toBe(saved);
 	});
 
 	test("rejects an older confirmation of the cached revision", async () => {
-		await refreshV2(confirmed).result;
-		const saved = await readFile(v2CachePath, "utf8");
-		await expect(refreshV2(poyoV2Feed).result).rejects.toThrow(/rollback/i);
-		expect(await readFile(v2CachePath, "utf8")).toBe(saved);
+		await refreshFeed(confirmed).result;
+		const saved = await readFile(cachePath, "utf8");
+		await expect(refreshFeed(poyoFeed).result).rejects.toThrow(/rollback/i);
+		expect(await readFile(cachePath, "utf8")).toBe(saved);
 	});
 
 	test("keeps a cache confirmed after the clock when the device clock steps back", async () => {
-		await refreshV2(confirmed).result;
-		const saved = await readFile(v2CachePath, "utf8");
+		await refreshFeed(confirmed).result;
+		const saved = await readFile(cachePath, "utf8");
 		const steppedBack = Date.parse("2026-11-24T00:00:00Z");
-		await expect(refreshV2(poyoV2Feed, steppedBack).result).rejects.toThrow(/future/i);
-		expect(await readFile(v2CachePath, "utf8")).toBe(saved);
+		await expect(refreshFeed(poyoFeed, steppedBack).result).rejects.toThrow(/future/i);
+		expect(await readFile(cachePath, "utf8")).toBe(saved);
 	});
 
 	test.each([1, 4])(
 		"refreshes a 64 KiB feed nested %i deep and rejects one byte more",
 		async (depth) => {
-			const largest = sizedPoyoV2Feed(64 * 1024, { depth });
+			const largest = sizedPoyoFeed(64 * 1024, { depth });
 			const body = `${JSON.stringify(largest)}\n`;
 			expect(new TextEncoder().encode(body).byteLength).toBe(65_536);
-			await expect(refreshV2(new Response(body)).result).resolves.toMatchObject({
+			await expect(refreshFeed(new Response(body)).result).resolves.toMatchObject({
 				status: "updated",
 			});
-			expect((await readFile(v2CachePath)).byteLength).toBeLessThan(256 * 1024);
-			expect<unknown>(await loadLocalPricing(v2Now, poyoPaths())).toEqual(largest);
-			const saved = await readFile(v2CachePath, "utf8");
-			const over = `${JSON.stringify(sizedPoyoV2Feed(64 * 1024 + 1, { depth }))}\n`;
-			await expect(refreshV2(new Response(over)).result).rejects.toThrow(/size/i);
+			expect((await readFile(cachePath)).byteLength).toBeLessThan(256 * 1024);
+			expect<unknown>(await loadLocalPricing(refreshNow, poyoPaths())).toEqual(largest);
+			const saved = await readFile(cachePath, "utf8");
+			const over = `${JSON.stringify(sizedPoyoFeed(64 * 1024 + 1, { depth }))}\n`;
+			await expect(refreshFeed(new Response(over)).result).rejects.toThrow(/size/i);
 			await expect(
-				refreshV2(new Response("x", { headers: { "content-length": "65537" } })).result,
+				refreshFeed(new Response("x", { headers: { "content-length": "65537" } })).result,
 			).rejects.toThrow(/size/i);
-			expect(await readFile(v2CachePath, "utf8")).toBe(saved);
+			expect(await readFile(cachePath, "utf8")).toBe(saved);
 		},
 	);
 
 	test("refuses to serialise a cache entry the reader would reject", () => {
-		const entry = { checkedAt: v2CheckedAt, feed: confirmed };
-		expect(encodeCacheEntry("poyo-v2", entry)).toEndWith("}\n");
+		const entry = { checkedAt: refreshCheckedAt, feed: confirmed };
+		expect(encodeCacheEntry("poyo", entry)).toEndWith("}\n");
 		const huge = { ...confirmed, revision: "x".repeat(256 * 1024) };
-		expect(() => encodeCacheEntry("poyo-v2", { ...entry, feed: huge })).toThrow(/size/i);
+		expect(() => encodeCacheEntry("poyo", { ...entry, feed: huge })).toThrow(/size/i);
 	});
 
 	test("keeps an unfamiliar rate through refresh, cache and reread", async () => {
 		await writeFile(
-			v2BundledPath,
+			bundledPath,
 			JSON.stringify({ ...h3Fixture, confirmedAt: h3Fixture.sourceDate }),
 		);
-		const result = await refreshV2(h3Fixture).result;
+		const result = await refreshFeed(h3Fixture).result;
 		expect(result).toMatchObject({ status: "updated" });
-		expect(JSON.parse(await readFile(v2CachePath, "utf8")).feed).toEqual(h3Fixture);
-		expect<unknown>(await loadLocalPricing(v2Now, poyoPaths())).toEqual(h3Fixture);
+		expect(JSON.parse(await readFile(cachePath, "utf8")).feed).toEqual(h3Fixture);
+		expect<unknown>(await loadLocalPricing(refreshNow, poyoPaths())).toEqual(h3Fixture);
 	});
 
 	describe("with its price basis", () => {
 		const feed = { ...pair.feed, confirmedAt: "2026-11-24T13:30:00Z" };
 		const basis = { ...pair.basis, feedSha256: poyoFeedSha256(feed as never) };
-		const basisCache = () => poyoBasisPath(v2CachePath);
+		const basisCache = () => poyoBasisPath(cachePath);
 		// The feed each "replaces neither" case offers, and a basis that pairs with it.
 		const nextFeed = { ...feed, confirmedAt: "2026-11-24T14:30:00Z" };
 		const nextBasis = { ...basis, feedSha256: poyoFeedSha256(nextFeed as never) };
@@ -661,24 +695,24 @@ describe("confirmed PoYo v2 refresh", () => {
 		};
 		/** What a Review after this point quotes: the derived row and verified Z-Image. */
 		async function quotes() {
-			const pricing = await loadLocalPoyoPricing(v2Now, poyoPaths());
+			const pricing = await loadLocalPoyoPricing(refreshNow, poyoPaths());
 			const feeds = { poyo: pricing.feed, poyoBasis: pricing.basis };
 			return [
-				estimateDerivedPrice(feeds, target as never, {}, v2Now).status,
-				estimatePrice(pricing.feed, zImage, v2Now).status,
+				estimateDerivedPrice(feeds, target as never, {}, refreshNow).status,
+				estimatePrice(pricing.feed, zImage, refreshNow).status,
 			];
 		}
 		beforeEach(async () => {
 			await writeFile(
-				v2BundledPath,
+				bundledPath,
 				JSON.stringify({ ...pair.feed, confirmedAt: pair.feed.sourceDate }),
 			);
 		});
 
 		test("fetches both files, caches the pair and quotes a derived row after a restart", async () => {
-			const { result, requests } = refreshV2(feed, v2Now, basis);
+			const { result, requests } = refreshFeed(feed, refreshNow, basis);
 			expect(await result).toMatchObject({ status: "updated", feed });
-			expect(requests).toEqual([poyoV2PricingFeedUrl, poyoBasisPricingUrl]);
+			expect(requests).toEqual([poyoPricingFeedUrl, poyoBasisPricingUrl]);
 			expect(await readFile(basisCache(), "utf8")).toBe(`${canonicalJson(basis)}\n`);
 			// Each load reads the cache afresh, as a restarted Studio does.
 			expect(await quotes()).toEqual(["known", "known"]);
@@ -705,7 +739,7 @@ describe("confirmed PoYo v2 refresh", () => {
 		};
 
 		test("a basis of exactly the basis limit is read and cached", async () => {
-			const { result } = refreshV2(feed, v2Now, new Response(sized(poyoBasisByteLimit)));
+			const { result } = refreshFeed(feed, refreshNow, new Response(sized(poyoBasisByteLimit)));
 			expect(await result).toMatchObject({ status: "updated", feed });
 			expect(await readFile(basisCache(), "utf8")).toBe(`${canonicalJson(basis)}\n`);
 		});
@@ -719,9 +753,9 @@ describe("confirmed PoYo v2 refresh", () => {
 		});
 
 		test("an unpublished basis refreshes the feed alone and drops the cached basis", async () => {
-			await refreshV2(feed, v2Now, basis).result;
+			await refreshFeed(feed, refreshNow, basis).result;
 			const next = { ...feed, confirmedAt: "2026-11-24T14:30:00Z" };
-			expect(await refreshV2(next).result).toMatchObject({ status: "updated", feed: next });
+			expect(await refreshFeed(next).result).toMatchObject({ status: "updated", feed: next });
 			expect(await Bun.file(basisCache()).exists()).toBe(false);
 			expect(await quotes()).toEqual(["unknown", "known"]);
 		});
@@ -738,35 +772,35 @@ describe("confirmed PoYo v2 refresh", () => {
 				/size limit/,
 			],
 		])("a basis with %s replaces neither cached file", async (_, reply, reason) => {
-			await refreshV2(feed, v2Now, basis).result;
-			const saved = [await readFile(v2CachePath, "utf8"), await readFile(basisCache(), "utf8")];
-			await expect(refreshV2(nextFeed, v2Now, reply()).result).rejects.toThrow(reason);
-			expect([await readFile(v2CachePath, "utf8"), await readFile(basisCache(), "utf8")]).toEqual(
+			await refreshFeed(feed, refreshNow, basis).result;
+			const saved = [await readFile(cachePath, "utf8"), await readFile(basisCache(), "utf8")];
+			await expect(refreshFeed(nextFeed, refreshNow, reply()).result).rejects.toThrow(reason);
+			expect([await readFile(cachePath, "utf8"), await readFile(basisCache(), "utf8")]).toEqual(
 				saved,
 			);
 			expect(await quotes()).toEqual(["known", "known"]);
 		});
 
 		test("a refresh interrupted between the two files leaves derived rates unknown", async () => {
-			await refreshV2(feed, v2Now, basis).result;
+			await refreshFeed(feed, refreshNow, basis).result;
 			// The basis cannot be replaced, so the refresh stops after writing the feed.
 			await rm(basisCache());
 			await mkdir(join(basisCache(), "blocked"), { recursive: true });
 			const next = { ...feed, confirmedAt: "2026-11-24T14:30:00Z" };
 			const nextBasis = { ...basis, feedSha256: poyoFeedSha256(next as never) };
-			await expect(refreshV2(next, v2Now, nextBasis).result).rejects.toThrow();
-			expect(JSON.parse(await readFile(v2CachePath, "utf8")).feed).toEqual(next);
+			await expect(refreshFeed(next, refreshNow, nextBasis).result).rejects.toThrow();
+			expect(JSON.parse(await readFile(cachePath, "utf8")).feed).toEqual(next);
 			expect(await quotes()).toEqual(["unknown", "known"]);
 		});
 	});
 
 	test("reports the source, confirmation and expiry", async () => {
-		const result = await refreshV2(confirmed).result;
+		const result = await refreshFeed(confirmed).result;
 		expect(describeRefresh(result)).toBe(
-			`Pricing updated at ${v2CheckedAt}. Source 2026-11-19T13:42:30Z (${confirmed.revision}). Confirmed 2026-11-24T13:30:00Z. Rates expire 2026-12-24T13:30:00.000Z.`,
+			`Pricing updated at ${refreshCheckedAt}. Source 2026-11-19T13:42:30Z (${confirmed.revision}). Confirmed 2026-11-24T13:30:00Z. Rates expire 2026-12-24T13:30:00.000Z.`,
 		);
 		expect(describeRefresh({ ...result, feed: initial })).toBe(
-			`Pricing updated at ${v2CheckedAt}. Source ${initial.sourceDate} (${initial.revision}). Rates expire 2026-12-19T00:00:00.000Z.`,
+			`Pricing updated at ${refreshCheckedAt}. Source ${initial.sourceDate} (${initial.revision}). Confirmed ${initial.confirmedAt}. Rates expire 2026-12-19T00:00:00.000Z.`,
 		);
 	});
 });

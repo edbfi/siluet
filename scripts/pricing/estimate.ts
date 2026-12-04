@@ -14,7 +14,7 @@ bun run pricing:estimate --model <id> [--provider poyo|toapis] [--operation gene
   [--source-kind image|video|audio|unknown ...] [--batch 5] [--retries 3]
 
 Use --size 1K, 1.5K or 2K for ToAPIs Seedream 5.5 (doubao-seedream-5-5).
-For Seedance 2.5 with inputs, repeat --source-kind for each reference.
+For Seedance 2.5, give --resolution and repeat --source-kind for each reference.
 A Poyo.ai video model such as h3-max starts from its reviewed Video Studio defaults.
 The result gives the initial estimate and maximum number of submissions. It never submits a job.`;
 

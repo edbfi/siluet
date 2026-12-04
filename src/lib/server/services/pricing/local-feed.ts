@@ -1,12 +1,7 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import {
-	decodePricingFeed,
-	isPricingClock,
-	isPricingRecord,
-	parsePricingInstant,
-} from "../../../shared/pricing/feed";
+import { isPricingClock, isPricingRecord, parsePricingInstant } from "../../../shared/pricing/feed";
 import {
 	type PricingProvider,
 	type ProviderPricingFeed,
@@ -18,9 +13,8 @@ import {
 	poyoBasisByteLimit,
 } from "../../../shared/pricing/poyo-basis";
 import {
-	decodePoyoV2Feed,
+	decodePoyoPricingFeed,
 	type PoyoPricingFeed,
-	type PoyoPricingFeedV2,
 	poyoConfirmationMs,
 } from "../../../shared/pricing/poyo-feed";
 import {
@@ -28,14 +22,9 @@ import {
 	toapisEffectiveObservations,
 } from "../../../shared/pricing/toapis-feed";
 
-/**
- * A local pricing file. `poyo` is the v1 Poyo.ai feed and `poyo-v2` its confirmed successor.
- * `toapis` is the v2 ToAPIs feed. The frozen v1 ToAPIs feed is never read.
- */
-export type PricingFile = PricingProvider | "poyo-v2";
-/** Feeds already in memory, such as those embedded in the Studio build, and the v2 basis. */
+/** Feeds already in memory, such as those embedded in the Studio build, and the Poyo.ai basis. */
 export type BundledPricingFeeds = Readonly<
-	Partial<Record<PricingFile, ProviderPricingFeed | undefined>> & {
+	Partial<Record<PricingProvider, ProviderPricingFeed | undefined>> & {
 		"poyo-basis"?: PoyoPriceBasis | undefined;
 	}
 >;
@@ -45,27 +34,24 @@ export type PricingPaths = {
 	bundledFeeds?: BundledPricingFeeds;
 	bundledPath?: string;
 	cachePath?: string;
-	/** Poyo.ai only: the v2 files, selected alongside the v1 files above. */
-	v2BundledPath?: string;
-	v2CachePath?: string;
-	/** Poyo.ai only: the price basis beside each v2 file, by default `poyo-basis.json` there. */
+	/** Poyo.ai only: the price basis beside each feed, by default `poyo-basis.json` there. */
 	basisBundledPath?: string;
 	basisCachePath?: string;
 };
 export type CachedPricingFeed = { checkedAt: string; feed: ProviderPricingFeed };
-export const pricingFeedByteLimit = 16 * 1024;
-/** Bundled and cached v2 files leave room for the cache wrapper around a 64 KiB feed. */
-export const poyoV2FileByteLimit = 256 * 1024;
-
+/** Bundled and cached files: the Poyo.ai file leaves room for the cache wrapper around a 64 KiB feed. */
 const pricingFiles = {
-	poyo: { directory: "v1", name: "feed.json", byteLimit: pricingFeedByteLimit },
-	"poyo-v2": { directory: "v2", name: "poyo.json", byteLimit: poyoV2FileByteLimit },
-	toapis: { directory: "v2", name: "toapis.json", byteLimit: pricingFeedByteLimit },
-} as const satisfies Record<PricingFile, unknown>;
+	poyo: { name: "poyo.json", byteLimit: 256 * 1024 },
+	toapis: { name: "toapis.json", byteLimit: 32 * 1024 },
+} as const satisfies Record<PricingProvider, unknown>;
 
-/** The price basis that pairs with a v2 file: `poyo-basis.json` in the same directory. */
-export function poyoBasisPath(v2Path: string): string {
-	return join(dirname(v2Path), "poyo-basis.json");
+export function pricingFileByteLimit(provider: PricingProvider): number {
+	return pricingFiles[provider].byteLimit;
+}
+
+/** The price basis that pairs with a Poyo.ai feed: `poyo-basis.json` in the same directory. */
+export function poyoBasisPath(feedPath: string): string {
+	return join(dirname(feedPath), "poyo-basis.json");
 }
 
 /** Read a price basis file: `undefined` when it is absent, unreadable or invalid. */
@@ -73,27 +59,25 @@ export async function readPoyoBasis(path: string): Promise<PoyoPriceBasis | unde
 	return decodePoyoBasis(await readLocalJson(path, poyoBasisByteLimit));
 }
 
-export function pricingFileLocation(file: PricingFile): string {
-	const { directory, name } = pricingFiles[file];
-	return `${directory}/${name}`;
+/** A pricing file's path in the checkout and the cache, below `pricing/` or `siluet/pricing/`. */
+export function pricingFileLocation(provider: PricingProvider): string {
+	return `v1/${pricingFiles[provider].name}`;
 }
 
 export function pricingCachePath(
 	cacheHome = process.env.XDG_CACHE_HOME,
-	file: PricingFile = "poyo",
+	provider: PricingProvider = "poyo",
 ): string {
 	const directory = cacheHome && isAbsolute(cacheHome) ? cacheHome : join(homedir(), ".cache");
-	const { directory: version, name } = pricingFiles[file];
-	return join(directory, "siluet", "pricing", version, name);
+	return join(directory, "siluet", "pricing", pricingFileLocation(provider));
 }
 
+/** A feed in the one format each provider publishes, or `undefined` for anything else. */
 export function decodePricingFile(
-	file: PricingFile,
+	provider: PricingProvider,
 	value: unknown,
 ): ProviderPricingFeed | undefined {
-	if (file === "poyo") return decodePricingFeed(value);
-	if (file === "poyo-v2") return decodePoyoV2Feed(value);
-	return decodeToapisPricingFeed(value);
+	return provider === "poyo" ? decodePoyoPricingFeed(value) : decodeToapisPricingFeed(value);
 }
 
 /**
@@ -118,12 +102,12 @@ function serialize(value: unknown): string | undefined {
 }
 
 /** The SHA-256 a price basis records for its feed: canonical JSON, with no trailing LF. */
-export function poyoFeedSha256(feed: PoyoPricingFeedV2): string {
+export function poyoFeedSha256(feed: PoyoPricingFeed): string {
 	return createHash("sha256").update(canonicalJson(feed)).digest("hex");
 }
 
 /** Whether a basis belongs to this feed: the same revision and the feed's canonical digest. */
-export function poyoBasisPairs(feed: PoyoPricingFeedV2, basis: PoyoPriceBasis): boolean {
+export function poyoBasisPairs(feed: PoyoPricingFeed, basis: PoyoPriceBasis): boolean {
 	return basis.revision === feed.revision && basis.feedSha256 === poyoFeedSha256(feed);
 }
 
@@ -141,7 +125,6 @@ function poyoFeedConflict(
 	candidate: PoyoPricingFeed,
 	current: PoyoPricingFeed,
 ): "rollback" | "revision conflict" | undefined {
-	if (candidate.version !== current.version) return "revision conflict";
 	// Source and confirmation ordering are independent. Neither may move backwards.
 	if (poyoConfirmationMs(candidate) < poyoConfirmationMs(current)) return "rollback";
 	const candidateTime = parsePricingInstant(candidate.sourceDate);
@@ -171,8 +154,12 @@ export function pricingFeedConflict(
 	) {
 		return "revision conflict";
 	}
+	// Each page, keyed by model, may not move back. A model either feed lacks is a gap.
 	const prior = toapisEffectiveObservations(current);
-	if (toapisEffectiveObservations(candidate).some((time, index) => time < prior[index])) {
+	const next = toapisEffectiveObservations(candidate);
+	if (
+		Object.entries(prior).some(([page, time]) => Object.hasOwn(next, page) && next[page] < time)
+	) {
 		return "rollback";
 	}
 	if (candidateTime < currentTime) return "rollback";
@@ -191,7 +178,7 @@ async function readLocalJson(path: string, byteLimit: number): Promise<unknown> 
 	}
 }
 
-function decodeCache(file: PricingFile, value: unknown): CachedPricingFeed | undefined {
+function decodeCache(file: PricingProvider, value: unknown): CachedPricingFeed | undefined {
 	if (!isPricingRecord(value) || Object.keys(value).length !== 2) return;
 	const { checkedAt, feed: rawFeed } = value;
 	if (typeof checkedAt !== "string") return;
@@ -209,7 +196,7 @@ type BundledSource = string | ProviderPricingFeed | undefined;
 export async function readLocalPricing(
 	bundledSource: BundledSource,
 	cachePath: string,
-	file: PricingFile,
+	file: PricingProvider,
 ): Promise<{
 	bundled: ProviderPricingFeed | undefined;
 	cache: CachedPricingFeed | null | undefined;
@@ -225,7 +212,7 @@ export async function readLocalPricing(
 }
 
 async function loadBundledFile(
-	file: PricingFile,
+	file: PricingProvider,
 	source: BundledSource,
 ): Promise<ProviderPricingFeed | undefined> {
 	return typeof source === "string"
@@ -233,54 +220,24 @@ async function loadBundledFile(
 		: source;
 }
 
-/** Prefer the confirmed v2 feed unless the v1 feed has a strictly newer source. */
-function preferPoyoFeed(
-	v1: ProviderPricingFeed | undefined,
-	v2: ProviderPricingFeed | undefined,
-): ProviderPricingFeed | undefined {
-	if (!v1 || !v2) return v2 ?? v1;
-	return parsePricingInstant(pricingSourceDate(v1)) > parsePricingInstant(pricingSourceDate(v2))
-		? v1
-		: v2;
-}
-
 export async function loadBundledPricing(
 	provider: PricingProvider,
-	{
-		bundledFeeds,
-		bundledPath,
-		v2BundledPath,
-	}: Pick<PricingPaths, "bundledFeeds" | "bundledPath" | "v2BundledPath">,
+	{ bundledFeeds, bundledPath }: Pick<PricingPaths, "bundledFeeds" | "bundledPath">,
 ): Promise<ProviderPricingFeed | undefined> {
-	if (provider === "toapis") {
-		return loadBundledFile(provider, bundledPath ?? bundledFeeds?.toapis);
-	}
-	const [v1, v2] = await Promise.all([
-		loadBundledFile("poyo", bundledPath ?? bundledFeeds?.poyo),
-		loadBundledFile("poyo-v2", v2BundledPath ?? bundledFeeds?.["poyo-v2"]),
-	]);
-	return preferPoyoFeed(v1, v2);
+	return loadBundledFile(provider, bundledPath ?? bundledFeeds?.[provider]);
 }
 
 /** The selected local feed and whether it came from the cache. */
 async function selectLocalSource(
-	file: PricingFile,
+	provider: PricingProvider,
 	bundledSource: BundledSource,
 	cachePath: string,
 ): Promise<{ feed: ProviderPricingFeed; cached: boolean } | undefined> {
-	const { bundled, cache } = await readLocalPricing(bundledSource, cachePath, file);
+	const { bundled, cache } = await readLocalPricing(bundledSource, cachePath, provider);
 	if (!cache || (bundled && pricingFeedConflict(cache.feed, bundled)))
 		return bundled && { feed: bundled, cached: false };
 	// Keep the newest source after a clock correction. The calculator checks source time itself.
 	return { feed: cache.feed, cached: true };
-}
-
-async function selectLocalFile(
-	file: PricingFile,
-	bundledSource: BundledSource,
-	cachePath: string,
-): Promise<ProviderPricingFeed | undefined> {
-	return (await selectLocalSource(file, bundledSource, cachePath))?.feed;
 }
 
 export async function loadLocalPricing(
@@ -295,16 +252,17 @@ export async function loadLocalPricing(
 ): Promise<ProviderPricingFeed | undefined> {
 	if (!isPricingClock(nowMs)) return;
 	if (provider === "toapis") {
-		return selectLocalFile(provider, bundledPath ?? bundledFeeds?.toapis, cachePath);
+		return (await selectLocalSource(provider, bundledPath ?? bundledFeeds?.toapis, cachePath))
+			?.feed;
 	}
 	return (await loadLocalPoyoPricing(nowMs, { bundledFeeds, bundledPath, cachePath, ...paths }))
 		.feed;
 }
 
 /**
- * The selected Poyo.ai feed and, for a v2 feed, the price basis from the same source, cache or
- * bundled, offered only when it pairs with that feed. A cached feed never pairs with the bundled
- * basis, and a refresh that stopped between the two files leaves no pair.
+ * The selected Poyo.ai feed and the price basis from the same source, cache or bundled, offered
+ * only when it pairs with that feed. A cached feed never pairs with the bundled basis, and a
+ * refresh that stopped between the two files leaves no pair.
  */
 export async function loadLocalPoyoPricing(
 	nowMs: number,
@@ -312,21 +270,15 @@ export async function loadLocalPoyoPricing(
 		bundledFeeds,
 		bundledPath,
 		cachePath = pricingCachePath(undefined, "poyo"),
-		v2BundledPath,
-		v2CachePath = pricingCachePath(undefined, "poyo-v2"),
-		basisBundledPath = v2BundledPath && poyoBasisPath(v2BundledPath),
-		basisCachePath = poyoBasisPath(v2CachePath),
+		basisBundledPath = bundledPath && poyoBasisPath(bundledPath),
+		basisCachePath = poyoBasisPath(cachePath),
 	}: Omit<PricingPaths, "provider"> = {},
 ): Promise<{ feed?: PoyoPricingFeed; basis?: PoyoPriceBasis }> {
 	if (!isPricingClock(nowMs)) return {};
-	const [v1, v2] = await Promise.all([
-		selectLocalFile("poyo", bundledPath ?? bundledFeeds?.poyo, cachePath),
-		selectLocalSource("poyo-v2", v2BundledPath ?? bundledFeeds?.["poyo-v2"], v2CachePath),
-	]);
-	const feed = preferPoyoFeed(v1, v2?.feed);
+	const selected = await selectLocalSource("poyo", bundledPath ?? bundledFeeds?.poyo, cachePath);
+	const feed = selected?.feed;
 	if (feed?.provider !== "poyo") return {};
-	if (feed !== v2?.feed || feed.version !== 2) return { feed };
-	const basis = v2.cached
+	const basis = selected?.cached
 		? await readPoyoBasis(basisCachePath)
 		: basisBundledPath
 			? await readPoyoBasis(basisBundledPath)

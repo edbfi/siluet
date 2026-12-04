@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import h3Feed from "../../../../tests/fixtures/h3-rate.v2.json";
-import { poyoV1Feed } from "../../../../tests/fixtures/poyo-v2-feed";
+import h3Feed from "../../../../tests/fixtures/h3-rate.json";
 import { estimatePrice, type PriceInput } from "./estimate";
 
 const at = Date.parse("2026-11-25T00:00:00Z");
@@ -95,10 +94,9 @@ test("1080p has no estimate from a feed without its rate", () => {
 	).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 });
 
-test("an unknown total when the feed is missing, v1-only, expired or lacks the rate", () => {
+test("an unknown total when the feed is missing, expired or lacks the rate", () => {
 	expect(estimatePrice(undefined, input, at)).toMatchObject({ reason: "missing-feed" });
-	expect(estimatePrice({ version: 2 }, input, at)).toMatchObject({ reason: "missing-feed" });
-	expect(estimatePrice(poyoV1Feed, input, at)).toMatchObject({ reason: "unsupported-model" });
+	expect(estimatePrice({ provider: "poyo" }, input, at)).toMatchObject({ reason: "missing-feed" });
 	expect(estimatePrice(h3Feed, input, Number.NaN)).toMatchObject({ reason: "invalid-clock" });
 	expect(estimatePrice(h3Feed, input, Date.parse(h3Feed.sourceDate) - 1)).toMatchObject({
 		reason: "invalid-clock",

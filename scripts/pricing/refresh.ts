@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { isPricingClock, parsePricingInstant } from "../../src/lib/shared/pricing/feed";
 import {
 	isPricingProvider,
+	type PricingProvider,
 	type ProviderPricingFeed,
 	pricingSourceDate,
 } from "../../src/lib/shared/pricing/feeds";
@@ -19,44 +20,37 @@ import {
 	type CachedPricingFeed,
 	canonicalJson,
 	decodePricingFile,
-	type PricingFile,
 	type PricingPaths,
 	poyoBasisPairs,
 	poyoBasisPath,
-	poyoV2FileByteLimit,
 	pricingBundledPath,
 	pricingCachePath,
-	pricingFeedByteLimit,
 	pricingFeedConflict,
+	pricingFileByteLimit,
 	readLocalPricing,
 } from "./local-feed";
 
-export const pricingFeedUrl =
-	"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v1/feed.json";
-export const poyoV2PricingFeedUrl =
-	"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v2/poyo.json";
-/** The price basis published beside the v2 feed. */
-export const poyoBasisPricingUrl =
-	"https://raw.githubusercontent.com/edbfi/siluet/pricing-data/pricing/v2/poyo-basis.json";
-export const toapisPricingFeedUrl =
-	"https://raw.githubusercontent.com/edbfi/siluet/pricing-data-toapis/pricing/v2/toapis.json";
+const dataUrl = "https://raw.githubusercontent.com/edbfi/siluet";
+export const poyoPricingFeedUrl = `${dataUrl}/pricing-data/pricing/v1/poyo.json`;
+/** The price basis published beside the Poyo.ai feed. */
+export const poyoBasisPricingUrl = `${dataUrl}/pricing-data/pricing/v1/poyo-basis.json`;
+export const toapisPricingFeedUrl = `${dataUrl}/pricing-data-toapis/pricing/v1/toapis.json`;
 const refreshTimeoutMs = 5_000;
-/** The published v2 feed, including its trailing LF, fits in 64 KiB. */
-export const poyoV2WireByteLimit = 64 * 1024;
 
+/** Each published feed's URL and blob limit, trailing LF included, as publish.sh limits it. */
 const refreshFiles = {
-	poyo: { url: pricingFeedUrl, wireLimit: pricingFeedByteLimit, cacheLimit: pricingFeedByteLimit },
-	"poyo-v2": {
-		url: poyoV2PricingFeedUrl,
-		wireLimit: poyoV2WireByteLimit,
-		cacheLimit: poyoV2FileByteLimit,
-	},
-	toapis: {
-		url: toapisPricingFeedUrl,
-		wireLimit: pricingFeedByteLimit,
-		cacheLimit: pricingFeedByteLimit,
-	},
-} as const satisfies Record<PricingFile, unknown>;
+	poyo: { url: poyoPricingFeedUrl, wireLimit: 64 * 1024 },
+	toapis: { url: toapisPricingFeedUrl, wireLimit: 16 * 1024 },
+} as const satisfies Record<PricingProvider, unknown>;
+
+/** A published feed that is absent or that this build cannot decode: the bundled rates stay. */
+export class UnpublishedFeed extends Error {
+	constructor(provider: PricingProvider) {
+		super(
+			`${provider === "poyo" ? "Poyo.ai" : "ToAPIs"} rates are not published in a format this build reads; bundled rates stay in use.`,
+		);
+	}
+}
 
 type RefreshOptions = PricingPaths & {
 	fetchFeed?: (url: string, init: RequestInit) => Promise<Response>;
@@ -114,21 +108,24 @@ async function readJsonBody(
 }
 
 async function readFeed(
-	file: PricingFile,
+	provider: PricingProvider,
 	response: Response,
 	signal: AbortSignal,
 ): Promise<ProviderPricingFeed> {
-	const feed = decodePricingFile(
-		file,
-		await readJsonBody(response, refreshFiles[file].wireLimit, signal),
-	);
-	if (!feed) throw new Error("Pricing feed has an invalid schema.");
+	if (response.status === 404) {
+		void response.body?.cancel().catch(() => {});
+		throw new UnpublishedFeed(provider);
+	}
+	const json = await readJsonBody(response, refreshFiles[provider].wireLimit, signal);
+	// A feed in another format counts as absent, so the bundled or cached rates stay in use.
+	const feed = decodePricingFile(provider, json);
+	if (!feed) throw new UnpublishedFeed(provider);
 	return feed;
 }
 
 /**
- * The price basis beside a v2 feed, read with the published basis limit and checked against the
- * feed, or `null` while none is published.
+ * The price basis beside the Poyo.ai feed, read with the published basis limit and checked
+ * against the feed, or `null` while none is published.
  */
 async function readBasis(
 	feed: ProviderPricingFeed,
@@ -141,17 +138,16 @@ async function readBasis(
 	}
 	const basis = decodePoyoBasis(await readJsonBody(response, poyoBasisByteLimit, signal));
 	if (!basis) throw new Error("Pricing basis has an invalid schema.");
-	if (feed.provider !== "poyo" || feed.version !== 2 || !poyoBasisPairs(feed, basis))
+	if (feed.provider !== "poyo" || !poyoBasisPairs(feed, basis))
 		throw new Error("Pricing basis does not pair with the feed.");
 	return basis;
 }
 
 /** Serialise a cache entry, refusing one the reader would reject for its size. */
-export function encodeCacheEntry(file: PricingFile, entry: CachedPricingFeed): string {
-	// The v2 cache stays compact so a 64 KiB feed always fits.
-	const json = file === "poyo-v2" ? JSON.stringify(entry) : JSON.stringify(entry, null, "\t");
-	const text = `${json}\n`;
-	if (new TextEncoder().encode(text).byteLength > refreshFiles[file].cacheLimit) {
+export function encodeCacheEntry(provider: PricingProvider, entry: CachedPricingFeed): string {
+	// The cache stays compact so a feed at its published limit always fits.
+	const text = `${JSON.stringify(entry)}\n`;
+	if (new TextEncoder().encode(text).byteLength > pricingFileByteLimit(provider)) {
 		throw new Error("Pricing cache entry exceeds the size limit.");
 	}
 	return text;
@@ -189,7 +185,7 @@ function evidenceMs(feed: ProviderPricingFeed): number {
 }
 
 async function saveFeed(
-	file: PricingFile,
+	file: PricingProvider,
 	cachePath: string,
 	bundledPath: string,
 	feed: ProviderPricingFeed,
@@ -224,7 +220,7 @@ async function saveFeed(
 		if (!bundled && cache === null) {
 			throw new Error("Pricing cache is invalid and the bundled snapshot is unavailable.");
 		}
-		// A v2 confirmation is never earlier than its source, so this covers both dates.
+		// A confirmation is never earlier than its source, so this covers both dates.
 		if (cache && evidenceMs(cache.feed) > nowMs) {
 			throw new Error(
 				`Pricing cache source is dated in the future at ${cachePath}. Check the device date and retry.`,
@@ -253,58 +249,32 @@ async function saveFeed(
 }
 
 function requestFeed(
-	file: PricingFile | "poyo-basis",
+	url: string,
 	fetchFeed: NonNullable<RefreshOptions["fetchFeed"]>,
 	signal: AbortSignal,
 ) {
-	const url = file === "poyo-basis" ? poyoBasisPricingUrl : refreshFiles[file].url;
-	return fetchFeed(url, {
-		method: "GET",
-		redirect: "error",
-		credentials: "omit",
-		signal,
-	});
+	return fetchFeed(url, { method: "GET", redirect: "error", credentials: "omit", signal });
 }
 
 export async function refreshPricingFeed({
 	provider = "poyo",
 	bundledPath = pricingBundledPath(provider),
 	cachePath = pricingCachePath(undefined, provider),
-	v2BundledPath = pricingBundledPath("poyo-v2"),
-	v2CachePath = pricingCachePath(undefined, "poyo-v2"),
-	basisCachePath = poyoBasisPath(v2CachePath),
+	basisCachePath = poyoBasisPath(cachePath),
 	fetchFeed = fetch,
 	now = Date.now,
 	timeoutMs = refreshTimeoutMs,
 }: RefreshOptions = {}): Promise<RefreshResult> {
-	const paths = {
-		poyo: { bundledPath, cachePath },
-		"poyo-v2": { bundledPath: v2BundledPath, cachePath: v2CachePath },
-		toapis: { bundledPath, cachePath },
-	} satisfies Record<PricingFile, unknown>;
-	for (const file of provider === "poyo" ? (["poyo", "poyo-v2"] as const) : [provider]) {
-		if (resolve(paths[file].cachePath) === resolve(paths[file].bundledPath)) {
-			throw new Error("Pricing cache and bundled snapshot must use separate paths.");
-		}
+	if (resolve(cachePath) === resolve(bundledPath)) {
+		throw new Error("Pricing cache and bundled snapshot must use separate paths.");
 	}
 	const signal = AbortSignal.timeout(timeoutMs);
-	let file: PricingFile = provider === "poyo" ? "poyo-v2" : provider;
-	let response = await requestFeed(file, fetchFeed, signal);
-	if (file === "poyo-v2" && response.status === 404) {
-		// Publication of the confirmed feed has not started yet. Refresh the v1 feed instead.
-		void response.body?.cancel().catch(() => {});
-		file = "poyo";
-		response = await requestFeed(file, fetchFeed, signal);
-	} else if (file === "toapis" && response.status === 404) {
-		// The v1 feed lacks the reference-image rate, so there is nothing to fall back to.
-		void response.body?.cancel().catch(() => {});
-		throw new Error("ToAPIs v2 rates are not published yet; bundled rates stay in use.");
-	}
-	const feed = await readFeed(file, response, signal);
-	// Both v2 files are fetched and paired before either cached file is replaced.
+	const response = await requestFeed(refreshFiles[provider].url, fetchFeed, signal);
+	const feed = await readFeed(provider, response, signal);
+	// Both Poyo.ai files are fetched and paired before either cached file is replaced.
 	const basis =
-		file === "poyo-v2"
-			? await readBasis(feed, await requestFeed("poyo-basis", fetchFeed, signal), signal)
+		provider === "poyo"
+			? await readBasis(feed, await requestFeed(poyoBasisPricingUrl, fetchFeed, signal), signal)
 			: undefined;
 	const nowMs = now();
 	if (!isPricingClock(nowMs)) throw new Error("Local pricing clock is invalid.");
@@ -312,9 +282,9 @@ export async function refreshPricingFeed({
 	const expiresAt = feed.provider === "poyo" ? poyoFeedExpiryMs(feed) : toapisFeedExpiryMs(feed);
 	if (nowMs >= expiresAt) throw new Error("Pricing feed has expired.");
 	return saveFeed(
-		file,
-		paths[file].cachePath,
-		paths[file].bundledPath,
+		provider,
+		cachePath,
+		bundledPath,
 		feed,
 		nowMs,
 		basis === undefined ? undefined : { path: basisCachePath, basis },
@@ -326,7 +296,7 @@ export function describeRefresh({ status, checkedAt, feed }: RefreshResult): str
 	const checked = `Pricing ${status} at ${checkedAt}.`;
 	if (feed.provider === "toapis") return `${checked} Public rates observed ${feed.observedAt}.`;
 	const source = `Source ${feed.sourceDate} (${feed.revision}).`;
-	const confirmed = feed.version === 2 ? ` Confirmed ${feed.confirmedAt}.` : "";
+	const confirmed = ` Confirmed ${feed.confirmedAt}.`;
 	const expires = new Date(poyoFeedExpiryMs(feed, Date.parse(checkedAt))).toISOString();
 	return `${checked} ${source}${confirmed} Rates expire ${expires}.`;
 }

@@ -1,5 +1,4 @@
-export const poyoV2Feed = {
-	version: 2,
+export const poyoFeed = {
 	provider: "poyo",
 	revision: "747e5d75319585d66396a3c05bd1b97d9390ce74",
 	sourceDate: "2026-11-19T13:42:30Z",
@@ -14,15 +13,6 @@ export const poyoV2Feed = {
 	},
 } as const;
 
-/** The v1 feed with the same revision and rates, as older installations read it. */
-export const poyoV1Feed = {
-	version: 1,
-	provider: "poyo",
-	revision: poyoV2Feed.revision,
-	sourceDate: poyoV2Feed.sourceDate,
-	rates: poyoV2Feed.rates,
-} as const;
-
 const maxDecimal = "999999999999.999999";
 
 function deepRate(depth: number): Record<string, unknown> {
@@ -33,14 +23,14 @@ function deepRate(depth: number): Record<string, unknown> {
 }
 
 /**
- * Pad a valid v2 feed with unfamiliar rates until its compact JSON plus the trailing LF is
+ * Pad a valid feed with unfamiliar rates until its compact JSON plus the trailing LF is
  * exactly `bytes` long. `depth` sets how many objects deep each padding rate nests.
  */
-export function sizedPoyoV2Feed(
+export function sizedPoyoFeed(
 	bytes: number,
 	{
 		depth = 4,
-		base = poyoV2Feed,
+		base = poyoFeed,
 	}: { depth?: number; base?: { readonly rates: object; readonly [field: string]: unknown } } = {},
 ) {
 	const rates: Record<string, unknown> = { ...base.rates };

@@ -33,7 +33,7 @@ function reviewedOptions(input: PriceInput) {
 		return { descriptor, duration, resolution };
 }
 
-/** Estimate one Poyo video request from the v2 feed's per-second rate for its model. */
+/** Estimate one Poyo video request from the feed's per-second rate for its model. */
 export function estimatePoyoVideo(
 	feed: unknown,
 	input: PriceInput,
@@ -46,7 +46,6 @@ export function estimatePoyoVideo(
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	const poyoFeed = decodePoyoPricingFeed(feed);
 	if (!poyoFeed) return unknown("missing-feed");
-	if (poyoFeed.version !== 2) return unknown("unsupported-model");
 	if (nowMs < parsePricingInstant(poyoFeed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(poyoFeed, nowMs);
 	if (nowMs >= expiresAt)

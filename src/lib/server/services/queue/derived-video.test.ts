@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import derivedFixture from "../../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import derivedFixture from "../../../../../tests/fixtures/poyo-derived-rates.json";
 import {
 	catalogOnlyNote,
 	d4Acknowledgement,
@@ -13,7 +13,7 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
-import { decodePoyoV2Feed, type PoyoPricingFeedV2 } from "../../../shared/pricing/poyo-feed";
+import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { createDerivedVideoDraft } from "../../../shared/video-studio/derived-video";
 import { derivedVideoWording } from "../../../shared/video-studio/derived-video-review";
 import { imageJobStore } from "../../db/image-job-store";
@@ -505,7 +505,7 @@ describe("G6's acknowledgement contract on the video path", () => {
 });
 
 describe("a derived video's published price", () => {
-	const feed = decodePoyoV2Feed(derivedFixture) as PoyoPricingFeedV2;
+	const feed = decodePoyoPricingFeed(derivedFixture) as PoyoPricingFeed;
 	/** The fixture's feed with a basis that binds h3-max-turbo's own digest. */
 	const priced = async (): Promise<PricingFeeds> => ({
 		poyo: feed,

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
-import bundledPoyoFeed from "../../../../../pricing/v2/poyo.json";
-import h3Feed from "../../../../../tests/fixtures/h3-rate.v2.json";
+import bundledPoyoFeed from "../../../../../pricing/v1/poyo.json";
+import h3Feed from "../../../../../tests/fixtures/h3-rate.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h3MaxOperation } from "../../../shared/media-catalog/registry";
 import { decodePricingFeeds, type PricingFeeds } from "../../../shared/pricing/feeds";
@@ -485,7 +485,7 @@ test("without an h3-max rate the server issues unknown terms that queue once onl
 });
 
 test("the bundled feed quotes 480p and 768p and asks consent at 1080p until a feed carries that rate", async () => {
-	// The bundled v2 feed has no 1080p rate; the collector's feed, as the fixture holds it, does.
+	// The bundled feed has no 1080p rate; the collector's feed, as the fixture holds it, does.
 	now = Date.parse(bundledPoyoFeed.sourceDate) + 3_600_000;
 	for (const [feed, quoted] of [
 		[bundledPoyoFeed, ["480p", "768p"]],

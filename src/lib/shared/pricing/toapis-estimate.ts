@@ -1,7 +1,13 @@
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
-import { type ToapisPricingFeed, toapisRateExpiryMs } from "./toapis-feed";
+import {
+	findToapisRate,
+	type ToapisPricingFeed,
+	toapisConversionUrl,
+	toapisRateExpiryMs,
+	toapisRateSource,
+} from "./toapis-feed";
 
 function standardMetadata(value: unknown): boolean {
 	if (!isPricingRecord(value)) return false;
@@ -117,52 +123,38 @@ export function estimateToapis(
 	if (!feed) return unknown("missing-feed");
 	const sourceDate = feed.observedAt;
 	if (nowMs < parsePricingInstant(sourceDate)) return unknown("invalid-clock");
-	// Match each rate by its unit, so the reference-image charge never stands in for a tier.
-	const rate = feed.rates.find(
-		(rate) =>
-			rate.model === model &&
-			rate.operations.some((operation) => operation === wireOperation) &&
-			(isImage
-				? rate.unit === "image" && rate.conditions.size === options.size
-				: rate.unit === "million-total-tokens" && rate.conditions.videoInput === videoInput),
-	);
-	// Each reference image in an edit is charged on top of the output tier.
-	const references = isImage ? sourceCount : 0;
-	const reference = references
-		? feed.rates.find(
-				(rate) =>
-					rate.model === model &&
-					rate.unit === "reference-image" &&
-					rate.operations.some((operation) => operation === wireOperation),
-			)
-		: undefined;
-	if (!rate || (references && !reference)) return unknown("rate-unavailable");
-	const expiry = Math.min(
-		toapisRateExpiryMs(feed, rate),
-		reference ? toapisRateExpiryMs(feed, reference) : Number.POSITIVE_INFINITY,
-	);
+	// Seedream's size names its billed resolution. Seedance is billed by video input and resolution,
+	// and a resolution without its own rate stays unknown.
+	const tier: Record<string, string> = isImage
+		? { resolution: String(options.size) }
+		: { has_video_input: String(videoInput), resolution: String(options.resolution) };
+	const rate = findToapisRate(feed, model, tier);
+	// References beyond those the base rate covers are each charged on top of it.
+	const covered = feed.models[model]?.references?.covered ?? 0;
+	const usdEach = feed.models[model]?.references?.usdEach;
+	const references = isImage ? Math.max(0, sourceCount - covered) : 0;
+	if (!rate || (references && !usdEach)) return unknown("rate-unavailable");
+	const expiry = toapisRateExpiryMs(feed, model);
 	if (nowMs >= expiry) return unknown("expired-feed");
-	const { creditsPerUsd, conversionSourceUrl, conversionCacheAgeSeconds } = feed;
 	const extra = BigInt(references);
-	const credits =
-		creditUnits(rate.approximateCredits) +
-		extra * (reference ? creditUnits(reference.approximateCredits) : 0n);
-	const usd = creditUnits(rate.usd) + extra * (reference ? creditUnits(reference.usd) : 0n);
+	const each = usdEach && references ? creditUnits(usdEach) : 0n;
+	const usd = creditUnits(rate.usd) + extra * each;
+	const credits = usd * BigInt(feed.creditsPerUsd);
 	const provenance = {
 		sourceDate,
-		source: rate.source,
-		creditsPerUsd,
-		conversionSourceUrl,
-		conversionCacheAgeSeconds,
+		source: toapisRateSource(feed, model),
+		creditsPerUsd: feed.creditsPerUsd,
+		conversionSourceUrl: toapisConversionUrl,
+		conversionCacheAgeSeconds: feed.conversion.cacheAgeSeconds,
 		expiresAt: new Date(expiry).toISOString(),
 	};
-	if (rate.unit === "million-total-tokens") {
+	if (!isImage) {
 		return {
 			status: "unknown",
 			reason: "token-usage-unknown",
 			maxAttempts,
 			advertisedUnitRate: {
-				unit: rate.unit,
+				unit: "million-total-tokens",
 				usd: formatCredits(usd),
 				approximateCredits: formatCredits(credits),
 				...provenance,
@@ -176,13 +168,14 @@ export function estimateToapis(
 		batch: formatCredits(credits * BigInt(count)),
 		usd: { perRequest: formatCredits(usd), batch: formatCredits(usd * BigInt(count)) },
 		maxAttempts,
-		...(reference && {
-			referenceImages: {
-				count: references,
-				usdEach: reference.usd,
-				approximateCreditsEach: reference.approximateCredits,
-			},
-		}),
+		...(usdEach &&
+			references > 0 && {
+				referenceImages: {
+					count: references,
+					usdEach,
+					approximateCreditsEach: formatCredits(each * BigInt(feed.creditsPerUsd)),
+				},
+			}),
 		...provenance,
 	};
 }

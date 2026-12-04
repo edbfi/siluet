@@ -8,8 +8,8 @@ import {
 	poyoBasisByteLimit,
 } from "../../../../src/lib/shared/pricing/poyo-basis.ts";
 import {
-	decodePoyoV2Feed,
-	type PoyoPricingFeedV2,
+	decodePoyoPricingFeed,
+	type PoyoPricingFeed,
 } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import {
 	type DerivedOperation,
@@ -24,8 +24,8 @@ const catalogPath = "artifacts/capability-catalog.json";
 export const poyoHandoffByteLimit = 120 * 1024;
 const feedByteLimit = 64 * 1024;
 
-/** What the collector hands to `publish.sh poyo`: the v2 feed and the basis that pairs with it. */
-export type PoyoPricingHandoff = { feed: PoyoPricingFeedV2; basis: PoyoPriceBasis };
+/** What the collector hands to `publish.sh poyo`: the feed and the basis that pairs with it. */
+export type PoyoPricingHandoff = { feed: PoyoPricingFeed; basis: PoyoPriceBasis };
 
 const byteLength = (text: string) => new TextEncoder().encode(text).byteLength;
 const upstream = "PoyoAPI/poyo-devtools";
@@ -118,8 +118,7 @@ export async function collectPoyoPricing(
 	const license = await getText(fetchSource, `${rawBase}LICENSE`, "license", 8 * 1024);
 	if (license !== expectedLicense) throw new Error("The upstream PoYo license changed.");
 	const { rates, digests } = normalizeRates(catalog, reportGap, operations);
-	const feed = decodePoyoV2Feed({
-		version: 2,
+	const feed = decodePoyoPricingFeed({
 		provider: "poyo",
 		revision,
 		sourceDate,

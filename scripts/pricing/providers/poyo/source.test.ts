@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import bundledFeed from "../../../../pricing/v2/poyo.json";
-import bundledBasis from "../../../../pricing/v2/poyo-basis.json";
+import bundledFeed from "../../../../pricing/v1/poyo.json";
+import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
-import { decodePoyoV2Feed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
-import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.v2.json";
+import { decodePoyoPricingFeed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
+import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
+import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
-import g7cFixture from "../../../../tests/fixtures/poyo-v2-g7c.json";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
 import { canonicalJson } from "../../local-feed.ts";
@@ -186,7 +186,6 @@ test("collects the whole supported set with exact decimals and the path commit d
 	const feed = await collectFeed(upstream.fetch, undefined, clock);
 
 	expect(feed).toEqual({
-		version: 2,
 		provider: "poyo",
 		revision,
 		sourceDate,
@@ -760,7 +759,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 		),
 	);
 	expect(basis.revision).toBe(feed.revision);
-	expect(basis.feedSha256).toBe(sha256(canonicalJson(decodePoyoV2Feed(feed))));
+	expect(basis.feedSha256).toBe(sha256(canonicalJson(decodePoyoPricingFeed(feed))));
 	expect(basis.feedSha256).not.toBe(sha256(`${canonicalJson(feed)}\n`));
 });
 
@@ -832,7 +831,7 @@ test("an older build keeps a feed with new kinds, 2K tiers and a three-level tab
 			rates: { ...feed.rates, "grok-imagine-image-2.0": table, "seedance-1.5-pro": seedance },
 		}),
 	);
-	const decoded = decodePoyoV2Feed(wire);
+	const decoded = decodePoyoPricingFeed(wire);
 	expect<unknown>(decoded?.rates["kling-o3-image"]).toEqual(feed.rates["kling-o3-image"]);
 	expect<unknown>(decoded?.rates["grok-imagine-image-2.0"]).toEqual(table);
 	expect<unknown>(decoded?.rates["seedance-1.5-pro"]).toEqual(seedance);

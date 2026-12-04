@@ -1,6 +1,5 @@
-// The price basis that pairs with the published v2 Poyo.ai feed (catalog engine spec, Pricing,
-// "Basis"). Older builds decode only exact top-level feed keys, so the digests that bind each
-// derived rate to its catalog entry travel in this separate file.
+// The price basis that pairs with the published Poyo.ai feed (catalog engine spec, Pricing,
+// "Basis"): the digests that bind each derived rate to its catalog entry, in a file beside the feed.
 import { hasKeys, isPricingRecord } from "./feed";
 import { poyoRateKey } from "./poyo-feed";
 

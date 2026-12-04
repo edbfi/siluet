@@ -1,6 +1,5 @@
 {
 	"feed": {
-		"version": 2,
 		"provider": "poyo",
 		"revision": "0123456789abcdef0123456789abcdef01234567",
 		"sourceDate": "2026-11-19T13:42:30Z",
@@ -48,7 +47,7 @@
 	},
 	"basis": {
 		"revision": "0123456789abcdef0123456789abcdef01234567",
-		"feedSha256": "71f9893e8568a931e99705a1e611d76d51eb7c17f06bc4d8cbeb2abf13f2300f",
+		"feedSha256": "24d71aa63130ef82271a76eed78917eca4b059c80746d9f426d8cfc735cb3d7f",
 		"digests": {
 			"flux-3-klein": "bae4d2435111d265ba637fc32f5dda6c89d342a8bd829933f0fc7b6bb2e36f45",
 			"kling-o3-image": "3ad367d62f1360f17e698e147babb29ffac63fafe144d34123b2b79c71b826dd",

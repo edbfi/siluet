@@ -1,8 +1,8 @@
 {
-	"version": 1,
 	"provider": "poyo",
-	"revision": "747e5d75319585d66396a3c05bd1b97d9390ce74",
+	"revision": "0123456789abcdef0123456789abcdef01234567",
 	"sourceDate": "2026-11-19T13:42:30Z",
+	"confirmedAt": "2026-11-22T13:30:00Z",
 	"rates": {
 		"z-image": {
 			"kind": "per-request",
@@ -16,6 +16,14 @@
 				"2K": "7"
 			},
 			"perReference": "1.6"
+		},
+		"h3-max": {
+			"kind": "per-second-by-resolution",
+			"resolutions": {
+				"480p": "10",
+				"768p": "16",
+				"1080p": "32"
+			}
 		}
 	}
 }

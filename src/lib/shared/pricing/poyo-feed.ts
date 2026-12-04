@@ -1,18 +1,5 @@
 import { isCreditDecimal, isCreditRate } from "./decimal";
-import {
-	decodeFixedRate,
-	decodePricingFeed,
-	decodeReferenceRate,
-	type FixedRate,
-	hasKeys,
-	isPricingRecord,
-	isUnavailable,
-	type PricingFeed,
-	parsePricingInstant,
-	pricingMaxAgeMs,
-	type ReferenceRate,
-	type Unavailable,
-} from "./feed";
+import { hasKeys, isPricingRecord, parsePricingInstant, pricingMaxAgeMs } from "./feed";
 
 /** Pattern of model IDs in the pinned Poyo.ai catalog. */
 export const poyoRateKey = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
@@ -21,6 +8,14 @@ const maxRates = 1_000;
 const maxDepth = 4;
 const rateKind = /^[a-z][a-z0-9-]{0,63}$/;
 const wholeSecond = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+export type Unavailable = Readonly<{ kind: "unavailable" }>;
+export type FixedRate = Readonly<{ kind: "per-request"; credits: string }>;
+export type ReferenceRate = Readonly<{
+	kind: "per-image-with-references";
+	resolutions: Readonly<Record<"1K" | "1.5K" | "2K", string>>;
+	perReference: string;
+}>;
 
 export type UnfamiliarRateValue = string | UnfamiliarRateFields;
 export type UnfamiliarRateFields = { readonly [key: string]: UnfamiliarRateValue };
@@ -76,19 +71,17 @@ export type PoyoRate =
 	| Unavailable
 	| UnfamiliarRate;
 
-export type PoyoPricingFeedV2 = Readonly<{
-	version: 2;
+export type PoyoPricingFeed = Readonly<{
 	provider: "poyo";
 	revision: string;
 	sourceDate: string;
 	confirmedAt: string;
 	rates: Readonly<Record<string, PoyoRate>>;
 }>;
-export type PoyoPricingFeed = PricingFeed | PoyoPricingFeedV2;
 
-// Builds keep rate kinds they do not know, but only in this shape: nested records whose leaves
-// are credit decimals. A later kind must keep its leaves in that form, or older builds will
-// reject the whole v2 feed and fall back to v1.
+// A build keeps rate kinds it does not know, but only in this shape: nested records whose leaves
+// are credit decimals. A later kind must keep its leaves in that form, or a build that predates it
+// rejects the whole feed and keeps its bundled one.
 function decodeFields(value: unknown, depth: number): UnfamiliarRateFields | undefined {
 	if (depth > maxDepth || !isPricingRecord(value)) return;
 	const fields: Record<string, UnfamiliarRateValue> = Object.create(null);
@@ -114,6 +107,28 @@ export function decodeUnfamiliarRate(value: Record<string, unknown>): Unfamiliar
 	const rate: Record<string, UnfamiliarRateValue> = Object.create(null);
 	rate.kind = kind;
 	return Object.assign(rate, fields) as UnfamiliarRate;
+}
+
+function isUnavailable(value: unknown): boolean {
+	return hasKeys(value, ["kind"]) && value.kind === "unavailable";
+}
+
+function decodeFixedRate(value: unknown): FixedRate | Unavailable | undefined {
+	if (isUnavailable(value)) return { kind: "unavailable" };
+	if (!hasKeys(value, ["kind", "credits"]) || value.kind !== "per-request") return;
+	if (!isCreditRate(value.credits)) return;
+	return { kind: value.kind, credits: value.credits };
+}
+
+function decodeReferenceRate(value: unknown): ReferenceRate | Unavailable | undefined {
+	if (isUnavailable(value)) return { kind: "unavailable" };
+	if (!hasKeys(value, ["kind", "resolutions", "perReference"])) return;
+	const { kind, resolutions, perReference } = value;
+	if (kind !== "per-image-with-references" || !isCreditRate(perReference)) return;
+	if (!hasKeys(resolutions, ["1K", "1.5K", "2K"])) return;
+	const { "1K": one, "1.5K": oneAndHalf, "2K": two } = resolutions;
+	if (!isCreditRate(one) || !isCreditRate(oneAndHalf) || !isCreditRate(two)) return;
+	return { kind, resolutions: { "1K": one, "1.5K": oneAndHalf, "2K": two }, perReference };
 }
 
 const resolutionKey = /^[0-9]{3,4}p$/;
@@ -277,11 +292,11 @@ function decodeRates(value: unknown): Record<string, PoyoRate> | undefined {
 	return rates;
 }
 
-export function decodePoyoV2Feed(value: unknown): PoyoPricingFeedV2 | undefined {
-	const keys = ["version", "provider", "revision", "sourceDate", "confirmedAt", "rates"];
+export function decodePoyoPricingFeed(value: unknown): PoyoPricingFeed | undefined {
+	const keys = ["provider", "revision", "sourceDate", "confirmedAt", "rates"];
 	if (!hasKeys(value, keys)) return;
-	const { version, provider, revision, sourceDate, confirmedAt } = value;
-	if (version !== 2 || provider !== "poyo") return;
+	const { provider, revision, sourceDate, confirmedAt } = value;
+	if (provider !== "poyo") return;
 	if (typeof revision !== "string" || !/^[a-f\d]{40}$/i.test(revision)) return;
 	const sourceTime = parsePricingInstant(sourceDate);
 	if (typeof sourceDate !== "string" || !Number.isFinite(sourceTime)) return;
@@ -290,18 +305,12 @@ export function decodePoyoV2Feed(value: unknown): PoyoPricingFeedV2 | undefined 
 	if (!Number.isFinite(confirmedTime) || confirmedTime < sourceTime) return;
 	const rates = decodeRates(value.rates);
 	if (!rates) return;
-	return { version, provider, revision: revision.toLowerCase(), sourceDate, confirmedAt, rates };
+	return { provider, revision: revision.toLowerCase(), sourceDate, confirmedAt, rates };
 }
 
-export function decodePoyoPricingFeed(value: unknown): PoyoPricingFeed | undefined {
-	return isPricingRecord(value) && value.version === 2
-		? decodePoyoV2Feed(value)
-		: decodePricingFeed(value);
-}
-
-/** The latest evidence that the pinned revision is current: v2's confirmation, else v1's source. */
+/** The latest evidence that the pinned revision is current: the feed's confirmation. */
 export function poyoConfirmationMs(feed: PoyoPricingFeed): number {
-	return parsePricingInstant(feed.version === 2 ? feed.confirmedAt : feed.sourceDate);
+	return parsePricingInstant(feed.confirmedAt);
 }
 
 /**

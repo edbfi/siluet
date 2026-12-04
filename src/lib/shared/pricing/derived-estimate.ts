@@ -1,5 +1,5 @@
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
-// exact fit: the selected v2 feed, a basis paired with it, the row's own digest in that basis, and
+// exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
 import { billedTierOf } from "../media-catalog/billed-tier";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
@@ -167,9 +167,7 @@ export function estimateDerivedPrice(
 	const expiresAt = poyoFeedExpiryMs(feed, nowMs);
 	if (nowMs >= expiresAt)
 		return unknown(nowMs < poyoConfirmationMs(feed) ? "invalid-clock" : "expired-feed");
-	// A v1 feed carries no derived rate, and its basis cannot pair with it.
-	if (feed.version !== 2 || !basis || basis.revision !== feed.revision)
-		return unknown("rate-unavailable");
+	if (!basis || basis.revision !== feed.revision) return unknown("rate-unavailable");
 	// A row quotes only its own key: the bare model for text, `<model>:<operation>` otherwise.
 	const { rateKey } = row;
 	if (

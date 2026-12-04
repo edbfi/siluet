@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { poyoV2Feed } from "../../../../tests/fixtures/poyo-v2-feed";
+import { poyoFeed } from "../../../../tests/fixtures/poyo-feed";
 import { toapisRates } from "../../../../tests/fixtures/toapis-feed";
-import { decodePricingFeed, type PricingFeed } from "./feed";
 import { decodePricingFeeds } from "./feeds";
+import { decodePoyoPricingFeed as decodePricingFeed } from "./poyo-feed";
 import { decodeToapisPricingFeed } from "./toapis-feed";
 
 const feed = {
-	version: 1,
 	provider: "poyo",
 	revision: "a".repeat(40),
 	sourceDate: "2026-11-19T13:27:00Z",
+	confirmedAt: "2026-11-20T13:27:00Z",
 	rates: {
 		"z-image": { kind: "per-request", credits: "2.75" },
 		"seedream-5.5": {
@@ -18,20 +18,26 @@ const feed = {
 			perReference: "1.6",
 		},
 	},
-} satisfies PricingFeed;
+};
 
-describe("PoYo pricing v1 feed", () => {
+describe("PoYo pricing feed identity and shipped rates", () => {
 	test("decodes a complete feed with decimal strings", () => {
-		expect(decodePricingFeed(JSON.parse(JSON.stringify(feed)))).toEqual(feed);
+		expect<unknown>(decodePricingFeed(JSON.parse(JSON.stringify(feed)))).toEqual(feed);
 		expect(
 			decodePricingFeed({ ...feed, sourceDate: "2026-11-19T14:27:00.123+01:00" }),
+		).toBeDefined();
+		expect(
+			decodePricingFeed({
+				...feed,
+				rates: { ...feed.rates, "another-model": feed.rates["z-image"] },
+			}),
 		).toBeDefined();
 	});
 
 	test.each([
 		null,
 		[[]],
-		{ ...feed, version: 2 },
+		{ ...feed, version: 1 },
 		{ ...feed, provider: "toapis" },
 		{ ...feed, revision: "abc" },
 		{ ...feed, sourceDate: "2026-11-19" },
@@ -40,8 +46,8 @@ describe("PoYo pricing v1 feed", () => {
 		{ ...feed, sourceDate: "2026-11-19T24:00:00Z" },
 		{ ...feed, checkedAt: "2026-11-21T00:00:00Z" },
 		{ ...feed, rates: { "z-image": feed.rates["z-image"] } },
-		{ ...feed, rates: { ...feed.rates, "another-model": feed.rates["z-image"] } },
-	])("rejects invalid version, identity, dates and incomplete coverage %#", (invalid) => {
+		{ ...feed, rates: { "seedream-5.5": feed.rates["seedream-5.5"] } },
+	])("rejects a version field, invalid identity, dates and incomplete coverage %#", (invalid) => {
 		expect(decodePricingFeed(invalid)).toBeUndefined();
 	});
 
@@ -61,8 +67,8 @@ describe("PoYo pricing v1 feed", () => {
 		const unavailable = {
 			...feed,
 			rates: { ...feed.rates, "z-image": { kind: "unavailable" } },
-		} satisfies PricingFeed;
-		expect(decodePricingFeed(unavailable)).toEqual(unavailable);
+		};
+		expect<unknown>(decodePricingFeed(unavailable)).toEqual(unavailable);
 		expect(
 			decodePricingFeed({
 				...unavailable,
@@ -92,17 +98,20 @@ describe("PoYo pricing v1 feed", () => {
 test("loads a single Studio feed or a pair without dropping the valid sibling", () => {
 	const toapis = decodeToapisPricingFeed(toapisRates);
 	if (!toapis) throw new Error("Invalid ToAPIs test fixture");
-	expect(decodePricingFeeds(feed)).toEqual({ poyo: feed });
+	expect<unknown>(decodePricingFeeds(feed)).toEqual({ poyo: feed });
 	expect(decodePricingFeeds(toapisRates)).toEqual({ toapis });
-	expect(decodePricingFeeds({ poyo: feed, toapis: toapisRates })).toEqual({ poyo: feed, toapis });
+	expect<unknown>(decodePricingFeeds({ poyo: feed, toapis: toapisRates })).toEqual({
+		poyo: feed,
+		toapis,
+	});
 	expect(decodePricingFeeds({ poyo: {}, toapis: toapisRates })).toEqual({
 		poyo: undefined,
 		toapis,
 	});
 	expect(decodePricingFeeds(null)).toEqual({});
-	expect(decodePricingFeeds(poyoV2Feed)).toEqual({ poyo: poyoV2Feed });
-	expect(decodePricingFeeds({ poyo: poyoV2Feed, toapis: toapisRates })).toEqual({
-		poyo: poyoV2Feed,
+	expect(decodePricingFeeds(poyoFeed)).toEqual({ poyo: poyoFeed });
+	expect(decodePricingFeeds({ poyo: poyoFeed, toapis: toapisRates })).toEqual({
+		poyo: poyoFeed,
 		toapis,
 	});
 });

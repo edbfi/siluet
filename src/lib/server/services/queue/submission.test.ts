@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
-import g7cFixture from "../../../../../tests/fixtures/poyo-v2-g7c.json";
-import { toapisRates } from "../../../../../tests/fixtures/toapis-feed";
+import g7cFixture from "../../../../../tests/fixtures/poyo-g7c.json";
+import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import {
 	derivedWording,
@@ -29,8 +29,8 @@ import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import { type PricingFeeds, pricingSourceDate } from "../../../shared/pricing/feeds";
 import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
 import {
-	decodePoyoV2Feed,
-	type PoyoPricingFeedV2,
+	decodePoyoPricingFeed,
+	type PoyoPricingFeed,
 	poyoConfirmationMs,
 	poyoFeedExpiryMs,
 } from "../../../shared/pricing/poyo-feed";
@@ -612,12 +612,16 @@ test("a queued job during replacement validation requires a warning before chang
 
 test("a ToAPIs edit reviewed against an older reference rate is stale at Queue and sends nothing", async () => {
 	const reviewed = decodeToapisPricingFeed(toapisRates);
-	const changed = decodeToapisPricingFeed({
-		...toapisRates,
-		rates: toapisRates.rates.map((rate) =>
-			rate.unit === "reference-image" ? { ...rate, usd: "0.008", approximateCredits: "1.6" } : rate,
-		),
-	});
+	const seedream = toapisSnapshot.models["doubao-seedream-5-5"];
+	const changed = decodeToapisPricingFeed(
+		toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				"doubao-seedream-5-5": { ...seedream, references: { covered: 0, usdEach: "0.008" } },
+			},
+		}),
+	);
 	if (!reviewed || !changed) throw new Error("Invalid fixture rate.");
 	let feed = reviewed;
 	const input = makeInput("toapis", referenceUrl, secondReferenceUrl);
@@ -1419,7 +1423,7 @@ describe("derived text-to-image rows", () => {
 	});
 
 	test("a derived row with a paired rate shows its estimate in place of consent", async () => {
-		const feed = decodePoyoV2Feed(pair.feed);
+		const feed = decodePoyoPricingFeed(pair.feed);
 		const basis = decodePoyoBasis(pair.basis);
 		if (!feed || !basis) throw new Error("The basis fixture does not decode.");
 		const time = Date.parse(feed.confirmedAt) + 1000;
@@ -1447,7 +1451,7 @@ describe("derived text-to-image rows", () => {
 	});
 
 	test("a derived quote that expires between Review and Queue goes stale with zero POSTs", async () => {
-		const feed = decodePoyoV2Feed(pair.feed);
+		const feed = decodePoyoPricingFeed(pair.feed);
 		const basis = decodePoyoBasis(pair.basis);
 		if (!feed || !basis) throw new Error("The basis fixture does not decode.");
 		let time = poyoFeedExpiryMs(feed) - 1000;
@@ -1471,7 +1475,7 @@ describe("derived text-to-image rows", () => {
 	});
 
 	describe("a published maximum (G7c)", () => {
-		const feed = decodePoyoV2Feed(g7cFixture) as PoyoPricingFeedV2;
+		const feed = decodePoyoPricingFeed(g7cFixture) as PoyoPricingFeed;
 		const flare = rowOf("gpt-image-2.5-flare");
 		const basis = {
 			revision: feed.revision,
