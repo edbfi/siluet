@@ -50,9 +50,21 @@ test("the video composer's helpers never write to a row", () => {
 	const rows = frozenRows<VideoComposerRow>("./poyo-video-queue.json");
 	expect(rows).toStrictEqual([...videoQueueRows]);
 	expect(rows).toHaveLength(71);
+	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
-		const draft = createDerivedVideoDraft(row, "A quiet harbor at dawn");
-		validateDerivedVideoDraft(row, draft);
+		// A frame or reference row validates whole only with its links.
+		const draft = createDerivedVideoDraft(
+			row,
+			"A quiet harbor at dawn",
+			row.frames?.map(({ role }) => link(role)),
+			row.references &&
+				Array.from({ length: row.references.min }, (_, index) => link(`reference-${index}`)),
+		);
+		expect([row.key.model, row.key.operation, validateDerivedVideoDraft(row, draft).ok]).toEqual([
+			row.key.model,
+			row.key.operation,
+			true,
+		]);
 		rowPromptLimit(row, draft.prompt);
 		for (const field of row.fields)
 			for (const value of field.values ?? [])
