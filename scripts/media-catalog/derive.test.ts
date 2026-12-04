@@ -79,32 +79,45 @@ const pinnedSources = (): RowSources => ({
 const rows = deriveRows();
 const root = resolve(import.meta.dir, "../..");
 
-/** Every file one module reaches through static imports and re-exports, type-only included. */
-function staticImports(entry: string) {
-	const reached = new Map<string, string[]>([[entry, [entry]]]);
-	const queue = [entry];
-	const resolveSpecifier = (from: string, specifier: string) => {
+/** A source file without its block and whole-line comments. */
+const uncommented = (file: string) =>
+	readFileSync(file, "utf8")
+		.replace(/\/\*[\s\S]*?\*\//g, "")
+		.replace(/^\s*\/\/.*$/gm, "");
+
+/**
+ * The repository files one `.ts` or `.svelte` file imports or re-exports directly, type-only
+ * included. A package and SvelteKit's generated `./$types` are not repository files.
+ */
+function directImports(file: string) {
+	const resolveSpecifier = (specifier: string) => {
+		if (/(^|\/)\$types$/.test(specifier)) return null;
 		const base = specifier.startsWith(".")
-			? resolve(dirname(from), specifier)
+			? resolve(dirname(file), specifier)
 			: specifier.startsWith("#lib/") || specifier.startsWith("$lib/")
 				? join(root, "src/lib", specifier.slice(5))
 				: null;
 		if (!base) return null;
 		for (const candidate of [base, `${base}.ts`, `${base}.js`, join(base, "index.ts")])
 			if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-		throw new Error(`${relative(root, from)} imports ${specifier}, which does not resolve.`);
+		throw new Error(`${relative(root, file)} imports ${specifier}, which does not resolve.`);
 	};
+	return [
+		...uncommented(file).matchAll(
+			/(?:^|[;\s])(?:import|export)\s+(?:type\s+)?(?:[^"'`;]*?\sfrom\s+)?["']([^"']+)["']/g,
+		),
+	].flatMap(([, specifier]) => resolveSpecifier(specifier) ?? []);
+}
+
+/** Every file one module reaches through static imports and re-exports, type-only included. */
+function staticImports(entry: string) {
+	const reached = new Map<string, string[]>([[entry, [entry]]]);
+	const queue = [entry];
 	while (queue.length) {
 		const file = queue.shift() as string;
 		if (file.endsWith(".json")) continue;
-		const source = readFileSync(file, "utf8")
-			.replace(/\/\*[\s\S]*?\*\//g, "")
-			.replace(/^\s*\/\/.*$/gm, "");
-		for (const [, specifier] of source.matchAll(
-			/(?:^|[;\s])(?:import|export)\s+(?:type\s+)?(?:[^"'`;]*?\sfrom\s+)?["']([^"']+)["']/g,
-		)) {
-			const target = resolveSpecifier(file, specifier);
-			if (!target || reached.has(target)) continue;
+		for (const target of directImports(file)) {
+			if (reached.has(target)) continue;
 			reached.set(target, [...(reached.get(file) as string[]), target]);
 			queue.push(target);
 		}
@@ -130,6 +143,164 @@ test("neither the deriver nor the verified options reach a generated projection"
 	]);
 	expect(projections("scripts/media-catalog/derive.ts")).toEqual([]);
 	expect(projections("scripts/media-catalog/verified.ts")).toEqual([]);
+});
+
+/** The four projections the browser bundles, each with the one module that reads it. */
+const browserProjections = {
+	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
+	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
+	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
+	picker: { file: "poyo-picker.json", reader: "picker.ts", path: "pickerPath" },
+} as const;
+type BrowserProjection = keyof typeof browserProjections;
+const catalogDirectory = "src/lib/shared/media-catalog";
+/** The repository's `.ts` and `.svelte` files under each directory, relative to the root. */
+const sourcesUnder = (...directories: string[]) =>
+	directories.flatMap((directory) =>
+		[...new Bun.Glob("**/*.{ts,svelte}").scanSync({ cwd: join(root, directory) })]
+			.map((file) => `${directory}/${file}`)
+			.sort(),
+	);
+
+test("each browser projection is imported only by its reader, pages included", () => {
+	const importers = sourcesUnder("src")
+		.filter((file) => !/\.(test|spec)\.ts$/.test(file))
+		.flatMap((file) =>
+			directImports(join(root, file)).flatMap((target) =>
+				Object.values(browserProjections).some(
+					({ file: name }) => relative(root, target) === `${catalogDirectory}/${name}`,
+				)
+					? [`${file} → ${relative(root, target)}`]
+					: [],
+			),
+		);
+	expect(importers.sort()).toEqual(
+		Object.values(browserProjections)
+			.map(({ file, reader }) => `${catalogDirectory}/${reader} → ${catalogDirectory}/${file}`)
+			.sort(),
+	);
+	// The walker reads Svelte files: the Video page reaches its composer rows through the reader.
+	expect(projections("src/routes/video/+page.svelte")).toContain(
+		[
+			"src/routes/video/+page.svelte",
+			`${catalogDirectory}/video-queue.ts`,
+			`${catalogDirectory}/poyo-video-queue.json`,
+		].join(" → "),
+	);
+});
+
+/** The end of a balanced bracket group that opens at `start`, or -1 when it never closes. */
+function closing(text: string, start: number) {
+	let depth = 0;
+	for (let index = start; index < text.length; index++) {
+		if ("([{".includes(text[index])) depth++;
+		else if (")]}".includes(text[index]) && --depth === 0) return index;
+	}
+	return -1;
+}
+
+/**
+ * Each projection one file reads `.rows` from without its reader module or `expandRows`: through
+ * a default import of the file, or a `JSON.parse` of its bytes read by path, directly, through a
+ * variable or through a local helper. A textual check: a read that reaches the bytes some other
+ * way is caught only by the round trips.
+ */
+function rawRowReads(file: string): BrowserProjection[] {
+	const source = uncommented(join(root, file));
+	const named = (expression: string) =>
+		(Object.keys(browserProjections) as BrowserProjection[]).find((name) => {
+			const { file: projection, path } = browserProjections[name];
+			return expression.includes(projection) || new RegExp(`\\b${path}\\b`).test(expression);
+		});
+	const read = new Set<BrowserProjection>();
+	const parsed = new Map<string, BrowserProjection>();
+	for (const [, name, specifier] of source.matchAll(/import\s+(\w+)\s+from\s+["']([^"']+)["']/g)) {
+		const projection = named(specifier);
+		if (projection) parsed.set(name, projection);
+	}
+	// Bytes read into a variable, then parsed.
+	const text = new Map<string, BrowserProjection>();
+	for (const [, name, argument] of source.matchAll(
+		/(?:const|let)\s+(\w+)\s*=\s*readFileSync\(([^)]*)\)/g,
+	)) {
+		const projection = named(argument);
+		if (projection) text.set(name, projection);
+	}
+	// What follows a parse: a cast, a closing parenthesis and `.rows` read straight from it.
+	const readsRowsAt = (index: number) => {
+		let rest = source.slice(index);
+		const cast = rest.match(/^\s*as\s+/);
+		if (cast) {
+			const open = rest.search(/[{[(<]/);
+			const close = open >= 0 && open < rest.search(/[;)\n]/) ? closing(rest, open) : -1;
+			rest = rest.slice(close >= 0 ? close + 1 : cast[0].length).replace(/^[\w.[\]<>]*/, "");
+		}
+		return /^\s*\)?\s*\??\.rows\b/.test(rest);
+	};
+	const helpers = new Map<string, boolean>();
+	for (const match of source.matchAll(/JSON\.parse\(/g)) {
+		const open = (match.index ?? 0) + "JSON.parse".length;
+		const close = closing(source, open);
+		const argument = source.slice(open + 1, close).trim();
+		const before = source.slice(0, match.index);
+		const helper = before.match(/(?:const|let)\s+(\w+)\s*=\s*\(([^)]*)\)[^=;]*=>[^;]*$/);
+		const projection = argument.startsWith("readFileSync(") ? named(argument) : text.get(argument);
+		if (!projection) {
+			// A local helper that parses whatever path it is given.
+			if (helper && argument.startsWith("readFileSync("))
+				helpers.set(helper[1], readsRowsAt(close + 1));
+			continue;
+		}
+		if (readsRowsAt(close + 1)) read.add(projection);
+		const assigned = before.match(/(?:const|let)\s+(\w+)\s*=\s*\(?\s*$/);
+		if (assigned) parsed.set(assigned[1], projection);
+	}
+	for (const [helper, returnsRows] of helpers)
+		for (const call of source.matchAll(new RegExp(`\\b${helper}\\(`, "g"))) {
+			const open = (call.index ?? 0) + helper.length;
+			const projection = named(source.slice(open + 1, closing(source, open)));
+			if (!projection) continue;
+			if (returnsRows) read.add(projection);
+			const assigned = source.slice(0, call.index).match(/(?:const|let)\s+(\w+)\s*=\s*$/);
+			if (assigned && !returnsRows) parsed.set(assigned[1], projection);
+		}
+	for (const [name, projection] of parsed)
+		if (new RegExp(`\\b${name}\\s*\\??\\.rows\\b`).test(source)) read.add(projection);
+	return [...read].sort();
+}
+
+/**
+ * Readers of a projection's raw `.rows`, each switched to its reader module's rows by the task
+ * that tabulates that projection (the client trim). Empty, the check guards later projections.
+ */
+const pendingRawReaders: string[] = [
+	"src/lib/shared/image-studio/derived.test.ts image",
+	"src/lib/shared/image-studio/review.test.ts image",
+	"src/lib/shared/media-catalog/eligibility.test.ts image",
+	"src/lib/shared/media-catalog/formats.test.ts formats",
+	"src/lib/shared/media-catalog/largest-output.test.ts image",
+	"src/lib/shared/media-catalog/largest-output.test.ts video",
+	"src/lib/shared/media-catalog/picker.test.ts picker",
+	"scripts/media-catalog/derive.test.ts image",
+	"scripts/media-catalog/follows.test.ts image",
+	"scripts/media-catalog/follows.test.ts video",
+	"scripts/media-catalog/frames-following.test.ts video",
+	"scripts/media-catalog/largest-output.test.ts image",
+	"scripts/media-catalog/queue.test.ts image",
+	"scripts/media-catalog/reference-projections.test.ts video",
+	"scripts/media-catalog/references-closed.test.ts video",
+	"scripts/media-catalog/video-queue.test.ts video",
+	"tests/browser/catalog-picker.spec.ts picker",
+];
+
+test("no file reads a browser projection's rows except through its reader", () => {
+	const readers = new Set(
+		Object.values(browserProjections).map(({ reader }) => `${catalogDirectory}/${reader}`),
+	);
+	const found = sourcesUnder("src", "scripts", "tests/browser")
+		.filter((file) => !readers.has(file))
+		.flatMap((file) => rawRowReads(file).map((projection) => `${file} ${projection}`));
+	expect(found).toEqual(pendingRawReaders);
 });
 
 test("the rows derive whether the formats projection is missing or stale", () => {

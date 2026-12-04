@@ -11,19 +11,24 @@ export type ReviewOnlyRow = {
 	reason: string;
 };
 
-const rows = projection.rows as ReviewOnlyRow[];
+/** Every derived Poyo.ai row the picker lists, in projection order. */
+export const pickerRows = projection.rows as ReviewOnlyRow[];
 
 /** The contract family a derived row belongs to, as the picker groups it. */
 export const reviewOnlyFamily = (media: ReviewOnlyRow["media"]) => `Poyo.ai ${media}`;
 
 /** Derived image rows with any operation that can Queue: text-to-image, edit or both. */
-export const queueImageRows = rows.filter((row) => row.media === "image" && row.queue?.length);
-export const reviewOnlyImageRows = rows.filter(
+export const queueImageRows = pickerRows.filter(
+	(row) => row.media === "image" && row.queue?.length,
+);
+export const reviewOnlyImageRows = pickerRows.filter(
 	(row) => row.media === "image" && !row.queue?.length,
 );
 /** Derived video rows with an operation that can Queue (text-to-video or a frame mode), with the video composer. */
-export const queueVideoRows = rows.filter((row) => row.media === "video" && row.queue?.length);
-export const reviewOnlyVideoRows = rows.filter(
+export const queueVideoRows = pickerRows.filter(
+	(row) => row.media === "video" && row.queue?.length,
+);
+export const reviewOnlyVideoRows = pickerRows.filter(
 	(row) => row.media === "video" && !row.queue?.length,
 );
 /** A queueable derived video row as the picker lists it: its model and its MP4 output. */
