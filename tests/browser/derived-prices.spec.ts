@@ -138,7 +138,7 @@ test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipp
 		).toBeVisible();
 
 		await page.goto(`${studio.origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("recraft-v4.1");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:recraft-v4.1");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A lighthouse at dusk");
 		const imageReview = page.getByRole("region", { name: "Review request" });
 		await imageReview.getByRole("button", { name: "Review request" }).click();
@@ -180,7 +180,7 @@ test("Flare's published reserve quotes as at most its cell, needs no consent, an
 	const studio = await pricedStudio(page, "cached");
 	try {
 		await page.goto(`${studio.origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-2.5-flare");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:gpt-image-2.5-flare");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A lighthouse at dusk");
 		// The composer starts on 1:1 at 4K, its largest tier (G16), quality high.
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
@@ -224,7 +224,7 @@ test("a MiniMax edit with a local file quotes its references at Review, and its 
 	const studio = await pricedStudio(page, "cached");
 	try {
 		await page.goto(`${studio.origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("minimax-h3-image");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:minimax-h3-image");
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 		await page
 			.getByRole("textbox", { name: "Prompt", exact: true })
@@ -284,7 +284,7 @@ test("a priced URL-only edit queues one POST without unknown-price consent and s
 	const studio = await pricedStudio(page, "cached");
 	try {
 		await page.goto(`${studio.origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-2-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-2-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("Put a lamp on the desk");
 		await page.getByText("Use a URL", { exact: true }).first().press("Enter");
 		const field = page.getByRole("textbox", { name: "HTTP or HTTPS URL for reference image 1" });

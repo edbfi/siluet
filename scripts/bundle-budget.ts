@@ -144,12 +144,17 @@ import type { Plugin } from "vite";
  * budget fell to 623 KiB. `poyo-picker.json` then tabled its reasons and operation lists (about
  * 16 KB, was 32 KB): 619,912 bytes the same day, and the budget fell to 608 KiB. A new browser
  * projection uses the same format from its first commit.
+ * G10a's ToAPIs picker rows (38 Review-only image IDs, with their provider and media shared and
+ * their operations and reasons tabled, about 2.9 KB), Poyo.ai's picker stating its provider once,
+ * and one picker group set per provider measured 624,144 bytes on 2026-12-04, 1,552 over it. The
+ * picker reads each field the rows ship (provider and media group them, and Review-only names the
+ * operations and the reason), so nothing was left to trim, and the budget rose to 612 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 608 * 1024;
+export const clientBudgetBytes = 612 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

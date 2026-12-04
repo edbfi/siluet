@@ -10,6 +10,7 @@ import {
 } from "../../src/lib/shared/gallery/limits";
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
 import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import {
@@ -127,7 +128,7 @@ function staticImports(entry: string) {
 
 // Generated projections, matched by pattern so projections added later are covered too.
 const generated = [
-	/^src\/lib\/shared\/media-catalog\/poyo-[^/]*\.json$/,
+	/^src\/lib\/shared\/media-catalog\/(poyo|toapis)-[^/]*\.json$/,
 	/^src\/lib\/server\/providers\/poyo\/queue-schemas\.json$/,
 ];
 const projections = (entry: string) =>
@@ -145,12 +146,13 @@ test("neither the deriver nor the verified options reach a generated projection"
 	expect(projections("scripts/media-catalog/verified.ts")).toEqual([]);
 });
 
-/** The four projections the browser bundles, each with the one module that reads it. */
+/** The projections the browser bundles, each with the one module that reads it. */
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
 	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
 	picker: { file: "poyo-picker.json", reader: "picker.ts", path: "pickerPath" },
+	toapisPicker: { file: "toapis-picker.json", reader: "picker.ts", path: "toapisPickerPath" },
 } as const;
 type BrowserProjection = keyof typeof browserProjections;
 const catalogDirectory = "src/lib/shared/media-catalog";
@@ -626,6 +628,27 @@ test("a representative is matched by model and operation, and an edit key's offe
 	expect(() => crossCheck(rows, checked, [representative(textKey)])).toThrow(
 		"minimax-h3-image disagrees",
 	);
+});
+
+test("a ToAPIs entry of a Poyo.ai ID is neither offered nor cross-checked from Poyo.ai's rows", () => {
+	const toapisKey = {
+		provider: "toapis",
+		model: "minimax-h3-image",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	} as const;
+	expect(derivedOffered(rows, toapisKey)).toEqual({ offered: {} });
+	// A ToAPIs entry that disagrees with the Poyo.ai row of the same ID is not Poyo.ai's to check.
+	const verified = [...optionsOf(rows), { key: toapisKey, offered: { size: { values: ["9:9"] } } }];
+	const toapisRepresentative = {
+		key: toapisKey,
+		classes: [],
+		profile: "fixture",
+		evidence: { d4: "open-absent" },
+	} as const;
+	expect(() =>
+		crossCheck(rows, verified, [...derivedVerifiedOperations, toapisRepresentative]),
+	).not.toThrow();
 });
 
 test("derived rows record constructs, contradictions and unknowns, and nothing queues", () => {

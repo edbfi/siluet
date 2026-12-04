@@ -4,6 +4,7 @@
 import { queueingD4 } from "../../../shared/media-catalog/eligibility";
 import {
 	type FilteringEvidence,
+	type FilteringProvider,
 	queueEvidenceProblem,
 } from "../../../shared/media-catalog/filtering";
 
@@ -44,5 +45,8 @@ export function acceptedBinding(
  * its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
  * closed-absent one.
  */
-export const d4Blocked = (evidence: FilteringEvidence, bound: readonly string[]) =>
-	!queueingD4.includes(evidence.d4) || queueEvidenceProblem(evidence, "poyo", bound) !== null;
+export const d4Blocked = (
+	evidence: FilteringEvidence,
+	bound: readonly string[],
+	provider: FilteringProvider,
+) => !queueingD4.includes(evidence.d4) || queueEvidenceProblem(evidence, provider, bound) !== null;

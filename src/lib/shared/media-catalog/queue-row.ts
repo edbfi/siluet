@@ -42,13 +42,23 @@ export const isVideoQueueOperation = (operation: string): operation is VideoQueu
 /** Every operation a derived Poyo.ai row can be built for. */
 export type QueueOperation = ImageQueueOperation | VideoQueueOperation;
 
+/** ToAPIs' one image route, the one the registry builds for shipped Seedream 5.5. */
+export type ToapisImageRoute = "POST /v1/images/generations";
+
 /** An exact operation key: provider, model ID, route and operation. */
-export type QueueKey<Op extends QueueOperation = QueueOperation> = {
-	readonly provider: "poyo";
-	readonly model: string;
-	readonly route: "POST /api/generate/submit";
-	readonly operation: Op;
-};
+export type QueueKey<Op extends QueueOperation = QueueOperation> =
+	| {
+			readonly provider: "poyo";
+			readonly model: string;
+			readonly route: "POST /api/generate/submit";
+			readonly operation: Op;
+	  }
+	| {
+			readonly provider: "toapis";
+			readonly model: string;
+			readonly route: ToapisImageRoute;
+			readonly operation: Op;
+	  };
 
 /** Whether two operation keys name the same exact operation. */
 export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
@@ -151,8 +161,27 @@ export type QueuePrice = {
 	readonly maximum?: "reserve";
 };
 
+/** The page a ToAPIs row is typed from, as Review names it. */
+export type QueuePage = {
+	readonly url: string;
+	readonly accessed: string;
+	readonly sha256: string;
+};
+
+/**
+ * What bounds a ToAPIs row's output for Save: the page's stated maximum pixels, or the Gallery
+ * statement where the page states none. The quote stays with the server-only descriptor.
+ */
+export type QueueSaveBound =
+	| { readonly mode: "pixels"; readonly maxPixels: number }
+	| { readonly mode: "tier"; readonly statement: "gallery" };
+
 export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly key: QueueKey<Op>;
+	/** A ToAPIs row's page (G10a). */
+	readonly page?: QueuePage;
+	/** A ToAPIs row's Save bound (G10a). */
+	readonly saveBound?: QueueSaveBound;
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.

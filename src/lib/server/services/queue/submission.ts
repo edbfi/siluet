@@ -130,7 +130,8 @@ export async function createSubmissionQueue(
 		};
 	}
 
-	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
+	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
+		d4Blocked(row.d4, bound.d4, row.key.provider);
 	const derivedCredential = (live: DerivedLiveRequest) =>
 		credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model));
 

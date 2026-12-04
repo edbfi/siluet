@@ -56,7 +56,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 
 		await page.goto(`${origin}/image`);
 		const model = page.getByLabel("Model", { exact: true });
-		await model.selectOption("flux-dev");
+		await model.selectOption("poyo:flux-dev");
 		await expect(page.getByText("Poyo.ai image", { exact: true })).toBeVisible();
 		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
 		await prompt.fill("A paper crane on a windowsill");
@@ -116,7 +116,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 		await review.getByRole("tab", { name: "Review" }).click();
 
 		// A declared row says the contract declares the field and binds no disclosure.
-		await model.selectOption("seedream-4.5");
+		await model.selectOption("poyo:seedream-4.5");
 		await expect(prompt).toHaveValue("A paper crane on a windowsill");
 		await expect(fact("Route evidence")).toContainText(
 			"The model contract declares input.enable_safety_checker: false.",
@@ -139,7 +139,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 		await expect(fact("Expected type")).toContainText("The provider's choice.");
 
 		// A Poyo.ai permission refusal refuses one job, keeps the key, and Review shows it.
-		await model.selectOption("flux-schnell");
+		await model.selectOption("poyo:flux-schnell");
 		await review.getByRole("button", { name: "Review request" }).click();
 		const consent = review.getByLabel("I accept the unknown cost of this request.");
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
@@ -161,7 +161,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 			},
 		]);
 		await page.goto(`${origin}/image`);
-		await model.selectOption("flux-schnell");
+		await model.selectOption("poyo:flux-schnell");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("Another crane");
 		await expect(fact("Route evidence")).toContainText(
 			`Poyo.ai refused this model for this key on ${new Date().toISOString().slice(0, 10)}.`,
@@ -240,7 +240,7 @@ test("a Seedream batch does not follow the creator to a derived row, whose Revie
 		await expect(review.getByRole("button", { name: "Queue 2 requests" })).toBeVisible();
 		await review.getByRole("tab", { name: "Review" }).click();
 
-		await page.getByLabel("Model", { exact: true }).selectOption("flux-dev");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:flux-dev");
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 		await expect(review.getByRole("button", { name: "Review request" })).toBeEnabled();
 		await expect(review.getByRole("status")).toHaveText(
@@ -305,7 +305,7 @@ test("once a derived Review is authorised, it shows the wording the server bound
 		const review = page.getByRole("region", { name: "Review request" });
 		const fact = (name: string) =>
 			review.locator("dl > div").filter({ has: page.getByRole("term").getByText(name) });
-		await page.getByLabel("Model", { exact: true }).selectOption("flux-dev");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:flux-dev");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A paper crane");
 		await expect(fact("Contract")).toContainText(samePath);
 		// The server's terms are what Queue binds, so Review shows them over its offline copy.

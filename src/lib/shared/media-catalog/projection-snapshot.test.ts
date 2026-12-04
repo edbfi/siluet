@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { canonicalJson } from "./canonical";
 import { queueRevision, queueRows } from "./image-queue";
-import { pickerRows } from "./picker";
+import { poyoPickerRows } from "./picker";
 import imageProjection from "./poyo-queue.json";
 import videoProjection from "./poyo-video-queue.json";
 import { videoQueueRevision, videoQueueRows } from "./video-queue";
@@ -34,11 +34,22 @@ test("the image queue rows keep today's values and property order", () => {
 	expect(order(queueRows)).toBe("c0d53602ac1ee14f88d5019275af9260b1cc73f2c8607d2cc1e06a1c426a0c16");
 });
 
-test("the picker rows keep today's values and property order", () => {
-	expect(canonical({ rows: pickerRows })).toBe(
+test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
+	// Re-pinned on purpose in G10a T3: `poyo-picker.json` states its one provider as
+	// `shared.provider: "poyo"`, so every expanded row gains `provider` between `operations` and `queue`. No other field moved:
+	// the test below removes it and gets the client trim's pins back.
+	expect(canonical({ rows: poyoPickerRows })).toBe(
+		"a29147aeda144620378dfb4ef8a9a59932f1d8f39021a7b600517f012c2d118e",
+	);
+	expect(order(poyoPickerRows)).toBe(
+		"b92246d70bc4cd66647f052aca932a44c0e310ade66b5eb09edfb1b9b1bb2f5e",
+	);
+});
+
+test("without their provider, Poyo.ai's picker rows match the client trim's pins exactly", () => {
+	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
+	expect(canonical({ rows })).toBe(
 		"c9cce02c6bf3c3306c83286a0394e2f8c2b12d31a6744af8b5dbecb094f06cfd",
 	);
-	expect(order(pickerRows)).toBe(
-		"17ea4729be27450a27752d413a0e49bf2c51a0e3fd67e99fa46f7335b3f404ec",
-	);
+	expect(order(rows)).toBe("17ea4729be27450a27752d413a0e49bf2c51a0e3fd67e99fa46f7335b3f404ec");
 });

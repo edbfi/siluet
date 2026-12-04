@@ -34,7 +34,7 @@ test("an edit-only row queues its edit, and a one-reference row keeps one slot t
 		await page.goto(`${origin}/image`);
 		const model = page.getByLabel("Model", { exact: true });
 		// nano-banana-2-edit has only its edit: no operation choice, and its undocumented limit.
-		await model.selectOption("nano-banana-2-edit");
+		await model.selectOption("poyo:nano-banana-2-edit");
 		await expect(page.getByLabel("Operation", { exact: true })).toHaveCount(0);
 		await expect(page.getByText("Edit with references", { exact: true })).toBeVisible();
 		await expect(references(page)).toContainText(
@@ -53,7 +53,7 @@ test("an edit-only row queues its edit, and a one-reference row keeps one slot t
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 
 		// flux-dev's edit takes exactly one reference: filling it adds no slot.
-		await model.selectOption("flux-dev");
+		await model.selectOption("poyo:flux-dev");
 		const operation = page.getByLabel("Operation", { exact: true });
 		await expect(operation).toHaveValue("reference-image-edit");
 		await expect(references(page)).toContainText("This model takes exactly 1 reference.");
@@ -94,7 +94,7 @@ test("a file Review names the upload's unknown cost without an edit estimate, an
 		const review = page.getByRole("region", { name: "Review request", exact: true });
 		const promptBox = page.getByRole("textbox", { name: "Prompt", exact: true });
 		// A URL edit Poyo.ai refuses for this key: one job, and the key stays.
-		await model.selectOption("nano-banana-2-edit");
+		await model.selectOption("poyo:nano-banana-2-edit");
 		await promptBox.fill(prompt);
 		await chooseUrl(page, 1, signedReference);
 		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
@@ -108,7 +108,7 @@ test("a file Review names the upload's unknown cost without an edit estimate, an
 
 		// A file Review for the same model shows the dated refusal and only the unknown upload cost.
 		await page.goto(`${origin}/image`);
-		await model.selectOption("nano-banana-2-edit");
+		await model.selectOption("poyo:nano-banana-2-edit");
 		await promptBox.fill(prompt);
 		const file = page.getByLabel("Reference image 1", { exact: true });
 		await file.setInputFiles(await markedFile("png"));
@@ -140,14 +140,14 @@ test("bria-rmbg-3.0 is selectable for background removal, and a lost Queue's Ret
 		const review = page.getByRole("region", { name: "Review request", exact: true });
 		// G6 queues it after the acknowledgement: its one operation, one reference slot and an
 		// optional prompt.
-		await model.selectOption("bria-rmbg-3.0");
+		await model.selectOption("poyo:bria-rmbg-3.0");
 		await expect(page.getByText("Remove background", { exact: true })).toBeVisible();
 		await expect(page.getByText(/Queue supports\s+1\s+reference/)).toBeVisible();
 		await expect(page.getByLabel("Reference image 1", { exact: true })).toBeVisible();
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 
 		// A derived file edit whose Queue answer is lost keeps its body for Retry.
-		await model.selectOption("wan-2.7-image");
+		await model.selectOption("poyo:wan-2.7-image");
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const file = page.getByLabel("Reference image 1", { exact: true });

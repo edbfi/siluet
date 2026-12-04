@@ -35,7 +35,7 @@ test("a sideways phone photo on nano-banana-2-edit selects and sends 3:4; an ove
 	test.setTimeout(150_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-2-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-2-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const file = page.getByLabel("Reference image 1", { exact: true });
 		const size = page.getByLabel("Size", { exact: true });

@@ -11,7 +11,12 @@ import {
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
-import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-catalog/eligibility";
+import {
+	manyReferencesClass,
+	poyoAccessNote,
+	secondRoleClass,
+	toapisAccessNote,
+} from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type {
@@ -33,10 +38,19 @@ const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate}
 /** The family's verified representative, named on every derived Review of an untested row. */
 export const samePathSentence = `Same request path as verified Seedream 5.5 on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
 
+/** A ToAPIs row's family sentence: options from its page, named by date and digest (G10a). */
+function toapisSamePath(row: ReviewedRow) {
+	if (!row.page) throw new Error(`ToAPIs ${row.key.model} has no page.`);
+	return `Same request path as verified Seedream 5.5 on ToAPIs. Options from ToAPIs' page read on ${row.page.accessed} (${row.page.sha256.slice(0, 7)}). This model was not tested individually.`;
+}
+
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: ReviewedRow) {
 	const verified = derivedVerifiedOperations.find(
-		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
+		({ key }) =>
+			key.provider === row.key.provider &&
+			key.model === row.key.model &&
+			key.operation === row.key.operation,
 	);
 	if (!verified) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
@@ -156,16 +170,17 @@ export function derivedWording(
 				]
 			: [],
 	);
+	const toapis = row.key.provider === "toapis";
 	return {
-		samePath: verifiedSentence(row) ?? samePathSentence,
-		d4: d4Wording("poyo", row.d4) ?? [],
+		samePath: verifiedSentence(row) ?? (toapis ? toapisSamePath(row) : samePathSentence),
+		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
 		gallery: gallerySentence(row),
-		access: poyoAccessNote,
+		access: toapis ? toapisAccessNote : poyoAccessNote,
 		...(row.references && {
 			edit: {
-				disclosure: editDisclosure("poyo"),
+				disclosure: editDisclosure(row.key.provider),
 				order: orderSentence(row.references),
 				limit: referenceLimitSentence(row.references),
 				...(row.guides && { guides: guidesCaveat }),

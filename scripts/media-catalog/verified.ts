@@ -132,11 +132,13 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
 }
 
 /**
- * What a key verified on the derived path offers, for its own operation, with a video row's
- * frame cells. A row that no longer queues offers none.
+ * What a Poyo.ai key verified on the derived path offers, for its own operation, with a video
+ * row's frame cells. A row that no longer queues offers none.
  */
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
-	const row = rows.find((candidate) => candidate.model === key.model);
+	// The derived rows are Poyo.ai's: a ToAPIs key of the same ID offers nothing from them.
+	const row =
+		key.provider === "poyo" ? rows.find((candidate) => candidate.model === key.model) : undefined;
 	const queued = row && queueRow(row, key.operation);
 	if (!queued || typeof queued === "string") return { offered: {} };
 	// A rectangular key, such as explicit W*H frames, is its offer alone (R1.14).

@@ -51,7 +51,7 @@ async function journey(
 		expect(connected.ok()).toBe(true);
 
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption(model);
+		await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await compose();
 		const review = page.getByRole("region", { name: "Review request" });

@@ -1,6 +1,8 @@
 <script lang="ts">
 import * as styles from "#lib/components/image-studio/image-review-styles.ts";
+import { requestLink } from "#lib/components/image-studio/request-styles.ts";
 import type { ReviewOnlyRow } from "#lib/shared/media-catalog/picker.ts";
+import { css } from "#styled-system/css";
 
 let {
 	row,
@@ -19,6 +21,7 @@ const operationLabel = (operation: string) =>
 			.join(" "),
 	);
 const operations = $derived(row.operations.map(operationLabel).join(", "));
+const providerName = $derived(row.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
 </script>
 
 <!-- A Review-only row offers no Queue and sends no request. -->
@@ -31,7 +34,7 @@ const operations = $derived(row.operations.map(operationLabel).join(", "));
 	<dl class={styles.facts}>
 		<div class={styles.fact}>
 			<dt class={styles.term}>API provider</dt>
-			<dd class={styles.detail}>Poyo.ai</dd>
+			<dd class={styles.detail}>{providerName}</dd>
 		</div>
 		<div class={styles.fact}>
 			<dt class={styles.term}>Model</dt>
@@ -42,4 +45,14 @@ const operations = $derived(row.operations.map(operationLabel).join(", "));
 			<dd class={styles.detail}>{operations}</dd>
 		</div>
 	</dl>
+	<a
+		class={css(requestLink, {
+			display: "inline-flex",
+			alignItems: "center",
+			width: "fit-content",
+			minHeight: "44px",
+		})}
+		href={`/settings/providers?provider=${row.provider}`}
+		>{providerName} connection in Settings</a
+	>
 </section>

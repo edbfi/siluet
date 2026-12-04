@@ -29,7 +29,7 @@ test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one P
 		"completed",
 		async ({ origin, fixtures, restart, assertPrivate }) => {
 			await page.goto(`${origin}/image`);
-			await page.getByLabel("Model", { exact: true }).selectOption("wan-2.7-image");
+			await page.getByLabel("Model", { exact: true }).selectOption("poyo:wan-2.7-image");
 			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 			const review = page.getByRole("region", { name: "Review request", exact: true });

@@ -1893,7 +1893,10 @@ export function crossCheck(
 		// A released operation is declared; a representative verified on the derived path may be any
 		// queueing state, as long as its row's state is the one it was verified with.
 		const derived = operations.find(
-			(entry) => entry.key.model === key.model && entry.key.operation === key.operation,
+			(entry) =>
+				entry.key.provider === key.provider &&
+				entry.key.model === key.model &&
+				entry.key.operation === key.operation,
 		);
 		const expected = derived?.evidence.d4 ?? "declared";
 		if (row.d4.d4 !== expected || !row.operations.includes(key.operation))

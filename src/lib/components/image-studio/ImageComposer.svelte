@@ -3,6 +3,8 @@ import type { Snippet } from "svelte";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamOperation } from "#lib/shared/image-studio/seedream.ts";
 import {
+	type PickerProvider,
+	pickerToken,
 	queueImageRows,
 	reviewOnlyFamily,
 	reviewOnlyImageRows,
@@ -35,7 +37,7 @@ let {
 	previewIndex,
 	previewName,
 }: {
-	/** The selected shipped model or derived row. */
+	/** The selected shipped model's ID, or a derived row's `provider:model` token. */
 	modelId: string;
 	family: string;
 	/** A derived row is selected: it has no request to preview. */
@@ -52,6 +54,13 @@ let {
 	/** The previewed slot's name by role, on an edit whose composer names them. */
 	previewName?: string;
 } = $props();
+// Each provider's derived rows form their own groups, Poyo.ai's first; a provider's Queue group
+// is left out while none of its rows can queue.
+const providers: readonly PickerProvider[] = ["poyo", "toapis"];
+const ofProvider = <Row extends { provider: PickerProvider }>(
+	rows: readonly Row[],
+	provider: PickerProvider,
+) => rows.filter((row) => row.provider === provider);
 let preview: ReturnType<typeof ImageReferencePreview>;
 export function focusPreview() {
 	preview.focus();
@@ -138,17 +147,22 @@ export function focusPreview() {
 							<option value={choice.id}>{choice.label}</option>
 						</optgroup>
 					{/each}
-					<!-- Derived rows with any operation that can Queue (text-to-image or a reference edit), then the Review-only rows. -->
-					<optgroup label={`${reviewOnlyFamily("image")} · Queue`}>
-						{#each queueImageRows as row (row.model)}
-							<option value={row.model}>{row.model}</option>
-						{/each}
-					</optgroup>
-					<optgroup label={reviewOnlyFamily("image")}>
-						{#each reviewOnlyImageRows as row (row.model)}
-							<option value={row.model}>{row.model} (Review only: {row.reason})</option>
-						{/each}
-					</optgroup>
+					<!-- Per provider: derived rows with any operation that can Queue (text-to-image or a reference edit), then the Review-only rows. -->
+					{#each providers as provider (provider)}
+						{@const queued = ofProvider(queueImageRows, provider)}
+						{#if queued.length}
+							<optgroup label={`${reviewOnlyFamily("image", provider)} · Queue`}>
+								{#each queued as row (pickerToken(row))}
+									<option value={pickerToken(row)}>{row.model}</option>
+								{/each}
+							</optgroup>
+						{/if}
+						<optgroup label={reviewOnlyFamily("image", provider)}>
+							{#each ofProvider(reviewOnlyImageRows, provider) as row (pickerToken(row))}
+								<option value={pickerToken(row)}>{row.model} (Review only: {row.reason})</option>
+							{/each}
+						</optgroup>
+					{/each}
 				</select>
 			</div>
 

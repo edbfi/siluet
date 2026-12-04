@@ -31,7 +31,7 @@ async function chooseUrl(page: Page, slot: number, value: string) {
 	await field.press("Enter");
 }
 async function editWith(page: Page, model: string) {
-	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 	const operation = page.getByLabel("Operation", { exact: true });
 	if (await operation.count()) await operation.selectOption("reference-image-edit");
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
@@ -115,7 +115,7 @@ test("eleven local files name the upload limit and offer no Queue, even disconne
 		await page.getByRole("link", { name: "Jobs", exact: true }).click();
 		await expect(page).toHaveURL(/\/jobs/);
 		await page.getByRole("link", { name: "Image Studio", exact: true }).click();
-		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("minimax-h3-image");
+		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("poyo:minimax-h3-image");
 		await expect(slots(page)).toHaveCount(14);
 		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
 		await expect(review.getByRole("status")).toContainText(uploadLimit(2));
@@ -170,7 +170,7 @@ test("Ideogram's source image and reference images compose in two groups named b
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
 		const sent = reviewsAndQueues(page);
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await expect(sourceGroup(page)).toBeVisible();
 		await expect(guideGroup(page)).toContainText("Reference images guide the style or content.");
@@ -233,7 +233,7 @@ test("Ideogram's source image and reference images compose in two groups named b
 		await page.getByRole("link", { name: "Jobs", exact: true }).click();
 		await expect(page).toHaveURL(/\/jobs/);
 		await page.getByRole("link", { name: "Image Studio", exact: true }).click();
-		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("ideogram-v4.6-edit");
+		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("poyo:ideogram-v4.6-edit");
 		await expect(letter(sourceGroup(page), "Reference A")).toBeVisible();
 		await expect(letter(guideGroup(page), "Reference C")).toBeVisible();
 		await expect(
@@ -252,7 +252,7 @@ test("a local source and a rotated local guide: role names in preview, disclosur
 	page.setDefaultTimeout(20_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const source = page.getByLabel("Source image", { exact: true });
 		const guide = page.getByLabel("Reference image 1", { exact: true });
@@ -359,7 +359,7 @@ test("a guide Siluet cannot stage keeps the draft out of Queue, like a reference
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
 		const sent = reviewsAndQueues(page);
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await useUrl(sourceGroup(page), "source image", link(1));
 		const webp = await sharp({
@@ -482,7 +482,7 @@ test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs 
 		"completed",
 		async ({ origin, fixtures, restart, newSession, assertPrivate }) => {
 			await page.goto(`${origin}/image`);
-			await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+			await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 			await useUrl(sourceGroup(page), "source image", link(1));
 			const guide = page.getByLabel("Reference image 1", { exact: true });

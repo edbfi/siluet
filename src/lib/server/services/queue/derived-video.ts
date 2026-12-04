@@ -322,7 +322,7 @@ export async function createDerivedVideoQueue(
 		if (!resolved) return invalid;
 		const { row, body, frames, references } = resolved;
 		const bound = wording(row, body.input);
-		if (d4Blocked(row.d4, bound.d4)) return invalid;
+		if (d4Blocked(row.d4, bound.d4, row.key.provider)) return invalid;
 		const { record } = await access.current("poyo");
 		const time = now();
 		const { blockers, digest, quote, requiresConsent } = terms(
@@ -368,7 +368,7 @@ export async function createDerivedVideoQueue(
 		if (!resolved) return stale;
 		const { row, body, references } = resolved;
 		const bound = wording(row, body.input);
-		if (d4Blocked(row.d4, bound.d4)) return invalid;
+		if (d4Blocked(row.d4, bound.d4, row.key.provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		const context = await access.current("poyo");

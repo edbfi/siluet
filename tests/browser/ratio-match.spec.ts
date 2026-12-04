@@ -18,7 +18,7 @@ async function sized(width: number, height: number) {
 
 async function openEdit(page: Page, origin: string, model: string) {
 	await page.goto(`${origin}/image`);
-	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 	const operation = page.getByLabel("Operation", { exact: true });
 	if (await operation.count()) await operation.selectOption("reference-image-edit");
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
@@ -168,7 +168,7 @@ test("a reorder that puts a link first returns to the preselect, and a file back
 		await expect(page.getByText(linkLine)).toHaveCount(0);
 		// Switching models starts over at default: a fresh row matches its own reference 1.
 		await size.selectOption("16:9");
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-pro-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
 		await attach(page, 3000, 2000);
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("3:2");
@@ -241,7 +241,7 @@ test("switching models clears the match announcement", async ({ page }) => {
 		await expect(status(page)).toHaveText(
 			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
 		);
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-pro-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
 		await expect(status(page)).toHaveText("");
 	});
@@ -251,7 +251,7 @@ test("switching operation keeps keyboard focus on Operation (WCAG 3.2.2)", async
 	test.setTimeout(120_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-1.5");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:gpt-image-1.5");
 		const operation = page.getByLabel("Operation", { exact: true });
 		await operation.focus();
 		await operation.selectOption("reference-image-edit");

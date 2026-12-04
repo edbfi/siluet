@@ -1,5 +1,5 @@
-// The browser's picker projection of the derived Poyo.ai rows: each row's exact ID, media,
-// operations and the one plain reason it is Review-only. `bun run catalog:derive` writes it
+// The browser's picker projection of the derived Poyo.ai rows: each row's provider, exact ID,
+// media, operations and the one plain reason it is Review-only. `bun run catalog:derive` writes it
 // beside poyo-rows.json, in the compact format of projection-tables.ts, so the client never ships
 // the whole rows file.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
@@ -131,6 +131,7 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 			.map(({ key }) => key.operation);
 		return [
 			{
+				provider: "poyo" as const,
 				model: row.model,
 				media: row.media as ReviewOnlyRow["media"],
 				operations,
@@ -148,10 +149,16 @@ export function pickerRows(rows = deriveRows()): ReviewOnlyRow[] {
 
 /**
  * Canonical compact JSON, with the one final newline the repository's hooks expect, in the compact
- * format (projection-tables.ts): each repeated reason and operation once in its table.
+ * format (projection-tables.ts): the one provider shared, each repeated reason and operation once
+ * in its table.
  */
 export function renderPicker(rows?: DerivedRow[]) {
-	return `${canonicalJson(tabulate(pickerRows(rows), { tables: ["operations", "queue", "reason"] }))}\n`;
+	return `${canonicalJson(
+		tabulate(pickerRows(rows), {
+			shared: { provider: "poyo" },
+			tables: ["operations", "queue", "reason"],
+		}),
+	)}\n`;
 }
 
 export const pickerPath = new URL(

@@ -42,7 +42,13 @@ import {
 	validateZImageDraft,
 } from "#lib/shared/image-studio/z-image.ts";
 import { queueRowFor } from "#lib/shared/media-catalog/image-queue.ts";
-import { reviewOnlyFamily, reviewOnlyImageRows } from "#lib/shared/media-catalog/picker.ts";
+import {
+	type PickerProvider,
+	parsePickerToken,
+	pickerToken,
+	reviewOnlyFamily,
+	reviewOnlyImageRows,
+} from "#lib/shared/media-catalog/picker.ts";
 import type { ImageQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import {
@@ -116,16 +122,27 @@ let previewIndex = $state(0);
 // Review stay mounted, hidden, so a lost Queue's Retry and any file check survive.
 let reviewOnly = $state.raw<(typeof reviewOnlyImageRows)[number] | null>(null);
 let pending = $state<"review" | "queue" | null>(null);
-// A Queue-eligible derived row for one operation, by its exact model ID.
-const queueRow = (model: string, operation: ImageQueueOperation = "text-to-image") =>
-	queueRowFor({ provider: "poyo", model, route: "POST /api/generate/submit", operation });
+// A Queue-eligible derived row for one operation, by its provider and exact model ID.
+const queueRow = (
+	provider: PickerProvider,
+	model: string,
+	operation: ImageQueueOperation = "text-to-image",
+) =>
+	queueRowFor(
+		provider === "poyo"
+			? { provider, model, route: "POST /api/generate/submit", operation }
+			: { provider, model, route: "POST /v1/images/generations", operation },
+	);
 const derivedOperations: readonly ImageQueueOperation[] = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
 ];
+// The picker's value: a released model's ID, or a derived row's `provider:model` token.
 const composerModel = $derived(
-	composer.model === "derived" ? composer.request.model : composer.model,
+	composer.model === "derived"
+		? pickerToken({ provider: composer.provider, model: composer.request.model })
+		: composer.model,
 );
 /** Whether the composer is editing with references, whatever its model. */
 const editing = $derived(
@@ -137,6 +154,7 @@ const editing = $derived(
 function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: string) {
 	return {
 		model: "derived" as const,
+		provider: row.key.provider,
 		request: createDerivedDraft(row, prompt),
 		references: row.guides ? createGuideDraft() : createReferenceDraft(),
 		sources: [],
@@ -144,16 +162,20 @@ function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: 
 	};
 }
 function switchModel(id: string) {
-	reviewOnly = reviewOnlyImageRows.find((row) => row.model === id) ?? null;
+	reviewOnly = reviewOnlyImageRows.find((row) => pickerToken(row) === id) ?? null;
 	if (reviewOnly) return;
 	const { prompt } = composer.request;
 	const operation = editing ? "edit" : "generate";
 	if (id === composerModel) return;
 	// The same kind of request where the model offers it, else the model's first.
 	const preferred = editing ? "reference-image-edit" : "text-to-image";
+	const derived = parsePickerToken(id);
 	const eligible =
-		queueRow(id, preferred) ??
-		derivedOperations.map((candidate) => queueRow(id, candidate)).find((row) => !!row);
+		derived &&
+		(queueRow(derived.provider, derived.model, preferred) ??
+			derivedOperations
+				.map((candidate) => queueRow(derived.provider, derived.model, candidate))
+				.find((row) => !!row));
 	ratioSource = "default";
 	composer = eligible
 		? derivedComposer(eligible, prompt)
@@ -168,7 +190,7 @@ function switchModel(id: string) {
 }
 function switchOperation(operation: ImageQueueOperation) {
 	if (composer.model !== "derived") return;
-	const row = queueRow(composer.request.model, operation);
+	const row = queueRow(composer.provider, composer.request.model, operation);
 	if (!row || row.key.operation === composer.request.operation) return;
 	composer = derivedComposer(row, composer.request.prompt);
 	ratioSource = "default";
@@ -184,13 +206,14 @@ async function chooseOperation(operation: ImageQueueOperation) {
 }
 const derivedRow = $derived(
 	composer.model === "derived"
-		? queueRow(composer.request.model, composer.request.operation)
+		? queueRow(composer.provider, composer.request.model, composer.request.operation)
 		: null,
 );
 const derivedOffered = $derived.by(() => {
 	if (composer.model !== "derived") return [];
+	const { provider } = composer;
 	const { model } = composer.request;
-	return derivedOperations.filter((operation) => !!queueRow(model, operation));
+	return derivedOperations.filter((operation) => !!queueRow(provider, model, operation));
 });
 // The derived draft as signed: each reference and guide a public URL, or a file slot by position.
 const derivedDraft = $derived.by((): DerivedDraft | null => {
@@ -313,10 +336,12 @@ $effect(() => {
 <svelte:head><title>Image Studio · Siluet</title></svelte:head>
 <ImageComposer
 	bind:this={shell}
-	modelId={reviewOnly?.model ?? composerModel}
-	family={reviewOnly || composer.model === "derived"
-		? reviewOnlyFamily("image")
-		: (composer.model === "z-image" ? zImageModel : seedreamModel).family}
+	modelId={reviewOnly ? pickerToken(reviewOnly) : composerModel}
+	family={reviewOnly
+		? reviewOnlyFamily("image", reviewOnly.provider)
+		: composer.model === "derived"
+			? reviewOnlyFamily("image", composer.provider)
+			: (composer.model === "z-image" ? zImageModel : seedreamModel).family}
 	reviewOnly={!!reviewOnly}
 	locked={!!pending}
 	onModel={switchModel}
@@ -378,7 +403,7 @@ $effect(() => {
 		{/if}
 		<div class={setAside} hidden={!!reviewOnly}>
 			<ImageReview
-				modelId={composerModel}
+				modelId={composer.model === "derived" ? composer.request.model : composer.model}
 				connected={composer.model === "seedream-5.5"
 					? !!composer.request.provider
 					: data.zImageConnected}

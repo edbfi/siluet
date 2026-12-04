@@ -165,7 +165,8 @@ const filteringBlocked = (live: FileRequest) =>
  * binds its row's D4 wording: the disclosure of an open-absent row, the acknowledgement of a
  * closed-absent one.
  */
-const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) => d4Blocked(row.d4, bound.d4);
+const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
+	d4Blocked(row.d4, bound.d4, row.key.provider);
 
 /**
  * Each slot as the request template types it: a public URL, or a staged image to upload. A draft
@@ -570,7 +571,7 @@ export async function createFileQueue(
 		if (!resolved) return stale();
 		const { row, body } = resolved;
 		if (!row.localFrames) return unqualifiedLocalFrames;
-		if (d4Blocked(row.d4, videoWording(row, body.input).d4)) return invalid;
+		if (d4Blocked(row.d4, videoWording(row, body.input).d4, row.key.provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
 		if (shapeTier(row, body.input, live) === "invalid") return invalid;
@@ -634,7 +635,7 @@ export async function createFileQueue(
 		if (tooLarge) return tooLarge;
 		const tier = shapeTier(row, body.input, live);
 		if (tier === "invalid") return invalid;
-		if (d4Blocked(row.d4, videoWording(row, body.input).d4)) return invalid;
+		if (d4Blocked(row.d4, videoWording(row, body.input).d4, row.key.provider)) return invalid;
 		const [{ record, saved }, feeds, setting] = await Promise.all([
 			poyoRecord(),
 			loadFeeds(now()),

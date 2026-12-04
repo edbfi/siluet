@@ -69,7 +69,7 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 	try {
 		await page.goto(`${studio.origin}/image`);
 		const model = page.getByLabel("Model", { exact: true });
-		await model.selectOption("kling-4.0-image");
+		await model.selectOption("poyo:kling-4.0-image");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("8K");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
@@ -87,7 +87,7 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 		});
 
 		await page.goto(`${studio.origin}/image`);
-		await model.selectOption("gpt-image-2");
+		await model.selectOption("poyo:gpt-image-2");
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("4K");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("16:9");
 		await page.getByLabel("Size", { exact: true }).selectOption("1:1");

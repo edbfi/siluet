@@ -40,12 +40,12 @@ test("a client bundle over its budget fails the build; the server bundle is not 
 });
 
 test("the derived rows would exceed the client budget, which the build enforces", () => {
-	expect(clientBudgetBytes).toBe(622_592);
+	expect(clientBudgetBytes).toBe(626_688);
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);
-	// The client trim's measured client bundle (619,912 bytes) cannot also carry every derived row.
-	expect(619_912 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
+	// G10a T3's measured client bundle (624,144 bytes) cannot also carry every derived row.
+	expect(624_144 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
 	expect(readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8")).toContain(
 		"clientBudget()",
 	);

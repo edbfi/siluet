@@ -3,6 +3,7 @@ import type { DerivedDraft } from "#lib/shared/image-studio/derived.ts";
 import type { SeedreamReference } from "#lib/shared/image-studio/references.ts";
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
 import type { ZImageDraft } from "#lib/shared/image-studio/z-image.ts";
+import type { PickerProvider } from "#lib/shared/media-catalog/picker.ts";
 import type { RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 
 export type ReferenceSlotDraft = { key: number; identity: number; privateName: string };
@@ -20,11 +21,13 @@ export type ComposerDraft =
 	| { model: "seedream-5.5"; request: SeedreamDraft; references: ReferenceDraft }
 	| { model: "z-image"; request: ZImageDraft; privateName: string }
 	/**
-	 * A Queue-eligible derived row; `request.model` names its exact ID. An edit's references are
-	 * kept as chosen, with their files, and signed into `request.references` by position.
+	 * A Queue-eligible derived row; `provider` and `request.model` name its exact key. An edit's
+	 * references are kept as chosen, with their files, and signed into `request.references` by
+	 * position.
 	 */
 	| {
 			model: "derived";
+			provider: PickerProvider;
 			request: DerivedDraft;
 			references: ReferenceDraft;
 			sources: SeedreamReference[];
