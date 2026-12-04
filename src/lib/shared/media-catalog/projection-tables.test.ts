@@ -143,8 +143,11 @@ describe("tabulate", () => {
 	});
 
 	test("it throws on any row the reader could not restore exactly", () => {
-		// One home per property.
+		// One home per property, with or without rows.
 		expect(() => tabulate(rows, { shared: { prompt: {} }, tables: ["prompt"] })).toThrow(
+			"prompt is both shared and tabled.",
+		);
+		expect(() => tabulate([], { shared: { prompt: {} }, tables: ["prompt"] })).toThrow(
 			"prompt is both shared and tabled.",
 		);
 		// A row without a shared property would gain it.

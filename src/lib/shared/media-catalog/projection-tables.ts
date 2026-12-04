@@ -89,6 +89,8 @@ export function tabulate(
 	{ shared = {}, tables = [] }: { shared?: Plain; tables?: readonly string[] } = {},
 ): Tabulated {
 	checkValue(shared, "shared");
+	for (const key of tables)
+		if (Object.hasOwn(shared, key)) throw new Error(`${key} is both shared and tabled.`);
 	const entries = new Map(tables.map((key) => [key, new Map<string, number>()]));
 	const written: Record<string, unknown[]> = Object.fromEntries(tables.map((key) => [key, []]));
 	const indexOf = (key: string, value: unknown) => {
@@ -101,10 +103,8 @@ export function tabulate(
 		const row = original as Plain;
 		checkValue(row, `rows[${index}]`);
 		const out: Plain = {};
-		for (const key of Object.keys(shared)) {
-			if (entries.has(key)) throw new Error(`${key} is both shared and tabled.`);
+		for (const key of Object.keys(shared))
 			if (!Object.hasOwn(row, key)) throw new Error(`rows[${index}] has no shared ${key}.`);
-		}
 		for (const [key, value] of Object.entries(row)) {
 			const base = shared[key];
 			if (entries.has(key))
