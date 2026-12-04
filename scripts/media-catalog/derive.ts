@@ -1165,24 +1165,30 @@ export function deriveRow(
 
 /**
  * Whether an example request sends non-empty media on a wire and an explicit `W:H` `aspect_ratio`,
- * in JSON or YAML, and names only the record's own model (G8b, rule (b)).
+ * in JSON or YAML, and names only the record's own model, each on the excerpt's one line for it
+ * (G8b, rule (b)).
  */
-function exampleSends(text: string, wire: "image_urls" | "reference_image_urls", model: string) {
+function exampleSends(excerpt: string, wire: "image_urls" | "reference_image_urls", model: string) {
+	const text = excerpt.replace(/\r\n/g, "\n");
+	const lines = text.split("\n");
+	// The wire, `aspect_ratio` and `model` each appear on exactly one line of the excerpt, so
+	// another block or prose cannot lend the example its media, its ratio or its model.
+	const once = (key: RegExp) => lines.filter((line) => key.test(line)).length === 1;
 	const media =
-		new RegExp(`"${wire}": \\[\\s*"`).test(text) ||
-		new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text);
+		once(new RegExp(`(^|[^\\w])${wire}\\b`)) &&
+		(new RegExp(`(^|\\n)\\s*"${wire}": \\[\\s*"`).test(text) ||
+			new RegExp(`(^|\\n)\\s*${wire}:\\n\\s+- \\S`).test(text));
 	// An explicit `W:H` ratio only: `auto` or `adaptive` leaves the output shape to the provider.
-	// The excerpt must mention `aspect_ratio` on exactly one line, and that line must be the
-	// example's own key and value, so another block or prose cannot lend a ratio to an `auto` one.
-	const lines = text.split(/\r?\n/).filter((line) => line.includes("aspect_ratio"));
+	// In YAML only a `#` after whitespace starts a comment; `9:16#x` is one plain string.
+	const ratioLines = lines.filter((line) => line.includes("aspect_ratio"));
 	const ratio =
-		lines.length === 1 &&
-		(/^\s*"aspect_ratio": "[1-9]\d*:[1-9]\d*",?[ \t]*$/.test(lines[0]) ||
-			/^\s*aspect_ratio: (['"]?)[1-9]\d*:[1-9]\d*\1[ \t]*(#.*)?$/.test(lines[0]));
+		ratioLines.length === 1 &&
+		(/^\s*"aspect_ratio": "[1-9]\d*:[1-9]\d*",?[ \t]*$/.test(ratioLines[0]) ||
+			/^\s*aspect_ratio: (['"]?)[1-9]\d*:[1-9]\d*\1(?:[ \t]+#.*|[ \t]*)$/.test(ratioLines[0]));
 	const named = [...text.matchAll(/(?:"model": "|(?:^|\n)\s*model: )([^"\n]+)/g)].map((match) =>
 		match[1].trim(),
 	);
-	return media && ratio && named.length > 0 && named.every((name) => name === model);
+	return media && ratio && named.length === 1 && named[0] === model;
 }
 
 /** A reference mode's prose must name reference mode (G8b, rule (a)). */

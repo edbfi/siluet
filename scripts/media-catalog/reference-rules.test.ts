@@ -199,6 +199,40 @@ describe("reference-mode ratio records (decision 6)", () => {
 				"aspect_ratio: 9:16 or adaptive",
 			);
 			expect(binds(fastExample, tail)).toBe(false);
+			// YAML reads `9:16#x` as one plain string; only a `#` after whitespace starts a comment.
+			for (const form of ["9:16#x", "'9:16'#x"])
+				expect([
+					form,
+					binds(
+						fastExample,
+						recorded(fastExample).replace(/aspect_ratio: '9:16'/, `aspect_ratio: ${form}`),
+					),
+				]).toEqual([form, false]);
+		});
+
+		test("the example's own media and model decide: another block or prose cannot lend them", () => {
+			const binds = (record: ExplicitRatio, text: string) =>
+				frameRecordBinds(record, true, rows, withText(record, text));
+			const bare = recorded(geminiExample).replace(/"reference_image_urls": \[[\s\S]*?\],?\n/, "");
+			expect(bare).not.toContain("reference_image_urls");
+			for (const extra of [
+				'\nAlso send "reference_image_urls": ["https://example.com/a.png"].',
+				`\n\`\`\`json\n{\n  "model": "${geminiExample.model}",\n  "reference_image_urls": ["https://example.com/a.png"]\n}\n\`\`\``,
+			])
+				expect([extra, binds(geminiExample, bare + extra)]).toEqual([extra, false]);
+			// A second block naming the same model is a second example, not this one.
+			const twice = `${recorded(geminiExample)}\n"model": "${geminiExample.model}"\n`;
+			expect(binds(geminiExample, twice)).toBe(false);
+		});
+
+		test("Windows line endings read as the same excerpt, in JSON and YAML", () => {
+			const binds = (record: ExplicitRatio, text: string) =>
+				frameRecordBinds(record, true, rows, withText(record, text));
+			for (const record of [geminiExample, fastExample])
+				expect([record.model, binds(record, recorded(record).replace(/\n/g, "\r\n"))]).toEqual([
+					record.model,
+					true,
+				]);
 		});
 
 		test("every bound rule (b) excerpt has exactly one aspect_ratio line", () => {
