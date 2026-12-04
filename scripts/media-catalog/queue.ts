@@ -85,12 +85,13 @@ export function queueProjection(rows: DerivedRow[] = deriveRows(), largest = tru
 }
 
 /**
- * The browser's image queue rows, whole: without their contract digests, which only the server
- * reads (`image-contracts.json`), and the output fields the browser never reads.
+ * A queue projection's image rows as the browser reads them, whole: without their contract
+ * digests, which only the server reads (`image-contracts.json`), and the output fields the
+ * browser never reads.
  */
-export function shippedImageRows(rows?: DerivedRow[]): ImageQueueRow[] {
-	return queueProjection(rows)
-		.rows.filter((row) => !video(row))
+export function shippedImageRowsOf({ rows }: { rows: readonly BuiltQueueRow[] }): ImageQueueRow[] {
+	return rows
+		.filter((row) => !video(row))
 		.map((row) => {
 			const {
 				contract: _contract,
@@ -109,8 +110,9 @@ export function shippedImageRows(rows?: DerivedRow[]): ImageQueueRow[] {
  * once, and each repeated value once in its table.
  */
 export function renderQueue(rows?: DerivedRow[]) {
-	const { revision, publishedAt } = queueProjection(rows);
-	const tabulated = tabulate(shippedImageRows(rows), {
+	const projection = queueProjection(rows);
+	const { revision, publishedAt } = projection;
+	const tabulated = tabulate(shippedImageRowsOf(projection), {
 		shared: { count: 1, key: sharedKey },
 		tables: ["basis", "combinations", "d4", "fields", "price", "prompt", "references"],
 	});

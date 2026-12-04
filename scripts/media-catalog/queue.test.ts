@@ -25,7 +25,7 @@ import {
 	renderImageContracts,
 	renderQueue,
 	renderQueueSchemas,
-	shippedImageRows,
+	shippedImageRowsOf,
 } from "./queue";
 import { priceBinding, rowSchemas } from "./queue-build";
 import record from "./sources/sources.json";
@@ -107,8 +107,8 @@ test("the shipped rows leave out the schema digests, the order quote, the contra
 	for (const entry of expandRows<ImageQueueRow>({ ...file, shared: {} }))
 		expect(Object.keys(entry.key)).toEqual(["model", "operation"]);
 	const shipped = expandRows<Record<string, unknown>>(file);
-	expect(shipped).toStrictEqual(shippedImageRows(rows));
-	expect(JSON.stringify(shipped)).toBe(canonicalJson(shippedImageRows(rows)));
+	expect(shipped).toStrictEqual(shippedImageRowsOf(projected));
+	expect(JSON.stringify(shipped)).toBe(canonicalJson(shippedImageRowsOf(projected)));
 	expect(shipped).toHaveLength(projection.rows.length);
 	for (const [index, built] of projection.rows.entries()) {
 		// The browser reads none of `formats`, `gallery` or `expected`: Review takes the format from

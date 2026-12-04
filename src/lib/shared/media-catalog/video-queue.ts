@@ -1,7 +1,8 @@
 // The browser's reader of the derived Poyo.ai text-to-video rows (poyo-video-queue.json, in the
-// compact format of projection-tables.ts): only what the composer reads. The server reads the whole rows from its own projection
-// (`providers/poyo/video-queue.json`), whose contract digests the deriver took before this one was
-// stripped. The deriver never imports it. H3 Max keeps its registry descriptor.
+// compact format of projection-tables.ts): only what the composer reads. The server reads the
+// whole rows from its own projection (`providers/poyo/video-queue.json`), whose contract digests
+// the deriver took before this one was stripped. The deriver never imports it. H3 Max keeps its
+// registry descriptor.
 import type { OfferedCells } from "../video-studio/cells";
 import type { FrameSlot } from "./frame-roles";
 import projection from "./poyo-video-queue.json";
