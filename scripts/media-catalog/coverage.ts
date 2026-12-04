@@ -11,6 +11,8 @@ import {
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
+import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
+import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
 import { referenceOperations } from "../../src/lib/shared/video-studio/poyo-references";
 import { assignment, type Key, p3, q } from "./assignment";
@@ -635,23 +637,57 @@ export function inputObligations(
 	return items;
 }
 
+/**
+ * The item a ToAPIs page's verdict gives one key: provider-unsupported with the page's line as
+ * evidence, unknown with its question, or pending with what its slice still needs. A verdict
+ * without its line and quote carries no evidence, so it blocks the tag.
+ */
+function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | undefined {
+	const verdict = page.verdicts?.[key.operation];
+	if (!verdict) return undefined;
+	if (verdict.state === "unsupported")
+		return {
+			...key,
+			slice,
+			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs retired the ID",
+			...(verdict.line !== undefined &&
+				verdict.quote !== undefined && {
+					evidence: `${page.url}.md (sha256 ${page.markdownSha256}) line ${verdict.line}, observed ${verdict.observedOn}: "${verdict.quote}"`,
+				}),
+		};
+	if (verdict.state === "unknown")
+		return { ...key, slice, state: "unknown", reason: verdict.reason, question: verdict.question };
+	return { ...key, slice, state: "pending", reason: `${slice}; ${verdict.reason}` };
+}
+
 export function coverage({
 	rows = deriveRows(),
 	offered = verifiedOptions(rows),
 	contract = contractOptions(rows),
 	qualified = qualifiedClasses(),
+	pages = toapisPages,
 }: {
 	rows?: DerivedRow[];
 	/** The image family's qualified classes; tests stand in for a registration. */
 	qualified?: readonly string[];
 	offered?: readonly VerifiedOptions[];
 	contract?: readonly VerifiedOptions[];
+	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
+	pages?: readonly ToapisPage[];
 } = {}) {
 	const derived = new Map(rows.map((row) => [row.model, row]));
+	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
 	const items: CoverageItem[] = [];
 	for (const key of expandKeys()) {
 		const row = key.provider === "poyo" ? derived.get(key.model) : undefined;
 		const slice = assignment(key, row?.d4.d4);
+		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
+		const verdict = page && !key.verified && verdictItem(key, slice, page);
+		if (verdict) {
+			items.push(verdict);
+			continue;
+		}
 		const eligible = key.verified ? undefined : contract.find((entry) => sameKey(entry.key, key));
 		// A G7 key left Review-only only by its frame, Save or output hold is unknown with question 11.
 		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
@@ -78,7 +79,8 @@ const upstreamFiles = (): Files => ({
 	}),
 	"openapi/api-manual/two.json": spec(["fixture-video"], { prompt: { type: "string" } }),
 	[mirrorPath(pages.rest)]: "# Fixture image\n\nNo prompt limit is stated.\n",
-	[mirrorPath(pages.descriptor)]: "# Fixture ToAPIs image\n",
+	[mirrorPath(pages.descriptor)]:
+		"# Fixture ToAPIs image\n\nUse the [status endpoint](/docs/en/api-reference/tasks/image-status).\n",
 	[mirrorPath(pages.list)]: "# List Models\n",
 	[mirrorPath(pages.catalog)]: "# Public Model Catalog\n\n- fixture\n",
 	[mirrorPath(pages.index)]: "# ToAPIs\n",
@@ -116,6 +118,7 @@ function fixtureBaseline(files = upstreamFiles()): Baseline {
 			url: pages.descriptor,
 			sha256: sha256(files[mirrorPath(pages.descriptor)]),
 			note: "fixture descriptor",
+			status: { names: [], links: [3] },
 		},
 		{
 			kind: "toapis-model-list",
@@ -338,6 +341,25 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 	}
 });
 
+test("a ToAPIs descriptor page must still name or link the status route where its stub records it", () => {
+	const files = upstreamFiles();
+	const baseline = fixtureBaseline(files);
+	const moved = baseline.pages.map((page) =>
+		page.kind === "toapis-descriptor" ? { ...page, status: { names: [], links: [5] } } : page,
+	);
+	// The hash is unchanged, so only the status route reads differently from the record.
+	const result = drift({ ...baseline, pages: moved }, reader(files));
+	expect(result.findings).toEqual([
+		{
+			source: "ToAPIs descriptor page",
+			change: "changed",
+			subject: pages.descriptor,
+			detail:
+				"status route: names lines none, links lines 3; recorded names lines none, links lines 5",
+		},
+	]);
+});
+
 test("a source that could not be fetched fails rather than passing unseen", () => {
 	for (const missing of [
 		"capability-catalog.json",
@@ -532,7 +554,17 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md",
 			sha256: "baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
 		},
+		...toapisPages.map((page) => ({
+			kind: "toapis-descriptor" as const,
+			url: `${page.url}.md`,
+			sha256: page.markdownSha256,
+		})),
 	]);
+	// A stub's recorded status-route lines travel with its watched page.
+	expect(baseline.pages.find((page) => page.url === `${toapisPages[0].url}.md`)?.status).toEqual({
+		names: [],
+		links: [],
+	});
 	for (const page of baseline.pages) expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);
 	expect(sha256(baseline.catalog)).toBe(record.catalog.projectionSha256);
 	expect(sha256(baseline.openapi)).toBe(record.openapi.projectionSha256);

@@ -8,6 +8,8 @@ import {
 	secondRoleClass,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { reviewedOverrides } from "../../src/lib/shared/media-catalog/rules";
+import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
+import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
 	assignment,
 	type CoverageItem,
@@ -134,11 +136,15 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(shipped.map((key) => `${key.provider} ${key.model} ${key.operation}`).sort()).toEqual(
 		supportKeys.sort(),
 	);
-	// Nothing is provider-unsupported yet, so every key and option without a verified or
-	// contract-covered path blocks the tag.
+	// Every key and option without a verified or contract-covered path blocks the tag, except a
+	// provider-unsupported pair with evidence: the retired ToAPIs VIP IDs' four keys (G10a D13).
 	const unblocked = result.items.filter(
-		(item) => item.state === "verified" || item.state === "contract-covered",
+		(item) =>
+			item.state === "verified" ||
+			item.state === "contract-covered" ||
+			(item.state === "unsupported" && !!item.evidence),
 	).length;
+	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(4);
 	expect(result.tagBlocking).toBe(result.items.length - unblocked);
 	expect(result.blocking.unknownWithoutQuestion).toBe(0);
 	expect(result.blocking.unsupportedWithoutEvidence).toBe(0);
@@ -213,6 +219,12 @@ test("the tag-blocking count matches the ledger", () => {
 			),
 			["qwen-image-2.1", "reference-image-edit", 9],
 			["seedream-5.0-flash-edit", "reference-image-edit", 9],
+			// G10a: ToAPIs pages that neither name nor link the status route (question 2).
+			...["gpt-4o-image", "gpt-image-2", "gpt-image-2-official", "gpt-image-2-vip"].map((model) => [
+				model,
+				"text-to-image",
+				2,
+			]),
 			// G7: text-to-video keys held only by an undocumented frame or Save bound, or a WebM example
 			// output (question 11).
 			...g7HeldKeys.map((model) => [model, "text-to-video", 11]),
@@ -371,7 +383,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// pending to question 11 (+56). T4: Wan 3.0's file and webpage references are question items (+4).
 	// T5: H3 Max's verified reference mode holds 1080p 4:3 and 3:4 and its three adaptive cells (+5).
 	// T6: five reference keys queue; their held items leave question 11 (−10 net). T7: four more
-	// (−4 net).
+	// (−4 net). G10a T2: four ToAPIs keys whose page neither names nor links the status route are
+	// question 2 (+4).
 	expect(result.blocking.withoutPath).toBe(
 		144 +
 			12 +
@@ -395,6 +408,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			5 -
 			10 -
+			4 +
 			4,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
@@ -420,6 +434,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// reference inputs: 25 reference counts, 24 video or audio references, Omni Flash's source video
 	// and five frames beside references (+55). T5 verifies H3 Max's reference mode: its key, four
 	// options and its count item leave (−6). T6 queues five more reference keys (−20), and T7 four (−12).
+	// G10a T2: the four question-2 keys and the retired VIP IDs' four keys leave pending (−8).
 	expect(result.blocking.pending).toBe(
 		1974 -
 			6 -
@@ -451,7 +466,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			55 -
 			6 -
 			20 -
-			12,
+			12 -
+			8,
 	);
 	expect(result.tagBlocking).toBe(
 		2133 -
@@ -478,7 +494,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 +
 			59 -
 			30 -
-			16,
+			16 -
+			4,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -532,6 +549,83 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 		["flux-3-klein", '"1K", "2K", "4K"', "contract-covered"],
 		["flux-3-klein-edit", '"1K", "2K", "4K"', "contract-covered"],
 	]);
+});
+
+test("ToAPIs stub verdicts: question 2 on four keys, and the retired VIP IDs unsupported with evidence", () => {
+	const toapis = (operation: string) =>
+		result.items.filter(
+			(item) => item.provider === "toapis" && item.operation === operation && !item.option,
+		);
+	expect(
+		toapis("text-to-image")
+			.filter((item) => item.question === 2)
+			.map(({ model, state, reason, slice }) => [model, state, reason, slice]),
+	).toEqual(
+		["gpt-4o-image", "gpt-image-2", "gpt-image-2-official", "gpt-image-2-vip"].map((model) => [
+			model,
+			"unknown",
+			"the page neither names nor links the image status route",
+			"G10a",
+		]),
+	);
+	const vip = result.items.filter((item) => item.state === "unsupported");
+	expect(vip.map(({ model, operation }) => `${model} ${operation}`).sort()).toEqual([
+		"gemini-3-pro-image-preview-vip reference-image-edit",
+		"gemini-3-pro-image-preview-vip text-to-image",
+		"gemini-3.1-flash-image-preview-vip reference-image-edit",
+		"gemini-3.1-flash-image-preview-vip text-to-image",
+	]);
+	const evidence = vip.find(
+		(item) => item.model === "gemini-3-pro-image-preview-vip" && item.operation === "text-to-image",
+	)?.evidence;
+	expect(evidence).toContain(
+		"https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation.md",
+	);
+	expect(evidence).toContain("82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f");
+	expect(evidence).toContain("line 13");
+	expect(evidence).toContain("observed 2026-12-04");
+	expect(evidence).toContain(
+		"`gemini-3-pro-image-preview-vip` has been retired from the active model catalog.",
+	);
+	// Kontext and Kling long stay pending, now with the reason their page gives.
+	expect(
+		[...toapis("text-to-image"), ...toapis("text-to-webpage-image")]
+			.filter((item) => /kontext|long/.test(item.model))
+			.map(({ model, state, reason }) => [model, state, reason]),
+	).toEqual([
+		[
+			"flux-kontext-max",
+			"pending",
+			"G10a; one output not stated: “Maximum 1 image” (line 78) limits the input images",
+		],
+		[
+			"flux-kontext-pro",
+			"pending",
+			"G10a; one output not stated: “Maximum 1 image” (line 78) limits the input images",
+		],
+		[
+			"kling-image-4.0-long",
+			"pending",
+			"G10a within G13's 20 MP, else a later slice · Q: documented output bound; output size not documented; `n` is fixed at `1` (line 59)",
+		],
+	]);
+});
+
+test("a provider-unsupported verdict without its evidence blocks the tag", () => {
+	const pages = toapisPages.map((page) =>
+		page.models.includes("gemini-3-pro-image-preview-vip")
+			? {
+					...page,
+					verdicts: {
+						"text-to-image": { state: "unsupported", observedOn: "2026-12-04" },
+					} as unknown as ToapisPage["verdicts"],
+				}
+			: page,
+	);
+	const without = coverage({ rows, pages });
+	expect(without.blocking.unsupportedWithoutEvidence).toBe(1);
+	// The edit key loses its verdict and returns to pending with G10b.
+	expect(without.tagBlocking).toBe(result.tagBlocking + 2);
 });
 
 test("the buckets count unsupported pairs with evidence as unblocked", () => {
@@ -1441,8 +1535,10 @@ test("G8's figure: 1873, and without each G6b registration its two items return"
 	// envelope +1, without a path +5): 1880. T6 queues the declared and open-absent reference rows
 	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
 	// acknowledgement (pending −12, without a path −4): 1834.
-	expect(result.tagBlocking).toBe(1834);
-	expect(result.blocking).toMatchObject({ pending: 1305, envelope: 38, withoutPath: 491 });
+	// G10a T2's stub verdicts: four question-2 keys leave pending for question 2, and the retired
+	// VIP IDs' four keys are provider-unsupported with evidence (pending −8, without a path +4): 1830.
+	expect(result.tagBlocking).toBe(1830);
+	expect(result.blocking).toMatchObject({ pending: 1297, envelope: 38, withoutPath: 495 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1493,16 +1589,17 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// G6b's registrations leave from here (the test above); without them the figure is G7's.
 	// G13b moves Kling's two 8K items from the envelope to question 11 here too.
 	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well,
-	// and so do G8b's reference narrowings and holds.
+	// and so do G8b's reference narrowings and holds, and G10a T2's stub verdicts (pending −8,
+	// without a path +4).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
 		envelope: 38,
-		pending: 1309,
-		withoutPath: 491,
+		pending: 1301,
+		withoutPath: 495,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(g7.tagBlocking).toBe(1838);
+	expect(g7.tagBlocking).toBe(1834);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),

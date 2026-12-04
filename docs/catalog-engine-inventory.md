@@ -5,11 +5,11 @@ Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-
 <!-- catalog:coverage summary -->
 Expanded keys: 663, of which Poyo.ai 333 (14 verified) and ToAPIs 330 (6 verified). Engine slices hold 420, Phase 3 153 and evidence questions 90. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 20, contract-covered 124, pending 421, unsupported 0, unknown 98. Option obligations of the derived Poyo.ai rows: 1861; verified 59, contract-covered 493, pending 916, unsupported 0, unknown 393. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 20, contract-covered 124, pending 413, unsupported 4, unknown 102. Option obligations of the derived Poyo.ai rows: 1861; verified 59, contract-covered 493, pending 916, unsupported 0, unknown 393. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 6 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.
 
-**Tag-blocking count: 1834.** Pending pairs and options 1305; documented values a Siluet envelope excludes 38; options or pairs without a covered path, each with its question, 491; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
+**Tag-blocking count: 1830.** Pending pairs and options 1297; documented values a Siluet envelope excludes 38; options or pairs without a covered path, each with its question, 495; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
 <!-- /catalog:coverage -->
 
 Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 when its maximum is undocumented (question 11), and none when documented, because G6b offers a documented maximum whole and qualifies more than 10 references on `minimax-h3-image`; any other key its whole range. Ideogram's `reference_image_urls` on the two edit keys is a second-role reference that G6b qualifies on `ideogram-v4.6-edit`. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.

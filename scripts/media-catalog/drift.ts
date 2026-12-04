@@ -26,6 +26,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
 import { outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
@@ -64,6 +65,8 @@ export type WatchedPage = {
 		frames?: readonly string[];
 		references?: readonly string[];
 	};
+	/** A ToAPIs descriptor's recorded status route: the lines that name it and that link it. */
+	status?: { names: readonly number[]; links: readonly number[] };
 };
 /** What a re-pin recorded: the source record, the committed projections and the watched pages. */
 export type Baseline = {
@@ -235,6 +238,12 @@ export function committedBaseline(): Baseline {
 				url: `${page.url}.md`,
 				sha256: page.markdownSha256,
 				note: `descriptor: ${page.models.join(", ")}`,
+				...(page.status && {
+					status: {
+						names: page.status.names.map(({ line }) => line),
+						links: page.status.links.map(({ line }) => line),
+					},
+				}),
 			}),
 		),
 	];
@@ -614,6 +623,23 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 					if (!known.includes(problem)) found.add(problem);
 			for (const problem of found)
 				findings.push({ source, change: "changed", subject: page.url, detail: problem });
+		}
+		// A descriptor's status route must still read as recorded, even at an unchanged hash (G10a).
+		if (text !== undefined && page.status) {
+			const found = statusRoute(text);
+			const lines = (status: { names: readonly number[]; links: readonly number[] }) =>
+				`names lines ${status.names.join(", ") || "none"}, links lines ${status.links.join(", ") || "none"}`;
+			const read = {
+				names: found.names.map(({ line }) => line),
+				links: found.links.map(({ line }) => line),
+			};
+			if (lines(read) !== lines(page.status))
+				findings.push({
+					source,
+					change: "changed",
+					subject: page.url,
+					detail: `status route: ${lines(read)}; recorded ${lines(page.status)}`,
+				});
 		}
 	}
 
