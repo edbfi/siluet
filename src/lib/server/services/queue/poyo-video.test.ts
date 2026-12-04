@@ -484,11 +484,19 @@ test("without an h3-max rate the server issues unknown terms that queue once onl
 	expect(seen.posts).toBe(1);
 });
 
-test("the bundled feed quotes 480p and 768p and asks consent at 1080p until a feed carries that rate", async () => {
-	// The bundled feed has no 1080p rate; the collector's feed, as the fixture holds it, does.
+test("a feed quotes each resolution it carries and asks consent at one it lacks", async () => {
+	// The bundle at 30fb3ca carries 1080p; a feed published before then did not.
 	now = Date.parse(bundledPoyoFeed.sourceDate) + 3_600_000;
+	const without1080p = {
+		...bundledPoyoFeed,
+		rates: {
+			...bundledPoyoFeed.rates,
+			"h3-max": { kind: "per-second-by-resolution", resolutions: { "480p": "10", "768p": "16" } },
+		},
+	};
 	for (const [feed, quoted] of [
-		[bundledPoyoFeed, ["480p", "768p"]],
+		[without1080p, ["480p", "768p"]],
+		[bundledPoyoFeed, ["480p", "768p", "1080p"]],
 		[h3Feed, ["480p", "768p", "1080p"]],
 	] as const) {
 		const quotes: readonly string[] = quoted;

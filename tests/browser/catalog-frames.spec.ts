@@ -112,9 +112,13 @@ async function frameJourney(
 		await expect(
 			review.getByText(`At ${resolution}, Siluet expects a starting frame between`),
 		).toBeVisible();
-		await expect(review.getByText(/^Total unknown\./)).toBeVisible();
+		// The bundled feed prices H3 Max's frame keys: 5 s at 10 credits a second at 480p, 16 at 768p.
+		const credits = resolution === "480p" ? "50" : "80";
+		await expect(
+			review.getByText(`Estimated ${credits} Poyo.ai credits`, { exact: false }),
+		).toBeVisible();
 		await review
-			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 			.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
@@ -208,7 +212,7 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 		).toBeVisible();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		await review
-			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 			.check();
 		await expect(queue).toBeDisabled();
 		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
@@ -284,7 +288,7 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 			),
 		).toBeVisible();
 		await review
-			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 			.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);

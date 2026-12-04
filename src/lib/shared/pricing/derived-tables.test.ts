@@ -375,7 +375,7 @@ describe("an unknown quote, with its reason", () => {
 	});
 });
 
-test("G16's video defaults quote from the bundled feed; frame keys stay unknown", () => {
+test("G16's video and frame defaults quote from the bundled feed", () => {
 	const bundled: PricingFeeds = {
 		poyo: decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed,
 		poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
@@ -396,11 +396,9 @@ test("G16's video defaults quote from the bundled feed; frame keys stay unknown"
 	expect(credits("pixverse-v6-max")).toBe("88");
 	expect(credits("wan2.5-text-to-video")).toBe("90");
 	expect(credits("veo3.1-fast")).toBe("36");
-	for (const [model, operation] of [
-		["seedance-2", "first-frame-to-video"],
-		["seedance-2", "first-and-last-frame-to-video"],
-		["gemini-omni-1.2-flash", "first-frame-to-video"],
-		["pixverse-v6-max", "first-frame-to-video"],
-	])
-		expect(credits(model, operation)).toBe("unknown");
+	// The bundle at 30fb3ca carries G8's frame rates.
+	expect(credits("seedance-2", "first-frame-to-video")).toBe("160");
+	expect(credits("seedance-2", "first-and-last-frame-to-video")).toBe("360");
+	expect(credits("gemini-omni-1.2-flash", "first-frame-to-video")).toBe("196.64");
+	expect(credits("pixverse-v6-max", "first-frame-to-video")).toBe("44");
 });

@@ -171,25 +171,24 @@ test("the release bundles estimate both providers offline with an empty cache", 
 				status: "known",
 				perRequest: credits,
 			});
-			// H3 Max's 1080p default has no bundled rate, so its bare estimate is unknown.
+			// The bundle at 30fb3ca prices H3 Max's 1080p default: 5 s at 32 credits a second.
 			if (provider === "poyo" && args[1] === "h3-max")
 				expect(
 					estimatePrice(feed, readEstimateArgs(["--provider", provider, "--model", "h3-max"]), now),
-				).toMatchObject({ status: "unknown" });
+				).toMatchObject({ status: "known", perRequest: "160" });
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 });
 
-test("a CLI request quotes 768p at 80 credits; H3 Max's 1080p default is unknown", async () => {
+test("a CLI request quotes H3 Max at 480p, 768p and its 1080p default", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "siluet-h3-rates-"));
 	try {
 		const cache = pricingCachePath(directory, "poyo");
 		await mkdir(dirname(cache), { recursive: true });
-		// A later cached confirmation of the bundled revision with h3-rate.json's H3 Max rates.
-		// The same revision with other rates is a conflict, so the bundled feed is read, and it
-		// publishes 480p and 768p only.
+		// A later cached confirmation of the bundled revision with h3-rate.json's H3 Max rates,
+		// which equal the bundled ones, so the cache is read.
 		const confirmedAt = new Date(Date.parse(bundledPoyo.confirmedAt) + 3_600_000)
 			.toISOString()
 			.replace(".000Z", "Z");
@@ -212,8 +211,8 @@ test("a CLI request quotes 768p at 80 credits; H3 Max's 1080p default is unknown
 			enable_safety_checker: false,
 		});
 		expect(estimatePrice(feed, defaults, now)).toMatchObject({
-			status: "unknown",
-			reason: "unsupported-input",
+			status: "known",
+			perRequest: "160",
 		});
 		const lower = readEstimateArgs(["--model", "h3-max", "--resolution", "768p"]);
 		expect(estimatePrice(feed, lower, now)).toMatchObject({ status: "known", perRequest: "80" });

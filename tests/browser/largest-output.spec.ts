@@ -25,7 +25,8 @@ async function studioWith(page: Page, provider: "poyo" | "toapis") {
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
 	if (provider === "poyo") await writeBundledPricing(cacheHome, { basis: true });
-	else await writeReviewPricing(cacheHome);
+	// Fresh ToAPIs evidence: an aged copy would post-date a bundle observed within that age.
+	else await writeReviewPricing(cacheHome, 0);
 	const submitted: { model: string; input: Record<string, unknown> }[] = [];
 	const fixtures = startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit") {
@@ -97,7 +98,7 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 	}
 });
 
-test("Seedance 2 opens at 1080p and 1:1 and quotes 360, its starting frame at 720p; H3 Max at 1080p asks consent", async ({
+test("Seedance 2 opens at 1080p and 1:1 and quotes 360, its starting frame at 720p; H3 Max quotes 1080p", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -128,11 +129,14 @@ test("Seedance 2 opens at 1080p and 1:1 and quotes 360, its starting frame at 72
 		await expect(resolution).toHaveValue("1080p");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		await expect(page.getByText(/Total unknown\./)).toBeVisible();
+		// The bundle at 30fb3ca prices 1080p: the default 5 s at its per-second rate.
+		const h3 = formatCredits(creditUnits(bundled.rates["h3-max"].resolutions["1080p"]) * 5n);
+		expect(h3).toBe("160");
 		await expect(
-			page.getByRole("checkbox", {
-				name: "I accept the unknown price and Gallery Save limitations.",
-			}),
+			review.getByText(`Estimated ${h3} Poyo.ai credits`, { exact: false }),
+		).toBeVisible();
+		await expect(
+			page.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." }),
 		).toBeVisible();
 		expect(studio.submitted).toEqual([]);
 	} finally {

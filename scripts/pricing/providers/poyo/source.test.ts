@@ -939,14 +939,14 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 78 published rates and 75 digests stay byte-identical", async () => {
+	test("the 122 published rates and 119 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(78);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(75);
-		// G8's frame rates publish after merge; the bundle does not carry them yet.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(122);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(119);
+		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
-			expect(Object.keys(bundledFeed.rates)).not.toContain(key);
+			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
 			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
 		}
 		for (const [key, rate] of Object.entries(published))
