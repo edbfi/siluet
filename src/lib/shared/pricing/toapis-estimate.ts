@@ -9,8 +9,9 @@ import {
 	toapisRateSource,
 } from "./toapis-feed";
 
-// Seedream 5.5's size tiers. 3K is for ordinary generation and editing (seed55.md:56, :62), so
-// layer decomposition, which this estimate already leaves unknown, never reaches it.
+// Seedream 5.5's size tiers. "`3K` is not supported in layer decomposition mode" (the `resolution`
+// field, https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation), so layer
+// decomposition, which this estimate already leaves unknown, never reaches it.
 const shippedSizes = ["1K", "1.5K", "2K", "3K"] as const;
 
 function standardMetadata(value: unknown): boolean {
@@ -98,7 +99,10 @@ export type ToapisImageRequest = Readonly<{
 
 type Unknown = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 
-// Kling 4.0 (klingimg.md:96) and Qwen 3.0 (qwenimg.md:346) bill by the account's pricing region.
+// Kling 4.0 ("The rate depends on the account's pricing region and the resolution tier",
+// https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation) and Qwen 3.0
+// ("rates vary by model ..., pricing region, and resolution tier",
+// https://docs.toapis.com/docs/en/api-reference/images/qwen-image-3.0/generation).
 const regionalModels = new Set(["kling-image-4.0", "qwen-image-3.0", "qwen-image-3.0-pro"]);
 
 /** What Review says about where a ToAPIs rate applies. */
