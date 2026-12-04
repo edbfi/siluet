@@ -1,16 +1,25 @@
 import { expect, test } from "bun:test";
-import { requiredGuides } from "./catalog.ts";
+import { bestEffortGuides, requiredGuides } from "./catalog.ts";
 import { readGuide } from "./guide.ts";
 import {
 	flightScripts,
 	type GuidePage,
+	gptImage25Flare,
+	grokImage20,
 	guidePage,
 	quoteFlight,
 	seedance25,
+	seedream40,
+	seedream50Pro,
 	seedream55,
 } from "./guide-pages.ts";
 
 const [seedreamSpec, seedanceSpec] = requiredGuides;
+const guideSpec = (model: string) => {
+	const spec = bestEffortGuides.find((guide) => guide.model === model);
+	if (!spec) throw new Error(`No guide for ${model}.`);
+	return spec;
+};
 
 test("reads Seedream 5.5's tiers and reference rate from the page's quote data", () => {
 	expect(readGuide(guidePage(seedream55), seedreamSpec)).toEqual({
@@ -187,4 +196,80 @@ test("reads only the named model when the quote data names another model too", (
 		quoteFlight({ "seedance-2.5-ext": { model: "seedance-2.5-ext", rows: [] } }),
 	);
 	expect(() => readGuide(guidePage({ ...seedance25, flight }), seedanceSpec)).toThrow("data");
+});
+
+test.each([
+	[
+		"a guide at another slug whose rates include one reference",
+		gptImage25Flare,
+		{
+			rates: [
+				{ tier: { resolution: "1K" }, usd: "0.0225" },
+				{ tier: { resolution: "2K" }, usd: "0.03" },
+				{ tier: { resolution: "4K" }, usd: "0.0375" },
+			],
+			references: { covered: 1 },
+		},
+	],
+	[
+		"unrounded rates behind Quoting… from Common Cost Examples",
+		seedream50Pro,
+		{
+			rates: [
+				{ tier: { resolution: "1k" }, usd: "0.042857" },
+				{ tier: { resolution: "2k" }, usd: "0.085714" },
+			],
+			references: { covered: 1 },
+		},
+	],
+	[
+		"quality tiers with a charge per reference",
+		grokImage20,
+		{
+			rates: [
+				{ tier: { quality: "low", resolution: "1k" }, usd: "0.032" },
+				{ tier: { quality: "medium", resolution: "1k" }, usd: "0.048" },
+			],
+			references: { covered: 0, usdEach: "0.008" },
+		},
+	],
+	[
+		"one Default rate with no reference pricing",
+		seedream40,
+		{ rates: [{ tier: {}, usd: "0.0285" }], references: { covered: 0 } },
+	],
+] as const)("reads %s", (_reason, page, expected) => {
+	expect(readGuide(guidePage(page), guideSpec(page.model))).toEqual(expected);
+});
+
+test.each([
+	[
+		"a Quoting… row whose Common Cost Example differs",
+		{ ...seedream50Pro, costs: [["1K · 1 text-to-image", "$0.0428"], seedream50Pro.costs?.[1]] },
+	],
+	["a Quoting… row without a Common Cost Example", { ...seedream50Pro, costs: [] }],
+	["a Quoting… row whose display price differs", tier(seedream50Pro, 0, { display: "0.0430" })],
+	[
+		"a reference count on some rows only",
+		tier(gptImage25Flare, 1, { params: { resolution: "2K" }, note: undefined }),
+	],
+	[
+		"rows priced for one reference without the visible note",
+		tier(gptImage25Flare, 0, { note: undefined }),
+	],
+	[
+		"rows priced for one reference with no note on the rows or under the table",
+		{ ...seedream50Pro, status: "Quoting…" },
+	],
+	[
+		"a reference note on rows not priced for one",
+		tier(seedream40, 0, { note: "Includes 1 reference image." }),
+	],
+	[
+		"rows priced for one reference with a charge per reference",
+		tier(gptImage25Flare, 0, { quote: { input_image_unit_price: 0.002857 } }),
+	],
+	["a per-request guide billed by tokens", { ...grokImage20, unit: "1M total tokens" }],
+])("rejects %s", (_reason, page) => {
+	expect(() => readGuide(guidePage(page as GuidePage), guideSpec(page.model))).toThrow("changed");
 });

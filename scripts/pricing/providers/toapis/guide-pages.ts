@@ -39,6 +39,8 @@ export type GuidePage = {
 	/** Replace the whole flight data, e.g. to remove or duplicate it. */
 	flight?: string;
 	canonical?: string;
+	/** The status line under the price table. */
+	status?: string;
 	/** Extra markup at the end of the page body. */
 	tail?: string;
 };
@@ -125,7 +127,7 @@ export function guidePage(page: GuidePage): string {
 	const flight =
 		page.flight ??
 		flightScripts(quoteFlight({ [page.model]: quoteRecord(page), ...page.others }), page.chunks);
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4"><div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">Base generation fee only.</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4"><div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">${page.status ?? "Base generation fee only."}</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
 }
 
 /** Seedream 5.5 as its guide showed it on 2026-12-04: four tiers and the reference rate in data only. */
@@ -209,3 +211,111 @@ export const seedance25: GuidePage = {
 export const conversionUrl = "https://toapis.com/pricing";
 
 export const conversionPage = `<!doctype html><html><head><link rel="canonical" href="${conversionUrl}"/></head><body><main><h1>Pricing</h1><a href="/dashboard/billing"><span>1 credit ≈ $0.005</span></a></main></body></html>`;
+
+/** gpt-image-2.5-flare: its guide lives at another slug, under a family title, and each rate includes one reference. */
+export const gptImage25Flare: GuidePage = {
+	slug: "gpt-image-2-5",
+	model: "gpt-image-2.5-flare",
+	title: "GPT-Image-2.5",
+	tiers: (
+		[
+			["1K", "$0.0225", 0.0225],
+			["2K", "$0.03", 0.03],
+			["4K", "$0.0375", 0.0375],
+		] as const
+	).map(([resolution, shown, unitPrice]) => ({
+		label: resolution,
+		note: "Includes 1 reference image.",
+		shown,
+		params: { input_image_count: 1, resolution },
+		unitPrice,
+	})),
+};
+
+/** Doubao Seedream 5.0 Pro: its table shows "Quoting…", and Common Cost Examples carry the rates. */
+export const seedream50Pro: GuidePage = {
+	slug: "doubao-seedream-5-0-pro",
+	model: "doubao-seedream-5-0-pro",
+	title: "Doubao Seedream 5.0 Pro",
+	priceColumn: "Total per request",
+	// This guide states the included reference under the table, not on each row.
+	status: "Includes 1 reference image. Quoting…",
+	capabilities: { reference_image: { enabled: true, min_count: 1, max_count: 10, free_count: 0 } },
+	costs: [
+		["1K · 1 text-to-image", "$0.0429"],
+		["2K · 1 text-to-image", "$0.0857"],
+	],
+	tiers: (
+		[
+			["1k", 0.042857],
+			["2k", 0.085714],
+		] as const
+	).map(([resolution, unitPrice]) => ({
+		label: resolution.toUpperCase(),
+		shown: "Quoting…",
+		params: { input_image_count: 1, resolution },
+		unitPrice,
+	})),
+};
+
+/** Grok Image 2.0: tiers by quality at one resolution, and a stated charge per reference. */
+export const grokImage20: GuidePage = {
+	slug: "grok-image-2-0",
+	model: "grok-image-2.0",
+	title: "Grok Image 2.0",
+	priceColumn: "Total per request",
+	capabilities: {
+		reference_image: {
+			enabled: true,
+			min_count: 0,
+			max_count: 5,
+			free_count: 0,
+			input_image_unit_price: 0.008,
+		},
+	},
+	tiers: (
+		[
+			["low", "$0.032", 0.032],
+			["medium", "$0.048", 0.048],
+		] as const
+	).map(([quality, shown, unitPrice]) => ({
+		label: `1K · ${quality}`,
+		shown,
+		params: { quality, resolution: "1k" },
+		unitPrice,
+		quote: { input_image_unit_price: 0.008 },
+	})),
+};
+
+/** Seedream 4.0: one Default rate and no reference pricing. */
+export const seedream40: GuidePage = {
+	slug: "doubao-seedream-4-0",
+	model: "doubao-seedream-4-0",
+	title: "Seedream 4.0",
+	tiers: [{ label: "Default", shown: "$0.0285", params: null, unitPrice: 0.0285 }],
+};
+
+/** A one-rate guide for any per-request spec, for runs that read every guide. */
+export function plainGuide(spec: {
+	model: string;
+	slug: string;
+	title: string;
+	tier: readonly string[];
+}): GuidePage {
+	const params = Object.fromEntries(
+		spec.tier.map((key) => [key, key === "quality" ? "low" : "1K"]),
+	);
+	return {
+		slug: spec.slug,
+		model: spec.model,
+		title: spec.title,
+		tiers: [
+			{
+				label: spec.tier.length ? Object.values(params).reverse().join(" · ") : "Default",
+				shown: "$0.02",
+				params: spec.tier.length ? params : null,
+				unitPrice: 0.02,
+			},
+		],
+	};
+}

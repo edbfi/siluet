@@ -14,7 +14,13 @@ export type GuideRates = Readonly<{ rates: readonly GuideRate[]; references?: Gu
 
 export const toapisGuideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
 
-type Node = { tag: string; href?: string | null; rel?: string | null; children: (Node | string)[] };
+type Node = {
+	tag: string;
+	href?: string | null;
+	rel?: string | null;
+	role?: string | null;
+	children: (Node | string)[];
+};
 
 /** The page's elements with their text, so nested tables keep their own rows. */
 function readTree(html: string): Node {
@@ -27,7 +33,7 @@ function readTree(html: string): Node {
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
-				}
+				} else if (element.tagName === "p") node.role = element.getAttribute("role");
 				stack[stack.length - 1].children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
@@ -239,6 +245,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 	const costs = readCostExamples(main[0]);
 	const seen = new Set<string>();
 	let counted: boolean | undefined;
+	let noted = 0;
 	const referenceRates = new Set<string | undefined>();
 	const rates = rows.map((row: unknown, index): GuideRate => {
 		if (!isRecord(row) || !isRecord(row.quote)) throw changed("a row has no quote");
@@ -296,9 +303,9 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		}
 		const { label, price } = shown[index];
 		const note = label.endsWith(referenceNote);
+		if (note) noted++;
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
-		if (note !== count || !sameParts(plain, tier))
-			throw changed(`a visible label for another tier`);
+		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
 		const visible = new RegExp(
 			`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${tokens ? "1M total tokens" : "req"}(?=~|$)`,
 		).exec(price);
@@ -316,6 +323,12 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		}
 		return { tier, usd };
 	});
+	// Rows priced for one reference say so on every row, or once under the table.
+	const statusNote = findAll(main[0], (node) => node.tag === "p" && node.role === "status").some(
+		(node) => normalize(textOf(node)).startsWith(referenceNote),
+	);
+	if (counted ? !(noted === rows.length || (noted === 0 && statusNote)) : noted > 0 || statusNote)
+		throw changed("the included reference is stated differently");
 	if (tokens) {
 		if (referenceRates.size !== 1 || !referenceRates.has(undefined) || counted) {
 			throw changed("a reference rate on a token rate");

@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
+import { bestEffortGuides } from "./catalog.ts";
 import {
 	conversionPage,
 	conversionUrl,
 	guidePage,
 	guideUrl,
+	plainGuide,
 	seedance25,
+	seedream40,
 	seedream55,
 } from "./guide-pages.ts";
 import { collectToapisPricing } from "./source.ts";
@@ -21,11 +24,14 @@ function html(body: string, headers: HeadersInit = {}): Response {
 	});
 }
 
+const bestEffortUrls = bestEffortGuides.map(({ slug }) => guideUrl(slug));
 const pages = new Map([
 	[conversionUrl, conversionPage],
 	[imageUrl, images],
 	[videoUrl, videos],
+	...bestEffortGuides.map((spec) => [guideUrl(spec.slug), guidePage(plainGuide(spec))] as const),
 ]);
+const shipped = new Map([...pages].slice(0, 3));
 
 test("collects the shipped models' advertised rates with each page's age", async () => {
 	const requested: string[] = [];
@@ -37,13 +43,13 @@ test("collects the shipped models' advertised rates with each page's age", async
 		expect(new Headers(init.headers).get("cookie")).toBeNull();
 		expect(new Headers(init.headers).get("authorization")).toBeNull();
 		expect(init.signal).toBeInstanceOf(AbortSignal);
-		const body = pages.get(url);
-		if (body === undefined) throw new Error("Unexpected request.");
+		const body = shipped.get(url);
+		if (body === undefined) return Promise.resolve(new Response("Not found", { status: 404 }));
 		return Promise.resolve(
 			html(body, url === conversionUrl ? { Age: "15" } : url === imageUrl ? { Age: "3600" } : {}),
 		);
 	}, observed);
-	expect(requested).toEqual([conversionUrl, imageUrl, videoUrl]);
+	expect(requested).toEqual([conversionUrl, imageUrl, videoUrl, ...bestEffortUrls]);
 	expect(feed).toEqual({
 		provider: "toapis",
 		observedAt: "2026-12-04T15:00:00Z",
@@ -64,7 +70,7 @@ test("collects the shipped models' advertised rates with each page's age", async
 				receiptDelaySeconds: 0,
 			},
 		},
-		gaps: {},
+		gaps: Object.fromEntries(bestEffortGuides.map(({ model }) => [model, "unavailable"])),
 		rates: [
 			...(
 				[
@@ -189,14 +195,101 @@ test.each([1, null])(
 			},
 			() => new Date(ms),
 		);
-		expect(feed.conversion).toEqual({ cacheAgeSeconds: age, receiptDelaySeconds: 4 });
+		// Each page arrives 2 s after the one before it; the last arrives as the run ends.
+		const later = bestEffortGuides.length;
+		expect(feed.conversion).toEqual({ cacheAgeSeconds: age, receiptDelaySeconds: 4 + 2 * later });
 		expect(feed.models["doubao-seedream-5-5"]).toMatchObject({
 			cacheAgeSeconds: age,
-			receiptDelaySeconds: 2,
+			receiptDelaySeconds: 2 + 2 * later,
 		});
 		expect(feed.models["seedance-2-5"]).toMatchObject({
 			cacheAgeSeconds: age,
-			receiptDelaySeconds: 0,
+			receiptDelaySeconds: 2 * later,
 		});
+		expect(feed.models["viduq3-fast"]).toMatchObject({ receiptDelaySeconds: 0 });
 	},
 );
+
+test("reads every other per-request image guide at its own slug", async () => {
+	const feed = await collectToapisPricing(
+		(url) => Promise.resolve(html(pages.get(url) ?? "")),
+		observed,
+	);
+	expect(feed.gaps).toEqual({});
+	expect(Object.keys(feed.models)).toEqual([
+		"doubao-seedream-5-5",
+		"seedance-2-5",
+		...bestEffortGuides.map(({ model }) => model),
+	]);
+	expect(feed.models["gpt-image-2.5-flare"]).toMatchObject({ source: "gpt-image-2-5" });
+	expect(feed.rates.filter(({ model }) => model === "grok-image-2.0")).toEqual([
+		{ model: "grok-image-2.0", tier: { quality: "low", resolution: "1K" }, usd: "0.02" },
+	]);
+});
+
+test("collects no Kontext, gpt-4o-image, token-billed or open-question guide", () => {
+	const models = bestEffortGuides.map(({ model }) => model);
+	for (const excluded of [
+		"flux-kontext-max",
+		"flux-kontext-pro",
+		"gpt-4o-image",
+		"minimax-h3-image",
+		"gpt-image-2.5-flare-official",
+		"gpt-image-2.5-sunburst-official",
+		"gpt-image-2.6-flare-official",
+		"gpt-image-2.6-sunburst-official",
+		"gemini-3-pro-image-official",
+		"gemini-3.1-flash-image-official",
+		"gemini-nano-banana-2.1-official",
+		"gpt-image-2",
+		"gpt-image-2-official",
+		"gpt-image-2-vip",
+		"kling-image-4.0-long",
+	])
+		expect(models).not.toContain(excluded);
+});
+
+test("records a best-effort guide that fails or changes as a gap and reads the rest", async () => {
+	const missingRow = guidePage({
+		...seedream40,
+		record: (record) => ({ ...record, rows: [] }),
+	});
+	const tokenBilled = guidePage({
+		...plainGuide(bestEffortGuides[1]),
+		unit: "1M total tokens",
+	});
+	const changed = new Map([
+		[guideUrl("doubao-seedream-4-0"), html(missingRow)],
+		[guideUrl("doubao-seedream-4-5"), html(tokenBilled)],
+		[guideUrl("flux-2-pro"), new Response("gone", { status: 404 })],
+	]);
+	const feed = await collectToapisPricing(
+		(url) => Promise.resolve(changed.get(url) ?? html(pages.get(url) ?? "")),
+		observed,
+	);
+	expect(feed.gaps).toEqual({
+		"doubao-seedream-4-0": "changed",
+		"doubao-seedream-4-5": "changed",
+		"flux-2-pro": "unavailable",
+	});
+	for (const model of Object.keys(feed.gaps)) {
+		expect(feed.models).not.toHaveProperty(model);
+		expect(feed.rates.some((rate) => rate.model === model)).toBe(false);
+	}
+	expect(feed.models).toHaveProperty("flux-2-flex");
+});
+
+test.each([
+	["a rate limit", new Response("slow down", { status: 429 })],
+	["a challenge", html("", { "cf-mitigated": "challenge" })],
+])("stops reading guides after %s and records the rest as gaps", async (_reason, response) => {
+	const requested: string[] = [];
+	const feed = await collectToapisPricing((url) => {
+		requested.push(url);
+		return Promise.resolve(url === bestEffortUrls[2] ? response : html(pages.get(url) ?? ""));
+	}, observed);
+	expect(requested).toEqual([conversionUrl, imageUrl, videoUrl, ...bestEffortUrls.slice(0, 3)]);
+	expect(feed.gaps).toEqual(
+		Object.fromEntries(bestEffortGuides.slice(2).map(({ model }) => [model, "unavailable"])),
+	);
+});

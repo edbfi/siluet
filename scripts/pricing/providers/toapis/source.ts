@@ -1,4 +1,5 @@
 import {
+	bestEffortGuides,
 	conversionSourceUrl,
 	type GuideSpec,
 	type PricingPage,
@@ -6,6 +7,9 @@ import {
 	requiredGuides,
 } from "./catalog.ts";
 import { type GuideReferences, readGuide, toapisGuideUrl } from "./guide.ts";
+
+/** The site asked the collector to slow down or prove it is a browser: read nothing more. */
+class Throttled extends Error {}
 
 type SourceFetch = (url: string, init: RequestInit) => Promise<Response>;
 const maxBodyBytes = 512 * 1024;
@@ -28,11 +32,12 @@ async function readPage(
 	const { body, headers, status } = response;
 	if (status !== 200) {
 		await body?.cancel().catch(() => {});
-		throw new Error(`ToAPIs public page unavailable (HTTP ${status}).`);
+		const message = `ToAPIs public page unavailable (HTTP ${status}).`;
+		throw status === 429 ? new Throttled(message) : new Error(message);
 	}
 	if (headers.get("cf-mitigated") === "challenge") {
 		await body?.cancel().catch(() => {});
-		throw new Error("The ToAPIs public page returned a challenge.");
+		throw new Throttled("The ToAPIs public page returned a challenge.");
 	}
 	if (!body || !/^text\/html(?:\s*;|$)/i.test(headers.get("content-type") ?? "")) {
 		await body?.cancel().catch(() => {});
@@ -102,6 +107,28 @@ export async function collectToapisPricing(
 		const page = await readPage(fetchSource, toapisGuideUrl(spec.slug), clock);
 		guides.push({ spec, page, read: readGuide(page.html, spec) });
 	}
+	// Any other guide that fails is left out of this run as a gap; its model's price stays unknown.
+	const gaps: Record<string, "unavailable" | "changed"> = {};
+	let throttled = false;
+	for (const spec of bestEffortGuides) {
+		if (throttled) {
+			gaps[spec.model] = "unavailable";
+			continue;
+		}
+		let page: ReceivedPage;
+		try {
+			page = await readPage(fetchSource, toapisGuideUrl(spec.slug), clock);
+		} catch (error) {
+			throttled = error instanceof Throttled;
+			gaps[spec.model] = "unavailable";
+			continue;
+		}
+		try {
+			guides.push({ spec, page, read: readGuide(page.html, spec) });
+		} catch {
+			gaps[spec.model] = "changed";
+		}
+	}
 	const observed = clock();
 	const observedMs = observed.getTime();
 	const age = (page: ReceivedPage) => {
@@ -129,7 +156,7 @@ export async function collectToapisPricing(
 				},
 			]),
 		),
-		gaps: {},
+		gaps,
 		rates: guides.flatMap(({ spec, read }) =>
 			read.rates.map(({ tier, usd }) => ({ model: spec.model, tier, usd })),
 		),

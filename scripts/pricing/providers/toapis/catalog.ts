@@ -40,6 +40,57 @@ export const requiredGuides = [
 	},
 ] as const satisfies readonly GuideSpec[];
 
+/**
+ * The other per-request image models' guides. A guide that fails is left out of that run as a
+ * gap, so its model asks for unknown-price consent. Kontext, `gpt-4o-image` (no guide), the
+ * token-billed models and the IDs with open questions are not collected.
+ */
+export const bestEffortGuides = [
+	guide("doubao-seedream-4-0", "doubao-seedream-4-0", "Seedream 4.0", []),
+	guide("doubao-seedream-4-5", "doubao-seedream-4-5", "Seedream 4.5", []),
+	guide("doubao-seedream-5-0", "doubao-seedream-5-0", "Seedream 5.0", []),
+	guide("doubao-seedream-5-0-pro", "doubao-seedream-5-0-pro", "Doubao Seedream 5.0 Pro"),
+	guide("flux-2-flex", "flux-2-flex", "FLUX 2 Flex"),
+	guide("flux-2-pro", "flux-2-pro", "FLUX 2 Pro"),
+	guide(
+		"gemini-2.5-flash-image-official",
+		"gemini-2-5-flash-image-official",
+		"Gemini 2.5 Flash Image Official",
+		[],
+	),
+	guide("gemini-2.5-flash-image-preview", "gemini-2-5-flash-image-preview", "Nano Banana", []),
+	guide("gemini-3-pro-image-preview", "gemini-3-pro-image-preview", "Gemini 3 Pro Image Preview"),
+	guide(
+		"gemini-3.1-flash-image-preview",
+		"gemini-3-1-flash-image-preview",
+		"Gemini 3.1 Flash Image Preview (Nano Banana 2)",
+	),
+	guide("gemini-nano-banana-2.1", "gemini-nano-banana-2-1", "Gemini Nano Banana 2.1"),
+	guide("gpt-image-2.5-flare", "gpt-image-2-5", "GPT-Image-2.5"),
+	guide("gpt-image-2.5-sunburst", "gpt-image-2-5-sunburst", "GPT Image 2.5 Sunburst"),
+	guide("gpt-image-2.6-flare", "gpt-image-2-6", "GPT-Image-2.6"),
+	guide("gpt-image-2.6-sunburst", "gpt-image-2-6-sunburst", "GPT Image 2.6 Sunburst"),
+	guide("grok-image", "grok-image", "Grok Image"),
+	guide("grok-image-2.0", "grok-image-2-0", "Grok Image 2.0", ["quality", "resolution"]),
+	guide("kling-image-4.0", "kling-image-4-0", "Kling Image 4.0"),
+	guide("qwen-image-3.0", "qwen-image-3-0", "Qwen Image 3.0"),
+	guide("qwen-image-3.0-pro", "qwen-image-3-0-pro", "Qwen Image 3.0 Pro"),
+	guide("vidu-image", "vidu-image", "Vidu Image"),
+	guide("viduq2-fast", "viduq2-fast", "Viduq2 Fast"),
+	guide("viduq2-pro", "viduq2-pro", "Viduq2 Pro"),
+	guide("viduq3-fast", "viduq3-fast", "Viduq3 Fast"),
+] as const satisfies readonly GuideSpec[];
+
+/** A per-request image guide, priced by resolution unless `tier` says otherwise. */
+function guide(
+	model: string,
+	slug: string,
+	title: string,
+	tier: readonly string[] = ["resolution"],
+): GuideSpec {
+	return { model, slug, title, unit: "request", tier };
+}
+
 export function readCreditConversion({ html }: PricingPage): typeof creditsPerUsd {
 	let display = "";
 	const canonical: (string | null)[] = [];
