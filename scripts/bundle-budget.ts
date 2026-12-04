@@ -131,12 +131,15 @@ import type { Plugin } from "vite";
  * hint: 690,925 bytes on 2026-12-03, 2,323 under it, so the budget stayed. With the reference
  * help named by each link and the Review button, and one shared list of reference operations, it
  * measured 691,074 bytes the same day, 2,174 under it.
+ * The client trim then stopped shipping what the browser never reads. `poyo-formats.json` kept
+ * only Seedream 5.5's row, the one its browser caller (`seedream.ts`) reads, of 82: 687,222 bytes
+ * on 2026-12-04, and the budget fell to 674 KiB, the next KiB at least 2 KiB above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 677 * 1024;
+export const clientBudgetBytes = 674 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

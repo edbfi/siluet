@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
 import { expectedImageType, offeredFormats } from "./formats";
-import { poyoOutputFormats } from "./poyo-formats";
-import projection from "./poyo-formats.json";
 import { seedream55Page } from "./toapis/seedream-5.5";
 
 test("a row offers only its schema's formats that Gallery saves, verbatim and never gif", () => {
@@ -48,53 +46,6 @@ test("the effective default is preselected only when Gallery saves it; otherwise
 	// Unresolved: the composer preselects an offered format and sends it.
 	expect(preselected({ values: ["png", "jpg"] })).toBe("png");
 	expect(preselected({ values: ["gif", "webp", "png"], default: "gif" })).toBe("webp");
-});
-
-test("every derived row that has the option reads its offered formats from the projection", () => {
-	const derived = new Map(projection.rows.map((row) => [row.model, row]));
-	const offered = (values: string[], preselected: string) => ({
-		state: "offered" as const,
-		values,
-		preselected,
-	});
-	expect(poyoOutputFormats("seedream-5.5")).toEqual(offered(["png", "jpeg"], "png"));
-	expect(poyoOutputFormats("seedream-5.0-pro")).toEqual(offered(["jpeg", "png"], "jpeg"));
-	expect(poyoOutputFormats("flux-kontext-pro")).toEqual(offered(["png", "jpg"], "png"));
-	expect(poyoOutputFormats("flux-3-klein")).toEqual(offered(["jpeg", "png", "webp"], "png"));
-	const values = (model: string) => {
-		const formats = poyoOutputFormats(model);
-		return formats.state === "offered" ? formats.values : [];
-	};
-	// No resolved default: the composer preselects the first offered format and sends it.
-	for (const model of [
-		"seedream-5.0-flash",
-		"seedream-5.0-flash-edit",
-		"flux-kontext-max",
-		"flux-kontext-max-edit",
-		"flux-kontext-pro",
-		"flux-kontext-pro-edit",
-	])
-		expect(
-			Object.keys(projection.rows.find((row) => row.model === model)?.output_format ?? {}),
-		).toEqual(["values"]);
-	expect(poyoOutputFormats("seedream-5.0-flash")).toMatchObject({ preselected: "jpeg" });
-	// The spec's recount found sixteen rows offering WebP. Nano Banana 2 New and its edit no
-	// longer offer formats: their schema says "Nano Banana 2 Official only" (G4 exclusions).
-	expect(projection.rows.filter((row) => values(row.model).includes("webp"))).toHaveLength(14);
-	expect(values("nano-banana-2-official")).toEqual(["png", "jpg", "jpeg", "webp"]);
-	expect(poyoOutputFormats("nano-banana-2-new")).toEqual({ state: "none" });
-	// The catalog lists gif here and the API schema does not: the shared domain never has it.
-	expect(values("gpt-image-2.6-flare")).toEqual(["png", "jpeg", "webp"]);
-	for (const row of projection.rows) {
-		const formats = poyoOutputFormats(row.model);
-		if (!("output_format" in row)) expect(formats).toEqual({ state: "none" });
-		else expect(formats).toMatchObject({ state: "offered" });
-		expect(values(row.model)).not.toContain("gif");
-	}
-	// Z-Image has no output format option: it may return any type.
-	expect(derived.has("z-image")).toBe(true);
-	expect(poyoOutputFormats("z-image")).toEqual({ state: "none" });
-	expect(() => poyoOutputFormats("not-a-derived-model")).toThrow();
 });
 
 test("Review's expected type follows the format the request sends, or is the provider's choice", () => {

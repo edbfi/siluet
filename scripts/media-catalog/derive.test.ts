@@ -277,7 +277,6 @@ const pendingRawReaders: string[] = [
 	"src/lib/shared/image-studio/derived.test.ts image",
 	"src/lib/shared/image-studio/review.test.ts image",
 	"src/lib/shared/media-catalog/eligibility.test.ts image",
-	"src/lib/shared/media-catalog/formats.test.ts formats",
 	"src/lib/shared/media-catalog/largest-output.test.ts image",
 	"src/lib/shared/media-catalog/largest-output.test.ts video",
 	"src/lib/shared/media-catalog/picker.test.ts picker",
