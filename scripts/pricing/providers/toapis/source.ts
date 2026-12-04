@@ -23,10 +23,10 @@ type ReceivedPage = PricingPage & { receivedMs: number };
 type Gap = "unavailable" | "changed";
 type Guide = { spec: GuideSpec; page: ReceivedPage; read: ReturnType<typeof readGuide> };
 
-/** `publish.sh`'s ToAPIs feed limit, applied to the compact JSON the workflow hands it. */
+/** `publish.sh`'s ToAPIs feed limit, applied to the compact JSON the workflow hands it plus its newline. */
 const publishedByteLimit = 16 * 1024;
 const publishedBytes = (feed: ToapisPricingFeed) =>
-	new TextEncoder().encode(JSON.stringify(feed)).byteLength;
+	new TextEncoder().encode(`${JSON.stringify(feed)}\n`).byteLength;
 
 async function readPage(
 	fetchSource: SourceFetch,
@@ -164,14 +164,14 @@ export async function collectToapisPricing(
 		return feed && publishedBytes(feed) <= publishedByteLimit ? feed : undefined;
 	};
 	// Each best-effort guide joins only if the feed still decodes and fits once it does, with
-	// every guide not yet accepted counted as the longest gap, so later gaps cannot overflow it.
+	// every guide not yet accepted counted as the longest gap reason, so later gaps cannot overflow it.
 	const accepted = [...required];
 	const worstGaps = (joining?: Guide) =>
 		Object.fromEntries(
 			bestEffortGuides
 				.filter(({ model }) => model !== joining?.spec.model)
 				.filter(({ model }) => !accepted.some(({ spec }) => spec.model === model))
-				.map(({ model }) => [model, "changed" as const]),
+				.map(({ model }) => [model, "unavailable" as const]),
 		);
 	if (!snapshot(accepted, worstGaps())) throw new Error("Invalid ToAPIs pricing snapshot.");
 	for (const guide of read) {

@@ -351,6 +351,31 @@ test("records a best-effort guide the feed cannot hold as a gap and keeps the re
 	expect(new TextEncoder().encode(JSON.stringify(raw)).byteLength).toBeLessThanOrEqual(16 * 1024);
 });
 
+test("a feed near the publish limit fits with every failed page's gap, newline included", async () => {
+	const spec = bestEffortGuides.find(({ model }) => model === "vidu-image");
+	if (!spec) throw new Error("vidu-image");
+	// Every other best-effort page fails to load, so each records the longest gap reason. The
+	// guide's size crosses the limit within this range of tiers.
+	for (let count = 199; count <= 206; count++) {
+		const large = plainGuide(spec);
+		large.tiers = Array.from({ length: count }, (_, index) => {
+			const resolution = `R${String(index).padStart(15, "0")}`;
+			return { label: resolution, shown: "$0.02", params: { resolution }, unitPrice: 0.02 };
+		});
+		const loaded = new Map([...shipped, [guideUrl(spec.slug), guidePage(large)]]);
+		const raw = await collectFeed(
+			(url) =>
+				Promise.resolve(
+					loaded.has(url) ? html(loaded.get(url) ?? "") : new Response("gone", { status: 404 }),
+				),
+			observed,
+		);
+		expect(new TextEncoder().encode(`${JSON.stringify(raw)}\n`).byteLength).toBeLessThanOrEqual(
+			16 * 1024,
+		);
+	}
+});
+
 test.each([
 	["a rate limit", new Response("slow down", { status: 429 })],
 	["a challenge", html("", { "cf-mitigated": "challenge" })],
