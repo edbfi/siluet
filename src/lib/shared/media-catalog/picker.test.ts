@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
 import {
+	pickerRows,
 	queueImageRows,
 	queueVideoRows,
 	reviewOnlyImageRows,
 	reviewOnlyVideoRows,
 	videoRowLabel,
 } from "./picker";
-import projection from "./poyo-picker.json";
 import { videoQueueRows } from "./video-queue";
 
-const images = projection.rows.filter((row) => row.media === "image");
+const images = pickerRows.filter((row) => row.media === "image");
 
 test("every derived image row sits in exactly one picker group: Queue when any operation queues", () => {
 	for (const row of images) {
@@ -28,7 +28,7 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	expect(queueImageRows.length + reviewOnlyImageRows.length).toBe(images.length);
 });
 
-const videos = projection.rows.filter((row) => row.media === "video");
+const videos = pickerRows.filter((row) => row.media === "video");
 // Every firm text-to-video row whose example output is an MP4 queues: from T8, and wan2.5 from T9.
 const projected = [
 	"flux-3-max/text-to-video",

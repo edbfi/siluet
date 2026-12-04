@@ -273,10 +273,7 @@ function rawRowReads(file: string): BrowserProjection[] {
  * Readers of a projection's raw `.rows`, each switched to its reader module's rows by the task
  * that tabulates that projection (the client trim). Empty, the check guards later projections.
  */
-const pendingRawReaders: string[] = [
-	"src/lib/shared/media-catalog/picker.test.ts picker",
-	"tests/browser/catalog-picker.spec.ts picker",
-];
+const pendingRawReaders: string[] = [];
 
 test("no file reads a browser projection's rows except through its reader", () => {
 	const readers = new Set(

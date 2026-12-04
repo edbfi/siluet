@@ -19,6 +19,15 @@ import {
 	validateDerivedVideoDraft,
 } from "../video-studio/derived-video";
 import { queueRows } from "./image-queue";
+import {
+	pickerGroups,
+	pickerRows,
+	queueImageRows,
+	queueVideoRows,
+	type ReviewOnlyRow,
+	reviewOnlyImageRows,
+	reviewOnlyVideoRows,
+} from "./picker";
 import { expandRows, type Tabulated } from "./projection-tables";
 import type { ImageQueueRow } from "./queue-row";
 import { type VideoComposerRow, videoQueueRows } from "./video-queue";
@@ -73,4 +82,16 @@ test("the image composer's and Review's helpers never write to a row", () => {
 		for (const field of row.fields)
 			for (const value of field.values ?? []) chooseOption(row, draft.options, field.wire, value);
 	}
+});
+
+test("the picker's four groups never write to a row", () => {
+	const rows = frozenRows<ReviewOnlyRow>("./poyo-picker.json");
+	expect(rows).toStrictEqual([...pickerRows]);
+	expect(rows).toHaveLength(166);
+	expect(pickerGroups(rows)).toStrictEqual({
+		queueImageRows,
+		reviewOnlyImageRows,
+		queueVideoRows,
+		reviewOnlyVideoRows,
+	});
 });

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { deriveRows } from "./derive";
 import { pickerPath, pickerRows, renderPicker, reviewOnlyReason } from "./picker";
@@ -17,6 +18,17 @@ test("the picker projection reproduces byte for byte, canonical and far smaller 
 		new URL("../../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	).byteLength;
 	expect(Buffer.byteLength(committed)).toBeLessThan(rowsBytes / 4);
+});
+
+test("the picker projection states each repeated reason and operation list once", () => {
+	// The compact format of projection-tables.ts: tables, and no `shared` until a second provider.
+	const file = JSON.parse(committed) as Tabulated;
+	expect(file.shared).toBeUndefined();
+	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
+	expect(file.tables?.reason).toHaveLength(23);
+	const expanded = expandRows(file);
+	expect(expanded).toStrictEqual(picker);
+	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
 });
 
 test("each row lists exactly its Queue-eligible operations", () => {

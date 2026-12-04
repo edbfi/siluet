@@ -141,13 +141,15 @@ import type { Plugin } from "vite";
  * `poyo-queue.json`, which the server reads too, did the same: its fields, combinations, D4
  * states, prompts, references, prices and bases in tables, and Poyo.ai's provider, route and the
  * one-image count in `shared` (about 26 KB, was 47 KB). The client measured 635,286 bytes, and the
- * budget fell to 623 KiB.
+ * budget fell to 623 KiB. `poyo-picker.json` then tabled its reasons and operation lists (about
+ * 16 KB, was 32 KB): 619,912 bytes the same day, and the budget fell to 608 KiB. A new browser
+ * projection uses the same format from its first commit.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 623 * 1024;
+export const clientBudgetBytes = 608 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
