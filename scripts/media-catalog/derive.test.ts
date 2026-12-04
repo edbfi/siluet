@@ -79,11 +79,11 @@ const pinnedSources = (): RowSources => ({
 const rows = deriveRows();
 const root = resolve(import.meta.dir, "../..");
 
+/** A source without its block and whole-line comments. */
+const stripComments = (source: string) =>
+	source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 /** A source file without its block and whole-line comments. */
-const uncommented = (file: string) =>
-	readFileSync(file, "utf8")
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/^\s*\/\/.*$/gm, "");
+const uncommented = (file: string) => stripComments(readFileSync(file, "utf8"));
 
 /**
  * The repository files one `.ts` or `.svelte` file imports or re-exports directly, type-only
@@ -200,13 +200,15 @@ function closing(text: string, start: number) {
 }
 
 /**
- * Each projection one file reads `.rows` from without its reader module or `expandRows`: through
- * a default import of the file, or a `JSON.parse` of its bytes read by path, directly, through a
- * variable or through a local helper. A textual check: a read that reaches the bytes some other
- * way is caught only by the round trips.
+ * Each projection a source reads `.rows` from without its reader module or `expandRows`. It
+ * follows a projection the source parses: a default import or a dynamic `import()` of the file, a
+ * `JSON.parse` of its bytes read by path, directly, through a variable or through a local helper,
+ * and `Bun.file(<path>).json()`. It catches `.rows` and `["rows"]` read from such a value, through
+ * a name it is bound to, through any `as` cast or a module's `default`, and a destructured `rows`.
+ * A textual check: a read that reaches the bytes some other way is caught only by the round trips.
  */
-function rawRowReads(file: string): BrowserProjection[] {
-	const source = uncommented(join(root, file));
+function rawRowReads(input: string): BrowserProjection[] {
+	const source = stripComments(input);
 	const named = (expression: string) =>
 		(Object.keys(browserProjections) as BrowserProjection[]).find((name) => {
 			const { file: projection, path } = browserProjections[name];
@@ -214,58 +216,100 @@ function rawRowReads(file: string): BrowserProjection[] {
 		});
 	const read = new Set<BrowserProjection>();
 	const parsed = new Map<string, BrowserProjection>();
+	/** The text after a cast's type, which ends at a closing bracket, `;`, `,` or a line end. */
+	const afterType = (rest: string) => {
+		let depth = 0;
+		for (let index = 0; index < rest.length; index++) {
+			if ("<([{".includes(rest[index])) depth++;
+			else if (">)]}".includes(rest[index]) && depth > 0) depth--;
+			else if (depth === 0 && ");,\n".includes(rest[index])) return rest.slice(index);
+		}
+		return "";
+	};
+	/** Whether `rows` is read from the value that ends at `index`, through any casts. */
+	const readsRowsAt = (index: number) => {
+		let rest = source.slice(index);
+		for (let cast = rest.match(/^[\s)]*as\s+/); cast; cast = rest.match(/^[\s)]*as\s+/))
+			rest = afterType(rest.slice(cast[0].length));
+		return /^[\s)]*(?:\??\.default\b[\s)]*)?(?:\??\.rows\b|(?:\?\.)?\[\s*["'`]rows["'`]\s*\])/.test(
+			rest,
+		);
+	};
+	/** A destructuring pattern: a `rows` key reads the rows, and a module's `default` binds a name. */
+	const destructured = (pattern: string, projection: BrowserProjection) => {
+		if (pattern.split(",").some((part) => /^["']?rows["']?$/.test(part.split(/[:=]/)[0].trim())))
+			read.add(projection);
+		const module = pattern.match(/\bdefault\s*:\s*(\w+)/);
+		if (module) parsed.set(module[1], projection);
+	};
+	/** A parsed projection from `start` to `end`: its rows read straight away, or it is bound. */
+	const parsedAt = (start: number, end: number, projection: BrowserProjection) => {
+		if (readsRowsAt(end)) read.add(projection);
+		const before = source.slice(0, start);
+		const value = String.raw`\s*=\s*\(?\s*(?:await\s+)?\(?\s*$`;
+		const assigned = before.match(new RegExp(String.raw`(?:const|let|var)\s+(\w+)${value}`));
+		if (assigned) parsed.set(assigned[1], projection);
+		const pattern = before.match(new RegExp(String.raw`(?:const|let|var)\s*\{([^}]*)\}${value}`));
+		if (pattern) destructured(pattern[1], projection);
+	};
+	/** Each call that `callee` (a pattern ending at its open parenthesis) starts: its span and argument. */
+	const calls = (callee: string) =>
+		[...source.matchAll(new RegExp(callee, "g"))].map((match) => {
+			const open = (match.index ?? 0) + match[0].length - 1;
+			const close = closing(source, open);
+			return {
+				start: match.index ?? 0,
+				end: close + 1,
+				argument: source.slice(open + 1, close).trim(),
+			};
+		});
 	for (const [, name, specifier] of source.matchAll(/import\s+(\w+)\s+from\s+["']([^"']+)["']/g)) {
 		const projection = named(specifier);
 		if (projection) parsed.set(name, projection);
 	}
 	// Bytes read into a variable, then parsed.
-	const text = new Map<string, BrowserProjection>();
+	const bytes = new Map<string, BrowserProjection>();
 	for (const [, name, argument] of source.matchAll(
-		/(?:const|let)\s+(\w+)\s*=\s*readFileSync\(([^)]*)\)/g,
+		/(?:const|let|var)\s+(\w+)\s*=\s*readFileSync\(([^)]*)\)/g,
 	)) {
 		const projection = named(argument);
-		if (projection) text.set(name, projection);
+		if (projection) bytes.set(name, projection);
 	}
-	// What follows a parse: a cast, a closing parenthesis and `.rows` read straight from it.
-	const readsRowsAt = (index: number) => {
-		let rest = source.slice(index);
-		const cast = rest.match(/^\s*as\s+/);
-		if (cast) {
-			const open = rest.search(/[{[(<]/);
-			const close = open >= 0 && open < rest.search(/[;)\n]/) ? closing(rest, open) : -1;
-			rest = rest.slice(close >= 0 ? close + 1 : cast[0].length).replace(/^[\w.[\]<>]*/, "");
-		}
-		return /^\s*\)?\s*\??\.rows\b/.test(rest);
-	};
+	// A local helper that parses whatever path it is given, and whether it reads the rows itself.
 	const helpers = new Map<string, boolean>();
-	for (const match of source.matchAll(/JSON\.parse\(/g)) {
-		const open = (match.index ?? 0) + "JSON.parse".length;
-		const close = closing(source, open);
-		const argument = source.slice(open + 1, close).trim();
-		const before = source.slice(0, match.index);
-		const helper = before.match(/(?:const|let)\s+(\w+)\s*=\s*\(([^)]*)\)[^=;]*=>[^;]*$/);
-		const projection = argument.startsWith("readFileSync(") ? named(argument) : text.get(argument);
-		if (!projection) {
-			// A local helper that parses whatever path it is given.
-			if (helper && argument.startsWith("readFileSync("))
-				helpers.set(helper[1], readsRowsAt(close + 1));
-			continue;
+	for (const { start, end, argument } of calls(String.raw`JSON\.parse\(`)) {
+		const projection = argument.startsWith("readFileSync(") ? named(argument) : bytes.get(argument);
+		if (projection) parsedAt(start, end, projection);
+		else if (argument.startsWith("readFileSync(")) {
+			const helper = source
+				.slice(0, start)
+				.match(/(?:const|let|var)\s+(\w+)\s*=\s*\(([^)]*)\)[^=;]*=>[^;]*$/);
+			if (helper) helpers.set(helper[1], readsRowsAt(end));
 		}
-		if (readsRowsAt(close + 1)) read.add(projection);
-		const assigned = before.match(/(?:const|let)\s+(\w+)\s*=\s*\(?\s*$/);
-		if (assigned) parsed.set(assigned[1], projection);
 	}
-	for (const [helper, returnsRows] of helpers)
-		for (const call of source.matchAll(new RegExp(`\\b${helper}\\(`, "g"))) {
-			const open = (call.index ?? 0) + helper.length;
-			const projection = named(source.slice(open + 1, closing(source, open)));
-			if (!projection) continue;
-			if (returnsRows) read.add(projection);
-			const assigned = source.slice(0, call.index).match(/(?:const|let)\s+(\w+)\s*=\s*$/);
-			if (assigned && !returnsRows) parsed.set(assigned[1], projection);
+	for (const { start, end, argument } of calls(String.raw`\bimport\s*\(`)) {
+		const projection = named(argument);
+		if (projection) parsedAt(start, end, projection);
+	}
+	for (const { start, end, argument } of calls(String.raw`\bBun\.file\(`)) {
+		const projection = named(argument);
+		const json = source.slice(end).match(/^\s*\.json\(\s*\)/);
+		if (projection && json) parsedAt(start, end + json[0].length, projection);
+	}
+	for (const [helper, readsRows] of helpers)
+		for (const { start, end, argument } of calls(String.raw`\b${helper}\(`)) {
+			const projection = named(argument);
+			if (projection && readsRows) read.add(projection);
+			else if (projection) parsedAt(start, end, projection);
 		}
-	for (const [name, projection] of parsed)
-		if (new RegExp(`\\b${name}\\s*\\??\\.rows\\b`).test(source)) read.add(projection);
+	for (const [name, projection] of parsed) {
+		for (const use of source.matchAll(new RegExp(String.raw`(?<![.\w$])${name}\b`, "g")))
+			if (readsRowsAt((use.index ?? 0) + name.length)) read.add(projection);
+		for (const [, pattern] of source.matchAll(
+			new RegExp(String.raw`(?:const|let|var)\s*\{([^}]*)\}\s*=\s*${name}\b`, "g"),
+		))
+			destructured(pattern, projection);
+	}
 	return [...read].sort();
 }
 
@@ -281,8 +325,115 @@ test("no file reads a browser projection's rows except through its reader", () =
 	);
 	const found = sourcesUnder("src", "scripts", "tests/browser")
 		.filter((file) => !readers.has(file))
-		.flatMap((file) => rawRowReads(file).map((projection) => `${file} ${projection}`));
+		.flatMap((file) =>
+			rawRowReads(readFileSync(join(root, file), "utf8")).map(
+				(projection) => `${file} ${projection}`,
+			),
+		);
 	expect(found).toEqual(pendingRawReaders);
+});
+
+describe("the raw-row check", () => {
+	// `@image` stands for the image projection's path and `@image.json` for its file, so this file's
+	// own scan never reads the synthetic sources as reads.
+	const filled = (source: string) =>
+		source.replace(/@(\w+)(\.json)?/g, (_, name: BrowserProjection, json?: string) =>
+			json ? browserProjections[name].file : browserProjections[name].path,
+		);
+	const imported = (name = "projection") =>
+		`import ${name} from "../../src/lib/shared/media-catalog/@image.json";\n`;
+	const parser = 'const read = (path: URL) => JSON.parse(readFileSync(path, "utf8"));\n';
+	test.each<[string, string, BrowserProjection[]]>([
+		["a default import", `${imported()}projection.rows;`, ["image"]],
+		["a parse", 'JSON.parse(readFileSync(@image, "utf8")).rows;', ["image"]],
+		[
+			"a parse bound to a name",
+			'const file = JSON.parse(readFileSync(@picker, "utf8")) as Tabulated;\nfile?.rows;',
+			["picker"],
+		],
+		[
+			"a parse of bytes in a variable",
+			'const text = readFileSync(@formats, "utf8");\nJSON.parse(text).rows;',
+			["formats"],
+		],
+		["a helper's parse", `${parser}const file = read(@video);\nfile.rows;`, ["video"]],
+		[
+			"a helper that reads the rows",
+			'const rowsOf = (path: URL) => JSON.parse(readFileSync(path, "utf8")).rows;\nrowsOf(@image);',
+			["image"],
+		],
+		["an import destructured", `${imported()}const { revision, rows } = projection;`, ["image"]],
+		[
+			"a parse destructured",
+			'const { rows: queued } = JSON.parse(readFileSync(@image, "utf8"));',
+			["image"],
+		],
+		["a bracket read", `${imported()}projection["rows"];`, ["image"]],
+		[
+			"a bracket read of a parse",
+			"JSON.parse(readFileSync(@picker, \"utf8\"))?.['rows'];",
+			["picker"],
+		],
+		[
+			"a cast with a space",
+			'(JSON.parse(readFileSync(@image, "utf8")) as Record<string, unknown>).rows;',
+			["image"],
+		],
+		[
+			"a name cast with a space",
+			`${imported()}(projection as Record<string, readonly unknown[]>).rows;`,
+			["image"],
+		],
+		["a helper call chained to its rows", `${parser}read(@picker).rows;`, ["picker"]],
+		[
+			"a dynamic import",
+			'(await import("../../src/lib/shared/media-catalog/@video.json")).default.rows;',
+			["video"],
+		],
+		[
+			"a dynamic import's default bound to a name",
+			'const { default: file } = await import("./@formats.json");\nfile.rows;',
+			["formats"],
+		],
+		[
+			"a dynamic import bound to a name",
+			'const module = await import("./@picker.json", { with: { type: "json" } });\nmodule.default.rows;',
+			["picker"],
+		],
+		["Bun.file's parse", "(await Bun.file(@image).json()).rows;", ["image"]],
+		[
+			"Bun.file's parse destructured",
+			"const { rows } = await Bun.file(@picker).json();",
+			["picker"],
+		],
+		[
+			"Bun.file's parse bound to a name",
+			"const file = await Bun.file(@formats).json();\nfile[`rows`];",
+			["formats"],
+		],
+		["another field of an import", `${imported()}projection.revision;`, []],
+		["another field destructured", `${imported()}const { revision, tables } = projection;`, []],
+		[
+			"another field of a cast parse",
+			'(JSON.parse(readFileSync(@image, "utf8")) as Record<string, unknown>).shared;',
+			[],
+		],
+		["another field by brackets", `${imported()}projection["shared"];`, []],
+		["a property named like the import", `${imported()}other.projection.rows;`, []],
+		["the rows expanded", `${imported()}expandRows(projection);`, []],
+		["a commented read", `${imported()}// projection.rows;\n/* projection.rows */`, []],
+		["a helper's parse of another file", `${parser}read(otherPath).rows;`, []],
+		["a dynamic import of another file", '(await import("./other.json")).default.rows;', []],
+		["Bun.file's parse of another file", "(await Bun.file(otherPath).json()).rows;", []],
+		["Bun.file's bytes", "(await Bun.file(@image).text()).length;", []],
+		[
+			"the reader's rows",
+			'import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";\nqueueRows.length;',
+			[],
+		],
+	])("%s", (_, source, expected) => {
+		expect(rawRowReads(filled(source))).toEqual(expected);
+	});
 });
 
 test("the rows derive whether the formats projection is missing or stale", () => {
