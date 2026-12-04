@@ -53,7 +53,7 @@ Object.assign(window, {
 					input.provider === "toapis" &&
 					input.model === "doubao-seedream-5-5" &&
 					price.reason === "unsupported-input"
-						? "Advertised rates cover explicit 1K, 1.5K and 2K tiers with standard single-image options."
+						? "Advertised rates cover explicit 1K, 1.5K, 2K and 3K tiers with standard single-image options."
 						: unavailableReasons[price.reason];
 				amount = `Estimate unavailable · ${reason}`;
 			}

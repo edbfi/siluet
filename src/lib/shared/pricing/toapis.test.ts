@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../tests/fixtures/toapis-feed";
 import { estimatePrice, type PriceInput } from "./estimate";
+import { estimateToapisImage, toapisPriceScope } from "./toapis-estimate";
 import {
 	decodeToapisPricingFeed,
 	findToapisRate,
@@ -380,4 +381,168 @@ test.each([
 	],
 ] as const)("rejects %s", (_reason, feed) => {
 	expect(decodeToapisPricingFeed(feed)).toBeUndefined();
+});
+
+// Derived ToAPIs image rows (B1-C's C7) quote through this per-model lookup.
+const page = { cacheAgeSeconds: null, receiptDelaySeconds: 0 };
+const imageModel = (source: string, references: { covered: number; usdEach?: string }) => ({
+	source,
+	unit: "request",
+	...page,
+	references,
+});
+const guides = decodeToapisPricingFeed(
+	toapisFeed({
+		...toapisSnapshot,
+		models: {
+			...toapisSnapshot.models,
+			"kling-image-4.0": {
+				...imageModel("kling-image-4-0", { covered: 0, usdEach: "0.003" }),
+				receiptDelaySeconds: 60,
+			},
+			"gpt-image-2.5-flare": imageModel("gpt-image-2-5", { covered: 1 }),
+			"doubao-seedream-4-0": imageModel("doubao-seedream-4-0", { covered: 0 }),
+			"doubao-seedream-5-0-pro": imageModel("doubao-seedream-5-0-pro", { covered: 1 }),
+			"gemini-3-pro-image-preview": imageModel("gemini-3-pro-image-preview", { covered: 0 }),
+			"qwen-image-3.0": imageModel("qwen-image-3-0", { covered: 0, usdEach: "0.0021" }),
+		},
+		gaps: { "flux-2-pro": "changed" },
+		rates: [
+			...toapisSnapshot.rates,
+			{ model: "kling-image-4.0", tier: { resolution: "2K" }, usd: "0.063" },
+			{ model: "kling-image-4.0", tier: { resolution: "8K" }, usd: "0.157" },
+			{ model: "gpt-image-2.5-flare", tier: { resolution: "1K" }, usd: "0.0225" },
+			{ model: "doubao-seedream-4-0", tier: {}, usd: "0.0285" },
+			{ model: "doubao-seedream-5-0-pro", tier: { resolution: "1k" }, usd: "0.042857" },
+			{ model: "gemini-3-pro-image-preview", tier: { resolution: "2K" }, usd: "0.05" },
+			{ model: "qwen-image-3.0", tier: { resolution: "1K" }, usd: "0.021" },
+		],
+	}),
+);
+const quoteImage = (request: Parameters<typeof estimateToapisImage>[1], at = now) =>
+	estimateToapisImage(guides, request, at);
+
+test.each([
+	["a stated charge per reference", "kling-image-4.0", { resolution: "2K" }, 3, "0.072", "14.4"],
+	[
+		"no references on a rate covering one",
+		"gpt-image-2.5-flare",
+		{ resolution: "1K" },
+		0,
+		"0.0225",
+		"4.5",
+	],
+	[
+		"the one reference a rate covers",
+		"gpt-image-2.5-flare",
+		{ resolution: "1K" },
+		1,
+		"0.0225",
+		"4.5",
+	],
+	["a Default rate without references", "doubao-seedream-4-0", {}, 0, "0.0285", "5.7"],
+	[
+		"an unrounded rate in another case",
+		"doubao-seedream-5-0-pro",
+		{ resolution: "1K" },
+		1,
+		"0.042857",
+		"8.5714",
+	],
+] as const)("quotes %s", (_reason, model, tier, references, usd, credits) => {
+	expect(quoteImage({ model, tier, references })).toMatchObject({
+		status: "known",
+		unit: "toapis_credit",
+		perRequest: credits,
+		usd: { perRequest: usd },
+		source: { url: expect.stringContaining("https://toapis.com/model-guide/") },
+	});
+});
+
+test("states the charge per reference beyond those the rate covers", () => {
+	expect(
+		quoteImage({ model: "kling-image-4.0", tier: { resolution: "2K" }, references: 3 }),
+	).toMatchObject({
+		referenceImages: { count: 3, usdEach: "0.003", approximateCreditsEach: "0.6" },
+	});
+	expect(
+		quoteImage({ model: "gpt-image-2.5-flare", tier: { resolution: "1K" }, references: 1 }),
+	).not.toHaveProperty("referenceImages");
+});
+
+test.each([
+	// The rate is keyed by one reference and no source prices a second (R1.9).
+	["a second reference on a rate covering one", "gpt-image-2.5-flare", { resolution: "1K" }, 2],
+	["references where none is priced", "doubao-seedream-4-0", {}, 1],
+	["a second reference on Seedream 5.0 Pro", "doubao-seedream-5-0-pro", { resolution: "1k" }, 2],
+	["a tier the page does not price", "kling-image-4.0", { resolution: "4K" }, 0],
+	["another parameter", "kling-image-4.0", { resolution: "2K", quality: "high" }, 0],
+	["a model whose guide is a gap", "flux-2-pro", { resolution: "1K" }, 0],
+	["a model the feed does not carry", "gpt-image-2", { resolution: "1K" }, 0],
+	["a token-billed model", "seedance-2-5", { has_video_input: "false", resolution: "720p" }, 0],
+] as const)("leaves %s unknown", (_reason, model, tier, references) => {
+	expect(quoteImage({ model, tier, references })).toEqual({
+		status: "unknown",
+		reason: "rate-unavailable",
+		maxAttempts: 1,
+	});
+});
+
+test("leaves a request with grounding on, or an invalid reference count, unknown", () => {
+	const request = {
+		model: "gemini-3-pro-image-preview",
+		tier: { resolution: "2K" },
+		references: 0,
+	};
+	expect(quoteImage(request)).toMatchObject({ status: "known", perRequest: "10" });
+	for (const invalid of [
+		{ ...request, grounding: true },
+		{ ...request, references: -1 },
+		{ ...request, references: 1.5 },
+	]) {
+		expect(quoteImage(invalid)).toMatchObject({ status: "unknown", reason: "unsupported-input" });
+	}
+});
+
+test("a derived quote ages with its own model page and checks the clock and feed", () => {
+	const request = { model: "kling-image-4.0", tier: { resolution: "8K" }, references: 0 };
+	const expiry = Date.parse(toapisSnapshot.observedAt) + 30 * day - 60_000;
+	expect(quoteImage(request, expiry - 1)).toMatchObject({
+		status: "known",
+		expiresAt: new Date(expiry).toISOString(),
+	});
+	expect(quoteImage(request, expiry)).toMatchObject({ reason: "expired-feed" });
+	expect(quoteImage(request, Date.parse(toapisSnapshot.observedAt) - 1)).toMatchObject({
+		reason: "invalid-clock",
+	});
+	expect(estimateToapisImage(undefined, request, now)).toMatchObject({ reason: "missing-feed" });
+});
+
+test("Review states the public, global-site scope and, where ToAPIs says so, the account region", () => {
+	const global = "Public advertised ToAPIs rate, global site.";
+	const region =
+		"ToAPIs says this rate depends on your account's pricing region, so yours may differ.";
+	expect(toapisPriceScope("doubao-seedream-5-5")).toEqual([global]);
+	for (const model of ["kling-image-4.0", "qwen-image-3.0", "qwen-image-3.0-pro"])
+		expect(toapisPriceScope(model)).toEqual([global, region]);
+});
+
+test("shipped Seedream 5.5 quotes its 3K tier", () => {
+	const quote = estimatePrice(
+		decodeToapisPricingFeed(toapisRates),
+		{ ...image, count: 1, retryLimit: 0, options: { ...image.options, size: "3K" } },
+		now,
+	);
+	expect(quote).toMatchObject({
+		status: "known",
+		perRequest: "12.64",
+		usd: { perRequest: "0.0632" },
+	});
+	expect(
+		estimatePrice(
+			decodeToapisPricingFeed(toapisRates),
+			{ ...image, operation: "edit", sourceCount: 2, options: { size: "3K" } },
+			now,
+		),
+	).toMatchObject({ status: "known", perRequest: "15.2", referenceImages: { count: 2 } });
 });
