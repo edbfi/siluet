@@ -1,6 +1,10 @@
 // The recoverable contract a claimed Poyo.ai job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
-import { type SlotSources, validSources } from "../../../shared/image-studio/references";
+import {
+	referenceCap,
+	type SlotSources,
+	validSources,
+} from "../../../shared/image-studio/references";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
 import { queueRevision } from "../../../shared/media-catalog/image-queue";
@@ -95,7 +99,7 @@ export function contractReferences(contract: string | null): number | undefined 
 		const references = (JSON.parse(contract) as { references?: unknown } | null)?.references;
 		return Number.isSafeInteger(references) &&
 			(references as number) >= 1 &&
-			(references as number) <= 10
+			(references as number) <= referenceCap
 			? (references as number)
 			: undefined;
 	} catch {

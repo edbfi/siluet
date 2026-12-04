@@ -4,6 +4,7 @@
 // replays from storage, and only a new claim resolves the row and re-validates the exact body.
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { referenceCap } from "../../../shared/image-studio/references";
 import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
@@ -93,8 +94,9 @@ const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any frame URL Siluet sends; the row's own checks read each one once it resolves.
 const frameUrlCeiling = 8192;
 const frameLimit = 2;
-// The image references class bounds the wire at 10 public URLs (G8b); each row checks its own maximum.
-const referenceLimit = 10;
+// The image references class bounds the wire at Siluet's reference cap (G8b); each row checks its
+// own maximum.
+const referenceLimit = referenceCap;
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
 const maxOptions = 64;
