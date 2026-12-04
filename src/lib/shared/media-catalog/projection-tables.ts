@@ -20,9 +20,10 @@
 // Only top-level row properties resolve: never a value copied from `shared`, never a nested one.
 // "Has" is `Object.hasOwn`. Expanded rows share table entries and `shared` values by reference.
 //
-// A projection with one provider states it once: `shared.key = { provider, route }` on queue rows,
-// `shared.provider` on picker rows. A repeated property goes in `tables`; a property that is
-// constant or a default across rows goes in `shared`; never both.
+// A projection with one provider states it once: `shared.key = { provider, route }` on queue rows.
+// Picker rows carry no provider yet; the first to need one states it as `shared.provider`. A
+// repeated property goes in `tables`; a property that is constant or a default across rows goes
+// in `shared`; never both.
 import { canonicalJson } from "./canonical";
 
 /** A projection's rows as `tabulate` writes them, beside their optional `shared` and `tables`. */

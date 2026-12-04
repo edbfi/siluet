@@ -97,7 +97,7 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 ### Browser projections share repeated values
 
 Agreed with the council on 2026-12-04 (client trim). D2's coverage grows the derived rows the browser bundles, and the client budget's policy trims what it can before the budget rises. So each browser projection states a value repeated across rows once:
-- A property every row shares, or a default most rows take, goes in `shared`. A projection with one provider states it there once: `shared.key = { provider, route }` on queue rows and `shared.provider` on picker rows.
+- A property every row shares, or a default most rows take, goes in `shared`. A projection with one provider states it there once: `shared.key = { provider, route }` on queue rows. Picker rows carry no provider yet; the first that needs one states it as `shared.provider`.
 - A repeated property goes in `tables`, and each row holds its index.
 - A property has one home, never both.
 
