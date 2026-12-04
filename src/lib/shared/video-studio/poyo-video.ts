@@ -22,7 +22,7 @@ export type PoyoVideoDescriptor = Readonly<{
 	disclosures: readonly string[];
 	/** The documented maximum output, quoted with its source; null keeps the mode Review-only. */
 	save: SaveLimit | null;
-	/** The model's entry in the Poyo v2 rate feed. */
+	/** The model's entry in the Poyo.ai rate feed. */
 	rateKey: string;
 	/** The prompt limit Poyo.ai documents; without it, Siluet's byte envelope applies. */
 	prompt?: PromptLimit;

@@ -135,7 +135,7 @@ test.each([
 });
 
 const seedance = (
-	resolution: string | undefined,
+	resolution: unknown,
 	sourceKinds: NonNullable<PriceInput["sourceKinds"]> = [],
 ): PriceInput => ({
 	...image,
@@ -183,8 +183,8 @@ test.each([
 	});
 });
 
-test.each([["1440p"], [undefined]])(
-	"never states another resolution's Seedance rate for %s",
+test.each([["1440p"], [undefined], [["720p"]]])(
+	"never states another resolution's Seedance rate for %j",
 	(resolution) => {
 		expect(estimatePrice(toapisRates, seedance(resolution), now)).toEqual({
 			status: "unknown",
@@ -516,6 +516,14 @@ test("a derived quote ages with its own model page and checks the clock and feed
 		reason: "invalid-clock",
 	});
 	expect(estimateToapisImage(undefined, request, now)).toMatchObject({ reason: "missing-feed" });
+});
+
+test.each([0, -1, 1.5, Number.NaN])("a derived quote refuses a request count of %p", (count) => {
+	const request = { model: "kling-image-4.0", tier: { resolution: "8K" }, references: 0 };
+	expect(estimateToapisImage(guides, request, now, count)).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-input",
+	});
 });
 
 test("Review states the public, global-site scope and, where ToAPIs says so, the account region", () => {

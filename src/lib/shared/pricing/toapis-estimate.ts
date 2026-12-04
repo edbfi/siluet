@@ -124,7 +124,13 @@ export function estimateToapisImage(
 	maxAttempts: number = count,
 ): PriceEstimate {
 	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
-	if (grounding || !Number.isSafeInteger(references) || references < 0)
+	if (
+		grounding ||
+		!Number.isSafeInteger(references) ||
+		references < 0 ||
+		!Number.isSafeInteger(count) ||
+		count < 1
+	)
 		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (!feed) return unknown("missing-feed");
@@ -215,7 +221,7 @@ export function estimateToapis(
 	// unknown, so 1080p is never quoted at 720p's rate.
 	const rate = findToapisRate(feed, model, {
 		has_video_input: String(videoInput),
-		resolution: String(options.resolution),
+		resolution: typeof options.resolution === "string" ? options.resolution : "",
 	});
 	if (!rate || feed.models[model]?.unit !== "million-total-tokens")
 		return unknown("rate-unavailable");

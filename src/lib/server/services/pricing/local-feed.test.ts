@@ -295,6 +295,17 @@ describe("confirmed PoYo cache", () => {
 		expect(pricingFeedConflict(reordered, current)).toBeUndefined();
 	});
 
+	test("ignores key order when comparing ToAPIs feeds observed at the same time", () => {
+		const current = decodeToapisPricingFeed(toapisFeed);
+		const reversed = <T extends object>(value: T) =>
+			Object.fromEntries(Object.entries(value).reverse()) as T;
+		const reordered = decodeToapisPricingFeed(
+			reversed({ ...toapisFeed, models: reversed(toapisFeed.models) }),
+		);
+		if (!current || !reordered) throw new Error("Invalid ToAPIs fixture");
+		expect(pricingFeedConflict(reordered, current)).toBeUndefined();
+	});
+
 	test("bounds cache files at 256 KiB", async () => {
 		const bytes = 256 * 1024 + 1;
 		await writeCache(

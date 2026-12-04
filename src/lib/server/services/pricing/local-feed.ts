@@ -150,7 +150,7 @@ export function pricingFeedConflict(
 	const currentTime = parsePricingInstant(current.observedAt);
 	if (
 		candidateTime === currentTime &&
-		JSON.stringify({ ...candidate, observedAt: current.observedAt }) !== JSON.stringify(current)
+		canonicalJson({ ...candidate, observedAt: current.observedAt }) !== canonicalJson(current)
 	) {
 		return "revision conflict";
 	}

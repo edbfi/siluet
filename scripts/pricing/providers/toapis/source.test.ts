@@ -4,6 +4,7 @@ import { bestEffortGuides } from "./catalog.ts";
 import {
 	conversionPage,
 	conversionUrl,
+	grokImage20,
 	guidePage,
 	guideUrl,
 	plainGuide,
@@ -292,6 +293,62 @@ test("records a best-effort guide that fails or changes as a gap and reads the r
 		expect(feed.rates.some((rate) => rate.model === model)).toBe(false);
 	}
 	expect(feed.models).toHaveProperty("flux-2-flex");
+});
+
+test("records a best-effort guide the feed cannot hold as a gap and keeps the required rates", async () => {
+	const spec = (model: string) => {
+		const found = bestEffortGuides.find((guide) => guide.model === model);
+		if (!found) throw new Error(model);
+		return found;
+	};
+	// A tier value the feed refuses, a covered count over its limit, a cache age older than the
+	// clock and more distinct tiers than the published size limit holds.
+	const oddTier = plainGuide(spec("flux-2-flex"));
+	oddTier.tiers = oddTier.tiers.map((tier) => ({
+		...tier,
+		label: "1K-HD",
+		params: { resolution: "1K-HD" },
+	}));
+	const manyCovered = guidePage({
+		...grokImage20,
+		capabilities: {
+			reference_image: {
+				enabled: true,
+				min_count: 0,
+				max_count: 20,
+				free_count: 20,
+				input_image_unit_price: 0.008,
+			},
+		},
+	});
+	const large = plainGuide(spec("vidu-image"));
+	large.tiers = Array.from({ length: 400 }, (_, index) => {
+		const resolution = `R${String(index).padStart(15, "0")}`;
+		return { label: resolution, shown: "$0.02", params: { resolution }, unitPrice: 0.02 };
+	});
+	const changed = new Map([
+		[guideUrl("flux-2-flex"), html(guidePage(oddTier))],
+		[guideUrl("grok-image-2-0"), html(manyCovered)],
+		[
+			guideUrl("doubao-seedream-4-0"),
+			html(pages.get(guideUrl("doubao-seedream-4-0")) ?? "", { Age: "9007199254740991" }),
+		],
+		[guideUrl("vidu-image"), html(guidePage(large))],
+	]);
+	const raw = await collectFeed(
+		(url) => Promise.resolve(changed.get(url) ?? html(pages.get(url) ?? "")),
+		observed,
+	);
+	expect(raw.gaps).toEqual({
+		"doubao-seedream-4-0": "changed",
+		"flux-2-flex": "changed",
+		"grok-image-2.0": "changed",
+		"vidu-image": "changed",
+	});
+	expect(raw.models).toHaveProperty("doubao-seedream-5-5");
+	expect(raw.models).toHaveProperty("seedance-2-5");
+	expect(raw.models).toHaveProperty("flux-2-pro");
+	expect(new TextEncoder().encode(JSON.stringify(raw)).byteLength).toBeLessThanOrEqual(16 * 1024);
 });
 
 test.each([
