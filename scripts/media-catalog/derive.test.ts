@@ -269,11 +269,10 @@ function rawRowReads(input: string): BrowserProjection[] {
 	}
 	// Bytes read into a variable, then parsed.
 	const bytes = new Map<string, BrowserProjection>();
-	for (const [, name, argument] of source.matchAll(
-		/(?:const|let|var)\s+(\w+)\s*=\s*readFileSync\(([^)]*)\)/g,
-	)) {
+	for (const { start, argument } of calls(String.raw`\breadFileSync\(`)) {
+		const name = source.slice(0, start).match(/(?:const|let|var)\s+(\w+)\s*=\s*$/);
 		const projection = named(argument);
-		if (projection) bytes.set(name, projection);
+		if (name && projection) bytes.set(name[1], projection);
 	}
 	// A local helper that parses whatever path it is given, and whether it reads the rows itself.
 	const helpers = new Map<string, boolean>();
@@ -355,6 +354,16 @@ describe("the raw-row check", () => {
 			"a parse of bytes in a variable",
 			'const text = readFileSync(@formats, "utf8");\nJSON.parse(text).rows;',
 			["formats"],
+		],
+		[
+			"a parse of bytes in a var",
+			'var text = readFileSync(@formats, "utf8");\nJSON.parse(text).rows;',
+			["formats"],
+		],
+		[
+			"a parse of bytes read by a nested path",
+			'const text = readFileSync(resolve(dir(), @image), "utf8");\nJSON.parse(text).rows;',
+			["image"],
 		],
 		["a helper's parse", `${parser}const file = read(@video);\nfile.rows;`, ["video"]],
 		[
