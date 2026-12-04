@@ -278,17 +278,11 @@ const pendingRawReaders: string[] = [
 	"src/lib/shared/image-studio/review.test.ts image",
 	"src/lib/shared/media-catalog/eligibility.test.ts image",
 	"src/lib/shared/media-catalog/largest-output.test.ts image",
-	"src/lib/shared/media-catalog/largest-output.test.ts video",
 	"src/lib/shared/media-catalog/picker.test.ts picker",
 	"scripts/media-catalog/derive.test.ts image",
 	"scripts/media-catalog/follows.test.ts image",
-	"scripts/media-catalog/follows.test.ts video",
-	"scripts/media-catalog/frames-following.test.ts video",
 	"scripts/media-catalog/largest-output.test.ts image",
 	"scripts/media-catalog/queue.test.ts image",
-	"scripts/media-catalog/reference-projections.test.ts video",
-	"scripts/media-catalog/references-closed.test.ts video",
-	"scripts/media-catalog/video-queue.test.ts video",
 	"tests/browser/catalog-picker.spec.ts picker",
 ];
 

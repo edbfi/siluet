@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { deriveRows } from "./derive";
 import { imageContractsPath, queuePath, queueProjection } from "./queue";
@@ -20,9 +21,9 @@ const projection = queueProjection(deriveRows());
 const shipped = (path: URL) => (JSON.parse(readFileSync(path, "utf8")) as { rows: Row[] }).rows;
 const images = shipped(queuePath);
 // The frame rows as the composer offers them.
-const frames = shipped(
-	new URL("../../src/lib/shared/media-catalog/poyo-video-queue.json", import.meta.url),
-).filter(({ key }) => key.operation !== "text-to-video");
+const frames = (videoQueueRows as unknown as Row[]).filter(
+	({ key }) => key.operation !== "text-to-video",
+);
 const edit = "reference-image-edit";
 
 test("five edit size fields follow the input: auto on Ideogram and MiniMax, omitted on MAI 2.7", () => {

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import server from "../../src/lib/server/providers/poyo/video-queue.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import composer from "../../src/lib/shared/media-catalog/poyo-video-queue.json";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 
 const digest = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 const file = (path: string) =>
@@ -48,7 +49,7 @@ test("the 25 text and 36 frame video rows are byte-identical, on the server and 
 	expect(digest(others(server.rows))).toBe(
 		"47b2dd59e690ba0dff5306ed31b51efefc580d593db0d5dd54c303251f3b2ef8",
 	);
-	expect(digest(others(composer.rows))).toBe(
+	expect(digest(others(videoQueueRows))).toBe(
 		"572530de20ce3179ea168e2cf9a9fbdf15cf32374b450ef5f1fc5ddde8b33134",
 	);
 });
@@ -62,7 +63,9 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 	// The composer reads a reference row's count, and its order only beside a hint (`hintDisplay`
 	// reads nothing else); the wire stays on the server.
 	const hintless: string[] = [];
-	for (const row of composer.rows.filter((entry) => entry.key.operation === "reference-to-video")) {
+	for (const row of videoQueueRows.filter(
+		(entry) => entry.key.operation === "reference-to-video",
+	)) {
 		const keys = Object.keys((row as { references?: object }).references ?? {});
 		expect(keys).toEqual(expect.arrayContaining(["max", "min"]));
 		expect([row.key.model, keys.includes("order")]).toEqual([row.key.model, keys.includes("hint")]);

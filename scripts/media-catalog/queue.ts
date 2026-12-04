@@ -4,16 +4,19 @@
 // src/lib/server/providers/poyo/image-contracts.json, those digests, which the server binds;
 // src/lib/server/providers/poyo/video-queue.json,
 // the whole text-to-video rows the server reads, and
-// src/lib/shared/media-catalog/poyo-video-queue.json, only what the video composer reads of them;
+// src/lib/shared/media-catalog/poyo-video-queue.json, only what the video composer reads of them,
+// in the compact format of projection-tables.ts;
 // and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
+import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
 import {
 	type ImageQueueOperation,
 	type ImageQueueRow,
 	isVideoQueueOperation,
+	type QueueKey,
 	type QueueProjection,
 	type QueueRow,
 	type VideoQueueOperation,
@@ -49,6 +52,12 @@ const released = new Set<string>(
 const queueing = new Set(queueingD4);
 
 export type PendingQueueRow = { model: string; operation: string; reason: string };
+
+/** Every derived row's provider and route, stated once in each browser projection's `shared`. */
+const sharedKey: Pick<QueueKey, "provider" | "route"> = {
+	provider: "poyo",
+	route: "POST /api/generate/submit",
+};
 
 /**
  * Every Queue-eligible key, and why each other candidate is pending. Without `largest`, each row
@@ -183,10 +192,18 @@ export function composerRow({
 	};
 }
 
-/** Canonical compact JSON of the browser's text-to-video composer rows, with one final newline. */
+/**
+ * Canonical compact JSON of the browser's text-to-video composer rows, with one final newline, in
+ * the compact format (projection-tables.ts): Poyo.ai's provider and route and the empty
+ * combinations once, and each repeated value once in its table.
+ */
 export function renderVideoComposer(rows?: DerivedRow[]) {
-	const projection = videoProjection(rows);
-	return `${canonicalJson({ ...projection, rows: projection.rows.map(composerRow) })}\n`;
+	const { revision, publishedAt, rows: queued } = videoProjection(rows);
+	const tabulated = tabulate(queued.map(composerRow), {
+		shared: { combinations: [], key: sharedKey },
+		tables: ["cells", "fields", "frames", "prompt", "references"],
+	});
+	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
 }
 
 /** Canonical compact JSON of the server's schemas for each queue row, with one final newline. */

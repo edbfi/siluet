@@ -2,7 +2,7 @@
 // 1.2 Flash, Kling 4.0 Flash and Seedance 2.5 Flash, each on its ratio record's cells.
 import { describe, expect, test } from "bun:test";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
-import composer from "../../src/lib/shared/media-catalog/poyo-video-queue.json";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { derivedVideoWording } from "../../src/lib/shared/video-studio/derived-video-review";
 import { hintDisplay } from "../../src/lib/shared/video-studio/poyo-references";
 import { priceFormFor } from "../pricing/providers/poyo/forms";
@@ -69,7 +69,7 @@ describe("T7: the closed-absent reference rows", () => {
 
 	test("Kling 4.0 Flash sends its one 720p fixed: the browser's cells leave it out", () => {
 		expect(queued("kling-4.0-flash").fixed).toMatchObject({ resolution: "720p" });
-		const browser = composer.rows.find(
+		const browser = videoQueueRows.find(
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === r2v,
 		);
 		expect(browser?.cells?.fields).toEqual(["aspect_ratio"]);

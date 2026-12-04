@@ -3,11 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { explicitRatios, inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { coverage } from "./coverage";
 import { deriveRows, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
-import { composerRow, queuePath, queueProjection, videoComposerPath } from "./queue";
+import { composerRow, queuePath, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
 
@@ -146,13 +147,7 @@ describe("T5: the input-following rows without a ratio", () => {
 		// No text-to-video or image row carries a fixed value from G8.
 		for (const entry of queued.filter(({ key }) => key.operation === "text-to-video"))
 			expect([entry.key.model, entry.fixed]).toEqual([entry.key.model, undefined]);
-		const composer = JSON.parse(readFileSync(videoComposerPath, "utf8")) as {
-			rows: {
-				key: { model: string; operation: string };
-				fields: { wire: string; values?: unknown[] }[];
-			}[];
-		};
-		const kling = composer.rows.find(
+		const kling = videoQueueRows.find(
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === "text-to-video",
 		);
 		expect(kling?.fields.find(({ wire }) => wire === "resolution")?.values).toEqual(["720p"]);
