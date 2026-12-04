@@ -149,12 +149,16 @@ import type { Plugin } from "vite";
  * and one picker group set per provider measured 624,144 bytes on 2026-12-04, 1,552 over it. The
  * picker reads each field the rows ship (provider and media group them, and Review-only names the
  * operations and the reason), so nothing was left to trim, and the budget rose to 612 KiB.
+ * G10a's fields left out by mode (the shared draft logic that omits, restores and announces a
+ * field a mode refuses outright, and the typed W:H ratio check) measured 626,183 bytes the same
+ * day, 505 under it. The composer runs every line of it on each choice, and ToAPIs' rows and
+ * descriptors stay on the server, so nothing was left to trim, and the budget rose to 614 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 612 * 1024;
+export const clientBudgetBytes = 614 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
@@ -168,10 +172,23 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
+	"src/lib/server/providers/toapis/image-contracts.json",
+	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 ];
+
+/**
+ * ToAPIs' page descriptors, their registry and rules (G10a D2): every module in `toapis/` but
+ * released Seedream 5.5's, which the shipped composer reads for its formats.
+ */
+const toapisDescriptor =
+	/(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$)[^/]+\.ts)$/;
+
+/** The server-only module a client module ID names, or undefined. */
+const serverOnlyPath = (id: string) =>
+	serverOnly.find((path) => id.endsWith(`/${path}`)) ?? toapisDescriptor.exec(id)?.[1];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */
 export function clientBytes(bundle: Record<string, Output>) {
@@ -197,10 +214,10 @@ export function clientBudget(budget = clientBudgetBytes): Plugin {
 			if (this.environment?.name !== "client") return;
 			const outputs = Object.values(bundle as unknown as Record<string, Output>);
 			for (const output of outputs)
-				for (const id of output.type === "chunk" ? (output.moduleIds ?? []) : [])
-					for (const path of serverOnly)
-						if (id.endsWith(`/${path}`))
-							this.error(`The client bundle includes the server-only ${path}.`);
+				for (const id of output.type === "chunk" ? (output.moduleIds ?? []) : []) {
+					const path = serverOnlyPath(id);
+					if (path) this.error(`The client bundle includes the server-only ${path}.`);
+				}
 			const total = clientBytes(bundle as unknown as Record<string, Output>);
 			if (total > budget)
 				this.error(`The client bundle is ${total} bytes, over its ${budget}-byte budget.`);

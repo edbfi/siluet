@@ -31,6 +31,7 @@ import { countingBlockers, firstHold, frameCells, holdSentences, holds } from ".
 export { assignment };
 
 import { queueProjection } from "./queue";
+import { toapisRows } from "./toapis-derive";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
 type Provider = keyof typeof ledger.providers;
@@ -269,7 +270,25 @@ export function optionObligations(
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
-	const domain = narrowedDomain(row, option, key.operation);
+	const documented = narrowedDomain(row, option, key.operation);
+	// Values held back until a later slice are one envelope item, in every key state, and leave
+	// the domain the rest of the option is judged on (G10a D2).
+	const { held } = option;
+	const heldItems: CoverageItem[] = held
+		? [
+				{
+					...base,
+					slice: held.slice,
+					values: range({ values: held.values }),
+					state: "pending",
+					reason: held.reason,
+					envelope: true,
+				},
+			]
+		: [];
+	const domain = held
+		? { ...documented, values: documented.values?.filter((value) => !held.values.includes(value)) }
+		: documented;
 	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
 	// a video row's frame operation (G8) or reference mode (G8b), so is any listed domain
 	// of one value.
@@ -319,7 +338,7 @@ export function optionObligations(
 			...disputed,
 		];
 	}
-	const items = disputed;
+	const items = [...disputed, ...heldItems];
 	const values = range(domain);
 	const first = blocked(values);
 	if (first) {
@@ -394,6 +413,11 @@ export function optionObligations(
 				...(question !== undefined && { question }),
 				...(whole && { envelope: true as const }),
 			});
+		}
+		// Names a page allows without listing them are their own item, whatever the composer offers.
+		if (option.unlisted) {
+			const { values: unlisted, ...state } = option.unlisted;
+			items.push({ ...base, values: unlisted, ...state });
 		}
 		// A pair the sources dispute stays refused, and is unknown with question 8 and both quotes.
 		for (const pair of option.disputedCombinations ?? [])
@@ -667,6 +691,7 @@ export function coverage({
 	contract = contractOptions(rows),
 	qualified = qualifiedClasses(),
 	pages = toapisPages,
+	toapis = toapisRows(),
 }: {
 	rows?: DerivedRow[];
 	/** The image family's qualified classes; tests stand in for a registration. */
@@ -675,12 +700,18 @@ export function coverage({
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
 	pages?: readonly ToapisPage[];
+	/** ToAPIs' typed text-to-image rows (G10a); its other keys stay untyped. */
+	toapis?: readonly DerivedRow[];
 } = {}) {
-	const derived = new Map(rows.map((row) => [row.model, row]));
+	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
+	for (const row of toapis) derived.set(`toapis ${row.model}`, row);
 	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
 	const items: CoverageItem[] = [];
 	for (const key of expandKeys()) {
-		const row = key.provider === "poyo" ? derived.get(key.model) : undefined;
+		const row =
+			key.provider === "poyo" || key.operation === "text-to-image"
+				? derived.get(`${key.provider} ${key.model}`)
+				: undefined;
 		const slice = assignment(key, row?.d4.d4);
 		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
 		const verdict = page && !key.verified && verdictItem(key, slice, page);
@@ -852,7 +883,7 @@ export function summary(items: readonly CoverageItem[]) {
 	return [
 		`Expanded keys: ${keys.length}, of which Poyo.ai ${byProvider("poyo").length} (${verified(byProvider("poyo"))} verified) and ToAPIs ${byProvider("toapis").length} (${verified(byProvider("toapis"))} verified). Engine slices hold ${engine}, Phase 3 ${phase3} and evidence questions ${questions}. A route alias adds no key: Midjourney \`imagine\` counts once, on its primary route. \`catalog:coverage\` names each pending key's reason.`,
 		"",
-		`Keys: ${states(keys)}. Option obligations of the derived Poyo.ai rows: ${options.length}; ${states(options)}. Fixed values (the D4 \`false\`, a pinned \`n: 1\`, a fixed sentinel) add none.`,
+		`Keys: ${states(keys)}. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options.length} (Poyo.ai ${count(options, (item) => item.provider === "poyo")}, ToAPIs ${count(options, (item) => item.provider === "toapis")}); ${states(options)}. Fixed values (the D4 \`false\`, a pinned \`n: 1\`, a fixed sentinel) add none.`,
 		"",
 		`The ${placeholders.length} verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.`,
 		"",
@@ -905,31 +936,39 @@ function operationsTable(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
+
+/** Each row's option gaps, one line per provider and ID: both providers may list one ID. */
 function optionGaps(items: readonly CoverageItem[]) {
 	const byModel = new Map<string, Map<string, Set<string>>>();
 	for (const item of items) {
 		if (
-			item.provider !== "poyo" ||
 			item.option === undefined ||
+			item.option === "*" ||
 			item.state === "verified" ||
 			item.state === "contract-covered"
 		)
 			continue;
 		if (item.state === "pending" && item.reason === item.slice) continue;
-		const reasons = byModel.get(item.model) ?? new Map<string, Set<string>>();
+		const id = `${item.provider} ${item.model}`;
+		const reasons = byModel.get(id) ?? new Map<string, Set<string>>();
 		const reason =
 			item.state === "unknown" ? `question ${item.question}: ${item.reason}` : item.reason;
 		reasons.set(reason, (reasons.get(reason) ?? new Set()).add(`\`${item.option}\``));
-		byModel.set(item.model, reasons);
+		byModel.set(id, reasons);
 	}
+	const label = (id: string) => {
+		const [provider, model] = id.split(" ");
+		return `${providerNames[provider as Provider]} \`${model}\``;
+	};
 	return [
 		"| ID | Options beyond the row's slice |",
 		"| --- | --- |",
 		...[...byModel.entries()]
-			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.sort(([a], [b]) => byCodeUnit(a, b))
 			.map(
-				([model, reasons]) =>
-					`| \`${model}\` | ${[...reasons.entries()]
+				([id, reasons]) =>
+					`| ${label(id)} | ${[...reasons.entries()]
 						.map(
 							([reason, fields]) => `${[...fields].join(", ")}: ${reason.replaceAll("|", "\\|")}`,
 						)
@@ -938,25 +977,25 @@ function optionGaps(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** The rows whose prompt or free text states no limit, by provider: one ID may be on both. */
 function promptLimits(items: readonly CoverageItem[]) {
-	const silent = items.filter((item) => item.question === 10 && item.provider === "poyo");
+	const silent = items.filter((item) => item.question === 10);
 	const rows = new Map<string, Set<string>>();
 	for (const item of silent) {
-		const media = ledger.providers.poyo.rows.find((row) => row.ids.includes(item.model))?.media;
+		const media = (ledger.providers[item.provider].rows as Row[]).find((row) =>
+			row.ids.includes(item.model),
+		)?.media;
 		const envelope = media === "video" ? "4,000 UTF-8 bytes" : "5,000 code points";
-		const id = `${envelope}\n${item.option}`;
-		rows.set(id, (rows.get(id) ?? new Set()).add(`\`${item.model}\``));
-	}
-	for (const [id, models] of rows) {
-		const sorted = [...models].sort((a, b) => (a.slice(1, -1) < b.slice(1, -1) ? -1 : 1));
-		rows.set(id, new Set(sorted));
+		const id = `${providerNames[item.provider]}\n${envelope}\n${item.option}`;
+		rows.set(id, (rows.get(id) ?? new Set()).add(item.model));
 	}
 	return [
-		"| Envelope | IDs | Field |",
-		"| --- | --- | --- |",
+		"| Provider | Envelope | IDs | Field |",
+		"| --- | --- | --- | --- |",
 		...[...rows.entries()].map(([id, models]) => {
-			const [envelope, field] = id.split("\n");
-			return `| ${envelope} | ${[...models].join(", ")} | \`${field}\` |`;
+			const [provider, envelope, field] = id.split("\n");
+			const sorted = [...models].sort(byCodeUnit).map((model) => `\`${model}\``);
+			return `| ${provider} | ${envelope} | ${sorted.join(", ")} | \`${field}\` |`;
 		}),
 	].join("\n");
 }

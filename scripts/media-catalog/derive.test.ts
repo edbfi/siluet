@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, normalize, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import {
 	galleryImageLimits,
@@ -129,7 +129,7 @@ function staticImports(entry: string) {
 // Generated projections, matched by pattern so projections added later are covered too.
 const generated = [
 	/^src\/lib\/shared\/media-catalog\/(poyo|toapis)-[^/]*\.json$/,
-	/^src\/lib\/server\/providers\/poyo\/queue-schemas\.json$/,
+	/^src\/lib\/server\/providers\/(poyo|toapis)\/(queue-schemas|image-contracts)\.json$/,
 ];
 const projections = (entry: string) =>
 	[...staticImports(join(root, entry)).entries()]
@@ -146,14 +146,25 @@ test("neither the deriver nor the verified options reach a generated projection"
 	expect(projections("scripts/media-catalog/verified.ts")).toEqual([]);
 });
 
-/** The projections the browser bundles, each with the one module that reads it. */
+/**
+ * The projections a reader expands, each with the one module that reads it: the browser's, and
+ * ToAPIs' composer rows, which a server-only loader reads until G10a T8 (`reader` is relative to
+ * the catalog directory).
+ */
 const browserProjections = {
 	formats: { file: "poyo-formats.json", reader: "poyo-formats.ts", path: "formatsPath" },
 	video: { file: "poyo-video-queue.json", reader: "video-queue.ts", path: "videoComposerPath" },
 	image: { file: "poyo-queue.json", reader: "image-queue.ts", path: "queuePath" },
 	picker: { file: "poyo-picker.json", reader: "picker.ts", path: "pickerPath" },
 	toapisPicker: { file: "toapis-picker.json", reader: "picker.ts", path: "toapisPickerPath" },
+	toapisQueue: {
+		file: "toapis-queue.json",
+		reader: "../../server/providers/toapis/queue-rows.ts",
+		path: "toapisQueuePath",
+	},
 } as const;
+/** A projection's reader module, relative to the repository root. */
+const readerOf = (reader: string) => normalize(`${catalogDirectory}/${reader}`);
 type BrowserProjection = keyof typeof browserProjections;
 const catalogDirectory = "src/lib/shared/media-catalog";
 /** The repository's `.ts` and `.svelte` files under each directory, relative to the root. */
@@ -178,7 +189,7 @@ test("each browser projection is imported only by its reader, pages included", (
 		);
 	expect(importers.sort()).toEqual(
 		Object.values(browserProjections)
-			.map(({ file, reader }) => `${catalogDirectory}/${reader} → ${catalogDirectory}/${file}`)
+			.map(({ file, reader }) => `${readerOf(reader)} → ${catalogDirectory}/${file}`)
 			.sort(),
 	);
 	// The walker reads Svelte files: the Video page reaches its composer rows through the reader.
@@ -321,9 +332,7 @@ function rawRowReads(input: string): BrowserProjection[] {
 const pendingRawReaders: string[] = [];
 
 test("no file reads a browser projection's rows except through its reader", () => {
-	const readers = new Set(
-		Object.values(browserProjections).map(({ reader }) => `${catalogDirectory}/${reader}`),
-	);
+	const readers = new Set(Object.values(browserProjections).map(({ reader }) => readerOf(reader)));
 	const found = sourcesUnder("src", "scripts", "tests/browser")
 		.filter((file) => !readers.has(file))
 		.flatMap((file) =>

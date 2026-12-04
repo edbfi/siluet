@@ -1,5 +1,6 @@
 // G8b T8: every Poyo.ai reference key by name. 10 queue (H3 Max verified, 9 contract-covered) and
-// 15 stay Review-only, each with the reason the plan gives it; the inventory regenerates at 1,834, and at 1,830 after G10a T2's ToAPIs stub verdicts.
+// 15 stay Review-only, each with the reason the plan gives it; the inventory regenerates at 1,834, at 1,830 after G10a T2's ToAPIs stub verdicts,
+// and at 2,034 once T4 types the ToAPIs rows.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { coverage, inventoryPath, renderInventory } from "./coverage";
@@ -81,11 +82,11 @@ test("the 15 Review-only reference keys, each with its reason", () => {
 	expect(Object.keys(keys)).toHaveLength(25);
 });
 
-test("catalog:coverage regenerates the inventory at 1,830", () => {
-	expect(result.tagBlocking).toBe(1830);
+test("catalog:coverage regenerates the inventory at 2,034", () => {
+	expect(result.tagBlocking).toBe(2034);
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result.items)).toBe(inventory);
-	expect(inventory).toContain("**Tag-blocking count: 1830.**");
+	expect(inventory).toContain("**Tag-blocking count: 2034.**");
 });
 
 test("the spec marks G8b delivered and records G8d after it", () => {

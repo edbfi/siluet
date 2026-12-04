@@ -25,8 +25,10 @@ import {
 	tally,
 } from "./coverage";
 import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
+import { narrowedDomain } from "./domains";
 import { holdSentences } from "./holds";
 import { pickerRows } from "./picker";
+import { toapisRows } from "./toapis-derive";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
@@ -253,14 +255,30 @@ test("the tag-blocking count matches the ledger", () => {
 	// Seedance 2's first frame (3) are held with the envelope (+19). T7: Seedance 2's first and last
 	// frame reads its stated frames as text, three of them over the caps (+3).
 	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
-	expect(result.blocking.envelope).toBe(15 + 19 + 3 + 1);
+	// G10a T4: ToAPIs Kling 4.0's 8K is held for G13d, an image value on the envelope again (+1).
+	expect(result.blocking.envelope).toBe(15 + 19 + 3 + 1 + 1);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
 		["h3-max", '"21:9" × "1080p"'],
 	]);
+	// ToAPIs Kling 4.0's held 8K is the one image value on the envelope, labelled with G13d.
+	expect(
+		envelope
+			.filter((item) => item.operation === "text-to-image")
+			.map(({ provider, model, option, values, slice }) => [
+				provider,
+				model,
+				option,
+				values,
+				slice,
+			]),
+	).toEqual([["toapis", "kling-image-4.0", "resolution", '"8K"', "G13d"]]);
 	const frames = envelope.filter(
-		(item) => item.operation !== "text-to-video" && item.operation !== "reference-to-video",
+		(item) =>
+			item.operation !== "text-to-video" &&
+			item.operation !== "reference-to-video" &&
+			item.operation !== "text-to-image",
 	);
 	expect(frames).toHaveLength(22);
 	expect(
@@ -359,7 +377,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
 	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
-	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1);
+	// G10a T4: ToAPIs Kling 4.0's 8K is held for G13d (+1).
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 1);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -384,7 +403,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// T5: H3 Max's verified reference mode holds 1080p 4:3 and 3:4 and its three adaptive cells (+5).
 	// T6: five reference keys queue; their held items leave question 11 (−10 net). T7: four more
 	// (−4 net). G10a T2: four ToAPIs keys whose page neither names nor links the status route are
-	// question 2 (+4).
+	// question 2 (+4). T4: the typed ToAPIs rows' unknown options (+33): 18 question-10 prompts and
+	// Seedream 5.5's, 8 integers without a maximum, 3 free-text items on question 6, 2 Gemini
+	// orientation holds and Kling's language-dependent prompt.
 	expect(result.blocking.withoutPath).toBe(
 		144 +
 			12 +
@@ -409,7 +430,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			5 -
 			10 -
 			4 +
-			4,
+			4 +
+			33,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -435,6 +457,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// and five frames beside references (+55). T5 verifies H3 Max's reference mode: its key, four
 	// options and its count item leave (−6). T6 queues five more reference keys (−20), and T7 four (−12).
 	// G10a T2: the four question-2 keys and the retired VIP IDs' four keys leave pending (−8).
+	// T4: the typed ToAPIs rows' other options join pending (+170).
 	expect(result.blocking.pending).toBe(
 		1974 -
 			6 -
@@ -467,7 +490,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 -
 			20 -
 			12 -
-			8,
+			8 +
+			170,
 	);
 	expect(result.tagBlocking).toBe(
 		2133 -
@@ -495,7 +519,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			59 -
 			30 -
 			16 -
-			4,
+			4 +
+			204,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1155,14 +1180,20 @@ test("verified composer facts: Z-Image edit offers size, and H3 Max text mode ex
 });
 
 test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligations", () => {
+	// G10a T4 types released Seedream 5.5's text-to-image page, so its placeholder leaves.
 	const placeholders = result.items.filter((item) => item.option === "*");
-	expect(placeholders).toHaveLength(6);
+	expect(placeholders).toHaveLength(5);
 	expect(placeholders.every((item) => item.provider === "toapis")).toBe(true);
-	const poyo = result.items.filter((item) => item.option !== undefined && item.provider === "poyo");
+	const options = (provider: string) =>
+		result.items.filter(
+			(item) => item.option !== undefined && item.option !== "*" && item.provider === provider,
+		).length;
 	const text = summary(result.items);
-	expect(text).toContain(`Option obligations of the derived Poyo.ai rows: ${poyo.length};`);
 	expect(text).toContain(
-		"The 6 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a).",
+		`Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options("poyo") + options("toapis")} (Poyo.ai ${options("poyo")}, ToAPIs ${options("toapis")});`,
+	);
+	expect(text).toContain(
+		"The 5 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a).",
 	);
 });
 
@@ -1537,8 +1568,10 @@ test("G8's figure: 1873, and without each G6b registration its two items return"
 	// acknowledgement (pending −12, without a path −4): 1834.
 	// G10a T2's stub verdicts: four question-2 keys leave pending for question 2, and the retired
 	// VIP IDs' four keys are provider-unsupported with evidence (pending −8, without a path +4): 1830.
-	expect(result.tagBlocking).toBe(1830);
-	expect(result.blocking).toMatchObject({ pending: 1297, envelope: 38, withoutPath: 495 });
+	// T4 types the 32 admitted IDs, still Review-only: 199 option items and Kling's held 8K on the
+	// envelope (+200), and Seedream 5.5's page replaces its placeholder (+4): 2034.
+	expect(result.tagBlocking).toBe(2034);
+	expect(result.blocking).toMatchObject({ pending: 1467, envelope: 39, withoutPath: 528 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1589,17 +1622,17 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// G6b's registrations leave from here (the test above); without them the figure is G7's.
 	// G13b moves Kling's two 8K items from the envelope to question 11 here too.
 	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well,
-	// and so do G8b's reference narrowings and holds, and G10a T2's stub verdicts (pending −8,
-	// without a path +4).
+	// and so do G8b's reference narrowings and holds, G10a T2's stub verdicts (pending −8,
+	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
-		envelope: 38,
-		pending: 1301,
-		withoutPath: 495,
+		envelope: 39,
+		pending: 1471,
+		withoutPath: 528,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(g7.tagBlocking).toBe(1834);
+	expect(g7.tagBlocking).toBe(2038);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
@@ -1842,5 +1875,121 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		// G8 T3 narrows kling-o3's frame keys and Kling 4.0 Flash's first frame (30 → 23).
 		expect(video).toHaveLength(23);
 		expect(video.filter((item) => item.operation === "text-to-video")).toEqual([]);
+	});
+});
+
+describe("typed ToAPIs rows in coverage (G10a T4)", () => {
+	const toapis = toapisRows();
+	const toapisRow = (model: string) => toapis.find((row) => row.model === model) as DerivedRow;
+	const toapisKey = (model: string, operation = "text-to-image") => ({
+		provider: "toapis" as const,
+		model,
+		route: "POST /v1/images/generations",
+		operation,
+		verified: false,
+	});
+	const ofToapis = (model: string, option?: string) =>
+		result.items.filter(
+			(item) => item.provider === "toapis" && item.model === model && item.option === option,
+		);
+
+	test("only text-to-image keys take a typed row: an edit key gets no typed options", () => {
+		expect(ofToapis("minimax-h3-image", "size").map(({ operation }) => operation)).toEqual([
+			"text-to-image",
+		]);
+		expect(
+			result.items.filter(
+				(item) =>
+					item.provider === "toapis" &&
+					item.model === "minimax-h3-image" &&
+					item.operation === "reference-image-edit" &&
+					item.option !== undefined,
+			),
+		).toEqual([]);
+	});
+
+	test("free text beside the prompt is unknown with question 6, and Poyo.ai's H3 rules never reach ToAPIs H3", () => {
+		for (const [model, option] of [
+			["qwen-image-3.0", "metadata.negative_prompt"],
+			["qwen-image-3.0-pro", "metadata.negative_prompt"],
+			["gemini-nano-banana-2.1-official", "metadata.systemInstruction"],
+		])
+			expect(ofToapis(model, option).map(({ state, question }) => [state, question])).toEqual([
+				["unknown", 6],
+			]);
+		// Poyo.ai's H3 size is a reviewed rule kind; ToAPIs H3's size keeps its page's one value.
+		expect(
+			rows.find((row) => row.model === "minimax-h3-image")?.options.find((o) => o.field === "size")
+				?.kind,
+		).toBe("rule");
+		const size = toapisRow("minimax-h3-image").options.find(
+			(o) => o.field === "size",
+		) as DerivedOption;
+		expect(narrowedDomain(toapisRow("minimax-h3-image"), size, "text-to-image")).toEqual({
+			values: ["auto"],
+		});
+		expect(ofToapis("minimax-h3-image", "size").map(({ values }) => values)).toEqual(['"auto"']);
+	});
+
+	test("an unlisted-names item stays when the composer offers the custom branch", () => {
+		const row = toapisRow("qwen-image-3.0");
+		const size = row.options.find((option) => option.field === "size") as DerivedOption;
+		const items = optionObligations(
+			toapisKey("qwen-image-3.0"),
+			row,
+			size,
+			{ size: { values: size.domain.values ?? [], custom: true } },
+			"G10a",
+			"contract-covered",
+		);
+		expect(items.map(({ values, state, question }) => [values, state, question])).toEqual([
+			["other ratio names", "unknown", 11],
+			['"1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"', "contract-covered", undefined],
+		]);
+	});
+
+	test("once covered, Seedream 4.5's page-bounded 4K is no question-11 item while Seedream 4.0's is", () => {
+		const tierItems = (model: string) => {
+			const row = toapisRow(model);
+			const option = row.options.find((o) => o.field === "metadata.resolution") as DerivedOption;
+			return optionObligations(
+				toapisKey(model),
+				row,
+				option,
+				{ "metadata.resolution": { values: option.domain.values ?? [] } },
+				"G10a",
+				"contract-covered",
+			).filter((item) => item.question === 11);
+		};
+		expect(tierItems("doubao-seedream-4-5")).toEqual([]);
+		expect(tierItems("doubao-seedream-4-0").map(({ values }) => values)).toEqual(['"4K"']);
+		// Lowercase tiers match too: gpt-image-2.6 Official's 4k.
+		const gpt = toapisRow("gpt-image-2.6-flare-official");
+		const resolution = gpt.options.find((o) => o.field === "resolution") as DerivedOption;
+		expect(
+			optionObligations(
+				toapisKey("gpt-image-2.6-flare-official"),
+				gpt,
+				resolution,
+				{ resolution: { values: ["1k", "2k", "4k"] } },
+				"G10a",
+				"contract-covered",
+			)
+				.filter((item) => item.question === 11)
+				.map(({ values }) => values),
+		).toEqual(['"4k"']);
+	});
+
+	test("the inventory lists ToAPIs rows apart from Poyo.ai rows of the same ID", () => {
+		const inventory = renderInventory(
+			readFileSync(inventoryPath, "utf8"),
+			coverage({ rows }).items,
+		);
+		expect(inventory).toContain("| ToAPIs `flux-2-pro` |");
+		expect(inventory).toContain("| Poyo.ai `flux-2-pro` |");
+		expect(inventory).toMatch(
+			/\| ToAPIs \| 5,000 code points \| [^|]*`gemini-nano-banana-2\.1`[^|]* \| `prompt` \|/,
+		);
+		expect(inventory).toMatch(/\| Poyo\.ai \| 5,000 code points \| [^|]* \| `prompt` \|/);
 	});
 });

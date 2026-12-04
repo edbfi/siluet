@@ -1,0 +1,100 @@
+import type { AdmittedPage } from "./descriptor";
+
+/** ToAPIs' Gemini Nano Banana 2.1 page, typed in full (G10a). Each quote is its line on the page. */
+export const geminiNanoBanana21Page: AdmittedPage = {
+	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-2.1/generation",
+	accessed: "2026-12-04",
+	markdownSha256: "4250697404b0b1d28e0812fb383138b576e3085ef2c0eacf6225fa155a839737",
+	models: ["gemini-nano-banana-2.1"],
+	status: {
+		names: [],
+		links: [
+			{
+				line: 225,
+				quote:
+					"The `id` in the submission response is the task ID. Use the [Image Task Status API](/docs/en/api-reference/tasks/image-status) to retrieve task status and final images. See [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) for asynchronous notifications.",
+			},
+		],
+	},
+	origin: {
+		line: 5,
+		quote: "**API:** POST https://toapis.com/v1/images/generations",
+	},
+	oneOutput: {
+		line: 66,
+		quote: 'The output count is fixed at the number `1`. Do not use the string `"1"`.',
+	},
+	d4: {
+		state: "open-absent",
+	},
+	count: 1,
+	saveBound: {
+		mode: "tier",
+		statement: "gallery",
+	},
+	fields: [
+		{
+			wire: "prompt",
+			kind: "free-text",
+			quote: {
+				line: 46,
+				quote: "Model input limit is 131,072 tokens.",
+			},
+			gap: {
+				state: "unknown",
+				reason: "prompt limit not documented",
+				question: 10,
+			},
+		},
+		{
+			wire: "size",
+			kind: "enum",
+			quote: {
+				line: 50,
+				quote: "Output image aspect ratio. Supported values:",
+			},
+			values: [
+				"auto",
+				"1:1",
+				"3:2",
+				"2:3",
+				"3:4",
+				"4:3",
+				"4:5",
+				"5:4",
+				"9:16",
+				"16:9",
+				"21:9",
+				"1:4",
+				"4:1",
+				"1:8",
+				"8:1",
+			],
+			preselect: "auto",
+		},
+		{
+			wire: "n",
+			kind: "count",
+			quote: {
+				line: 66,
+				quote: 'The output count is fixed at the number `1`. Do not use the string `"1"`.',
+			},
+			min: 1,
+			max: 1,
+			default: 1,
+		},
+		{
+			wire: "metadata.resolution",
+			kind: "enum",
+			quote: {
+				line: 89,
+				quote:
+					"Output image resolution. Supported values: `1K`, `2K`, `4K`. Default: `1K`. Use an uppercase `K`.",
+			},
+			values: ["1K", "2K", "4K"],
+			default: "1K",
+		},
+	],
+	combinations: [],
+	recorded: [],
+};

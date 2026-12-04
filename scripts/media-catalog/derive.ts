@@ -179,6 +179,18 @@ export type DerivedOption = {
 		question: 8;
 		quotes: string[];
 	}[];
+	/**
+	 * Names a page allows beyond its listed values without listing them (G10a, R3.1): unknown with
+	 * question 11, apart from the custom branch.
+	 */
+	unlisted?: { state: "unknown"; reason: string; question: 11; values: string };
+	/**
+	 * Documented values held back until a later slice (G10a D2): one envelope item, and the offered
+	 * domain leaves them out. ToAPIs Kling 4.0's `8K` waits for G13d.
+	 */
+	held?: { values: Json[]; slice: string; reason: string; envelope: true };
+	/** Tiers whose output a ToAPIs page bounds, so they are not undocumented (G10a D2). */
+	documentedTiers?: Json[];
 };
 /** A pair of values a schema or rule refuses together: `when` one field matches, `refuses` others. */
 export type Combination = {

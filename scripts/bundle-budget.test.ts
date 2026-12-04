@@ -40,12 +40,12 @@ test("a client bundle over its budget fails the build; the server bundle is not 
 });
 
 test("the derived rows would exceed the client budget, which the build enforces", () => {
-	expect(clientBudgetBytes).toBe(626_688);
+	expect(clientBudgetBytes).toBe(628_736);
 	const rows = readFileSync(
 		new URL("../src/lib/shared/media-catalog/poyo-rows.json", import.meta.url),
 	);
-	// G10a T3's measured client bundle (624,144 bytes) cannot also carry every derived row.
-	expect(624_144 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
+	// G10a T4's measured client bundle (626,183 bytes) cannot also carry every derived row.
+	expect(626_183 + rows.byteLength).toBeGreaterThan(clientBudgetBytes);
 	expect(readFileSync(new URL("../vite.config.ts", import.meta.url), "utf8")).toContain(
 		"clientBudget()",
 	);
@@ -89,6 +89,34 @@ test("a client chunk that bundles a server-only projection fails the build", () 
 		"The client bundle includes the server-only src/lib/server/providers/poyo/image-contracts.json.",
 	);
 	expect(run(10_000, "ssr", contracts)).toEqual([]);
+	// G10a: ToAPIs' schemas, contract digests, page descriptors and rules stay on the server; only
+	// released Seedream 5.5's descriptor module reaches the shipped composer.
+	for (const path of [
+		"src/lib/server/providers/toapis/queue-schemas.json",
+		"src/lib/server/providers/toapis/image-contracts.json",
+		"src/lib/shared/media-catalog/toapis/minimax-h3-image.ts",
+		"src/lib/shared/media-catalog/toapis/gpt-4o.ts",
+		"src/lib/shared/media-catalog/toapis/descriptors.ts",
+		"src/lib/shared/media-catalog/toapis/rules.ts",
+	]) {
+		const leakedToapis = {
+			...bundle,
+			"_app/immutable/chunks/toapis.js": { type: "chunk", code: "x", moduleIds: [`/repo/${path}`] },
+		};
+		expect(() => run(10_000, "client", leakedToapis)).toThrow(
+			`The client bundle includes the server-only ${path}.`,
+		);
+		expect(run(10_000, "ssr", leakedToapis)).toEqual([]);
+	}
+	const shipped = {
+		...bundle,
+		"_app/immutable/chunks/seedream.js": {
+			type: "chunk",
+			code: "x",
+			moduleIds: ["/repo/src/lib/shared/media-catalog/toapis/seedream-5.5.ts"],
+		},
+	};
+	expect(run(10_000, "client", shipped)).toEqual([]);
 	// The reviewed catalog rules are the server's and the deriver's; the browser reads only what
 	// the projections carry, such as a tier field's verified cells (G16).
 	const rules = {

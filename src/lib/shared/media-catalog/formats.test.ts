@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { expectedImageType, offeredFormats } from "./formats";
-import { seedream55Nsfw, seedream55Page } from "./toapis/seedream-5.5";
+import { seedream55Descriptor, seedream55Page } from "./toapis/seedream-5.5";
 
 test("a row offers only its schema's formats that Gallery saves, verbatim and never gif", () => {
 	expect(offeredFormats({ values: ["png", "jpeg", "webp", "gif"], default: "png" })).toEqual({
@@ -74,11 +74,19 @@ test("the ToAPIs Seedream 5.5 page records its formats with the quote and page d
 });
 
 test("the re-bound Seedream 5.5 page declares disable_nsfw by eligibility and documents no fallback", () => {
-	expect(seedream55Nsfw).toEqual({
+	expect(seedream55Descriptor.markdownSha256).toBe(seedream55Page.markdownSha256);
+	expect(seedream55Descriptor.d4).toEqual({
 		state: "declared",
-		field: "disable_nsfw",
-		line: 46,
-		quote: "`false`: Allow NSFW content generation (subject to account and regional eligibility)",
-		fallback: "not documented",
+		quote: {
+			line: 46,
+			quote:
+				"- `false`: Allow NSFW content generation (subject to account and regional eligibility)",
+		},
 	});
+	const { d4 } = seedream55Descriptor;
+	const quotes = [
+		...(d4.state === "declared" ? [d4.quote] : []),
+		...seedream55Descriptor.fields.map((field) => field.quote),
+	].map(({ quote }) => quote);
+	expect(quotes.some((quote) => /fallback/i.test(quote))).toBe(false);
 });

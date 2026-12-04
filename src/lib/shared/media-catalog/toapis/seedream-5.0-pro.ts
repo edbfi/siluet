@@ -1,0 +1,188 @@
+import type { AdmittedPage } from "./descriptor";
+
+/** ToAPIs' Seedream 5.0 Pro page, typed in full (G10a). Each quote is its line on the page. */
+export const seedream50ProPage: AdmittedPage = {
+	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation",
+	accessed: "2026-12-04",
+	markdownSha256: "9cdcd224fba110feb7be886858047bb12ee953be2ff69fc74ba1a11cd6a1b316",
+	models: ["doubao-seedream-5-0-pro"],
+	status: {
+		names: [
+			{
+				line: 181,
+				quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\',
+			},
+		],
+		links: [],
+	},
+	origin: {
+		line: 5,
+		quote: "**API:** POST https://toapis.com/v1/images/generations",
+	},
+	oneOutput: {
+		line: 88,
+		quote:
+			"Number of images to generate. Seedream 5.0 Pro supports `1` or omitted only (sequential multi-image generation is not supported).",
+	},
+	d4: {
+		state: "declared",
+		quote: {
+			line: 53,
+			quote:
+				"- `false`: Allow NSFW content generation (subject to account and regional eligibility)",
+		},
+	},
+	count: 1,
+	saveBound: {
+		mode: "pixels",
+		maxPixels: 4624220,
+		quote: {
+			line: 82,
+			quote:
+				'Ordinary generation/editing also accepts `1K`, `2K`, or explicit `WIDTHxHEIGHT` pixels (total pixels `921600-4624220`, aspect ratio `[1/16, 16]`). `3K`, `4K`, and `size="auto"` are not supported.',
+		},
+	},
+	fields: [
+		{
+			wire: "prompt",
+			kind: "free-text",
+			quote: {
+				line: 61,
+				quote:
+					"Recommended length: up to 300 Chinese characters or 600 English words for best results",
+			},
+			gap: {
+				state: "unknown",
+				reason: "prompt limit not documented",
+				question: 10,
+			},
+		},
+		{
+			wire: "metadata.resolution",
+			kind: "enum",
+			quote: {
+				line: 134,
+				quote:
+					'Image resolution (`1K` or `2K`). **Explicitly pass `"1K"` or `"2K"` in every request** so billing tier and output resolution stay aligned.',
+			},
+			values: ["1K", "2K"],
+		},
+		{
+			wire: "size",
+			kind: "enum",
+			quote: {
+				line: 82,
+				quote:
+					'Ordinary generation/editing also accepts `1K`, `2K`, or explicit `WIDTHxHEIGHT` pixels (total pixels `921600-4624220`, aspect ratio `[1/16, 16]`). `3K`, `4K`, and `size="auto"` are not supported.',
+			},
+			values: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9", "9:21", "1K", "2K"],
+			default: "1:1",
+			preselect: "1:1",
+			custom: {
+				gap: {
+					state: "unknown",
+					reason: "which metadata.resolution a pixel size aligns with is undocumented",
+					question: 11,
+				},
+			},
+		},
+		{
+			wire: "n",
+			kind: "count",
+			quote: {
+				line: 88,
+				quote:
+					"Number of images to generate. Seedream 5.0 Pro supports `1` or omitted only (sequential multi-image generation is not supported).",
+			},
+			min: 1,
+			max: 1,
+			default: 1,
+		},
+		{
+			wire: "metadata.output_format",
+			kind: "enum",
+			quote: {
+				line: 146,
+				quote: "Output image file format. Accepts `png` (default) or `jpeg`.",
+			},
+			values: ["png", "jpeg"],
+			default: "png",
+		},
+		{
+			wire: "metadata.optimize_prompt_options",
+			kind: "construct",
+			quote: {
+				line: 152,
+				quote: "Prompt optimization options",
+			},
+			gap: {
+				state: "pending",
+				reason: "uses nested object",
+			},
+		},
+		{
+			wire: "metadata.watermark",
+			kind: "boolean",
+			quote: {
+				line: 167,
+				quote: "Whether to add a visible watermark to the generated image",
+			},
+			default: false,
+		},
+	],
+	combinations: [
+		{
+			when: {
+				size: "1K",
+			},
+			refuses: {
+				"metadata.resolution": ["2K"],
+			},
+			quote: {
+				line: 134,
+				quote:
+					'Image resolution (`1K` or `2K`). **Explicitly pass `"1K"` or `"2K"` in every request** so billing tier and output resolution stay aligned.',
+			},
+		},
+		{
+			when: {
+				size: "2K",
+			},
+			refuses: {
+				"metadata.resolution": ["1K"],
+			},
+			quote: {
+				line: 134,
+				quote:
+					'Image resolution (`1K` or `2K`). **Explicitly pass `"1K"` or `"2K"` in every request** so billing tier and output resolution stay aligned.',
+			},
+		},
+		{
+			when: {
+				"metadata.resolution": "1K",
+			},
+			refuses: {
+				size: ["2K"],
+			},
+			quote: {
+				line: 134,
+				quote:
+					'Image resolution (`1K` or `2K`). **Explicitly pass `"1K"` or `"2K"` in every request** so billing tier and output resolution stay aligned.',
+			},
+		},
+		{
+			when: {
+				"metadata.resolution": "2K",
+			},
+			refuses: {
+				size: ["1K"],
+			},
+			quote: {
+				line: 134,
+				quote:
+					'Image resolution (`1K` or `2K`). **Explicitly pass `"1K"` or `"2K"` in every request** so billing tier and output resolution stay aligned.',
+			},
+		},
+	],
+	recorded: [],
+};

@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import ledger from "../../../../../docs/media-catalog.v1.json";
 import type { ToapisPage } from "./descriptor";
-import { toapisDescriptorPages, toapisPages } from "./descriptors";
+import {
+	toapisAdmittedPages,
+	toapisDescriptorPages,
+	toapisPages,
+	toapisStubPages,
+} from "./descriptors";
 import { routeEvidenced } from "./status-route";
 
 const base = "https://docs.toapis.com/docs/en/api-reference/images/";
@@ -127,7 +132,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 
 for (const [model, page] of Object.entries(expected))
 	test(`the ${model} stub records its page, digest, status route and verdicts`, () => {
-		const stub = toapisPages.find((candidate) => candidate.models.includes(model));
+		const stub = toapisStubPages.find((candidate) => candidate.models.includes(model));
 		expect(stub?.url).toBe(page.url);
 		expect(stub?.accessed).toBe("2026-12-04");
 		expect(stub?.markdownSha256).toBe(page.markdownSha256);
@@ -137,7 +142,7 @@ for (const [model, page] of Object.entries(expected))
 	});
 
 test("question 2 holds exactly the stubs that neither name nor link the status route", () => {
-	expect(toapisPages).toHaveLength(8);
+	expect(toapisStubPages).toHaveLength(8);
 	for (const page of toapisPages)
 		expect(
 			Object.values(page.verdicts ?? {}).some(
@@ -155,7 +160,7 @@ test("each descriptor's page is the ledger's source for its IDs and their operat
 			expect(rowOf(model)?.contract).toBe("documented");
 			expect(rowOf(model)?.sources.map((source) => sources[source])).toContain(page.url);
 		}
-	for (const page of toapisPages)
+	for (const page of toapisStubPages)
 		for (const operation of Object.keys(page.verdicts ?? {}))
 			for (const model of page.models) expect(rowOf(model)?.operations).toContain(operation);
 });
@@ -165,4 +170,31 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 		`${base}seedream-5.5/generation`,
 		...toapisPages.map((page) => page.url),
 	]);
+});
+
+test("the 22 admitted pages type 32 IDs, each naming or linking the route and stating one output", () => {
+	expect(toapisAdmittedPages).toHaveLength(22);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(32);
+	for (const page of toapisAdmittedPages) {
+		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
+		expect(page.verdicts).toBeUndefined();
+		expect(page.accessed).toBe("2026-12-04");
+		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
+		expect(page.origin.quote).toContain("POST https://toapis.com/v1/images/generations");
+		// Every quote names its line, and each field is quoted.
+		const quotes = [
+			page.origin,
+			page.oneOutput,
+			...(page.d4.state === "declared" ? [page.d4.quote] : []),
+			...(page.saveBound.mode === "pixels" ? [page.saveBound.quote] : []),
+			...page.fields.map((field) => field.quote),
+			...page.combinations.map((combination) => combination.quote),
+			...page.recorded.map((field) => field.quote),
+		];
+		for (const { line, quote } of quotes) {
+			expect(line).toBeGreaterThan(0);
+			expect(quote.trim()).toBe(quote);
+			expect(quote.length).toBeGreaterThan(0);
+		}
+	}
 });

@@ -57,6 +57,21 @@ export function customSizeError(range: CustomRange, value: unknown) {
 	return null;
 }
 
+/** A typed `W:H` ratio's limits: whole components up to `maxComponent`, at most `maxAspect`:1. */
+export type RatioRange = { readonly maxComponent: number; readonly maxAspect: number };
+
+/** Why a value is not a typed ratio within the range, or null when it is one (ToAPIs H3). */
+export function typedRatioError(range: RatioRange, value: unknown) {
+	const match = typeof value === "string" ? /^([1-9]\d*):([1-9]\d*)$/.exec(value) : null;
+	if (!match) return "is not a W:H ratio of whole numbers from 1";
+	const [width, height] = [Number(match[1]), Number(match[2])];
+	if (width > range.maxComponent || height > range.maxComponent)
+		return `has a component over ${range.maxComponent}`;
+	if (Math.max(width, height) > range.maxAspect * Math.min(width, height))
+		return `is wider than ${range.maxAspect}:1`;
+	return null;
+}
+
 /** The most pixels a range allows, or null when it documents no bound. */
 export function rangePixels(range: CustomRange) {
 	const sides = range.maxSide !== undefined ? range.maxSide * range.maxSide : Infinity;

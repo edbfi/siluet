@@ -3,10 +3,21 @@
 // server validate the same draft against the same row: strict keys, offered values only, the
 // row's combinations, its prompt limits and its reference range. The server then re-validates
 // the serialized body against both pinned schemas.
-import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
-import { canonicalSize, customSizeError, isCustomSizeMatch } from "../media-catalog/custom-size";
+import {
+	combinationApplies,
+	matchesValue,
+	matchLabel,
+	refusedBy,
+} from "../media-catalog/combination";
+import {
+	canonicalSize,
+	customSizeError,
+	isCustomSizeMatch,
+	typedRatioError,
+} from "../media-catalog/custom-size";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import type {
+	ComposerRow,
 	ImageQueueOperation,
 	ImageQueueRow,
 	QueueField,
@@ -63,20 +74,44 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	value !== null &&
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
-/** A field's wire name as Review and errors say it: `output_format` is "output format". */
-export const fieldLabel = (wire: string) => wire.replaceAll("_", " ");
+/**
+ * A field's wire name as Review and errors say it: `output_format` is "output format", and a
+ * ToAPIs `metadata.resolution` is "resolution".
+ */
+export const fieldLabel = (wire: string) => wire.replace(/^metadata\./, "").replaceAll("_", " ");
 
-/** A new draft on the row's preselected values, with an empty prompt. */
-export function createDerivedDraft(row: ImageQueueRow, prompt = ""): DerivedDraft {
+/** Whether a field is refused whatever its value: `{any: true}` among a list of matchers. */
+const refusesAny = (matches: readonly ValueMatch[] | undefined) =>
+	!!matches?.some((match) => matchLabel(match) === "any value");
+
+/**
+ * A new draft on the row's preselected values, with an empty prompt. A field the start leaves out
+ * by mode is omitted: a non-optional field an applying combination refuses outright (G10a D15),
+ * until nothing changes.
+ */
+export function createDerivedDraft(row: ComposerRow, prompt = ""): DerivedDraft {
+	const options: Record<string, Json> = Object.fromEntries(
+		row.fields
+			.filter((field) => !field.optional)
+			.map((field) => [field.wire, field.preselect as Json]),
+	);
+	for (let pass = 0; pass <= row.fields.length; pass++) {
+		const omitted = row.fields.find(
+			(field) =>
+				Object.hasOwn(options, field.wire) &&
+				row.combinations.some(
+					(combination) =>
+						combinationApplies(combination, options) && refusesAny(combination.refuses[field.wire]),
+				),
+		);
+		if (!omitted) break;
+		delete options[omitted.wire];
+	}
 	return {
 		model: row.key.model,
 		operation: row.key.operation,
 		prompt,
-		options: Object.fromEntries(
-			row.fields
-				.filter((field) => !field.optional)
-				.map((field) => [field.wire, field.preselect as Json]),
-		),
+		options,
 		...(row.references && { references: [] }),
 		...(row.guides && { guides: [] }),
 	};
@@ -91,8 +126,8 @@ type Checked =
  * shows: at most 10 local files across both (S:59), each slot a public URL or a file, and no URL
  * in two slots of either role. With guides, each slot is named by its role.
  */
-function referencesOf(row: ImageQueueRow, value: unknown, extra: unknown): Checked {
-	const range = row.references as NonNullable<ImageQueueRow["references"]>;
+function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked {
+	const range = row.references as NonNullable<ComposerRow["references"]>;
 	const guides = row.guides;
 	const count = guides
 		? range.min === 1 && range.max === 1
@@ -160,6 +195,11 @@ function fieldError(field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
 	if (field.kind === "enum") {
 		if (field.values?.some((offered) => offered === value)) return null;
+		// A typed W:H ratio is offered only on a field whose page types one (ToAPIs H3).
+		if (field.ratio)
+			return typedRatioError(field.ratio, value)
+				? `Choose a listed ${label}, or type W:H with whole numbers from 1 to ${field.ratio.maxComponent}, at most ${field.ratio.maxAspect}:1.`
+				: null;
 		// A custom WIDTHxHEIGHT is offered only on a field whose custom range is qualified.
 		if (field.custom && canonicalSize(value))
 			return customSizeError(field.custom, value)
@@ -183,7 +223,7 @@ function fieldError(field: QueueField, value: unknown) {
 }
 
 /** Validates a draft for one queue row, in the browser and on the server alike. */
-export function validateDerivedDraft(row: ImageQueueRow, value: unknown): DerivedValidation {
+export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedValidation {
 	const keys = row.references ? [...draftKeys, "references"] : draftKeys;
 	// Only a row with a second-role input takes guides, and a draft there may leave them out.
 	const allowed = row.guides ? [...keys, "guides"] : keys;
@@ -217,15 +257,22 @@ export function validateDerivedDraft(row: ImageQueueRow, value: unknown): Derive
 		else Object.assign(errors, checked.errors);
 	}
 	const chosen: Record<string, Json> = {};
+	const missing: QueueField[] = [];
 	for (const field of row.fields) {
 		if (!Object.hasOwn(options, field.wire)) {
-			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
+			if (!field.optional) missing.push(field);
 			continue;
 		}
 		const error = fieldError(field, options[field.wire]);
 		if (error) errors[field.wire] = error;
 		else chosen[field.wire] = options[field.wire] as Json;
 	}
+	// A non-optional field may be missing only where the complete draft leaves it out by mode: a
+	// combination that applies refuses it outright. A custom size still being typed counts as
+	// custom here, so its own error is the draft's only one (G10a D15, final revision 1).
+	for (const field of missing)
+		if (!leftOut(row, options as Record<string, Json>, field.wire))
+			errors[field.wire] = fieldError(field, undefined) as string;
 	for (const combination of row.combinations) {
 		if (!combinationApplies(combination, chosen)) continue;
 		for (const [wire, values] of Object.entries(combination.refuses))
@@ -349,14 +396,18 @@ export function fillTemplate(
 	};
 }
 
-/** One field a new choice moved off a value the row's combinations now refuse. */
+/**
+ * One field a new choice moved: off a value the row's combinations now refuse, or back from being
+ * left out by mode (G10a D15), when it has no `from`.
+ */
 export type ResetChange = {
 	readonly wire: string;
-	readonly from: Json;
+	/** The value it held, or undefined when the field returns after being left out. */
+	readonly from?: Json;
 	/** The field's first value not refused, or undefined when an optional field was left out. */
 	readonly to?: Json;
-	/** The choice that refused it. */
-	readonly because: { readonly wire: string; readonly value: Json };
+	/** The choice that refused it: undefined when a field was cleared to its model default. */
+	readonly because: { readonly wire: string; readonly value: Json | undefined };
 };
 
 /**
@@ -365,47 +416,112 @@ export type ResetChange = {
  */
 export type RatioMatch = { readonly wire: string; readonly shape: Shape | null };
 
+/** A field's values to move to: an enum's listed values, a boolean's preselect then the other. */
+function candidates(field: QueueField): Json[] {
+	if (field.kind === "boolean") {
+		const start = field.preselect === true;
+		return [start, !start];
+	}
+	return [...(field.values ?? [])];
+}
+
+/** The values an applying combination refuses on `wire`, a custom size being typed included. */
+const refusalsOf = (row: ComposerRow, options: Readonly<Record<string, Json>>, wire: string) =>
+	row.combinations
+		.filter((combination) => appliesWhileTyping(row, combination, options))
+		.flatMap((combination) => combination.refuses[wire] ?? []);
+
+/** Whether the options leave a field out by mode: an applying combination refuses it outright. */
+const leftOut = (row: ComposerRow, options: Readonly<Record<string, Json>>, wire: string) =>
+	refusesAny(refusalsOf(row, options, wire));
+
 /**
  * Options after one choice, with every other field the choice refuses moved to its first value
  * that no applying combination refuses, or left out when it is optional. Poyo.ai's own page does
  * this: picking size auto resets a prior 2K to 1K. A tier field moves to its nearest allowed tier
  * instead, a tie going up (G16): 1:1 moves 4K to 2K. A reset can refuse a further field in turn
  * (transparent moves jpeg to png, and png leaves out compression), so resets cascade from every
- * field changed so far, never back onto the field just chosen. With `match`, a matched shape
- * field is then matched again to the new options (G15), and any change to it is one entry.
+ * field changed so far, never back onto the field just chosen. A non-optional field a refusal
+ * left out returns once nothing refuses it outright (G10a D15): at its preselect, else its nearest
+ * allowed tier, else its first allowed value, and the cascade continues from it. `undefined`
+ * clears an optional field to its model default; a non-optional field is left out only by a
+ * refusal. With `match`, a matched shape field is then matched again to the new options (G15), and
+ * any change to it is one entry.
  */
 export function chooseOption(
-	row: ImageQueueRow,
+	row: ComposerRow,
 	options: Readonly<Record<string, Json>>,
 	wire: string,
-	value: Json,
+	value: Json | undefined,
 	match?: RatioMatch,
 ) {
-	const next: Record<string, Json> = { ...options, [wire]: value };
+	const chosenField = row.fields.find((field) => field.wire === wire);
+	if (value === undefined && !chosenField?.optional)
+		throw new Error(`${wire} is not optional, so it cannot be cleared.`);
+	const next: Record<string, Json> = { ...options };
+	if (value === undefined) delete next[wire];
+	else next[wire] = value;
 	const changes: ResetChange[] = [];
 	const changed = [wire];
-	// Each pass resets at least one field, so a pass per field bounds the cascade.
-	for (let pass = 0; pass <= row.fields.length; pass++) {
+	// A non-optional field that a refusal left out before this choice, or that its cascade leaves out.
+	const removed = new Set(
+		row.fields
+			.filter(
+				(field) =>
+					!field.optional &&
+					!Object.hasOwn(options, field.wire) &&
+					leftOut(row, options, field.wire),
+			)
+			.map((field) => field.wire),
+	);
+	// Each pass resets or restores at least one field, so two passes per field bound the cascade.
+	for (let pass = 0; pass <= 2 * row.fields.length; pass++) {
 		const reset = nextReset(row, next, changed, wire);
-		if (!reset) break;
-		const { target, field, because } = reset;
-		const current = next[target];
-		const refused = row.combinations
-			.filter((combination) => combinationApplies(combination, next))
-			.flatMap((combination) => combination.refuses[target] ?? []);
+		if (reset) {
+			const { target, field, because } = reset;
+			const current = next[target];
+			const refused = row.combinations
+				.filter((combination) => combinationApplies(combination, next))
+				.flatMap((combination) => combination.refuses[target] ?? []);
+			const allows = (candidate: Json) => !refusedBy(refused, candidate);
+			const allowed =
+				(tierField(row.fields) === field ? nearestTier(field, current, allows) : undefined) ??
+				candidates(field).find(allows);
+			if (field.optional || allowed === undefined) delete next[target];
+			else next[target] = allowed;
+			if (!field.optional && allowed === undefined) removed.add(target);
+			changes.push({
+				wire: target,
+				from: current as Json,
+				...(next[target] !== undefined && { to: next[target] }),
+				because: { wire: because, value: next[because] },
+			});
+			if (!changed.includes(target)) changed.push(target);
+			continue;
+		}
+		const restore = row.fields.find(
+			(field) =>
+				removed.has(field.wire) &&
+				!Object.hasOwn(next, field.wire) &&
+				field.wire !== wire &&
+				!leftOut(row, next, field.wire),
+		);
+		if (!restore) break;
+		const refused = refusalsOf(row, next, restore.wire);
 		const allows = (candidate: Json) => !refusedBy(refused, candidate);
-		const allowed =
-			(tierField(row.fields) === field ? nearestTier(field, current, allows) : undefined) ??
-			(field.values ?? []).find(allows);
-		if (field.optional || allowed === undefined) delete next[target];
-		else next[target] = allowed;
-		changes.push({
-			wire: target,
-			from: current as Json,
-			...(next[target] !== undefined && { to: next[target] }),
-			because: { wire: because, value: next[because] as Json },
-		});
-		if (!changed.includes(target)) changed.push(target);
+		const back =
+			(restore.preselect !== undefined && allows(restore.preselect)
+				? restore.preselect
+				: undefined) ??
+			(tierField(row.fields) === restore
+				? nearestTier(restore, restore.preselect, allows)
+				: undefined) ??
+			candidates(restore).find(allows);
+		removed.delete(restore.wire);
+		if (back === undefined) continue;
+		next[restore.wire] = back;
+		changes.push({ wire: restore.wire, to: back, because: { wire, value } });
+		if (!changed.includes(restore.wire)) changed.push(restore.wire);
 	}
 	if (!match || match.wire === wire) return { options: next, changes };
 	const target = ratioFor(row, next, match.shape);
@@ -429,7 +545,7 @@ function oneChange(
 	if (from === to) return rest;
 	const entry = {
 		wire: field,
-		from,
+		...(from !== undefined && { from }),
 		...(to !== undefined && { to }),
 		because: { wire: because, value: next[because] },
 	};
@@ -438,7 +554,7 @@ function oneChange(
 }
 
 /** The field the matcher sets on an edit: `aspect_ratio`, otherwise `size` (G15). */
-export function shapeField(row: ImageQueueRow) {
+export function shapeField(row: ComposerRow) {
 	if (!row.references) return undefined;
 	const enums = row.fields.filter((field) => field.kind === "enum");
 	return (
@@ -452,7 +568,7 @@ export function shapeField(row: ImageQueueRow) {
  * refuses it, and choosing it refuses no other field, so the tier never changes (G15).
  */
 function ratioPasses(
-	row: ImageQueueRow,
+	row: ComposerRow,
 	options: Readonly<Record<string, Json>>,
 	wire: string,
 	value: Json,
@@ -480,7 +596,7 @@ export type RatioTarget = {
  * returns instead. Null when nothing applies: no shape field, an unknown shape or no candidate.
  */
 export function ratioFor(
-	row: ImageQueueRow,
+	row: ComposerRow,
 	options: Readonly<Record<string, Json>>,
 	shape: Shape | null | undefined,
 ): RatioTarget | null {
@@ -506,7 +622,7 @@ export function ratioFor(
  * verified entry).
  */
 export function linkLineFor(
-	row: ImageQueueRow,
+	row: ComposerRow,
 	options: Readonly<Record<string, Json>>,
 	input: RatioInput,
 ) {
@@ -528,9 +644,61 @@ const typingRefused = (field: QueueField, refused: readonly ValueMatch[], curren
 	!canonicalSize(current) &&
 	refused.some((match) => isCustomSizeMatch(match) && Object.keys(match).length === 1);
 
+/**
+ * Whether a `when` entry applies to a custom size still being typed: only an un-narrowed custom
+ * matcher judges one (G10a D15 step 8), as in `typingRefused`.
+ */
+const typingApplies = (field: QueueField | undefined, match: ValueMatch, value: unknown) =>
+	!!field?.custom &&
+	typeof value === "string" &&
+	!field.values?.includes(value) &&
+	!canonicalSize(value) &&
+	isCustomSizeMatch(match) &&
+	Object.keys(match).length === 1;
+
+/** Whether a combination applies, counting a custom size still being typed as custom. */
+function appliesWhileTyping(
+	row: ComposerRow,
+	combination: ComposerRow["combinations"][number],
+	options: Readonly<Record<string, unknown>>,
+) {
+	return Object.entries(combination.when).every(
+		([wire, match]) =>
+			matchesValue(match, options[wire]) ||
+			typingApplies(
+				row.fields.find((field) => field.wire === wire),
+				match,
+				options[wire],
+			),
+	);
+}
+
+/**
+ * The static line a field left out by mode shows in place of its control, or "": "Left out with a
+ * custom size", or the refusing value and its field ("Left out with a png output format"). A custom
+ * size still being typed counts as custom.
+ */
+export function leftOutLine(
+	row: ComposerRow,
+	options: Readonly<Record<string, Json>>,
+	wire: string,
+) {
+	const field = row.fields.find((candidate) => candidate.wire === wire);
+	if (!field || field.optional || Object.hasOwn(options, wire)) return "";
+	const refusing = row.combinations.find(
+		(combination) =>
+			appliesWhileTyping(row, combination, options) && refusesAny(combination.refuses[wire]),
+	);
+	if (!refusing) return "";
+	const [[whenWire, match]] = Object.entries(refusing.when);
+	return isCustomSizeMatch(match)
+		? "Left out with a custom size"
+		: `Left out with a ${String(options[whenWire])} ${fieldLabel(whenWire)}`;
+}
+
 /** The first field a combination triggered by a changed field refuses, if any. */
 function nextReset(
-	row: ImageQueueRow,
+	row: ComposerRow,
 	options: Readonly<Record<string, Json>>,
 	changed: readonly string[],
 	chosen: string,
@@ -549,12 +717,19 @@ function nextReset(
 	return undefined;
 }
 
-/** The status line a reset announces, for example "Resolution changed to 1K: auto uses 1K". */
-export function resetAnnouncement({ wire, to, because }: ResetChange) {
+/**
+ * The status line a change announces: "Resolution changed to 1K: auto uses 1K", "Resolution
+ * restored to 4K.", a boolean "turned off", or a field left out. A cleared field's value is named
+ * "Model default", never "undefined".
+ */
+export function resetAnnouncement({ wire, from, to, because }: ResetChange) {
 	const label = fieldLabel(wire).replace(/^./, (first) => first.toUpperCase());
-	return to === undefined
-		? `${label} left out: this model does not offer it with a ${String(because.value)} ${fieldLabel(because.wire)}.`
-		: `${label} changed to ${String(to)}: ${String(because.value)} uses ${String(to)}.`;
+	const value = because.value === undefined ? "Model default" : String(because.value);
+	const offered = `this model does not offer it with a ${value} ${fieldLabel(because.wire)}`;
+	if (from === undefined) return `${label} restored to ${String(to)}.`;
+	if (to === undefined) return `${label} left out: ${offered}.`;
+	if (typeof to === "boolean") return `${label} turned ${to ? "on" : "off"}: ${offered}.`;
+	return `${label} changed to ${String(to)}: ${value} uses ${String(to)}.`;
 }
 
 /** The help under an optional field: what leaving it empty does. */

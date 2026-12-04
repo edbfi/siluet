@@ -14,6 +14,7 @@ import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/de
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
+import { seedream55Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
@@ -85,7 +86,23 @@ const seedream = (edit: boolean, formats: Offered): Record<string, Offered> => (
 });
 const { fields } = h3MaxOperation.descriptor;
 
-/** Poyo.ai choices per verified key. ToAPIs options wait for their page descriptors (G10a, G11a). */
+/**
+ * Released Seedream 5.5's ToAPIs composer (G3): the shipped tiers or a custom size, and the
+ * `metadata` format, background and watermark. G10a-3 offers the rest of its page.
+ */
+const toapisSeedream: Record<string, Offered> = {
+	size: { values: seedreamResolutions, custom: true },
+	"metadata.output_format": { values: seedream55Page.outputFormat.values },
+	"metadata.background": { values: seedreamBackgrounds },
+	"metadata.watermark": { values: [false, true] },
+};
+/** ToAPIs choices per verified key: Seedance 2.5's options wait for its page descriptor (G11a). */
+const toapisOffered: Record<string, Record<string, Offered>> = {
+	"doubao-seedream-5-5 text-to-image": toapisSeedream,
+	"doubao-seedream-5-5 reference-image-edit": toapisSeedream,
+};
+
+/** Poyo.ai choices per verified key. */
 function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string, Offered>> {
 	const formats = rowFormats(rows, "seedream-5.5");
 	return {
@@ -161,7 +178,8 @@ export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedO
 	return [
 		...releasedOperations.map(({ key }) => ({
 			key,
-			offered: key.provider === "poyo" ? (offered[`${key.model} ${key.operation}`] ?? {}) : {},
+			offered:
+				(key.provider === "poyo" ? offered : toapisOffered)[`${key.model} ${key.operation}`] ?? {},
 			...shippedCells(key),
 		})),
 		...derivedVerifiedOperations.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),
