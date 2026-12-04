@@ -1,5 +1,6 @@
 // Which output formats a row offers, from its evidence alone. Nothing here reads a projection:
-// the browser's reader of the Poyo.ai formats projection is ./poyo-formats.ts.
+// the browser's reader of the Poyo.ai formats projection, which holds only the rows browser code
+// reads, is ./poyo-formats.ts; the deriver offers every row's formats from its own evidence.
 
 /**
  * A model's documented output-format option: the values its schema accepts and its effective

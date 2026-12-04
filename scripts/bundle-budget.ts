@@ -131,12 +131,25 @@ import type { Plugin } from "vite";
  * hint: 690,925 bytes on 2026-12-03, 2,323 under it, so the budget stayed. With the reference
  * help named by each link and the Review button, and one shared list of reference operations, it
  * measured 691,074 bytes the same day, 2,174 under it.
+ * The client trim then stopped shipping what the browser never reads. `poyo-formats.json` kept
+ * only Seedream 5.5's row, the one its browser caller (`seedream.ts`) reads, of 82: 687,222 bytes
+ * on 2026-12-04, and the budget fell to 674 KiB, the next KiB at least 2 KiB above it.
+ * `poyo-video-queue.json` then stated each repeated value once (`projection-tables.ts`): its
+ * cells, fields, prompts, references and frame roles in tables, and Poyo.ai's provider, route and
+ * the empty combinations in `shared` (about 32 KB, was 73 KB). With the reader that expands them,
+ * the client measured 653,080 bytes the same day, and the budget fell to 640 KiB.
+ * `poyo-queue.json`, which the server reads too, did the same: its fields, combinations, D4
+ * states, prompts, references, prices and bases in tables, and Poyo.ai's provider, route and the
+ * one-image count in `shared` (about 26 KB, was 47 KB). The client measured 635,286 bytes, and the
+ * budget fell to 623 KiB. `poyo-picker.json` then tabled its reasons and operation lists (about
+ * 16 KB, was 32 KB): 619,912 bytes the same day, and the budget fell to 608 KiB. A new browser
+ * projection uses the same format from its first commit.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 677 * 1024;
+export const clientBudgetBytes = 608 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

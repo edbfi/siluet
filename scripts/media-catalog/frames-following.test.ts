@@ -3,11 +3,12 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { explicitRatios, inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { coverage } from "./coverage";
 import { deriveRows, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
-import { composerRow, queuePath, queueProjection, videoComposerPath } from "./queue";
+import { composerRow, queuePath, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
 
@@ -146,22 +147,18 @@ describe("T5: the input-following rows without a ratio", () => {
 		// No text-to-video or image row carries a fixed value from G8.
 		for (const entry of queued.filter(({ key }) => key.operation === "text-to-video"))
 			expect([entry.key.model, entry.fixed]).toEqual([entry.key.model, undefined]);
-		const composer = JSON.parse(readFileSync(videoComposerPath, "utf8")) as {
-			rows: {
-				key: { model: string; operation: string };
-				fields: { wire: string; values?: unknown[] }[];
-			}[];
-		};
-		const kling = composer.rows.find(
+		const kling = videoQueueRows.find(
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === "text-to-video",
 		);
 		expect(kling?.fields.find(({ wire }) => wire === "resolution")?.values).toEqual(["720p"]);
 		// The image projection is unchanged by G8 (`ideogram-v4.6-edit` keeps its one-value enum).
 		// G16 T0 then moved its contract digests to the server's `image-contracts.json`, and T3
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
-		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`.
+		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
+		// client trim then wrote the file in the compact format; its rows still hash to `acc1dce4…`
+		// (projection-snapshot.test.ts).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"acc1dce402f06ed5c19c673a5c44f7ac9c823855f0927f61515573bddc91d20f",
+			"5a7c7bde6b4c54acc30b5ea48a4a494c47c3aa9de81407df8da716dffc38172b",
 		);
 	});
 

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import {
 	largestOffered,
 	tierField,
@@ -9,7 +10,7 @@ import {
 import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
 import { deriveRows } from "./derive";
 import { pickerRows } from "./picker";
-import { imageContractsPath, queuePath, queueProjection, videoQueuePath } from "./queue";
+import { imageContractsPath, queueProjection, videoQueuePath } from "./queue";
 import { shippedRow, startLargest } from "./queue-build";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -268,13 +269,11 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 	});
 
 	test("Kling 4.0's two rows carry the verified map on resolution, and no other row carries one", () => {
-		const shipped = JSON.parse(readFileSync(queuePath, "utf8")) as {
-			rows: {
-				key: { model: string; operation: string };
-				fields: (QueueField & { verified?: unknown })[];
-			}[];
-		};
-		const mapped = shipped.rows.flatMap((row) =>
+		const shipped = queueRows as unknown as {
+			key: { model: string; operation: string };
+			fields: (QueueField & { verified?: unknown })[];
+		}[];
+		const mapped = shipped.flatMap((row) =>
 			row.fields.filter((item) => item.verified).map((item) => [id(row), item.wire, item.verified]),
 		);
 		expect(mapped).toEqual([
@@ -285,7 +284,7 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 			rows: { fields: object[] }[];
 		};
 		expect(server.rows.some((row) => row.fields.some((item) => "verified" in item))).toBe(false);
-		for (const row of shipped.rows.filter((row) => row.key.model === "kling-4.0-image")) {
+		for (const row of shipped.filter((row) => row.key.model === "kling-4.0-image")) {
 			// The ranking and the shipped row read the same map: the default is a cell it accepts,
 			// and 8K at auto is not one.
 			expect(verifiedCell(row, preselects(row.fields))).toBe(true);

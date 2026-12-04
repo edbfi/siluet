@@ -3,9 +3,11 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
+import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { deriveRows } from "./derive";
-import { imageContractsPath, queuePath, queueProjection } from "./queue";
+import { imageContractsPath, queueProjection } from "./queue";
 import { type BuiltQueueRow, shippedRow } from "./queue-build";
 import catalog from "./sources/poyo-ec73207.json";
 
@@ -17,12 +19,11 @@ type Row = {
 };
 
 const projection = queueProjection(deriveRows());
-const shipped = (path: URL) => (JSON.parse(readFileSync(path, "utf8")) as { rows: Row[] }).rows;
-const images = shipped(queuePath);
+const images = queueRows as unknown as Row[];
 // The frame rows as the composer offers them.
-const frames = shipped(
-	new URL("../../src/lib/shared/media-catalog/poyo-video-queue.json", import.meta.url),
-).filter(({ key }) => key.operation !== "text-to-video");
+const frames = (videoQueueRows as unknown as Row[]).filter(
+	({ key }) => key.operation !== "text-to-video",
+);
 const edit = "reference-image-edit";
 
 test("five edit size fields follow the input: auto on Ideogram and MiniMax, omitted on MAI 2.7", () => {

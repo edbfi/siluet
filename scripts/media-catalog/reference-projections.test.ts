@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import server from "../../src/lib/server/providers/poyo/video-queue.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import composer from "../../src/lib/shared/media-catalog/poyo-video-queue.json";
+import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 
 const digest = (value: unknown) => createHash("sha256").update(canonicalJson(value)).digest("hex");
 const file = (path: string) =>
@@ -35,8 +36,10 @@ const queued = [
 ];
 
 test("the image projection and its contract digests are byte-identical", () => {
+	// The client trim wrote the file in the compact format, so its bytes changed on purpose; its
+	// rows still hash to `acc1dce4…` (projection-snapshot.test.ts).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"acc1dce402f06ed5c19c673a5c44f7ac9c823855f0927f61515573bddc91d20f",
+		"5a7c7bde6b4c54acc30b5ea48a4a494c47c3aa9de81407df8da716dffc38172b",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
 		"7fa0cc65e181000149c0e01916b0b941fc25948abb9c97ad33acaf20d2b8f0f3",
@@ -48,7 +51,7 @@ test("the 25 text and 36 frame video rows are byte-identical, on the server and 
 	expect(digest(others(server.rows))).toBe(
 		"47b2dd59e690ba0dff5306ed31b51efefc580d593db0d5dd54c303251f3b2ef8",
 	);
-	expect(digest(others(composer.rows))).toBe(
+	expect(digest(others(videoQueueRows))).toBe(
 		"572530de20ce3179ea168e2cf9a9fbdf15cf32374b450ef5f1fc5ddde8b33134",
 	);
 });
@@ -62,7 +65,9 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 	// The composer reads a reference row's count, and its order only beside a hint (`hintDisplay`
 	// reads nothing else); the wire stays on the server.
 	const hintless: string[] = [];
-	for (const row of composer.rows.filter((entry) => entry.key.operation === "reference-to-video")) {
+	for (const row of videoQueueRows.filter(
+		(entry) => entry.key.operation === "reference-to-video",
+	)) {
 		const keys = Object.keys((row as { references?: object }).references ?? {});
 		expect(keys).toEqual(expect.arrayContaining(["max", "min"]));
 		expect([row.key.model, keys.includes("order")]).toEqual([row.key.model, keys.includes("hint")]);

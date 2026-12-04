@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
-import projection from "../../src/lib/shared/media-catalog/poyo-picker.json";
+import { pickerRows } from "../../src/lib/shared/media-catalog/picker";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { localFilenameMarker, markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -10,12 +10,7 @@ import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-const rows = projection.rows as {
-	model: string;
-	media: string;
-	reason: string;
-	queue?: string[];
-}[];
+const rows = pickerRows;
 // A row with no operation that can Queue is Review-only.
 const expected = (media: string) =>
 	rows

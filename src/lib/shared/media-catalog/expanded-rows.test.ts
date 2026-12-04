@@ -1,0 +1,109 @@
+// Expanded rows share their table entries by reference, so no helper may write to a row. Each
+// test expands a fresh parse of a projection, deep-freezes it (frozen objects throw on a write in
+// strict mode) and runs the helpers the composers and Review run over every row. Fresh rows keep
+// the freeze out of the reader modules' rows, which other tests in the same run read.
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import {
+	buildDerivedRequest,
+	chooseOption,
+	createDerivedDraft,
+	type DerivedDraft,
+	validateDerivedDraft,
+} from "../image-studio/derived";
+import { derivedWording } from "../image-studio/derived-review";
+import {
+	chooseVideoOption,
+	createDerivedVideoDraft,
+	rowPromptLimit,
+	validateDerivedVideoDraft,
+} from "../video-studio/derived-video";
+import { queueRows } from "./image-queue";
+import {
+	pickerGroups,
+	pickerRows,
+	queueImageRows,
+	queueVideoRows,
+	type ReviewOnlyRow,
+	reviewOnlyImageRows,
+	reviewOnlyVideoRows,
+} from "./picker";
+import { expandRows, type Tabulated } from "./projection-tables";
+import type { ImageQueueRow } from "./queue-row";
+import { type VideoComposerRow, videoQueueRows } from "./video-queue";
+
+function deepFreeze<Value>(value: Value): Value {
+	if (value && typeof value === "object" && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const item of Object.values(value)) deepFreeze(item);
+	}
+	return value;
+}
+
+/** A projection's rows, expanded from a fresh parse of its file and deep-frozen. */
+const frozenRows = <Row>(file: string) =>
+	deepFreeze(
+		expandRows<Row>(JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")) as Tabulated),
+	);
+
+test("the video composer's helpers never write to a row", () => {
+	const rows = frozenRows<VideoComposerRow>("./poyo-video-queue.json");
+	expect(rows).toStrictEqual([...videoQueueRows]);
+	expect(rows).toHaveLength(71);
+	const link = (name: string) => `https://media.example.com/${name}.png`;
+	for (const row of rows) {
+		// A frame or reference row validates whole only with its links.
+		const draft = createDerivedVideoDraft(
+			row,
+			"A quiet harbor at dawn",
+			row.frames?.map(({ role }) => link(role)),
+			row.references &&
+				Array.from({ length: row.references.min }, (_, index) => link(`reference-${index}`)),
+		);
+		expect([row.key.model, row.key.operation, validateDerivedVideoDraft(row, draft).ok]).toEqual([
+			row.key.model,
+			row.key.operation,
+			true,
+		]);
+		rowPromptLimit(row, draft.prompt);
+		for (const field of row.fields)
+			for (const value of field.values ?? [])
+				chooseVideoOption(row, draft.options, field.wire, value as never);
+	}
+});
+
+test("the image composer's and Review's helpers never write to a row", () => {
+	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
+	expect(rows).toStrictEqual([...queueRows]);
+	expect(rows).toHaveLength(62);
+	const links = (count = 0) =>
+		Array.from({ length: count }, (_, index) => ({
+			kind: "url" as const,
+			url: `https://media.example.com/${index}.png`,
+		}));
+	for (const row of rows) {
+		const empty = createDerivedDraft(row, "A quiet harbor at dawn");
+		const draft: DerivedDraft = {
+			...empty,
+			...(row.references && { references: links(row.references.min) }),
+			...(row.guides && { guides: links(row.guides.min) }),
+		};
+		expect([row.key.model, validateDerivedDraft(row, draft).ok]).toEqual([row.key.model, true]);
+		buildDerivedRequest(row, draft);
+		derivedWording(row, draft.options);
+		for (const field of row.fields)
+			for (const value of field.values ?? []) chooseOption(row, draft.options, field.wire, value);
+	}
+});
+
+test("the picker's four groups never write to a row", () => {
+	const rows = frozenRows<ReviewOnlyRow>("./poyo-picker.json");
+	expect(rows).toStrictEqual([...pickerRows]);
+	expect(rows).toHaveLength(166);
+	expect(pickerGroups(rows)).toStrictEqual({
+		queueImageRows,
+		reviewOnlyImageRows,
+		queueVideoRows,
+		reviewOnlyVideoRows,
+	});
+});

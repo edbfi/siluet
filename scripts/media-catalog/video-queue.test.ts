@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
 import type {
 	VideoComposerRow,
+	VideoProjection,
 	VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/video-queue";
 import {
@@ -354,10 +357,33 @@ describe("the video queue projection", () => {
 	test("the browser reads only what its composer uses, after the server's digest is taken", () => {
 		expect(readFileSync(videoComposerPath, "utf8")).toBe(renderVideoComposer(rows));
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8"));
-		const client = JSON.parse(readFileSync(videoComposerPath, "utf8"));
-		expect({ ...client, rows: [] }).toEqual({ ...server, rows: [] });
-		expect(client.rows).toEqual(server.rows.map(composerRow));
-		for (const entry of client.rows) {
+		const client = JSON.parse(readFileSync(videoComposerPath, "utf8")) as Tabulated &
+			VideoProjection<unknown>;
+		expect({ revision: client.revision, publishedAt: client.publishedAt }).toEqual({
+			revision: server.revision,
+			publishedAt: server.publishedAt,
+		});
+		// The composer rows share their repeated values (projection-tables.ts): the provider and
+		// route once, and each repeated property once in its table.
+		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
+			"cells",
+			"fields",
+			"frames",
+			"prompt",
+			"references",
+		]);
+		// Encoded, no row repeats Poyo.ai's provider or route: without `shared`, a key has neither.
+		expect(client.shared).toEqual({
+			combinations: [],
+			key: { provider: "poyo", route: "POST /api/generate/submit" },
+		});
+		for (const entry of expandRows<VideoComposerRow>({ ...client, shared: {} }))
+			expect(Object.keys(entry.key)).toEqual(["model", "operation"]);
+		const composerRows = expandRows<VideoComposerRow>(client);
+		expect(composerRows).toStrictEqual(server.rows.map(composerRow));
+		// `toStrictEqual` ignores property order; the expanded rows keep the file's canonical order.
+		expect(JSON.stringify(composerRows)).toBe(canonicalJson(server.rows.map(composerRow)));
+		for (const entry of composerRows) {
 			// A frame row also carries its slots, which the composer names its frame fields by (G8).
 			// An input-following frame row says so, which sets the composer's framing note.
 			expect(Object.keys(entry).sort()).toEqual(
@@ -386,17 +412,16 @@ describe("the video queue projection", () => {
 			for (const slot of entry.frames ?? []) expect(Object.keys(slot)).toEqual(["role"]);
 		}
 		const following = (model: string, operation: string) =>
-			client.rows.find(
-				(entry: VideoComposerRow) => entry.key.model === model && entry.key.operation === operation,
-			)?.following;
+			composerRows.find((entry) => entry.key.model === model && entry.key.operation === operation)
+				?.following;
 		expect(following("seedance-2", "first-frame-to-video")).toBe(true);
 		expect(following("seedance-2", "first-and-last-frame-to-video")).toBeUndefined();
 		expect(following("gemini-omni-1.2-flash", "first-frame-to-video")).toBeUndefined();
 		// Every frame row the composer offers takes local frames (G8c); text rows take none.
-		expect(client.rows.filter((entry: VideoComposerRow) => entry.localFrames)).toEqual(
-			client.rows.filter((entry: VideoComposerRow) => entry.frames),
+		expect(composerRows.filter((entry) => entry.localFrames)).toEqual(
+			composerRows.filter((entry) => entry.frames),
 		);
-		expect(client.rows.filter((entry: VideoComposerRow) => entry.localFrames)).toHaveLength(36);
+		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(36);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);
