@@ -34,7 +34,7 @@ A family is its provider, route, request and acknowledgement envelope, status ro
 | Family | Representative | Qualified classes today | Added here, with the model that qualifies each |
 | --- | --- | --- | --- |
 | Poyo.ai image, `POST /api/generate/submit`, D5 | `seedream-5.5`, `z-image` | prompt; enum options; `output_format` png/jpeg; 1–10 ordered public URLs in `image_urls`; local JPEG/PNG | boolean (`prompt_extend`) and integer (`seed`) on `qwen-image-2.1` (G4); free text: question 6; custom `WxH` sizes on `mai-image-2.7` (G6); 11–16 ordered references on `minimax-h3-image`, at most 10 of them local, and 11–14 on `nano-banana-pro-edit`, and a second-role reference input (`reference_image_urls`, 0–4 URLs or local files) on `ideogram-v4.5-edit` and `-v4.6-edit` (G6b); still WebP (G1) |
-| Poyo.ai video, same route, D6 | `h3-max` | prompt; enum options; integer `duration` | boolean (`audio`) and optional integer (`seed`) on `wan3.0-text-to-video`, free text (`negative_prompt`) on `wan2.5-text-to-video` (G7); first and first-and-last frames from public URLs (G8) and from local JPEG or PNG files (G8c: `local frames`, which then covers every key that queues URL frames, 36 keys over 21 model IDs, of which 21 keys rest on silent format docs; dissent: offer only the 15 documented keys, the ready fallback; the input-following ruling it inherits from G8 was taken under the owner's delegation, pending the owner's confirmation), and image references, 1–10 ordered public URLs in `reference_image_urls`, each row offering its own documented maximum (H3 Max 9), with local files in G8d (G8b), on `h3-max`; number: question 3 |
+| Poyo.ai video, same route, D6 | `h3-max` | prompt; enum options; integer `duration` | boolean (`audio`) and optional integer (`seed`) on `wan3.0-text-to-video`, free text (`negative_prompt`) on `wan2.5-text-to-video` (G7); first and first-and-last frames from public URLs (G8) and from local JPEG or PNG files (G8c: `local frames`, which then covers every key that queues URL frames, 36 keys over 21 model IDs, of which 21 keys rest on silent format docs; dissent: offer only the 15 documented keys, the ready fallback; the input-following ruling it inherits from G8 was taken under the owner's delegation and confirmed by the owner on 2026-12-01), and image references, 1–10 ordered public URLs in `reference_image_urls`, each row offering its own documented maximum (H3 Max 9), with local files in G8d (G8b), on `h3-max`; number: question 3 |
 | ToAPIs image, `POST /v1/images/generations`, D5 | `doubao-seedream-5-5` | prompt; `size`; 1–10 ordered public URLs; local JPEG/PNG; `metadata.output_format` | other exact IDs (G10a); output format, boolean and integer options, each qualified on the first admitted row that carries it (G10a); up to 16 references on `minimax-h3-image` (G10b) |
 | ToAPIs video, `POST /v1/videos/generations`, D6 | `seedance-2-5` | prompt; duration, resolution, ratio; `first_frame` and `last_frame`; one `reference_video` for edit | other exact IDs (G11a); frames on them (G11b); image references, frames with image references and one reference video for generation (G11c, on the first admitted row of each); source edit on other IDs (G11d) |
 
@@ -338,7 +338,7 @@ Without such a record, every non-codec cell of a reference key is unknown, "no d
 
 **Charge risk, on G8's ruling.** A reference request can be charged for a clip whose frame Poyo.ai does not state, as an input-following link frame can. G8b queues the 10 reference keys on the terms of G8's link-frame ruling below, which the owner confirmed on 2026-12-01: Siluet states the risk per tier and ratio before consent. Applying that ruling to reference mode is pending the owner's confirmation. If the owner declines, the 10 reference keys stay Review-only, each with this reason, and their evidence records stay bound.
 
-**Owner question, decided under delegation.** Decided by the orchestrator under the owner's delegation on 2026-11-30, pending the owner's confirmation.
+**Owner question, decided under delegation.** Decided by the orchestrator under the owner's delegation on 2026-11-30, and confirmed by the owner on 2026-12-01.
 
 **Question:** May the 29 input-following frame keys (H3 Max ×2 and 27 more) queue a public image link whose shape Siluet cannot check, with the framing-and-limits statement bound at Review, given that Gallery might hold a paid clip it cannot save?
 
@@ -348,7 +348,7 @@ Without such a record, every non-codec cell of a reference key is unknown, "no d
 
 **Recommendation:** Yes. The charge risk is stated per tier before consent, and the frames Siluet can check (G8c) are checked.
 
-**Ruling:** Yes (orchestrator, 2026-11-30, under delegation; pending owner confirmation). The same statement is bound on local input-following frames in G8c.
+**Ruling:** Yes (orchestrator, 2026-11-30, under delegation; confirmed by the owner on 2026-12-01). The same statement is bound on local input-following frames in G8c.
 
 ### Largest output by default (G16)
 
