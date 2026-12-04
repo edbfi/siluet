@@ -60,7 +60,7 @@ export function rowPromptLimit(row: VideoComposerRow, prompt: string): PromptLim
 
 /**
  * A new draft on the row's preselected values, with an empty prompt. Every frame field is sent
- * explicitly, so a held provider default never applies (decision 12). A reference row starts with
+ * explicitly, so a held provider default never applies (G8b). A reference row starts with
  * one empty reference (G8b).
  */
 export function createDerivedVideoDraft(

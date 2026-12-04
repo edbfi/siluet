@@ -13,7 +13,7 @@ import {
 	type VideoQueueOperation,
 } from "./queue-row";
 
-/** A derived video row, text or frames, as the server's Queue path reads it. */
+/** A derived video row, text, frames or references, as the server's Queue path reads it. */
 export type VideoQueueRow = QueueRow<VideoQueueOperation>;
 
 /** A row's offered frame cells, as the composer reads them; held cells stay on the server. */

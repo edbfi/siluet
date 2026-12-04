@@ -269,7 +269,7 @@ export function optionObligations(
 	const base = { ...key, slice, option: option.field };
 	const domain = narrowedDomain(row, option, key.operation);
 	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
-	// a video row's frame operation (G8, ruling 5) or reference mode (G8b), so is any listed domain
+	// a video row's frame operation (G8) or reference mode (G8b), so is any listed domain
 	// of one value.
 	if (option.kind === "boolean" && domain.values?.length === 1) return [];
 	if (
@@ -477,14 +477,14 @@ export function cellItems(
 /** Character and object elements on Kling image rows, a Phase 3 input (spec, bespoke work). */
 export const elementsFamily = p3("character and object elements");
 
-/** More than 10 video references: the documented tail above Siluet's offer (G8b, decision 5). */
+/** More than 10 video references: the documented tail above Siluet's offer (G8b). */
 const manyVideoReferences = p3("more than 10 video references");
-/** Video and audio references, which G8b never sends (decision 7). */
+/** Video and audio references, which G8b never sends. */
 const mediaReferences = p3("video or audio references");
 const fileReferences = q("file and webpage references (accepted types, who fetches)");
 
 /**
- * Reference modes that also document a start frame beside their references (G8b, decision 7), each
+ * Reference modes that also document a start frame beside their references (G8b), each
  * with the words of its catalog `image_urls` description. G8b sends no frame beside references, so
  * each is one Phase 3 item.
  */
@@ -500,7 +500,7 @@ export const framesWithReferences: Readonly<Record<string, string>> = {
 };
 
 /**
- * A video reference key's media inputs (G8b, decision 7): one count item on its reference wire, its
+ * A video reference key's media inputs (G8b): one count item on its reference wire, its
  * whole range while the key is pending and only its tail once covered; video and audio references
  * (Phase 3); Omni Flash's source video (Phase 3); Wan 3.0's file and webpage references (question);
  * and a start frame documented beside references (Phase 3).

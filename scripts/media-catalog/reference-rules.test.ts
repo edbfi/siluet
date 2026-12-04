@@ -67,7 +67,7 @@ const recordOf = (model: string) =>
 const geminiExample = recordOf("gemini-omni-1.1-flash");
 const fastExample = recordOf("seedance-2-fast");
 
-describe("reference-mode ratio records (decision 6)", () => {
+describe("reference-mode ratio records (G8b)", () => {
 	test("the registered records, each by its rule, and every frame record names its rule too", () => {
 		expect(
 			Object.fromEntries(referenceRecords.map((record) => [record.model, record.rule])),
@@ -399,7 +399,7 @@ describe("the 15 Review-only reference keys and their holds", () => {
 	});
 });
 
-describe("decision 8: the per-row rules of reference mode", () => {
+describe("G8b: the per-row rules of reference mode", () => {
 	test("Happy Horse and Wan 2.7 reference keys leave their video-edit audio_setting out", () => {
 		const excluded = reviewedFieldExclusions.filter(
 			(entry) => entry.operation === r2v && entry.field === "audio_setting",

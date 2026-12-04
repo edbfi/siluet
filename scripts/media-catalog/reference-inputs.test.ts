@@ -1,4 +1,4 @@
-// G8b T4: the reference inputs Siluet does not send are counted (decision 7): one reference count
+// G8b T4: the reference inputs Siluet does not send are counted (G8b): one reference count
 // item per reference key, video and audio references, Omni Flash's source video, Wan 3.0's file
 // and webpage references, and a start frame documented beside references.
 import { describe, expect, test } from "bun:test";
@@ -33,7 +33,7 @@ const counted = (item: CoverageItem) =>
 	[...inputs, "video_urls", "reference_file_urls", "reference_link_urls"].includes(item.option);
 const items = result.items.filter(counted);
 
-describe("decision 7: 59 reference input items", () => {
+describe("G8b: 59 reference input items", () => {
 	test("25 reference count items: reference_image_urls on 21 keys, image_urls on Veo ×3 and Omni Flash", () => {
 		const count = items.filter(
 			(item) =>

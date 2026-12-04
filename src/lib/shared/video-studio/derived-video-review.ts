@@ -78,14 +78,14 @@ export function framingStatement(
 	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
 }
 
-/** A model's own words on references Siluet cannot check (G8b, decision 12). */
+/** A model's own words on references Siluet cannot check (G8b). */
 const referenceNotes: Readonly<Record<string, string>> = {
 	"h3-max":
 		"H3 Max accepts reference images shaped 1:1, 4:3, 3:4, 16:9, 9:16, 5:2 or 2:5. Siluet does not open reference links, so it cannot check their shape, format or file size, and Poyo.ai may refuse them. Poyo.ai rejects a request whose references it cannot use, and Siluet does not resend it.",
 };
 
 /**
- * The statements a reference request binds at Review (G8b, decisions 6 and 12): the frame Siluet
+ * The statements a reference request binds at Review (G8b): the frame Siluet
  * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
  * reference-mode frame size; the order promise or caveat; the prompt's names for the references
  * sent; and the model's own note. Null on a row without references.

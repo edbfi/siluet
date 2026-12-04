@@ -133,7 +133,7 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	},
 };
 /**
- * Pages whose example names no file (G8b, decision 11): recorded with their problems and that
+ * Pages whose example names no file (G8b): recorded with their problems and that
  * example, never as one-output evidence. Their reference keys are held (question 11).
  */
 export const heldPages: Readonly<Record<string, ModelPage>> = {

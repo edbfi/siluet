@@ -1437,7 +1437,7 @@ function referencesOf(
 	const documentedMax = documented.length ? Math.min(...documented) : null;
 	const min = Math.max(1, ...numbers("minItems"));
 	if (video) {
-		// A video row offers at most Siluet's 10 (G8b, decision 5); coverage counts the rest as its tail.
+		// A video row offers at most Siluet's 10 (G8b); coverage counts the rest as its tail.
 		const promise = bound.find((note) => note.order);
 		const hint = bound.find((note) => note.hint)?.hint;
 		return {

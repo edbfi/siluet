@@ -98,8 +98,8 @@ export type InputFollowing = {
 };
 
 /**
- * A frame operation that sends its chosen ratio as setting the output (G8, decision 5), or a
- * reference mode whose source ties its ratio to that mode (G8b, decision 6): a reviewed note bound
+ * A frame operation that sends its chosen ratio as setting the output (G8), or a
+ * reference mode whose source ties its ratio to that mode (G8b): a reviewed note bound
  * to its source's SHA-256 that quotes the per-key evidence. Its cells read as its text cells do.
  * `prose` quotes a sentence (a field description, or a page's words under `ratios`); `example`
  * binds the page's own example request, which must send non-empty media and an explicit ratio and
@@ -399,7 +399,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		}),
 	),
 	{
-		// Its example also sends reference video and audio, which G8b never sends (decision 7).
+		// Its example also sends reference video and audio, which G8b never sends.
 		model: "seedance-2-fast",
 		operations: reference,
 		rule: "example",
@@ -456,7 +456,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		},
 	},
 	{
-		// Its example also sends reference audio, which G8b never sends (decision 7).
+		// Its example also sends reference audio, which G8b never sends.
 		model: "seedance-2.5-flash",
 		operations: reference,
 		rule: "example",
@@ -837,7 +837,7 @@ export function cellVerdict(
 		if (!ratioNote) return unknown("no documented frame bound for image mode");
 	}
 	// A reference mode reads its cells as text does only through a record that ties its ratio to
-	// reference mode (G8b, decision 6); without one it fails closed.
+	// reference mode (G8b); without one it fails closed.
 	if (referenceOperations.includes(operation)) {
 		const ratioNote = ratioNotes.some(
 			(entry) => entry.model === model && entry.operations.includes(operation),

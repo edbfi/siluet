@@ -1,8 +1,9 @@
 // Whether a Poyo.ai model page (`https://poyo.ai/models/<slug>/llms.txt`) states one output shape
-// for text-to-video, the frame modes or reference mode (catalog engine spec, "A model page's result example"). A page's example from
-// another mode counts only when the page has one model-level Output Schema, no output shape that
-// varies by mode, and no text-mode prose promising several outputs. The binding step records this
-// verdict beside the page's hash, and drift re-checks it on every mirrored page.
+// for text-to-video, the frame modes or reference mode (catalog engine spec, "A model page's result
+// example"). A page's example from another mode counts only when the page has one model-level
+// Output Schema, no output shape that varies by mode, and no text-mode prose promising several
+// outputs. The binding step records this verdict beside the page's hash, and drift re-checks it on
+// every mirrored page.
 
 // A level 4–6 subheading, and any example under it, stays inside the section.
 const sectionEnd = /^#{1,3} /;

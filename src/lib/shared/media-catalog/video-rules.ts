@@ -160,7 +160,7 @@ export const videoRules: readonly ReviewedRule[] = [
 		(source): ReviewedRule => ({
 			id: `happy-horse-prompt-${source}`,
 			model: "happy-horse",
-			// "Required for text-to-video, reference-to-video, and video-edit" (G8b, ruling 4).
+			// "Required for text-to-video, reference-to-video, and video-edit" (G8b).
 			operations: [...text, r2v],
 			source,
 			schemaSha256: happyHorse[source],

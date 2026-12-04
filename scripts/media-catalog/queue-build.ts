@@ -260,7 +260,7 @@ function field(
 		preselect = formats.preselected;
 	}
 	if (!values.length) return `it offers no ${option.field} value Siluet can send`;
-	// On a video row's frame operation (G8, ruling 5) or reference mode (G8b), a listed domain of one
+	// On a video row's frame operation (G8) or reference mode (G8b), a listed domain of one
 	// value is sent fixed, never offered; text-to-video and image rows keep it as their one-value field.
 	if (
 		row.media === "video" &&
