@@ -5,12 +5,22 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import {
+	buildDerivedRequest,
+	chooseOption,
+	createDerivedDraft,
+	type DerivedDraft,
+	validateDerivedDraft,
+} from "../image-studio/derived";
+import { derivedWording } from "../image-studio/derived-review";
+import {
 	chooseVideoOption,
 	createDerivedVideoDraft,
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "../video-studio/derived-video";
+import { queueRows } from "./image-queue";
 import { expandRows, type Tabulated } from "./projection-tables";
+import type { ImageQueueRow } from "./queue-row";
 import { type VideoComposerRow, videoQueueRows } from "./video-queue";
 
 function deepFreeze<Value>(value: Value): Value {
@@ -38,5 +48,29 @@ test("the video composer's helpers never write to a row", () => {
 		for (const field of row.fields)
 			for (const value of field.values ?? [])
 				chooseVideoOption(row, draft.options, field.wire, value as never);
+	}
+});
+
+test("the image composer's and Review's helpers never write to a row", () => {
+	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
+	expect(rows).toStrictEqual([...queueRows]);
+	expect(rows).toHaveLength(62);
+	const links = (count = 0) =>
+		Array.from({ length: count }, (_, index) => ({
+			kind: "url" as const,
+			url: `https://media.example.com/${index}.png`,
+		}));
+	for (const row of rows) {
+		const empty = createDerivedDraft(row, "A quiet harbor at dawn");
+		const draft: DerivedDraft = {
+			...empty,
+			...(row.references && { references: links(row.references.min) }),
+			...(row.guides && { guides: links(row.guides.min) }),
+		};
+		expect([row.key.model, validateDerivedDraft(row, draft).ok]).toEqual([row.key.model, true]);
+		buildDerivedRequest(row, draft);
+		derivedWording(row, draft.options);
+		for (const field of row.fields)
+			for (const value of field.values ?? []) chooseOption(row, draft.options, field.wire, value);
 	}
 });

@@ -7,7 +7,7 @@ import {
 	qualifiedClasses,
 	secondRoleClass,
 } from "./eligibility";
-import projection from "./poyo-queue.json";
+import { queueRows } from "./image-queue";
 
 test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-set rule is an enum", () => {
 	expect(qualifiedClasses(fixed)).toEqual([
@@ -73,8 +73,8 @@ test("the access note says what Siluet checked and what Poyo.ai does not publish
 
 test("nano-banana-pro and wan-2.7-image and -pro queue once booleans and integers qualify", () => {
 	const textToImage = (model: string) =>
-		projection.rows.find((row) => row.key.model === model && row.key.operation === "text-to-image");
-	const models = projection.rows
+		queueRows.find((row) => row.key.model === model && row.key.operation === "text-to-image");
+	const models = queueRows
 		.filter((row) => row.key.operation === "text-to-image")
 		.map((row) => row.key.model);
 	for (const model of ["nano-banana-pro", "wan-2.7-image", "wan-2.7-image-pro", "qwen-image-2.1"])

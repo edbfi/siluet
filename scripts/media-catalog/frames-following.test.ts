@@ -154,9 +154,11 @@ describe("T5: the input-following rows without a ratio", () => {
 		// The image projection is unchanged by G8 (`ideogram-v4.6-edit` keeps its one-value enum).
 		// G16 T0 then moved its contract digests to the server's `image-contracts.json`, and T3
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
-		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`.
+		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
+		// client trim then wrote the file in the compact format; its rows still hash to `acc1dce4…`
+		// (projection-snapshot.test.ts).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"acc1dce402f06ed5c19c673a5c44f7ac9c823855f0927f61515573bddc91d20f",
+			"5a7c7bde6b4c54acc30b5ea48a4a494c47c3aa9de81407df8da716dffc38172b",
 		);
 	});
 

@@ -1,6 +1,7 @@
 // The Queue projections of the derived Poyo.ai rows. `bun run catalog:derive` writes
 // src/lib/shared/media-catalog/poyo-queue.json, the image rows the browser's composer and Review
-// read (without the fields only the deriver reads and the contract digests);
+// read (without the fields only the deriver reads and the contract digests), in the compact
+// format of projection-tables.ts;
 // src/lib/server/providers/poyo/image-contracts.json, those digests, which the server binds;
 // src/lib/server/providers/poyo/video-queue.json,
 // the whole text-to-video rows the server reads, and
@@ -13,7 +14,6 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
 import {
-	type ImageQueueOperation,
 	type ImageQueueRow,
 	isVideoQueueOperation,
 	type QueueKey,
@@ -85,28 +85,36 @@ export function queueProjection(rows: DerivedRow[] = deriveRows(), largest = tru
 }
 
 /**
- * Canonical compact JSON of the browser's image queue rows, with one final newline. Their
- * contract digests, which only the server reads, stay in `image-contracts.json`.
+ * The browser's image queue rows, whole: without their contract digests, which only the server
+ * reads (`image-contracts.json`), and the output fields the browser never reads.
+ */
+export function shippedImageRows(rows?: DerivedRow[]): ImageQueueRow[] {
+	return queueProjection(rows)
+		.rows.filter((row) => !video(row))
+		.map((row) => {
+			const {
+				contract: _contract,
+				formats: _formats,
+				gallery: _gallery,
+				expected: _expected,
+				...shipped
+			} = shippedRow(row);
+			return shipped as ImageQueueRow;
+		});
+}
+
+/**
+ * Canonical compact JSON of the browser's image queue rows, with one final newline, in the
+ * compact format (projection-tables.ts): Poyo.ai's provider and route and the one-image count
+ * once, and each repeated value once in its table.
  */
 export function renderQueue(rows?: DerivedRow[]) {
-	const { revision, publishedAt, rows: eligible } = queueProjection(rows);
-	const projection: QueueProjection<ImageQueueOperation, ImageQueueRow> = {
-		revision,
-		publishedAt,
-		rows: eligible
-			.filter((row) => !video(row))
-			.map((row) => {
-				const {
-					contract: _contract,
-					formats: _formats,
-					gallery: _gallery,
-					expected: _expected,
-					...shipped
-				} = shippedRow(row);
-				return shipped as ImageQueueRow;
-			}),
-	};
-	return `${canonicalJson(projection)}\n`;
+	const { revision, publishedAt } = queueProjection(rows);
+	const tabulated = tabulate(shippedImageRows(rows), {
+		shared: { count: 1, key: sharedKey },
+		tables: ["basis", "combinations", "d4", "fields", "price", "prompt", "references"],
+	});
+	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
 }
 
 /**

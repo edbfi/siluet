@@ -138,12 +138,16 @@ import type { Plugin } from "vite";
  * cells, fields, prompts, references and frame roles in tables, and Poyo.ai's provider, route and
  * the empty combinations in `shared` (about 32 KB, was 73 KB). With the reader that expands them,
  * the client measured 653,080 bytes the same day, and the budget fell to 640 KiB.
+ * `poyo-queue.json`, which the server reads too, did the same: its fields, combinations, D4
+ * states, prompts, references, prices and bases in tables, and Poyo.ai's provider, route and the
+ * one-image count in `shared` (about 26 KB, was 47 KB). The client measured 635,286 bytes, and the
+ * budget fell to 623 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 640 * 1024;
+export const clientBudgetBytes = 623 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

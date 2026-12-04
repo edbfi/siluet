@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
+import type { ImageQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
 import {
@@ -23,6 +25,7 @@ import {
 	renderImageContracts,
 	renderQueue,
 	renderQueueSchemas,
+	shippedImageRows,
 } from "./queue";
 import { priceBinding, rowSchemas } from "./queue-build";
 import record from "./sources/sources.json";
@@ -79,14 +82,34 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 	// the contract digests to the server's image-contracts.json: 49,364 bytes. G16 T3's verified map
 	// on kling-4.0-image's two rows brought it to 49,431 bytes, and G15's five follow values to
 	// 49,516 bytes. Leaving out the unread `formats`, `gallery` and `expected` brought it to 47,255.
-	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(53 * 1024);
+	// Stating each repeated value once (projection-tables.ts) brought it to 25,729 bytes, and the
+	// cap fell to 28 KiB.
+	expect(Buffer.byteLength(readFileSync(queuePath))).toBeLessThan(28 * 1024);
 });
 
 test("the shipped rows leave out the schema digests, the order quote, the contract digest and the unread output fields", () => {
-	const shipped = JSON.parse(readFileSync(queuePath, "utf8")) as {
-		rows: Record<string, unknown>[];
-	};
-	expect(shipped.rows).toHaveLength(projection.rows.length);
+	const file = JSON.parse(readFileSync(queuePath, "utf8")) as Tabulated;
+	// The rows share their repeated values (projection-tables.ts): Poyo.ai's provider and route
+	// and the one-image count once, and each repeated property once in its table.
+	expect(file.shared).toEqual({
+		count: 1,
+		key: { provider: "poyo", route: "POST /api/generate/submit" },
+	});
+	expect(Object.keys(file.tables ?? {}).sort()).toEqual([
+		"basis",
+		"combinations",
+		"d4",
+		"fields",
+		"price",
+		"prompt",
+		"references",
+	]);
+	for (const entry of expandRows<ImageQueueRow>({ ...file, shared: {} }))
+		expect(Object.keys(entry.key)).toEqual(["model", "operation"]);
+	const shipped = expandRows<Record<string, unknown>>(file);
+	expect(shipped).toStrictEqual(shippedImageRows(rows));
+	expect(JSON.stringify(shipped)).toBe(canonicalJson(shippedImageRows(rows)));
+	expect(shipped).toHaveLength(projection.rows.length);
 	for (const [index, built] of projection.rows.entries()) {
 		// The browser reads none of `formats`, `gallery` or `expected`: Review takes the format from
 		// the sent field and the Gallery statement from the stated pixels.
@@ -119,7 +142,7 @@ test("the shipped rows leave out the schema digests, the order quote, the contra
 					? { ...item, follows: follows[built.key.model] }
 					: item,
 		);
-		expect(shipped.rows[index]).toEqual({
+		expect(shipped[index]).toEqual({
 			...rest,
 			fields,
 			...(references && { references: { ...references, order } }),

@@ -11,7 +11,7 @@ import {
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
-import poyoQueue from "../../src/lib/shared/media-catalog/poyo-queue.json";
+import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import {
 	documentedTiers,
 	type QualifierDisposition,
@@ -274,15 +274,7 @@ function rawRowReads(file: string): BrowserProjection[] {
  * that tabulates that projection (the client trim). Empty, the check guards later projections.
  */
 const pendingRawReaders: string[] = [
-	"src/lib/shared/image-studio/derived.test.ts image",
-	"src/lib/shared/image-studio/review.test.ts image",
-	"src/lib/shared/media-catalog/eligibility.test.ts image",
-	"src/lib/shared/media-catalog/largest-output.test.ts image",
 	"src/lib/shared/media-catalog/picker.test.ts picker",
-	"scripts/media-catalog/derive.test.ts image",
-	"scripts/media-catalog/follows.test.ts image",
-	"scripts/media-catalog/largest-output.test.ts image",
-	"scripts/media-catalog/queue.test.ts image",
 	"tests/browser/catalog-picker.spec.ts picker",
 ];
 
@@ -1334,7 +1326,7 @@ describe("listed sizes and the Gallery envelope", () => {
 					).toBe(candidate.model === "kling-4.0-image" && item.field === "resolution");
 		// Of the queued keys, only Kling's text-to-image and edit offer it; its image set is P3.
 		const eightK = (
-			poyoQueue.rows as {
+			queueRows as unknown as {
 				key: { model: string; operation: string };
 				fields: { wire: string; values?: unknown[] }[];
 			}[]

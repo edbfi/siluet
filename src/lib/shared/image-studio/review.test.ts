@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { toapisRates } from "../../../../tests/fixtures/toapis-feed";
 import { contractDeclaresField, d4Acknowledgement, d4Disclosure } from "../media-catalog/filtering";
-import queue from "../media-catalog/poyo-queue.json";
+import { queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "../pricing/derived-estimate";
 import type { PricingFeed } from "../pricing/feed";
@@ -469,7 +469,7 @@ test("Review shows the type the request's output format asks for, or none when i
 });
 
 describe("derived text-to-image Review", () => {
-	const rows = queue.rows as unknown as ImageQueueRow[];
+	const rows = queueRows;
 	const row = (model: string, operation = "text-to-image") =>
 		rows.find(
 			(entry) => entry.key.model === model && entry.key.operation === operation,
@@ -580,7 +580,7 @@ describe("derived text-to-image Review", () => {
 
 test("an Ideogram edit binds the guides' order caveat and promises no role; other edits bind none", () => {
 	const rowOf = (model: string) =>
-		(queue.rows as unknown as ImageQueueRow[]).find(
+		queueRows.find(
 			(row) => row.key.model === model && row.key.operation === "reference-image-edit",
 		) as ImageQueueRow;
 	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
@@ -595,7 +595,7 @@ test("an Ideogram edit binds the guides' order caveat and promises no role; othe
 });
 
 describe("closed-absent Review wording (G6)", () => {
-	const base = (queue.rows as unknown as ImageQueueRow[])[0];
+	const base = queueRows[0];
 	const flare: ImageQueueRow = {
 		...base,
 		fields: [

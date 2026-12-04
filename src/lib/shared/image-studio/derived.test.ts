@@ -4,7 +4,7 @@ import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
 import { customClass } from "../media-catalog/eligibility";
-import projection from "../media-catalog/poyo-queue.json";
+import { queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueOperation, ImageQueueRow } from "../media-catalog/queue-row";
 import { reviewedRules } from "../media-catalog/rules";
 import { type RowSchemas, type Schema, validateBody } from "../media-catalog/schema";
@@ -23,7 +23,7 @@ import { refusedValues } from "./derived-review";
 import { slotPlaceholder } from "./file-edit";
 import { createImageReview } from "./review";
 
-const rows = projection.rows as unknown as ImageQueueRow[];
+const rows = queueRows;
 /** A queue row by its full key, never by projection order. */
 const row = (model: string, operation: ImageQueueOperation = "text-to-image") => {
 	const found = rows.find(

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { queueRows } from "./image-queue";
 import {
 	largestOffered,
 	nearestTier,
@@ -8,12 +9,11 @@ import {
 	tierRank,
 	verifiedCell,
 } from "./largest-output";
-import imageQueue from "./poyo-queue.json";
 import { closestValue } from "./ratio-match";
 import { videoQueueRows } from "./video-queue";
 
 type Row = RankedRow & { key: { model: string; operation: string } };
-const imageRows = imageQueue.rows as unknown as Row[];
+const imageRows = queueRows as unknown as Row[];
 const videoRows = videoQueueRows as unknown as Row[];
 const rowOf = (rows: Row[], model: string, operation: string) => {
 	const found = rows.find(({ key }) => key.model === model && key.operation === operation);
