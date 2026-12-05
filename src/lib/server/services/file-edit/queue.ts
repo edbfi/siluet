@@ -1175,7 +1175,7 @@ export async function createFileQueue(
 			if (closed) return closing;
 			if ("derived" in live) return reviewDerived(scope, live);
 			// R1b's single-file Review is gone; open tabs reload to review files.
-			if (live.version !== 3) return invalid;
+			if (live.version !== 3 || live.replayOnly) return invalid;
 			if (typeof live.token === "string" && live.token.startsWith("file2.")) return invalid;
 			if (filteringBlocked(live)) return invalid;
 			const tooLarge = limit(live);
