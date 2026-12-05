@@ -61,7 +61,7 @@ export function reviewBinding(
 		access: ModelAccess | null = null,
 	) {
 		const provider = live.input.provider;
-		const { pricing } = createImageReview(live.input, live.request);
+		const { pricing, framing } = createImageReview(live.input, live.request);
 		const quote = estimateReviewPrice(
 			feeds,
 			pricing,
@@ -78,6 +78,7 @@ export function reviewBinding(
 			...(provider === "toapis" && live.input.model === "doubao-seedream-5-5"
 				? [seedreamEligibilityNote]
 				: []),
+			...(framing ? [framing] : []),
 		];
 		if (live.entry.modelId === "z-image") {
 			const disclosure = discloseZImage(live.input.operation);

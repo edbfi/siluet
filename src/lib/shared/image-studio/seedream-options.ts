@@ -24,3 +24,7 @@ export const seedreamEligibilityNote =
 export const seedreamBackgrounds = ["auto", "opaque", "transparent"] as const;
 export const toapisPixelLimits = { minArea: 921_600, maxArea: 8_294_400, maxRatio: 16 } as const;
 export const poyoPromptLimits = { min: 5, max: 5000 } as const;
+
+// The size field's default on https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.
+export const seedream3kSquareDefault =
+	"ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.";

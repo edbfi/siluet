@@ -235,8 +235,11 @@ export function validateSeedreamDraft(
 			input: { ...input, provider, model: seedreamRoutes.poyo.model, aspectRatio, resolution },
 		};
 	}
+	// ToAPIs documents resolution with aspect_ratio for every tier, and size with aspect_ratio
+	// specifically for 3K on the Seedream 5.5 generation page.
 	const framing =
-		options.sizeMode === "resolution"
+		options.sizeMode === "resolution" ||
+		(options.sizeMode === "tier" && ratio && resolution !== "3K")
 			? { resolution }
 			: options.sizeMode === "preset"
 				? { size: ratio }

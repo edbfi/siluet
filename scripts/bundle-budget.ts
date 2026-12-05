@@ -158,13 +158,17 @@ import type { Plugin } from "vite";
  * G10b adds 32 reference-edit rows. The compact projection shares fields and page evidence
  * across text and edits, tables reference limits, and keeps unread page URLs in the descriptors.
  * The 40 client JS/CSS assets measured 660,554 bytes (223,791 bytes summed after gzip) on
- * 2026-12-05, so the budget rose to 648 KiB.
+ * 2026-12-05, so the budget rose to 648 KiB. After integrating #115, the same 40 assets measured
+ * 660,540 bytes. The review corrections added the Seedream framing and keyboard behavior,
+ * Gemini’s grounding billing terms and provider-specific upload refusal copy. They measured
+ * 661,900 bytes (224,185 bytes summed after gzip). The browser reads the grounding terms without
+ * the page quotes or source records. The budget rose to 649 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 648 * 1024;
+export const clientBudgetBytes = 649 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

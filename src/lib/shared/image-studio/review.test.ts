@@ -26,6 +26,7 @@ import {
 	reviewReserve,
 	watchReviewExpiry,
 } from "./review-price";
+import { buildSeedreamRequest, createSeedreamDraft, validateSeedreamDraft } from "./seedream";
 
 const references: readonly ReviewReference[] = [
 	{
@@ -198,6 +199,46 @@ test("Review retains ToAPIs top-level fields and generation omits references", (
 		},
 	});
 });
+
+test("Review describes the square default only for ToAPIs Seedream 5.5 size 3K without a ratio", () => {
+	const review = (options: Record<string, unknown>, model: string = toapisWire.body.model) =>
+		createImageReview(toapisInput, {
+			...toapisWire,
+			body: { ...toapisWire.body, size: undefined, model, ...options },
+		}).framing;
+	expect(review({ size: "3K" })).toContain("2880 × 2880");
+	expect(review({ size: "3K", aspect_ratio: "1:1" })).toBeUndefined();
+	expect(review({ size: "2K" })).toBeUndefined();
+	expect(review({ size: "2880x2880" })).toBeUndefined();
+	expect(review({ resolution: "3K" })).toBeUndefined();
+	expect(review({ size: "3K" }, "doubao-seedream-5-0")).toBeUndefined();
+});
+
+test.each([
+	["1K", "3.2"],
+	["1.5K", "3.2"],
+	["2K", "5.6"],
+] as const)(
+	"ToAPIs Seedream %s with a ratio sends resolution and uses its published rate",
+	(tier, credits) => {
+		const draft = createSeedreamDraft("toapis");
+		draft.prompt = "Draw a small lighthouse";
+		draft.options.resolution = tier;
+		draft.options.toapisRatio = "3:4";
+		const result = validateSeedreamDraft(draft);
+		if (!result.ok) throw new Error("Expected a valid tier and aspect ratio");
+		const request = buildSeedreamRequest(result.input, () => "");
+		expect(request.body).toMatchObject({ resolution: tier, aspect_ratio: "3:4" });
+		expect(request.body).not.toHaveProperty("size");
+		const review = createImageReview(result.input, request);
+		expect(
+			estimateReviewPrice(feeds, review.pricing, { count: 1, retryLimit: 0 }, now),
+		).toMatchObject({
+			status: "known",
+			perRequest: credits,
+		});
+	},
+);
 
 test("Review redacts credential-bearing, protocol-relative, and local media URLs inside prompt text", () => {
 	const review = createImageReview(toapisInput, {

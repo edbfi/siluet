@@ -32,6 +32,7 @@ type ReviewedRow = Omit<ReadQueueRow, "contract">;
 import { canonicalSize } from "../media-catalog/custom-size";
 import type { BilledTier } from "../media-catalog/schema";
 import { toapisPriceScope } from "../pricing/toapis-estimate";
+import { toapisGroundingBillingTerms } from "../pricing/toapis-grounding-evidence";
 import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
 import { seedreamEligibilityNote } from "./seedream-options";
@@ -212,10 +213,20 @@ export function derivedWording(
 	);
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
-	if (row.fields.some((field) => field.wire === "metadata.grounding"))
+	const grounding = options["metadata.grounding"];
+	if (
+		toapis &&
+		typeof grounding === "string" &&
+		grounding !== "none" &&
+		row.fields.some(
+			(field) => field.wire === "metadata.grounding" && field.values?.includes(grounding),
+		)
+	) {
+		const { usdPerExecutedQuery, depositQueries } = toapisGroundingBillingTerms;
 		priceNotes.push(
-			"ToAPIs bills grounding at $0.014 per executed search query and takes a deposit for up to four queries.",
+			`ToAPIs bills $${usdPerExecutedQuery} per executed search query. It reserves a deposit for up to ${depositQueries} queries at submission and refunds unused queries at settlement.`,
 		);
+	}
 	const explicitPixels = row.fields.some(
 		(field) => field.custom && canonicalSize(options[field.wire]),
 	);
@@ -223,6 +234,7 @@ export function derivedWording(
 		row.saveBound?.mode === "pixels" && explicitPixels
 			? `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `
 			: "";
+	// The G13d hold on the resolution field in toapis/kling-image-4.0.ts.
 	const held8k =
 		toapis &&
 		row.key.model === "kling-image-4.0" &&

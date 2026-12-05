@@ -198,7 +198,7 @@ test("more local files than Poyo.ai uploads in one request answer 400 uploads wi
 		},
 	}));
 	for (const operation of ["review", "submit"] as const) {
-		const answer = { error: "uploads", files: 11 } as const;
+		const answer = { error: "uploads", provider: "poyo", files: 11, limit: 10 } as const;
 		const response = await fileAction(
 			{
 				request: new Request(`https://studio.test/image/file-${operation}`, {

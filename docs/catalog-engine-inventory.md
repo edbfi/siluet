@@ -3,7 +3,7 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 663, of which Poyo.ai 333 (14 verified) and ToAPIs 330 (8 verified). Engine slices hold 376, Phase 3 153 and evidence questions 95. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
+Expanded keys: 663, of which Poyo.ai 333 (14 verified) and ToAPIs 330 (8 verified). Engine slices hold 415, Phase 3 153 and evidence questions 95. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
 
 Keys: verified 22, contract-covered 186, pending 340, unsupported 4, unknown 111. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2336 (Poyo.ai 1861, ToAPIs 475); verified 86, contract-covered 755, pending 976, unsupported 0, unknown 519. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
@@ -35,6 +35,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G8 | Poyo.ai | `first-frame-to-video` | 21 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 20 | 1 |
 | G8b | Poyo.ai | `reference-to-video` | 11 | 1 |
+| G10a | ToAPIs | `text-to-image` | 39 | 2 |
 | G10b | ToAPIs | `reference-image-edit` | 39 | 2 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
@@ -127,7 +128,6 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `image-and-audio-reference-to-video` | 1 |  |
-| ToAPIs image | ToAPIs | `text-to-image` | 39 | 2 |
 <!-- /catalog:coverage -->
 
 ## Discovery-only IDs

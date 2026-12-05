@@ -928,6 +928,12 @@ $effect(() => {
 						{/if}
 					</dd>
 				</div>
+				{#if review?.framing}
+					<div class={styles.fact}>
+						<dt class={styles.term}>Framing</dt>
+						<dd class={styles.detail}>{review.framing}</dd>
+					</div>
+				{/if}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Expected type</dt>
 					<dd class={styles.detail} data-studio-expected-type>

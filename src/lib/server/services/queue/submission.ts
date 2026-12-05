@@ -31,7 +31,7 @@ import {
 	requiresAcknowledgement,
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
-import { imageJobContract } from "./contract";
+import { derivedImageFormat, imageJobContract } from "./contract";
 import {
 	type DerivedLiveRequest,
 	type DerivedRows,
@@ -253,15 +253,7 @@ export async function createSubmissionQueue(
 					if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
 					const until = await nextProviderStart(tx, live.key.provider, "submit", time);
 					if (until > time) return { error: "cooldown" as const, until };
-					const format =
-						request.url === "https://api.poyo.ai/api/generate/submit"
-							? request.body.input.output_format
-							: (request.body.output_format ?? request.body.metadata?.output_format);
-					const contract = imageJobContract(
-						row.key,
-						row.contract,
-						typeof format === "string" ? format : undefined,
-					);
+					const contract = imageJobContract(row.key, row.contract, derivedImageFormat(request));
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
 						VALUES(${id},${binding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
 					return { key: saved.key };

@@ -77,7 +77,7 @@ import {
 	d4Blocked,
 	requiresAcknowledgement,
 } from "../queue/acknowledgement";
-import { imageJobContract, videoJobContract } from "../queue/contract";
+import { derivedImageFormat, imageJobContract, videoJobContract } from "../queue/contract";
 import {
 	type DerivedRequest,
 	type DerivedRows,
@@ -247,13 +247,15 @@ function derivedSend(
 }
 
 /**
- * More local files than Poyo.ai uploads in one request (S:59), refused before any token, row,
+ * More local files than the provider uploads in one request, refused before any token, row,
  * stage or upload is read. `claimFileSlots` never stored more, so no claimed job loses its replay.
  */
-const uploads = (live: DerivedFileRequest) =>
-	live.files.length > localReferenceLimit(live.input.provider)
-		? ({ error: "uploads", files: live.files.length } as const)
-		: null;
+function uploads(live: DerivedFileRequest) {
+	const { provider } = live.input;
+	const files = live.files.length;
+	const limit = localReferenceLimit(provider);
+	return files > limit ? ({ error: "uploads", provider, files, limit } as const) : null;
+}
 
 /** The first file slot over the effective byte limit, refused before anything is sent. */
 function limit(
@@ -361,12 +363,8 @@ export async function createFileQueue(
 	) {
 		if (!agrees(setting, live)) return null;
 		const provider = live.input.provider;
-		const quote = estimateReviewPrice(
-			feeds,
-			createImageReview(live.input, live.request).pricing,
-			{ count: 1, retryLimit: 0 },
-			now(),
-		);
+		const { pricing, framing } = createImageReview(live.input, live.request);
+		const quote = estimateReviewPrice(feeds, pricing, { count: 1, retryLimit: 0 }, now());
 		const files: DisclosedFile[] = live.files.map(({ position, stage }, index) => ({
 			position,
 			transform: stage.transform,
@@ -393,6 +391,7 @@ export async function createFileQueue(
 				true,
 				...(access ? [accessBinding(access)] : []),
 				...(provider === "toapis" ? [seedreamEligibilityNote] : []),
+				...(framing ? [framing] : []),
 			),
 		};
 	}
@@ -1072,7 +1071,6 @@ export async function createFileQueue(
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, resolved.row.d4)) return invalid;
-		const format = derivedPricedInput(resolved.template).output_format;
 		return admit(scope, {
 			id,
 			terms,
@@ -1087,7 +1085,7 @@ export async function createFileQueue(
 			contract: imageJobContract(
 				resolved.row.key,
 				resolved.row.contract,
-				typeof format === "string" ? format : undefined,
+				derivedImageFormat(resolved.template),
 				roleCounts(resolved.row, live),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),

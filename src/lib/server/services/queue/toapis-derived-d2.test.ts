@@ -76,6 +76,7 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 			result: { type: "image", data: [{ url: resultUrl }] },
 		});
 	const fetch: CheckFetch = async (url, init) => {
+		if (init.method !== "POST") reads++;
 		expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${credential}`);
 		if (init.method === "POST") {
 			expect(url).toBe("https://toapis.com/v1/images/generations");
@@ -83,7 +84,6 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 			return submit();
 		}
 		expect(url).toBe(`https://toapis.com/v1/images/generations/${taskId}`);
-		reads++;
 		return status();
 	};
 	const transport: Transport = {
@@ -194,6 +194,14 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		return { id: claimed.jobId, click };
 	}
 	const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
+	async function changeCredential(change: "replace" | "remove") {
+		const store = providerStore(installation);
+		if (change === "replace") {
+			expect(await store.save("toapis", "replacement-key", now, false, 1)).toBe(true);
+		} else {
+			await store.remove("toapis");
+		}
+	}
 
 	test("acceptance: one POST, then the completed image saves to Gallery", async () => {
 		runtime = await open();
@@ -290,6 +298,51 @@ describe.each(["text-to-image", "reference-image-edit"] as const)("%s", (operati
 		expect(await summary(id)).toMatchObject({ library: "saved" });
 		expect(posts).toHaveLength(1);
 	});
+
+	test.each(["replace", "remove"] as const)(
+		"credential %s after acknowledgement pauses the original task without a status read",
+		async (change) => {
+			runtime = await open();
+			const { id } = await queueOnce();
+			await changeCredential(change);
+			status = finished;
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			expect(reads).toBe(0);
+			expect(await summary(id)).toMatchObject({
+				state: "waiting",
+				tracking: "paused",
+				message:
+					"Status and downloads of unsaved results require the original API key for this job.",
+				canRefresh: false,
+			});
+		},
+	);
+
+	test.each(["replace", "remove"] as const)(
+		"credential %s pauses automatic Save and blocks Retry download for an unsaved result",
+		async (change) => {
+			media = () => new Response(null, { status: 404 });
+			runtime = await open();
+			const { id } = await queueOnce();
+			status = finished;
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			expect(await summary(id)).toMatchObject({ state: "completed", library: "waiting" });
+			expect(transfers).toBe(1);
+
+			await changeCredential(change);
+			now += 30_000;
+			runtime.autoSave.start();
+			await settle();
+			expect(await summary(id)).toMatchObject({ library: "needs-key", retryable: false });
+			expect(await runtime.autoSave.retry(id)).toBe(false);
+			expect(reads).toBe(1);
+			expect(transfers).toBe(1);
+			expect(posts).toEqual([body]);
+		},
+	);
 
 	test("replay across restart: the same click returns the same job with no second POST", async () => {
 		runtime = await open();

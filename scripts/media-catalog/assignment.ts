@@ -50,7 +50,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 		"video-extension": p3("video extension"),
 	},
 	toapis: {
-		"text-to-image": "ToAPIs image",
+		"text-to-image": "G10a",
 		"text-to-webpage-image": q("documented output bound"),
 		"reference-image-edit": "G10b",
 		"reference-guided-webpage-image":

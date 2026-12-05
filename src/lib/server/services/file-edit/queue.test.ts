@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import { derivedWording } from "../../../shared/image-studio/derived-review";
 import { filePlaceholder, type StageDescriptor } from "../../../shared/image-studio/file-edit";
@@ -14,10 +15,12 @@ import type { Schema } from "../../../shared/media-catalog/schema";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { readFileSlots } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
+import { recordSnapshot } from "../../db/inventory-store";
 import { addSession, claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { imageContract } from "../../providers/poyo/image-contracts";
+import { createAutoSave } from "../gallery/auto-save";
 import { loadBundledPricing } from "../pricing/studio-feeds";
 import { derivedRows } from "../queue/derived";
 import { fileDispatcher } from "./dispatch";
@@ -376,7 +379,7 @@ describe("derived file edits", () => {
 		const root = await createOwnerDirectory();
 		const db = await openRuntimeInstallation(root);
 		const stages = await openTestStages(db);
-		const clock = Date.now();
+		const clock = options.now?.() ?? Date.now();
 		const scope = { owner: "creator", session: "session-digest", draft: crypto.randomUUID() };
 		await claimOwner(db, scope.owner, scope.session, clock);
 		const credentials = providerStore(db);
@@ -492,6 +495,76 @@ describe("derived file edits", () => {
 		if (!row) throw new Error(`Missing ToAPIs edit row for ${model}.`);
 		return row;
 	};
+
+	test.each(["doubao-seedream-5-0", "doubao-seedream-5-0-pro"])(
+		"%s stores the selected nested format and Gallery verifies the delivered image",
+		async (model) => {
+			const feed = await loadBundledPricing("toapis");
+			if (feed?.provider !== "toapis") throw new Error("Missing bundled ToAPIs prices");
+			const now = Date.parse(feed.observedAt) + 60_000;
+			const h = await harness({ now: () => now, loadFeeds: async () => ({ toapis: feed }) });
+			const delivery = { url: "https://media.example.com/result.png", fallback: null };
+			const saves = createAutoSave(h.db, {
+				readForSave: async () => ({ kind: "delivered", delivery }),
+				readability: async () => () => true,
+				transferImage: async () => referencePng,
+			});
+			try {
+				await h.db.use((tx) =>
+					recordSnapshot(tx, {
+						origin: "https://toapis.com",
+						scope: "image",
+						revision: 1,
+						generation: 1,
+						checkedAt: now,
+						result: { outcome: "succeeded", models: [model] },
+					}),
+				);
+				const row = toapis(model);
+				const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
+				const request = body(row, [stage]);
+				const draft = {
+					...request.draft,
+					options: { ...request.draft.options, "metadata.output_format": "jpeg" },
+				};
+				const review = await h.api.review(h.scope, parse({ ...request, draft }));
+				if (!("token" in review)) throw new Error("Expected a file Review");
+				if (model === "doubao-seedream-5-0-pro") expect(review.quote.status).toBe("known");
+				expect(review.requiresConsent).toBe(true);
+				const submit = {
+					...request,
+					draft: { ...draft, references: [{ kind: "file", stage: review.files[0].stage }] },
+					token: review.token,
+				};
+				expect(await h.api.submit(h.scope, parse(submit))).toEqual({ error: "invalid" });
+				expect(h.uploads).toEqual([]);
+				const claim = await h.api.submit(h.scope, parse({ ...submit, acceptUnknown: true }));
+				if (!("jobId" in claim)) throw new Error(`Expected a claim, got ${JSON.stringify(claim)}`);
+				const { job } = await h.settled(claim.jobId);
+				expect(h.posts).toMatchObject([{ body: { metadata: { output_format: "jpeg" } } }]);
+				expect(JSON.parse(job.contract ?? "").formats).toEqual({
+					sent: "jpeg",
+					expected: "image/jpeg",
+				});
+
+				// Gallery verifies and saves the delivered bytes even when their type differs.
+				await h.db.use((tx) =>
+					tx.run(sql`UPDATE image_job SET state='completed', save_due=0 WHERE id=${claim.jobId}`),
+				);
+				saves.deliver(claim.jobId, delivery);
+				saves.start();
+				await saves.idle();
+				expect(
+					await h.db.use((tx) =>
+						tx.get(sql`SELECT mime FROM gallery_image WHERE job_id=${claim.jobId}`),
+					),
+				).toEqual({ mime: "image/png" });
+			} finally {
+				await saves.close();
+				await h.close();
+			}
+		},
+	);
 
 	test("Review refuses a prepared file above the Qwen row's byte limit before checking provider access", async () => {
 		const h = await harness({
@@ -634,7 +707,8 @@ describe("derived file edits", () => {
 						return (method as (...args: unknown[]) => unknown).apply(h.stages, args);
 					};
 			const live = parse(body(minimax, slots));
-			expect(await h.api.review(h.scope, live)).toEqual({ error: "uploads", files: 11 });
+			const refusal = { error: "uploads", provider: "poyo", files: 11, limit: 10 } as const;
+			expect(await h.api.review(h.scope, live)).toEqual(refusal);
 			const submitted = (token: unknown) => {
 				const click = parseFileRequest(
 					body(minimax, slots, { token, acceptUnknown: true, acknowledgeD4: true }),
@@ -650,10 +724,7 @@ describe("derived file edits", () => {
 				"malformed",
 				42,
 			])
-				expect(await h.api.submit(h.scope, submitted(token))).toEqual({
-					error: "uploads",
-					files: 11,
-				});
+				expect(await h.api.submit(h.scope, submitted(token))).toEqual(refusal);
 			expect(reads).toEqual([]);
 			expect(h.uploads).toEqual([]);
 			expect(h.posts).toEqual([]);

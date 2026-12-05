@@ -71,7 +71,7 @@ export function expectedImageType(
 ): ExpectedImageType | null {
 	if (format === undefined) return null;
 	if (!saved(format)) throw new Error(`Gallery does not save ${format}.`);
-	// Both official GPT Image 2.5 IDs document PNG output for a WebP request.
+	// The output_format quote in toapis/gpt-image-2.5-official.ts documents this fallback.
 	const pngFallback =
 		key?.provider === "toapis" &&
 		format === "webp" &&

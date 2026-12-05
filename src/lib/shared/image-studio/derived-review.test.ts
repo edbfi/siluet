@@ -98,3 +98,20 @@ test("GPT-Image 2.6 Auto size follows the first reference", () => {
 		"With Auto size, the first reference sets the shape.",
 	);
 });
+
+test("ToAPIs Review states observed billing only when the creator selects grounding", () => {
+	const row = queueRowFor({
+		provider: "toapis",
+		model: "gemini-3.1-flash-image-preview",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!row) throw new Error("Missing the ToAPIs Gemini row");
+	expect(derivedWording(row).priceNotes).toEqual(["Public advertised ToAPIs rate, global site."]);
+	expect(derivedWording(row, { "metadata.grounding": "none" }).priceNotes).toEqual(
+		derivedWording(row).priceNotes,
+	);
+	expect(derivedWording(row, { "metadata.grounding": "web" }).priceNotes).toContain(
+		"ToAPIs bills $0.014 per executed search query. It reserves a deposit for up to 4 queries at submission and refunds unused queries at settlement.",
+	);
+});

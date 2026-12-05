@@ -465,9 +465,11 @@ test("Poyo.ai Seedream 5.5 keeps Follow references selected for a local file", a
 	});
 });
 
-test("ToAPIs Seedream 5.5 matches a local reference at the selected tier", async ({ page }) => {
+test("ToAPIs Seedream 5.5 matches a local reference by keyboard and explains links", async ({
+	page,
+}) => {
 	test.setTimeout(120_000);
-	await withEditStudio(page, "toapis", "completed", async ({ origin }) => {
+	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
 		await page.goto(`${origin}/image`);
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
@@ -475,10 +477,53 @@ test("ToAPIs Seedream 5.5 matches a local reference at the selected tier", async
 		const resolution = page.getByLabel("Resolution", { exact: true });
 		await expect(aspectRatio).toHaveValue("");
 		await expect(resolution).toHaveValue("3K");
-		const file = page.getByLabel("Reference image 1", { exact: true });
-		await file.setInputFiles(await sized(3024, 4032));
-		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
+		const linkShape = page.getByText(
+			"Siluet does not open links, so it cannot match reference 1's shape. Choose the aspect ratio yourself.",
+			{ exact: true },
+		);
+		const square = "ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.";
+		const composer = page.getByRole("region", { name: "Request", exact: true });
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await expect(linkShape).toHaveCount(0);
+		await expect(composer.getByText(square, { exact: true })).toBeVisible();
+		await attach(page, 3024, 4032);
+		await expect(page.getByText(square, { exact: true })).toHaveCount(0);
 		await expect(aspectRatio).toHaveValue("3:4");
+		await aspectRatio.selectOption("1:1");
+		await attach(page, 3000, 2000);
+		await expect(aspectRatio).toHaveValue("1:1");
+		const match = page.getByRole("button", { name: "Use 3:2, closest to 3000 × 2000" });
+		await match.focus();
+		await page.keyboard.press("Enter");
+		await expect(aspectRatio).toHaveValue("3:2");
+		await expect(aspectRatio).toBeFocused();
+		await expect(match).toHaveCount(0);
 		await expect(resolution).toHaveValue("3K");
+
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		let linkReads = 0;
+		await page.route(
+			(url) => url.hostname === new URL(signedReference).hostname,
+			(route) => {
+				linkReads++;
+				return route.abort();
+			},
+		);
+		const before = fixtures.requests.length;
+		await chooseUrl(page, signedReference);
+		await expect(aspectRatio).toHaveValue("");
+		await expect(linkShape).toBeVisible();
+		await expect(composer.getByText(square, { exact: true })).toBeVisible();
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await expect(review.getByText(square, { exact: true })).toBeVisible();
+		const mode = page.getByLabel("Size mode", { exact: true });
+		await mode.selectOption("resolution");
+		await expect(linkShape).toBeVisible();
+		await expect(page.getByText(square, { exact: true })).toHaveCount(0);
+		await mode.selectOption("preset");
+		await expect(linkShape).toHaveCount(0);
+		await expect(resolution).toHaveCount(0);
+		expect(linkReads).toBe(0);
+		expect(fixtures.requests).toHaveLength(before);
 	});
 });

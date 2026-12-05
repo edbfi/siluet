@@ -2,6 +2,7 @@
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import { createHash } from "node:crypto";
+import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
 import {
 	referenceCap,
 	type SlotSources,
@@ -31,6 +32,15 @@ type OperationKey = {
 	readonly route: string;
 	readonly operation: string;
 };
+
+/** The output format on the exact provider request Queue will send. */
+export function derivedImageFormat(request: DerivedRequest | ToapisDerivedRequest) {
+	const format =
+		request.url === "https://api.poyo.ai/api/generate/submit"
+			? request.body.input.output_format
+			: (request.body.output_format ?? request.body.metadata?.output_format);
+	return typeof format === "string" ? format : undefined;
+}
 
 /**
  * The contract JSON for one image claim. A shipped operation has no projection row, so its row

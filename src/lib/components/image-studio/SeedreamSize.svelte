@@ -3,11 +3,13 @@ import type { SeedreamDraft, SeedreamOperation } from "#lib/shared/image-studio/
 import {
 	poyoAspectRatios,
 	type SeedreamProvider,
+	seedream3kSquareDefault,
 	seedreamResolutions,
 	toapisSeedreamResolutions,
 } from "#lib/shared/image-studio/seedream-options.ts";
 import {
 	closestValue,
+	linkShapeLine,
 	type RatioInput,
 	type RatioSource,
 } from "#lib/shared/media-catalog/ratio-match.ts";
@@ -124,6 +126,13 @@ function frameDimensions(ratio: string) {
 	const scale = 31 / Math.max(width, height);
 	return { width: `${width * scale}px`, height: `${height * scale}px` };
 }
+const linkLine = $derived(
+	provider === "toapis" &&
+		reference?.kind === "link" &&
+		(options.sizeMode === "tier" || options.sizeMode === "resolution")
+		? linkShapeLine("reference 1", "aspect ratio")
+		: "",
+);
 </script>
 
 <div class={css({ display: "grid", gap: "0.75rem" })}>
@@ -274,9 +283,24 @@ function frameDimensions(ratio: string) {
 					{/each}
 				</select>
 			</label>
+			{#if linkLine}
+				<p class={requestHelp}>{linkLine}</p>
+			{/if}
+			{#if options.sizeMode === "tier" &&
+				options.resolution === "3K" &&
+				options.toapisRatio === undefined}
+				<p class={requestHelp}>{seedream3kSquareDefault}</p>
+			{/if}
 			{#if ratio.notice}
 				<p class={requestHelp}>{ratio.notice.text}</p>
-				<button type="button" class={requestControl} onclick={() => ratio.match()}>
+				<button
+					type="button"
+					class={requestControl}
+					onclick={() => {
+						ratio.match();
+						document.getElementById(`${id}-toapis-ratio`)?.focus();
+					}}
+				>
 					{ratio.notice.button}
 				</button>
 			{/if}

@@ -610,7 +610,7 @@ test("ToAPIs stub verdicts: question 2 on four keys, and the retired VIP IDs uns
 			model,
 			"unknown",
 			"the page neither names nor links the image status route",
-			"ToAPIs image",
+			"G10a",
 		]),
 	);
 	const vip = result.items.filter((item) => item.state === "unsupported");
@@ -781,6 +781,19 @@ test("disputed values are their own unknown obligations", () => {
 		state: "unknown",
 		question: 8,
 	});
+});
+
+test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
+	const keys = result.items.filter((item) => item.option === undefined);
+	expect(keys).toHaveLength(663);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(415);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(153);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(95);
+	const toapisText = keys.filter(
+		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
+	);
+	expect(toapisText.filter(({ slice }) => slice === "G10a")).toHaveLength(39);
+	expect(toapisText.filter(({ slice }) => slice !== "G10a")).toHaveLength(2);
 });
 
 test("each key has an assignment and the inventory regenerates unchanged", () => {
@@ -2019,7 +2032,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			row,
 			size,
 			{ size: { values: size.domain.values ?? [], custom: true } },
-			"ToAPIs image",
+			"G10a",
 			"contract-covered",
 		);
 		expect(items.map(({ values, state, question }) => [values, state, question])).toEqual([

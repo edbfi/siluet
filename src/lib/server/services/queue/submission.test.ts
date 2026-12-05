@@ -384,7 +384,13 @@ test.each(["poyo", "toapis"] as const)(
 			acceptedReview.quote,
 			true,
 			null,
-			...(provider === "toapis" ? [access, seedreamEligibilityNote] : []),
+			...(provider === "toapis"
+				? [
+						access,
+						seedreamEligibilityNote,
+						"ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.",
+					]
+				: []),
 			previousEditDisclosure[provider],
 		);
 		const { method, url, body } = input.request;

@@ -212,6 +212,7 @@ test("ToAPIs holds multiple completed images and keeps a failed image's settleme
 				id: taskId,
 				status: "completed",
 				result,
+				expires_at: 1700000000,
 				billing: { status: "settled", credits: "2", cost_usd: "0.01" },
 			}),
 		).status(key, taskId);
@@ -220,6 +221,7 @@ test("ToAPIs holds multiple completed images and keeps a failed image's settleme
 		state: "completed",
 		multipleImageResult: true,
 		resultUrl: null,
+		expiresAt: 1700000000000,
 	});
 	const empty = await status({
 		data: [],
@@ -229,6 +231,7 @@ test("ToAPIs holds multiple completed images and keeps a failed image's settleme
 		state: "failed",
 		failureReason: null,
 		resultUrl: null,
+		expiresAt: null,
 		billing: { status: "settled", credits: "2", usd: "0.01" },
 	});
 	expect(JSON.stringify(empty)).not.toContain("private diagnostic");

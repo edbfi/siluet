@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import { expectedImageType, offeredFormats } from "./formats";
+import { gptImage25Page } from "./toapis/gpt-image-2.5";
+import { gptImage25OfficialPage } from "./toapis/gpt-image-2.5-official";
 import { seedream55Descriptor, seedream55Page } from "./toapis/seedream-5.5";
 
 test("a row offers only its schema's formats that Gallery saves, verbatim and never gif", () => {
@@ -93,7 +95,9 @@ test("the re-bound Seedream 5.5 page declares disable_nsfw by eligibility and do
 });
 
 test("ToAPIs GPT Image 2.5 Official delivers PNG for a WebP request on both IDs", () => {
-	for (const model of ["gpt-image-2.5-flare-official", "gpt-image-2.5-sunburst-official"]) {
+	const official = gptImage25OfficialPage.fields.find(({ wire }) => wire === "output_format");
+	expect(official?.quote.quote).toContain("`webp` requests automatically fall back to `png`");
+	for (const model of gptImage25OfficialPage.models) {
 		expect(expectedImageType("webp", { provider: "toapis", model })).toEqual({
 			format: "webp",
 			type: "image/png",
@@ -101,4 +105,6 @@ test("ToAPIs GPT Image 2.5 Official delivers PNG for a WebP request on both IDs"
 		});
 		expect(expectedImageType("webp", { provider: "poyo", model })?.type).toBe("image/webp");
 	}
+	for (const model of gptImage25Page.models)
+		expect(expectedImageType("webp", { provider: "toapis", model })?.type).toBe("image/webp");
 });

@@ -171,9 +171,10 @@ export function createToapisImage(read: CheckFetch = fetch) {
 				outputs?.length === 0 &&
 				Array.isArray(result?.failed_images) &&
 				result.failed_images.length > 0;
+			const observed = allFailed ? "failed" : state;
 			return {
 				kind: "observed",
-				state: allFailed ? "failed" : state,
+				state: observed,
 				...(state === "completed" &&
 					outputs &&
 					outputs.length > 1 && { multipleImageResult: true as const }),
@@ -188,8 +189,8 @@ export function createToapisImage(read: CheckFetch = fetch) {
 							task.billing == null || (isRecord(task.billing) && task.billing.status === "pending"),
 					}),
 				billing: billing(task.billing),
-				resultUrl: state === "completed" ? oneImage(task.result) : null,
-				expiresAt: state === "completed" ? expiry(task.expires_at) : null,
+				resultUrl: observed === "completed" ? oneImage(task.result) : null,
+				expiresAt: observed === "completed" ? expiry(task.expires_at) : null,
 				retryAfter,
 				...quota,
 			};
