@@ -1,10 +1,13 @@
 import { expect, test } from "bun:test";
 import { chmod, lstat, readdir, readFile, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
+import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { createDevelopmentInstallation } from "../../../../tests/fixtures/db/development-installation";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { openInstallation } from "./installation";
+import { initializeSchema } from "./installation-schema";
 
 const guidance =
 	"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.";
@@ -74,7 +77,24 @@ test("fresh storage has a single schema, without the development history and sup
 	}
 });
 
+test("an initialization failure rolls back every new table and leaves existing data intact", async () => {
+	const client = await connect(":memory:");
+	try {
+		const db = drizzle({ client });
+		await db.run(sql`CREATE TABLE session (value TEXT)`);
+		await db.run(sql`INSERT INTO session VALUES ('existing')`);
+		await expect(initializeSchema(db, crypto.randomUUID())).rejects.toThrow();
+		expect(
+			await db.all(sql`SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'`),
+		).toEqual([{ name: "session" }]);
+		expect(await db.all(sql`SELECT value FROM session`)).toEqual([{ value: "existing" }]);
+	} finally {
+		await client.close();
+	}
+});
+
 const corruptions = [
+	["wrong schema version", "UPDATE installation_schema SET version=2"],
 	["missing schema version", "DELETE FROM installation_schema"],
 	["missing signing key", "DELETE FROM image_review_key"],
 	["short secret", "UPDATE image_review_key SET secret=hex(zeroblob(31))"],
