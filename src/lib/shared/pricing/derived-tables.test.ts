@@ -39,7 +39,7 @@ const at = (node: unknown, ...keys: unknown[]): unknown =>
 		node,
 	);
 
-// https://poyo.ai/models/veo-3-1-official/llms.txt at SHA-256 6f132d3e…74b6, read 2026-11-29:
+// https://poyo.ai/models/veo-3-1-official/llms.txt at SHA-256 34386c90…ca04, read 2026-12-05:
 // "- 720p - 1080p - no audio: 10 credits ($0.050) per second"
 // "- 4K - no audio: 30 credits ($0.150) per second"
 const veoGroup: Readonly<Record<string, string>> = {
@@ -47,11 +47,11 @@ const veoGroup: Readonly<Record<string, string>> = {
 	"1080p": "standard",
 	"4k": "4k",
 };
-// https://poyo.ai/models/happy-horse/llms.txt at SHA-256 34b220fb…dfae8, read 2026-11-29:
+// https://poyo.ai/models/happy-horse/llms.txt at SHA-256 3d1614c4…d9e14, read 2026-12-05:
 // "- 720p: 16 credits ($0.080) per second"
 // "- 720p - video edit: 32 credits ($0.160) per second"
 const happyHorseMode = "generate";
-// https://poyo.ai/models/wan-2-5/llms.txt at SHA-256 c6e76aed…2cca, read 2026-11-29:
+// https://poyo.ai/models/wan-2-5/llms.txt at SHA-256 5c580624…d42d, read 2026-12-05:
 // "- 480p or 832x480 - 5s: 30 credits ($0.150) per video": `size` is the `aspect_ratio` preset.
 const wanSize = (input: Input) => input.aspect_ratio;
 

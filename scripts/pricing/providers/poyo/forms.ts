@@ -74,8 +74,8 @@ const pages = {
 	// marks drift; it bills "1080p - text/image mode: 45 credits ($0.225) per second".
 	grok: {
 		url: "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
-		sha256: "7921c8760a195bfa24cb44f471c21a7d59be4db311159f5bb4400b99f379d240",
-		accessed: "2026-11-29",
+		sha256: "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7",
+		accessed: "2026-12-05",
 		lines: [
 			"- 480p: 14.5 credits ($0.072) per second",
 			"- 720p: 25 credits ($0.125) per second",
@@ -85,8 +85,8 @@ const pages = {
 	// `resolution_group`: 720p and 1080p are the standard group.
 	veo: {
 		url: "https://poyo.ai/models/veo-3-1-official/llms.txt",
-		sha256: "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6",
-		accessed: "2026-11-29",
+		sha256: "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04",
+		accessed: "2026-12-05",
 		lines: [
 			"- 720p - 1080p - no audio: 10 credits ($0.050) per second",
 			"- 4K - no audio: 30 credits ($0.150) per second",
@@ -95,8 +95,8 @@ const pages = {
 	// `mode`: text-to-video is `generate`, apart from the video edit.
 	happy: {
 		url: "https://poyo.ai/models/happy-horse/llms.txt",
-		sha256: "34b220fbab1824cdb5b351f4529bee327ee8fa95c6a3fe3503480a2306cdfae8",
-		accessed: "2026-11-29",
+		sha256: "3d1614c4f853c9014a984d09807acbead2a0a05d7a225abf49ec27c77d9d9e14",
+		accessed: "2026-12-05",
 		lines: [
 			"- 720p: 16 credits ($0.080) per second",
 			"- 720p - video edit: 32 credits ($0.160) per second",
@@ -105,8 +105,8 @@ const pages = {
 	// `size` is the `aspect_ratio` preset the request sends.
 	wan: {
 		url: "https://poyo.ai/models/wan-2-5/llms.txt",
-		sha256: "c6e76aed5cff550dd47416b01a8fb86a134a02c8280b7982c402c68014e82cca",
-		accessed: "2026-11-29",
+		sha256: "5c58062493223dbf6fd73c9d81a8483a0d2a1e4d2437943ef3028d4756ced42d",
+		accessed: "2026-12-05",
 		lines: ["- 480p or 832x480 - 5s: 30 credits ($0.150) per video"],
 	},
 } as const satisfies Record<string, FormPage>;

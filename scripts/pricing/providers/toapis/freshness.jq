@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-# When each page was observed, keyed by `conversion` and by model.
+# When each page was observed, keyed by conversion URL or model ID.
 def effective_observations:
   (.observedAt | fromdateiso8601) as $observed
-  | {conversion: .conversion} + .models
+  | {"https://toapis.com/pricing": .conversion} + .models
   | map_values($observed - .receiptDelaySeconds - (.cacheAgeSeconds // 0));
 
 # The publisher passes each feed as a file, so both arrive slurped. A model absent from either

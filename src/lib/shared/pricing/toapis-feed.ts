@@ -255,11 +255,11 @@ function observationMs(observedMs: number, age: PageAge): number {
 	return observedMs - (age.receiptDelaySeconds + (age.cacheAgeSeconds ?? 0)) * 1000;
 }
 
-/** When each page was observed, keyed by `conversion` and by model. */
+/** When each page was observed, keyed by conversion URL or model ID. */
 export function toapisEffectiveObservations(feed: ToapisPricingFeed): Record<string, number> {
 	const observedMs = parsePricingInstant(feed.observedAt);
 	return {
-		conversion: observationMs(observedMs, feed.conversion),
+		[toapisConversionUrl]: observationMs(observedMs, feed.conversion),
 		...Object.fromEntries(
 			Object.entries(feed.models).map(([model, age]) => [model, observationMs(observedMs, age)]),
 		),
@@ -269,7 +269,9 @@ export function toapisEffectiveObservations(feed: ToapisPricingFeed): Record<str
 /** A model's rates expire 30 days after the older of its page and the conversion page. */
 export function toapisRateExpiryMs(feed: ToapisPricingFeed, model: string): number {
 	const observations = toapisEffectiveObservations(feed);
-	return Math.min(observations.conversion, observations[model] ?? -Infinity) + pricingMaxAgeMs;
+	return (
+		Math.min(observations[toapisConversionUrl], observations[model] ?? -Infinity) + pricingMaxAgeMs
+	);
 }
 
 export function toapisFeedExpiryMs(feed: ToapisPricingFeed): number {
