@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
-import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
+import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type {
 	QueueKey,
 	QueueOperation,

@@ -31,7 +31,7 @@ async function chooseUrl(page: Page, slot: number, value: string) {
 	await field.press("Enter");
 }
 async function editWith(page: Page, model: string) {
-	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 	const operation = page.getByLabel("Operation", { exact: true });
 	if (await operation.count()) await operation.selectOption("reference-image-edit");
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
@@ -115,7 +115,7 @@ test("eleven local files name the upload limit and offer no Queue, even disconne
 		await page.getByRole("link", { name: "Jobs", exact: true }).click();
 		await expect(page).toHaveURL(/\/jobs/);
 		await page.getByRole("link", { name: "Image Studio", exact: true }).click();
-		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("minimax-h3-image");
+		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("poyo:minimax-h3-image");
 		await expect(slots(page)).toHaveCount(14);
 		await expect(page.getByRole("textbox", { name: "Prompt", exact: true })).toHaveValue(prompt);
 		await expect(review.getByRole("status")).toContainText(uploadLimit(2));
@@ -137,7 +137,11 @@ test("a routed uploads answer names the limit in Review", async ({ page }) => {
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await page.route(
 			"**/image/file-review",
-			(route) => route.fulfill({ status: 400, json: { error: "uploads", files: 13 } }),
+			(route) =>
+				route.fulfill({
+					status: 400,
+					json: { error: "uploads", provider: "poyo", files: 13, limit: 10 },
+				}),
 			{ times: 1 },
 		);
 		const review = page.getByRole("region", { name: "Review request", exact: true });
@@ -170,7 +174,7 @@ test("Ideogram's source image and reference images compose in two groups named b
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
 		const sent = reviewsAndQueues(page);
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await expect(sourceGroup(page)).toBeVisible();
 		await expect(guideGroup(page)).toContainText("Reference images guide the style or content.");
@@ -233,7 +237,7 @@ test("Ideogram's source image and reference images compose in two groups named b
 		await page.getByRole("link", { name: "Jobs", exact: true }).click();
 		await expect(page).toHaveURL(/\/jobs/);
 		await page.getByRole("link", { name: "Image Studio", exact: true }).click();
-		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("ideogram-v4.6-edit");
+		await expect(page.getByLabel("Model", { exact: true })).toHaveValue("poyo:ideogram-v4.6-edit");
 		await expect(letter(sourceGroup(page), "Reference A")).toBeVisible();
 		await expect(letter(guideGroup(page), "Reference C")).toBeVisible();
 		await expect(
@@ -252,7 +256,7 @@ test("a local source and a rotated local guide: role names in preview, disclosur
 	page.setDefaultTimeout(20_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const source = page.getByLabel("Source image", { exact: true });
 		const guide = page.getByLabel("Reference image 1", { exact: true });
@@ -359,7 +363,7 @@ test("a guide Siluet cannot stage keeps the draft out of Queue, like a reference
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
 		const sent = reviewsAndQueues(page);
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await useUrl(sourceGroup(page), "source image", link(1));
 		const webp = await sharp({
@@ -471,6 +475,136 @@ test("minimax queues 16 references with files at 11 and 16, saves, reopens offli
 	);
 });
 
+test("ToAPIs H3 uploads eleven local images among sixteen references, saves and reopens offline", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	page.setDefaultTimeout(10_000);
+	const model = "minimax-h3-image";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures, restart, newSession }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByLabel("Output format", { exact: true }).selectOption("png");
+			const links: string[] = [];
+			for (let slot = 1; slot <= 16; slot++) {
+				if (slot % 3 === 0) {
+					await chooseUrl(page, slot, url(slot));
+					links.push(url(slot));
+					continue;
+				}
+				const buffer = await sharp({
+					create: { width: 128 + slot, height: 128, channels: 3, background: "#225588" },
+				})
+					.png()
+					.toBuffer();
+				const input = page.getByLabel(`Reference image ${slot}`, { exact: true });
+				await input.setInputFiles({ name: `local-${slot}.png`, mimeType: "image/png", buffer });
+				await expect(input).toHaveAccessibleDescription(/Cleaned copy ready/);
+				links.push(fixtures.hostedFor(slot - Math.floor(slot / 3)));
+			}
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await expect(review.getByRole("list", { name: "Provider disclosure" })).toContainText(
+				"up to 12 potentially billable requests",
+			);
+			await review
+				.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).click();
+			await expect(page).toHaveURL(/\/jobs/);
+			const saved = page.getByRole("link", { name: "Open saved image" });
+			await expect(saved).toBeVisible({ timeout: 30_000 });
+			expect(fixtures.uploads).toHaveLength(11);
+			expect(fixtures.submissions).toHaveLength(1);
+			expect(fixtures.submissions[0]).toMatchObject({
+				model,
+				image_urls: links,
+				n: 1,
+				disable_nsfw: false,
+			});
+			const gallery = await saved.getAttribute("href");
+			await fixtures.stop();
+			await restart();
+			await newSession();
+			const before = fixtures.requests.length;
+			await page.goto(origin + gallery);
+			expect(await downloaded(page)).toEqual(editedPng);
+			expect(fixtures.requests.length).toBe(before);
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
+test("ToAPIs Gemini uploads one local reference and saves the edit", async ({ page }) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	const model = "gemini-2.5-flash-image-preview";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const input = page.getByLabel("Reference image 1", { exact: true });
+			await input.setInputFiles(await markedFile("png"));
+			await expect(input).toHaveAccessibleDescription(/Cleaned copy ready/);
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await review
+				.getByRole("checkbox", { name: /unknown total cost of the upload and edit/ })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).click();
+			await expect(page.getByRole("link", { name: "Open saved image" })).toBeVisible({
+				timeout: 30000,
+			});
+			expect(fixtures.uploads).toHaveLength(1);
+			expect(fixtures.submissions).toHaveLength(1);
+			expect(fixtures.submissions[0]).toMatchObject({
+				model,
+				image_urls: [fixtures.hostedFor(1)],
+				n: 1,
+			});
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
+test("ToAPIs Kling Review names the references in provider order", async ({ page }) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	const model = "kling-image-4.0";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await chooseUrl(page, 1, url(1));
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await expect(review).toContainText("ToAPIs uses the references in this order.");
+			await expect(review).toContainText("@image_1, @image_2");
+			expect(fixtures.submissions).toHaveLength(0);
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
 test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs names its role", async ({
 	page,
 }) => {
@@ -482,7 +616,7 @@ test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs 
 		"completed",
 		async ({ origin, fixtures, restart, newSession, assertPrivate }) => {
 			await page.goto(`${origin}/image`);
-			await page.getByLabel("Model", { exact: true }).selectOption("ideogram-v4.6-edit");
+			await page.getByLabel("Model", { exact: true }).selectOption("poyo:ideogram-v4.6-edit");
 			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 			await useUrl(sourceGroup(page), "source image", link(1));
 			const guide = page.getByLabel("Reference image 1", { exact: true });
@@ -524,5 +658,34 @@ test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs 
 			);
 			expect(fixtures.submissions).toHaveLength(1);
 		},
+	);
+});
+
+test("ToAPIs Gemini Review explains search billing and still requires unknown-cost consent", async ({
+	page,
+}) => {
+	const model = "gemini-3.1-flash-image-preview";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			const before = fixtures.requests.length;
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByLabel(/^grounding$/i).selectOption("web");
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			const price = review.locator("[data-studio-price]");
+			await expect(price).toContainText("$0.014 per executed search query");
+			await expect(price).toContainText("up to 4 queries at submission");
+			await expect(price).toContainText("refunds unused queries at settlement");
+			await expect(review.getByRole("checkbox", { name: /accept the unknown cost/ })).toBeVisible();
+			await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+			expect(fixtures.requests.length).toBe(before);
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
 	);
 });

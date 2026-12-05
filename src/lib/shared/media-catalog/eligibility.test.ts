@@ -7,7 +7,7 @@ import {
 	qualifiedClasses,
 	secondRoleClass,
 } from "./eligibility";
-import { queueRows } from "./image-queue";
+import { poyoQueueRows as queueRows } from "./image-queue";
 
 test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-set rule is an enum", () => {
 	expect(qualifiedClasses(fixed)).toEqual([

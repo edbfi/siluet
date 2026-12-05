@@ -35,6 +35,7 @@ export function providerPayload(
 	provider: SeedreamProvider,
 	urls = [signedReference],
 	text = prompt,
+	aspectRatio?: string,
 ) {
 	const output = { background: "auto", output_format: "png" };
 	return provider === "poyo"
@@ -52,7 +53,8 @@ export function providerPayload(
 		: {
 				model: "doubao-seedream-5-5",
 				prompt: text,
-				size: "2K",
+				size: "3K",
+				...(aspectRatio && { aspect_ratio: aspectRatio }),
 				disable_nsfw: false,
 				metadata: { ...output, watermark: false },
 				image_urls: urls,
@@ -80,9 +82,10 @@ export async function withEditStudio(
 		assertOneSubmission: () => void;
 	}) => Promise<void>,
 	fixtureTime?: number,
+	models?: readonly string[],
 ) {
 	const dir = await createOwnerDirectory();
-	const fixtures = referenceEditFixtures(provider, outcome, prompt);
+	const fixtures = referenceEditFixtures(provider, outcome, prompt, models);
 	const cacheHome = await mkdtemp(join(tmpdir(), "siluet-reference-pricing-"));
 	const env = {
 		...fixtures.env,

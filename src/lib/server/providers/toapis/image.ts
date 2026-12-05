@@ -161,13 +161,23 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			if (status === 429) return { kind: "temporary", retryAfter, limited: true, ...quota };
 			if (!ok || !task) return { kind: "temporary", retryAfter, ...quota };
 			if (error && state !== "failed") return { kind: "temporary", retryAfter, ...quota };
-			const hasOutputs =
-				isRecord(task.result) && Array.isArray(task.result.data) && task.result.data.length > 0;
+			const result = isRecord(task.result) ? task.result : null;
+			const outputs = Array.isArray(result?.data) ? result.data : null;
+			const hasOutputs = outputs !== null && outputs.length > 0;
 			if (!state || (state === "failed" && hasOutputs))
 				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
+			const allFailed =
+				state === "completed" &&
+				outputs?.length === 0 &&
+				Array.isArray(result?.failed_images) &&
+				result.failed_images.length > 0;
+			const observed = allFailed ? "failed" : state;
 			return {
 				kind: "observed",
-				state,
+				state: observed,
+				...(state === "completed" &&
+					outputs &&
+					outputs.length > 1 && { multipleImageResult: true as const }),
 				failureReason:
 					state === "failed" && error?.reason === "reference_media_unreadable"
 						? "reference_media_unreadable"
@@ -179,8 +189,8 @@ export function createToapisImage(read: CheckFetch = fetch) {
 							task.billing == null || (isRecord(task.billing) && task.billing.status === "pending"),
 					}),
 				billing: billing(task.billing),
-				resultUrl: state === "completed" ? oneImage(task.result) : null,
-				expiresAt: state === "completed" ? expiry(task.expires_at) : null,
+				resultUrl: observed === "completed" ? oneImage(task.result) : null,
+				expiresAt: observed === "completed" ? expiry(task.expires_at) : null,
 				retryAfter,
 				...quota,
 			};

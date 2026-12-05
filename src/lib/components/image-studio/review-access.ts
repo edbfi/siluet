@@ -1,4 +1,4 @@
-/** A Review's ToAPIs access, as the image server returns it. Poyo.ai and derived rows have none. */
+/** A Review's ToAPIs access, as the image server returns it. Poyo.ai rows have none. */
 export type ReviewedAccess = {
 	access?: { state: string; text: string } | null;
 	blockers?: readonly string[];

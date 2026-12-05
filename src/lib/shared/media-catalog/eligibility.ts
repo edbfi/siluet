@@ -27,10 +27,12 @@ export const imageOperations: ReadonlySet<string> = new Set([
  */
 export function qualifiedClasses(
 	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+	provider: "poyo" | "toapis" = "poyo",
 ): readonly string[] {
 	const registered = operations
-		.filter(({ key }) => imageOperations.has(key.operation))
+		.filter(({ key }) => key.provider === provider && imageOperations.has(key.operation))
 		.flatMap(({ classes }) => classes);
+	if (provider === "toapis") return [...new Set(["prompt", "output_format", ...registered])];
 	return [
 		...new Set([
 			"prompt",
@@ -111,6 +113,9 @@ export const unqualifiedClass = (name: string) => `class not yet qualified: ${na
 /** Shown on every derived Poyo.ai Review (spec, condition 5). */
 export const poyoAccessNote =
 	"Poyo.ai does not publish per-key model access. Siluet has checked only that this key works.";
+/** ToAPIs lists the models each key can use; Siluet reads that list before a ToAPIs row queues. */
+export const toapisAccessNote =
+	"ToAPIs lists the models this key can use. Siluet queues only a model that list includes.";
 
 /**
  * The D4 states a derived row may queue in: the projection admits only these. A closed-absent row

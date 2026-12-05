@@ -8,16 +8,19 @@ import {
 	poyoPromptLimits,
 	seedreamBackgrounds,
 	seedreamResolutions,
+	toapisSeedreamResolutions,
 } from "../../src/lib/shared/image-studio/seedream-options";
 import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-studio/z-image";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
+import { seedream55Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
+import { toapisQueueRows } from "./toapis-derive";
 
 export type Offered =
 	/** Listed values, and `custom` where a documented custom range is offered beside them. */
@@ -85,7 +88,26 @@ const seedream = (edit: boolean, formats: Offered): Record<string, Offered> => (
 });
 const { fields } = h3MaxOperation.descriptor;
 
-/** Poyo.ai choices per verified key. ToAPIs options wait for their page descriptors (G10a, G11a). */
+/**
+ * Released Seedream 5.5's ToAPIs composer (G3): the shipped tiers or a custom size, and the
+ * `metadata` format, background and watermark. G10a-3 offers the rest of its page.
+ */
+const toapisSeedream: Record<string, Offered> = {
+	size: { values: [...toapisSeedreamResolutions, ...poyoAspectRatios], custom: true },
+	resolution: { values: toapisSeedreamResolutions },
+	aspect_ratio: { values: poyoAspectRatios },
+	prompt: { maxCodePoints: 5000 },
+	"metadata.output_format": { values: seedream55Page.outputFormat.values },
+	"metadata.background": { values: seedreamBackgrounds },
+	"metadata.watermark": { values: [false, true] },
+};
+/** ToAPIs choices per verified key: Seedance 2.5's options wait for its page descriptor (G11a). */
+const toapisOffered: Record<string, Record<string, Offered>> = {
+	"doubao-seedream-5-5 text-to-image": toapisSeedream,
+	"doubao-seedream-5-5 reference-image-edit": toapisSeedream,
+};
+
+/** Poyo.ai choices per verified key. */
 function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string, Offered>> {
 	const formats = rowFormats(rows, "seedream-5.5");
 	return {
@@ -110,14 +132,19 @@ function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string,
 }
 
 /** What a queue row's composer offers: its prompt limit and every field it sends. */
-export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
+export function queueRowOffered(
+	queued: Pick<QueueRow, "prompt" | "fields">,
+): Record<string, Offered> {
 	return {
 		prompt: { maxCodePoints: queued.prompt.max },
 		...Object.fromEntries(
 			queued.fields.map((field): [string, Offered] => [
 				field.wire,
 				field.kind === "enum"
-					? { values: field.values ?? [], ...(field.custom && { custom: true as const }) }
+					? {
+							values: field.values ?? [],
+							...((field.custom || field.ratio) && { custom: true as const }),
+						}
 					: field.kind === "free-text"
 						? { maxBytes: field.maxBytes ?? 0 }
 						: field.kind === "boolean"
@@ -132,10 +159,16 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
 }
 
 /**
- * What a key verified on the derived path offers, for its own operation, with a video row's
- * frame cells. A row that no longer queues offers none.
+ * What a Poyo.ai key verified on the derived path offers, for its own operation, with a video
+ * row's frame cells. A row that no longer queues offers none.
  */
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
+	if (key.provider === "toapis") {
+		const row = toapisQueueRows().find(
+			(row) => row.key.model === key.model && row.key.operation === key.operation,
+		);
+		return { offered: row ? queueRowOffered(row) : {} };
+	}
 	const row = rows.find((candidate) => candidate.model === key.model);
 	const queued = row && queueRow(row, key.operation);
 	if (!queued || typeof queued === "string") return { offered: {} };
@@ -159,7 +192,8 @@ export function verifiedOptions(rows: readonly DerivedRow[]): readonly VerifiedO
 	return [
 		...releasedOperations.map(({ key }) => ({
 			key,
-			offered: key.provider === "poyo" ? (offered[`${key.model} ${key.operation}`] ?? {}) : {},
+			offered:
+				(key.provider === "poyo" ? offered : toapisOffered)[`${key.model} ${key.operation}`] ?? {},
 			...shippedCells(key),
 		})),
 		...derivedVerifiedOperations.map(({ key }) => ({ key, ...derivedOffered(rows, key) })),

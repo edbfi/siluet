@@ -4,7 +4,7 @@
 // G10 and G11.
 import { expect, test } from "bun:test";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
-import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
+import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type { ReadQueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
 import { derivedOperations, normalizeRates } from "./catalog.ts";

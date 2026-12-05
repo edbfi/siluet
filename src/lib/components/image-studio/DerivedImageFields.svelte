@@ -3,7 +3,9 @@ import { onMount, tick } from "svelte";
 import {
 	chooseOption,
 	type DerivedDraft,
+	derivedPromptLimit,
 	fieldLabel,
+	leftOutLine,
 	linkLineFor,
 	optionalHelp,
 	ratioFor,
@@ -22,6 +24,7 @@ import {
 	canonicalSize,
 	customSizeError,
 	isCustomSizeMatch,
+	typedRatioError,
 } from "#lib/shared/media-catalog/custom-size.ts";
 import type {
 	ImageQueueOperation,
@@ -109,8 +112,9 @@ const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(
 const valueLabel = (field: QueueField, value: unknown) =>
 	field.wire === "output_format" ? String(value).toUpperCase() : String(value);
 const hint = $derived(
-	`${row.prompt.min.toLocaleString("en-US")}–${row.prompt.max.toLocaleString("en-US")} characters`,
+	`${row.prompt.min.toLocaleString("en-US")}–${derivedPromptLimit(row, sources.length).toLocaleString("en-US")} characters`,
 );
+const providerName = $derived(row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai");
 const references = $derived(row.references);
 const guides = $derived(row.guides);
 // On a row with guides, each slot is named by its role: "Source image", "Reference image k".
@@ -135,8 +139,9 @@ const ratioInput = $derived.by((): RatioInput => {
 });
 /** Sets the shape field, or leaves an optional one out. */
 function setShape(wire: string, value: DerivedDraft["options"][string] | undefined) {
-	const { [wire]: _previous, ...rest } = draft.options;
-	draft.options = value === undefined ? rest : { ...rest, [wire]: value };
+	const { options, changes } = chooseOption(row, draft.options, wire, value);
+	draft.options = options;
+	if (changes.length) optionStatus = changes.map(resetAnnouncement).join(" ");
 }
 const ratio = new RatioFollower({
 	role: "reference 1",
@@ -182,10 +187,7 @@ function apply(field: QueueField, value: Parameters<typeof chooseOption>[3]) {
 function choose(field: QueueField, text: string) {
 	// An optional field's empty choice is "Model default": the request leaves it out.
 	if (text === "" && field.optional) {
-		if (field.wire === ratioField?.wire) ratio.pick();
-		const { [field.wire]: _previous, ...rest } = draft.options;
-		draft.options = rest;
-		optionStatus = "";
+		apply(field, undefined);
 		return;
 	}
 	const value = field.values?.find((offered) => String(offered) === text);
@@ -201,7 +203,11 @@ function enterSize(field: QueueField, text: string) {
 		if (listed !== undefined) apply(field, listed);
 		return;
 	}
-	if (field.custom && canonicalSize(typed) && !customSizeError(field.custom, typed))
+	if (
+		field.values?.includes(typed) ||
+		(field.ratio && !typedRatioError(field.ratio, typed)) ||
+		(field.custom && canonicalSize(typed) && !customSizeError(field.custom, typed))
+	)
 		apply(field, typed);
 	else {
 		if (field.wire === ratioField?.wire) ratio.pick();
@@ -224,6 +230,7 @@ const isListed = (field: QueueField) =>
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = draft.options;
 	const trimmed = text.trim();
+	if (trimmed === "" && field.optional) return apply(field, undefined);
 	draft.options =
 		trimmed === ""
 			? rest
@@ -234,7 +241,7 @@ function enter(field: QueueField, text: string) {
 	<div class={requestField}>
 		<span class={requestLabel}>API provider</span>
 		{#if connected}
-			<span>Poyo.ai</span>
+			<span>{providerName}</span>
 		{:else}
 			<a
 				class={css(requestLink, {
@@ -244,7 +251,7 @@ function enter(field: QueueField, text: string) {
 					minHeight: "44px",
 				})}
 				href="/settings/providers"
-				>Connect Poyo.ai in Settings</a
+				>Connect {providerName} in Settings</a
 			>
 		{/if}
 	</div>
@@ -286,7 +293,7 @@ function enter(field: QueueField, text: string) {
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
 		<ImageReferenceSlots
-			provider="poyo"
+			provider={row.key.provider}
 			{id}
 			group="source"
 			labelOf={sourceLabel}
@@ -312,7 +319,7 @@ function enter(field: QueueField, text: string) {
 			<p class={requestError} role="status">{errors.guides}</p>
 		{/if}
 		<ImageReferenceSlots
-			provider="poyo"
+			provider={row.key.provider}
 			{id}
 			group="guide"
 			labelOf={(index) => `Reference image ${index + 1}`}
@@ -337,8 +344,9 @@ function enter(field: QueueField, text: string) {
 			Queue supports
 			{references.min === references.max ? references.max : `${references.min}–${references.max}`}
 			{references.max === 1 ? "reference" : "references in order"}: public image URLs or local JPEG
-			and PNG files that Siluet {preparation} before upload. {referenceLimitSentence(references)}
-			{orderSentence(references)}
+			and PNG files that Siluet {preparation} before upload.
+			{referenceLimitSentence(references, row.key.provider)}
+			{orderSentence(references, row.key.provider)}
 		</p>
 		{#if duplicateWarning}
 			<p class={requestError} role="status">{duplicateWarning}</p>
@@ -346,7 +354,7 @@ function enter(field: QueueField, text: string) {
 			<p class={requestError} role="status">{errors.references}</p>
 		{/if}
 		<ImageReferenceSlots
-			provider="poyo"
+			provider={row.key.provider}
 			{id}
 			bind:references={sources}
 			bind:referenceDraft
@@ -369,14 +377,20 @@ function enter(field: QueueField, text: string) {
 />
 {#if !row.prompt.documented}
 	<p class={requestHelp}>
-		Poyo.ai documents no prompt limit for this model, so Siluet keeps its own
+		{providerName} documents no character limit for this model, so Siluet keeps its own
 		{row.prompt.max.toLocaleString("en-US")}-character limit.
 	</p>
 {/if}
 {#if row.fields.length}
 	<div class={requestFields} data-derived-fields>
 		{#each row.fields as field (field.wire)}
-			{#if field.kind === "enum"}
+			{@const leftOut = leftOutLine(row, draft.options, field.wire)}
+			{#if leftOut}
+				<div class={requestField}>
+					<span class={requestLabel}>{sentence(fieldLabel(field.wire))}</span>
+					<p class={requestHelp}>{leftOut}</p>
+				</div>
+			{:else if field.kind === "enum"}
 				<div class={[requestField, requestLabel]}>
 					<label for={`${id}-${field.wire}`}
 						>{sentence(fieldLabel(field.wire))}{field.optional ? " (optional)" : ""}</label
@@ -384,7 +398,9 @@ function enter(field: QueueField, text: string) {
 					<select
 						class={requestControl}
 						id={`${id}-${field.wire}`}
-						value={field.custom && !isListed(field) && draft.options[field.wire] !== undefined
+						value={(field.custom || field.ratio) &&
+						!isListed(field) &&
+						draft.options[field.wire] !== undefined
 							? "custom"
 							: String(draft.options[field.wire] ?? "")}
 						aria-invalid={!!errors[field.wire]}
@@ -404,18 +420,20 @@ function enter(field: QueueField, text: string) {
 						{/each}
 						{#if field.custom}
 							<option value="custom" disabled={customRefused(field)}>Custom WIDTHxHEIGHT</option>
+						{:else if field.ratio}
+							<option value="custom">Custom W:H</option>
 						{/if}
 					</select>
-					{#if field.custom}
+					{#if field.custom || field.ratio}
 						<label class={requestLabel} for={`${id}-${field.wire}-custom`}>
-							Custom {fieldLabel(field.wire)} (WIDTHxHEIGHT)
+							Custom {fieldLabel(field.wire)} ({field.ratio ? "W:H" : "WIDTHxHEIGHT"})
 						</label>
 						<input
 							class={requestControl}
 							id={`${id}-${field.wire}-custom`}
 							inputmode="text"
 							autocomplete="off"
-							placeholder="2048x1536"
+							placeholder={field.ratio ? "7:5" : "2048x1536"}
 							disabled={customRefused(field)}
 							value={isListed(field) ? "" : String(draft.options[field.wire] ?? "")}
 							aria-invalid={!!errors[field.wire]}
@@ -438,11 +456,15 @@ function enter(field: QueueField, text: string) {
 						class={css({ accentColor: "accent" })}
 						type="checkbox"
 						checked={draft.options[field.wire] === true}
-						onchange={(event) =>
-							(draft.options = { ...draft.options, [field.wire]: event.currentTarget.checked })}
+						disabled={refusedBy(refused[field.wire], draft.options[field.wire] !== true)}
+						aria-invalid={!!errors[field.wire]}
+						onchange={(event) => apply(field, event.currentTarget.checked)}
 					>
 					{sentence(fieldLabel(field.wire))}</label
 				>
+				{#if errors[field.wire]}
+					<p class={requestError} role="status">{errors[field.wire]}</p>
+				{/if}
 			{:else}
 				<div class={[requestField, requestLabel]}>
 					<label for={`${id}-${field.wire}`}

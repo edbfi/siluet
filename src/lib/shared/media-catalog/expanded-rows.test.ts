@@ -18,7 +18,7 @@ import {
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "../video-studio/derived-video";
-import { queueRows } from "./image-queue";
+import { poyoQueueRows as queueRows } from "./image-queue";
 import {
 	pickerGroups,
 	pickerRows,
@@ -97,9 +97,12 @@ test("the image composer's and Review's helpers never write to a row", () => {
 });
 
 test("the picker's four groups never write to a row", () => {
-	const rows = frozenRows<ReviewOnlyRow>("./poyo-picker.json");
+	const rows = [
+		...frozenRows<ReviewOnlyRow>("./poyo-picker.json"),
+		...frozenRows<ReviewOnlyRow>("./toapis-picker.json"),
+	];
 	expect(rows).toStrictEqual([...pickerRows]);
-	expect(rows).toHaveLength(166);
+	expect(rows).toHaveLength(166 + 38);
 	expect(pickerGroups(rows)).toStrictEqual({
 		queueImageRows,
 		reviewOnlyImageRows,

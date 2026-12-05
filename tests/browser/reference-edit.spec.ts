@@ -107,11 +107,11 @@ for (const provider of ["poyo", "toapis"] as const) {
 				const pair = [secondSignedReference, signedReference];
 				const selections = [[signedReference], pair, tenSignedReferences];
 				const quotes = ["8.6", "10.2", "23"];
-				// ToAPIs adds $0.0064 (1.28 credits) per reference to the 2K tier.
+				// ToAPIs adds $0.0064 (1.28 credits) per reference to the 3K tier.
 				const toapisQuotes = [
-					["6.88", "0.0344"],
-					["8.16", "0.0408"],
-					["18.4", "0.092"],
+					["13.92", "0.0696"],
+					["15.2", "0.076"],
+					["25.44", "0.1272"],
 				];
 				const clicks = await Promise.all(
 					selections.map(async (urls, index) => {
@@ -348,11 +348,11 @@ for (const provider of ["poyo", "toapis"] as const) {
 				);
 				if (provider === "toapis") await expect(disclosure).toContainText(/through a fallback/i);
 				await expect(facts.locator("[data-studio-price]")).toContainText(
-					provider === "poyo" ? "10.2 Poyo.ai credits" : "8.16 ToAPIs credits",
+					provider === "poyo" ? "10.2 Poyo.ai credits" : "15.2 ToAPIs credits",
 				);
 				if (provider === "toapis") {
 					const price = facts.locator("[data-studio-price]");
-					await expect(price).toContainText("$0.0408 USD");
+					await expect(price).toContainText("$0.076 USD");
 					await expect(price).toContainText(
 						"Includes 2 reference images at $0.0064 (≈1.28 credits) each.",
 					);
@@ -495,7 +495,7 @@ test("direct edit guards reject invalid scope and stale authorization before any
 			const review = await readReview(await post("/image/review", input));
 			expect(review).toMatchObject({
 				requiresConsent: true,
-				quote: { status: "known", perRequest: "8.16" },
+				quote: { status: "known", perRequest: "15.2" },
 			});
 			const click = { ...input, token: review.token, acceptUnknown: true };
 			const key = editOperationKey("toapis");
@@ -706,7 +706,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				const queue = review.getByRole("button", { name: "Queue 5 requests" });
 				await expect(review).toContainText("3 extra attempts per request");
 				await expect(review).toContainText(
-					provider === "poyo" ? "204 Poyo.ai credits" : "163.2 ToAPIs credits",
+					provider === "poyo" ? "204 Poyo.ai credits" : "304 ToAPIs credits",
 				);
 				if (provider === "toapis") {
 					await expect(queue).toBeDisabled();

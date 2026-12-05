@@ -17,6 +17,8 @@ import {
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
+import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
+import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import {
 	type HeldCell,
 	type OfferedCells,
@@ -51,6 +53,7 @@ export { assignment };
 
 import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
+import { toapisQueueRows, toapisRows } from "./toapis-derive";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
 type Provider = keyof typeof ledger.providers;
@@ -245,7 +248,7 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  */
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
 	const verified = verifiedOptions(rows);
-	return queueProjection(rows)
+	const poyo = queueProjection(rows)
 		.rows.filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key)))
 		.map((queued) => ({
 			key: queued.key,
@@ -253,6 +256,12 @@ export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] 
 			// A video row's held cells are its own items, not per-field gaps.
 			...(queued.cells && { cells: queued.cells }),
 		}));
+	return [
+		...poyo,
+		...toapisQueueRows()
+			.filter((row) => !verified.some((entry) => sameKey(entry.key, row.key)))
+			.map((row) => ({ key: row.key, offered: queueRowOffered(row) })),
+	];
 }
 
 /**
@@ -289,7 +298,25 @@ export function optionObligations(
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
-	const domain = narrowedDomain(row, option, key.operation);
+	const documented = narrowedDomain(row, option, key.operation);
+	// Values held back until a later slice are one envelope item, in every key state, and leave
+	// the domain the rest of the option is judged on (G10a D2).
+	const { held } = option;
+	const heldItems: CoverageItem[] = held
+		? [
+				{
+					...base,
+					slice: held.slice,
+					values: range({ values: held.values }),
+					state: "pending",
+					reason: held.reason,
+					envelope: true,
+				},
+			]
+		: [];
+	const domain = held
+		? { ...documented, values: documented.values?.filter((value) => !held.values.includes(value)) }
+		: documented;
 	// A boolean narrowed to one documented value is sent fixed, and a fixed value is no choice. On
 	// a video row's frame operation (G8) or reference mode (G8b), so is any listed domain
 	// of one value.
@@ -339,7 +366,7 @@ export function optionObligations(
 			...disputed,
 		];
 	}
-	const items = disputed;
+	const items = [...disputed, ...heldItems];
 	const values = range(domain);
 	const first = blocked(values);
 	if (first) {
@@ -414,6 +441,11 @@ export function optionObligations(
 				...(question !== undefined && { question }),
 				...(whole && { envelope: true as const }),
 			});
+		}
+		// Names a page allows without listing them are their own item, whatever the composer offers.
+		if (option.unlisted) {
+			const { values: unlisted, ...state } = option.unlisted;
+			items.push({ ...base, values: unlisted, ...state });
 		}
 		// A pair the sources dispute stays refused, and is unknown with question 8 and both quotes.
 		for (const pair of option.disputedCombinations ?? [])
@@ -595,7 +627,7 @@ export function inputObligations(
 	row: DerivedRow,
 	slice: string,
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
-	qualified: readonly string[] = qualifiedClasses(),
+	qualified: readonly string[] = qualifiedClasses(undefined, key.provider),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
 	if (row.media === "video" && referenceOperations.includes(key.operation))
@@ -630,7 +662,10 @@ export function inputObligations(
 				...base,
 				values: `${referenceCap + 1}–${documentedMax}`,
 				state: "pending",
-				reason: "G6b: more than 10 references",
+				reason:
+					key.provider === "toapis"
+						? "G10b: more than 10 references"
+						: "G6b: more than 10 references",
 			});
 	}
 	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
@@ -657,6 +692,51 @@ export function inputObligations(
 	return items;
 }
 
+/**
+ * The item a ToAPIs page's verdict gives one key: provider-unsupported with the page's line as
+ * evidence, unknown with its question, or pending with what its slice still needs. A verdict
+ * without its line and quote carries no evidence, so it blocks the tag.
+ */
+function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | undefined {
+	const verdict =
+		page.verdicts?.[key.operation] ??
+		(key.operation === "reference-image-edit" &&
+		page.verdicts?.["text-to-image"]?.state !== "unsupported"
+			? page.verdicts?.["text-to-image"]
+			: undefined);
+	if (!verdict) return undefined;
+	if (verdict.state === "unsupported")
+		return {
+			...key,
+			slice,
+			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs retired the ID",
+			...(verdict.line !== undefined &&
+				verdict.quote !== undefined && {
+					evidence: `${page.url}.md (sha256 ${page.markdownSha256}) line ${verdict.line}, observed ${verdict.observedOn}: "${verdict.quote}"`,
+				}),
+		};
+	const missingStatus =
+		verdict.state === "unknown" &&
+		verdict.question === 2 &&
+		!page.status.names.length &&
+		!page.status.links.length &&
+		/^\d{4}-\d{2}-\d{2}$/.test(page.accessed) &&
+		/^[0-9a-f]{64}$/.test(page.markdownSha256);
+	if (verdict.state === "unknown")
+		return {
+			...key,
+			slice: typeof verdict.question === "string" ? q(verdict.question) : slice,
+			state: "unknown",
+			reason: verdict.reason,
+			question: verdict.question,
+			...(missingStatus && {
+				evidence: `${page.url}.md (sha256 ${page.markdownSha256}), reviewed ${page.accessed}`,
+			}),
+		};
+	return { ...key, slice, state: "pending", reason: `${slice}; ${verdict.reason}` };
+}
+
 /** The six kinds of tag-blocking item (docs-first rule). */
 export const tagKinds = ["A", "B", "B-local", "C", "D", "E"] as const;
 export type TagKind = (typeof tagKinds)[number];
@@ -678,11 +758,15 @@ export type TagItem = {
 /** The closed categories of listed gaps. A listed gap never blocks, and the release notes name it. */
 export const listedCategories = {
 	1: "image operations whose docs don't state their output count",
-	2: "facts a recorded paid check could not settle",
+	2: "facts an approved check could not settle, including reviewed pages with no status route",
 	3: "single values left out because no bound is documented",
 } as const;
-/** Categories 2 and 3 fill as recorded paid checks fail to settle a fact; PR A lists none. */
-export type ListedGap = { category: keyof typeof listedCategories; key: Key; reason: string };
+export type ListedGap = {
+	category: keyof typeof listedCategories;
+	key: Key;
+	reason: string;
+	evidence?: string;
+};
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" } as const;
 
@@ -699,16 +783,8 @@ const rowMedia = new Map(
 const familyOf = (key: Key) =>
 	`${providerNames[key.provider]} ${rowMedia.get(`${key.provider} ${key.model} ${key.route}`)}`;
 
-/**
- * The classes each ToAPIs family has qualified on its verified representative: Seedream 5.5's
- * prompt, enums, formats, watermark switch, exact pixel size and ordered image references, and
- * Seedance 2.5's prompt, enums, integer duration, audio switch, first and last frames and one
- * source video link.
- */
-const toapisClasses: Readonly<Record<string, readonly string[]>> = {
-	"ToAPIs image": ["prompt", "enum", "output_format", "boolean", "custom size", "image references"],
-	"ToAPIs video": ["prompt", "enum", "integer", "boolean", "frames", "source video"],
-};
+/** Seedance 2.5's verified video input classes. */
+const toapisVideoClasses = ["prompt", "enum", "integer", "boolean", "frames", "source video"];
 
 /**
  * The classes the docs-first rule names beyond today's qualified ones. With each family's
@@ -748,10 +824,11 @@ const localKinds: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** The classes one family's registry qualifies; `image` is Poyo.ai image's, which tests replace. */
-function familyClasses(family: string, image: readonly string[]) {
+function familyClasses(family: string, image: readonly string[], toapisImage: readonly string[]) {
 	if (family === "Poyo.ai image") return image;
 	if (family === "Poyo.ai video") return videoQualifiedClasses();
-	return toapisClasses[family] ?? [];
+	if (family === "ToAPIs image") return toapisImage;
+	return family === "ToAPIs video" ? toapisVideoClasses : [];
 }
 
 /** Classify held and omitted cells against Gallery limits, including input-following tiers and
@@ -836,7 +913,13 @@ export function itemKind(
 	const option = row?.options.find((option) => option.field === item.option);
 	if (option?.kind === "number") return untested(untestedClasses.number);
 	if (option?.kind === "count") return untested(untestedClasses.outputs);
-	if (item.reason === "G6b: more than 10 references") return untested(manyReferencesClass);
+	if (
+		item.reason === "G6b: more than 10 references" ||
+		item.reason === "G10b: more than 10 references"
+	)
+		return untested(manyReferencesClass);
+	if (option?.kind === "free-text" && item.question === 6)
+		return untested(untestedClasses.freeText);
 	const named = item.reason.startsWith(unqualifiedClass(""))
 		? item.reason.slice(unqualifiedClass("").length)
 		: null;
@@ -902,22 +985,39 @@ export function coverage({
 	offered = verifiedOptions(rows),
 	contract = contractOptions(rows),
 	qualified = qualifiedClasses(),
+	toapisQualified = qualifiedClasses(undefined, "toapis"),
+	pages = toapisPages,
+	toapis = toapisRows(),
 }: {
 	rows?: DerivedRow[];
 	/** The image family's qualified classes; tests stand in for a registration. */
 	qualified?: readonly string[];
+	toapisQualified?: readonly string[];
 	offered?: readonly VerifiedOptions[];
 	contract?: readonly VerifiedOptions[];
+	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
+	pages?: readonly ToapisPage[];
+	/** Typed ToAPIs image generation and ordinary edits. */
+	toapis?: readonly DerivedRow[];
 } = {}) {
-	const derived = new Map(rows.map((row) => [row.model, row]));
+	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
+	for (const row of toapis)
+		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
+	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
 	const items: CoverageItem[] = [];
 	const tag: TagItem[] = [];
 	const listed: ListedGap[] = [];
 	const untested = new Map<string, TagItem>();
 	for (const key of expandKeys()) {
-		const row = key.provider === "poyo" ? derived.get(key.model) : undefined;
+		const row =
+			key.provider === "toapis"
+				? derived.get(`toapis ${key.model} ${key.operation}`)
+				: derived.get(`poyo ${key.model}`);
 		const slice = assignment(key, row?.d4.d4);
-		const eligible = key.verified ? undefined : contract.find((entry) => sameKey(entry.key, key));
+		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
+		const verdict = page && !key.verified && verdictItem(key, slice, page);
+		const eligible =
+			key.verified || verdict ? undefined : contract.find((entry) => sameKey(entry.key, key));
 		const start = items.length;
 		// Each held cell's kind (C or D), by its item.
 		const cellKinds = new Map<CoverageItem, "C" | "D">();
@@ -935,7 +1035,8 @@ export function coverage({
 						? "documented frame size"
 						: "documented Save bound",
 			);
-		if (withoutPath)
+		if (verdict) items.push(verdict);
+		else if (withoutPath)
 			items.push({
 				...key,
 				slice: holdSlice as string,
@@ -970,7 +1071,7 @@ export function coverage({
 						},
 			);
 		}
-		if (row) {
+		if (row && !verdict) {
 			const choices = (eligible ? [eligible] : offered).find(
 				(entry) =>
 					entry.key.provider === key.provider &&
@@ -1012,7 +1113,15 @@ export function coverage({
 						: made),
 				);
 			}
-			items.push(...inputObligations(key, row, slice, covered, qualified));
+			items.push(
+				...inputObligations(
+					key,
+					row,
+					slice,
+					covered,
+					key.provider === "poyo" ? qualified : toapisQualified,
+				),
+			);
 			// Each held cell is one item, and so is each documented cell the composer leaves out.
 			if (celled) {
 				const cellItem = (held: HeldCell) => {
@@ -1032,7 +1141,7 @@ export function coverage({
 				slice,
 				option: "*",
 				state: "pending",
-				reason: "page options not yet typed in a descriptor (G10a, G11a)",
+				reason: "page options not yet typed in a descriptor",
 			});
 		// The operation's tag items (docs-first rule): every item a guard catches, then its own state.
 		const own = items.slice(start);
@@ -1042,12 +1151,25 @@ export function coverage({
 			if (guarded(item)) tag.push({ kind: "E", family, key, reason: item.reason });
 		if (!key.verified && !eligible) {
 			if (keyItem.state === "unsupported" || guarded(keyItem)) continue;
-			if (row && outputCountOnly(row, key.operation))
+			const additionalHold =
+				verdict &&
+				row &&
+				(hold ||
+					keyReasons(row, key.operation)[0] ||
+					(!queueingD4.includes(row.d4.d4)
+						? "filtering evidence does not allow Queue"
+						: undefined));
+			if (verdict && verdict.question === 2 && verdict.evidence && !additionalHold)
+				listed.push({ category: 2, key, reason: verdict.reason, evidence: verdict.evidence });
+			else if (verdict && verdict.question === "documented one output" && !additionalHold)
+				listed.push({ category: 1, key, reason: verdict.reason });
+			else if (!verdict && row && outputCountOnly(row, key.operation))
 				listed.push({ category: 1, key, reason: row.outputPending?.[key.operation] as string });
-			else tag.push({ kind: "A", family, key, reason: keyItem.reason });
+			else tag.push({ kind: "A", family, key, reason: additionalHold || keyItem.reason });
 			continue;
 		}
-		const qualifies = (name: string) => familyClasses(family, qualified).includes(name);
+		const qualifies = (name: string) =>
+			familyClasses(family, qualified, toapisQualified).includes(name);
 		const found = { C: undefined as string | undefined, D: undefined as string | undefined };
 		for (const item of own) {
 			const cell = cellKinds.get(item);
@@ -1072,7 +1194,7 @@ export function coverage({
 	tag.push(...untested.values());
 	for (const [family, kinds] of Object.entries(localKinds))
 		for (const name of kinds)
-			if (!familyClasses(family, qualified).includes(name))
+			if (!familyClasses(family, qualified, toapisQualified).includes(name))
 				tag.push({
 					kind: "B-local",
 					family,
@@ -1133,9 +1255,9 @@ export function summary({
 	return [
 		`Expanded keys: ${keys.length}, of which Poyo.ai ${byProvider("poyo").length} (${verified(byProvider("poyo"))} verified) and ToAPIs ${byProvider("toapis").length} (${verified(byProvider("toapis"))} verified). Engine slices hold ${engine}, Phase 3 ${phase3} and evidence questions ${questions}. A route alias adds no key: Midjourney \`imagine\` counts once, on its primary route. \`catalog:coverage\` names each pending key's reason.`,
 		"",
-		`Keys: ${states(keys)}. Option obligations of the derived Poyo.ai rows: ${options.length}; ${states(options)}. Fixed values (the D4 \`false\`, a pinned \`n: 1\`, a fixed sentinel) add none.`,
+		`Keys: ${states(keys)}. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options.length} (Poyo.ai ${count(options, (item) => item.provider === "poyo")}, ToAPIs ${count(options, (item) => item.provider === "toapis")}); ${states(options)}. Fixed values (the D4 \`false\`, a pinned \`n: 1\`, a fixed sentinel) add none.`,
 		"",
-		`The ${placeholders.length} verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending, and its operation counts as an incomplete composer (C).`,
+		`The ${placeholders.length} verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).`,
 		"",
 		`**Tag-blocking count: ${tagBlocking}.** It counts operations, not options: Blocking operations (A) ${blocking.A}; untested classes (B) ${blocking.B}; local-file kinds (B-local) ${blocking["B-local"]}; operations that can queue with an incomplete composer (C) ${blocking.C}; operations that can queue with output Gallery cannot save yet (D) ${blocking.D}; items a guard catches (E) ${blocking.E}.`,
 		"",
@@ -1190,31 +1312,37 @@ function operationsTable(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** Each row's option gaps, one line per provider and ID: both providers may list one ID. */
 function optionGaps(items: readonly CoverageItem[]) {
 	const byModel = new Map<string, Map<string, Set<string>>>();
 	for (const item of items) {
 		if (
-			item.provider !== "poyo" ||
 			item.option === undefined ||
+			item.option === "*" ||
 			item.state === "verified" ||
 			item.state === "contract-covered"
 		)
 			continue;
 		if (item.state === "pending" && item.reason === item.slice) continue;
-		const reasons = byModel.get(item.model) ?? new Map<string, Set<string>>();
+		const id = `${item.provider} ${item.model}`;
+		const reasons = byModel.get(id) ?? new Map<string, Set<string>>();
 		const reason =
 			item.state === "unknown" ? `question ${item.question}: ${item.reason}` : item.reason;
 		reasons.set(reason, (reasons.get(reason) ?? new Set()).add(`\`${item.option}\``));
-		byModel.set(item.model, reasons);
+		byModel.set(id, reasons);
 	}
+	const label = (id: string) => {
+		const [provider, model] = id.split(" ");
+		return `${providerNames[provider as Provider]} \`${model}\``;
+	};
 	return [
 		"| ID | Options beyond the row's slice |",
 		"| --- | --- |",
 		...[...byModel.entries()]
-			.sort(([a], [b]) => (a < b ? -1 : 1))
+			.sort(([a], [b]) => byCodeUnit(a, b))
 			.map(
-				([model, reasons]) =>
-					`| \`${model}\` | ${[...reasons.entries()]
+				([id, reasons]) =>
+					`| ${label(id)} | ${[...reasons.entries()]
 						.map(
 							([reason, fields]) => `${[...fields].join(", ")}: ${reason.replaceAll("|", "\\|")}`,
 						)
@@ -1223,25 +1351,25 @@ function optionGaps(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** The rows whose prompt or free text states no limit, by provider: one ID may be on both. */
 function promptLimits(items: readonly CoverageItem[]) {
-	const silent = items.filter((item) => item.question === 10 && item.provider === "poyo");
+	const silent = items.filter((item) => item.question === 10);
 	const rows = new Map<string, Set<string>>();
 	for (const item of silent) {
-		const media = ledger.providers.poyo.rows.find((row) => row.ids.includes(item.model))?.media;
+		const media = (ledger.providers[item.provider].rows as Row[]).find((row) =>
+			row.ids.includes(item.model),
+		)?.media;
 		const envelope = media === "video" ? "4,000 UTF-8 bytes" : "5,000 code points";
-		const id = `${envelope}\n${item.option}`;
-		rows.set(id, (rows.get(id) ?? new Set()).add(`\`${item.model}\``));
-	}
-	for (const [id, models] of rows) {
-		const sorted = [...models].sort((a, b) => (a.slice(1, -1) < b.slice(1, -1) ? -1 : 1));
-		rows.set(id, new Set(sorted));
+		const id = `${providerNames[item.provider]}\n${envelope}\n${item.option}`;
+		rows.set(id, (rows.get(id) ?? new Set()).add(item.model));
 	}
 	return [
-		"| Envelope | IDs | Field |",
-		"| --- | --- | --- |",
+		"| Provider | Envelope | IDs | Field |",
+		"| --- | --- | --- | --- |",
 		...[...rows.entries()].map(([id, models]) => {
-			const [envelope, field] = id.split("\n");
-			return `| ${envelope} | ${[...models].join(", ")} | \`${field}\` |`;
+			const [provider, envelope, field] = id.split("\n");
+			const sorted = [...models].sort(byCodeUnit).map((model) => `\`${model}\``);
+			return `| ${provider} | ${envelope} | ${sorted.join(", ")} | \`${field}\` |`;
 		}),
 	].join("\n");
 }
@@ -1261,6 +1389,19 @@ function disputedCombinations(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** Each key a provider's own page shows it does not support, with that evidence (S:418). */
+function unsupportedPairs(items: readonly CoverageItem[]) {
+	const pairs = items.filter((item) => item.option === undefined && item.state === "unsupported");
+	return [
+		"| Provider | ID | Operation | Evidence |",
+		"| --- | --- | --- | --- |",
+		...pairs.map(
+			(item) =>
+				`| ${providerNames[item.provider]} | \`${item.model}\` | \`${item.operation}\` | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
+		),
+	].join("\n");
+}
+
 export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", import.meta.url);
 
 /** The inventory with each generated section replaced by its current output. */
@@ -1272,6 +1413,7 @@ export function renderInventory(current: string, result = coverage()) {
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),
+		"unsupported-pairs": unsupportedPairs(items),
 	};
 	return current.replace(
 		/(<!-- catalog:coverage (\S+) -->\n)[\s\S]*?(\n<!-- \/catalog:coverage -->)/g,

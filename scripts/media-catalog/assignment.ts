@@ -51,8 +51,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 	},
 	toapis: {
 		"text-to-image": "G10a",
-		"text-to-webpage-image":
-			"G10a within G13's 20 MP, else a later slice · Q: documented output bound",
+		"text-to-webpage-image": q("documented output bound"),
 		"reference-image-edit": "G10b",
 		"reference-guided-webpage-image":
 			"G10b within G13's 20 MP, else a later slice · Q: documented output bound",

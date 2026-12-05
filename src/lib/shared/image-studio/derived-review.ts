@@ -11,7 +11,12 @@ import {
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
-import { manyReferencesClass, poyoAccessNote, secondRoleClass } from "../media-catalog/eligibility";
+import {
+	manyReferencesClass,
+	poyoAccessNote,
+	secondRoleClass,
+	toapisAccessNote,
+} from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type {
@@ -24,25 +29,40 @@ import type {
 /** A row as Review reads it: an image row ships without its contract digest. */
 type ReviewedRow = Omit<ReadQueueRow, "contract">;
 
+import { canonicalSize } from "../media-catalog/custom-size";
 import type { BilledTier } from "../media-catalog/schema";
+import { toapisPriceScope } from "../pricing/toapis-estimate";
+import { toapisGroundingBillingTerms } from "../pricing/toapis-grounding-evidence";
 import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
+import { seedreamEligibilityNote } from "./seedream-options";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${queueRevisionDate} (${queueRevision.slice(0, 7)}).`;
 
 /** The family's verified representative, named on every derived Review of an untested row. */
 export const samePathSentence = `Same request path as verified Seedream 5.5 on Poyo.ai. ${schemaSentence} This model was not tested individually.`;
 
+/** A ToAPIs row's family sentence: options from its page, named by date and digest (G10a). */
+function toapisPage(row: ReviewedRow) {
+	if (!row.page) throw new Error(`ToAPIs ${row.key.model} has no page.`);
+	return `Options from ToAPIs' model page read ${row.page.accessed} (${row.page.sha256.slice(0, 7)}).`;
+}
+
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: ReviewedRow) {
 	const verified = derivedVerifiedOperations.find(
-		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
+		({ key }) =>
+			key.provider === row.key.provider &&
+			key.model === row.key.model &&
+			key.operation === row.key.operation,
 	);
 	if (!verified) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
 	const inputs = new Set<string>([manyReferencesClass, secondRoleClass]);
 	const classes = verified.classes.join(" and ");
 	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
+	if (row.key.provider === "toapis")
+		return `${row.key.model} is verified on ToAPIs for ${named}. ${toapisPage(row)}`;
 	return `${row.key.model} is verified on Poyo.ai for ${named}. ${schemaSentence}`;
 }
 
@@ -63,26 +83,61 @@ const gallerySentence = (row: ReviewedRow) => {
 };
 
 /** Order is promised only on a reviewed quote (spec, "One output per request" and §2.4). */
-export const orderSentence = (references: QueueReferences) =>
-	"promised" in references.order
-		? "Poyo.ai uses the references in this order."
-		: "Siluet sends the references in this order. Poyo.ai does not say whether order matters for this model.";
+export const orderSentence = (
+	references: QueueReferences,
+	provider: "toapis" | "poyo" = "poyo",
+) => {
+	const name = provider === "toapis" ? "ToAPIs" : "Poyo.ai";
+	return "promised" in references.order
+		? provider === "toapis"
+			? "ToAPIs uses the references in this order. Refer to them as @image_1, @image_2 and so on."
+			: "Poyo.ai uses the references in this order."
+		: `Siluet sends the references in this order. ${name} does not say whether order matters for this model.`;
+};
 
 /** How many references the row takes, and where Siluet's cap stops short of the documented one. */
-export function referenceLimitSentence({ min, max, documentedMax }: QueueReferences) {
+export function referenceLimitSentence(
+	{ min, max, documentedMax }: QueueReferences,
+	provider: "toapis" | "poyo" = "poyo",
+) {
+	const name = provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	if (documentedMax === null)
-		return `Poyo.ai does not document how many references this model accepts. Siluet sends ${min}–${max}.`;
+		return `${name} does not document how many references this model accepts. Siluet sends ${min}–${max}.`;
 	if (documentedMax > max)
-		return `Poyo.ai documents up to ${documentedMax} references for this model. Siluet sends at most ${max} until more are qualified.`;
+		return `${name} documents up to ${documentedMax} references for this model. Siluet sends at most ${max} until more are qualified.`;
 	return min === max
 		? `This model takes exactly ${min} reference${min === 1 ? "" : "s"}.`
 		: `This model takes ${min}–${max} references.`;
+}
+
+/** Limits from the model page also apply to linked references. */
+function referenceFileStatements(file: NonNullable<QueueReferences["file"]>) {
+	const { maxBytes, minSide, maxSide, maxPixels, maxAspect } = file;
+	const number = (value: number) => value.toLocaleString("en-US");
+	const limits: string[] = [];
+	if (maxBytes !== undefined) limits.push(`up to ${number(maxBytes / 1_000_000)} MB per image`);
+	if (minSide !== undefined && maxSide !== undefined)
+		limits.push(`${number(minSide)}–${number(maxSide)} pixels per side`);
+	else if (minSide !== undefined) limits.push(`at least ${number(minSide)} pixels per side`);
+	else if (maxSide !== undefined) limits.push(`up to ${number(maxSide)} pixels per side`);
+	if (maxPixels !== undefined) limits.push(`up to ${number(maxPixels)} pixels total`);
+	if (maxAspect !== undefined)
+		limits.push(`a long-to-short side ratio up to ${number(maxAspect)}:1`);
+	return limits.length
+		? [
+				`ToAPIs reference limits are ${new Intl.ListFormat("en-US").format(limits)}.`,
+				"Siluet checks prepared local files. Check linked images against these limits before queuing.",
+			]
+		: undefined;
 }
 
 /** Review's caveat under an edit's second-role references: no source states an order (G6b). */
 export const guidesCaveat = "Poyo.ai does not say whether the order of reference images matters.";
 
 export type DerivedWording = {
+	readonly promptNote?: string;
+	readonly d4Notes?: readonly string[];
+	readonly priceNotes?: readonly string[];
 	readonly samePath: string;
 	/**
 	 * The D4 wording the row binds: an open-absent row's disclosure, a closed-absent row's
@@ -100,6 +155,7 @@ export type DerivedWording = {
 		readonly disclosure: readonly string[];
 		readonly order: string;
 		readonly limit: string;
+		readonly fileLimits?: readonly string[];
 		/** The guides' order caveat, on a row with a second-role input. */
 		readonly guides?: string;
 	};
@@ -156,18 +212,71 @@ export function derivedWording(
 				]
 			: [],
 	);
+	const toapis = row.key.provider === "toapis";
+	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	const grounding = options["metadata.grounding"];
+	if (
+		toapis &&
+		typeof grounding === "string" &&
+		grounding !== "none" &&
+		row.fields.some(
+			(field) => field.wire === "metadata.grounding" && field.values?.includes(grounding),
+		)
+	) {
+		const { usdPerExecutedQuery, depositQueries } = toapisGroundingBillingTerms;
+		priceNotes.push(
+			`ToAPIs bills $${usdPerExecutedQuery} per executed search query. It reserves a deposit for up to ${depositQueries} queries at submission and refunds unused queries at settlement.`,
+		);
+	}
+	const explicitPixels = row.fields.some(
+		(field) => field.custom && canonicalSize(options[field.wire]),
+	);
+	const saveBound =
+		row.saveBound?.mode === "pixels" && explicitPixels
+			? `The model page limits a custom image to ${row.saveBound.maxPixels.toLocaleString("en-US")} pixels. `
+			: "";
+	// The G13d hold on the resolution field in toapis/kling-image-4.0.ts.
+	const held8k =
+		toapis &&
+		row.key.model === "kling-image-4.0" &&
+		!row.fields.some((field) => field.wire === "resolution" && field.values?.includes("8K"))
+			? "8K is unavailable because ToAPIs does not document its output dimensions. "
+			: "";
+	const fileLimits =
+		toapis && row.references?.file ? referenceFileStatements(row.references.file) : undefined;
+	const autoFollowsFirst = toapis && row.fields.some((field) => field.follows === "auto");
 	return {
-		samePath: verifiedSentence(row) ?? samePathSentence,
-		d4: d4Wording("poyo", row.d4) ?? [],
+		samePath:
+			verifiedSentence(row) ??
+			(toapis
+				? `${toapisPage(row)} Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.`
+				: samePathSentence),
+		d4: d4Wording(row.key.provider, row.d4) ?? [],
+		...(row.accountRegion && {
+			d4Notes: [seedreamEligibilityNote],
+		}),
+		...(toapis &&
+			(row.key.model === "qwen-image-3.0" || row.key.model === "qwen-image-3.0-pro") && {
+				promptNote: "ToAPIs truncates the prompt after 4,500 tokens.",
+			}),
+		...(toapis &&
+			row.key.model === "minimax-h3-image" &&
+			options.disable_prompt_enhanced === true && {
+				promptNote: "With prompt enhancement off, only the first roughly 4,096 tokens take effect.",
+			}),
+		...(priceNotes.length && { priceNotes }),
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
-		gallery: gallerySentence(row),
-		access: poyoAccessNote,
+		gallery: held8k + saveBound + gallerySentence(row),
+		access: toapis ? toapisAccessNote : poyoAccessNote,
 		...(row.references && {
 			edit: {
-				disclosure: editDisclosure("poyo"),
-				order: orderSentence(row.references),
-				limit: referenceLimitSentence(row.references),
+				disclosure: editDisclosure(row.key.provider),
+				order:
+					orderSentence(row.references, row.key.provider) +
+					(autoFollowsFirst ? " With Auto size, the first reference sets the shape." : ""),
+				limit: referenceLimitSentence(row.references, row.key.provider),
+				...(fileLimits && { fileLimits }),
 				...(row.guides && { guides: guidesCaveat }),
 			},
 		}),

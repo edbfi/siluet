@@ -21,9 +21,9 @@ test("the picker projection reproduces byte for byte, canonical and far smaller 
 });
 
 test("the picker projection states each repeated reason and operation list once", () => {
-	// The compact format of projection-tables.ts: tables, and no `shared` until a second provider.
+	// The compact format of projection-tables.ts: tables, and the one provider in `shared` (G10a).
 	const file = JSON.parse(committed) as Tabulated;
-	expect(file.shared).toBeUndefined();
+	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
 	expect(file.tables?.reason).toHaveLength(23);
 	const expanded = expandRows(file);
@@ -54,6 +54,7 @@ test("every derived row is listed once, unless a shipped Poyo.ai operation alrea
 	for (const row of picker) {
 		const derived = rows.find(({ model }) => model === row.model);
 		expect(row).toEqual({
+			provider: "poyo",
 			model: row.model,
 			media: derived?.media as "image" | "video",
 			operations: derived?.operations.filter(

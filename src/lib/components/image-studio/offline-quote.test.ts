@@ -4,7 +4,7 @@ import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { reviewBinding } from "../../server/services/queue/review-binding";
 import { buildDerivedRequest, createDerivedDraft } from "../../shared/image-studio/derived";
 import { editDisclosure } from "../../shared/image-studio/edit-disclosure";
-import { queueRows } from "../../shared/media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../shared/pricing/feeds";
 import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../shared/pricing/poyo-feed";

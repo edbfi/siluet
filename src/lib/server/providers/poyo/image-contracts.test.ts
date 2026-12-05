@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { queueRows } from "../../../shared/media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../../../shared/media-catalog/image-queue";
 import { imageContract } from "./image-contracts";
 
 test("each shipped image row's contract digest resolves on the server, and only there", () => {

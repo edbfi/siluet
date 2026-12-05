@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
 import {
+	parsePickerToken,
 	pickerRows,
+	pickerToken,
+	poyoPickerRows,
 	queueImageRows,
 	queueVideoRows,
+	reviewOnlyFamily,
 	reviewOnlyImageRows,
 	reviewOnlyVideoRows,
 	videoRowLabel,
@@ -10,25 +14,76 @@ import {
 import { videoQueueRows } from "./video-queue";
 
 const images = pickerRows.filter((row) => row.media === "image");
+const ofProvider = (rows: typeof pickerRows, provider: string) =>
+	rows.filter((row) => row.provider === provider);
+
+test("the merged list is Poyo.ai's rows, then ToAPIs' image rows", () => {
+	expect(poyoPickerRows.every((row) => row.provider === "poyo")).toBe(true);
+	expect(pickerRows.slice(0, poyoPickerRows.length)).toEqual([...poyoPickerRows]);
+	const toapis = pickerRows.slice(poyoPickerRows.length);
+	expect(toapis).toHaveLength(38);
+	expect(toapis.every((row) => row.provider === "toapis" && row.media === "image")).toBe(true);
+});
 
 test("every derived image row sits in exactly one picker group: Queue when any operation queues", () => {
 	for (const row of images) {
 		const groups = [queueImageRows, reviewOnlyImageRows].filter((group) =>
-			group.some((listed) => listed.model === row.model),
+			group.some((listed) => listed.provider === row.provider && listed.model === row.model),
 		);
-		expect([row.model, groups.length]).toEqual([row.model, 1]);
+		expect([row.provider, row.model, groups.length]).toEqual([row.provider, row.model, 1]);
 	}
-	const queued = queueImageRows.map(({ model }) => model);
+	const queued = ofProvider(queueImageRows, "poyo").map(({ model }) => model);
 	// Edit-only models and models with both operations list beside the text-to-image ones.
 	for (const model of ["nano-banana-2-edit", "gpt-image-2-edit", "flux-3-klein-edit", "flux-dev"])
 		expect(queued).toContain(model);
 	// Background removal queues from G6, after the acknowledgement.
 	expect(queued).toContain("bria-rmbg-3.0");
-	expect(reviewOnlyImageRows).toHaveLength(31);
-	expect(queueImageRows.length + reviewOnlyImageRows.length).toBe(images.length);
+	// Counted per provider: ToAPIs H3 queues on its own contract.
+	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(31);
+	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(6);
+	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(32);
+	for (const provider of ["poyo", "toapis"])
+		expect(
+			ofProvider(queueImageRows, provider).length +
+				ofProvider(reviewOnlyImageRows, provider).length,
+		).toBe(ofProvider(images, provider).length);
 });
 
-const videos = pickerRows.filter((row) => row.media === "video");
+test("IDs both providers offer are listed apart, each under its own provider's token", () => {
+	for (const model of ["minimax-h3-image", "flux-2-pro", "gpt-image-2.5-flare"]) {
+		const listed = images.filter((row) => row.model === model);
+		expect(listed.map((row) => row.provider)).toEqual(["poyo", "toapis"]);
+		expect(listed.map(pickerToken)).toEqual([`poyo:${model}`, `toapis:${model}`]);
+	}
+	// The token splits at the first colon, so an ID keeps any colon of its own.
+	expect(parsePickerToken("toapis:minimax-h3-image")).toEqual({
+		provider: "toapis",
+		model: "minimax-h3-image",
+	});
+	expect(parsePickerToken("poyo:a:b")).toEqual({ provider: "poyo", model: "a:b" });
+	expect(parsePickerToken("seedream-5.5")).toBeNull();
+	expect(parsePickerToken("other:x")).toBeNull();
+	expect(new Set(images.map(pickerToken)).size).toBe(images.length);
+});
+
+test("no released Seedream entry repeats, and neither retired VIP ID is listed", () => {
+	const models = images.map((row) => row.model);
+	for (const model of [
+		"doubao-seedream-5-5",
+		"seedream-5.5",
+		"gemini-3-pro-image-preview-vip",
+		"gemini-3.1-flash-image-preview-vip",
+	])
+		expect(models).not.toContain(model);
+});
+
+test("each provider's derived rows form their own family", () => {
+	expect(reviewOnlyFamily("image")).toBe("Poyo.ai image");
+	expect(reviewOnlyFamily("video")).toBe("Poyo.ai video");
+	expect(reviewOnlyFamily("image", "toapis")).toBe("ToAPIs image");
+});
+
+const videos = poyoPickerRows.filter((row) => row.media === "video");
 // Every firm text-to-video row whose example output is an MP4 queues: from T8, and wan2.5 from T9.
 const projected = [
 	"flux-3-max/text-to-video",

@@ -78,11 +78,15 @@ function editRequest(
 	request: Record<string, unknown>,
 	draft: Record<string, unknown>,
 	urls: string[],
+	action: "review" | "submit",
 ) {
-	const live = parseQueueRequest({
-		...request,
-		draft: { ...draft, references: urls.map((url) => ({ kind: "url", url })) },
-	});
+	const live = parseQueueRequest(
+		{
+			...request,
+			draft: { ...draft, references: urls.map((url) => ({ kind: "url", url })) },
+		},
+		action,
+	);
 	if (live?.entry.mode !== "edit" || live.count !== 1 || live.retryLimit !== 0) return null;
 	const { input } = live;
 	if (input.model !== "seedream-5.5" && input.model !== "doubao-seedream-5-5") return null;
@@ -112,7 +116,7 @@ function duplicatePositions(slots: OrderedReference[]) {
  * the bare upload placeholder as its only reference and a top-level stage. Queue parses it
  * only to replay a claimed job or to answer an unused Review `stale`.
  */
-function parseR1bBody(value: Record<string, unknown>) {
+function parseR1bBody(value: Record<string, unknown>, action: "review" | "submit") {
 	const { stage, ...request } = value;
 	const parsed = parseStageDescriptor(stage) as StageDescriptor | null;
 	const draft = request.draft;
@@ -126,7 +130,7 @@ function parseR1bBody(value: Record<string, unknown>) {
 		ref.url !== filePlaceholder
 	)
 		return null;
-	const live = editRequest(request, draft, [filePlaceholder]);
+	const live = editRequest(request, draft, [filePlaceholder], action);
 	if (!live) return null;
 	return {
 		...live,
@@ -157,7 +161,7 @@ export type DerivedFileRequest = {
 	readonly draft: DerivedDraft;
 	readonly slots: OrderedReference[];
 	readonly files: { position: number; stage: StageDescriptor }[];
-	readonly input: { readonly provider: "poyo"; readonly model: string };
+	readonly input: { readonly provider: "poyo" | "toapis"; readonly model: string };
 	readonly acceptUnknown: boolean;
 	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
 	readonly acknowledgeD4: boolean;
@@ -247,7 +251,7 @@ function parseDerivedFile(
 		},
 		slots,
 		files: checked.files,
-		input: { provider: "poyo", model: shape.key.model },
+		input: { provider: shape.key.provider, model: shape.key.model },
 		acceptUnknown: value.acceptUnknown as boolean,
 		acknowledgeD4: shape.acknowledgeD4,
 		token: value.token,
@@ -274,7 +278,7 @@ export function parseFileRequest(
 			isFrameOperation(value.operationKey.operation)
 			? parseVideoFrameFiles(value, action)
 			: parseDerivedFile(value, action);
-	if ("stage" in value) return parseR1bBody(value);
+	if ("stage" in value) return parseR1bBody(value, action);
 	const draft = value.draft;
 	if (!isRecord(draft) || !Array.isArray(draft.references)) return null;
 	const references: unknown[] = draft.references;
@@ -283,7 +287,7 @@ export function parseFileRequest(
 	if (!slots) return null;
 	const checked = checkedSlots(slots);
 	if (!checked || "error" in checked) return checked;
-	return orderedRequest(value, draft, slots, checked.files);
+	return orderedRequest(value, draft, slots, checked.files, action);
 }
 
 function orderedRequest(
@@ -291,11 +295,13 @@ function orderedRequest(
 	draft: Record<string, unknown>,
 	slots: OrderedReference[],
 	files: { position: number; stage: StageDescriptor }[],
+	action: "review" | "submit",
 ) {
 	const live = editRequest(
 		value,
 		draft,
 		slots.map((slot, index) => (slot.kind === "url" ? slot.url : slotPlaceholder(index + 1))),
+		action,
 	);
 	if (!live) return null;
 	return {

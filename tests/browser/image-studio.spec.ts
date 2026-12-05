@@ -214,14 +214,14 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await expect(price).toContainText(
 				`Expires ${new Date(rates.toapisExpiry).toISOString().slice(0, 10)}`,
 			);
-			await expect(price).toContainText("Estimated 5.6 ToAPIs credits per request");
+			await expect(price).toContainText("Estimated 12.64 ToAPIs credits per request");
 			await expect(review).toContainText("Fallback pricing is unknown.");
 			await outgoingTab.click();
 			await expect(outgoing).toContainText("POST https://toapis.com/v1/images/generations");
 			expect(JSON.parse((await outgoingBody().textContent()) ?? "")).toEqual({
 				model: "doubao-seedream-5-5",
 				prompt: promptText,
-				size: "2K",
+				size: "3K",
 				disable_nsfw: false,
 				metadata: { background: "auto", output_format: "png", watermark: false },
 			});
@@ -713,7 +713,8 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			expect(JSON.parse((await outgoingBody().textContent()) ?? "")).toEqual({
 				model: "doubao-seedream-5-5",
 				prompt: promptText,
-				size: "2K",
+				size: "3K",
+				aspect_ratio: "1:1",
 				disable_nsfw: false,
 				metadata: { background: "auto", output_format: "png", watermark: false },
 				image_urls: ["[local image]", "[remote URL hidden]"],
@@ -725,7 +726,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 				/Up to 20 potentially billable submissions/,
 			);
 			await reviewTab.click();
-			await expect(price).toContainText("Estimated 40.8 ToAPIs credits for the initial batch");
+			await expect(price).toContainText("Estimated 76 ToAPIs credits for the initial batch");
 			await request.getByText("Advanced options", { exact: true }).click();
 			await request.getByLabel("Visible watermark").check();
 			await expect(price).toContainText("Local rates do not cover these options.");
@@ -738,7 +739,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await page.clock.pauseAt(new Date(expiry - 1000));
 			await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 			await page.clock.runFor(999);
-			await expect(price).toContainText("Estimated 40.8 ToAPIs credits for the initial batch");
+			await expect(price).toContainText("Estimated 76 ToAPIs credits for the initial batch");
 			await page.clock.runFor(1);
 			await expect(price).toContainText("The local rate evidence is 30 days old or older.");
 			await expect(queue(5)).toBeDisabled();
@@ -748,7 +749,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 
 			await page.clock.setSystemTime(new Date(expiry - 1000));
 			await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-			await expect(price).toContainText("Estimated 40.8 ToAPIs credits for the initial batch");
+			await expect(price).toContainText("Estimated 76 ToAPIs credits for the initial batch");
 			await page.clock.setSystemTime(new Date(expiry));
 			await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 			await expect(price).toContainText("The local rate evidence is 30 days old or older.");

@@ -1,7 +1,9 @@
+import { derivedPricedInput } from "../../../shared/image-studio/derived";
 import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import type { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
+import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -59,7 +61,7 @@ export function reviewBinding(
 		access: ModelAccess | null = null,
 	) {
 		const provider = live.input.provider;
-		const { pricing } = createImageReview(live.input, live.request);
+		const { pricing, framing } = createImageReview(live.input, live.request);
 		const quote = estimateReviewPrice(
 			feeds,
 			pricing,
@@ -73,6 +75,10 @@ export function reviewBinding(
 			requiresConsent,
 			feeds[provider] ?? null,
 			...(access ? [accessBinding(access)] : []),
+			...(provider === "toapis" && live.input.model === "doubao-seedream-5-5"
+				? [seedreamEligibilityNote]
+				: []),
+			...(framing ? [framing] : []),
 		];
 		if (live.entry.modelId === "z-image") {
 			const disclosure = discloseZImage(live.input.operation);
@@ -129,16 +135,18 @@ export function reviewBinding(
 		feeds: PricingFeeds,
 		revision: number,
 		time: number,
+		access: ModelAccess | null = null,
 	) {
 		// The quote prices the exact body sent, with the row's fixed values and `n: 1`.
-		const quote = estimateDerivedPrice(feeds, live.row, request.body.input, time);
+		const quote = estimateDerivedPrice(feeds, live.row, derivedPricedInput(request), time);
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,
 			quote,
 			requiresConsent,
-			feeds.poyo ?? null,
-			feeds.poyoBasis ?? null,
+			...(live.key.provider === "toapis"
+				? [feeds.toapis ?? null, access && accessBinding(access)]
+				: [feeds.poyo ?? null, feeds.poyoBasis ?? null]),
 		];
 		return {
 			quote,

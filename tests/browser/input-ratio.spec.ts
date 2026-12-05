@@ -35,7 +35,7 @@ test("a sideways phone photo on nano-banana-2-edit selects and sends 3:4; an ove
 	test.setTimeout(150_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-2-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-2-edit");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		const file = page.getByLabel("Reference image 1", { exact: true });
 		const size = page.getByLabel("Size", { exact: true });
@@ -86,7 +86,7 @@ test("a local 2000 × 3000 starting frame on wan2.7-image-to-video reviews 3:4 w
 	});
 });
 
-test("ToAPIs Seedream 5.5 keeps its priced tier with a local reference and shows no ratio line", async ({
+test("ToAPIs Seedream 5.5 matches a sideways phone photo and keeps its 3K price", async ({
 	page,
 }) => {
 	test.setTimeout(150_000);
@@ -96,19 +96,31 @@ test("ToAPIs Seedream 5.5 keeps its priced tier with a local reference and shows
 		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
 		const mode = page.getByLabel("Size mode", { exact: true });
 		const resolution = page.getByLabel("Resolution", { exact: true });
-		const before = [await mode.inputValue(), await resolution.inputValue()];
+		const aspectRatio = page.getByRole("combobox", { name: "Aspect ratio", exact: true });
+		const before = await mode.inputValue();
+		await expect(aspectRatio).toHaveValue("");
+		await expect(resolution).toHaveValue("3K");
 		const review = page.getByRole("region", { name: "Review request", exact: true });
 		const file = page.getByLabel("Reference image 1", { exact: true });
 		await file.setInputFiles(await jpeg(3024, 4032, true));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 30_000 });
-		expect([await mode.inputValue(), await resolution.inputValue()]).toEqual(before);
+		await expect(mode).toHaveValue(before);
+		await expect(resolution).toHaveValue("3K");
+		await expect(aspectRatio).toHaveValue("3:4");
 		await expect(
-			page.getByText(/closest this model offers|Siluet does not open links/),
-		).toHaveCount(0);
+			page.getByText(
+				"Aspect ratio 3:4, the closest this model offers to reference 1 (3024 × 4032).",
+				{
+					exact: true,
+				},
+			),
+		).toBeVisible();
 		await expect(
 			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
 		).toHaveCount(0);
 		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
-		await expect(review.locator("[data-studio-price]")).toContainText(/credit|unknown/i);
+		await expect(review.locator("[data-studio-price]")).toContainText(
+			"Estimated 13.92 ToAPIs credits per request",
+		);
 	});
 });

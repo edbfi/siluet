@@ -171,7 +171,7 @@ describe("T5: the input-following rows without a ratio", () => {
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16);
+		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120);
 	});
 });
 
@@ -326,7 +326,7 @@ describe("T6: the input-following rows with a ratio", () => {
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16);
+		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120);
 	});
 });
 
@@ -459,6 +459,6 @@ describe("T7: the explicit-ratio rows", () => {
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1831 - 10 + 59 - 30 - 16);
+		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120);
 	});
 });

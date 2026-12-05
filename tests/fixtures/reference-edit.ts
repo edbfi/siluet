@@ -52,6 +52,7 @@ export function referenceEditFixtures(
 	provider: SeedreamProvider,
 	outcome: Outcome = "completed",
 	prompt = "",
+	models?: readonly string[],
 ) {
 	const submissions: unknown[] = [];
 	const statusPaths: string[] = [];
@@ -63,6 +64,8 @@ export function referenceEditFixtures(
 	let completions = 0;
 	// Provider response fields follow the Seedream submit, status and error contracts.
 	const fixture = startProviderFixtures(async (request, path) => {
+		if (path === "/toapis/models" && models)
+			return Response.json({ success: true, object: "list", data: models.map((id) => ({ id })) });
 		// Upload responses follow the Poyo.ai stream and ToAPIs image upload contracts.
 		if (path === `/${provider}/upload` && request.method === "POST") {
 			const parts = await request.formData();

@@ -587,7 +587,7 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// five reference keys (−30) and T7 four more (−16).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
-		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16);
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

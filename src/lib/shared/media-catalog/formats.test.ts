@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { expectedImageType, offeredFormats } from "./formats";
-import { seedream55Page } from "./toapis/seedream-5.5";
+import { gptImage25Page } from "./toapis/gpt-image-2.5";
+import { gptImage25OfficialPage } from "./toapis/gpt-image-2.5-official";
+import { seedream55Descriptor, seedream55Page } from "./toapis/seedream-5.5";
 
 test("a row offers only its schema's formats that Gallery saves, verbatim and never gif", () => {
 	expect(offeredFormats({ values: ["png", "jpeg", "webp", "gif"], default: "png" })).toEqual({
@@ -59,7 +61,10 @@ test("Review's expected type follows the format the request sends, or is the pro
 
 test("the ToAPIs Seedream 5.5 page records its formats with the quote and page digest", () => {
 	expect(seedream55Page.models).toEqual(["doubao-seedream-5-5"]);
-	expect(seedream55Page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
+	expect(seedream55Page.accessed).toBe("2026-12-04");
+	expect(seedream55Page.markdownSha256).toBe(
+		"baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+	);
 	expect(seedream55Page.outputFormat.quote).toContain(
 		"Accepts `png` or `jpeg`, defaulting to `png`",
 	);
@@ -68,4 +73,38 @@ test("the ToAPIs Seedream 5.5 page records its formats with the quote and page d
 		values: ["png", "jpeg"],
 		preselected: "png",
 	});
+});
+
+test("the re-bound Seedream 5.5 page declares disable_nsfw by eligibility and documents no fallback", () => {
+	expect(seedream55Descriptor.markdownSha256).toBe(seedream55Page.markdownSha256);
+	expect(seedream55Descriptor.d4).toEqual({
+		state: "declared",
+		accountRegion: true,
+		quote: {
+			line: 46,
+			quote:
+				"- `false`: Allow NSFW content generation (subject to account and regional eligibility)",
+		},
+	});
+	const { d4 } = seedream55Descriptor;
+	const quotes = [
+		...(d4.state === "declared" ? [d4.quote] : []),
+		...seedream55Descriptor.fields.map((field) => field.quote),
+	].map(({ quote }) => quote);
+	expect(quotes.some((quote) => /fallback/i.test(quote))).toBe(false);
+});
+
+test("ToAPIs GPT Image 2.5 Official delivers PNG for a WebP request on both IDs", () => {
+	const official = gptImage25OfficialPage.fields.find(({ wire }) => wire === "output_format");
+	expect(official?.quote.quote).toContain("`webp` requests automatically fall back to `png`");
+	for (const model of gptImage25OfficialPage.models) {
+		expect(expectedImageType("webp", { provider: "toapis", model })).toEqual({
+			format: "webp",
+			type: "image/png",
+			name: "PNG",
+		});
+		expect(expectedImageType("webp", { provider: "poyo", model })?.type).toBe("image/webp");
+	}
+	for (const model of gptImage25Page.models)
+		expect(expectedImageType("webp", { provider: "toapis", model })?.type).toBe("image/webp");
 });

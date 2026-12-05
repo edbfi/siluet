@@ -4,7 +4,7 @@ import bundledFeed from "../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
-import { queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
+import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import { estimatePrice } from "../../../../src/lib/shared/pricing/estimate.ts";
 import { decodePoyoPricingFeed } from "../../../../src/lib/shared/pricing/poyo-feed.ts";
 import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.json";

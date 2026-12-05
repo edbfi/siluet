@@ -13,7 +13,7 @@ import {
 	createDerivedDraft,
 	validateDerivedDraft,
 } from "../image-studio/derived";
-import { queueRows } from "../media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { QueueField, QueueRow } from "../media-catalog/queue-row";
 import {
 	buildDerivedVideoBody,

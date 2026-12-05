@@ -15,6 +15,7 @@ import {
 } from "../../../shared/image-studio/derived-review";
 import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
 import { createSeedreamDraft } from "../../../shared/image-studio/seedream";
+import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 import {
 	catalogOnlyNote,
@@ -233,6 +234,40 @@ test.each(["poyo", "toapis"] as const)(
 	},
 );
 
+test("a ToAPIs prompt above the current limit can replay only its previously signed claim", async () => {
+	const api = await queue();
+	const draft = createSeedreamDraft("toapis");
+	draft.options.resolution = "2K";
+	draft.prompt = "🌿".repeat(5001);
+	const body = { draft, count: 1, retryLimit: 0, acceptUnknown: true };
+	expect(parseQueueRequest(body)).toBeNull();
+	expect(parseQueueRequest(body, "submit")).toBeNull();
+	const digest = await installationReviewDigest();
+	const id = crypto.randomUUID();
+	const terms = "c".repeat(64);
+	const wire = {
+		model: "doubao-seedream-5-5",
+		prompt: draft.prompt,
+		size: "2K",
+		disable_nsfw: false,
+		metadata: { background: "auto", output_format: "png", watermark: false },
+	} as const;
+	const signed = digest("review-v1", id, terms, "owner", "toapis", wire, 1, 0);
+	const token = [id, terms, signed].join(".");
+	const replay = parseQueueRequest({ ...body, token }, "submit");
+	if (!replay) throw new Error("Missing legacy request");
+	expect(replay.request.body).toEqual(wire);
+	expect(await api.submit("owner", replay)).toEqual({ error: "invalid" });
+	const binding = digest("accepted-v1", signed, true);
+	await db.use((conn) =>
+		conn.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
+		VALUES(${id},${binding},'toapis',1,'{}','waiting',1,'doubao-seedream-5-5',300001)`),
+	);
+	expect(await api.submit("owner", replay)).toEqual({ jobId: id });
+	expect(await api.submit("other", replay)).toEqual({ error: "invalid" });
+	expect(posted).toBeEmpty();
+});
+
 test("legacy generation Review tokens and accepted bindings remain compatible", async () => {
 	const input = makeInput();
 	const api = await queue();
@@ -383,7 +418,13 @@ test.each(["poyo", "toapis"] as const)(
 			acceptedReview.quote,
 			true,
 			null,
-			...(provider === "toapis" ? [access] : []),
+			...(provider === "toapis"
+				? [
+						access,
+						seedreamEligibilityNote,
+						"ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.",
+					]
+				: []),
 			previousEditDisclosure[provider],
 		);
 		const { method, url, body } = input.request;
@@ -495,11 +536,11 @@ test.each(["poyo", "toapis"] as const)(
 			async () => (feed.provider === "poyo" ? { poyo: feed } : { toapis: feed }),
 			() => (feed.provider === "poyo" ? poyoConfirmationMs(feed) : Date.parse(sourceDate)) + 100,
 		);
-		// ToAPIs charges $0.0064 (1.28 credits) per reference on top of the 2K tier.
+		// ToAPIs charges $0.0064 (1.28 credits) per reference on top of the default 3K tier.
 		for (const [count, poyoTotal, toapisTotal, toapisUsd] of [
-			[1, "8.6", "6.88", "0.0344"],
-			[2, "10.2", "8.16", "0.0408"],
-			[10, "23", "18.4", "0.092"],
+			[1, "8.6", "13.92", "0.0696"],
+			[2, "10.2", "15.2", "0.076"],
+			[10, "23", "25.44", "0.1272"],
 		] as const) {
 			const urls = Array.from({ length: count }, (_, index) => `${referenceUrl}-${index}`);
 			expect(await api.review("owner", makeInput(provider, ...urls))).toMatchObject({
@@ -636,13 +677,13 @@ test("a ToAPIs edit reviewed against an older reference rate is stale at Queue a
 	);
 	const terms = await api.review("owner", input);
 	if ("error" in terms) throw new Error("Expected Review");
-	expect(terms.quote).toMatchObject({ perRequest: "8.16" });
+	expect(terms.quote).toMatchObject({ perRequest: "15.2" });
 	feed = changed;
 	expect(
 		await api.submit("owner", { ...input, token: terms.token, acceptUnknown: true }),
 	).toMatchObject({
 		error: "stale",
-		review: { quote: { perRequest: "8.8" }, acceptUnknown: false },
+		review: { quote: { perRequest: "15.84" }, acceptUnknown: false },
 	});
 	expect(posted).toBeEmpty();
 });
@@ -671,7 +712,7 @@ test.each(["generate", "edit"] as const)(
 		if ("error" in terms) throw new Error("Expected Review");
 		expect(terms.quote).toMatchObject({
 			status: "known",
-			perRequest: operation === "edit" ? "8.16" : "5.6",
+			perRequest: operation === "edit" ? "15.2" : "12.64",
 			maxAttempts: 1,
 		});
 		expect(terms.requiresConsent).toBe(true);
@@ -728,6 +769,7 @@ test("the ordered-edit release's encrypted keys, unused token and durable claim 
 	});
 	const draft = createSeedreamDraft("toapis", "edit");
 	draft.prompt = "Make a study in red";
+	draft.options.resolution = "2K";
 	draft.references = ["second", "first"].map((name) => ({
 		kind: "url",
 		url: `https://images.example.org/${name}.png`,
@@ -1824,5 +1866,69 @@ describe("derived URL edits", () => {
 			error: "stale",
 		});
 		expect(sent).toHaveLength(1);
+	});
+});
+
+test("ToAPIs H3 claims only a listed model, spends once and replays its own contract", async () => {
+	const { recordSnapshot } = await import("../../db/inventory-store");
+	const { queueRowFor: toapisQueueRowFor } = await import(
+		"../../../shared/media-catalog/image-queue"
+	);
+	const key = {
+		provider: "toapis",
+		model: "minimax-h3-image",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	} as const;
+	const row = toapisQueueRowFor(key);
+	if (!row) throw new Error("Missing H3 fixture");
+	const input = parseDerivedRequest({
+		operationKey: key,
+		draft: createDerivedDraft(row, prompt),
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	if (!input) throw new Error("Expected H3 to resolve");
+	const api = await queue();
+	const open = () => api.review("owner", input);
+	const write = (generation: number, models: string[]) =>
+		db.use((conn) =>
+			recordSnapshot(conn, {
+				origin: "https://toapis.com",
+				scope: "image",
+				revision: 1,
+				generation,
+				checkedAt: Date.now(),
+				result: { outcome: "succeeded", models },
+			}),
+		);
+	const unlisted = await open();
+	expect(unlisted).toHaveProperty("blockers.0");
+	await write(1, [key.model]);
+	const reviewed = await open();
+	if (!("token" in reviewed)) throw new Error("Expected Review");
+	const click = { ...input, token: reviewed.token, acceptUnknown: true };
+	expect(await api.submit("owner", { ...click, acceptUnknown: false })).toMatchObject({
+		error: "invalid",
+	});
+	await write(2, []);
+	expect(await api.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(posted).toEqual([]);
+	await write(3, [key.model]);
+	const current = await open();
+	if (!("token" in current)) throw new Error("Expected fresh Review");
+	const accepted = { ...click, token: current.token };
+	const result = await api.submit("owner", accepted);
+	expect(result).toHaveProperty("jobId");
+	expect(await api.submit("owner", accepted)).toEqual(result);
+	expect(posted).toEqual(["fixture-toapis"]);
+	const saved = await db.use((conn) =>
+		conn.get<{ provider: string; contract: string }>(sql`SELECT provider,contract FROM image_job`),
+	);
+	expect(saved?.provider).toBe("toapis");
+	expect(JSON.parse(saved?.contract ?? "null")).toMatchObject({
+		operationKey: key,
+		adapter: "toapis-image-v1",
 	});
 });

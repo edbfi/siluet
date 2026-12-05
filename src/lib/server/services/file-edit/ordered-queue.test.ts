@@ -14,10 +14,10 @@ import { claimOwner, revokeSession } from "../../db/owner-session.fixture";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation } from "../../db/runtime-installation";
 import { type StageOptions, stageIdleMs } from "../media-staging/stages";
-import { acceptedFileBinding, r1bReviewSignature } from "./accepted-binding";
+import { acceptedFileBinding, r1bReviewSignature, signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
-import type { FileRequest } from "./request";
+import { type FileRequest, parseFileRequest } from "./request";
 import { bodyOf, clickFor, orderedBody, parsedRequest } from "./request.fixture";
 import { openTestStages } from "./stages.fixture";
 
@@ -567,6 +567,75 @@ test("R1b bodies: Review is invalid, an unused Queue is stale, a claimed one rep
 	expect(await h.queue.submit(owner, live)).toEqual({ error: "invalid" });
 	expect(h.uploads).toEqual([]);
 });
+
+test.each([2, 3])(
+	"a claimed file%d ToAPIs edit above the prompt limit replays without a transfer",
+	async (version) => {
+		const h = await harness("toapis");
+		const stage = await h.stage(1);
+		const draft = createSeedreamDraft("toapis", "edit");
+		draft.options.resolution = "2K";
+		const prompt = "🌿".repeat(5001);
+		const body = (text: string) => ({
+			draft: {
+				...draft,
+				prompt: text,
+				references:
+					version === 2 ? [{ kind: "upload", url: filePlaceholder }] : [{ kind: "file", stage }],
+			},
+			...(version === 2 && { stage }),
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: true,
+		});
+		expect(parseFileRequest(body(prompt), "submit")).toBeNull();
+		const secret = await h.db.use((db) =>
+			db.get<{ secret: string }>(sql`SELECT secret FROM image_review_key`),
+		);
+		if (!secret) throw new Error("Missing signing key");
+		const mac = (...parts: unknown[]) =>
+			createHmac("sha256", Buffer.from(secret.secret, "hex"))
+				.update(JSON.stringify(parts))
+				.digest("hex");
+		const id = crypto.randomUUID();
+		const terms = "c".repeat(64);
+		const prefix = `file${version}.${id}.${terms}.`;
+		const unsigned = parsedRequest({ ...body(prompt), token: prefix + "0".repeat(64) }, "submit");
+		const signature =
+			version === 2
+				? r1bReviewSignature(mac, id, terms, owner.owner, owner.session, unsigned)
+				: mac(
+						"file-review-v3",
+						id,
+						terms,
+						owner.owner,
+						owner.session,
+						signedSlots(unsigned.slots),
+						unsigned.draft,
+						unsigned.request,
+						1,
+						0,
+					);
+		const token = prefix + signature;
+		const click = (text: string) => parsedRequest({ ...body(text), token }, "submit");
+		const live = click(prompt);
+		expect(await h.queue.submit(owner, live)).toEqual({ error: "invalid" });
+		expect(await h.queue.review(owner, live)).toEqual({ error: "invalid" });
+		expect(await jobs(h)).toBeEmpty();
+		const binding = acceptedFileBinding(mac, owner.owner, token, live);
+		await h.db.use((db) =>
+			db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_references,task_id,submission_recorded_at)
+		VALUES(${id},${binding},'toapis',1,'{}','waiting','doubao-seedream-5-5',1,300003,'legacy','edit-recorded',1,'task',3)`),
+		);
+		expect(await h.queue.submit(owner, live)).toEqual({ jobId: id });
+		expect(await h.queue.submit({ ...owner, owner: "other" }, live)).toEqual({ error: "invalid" });
+		expect(await h.queue.submit(owner, click(`${prompt}!`))).toEqual({ error: "invalid" });
+		await revokeSession(h.db, owner.session);
+		expect(await h.queue.submit(owner, live)).toEqual({ error: "invalid" });
+		expect(h.uploads).toBeEmpty();
+		expect(h.edits).toBeEmpty();
+	},
+);
 
 test("terms drift answers stale without positions and keeps every staged copy", async () => {
 	const h = await harness("toapis");

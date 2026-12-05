@@ -33,17 +33,18 @@ const live = (id: string, owner: string) =>
 
 /**
  * In the claim transaction: one unsent row per file slot, and the reference count. A job holds at
- * most `maxReferenceSlots` positions, at most `localReferenceCap` of them files.
+ * most `maxReferenceSlots` positions, at most the provider's local-file limit of them files.
  */
 export async function claimFileSlots(
 	tx: Tx,
 	id: string,
 	positions: readonly number[],
 	references: number,
+	localLimit = localReferenceCap,
 ) {
 	if (
 		!positions.length ||
-		positions.length > localReferenceCap ||
+		positions.length > localLimit ||
 		references > maxReferenceSlots ||
 		positions.some(
 			(p, i) => !Number.isInteger(p) || p < 1 || p > references || p <= positions[i - 1],

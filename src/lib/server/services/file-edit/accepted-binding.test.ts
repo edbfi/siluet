@@ -36,6 +36,26 @@ const r1bBody = {
 	token,
 };
 
+test("over-limit ToAPIs file edits parse only for replay of a claimed Review", () => {
+	const draft = { ...createSeedreamDraft("toapis", "edit"), prompt: "x".repeat(5001) };
+	for (const body of [
+		{ ...r1bBody, draft: { ...draft, references: r1bBody.draft.references } },
+		{
+			draft: { ...draft, references: [{ kind: "file", stage }] },
+			count: 1,
+			retryLimit: 0,
+			acceptUnknown: true,
+			token: token.replace("file2", "file3"),
+		},
+	]) {
+		expect(parseFileRequest(body)).toBeNull();
+		expect(parseFileRequest(body, "submit")).toMatchObject({
+			replayOnly: true,
+			input: { prompt: draft.prompt },
+		});
+	}
+});
+
 test("an R1b body keeps the exact binding and first-use signature R1b computed", () => {
 	const live = parseFileRequest(r1bBody);
 	if (!live || "error" in live || "derived" in live || "derivedVideoFile" in live)

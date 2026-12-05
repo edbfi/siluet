@@ -1,7 +1,11 @@
 // The quote a derived image Review shows offline, before any Review request: the estimate of the
 // request body the draft builds (its options, the row's fixed values and `n: 1`), as the server
 // prices it at Review and at the claim.
-import { buildDerivedTemplate, type DerivedDraft } from "../../shared/image-studio/derived";
+import {
+	buildDerivedFor,
+	type DerivedDraft,
+	derivedPricedInput,
+} from "../../shared/image-studio/derived";
 import type { ImageQueueRow } from "../../shared/media-catalog/queue-row";
 import { estimateDerivedPrice } from "../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../shared/pricing/feeds";
@@ -12,5 +16,5 @@ export function derivedOfflineQuote(
 	draft: DerivedDraft,
 	nowMs: number,
 ) {
-	return estimateDerivedPrice(feeds, row, buildDerivedTemplate(row, draft).body.input, nowMs);
+	return estimateDerivedPrice(feeds, row, derivedPricedInput(buildDerivedFor(row, draft)), nowMs);
 }

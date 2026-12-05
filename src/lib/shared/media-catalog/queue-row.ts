@@ -42,13 +42,23 @@ export const isVideoQueueOperation = (operation: string): operation is VideoQueu
 /** Every operation a derived Poyo.ai row can be built for. */
 export type QueueOperation = ImageQueueOperation | VideoQueueOperation;
 
+/** ToAPIs' one image route, the one the registry builds for shipped Seedream 5.5. */
+export type ToapisImageRoute = "POST /v1/images/generations";
+
 /** An exact operation key: provider, model ID, route and operation. */
-export type QueueKey<Op extends QueueOperation = QueueOperation> = {
-	readonly provider: "poyo";
-	readonly model: string;
-	readonly route: "POST /api/generate/submit";
-	readonly operation: Op;
-};
+export type QueueKey<Op extends QueueOperation = QueueOperation> =
+	| {
+			readonly provider: "poyo";
+			readonly model: string;
+			readonly route: "POST /api/generate/submit";
+			readonly operation: Op;
+	  }
+	| {
+			readonly provider: "toapis";
+			readonly model: string;
+			readonly route: ToapisImageRoute;
+			readonly operation: Op;
+	  };
 
 /** Whether two operation keys name the same exact operation. */
 export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
@@ -70,6 +80,16 @@ export type QueueReferences = {
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
+	/** Maximum local files this provider row accepts in one request. Defaults to Poyo's ten. */
+	readonly localMax?: number;
+	readonly file?: {
+		readonly maxBytes?: number;
+		readonly minSide?: number;
+		readonly maxSide?: number;
+		readonly maxPixels?: number;
+		readonly maxAspect?: number;
+	};
+	readonly prompt?: { readonly from: number; readonly maxCodePoints: number };
 	readonly order: { readonly promised: true } | { readonly caveat: true };
 	/** How the prompt names each reference, as a bound quote gives it (G8b). */
 	readonly hint?: ReferenceHint;
@@ -110,6 +130,11 @@ export type QueueField = {
 	readonly optional?: true;
 	/** The documented custom `WIDTHxHEIGHT` range offered beside the listed values, once qualified. */
 	readonly custom?: CustomRange;
+	/**
+	 * A typed `W:H` ratio offered beside the listed values (ToAPIs H3, G10a): whole components up to
+	 * `maxComponent`, the long side over the short at most `maxAspect`.
+	 */
+	readonly ratio?: { readonly maxComponent: number; readonly maxAspect: number };
 	/** What the provider does when this optional field is left out, as Review states it. */
 	readonly omitted?: string;
 	/** How Poyo.ai bills this size's tier; Review states the tier a draft is billed at. */
@@ -151,8 +176,28 @@ export type QueuePrice = {
 	readonly maximum?: "reserve";
 };
 
+/** The page a ToAPIs row is typed from, as Review names it. */
+export type QueuePage = {
+	readonly accessed: string;
+	readonly sha256: string;
+};
+
+/**
+ * What bounds a ToAPIs row's output for Save: the page's stated maximum pixels, or the Gallery
+ * statement where the page states none. The quote stays with the server-only descriptor.
+ */
+export type QueueSaveBound =
+	| { readonly mode: "pixels"; readonly maxPixels: number }
+	| { readonly mode: "tier"; readonly statement: "gallery" };
+
 export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly key: QueueKey<Op>;
+	/** A ToAPIs row's page (G10a). */
+	readonly page?: QueuePage;
+	/** A ToAPIs row's Save bound (G10a). */
+	readonly saveBound?: QueueSaveBound;
+	/** The page makes disable_nsfw conditional on the account and region. */
+	readonly accountRegion?: true;
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.
@@ -236,6 +281,19 @@ export type ReadQueueRow<Op extends QueueOperation = QueueOperation> = Omit<
  * digest, which only the server reads (`providers/poyo/image-contracts.json`).
  */
 export type ImageQueueRow = Omit<ReadQueueRow<ImageQueueOperation>, "contract">;
+
+/**
+ * What the image composer and its shared draft logic read of a row, whatever its provider: a
+ * ToAPIs row carries no price basis or rate key until G10c prices it.
+ */
+export type ComposerRow = Omit<ImageQueueRow, "basis" | "rateKey" | "price">;
+
+/** A ToAPIs image row (G10a): typed from its page, with the page and the Save bound it states. */
+export type ToapisImageRow = ComposerRow & {
+	readonly key: Extract<QueueKey<ImageQueueOperation>, { provider: "toapis" }>;
+	readonly page: QueuePage;
+	readonly saveBound: QueueSaveBound;
+};
 
 /** A derived image row with the contract digest the server binds into Review and the claim. */
 export type ContractedImageRow = ReadQueueRow<ImageQueueOperation>;

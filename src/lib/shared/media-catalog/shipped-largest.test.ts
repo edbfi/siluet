@@ -2,7 +2,7 @@
 // (G16, decision 5).
 import { expect, test } from "bun:test";
 import { createSeedreamDraft } from "../image-studio/seedream";
-import { seedreamResolutions } from "../image-studio/seedream-options";
+import { seedreamResolutions, toapisSeedreamResolutions } from "../image-studio/seedream-options";
 import { createZImageDraft, zImageSizes } from "../image-studio/z-image";
 import { offersCell } from "../video-studio/cells";
 import { h3Max } from "../video-studio/h3-max";
@@ -12,8 +12,11 @@ import { largestOffered, tierField } from "./largest-output";
 const enumField = (wire: string, values: readonly string[]) => ({ wire, kind: "enum", values });
 
 test("Seedream 5.5 starts on its largest tier on both providers", () => {
-	const fields = [enumField("resolution", seedreamResolutions)];
-	for (const provider of ["poyo", "toapis"] as const) {
+	for (const [provider, tiers] of [
+		["poyo", seedreamResolutions],
+		["toapis", toapisSeedreamResolutions],
+	] as const) {
+		const fields = [enumField("resolution", tiers)];
 		const { resolution } = createSeedreamDraft(provider).options;
 		expect(largestOffered({ fields }, { resolution })[0]).toEqual({ resolution });
 	}

@@ -7,7 +7,7 @@ import {
 	seedreamOperation,
 	seedreamRoutes,
 } from "../media-catalog/registry";
-import { seedream55Page } from "../media-catalog/toapis/seedream-5.5";
+import { seedream55Formats } from "../media-catalog/toapis/seedream-5.5";
 import {
 	parseReferenceUrl,
 	publicReferenceUrlError,
@@ -17,18 +17,21 @@ import {
 } from "./references";
 
 import {
-	type poyoAspectRatios,
+	poyoAspectRatios,
 	poyoPromptLimits,
 	type SeedreamProvider,
+	type SeedreamRatio,
 	type seedreamBackgrounds,
 	type seedreamResolutions,
 	toapisPixelLimits,
+	toapisPromptMax,
+	type toapisSeedreamResolutions,
 } from "./seedream-options";
 
 export type { SeedreamOperation } from "../media-catalog/registry";
 
 type AspectRatio = (typeof poyoAspectRatios)[number] | "auto";
-type Resolution = (typeof seedreamResolutions)[number];
+type Resolution = (typeof toapisSeedreamResolutions)[number];
 type Background = (typeof seedreamBackgrounds)[number];
 type PixelSize = `${number}x${number}`;
 
@@ -40,7 +43,8 @@ export type SeedreamDraft = {
 	options: {
 		aspectRatio: AspectRatio;
 		resolution: Resolution;
-		sizeMode: "tier" | "pixels";
+		sizeMode: "tier" | "pixels" | "preset" | "resolution";
+		toapisRatio?: SeedreamRatio;
 		width: number | undefined;
 		height: number | undefined;
 		background: Background;
@@ -60,11 +64,18 @@ type CommonReviewInput = {
 
 export type SeedreamReviewInput = CommonReviewInput &
 	(
-		| { provider: "poyo"; model: "seedream-5.5"; aspectRatio: AspectRatio; resolution: Resolution }
+		| {
+				provider: "poyo";
+				model: "seedream-5.5";
+				aspectRatio: AspectRatio;
+				resolution: (typeof seedreamResolutions)[number];
+		  }
 		| {
 				provider: "toapis";
 				model: "doubao-seedream-5-5";
-				size: Resolution | PixelSize;
+				size?: Resolution | PixelSize | SeedreamRatio;
+				resolution?: Resolution;
+				aspectRatio?: SeedreamRatio;
 				watermark: boolean;
 		  }
 	);
@@ -73,7 +84,7 @@ export type SeedreamReviewInput = CommonReviewInput &
 // formats ToAPIs' page documents.
 const formats = {
 	poyo: poyoOutputFormats(seedreamRoutes.poyo.model),
-	toapis: offeredFormats(seedream55Page.outputFormat),
+	toapis: offeredFormats(seedream55Formats),
 };
 
 /** The output formats Seedream offers on a provider, with the one the composer preselects. */
@@ -88,7 +99,7 @@ type DraftErrors = Partial<
 	Record<"provider" | "prompt" | "size" | "outputFormat" | "references", string>
 >;
 type DraftValidation =
-	| { ok: true; input: SeedreamReviewInput; entry: ReleasedImageOperation }
+	| { ok: true; replayOnly?: true; input: SeedreamReviewInput; entry: ReleasedImageOperation }
 	| { ok: false; errors: DraftErrors };
 
 export function createSeedreamDraft(
@@ -102,7 +113,7 @@ export function createSeedreamDraft(
 		references: [],
 		options: {
 			aspectRatio: operation === "edit" ? "auto" : "1:1",
-			resolution: "2K",
+			resolution: provider === "toapis" ? "3K" : "2K",
 			sizeMode: "tier",
 			width: 2048,
 			height: 2048,
@@ -145,6 +156,7 @@ function pixelSize(width: number | undefined, height: number | undefined): Pixel
 export function validateSeedreamDraft(
 	draft: SeedreamDraft,
 	eligibleProviders: readonly SeedreamProvider[] = releasedProviders,
+	allowClaimedPrompt = false,
 ): DraftValidation {
 	const { provider, operation, options } = draft;
 	const entry = provider && seedreamOperation(provider, operation);
@@ -163,6 +175,9 @@ export function validateSeedreamDraft(
 			errors.prompt = `Use ${min}–${max.toLocaleString("en-US")} characters for Poyo.ai.`;
 		}
 	}
+	const overPromptLimit = provider === "toapis" && Array.from(prompt).length > toapisPromptMax;
+	if (overPromptLimit && !allowClaimedPrompt)
+		errors.prompt = `Use up to ${toapisPromptMax.toLocaleString("en-US")} characters for this request.`;
 
 	const references: SeedreamReference[] = [];
 	if (operation === "edit") {
@@ -191,26 +206,60 @@ export function validateSeedreamDraft(
 		errors.size = "Choose a fixed aspect ratio for a new image.";
 	}
 
+	if (
+		provider === "poyo" &&
+		(resolution === "3K" ||
+			options.toapisRatio !== undefined ||
+			!["tier", "pixels"].includes(options.sizeMode))
+	) {
+		errors.size = "Choose a Poyo.ai resolution and aspect ratio.";
+	}
+	const ratio = options.toapisRatio;
+	if (
+		(ratio !== undefined && !poyoAspectRatios.includes(ratio)) ||
+		(options.sizeMode === "pixels" && ratio !== undefined) ||
+		(options.sizeMode === "preset" && ratio === undefined)
+	)
+		errors.size = "Choose a preset ratio or exact dimensions.";
 	const exactSize = provider === "toapis" && options.sizeMode === "pixels";
 	const size = exactSize ? pixelSize(options.width, options.height) : resolution;
 	if (!size) {
 		errors.size =
-			"Use whole dimensions totaling 921,600–4,624,220 pixels with a ratio from 1:16 to 16:1.";
+			"Use whole dimensions totaling 921,600–8,294,400 pixels with a ratio from 1:16 to 16:1.";
 	}
 	if (!size || Object.keys(errors).length) return { ok: false, errors };
 
 	const input = { operation: entry.mode, prompt, references, background, outputFormat };
-	return provider === "poyo"
-		? {
-				ok: true,
-				entry,
-				input: { ...input, provider, model: seedreamRoutes.poyo.model, aspectRatio, resolution },
-			}
-		: {
-				ok: true,
-				entry,
-				input: { ...input, provider, model: seedreamRoutes.toapis.model, size, watermark },
-			};
+	if (provider === "poyo") {
+		if (resolution === "3K") return { ok: false, errors: { size: "Choose a Poyo.ai resolution." } };
+		return {
+			ok: true,
+			entry,
+			input: { ...input, provider, model: seedreamRoutes.poyo.model, aspectRatio, resolution },
+		};
+	}
+	// ToAPIs documents resolution with aspect_ratio for every tier, and size with aspect_ratio
+	// specifically for 3K on the Seedream 5.5 generation page.
+	const framing =
+		options.sizeMode === "resolution" ||
+		(options.sizeMode === "tier" && ratio && resolution !== "3K")
+			? { resolution }
+			: options.sizeMode === "preset"
+				? { size: ratio }
+				: { size };
+	return {
+		ok: true,
+		...(overPromptLimit && { replayOnly: true as const }),
+		entry,
+		input: {
+			...input,
+			provider,
+			model: seedreamRoutes.toapis.model,
+			...framing,
+			...(ratio && options.sizeMode !== "preset" && { aspectRatio: ratio }),
+			watermark,
+		},
+	};
 }
 
 export function buildSeedreamRequest(
@@ -246,7 +295,9 @@ export function buildSeedreamRequest(
 		body: {
 			model,
 			prompt,
-			size: input.size,
+			...(input.size !== undefined && { size: input.size }),
+			...(input.resolution !== undefined && { resolution: input.resolution }),
+			...(input.aspectRatio !== undefined && { aspect_ratio: input.aspectRatio }),
 			disable_nsfw: false,
 			metadata: { ...output, watermark: input.watermark },
 			...references,

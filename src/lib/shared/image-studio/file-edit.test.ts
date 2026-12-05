@@ -73,14 +73,26 @@ test("a derived edit has no ToAPIs alternative, and its disclosure says both pri
 
 test("Review's file answer: the upload limit, the duplicate and the size limit, or null", () => {
 	const options = { fileWord: "file", alternatives: false };
-	expect(fileAnswerMessage(400, { error: "uploads", files: 11 }, options)).toBe(
+	expect(
+		fileAnswerMessage(400, { error: "uploads", files: 11, provider: "poyo", limit: 10 }, options),
+	).toBe(
 		"Poyo.ai takes at most 10 uploaded files in one request. Replace 1 of them with public image links.",
 	);
-	expect(fileAnswerMessage(400, { error: "uploads", files: 16 }, options)).toBe(
+	expect(
+		fileAnswerMessage(400, { error: "uploads", files: 16, provider: "poyo", limit: 10 }, options),
+	).toBe(
 		"Poyo.ai takes at most 10 uploaded files in one request. Replace 6 of them with public image links.",
 	);
+	expect(
+		fileAnswerMessage(400, { error: "uploads", files: 9, provider: "toapis", limit: 8 }, options),
+	).toBe(
+		"ToAPIs allows at most 8 local reference images for this model. Replace 1 with public image links.",
+	);
 	for (const answer of [
-		{ error: "uploads", files: 10 },
+		{ error: "uploads", files: 10, provider: "poyo", limit: 10 },
+		{ error: "uploads", files: 11, provider: "toapis", limit: 16 },
+		{ error: "uploads", files: 11, provider: "other", limit: 10 },
+		{ error: "uploads", files: 11, provider: "poyo" },
 		{ error: "uploads", files: "11" },
 		{ error: "uploads", files: 11.5 },
 		{ error: "uploads" },

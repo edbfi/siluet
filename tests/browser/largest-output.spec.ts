@@ -69,7 +69,7 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 	try {
 		await page.goto(`${studio.origin}/image`);
 		const model = page.getByLabel("Model", { exact: true });
-		await model.selectOption("kling-4.0-image");
+		await model.selectOption("poyo:kling-4.0-image");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("8K");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
@@ -87,7 +87,7 @@ test("Kling Image 4.0 opens at 8K and 1:1, quotes 32 and sends both; gpt-image-2
 		});
 
 		await page.goto(`${studio.origin}/image`);
-		await model.selectOption("gpt-image-2");
+		await model.selectOption("poyo:gpt-image-2");
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("4K");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("16:9");
 		await page.getByLabel("Size", { exact: true }).selectOption("1:1");
@@ -144,7 +144,7 @@ test("Seedance 2 opens at 1080p and 1:1 and quotes 360, its starting frame at 72
 	}
 });
 
-test("ToAPIs Seedream 5.5 opens at 2K with its quote, and ToAPIs Seedance 2.5 at 720p", async ({
+test("ToAPIs Seedream 5.5 opens at 3K with its quote, and ToAPIs Seedance 2.5 at 720p", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
@@ -153,9 +153,9 @@ test("ToAPIs Seedream 5.5 opens at 2K with its quote, and ToAPIs Seedance 2.5 at
 		await page.goto(`${studio.origin}/image`);
 		await page.getByLabel("Model", { exact: true }).selectOption("seedream-5.5");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("2K");
+		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("3K");
 		await expect(page.locator("[data-studio-price]")).toContainText(
-			"Estimated 5.6 ToAPIs credits per request",
+			"Estimated 12.64 ToAPIs credits per request",
 		);
 
 		await page.goto(`${studio.origin}/video`);

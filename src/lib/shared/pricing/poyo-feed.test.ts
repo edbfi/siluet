@@ -6,7 +6,7 @@ import { poyoFeed } from "../../../../tests/fixtures/poyo-feed";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys";
 import { canonicalJson } from "../../server/services/pricing/local-feed";
-import { queueRows } from "../media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import { estimateDerivedPrice } from "./derived-estimate";
 import { estimatePrice, type PriceInput } from "./estimate";
 import {
@@ -443,7 +443,7 @@ describe("G7c's maximum and reference tables", () => {
 			const row = queueRows.find((entry) => entry.rateKey === rateKey);
 			if (!row) throw new Error(`${rateKey} is not a queue row.`);
 			// main's rows bind no price for these keys: only the key and the row's basis.
-			const older = { rateKey, basis: row.basis, fields: [] };
+			const older = { key: row.key, rateKey, basis: row.basis, fields: [] };
 			const basis = {
 				revision: feed.revision,
 				feedSha256: "0".repeat(64),

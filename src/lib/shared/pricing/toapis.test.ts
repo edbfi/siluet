@@ -531,7 +531,7 @@ test.each([0, -1, 1.5, Number.NaN])("a derived quote refuses a request count of 
 });
 
 test("Review states the public, global-site scope and, where ToAPIs says so, the account region", () => {
-	const global = "Public advertised ToAPIs rate, global site.";
+	const global = "When available, estimates use ToAPIs’ advertised global-site rate.";
 	const region =
 		"ToAPIs says this rate depends on your account's pricing region, so yours may differ.";
 	expect(toapisPriceScope("doubao-seedream-5-5")).toEqual([global]);
@@ -557,4 +557,36 @@ test("shipped Seedream 5.5 quotes its 3K tier", () => {
 			now,
 		),
 	).toMatchObject({ status: "known", perRequest: "15.2", referenceImages: { count: 2 } });
+});
+
+test("Seedream 5.5 prices a valid explicit size above 4,624,220 pixels at 3K", () => {
+	const quote = estimatePrice(
+		toapisRates,
+		{
+			...image,
+			operation: "edit",
+			sourceCount: 2,
+			count: 1,
+			options: { size: "3269x1415" },
+		},
+		now,
+	);
+	expect(quote).toMatchObject({
+		status: "known",
+		usd: { perRequest: "0.076" },
+		referenceImages: { count: 2 },
+	});
+});
+
+test.each([
+	{ size: "3268x1415" },
+	{ size: "2881x2880" },
+	{ size: "16001x300" },
+	{ size: "3269x1415", aspect_ratio: "16:9" },
+	{ size: "3269x1415", resolution: "2K" },
+])("Seedream 5.5 leaves an unpriced or invalid pixel size unknown %#", (options) => {
+	expect(estimatePrice(toapisRates, { ...image, options }, now)).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-input",
+	});
 });

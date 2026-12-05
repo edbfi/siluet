@@ -1,7 +1,11 @@
 <script lang="ts">
 import { Tabs } from "@ark-ui/svelte/tabs";
 import { onDestroy, tick } from "svelte";
-import type { DerivedDraft } from "#lib/shared/image-studio/derived.ts";
+import {
+	type DerivedDraft,
+	referenceFileByteLimit,
+	referenceFileShapeError,
+} from "#lib/shared/image-studio/derived.ts";
 import {
 	type DerivedWording,
 	derivedWording,
@@ -11,7 +15,6 @@ import {
 import {
 	answerPositions,
 	fileAnswerMessage,
-	fileByteLimit,
 	fileLimitMessage,
 	fileUploadRoutes,
 	neutralFilename,
@@ -19,11 +22,11 @@ import {
 } from "#lib/shared/image-studio/file-edit.ts";
 import {
 	capitalised,
-	localReferenceCap,
+	localReferenceLimit,
 	referenceCap,
 	type SlotSources,
 	slotLabel,
-	uploadLimitMessage,
+	uploadLimitMessageFor,
 } from "#lib/shared/image-studio/references.ts";
 import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
@@ -40,6 +43,7 @@ import {
 	watchReviewExpiry,
 } from "#lib/shared/image-studio/review-price.ts";
 import type { SeedreamDraft } from "#lib/shared/image-studio/seedream.ts";
+import { seedreamEligibilityNote } from "#lib/shared/image-studio/seedream-options.ts";
 import { type ZImageDraft, zImageDisclosure } from "#lib/shared/image-studio/z-image.ts";
 import type { FilteringEvidence } from "#lib/shared/media-catalog/filtering.ts";
 import type { ImageQueueRow, QueueKey, ReadQueueRow } from "#lib/shared/media-catalog/queue-row.ts";
@@ -120,7 +124,11 @@ const nameOf = (position: number) => slotLabel(position, sources);
 // Every local file the draft holds, counted from the draft itself: the staged copies are empty
 // before they sync and absent with a file that cannot be staged (S:59).
 const localFileTotal = $derived(slots.filter((reference) => reference.kind === "file").length);
-const tooManyLocalFiles = $derived(localFileTotal > localReferenceCap);
+const uploadProvider = $derived(catalogRow?.key.provider ?? provider ?? "poyo");
+const localLimit = $derived(
+	localReferenceLimit(uploadProvider, catalogRow?.references?.localMax ?? referenceCap),
+);
+const tooManyLocalFiles = $derived(localFileTotal > localLimit);
 
 const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
 const tabs = [
@@ -186,16 +194,34 @@ const filtering = $derived(
 );
 const unavailable = $derived.by(() => {
 	// More local files than one request uploads: no Review, no Queue, whatever else holds.
-	if (tooManyLocalFiles) return uploadLimitMessage(localFileTotal - localReferenceCap);
+	if (tooManyLocalFiles)
+		return uploadLimitMessageFor(uploadProvider, localFileTotal - localLimit, localLimit);
 	if (!connected && (modelId === zImageModel.id || catalogRow))
-		return "Connect Poyo.ai in Settings to queue.";
+		return `Connect ${providerName ?? "Poyo.ai"} in Settings to queue.`;
 	if (filtering?.unavailable) return filtering.unavailable;
 	if (isEdit && duplicateWarning) return duplicateWarning;
 	if (localFiles) {
 		if (!connected) return "Connect Poyo.ai or ToAPIs in Settings to queue.";
 		if (count !== 1 || retryLimit !== 0)
 			return "Local-file Queue supports one request and zero additional attempts.";
-		if (fileStages) return null;
+		if (fileStages) {
+			const references = catalogRow?.references;
+			if (!references?.file) return null;
+			const limit = referenceFileByteLimit(uploadProvider, references);
+			for (const { position, copy } of localFiles) {
+				const size = copy.stage?.size ?? 0;
+				if (size > limit)
+					return fileLimitMessage(
+						{ provider: uploadProvider, size, limit, position },
+						copy.cleaned ? "cleaned copy" : "file",
+						false,
+						sources,
+					);
+				const problem = copy.shape && referenceFileShapeError(references, copy.shape);
+				if (problem) return `${capitalised(nameOf(position))} ${problem}. Choose another image.`;
+			}
+			return null;
+		}
 		const waiting = localFiles.find(({ copy }) => !copy.stage);
 		const status = waiting?.copy.status;
 		if (fileCount === 1) return status || "Preparing the attached file…";
@@ -409,6 +435,7 @@ function applyTerms(input: QueueInput, terms: ReviewTerms) {
 			(!!edit &&
 				filled(edit.disclosure) &&
 				[edit.order, edit.limit].every((text) => typeof text === "string" && text.trim()) &&
+				(!bound?.edit?.fileLimits || filled(edit.fileLimits)) &&
 				// A second-role edit also carries its guides' order caveat.
 				(!catalogRow.guides || (typeof edit.guides === "string" && !!edit.guides.trim())) &&
 				(!input.files || filled(terms.editDisclosure)));
@@ -757,6 +784,27 @@ $effect(() => {
 });
 </script>
 
+{#snippet inventoryStatus()}
+	{#if access.line}
+		<span id={`${headingId}-access`}>{access.line}</span>
+		<button
+			type="button"
+			class={styles.inlineAction}
+			disabled={checking || !!pending}
+			aria-label={checking ? "Checking: ToAPIs model access" : "Check again: ToAPIs model access"}
+			aria-describedby={`${headingId}-access`}
+			onclick={checkAgain}
+		>
+			{checking ? "Checking…" : "Check again"}
+		</button>
+		{#if checkMessage}
+			<span class={styles.warning} role="alert">{checkMessage}</span>
+		{/if}
+	{:else}
+		Review the request to check this key's access to the model.
+	{/if}
+{/snippet}
+
 {#snippet rateDates(sourceDate: string, expiresAt: string)}
 	<p class={styles.note}>
 		{selectedProvider === "toapis" ? "Feed collected" : "Rates dated"}
@@ -799,6 +847,12 @@ $effect(() => {
 						<dt class={styles.term}>Route evidence</dt>
 						<dd class={styles.detail} data-studio-route-evidence>
 							<p>{wording.access}</p>
+							{#each wording.d4Notes ?? [] as note (note)}
+								<p>{note}</p>
+							{/each}
+							{#if connected && selectedProvider === "toapis"}
+								{@render inventoryStatus()}
+							{/if}
 							{#if filtering?.declaredField}
 								<p>The model contract declares <code>{filtering.declaredField}: false</code>.</p>
 							{/if}
@@ -817,25 +871,8 @@ $effect(() => {
 						<dd class={styles.detail}>
 							{#if entry.key.provider === "poyo"}
 								The balance check accepted this key. Access to this model is unconfirmed.
-							{:else if access.line}
-								<span id={`${headingId}-access`}>{access.line}</span>
-								<button
-									type="button"
-									class={styles.inlineAction}
-									disabled={checking || !!pending}
-									aria-label={checking
-										? "Checking: ToAPIs model access"
-										: "Check again: ToAPIs model access"}
-									aria-describedby={`${headingId}-access`}
-									onclick={checkAgain}
-								>
-									{checking ? "Checking…" : "Check again"}
-								</button>
-								{#if checkMessage}
-									<span class={styles.warning} role="alert">{checkMessage}</span>
-								{/if}
 							{:else}
-								Review the request to check this key's access to the model.
+								{@render inventoryStatus()}
 							{/if}
 							{#if filtering?.declaredField}
 								The model contract declares <code>{filtering.declaredField}: false</code>.
@@ -879,6 +916,9 @@ $effect(() => {
 							{#if wording.edit.guides}
 								<p class={styles.note} data-studio-guides-order>{wording.edit.guides}</p>
 							{/if}
+							{#each wording.edit.fileLimits ?? [] as line (line)}
+								<p class={styles.note} data-studio-reference-file-limit>{line}</p>
+							{/each}
 						{/if}
 						{#if isEdit && selectedProvider && "aspectRatio" in draft.options}
 							<ImageReferenceGuidance
@@ -888,6 +928,18 @@ $effect(() => {
 						{/if}
 					</dd>
 				</div>
+				{#if wording?.promptNote}
+					<div class={styles.fact}>
+						<dt class={styles.term}>Prompt limit</dt>
+						<dd class={styles.detail}>{wording.promptNote}</dd>
+					</div>
+				{/if}
+				{#if review?.framing}
+					<div class={styles.fact}>
+						<dt class={styles.term}>Framing</dt>
+						<dd class={styles.detail}>{review.framing}</dd>
+					</div>
+				{/if}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Expected type</dt>
 					<dd class={styles.detail} data-studio-expected-type>
@@ -913,6 +965,9 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Price</dt>
 					<dd class={styles.detail} data-studio-price aria-live="polite">
+						{#each wording?.priceNotes ?? [] as note (note)}
+							<p class={styles.note}>{note}</p>
+						{/each}
 						{#if wording?.tier}
 							<p data-studio-billed-tier>{wording.tier}</p>
 						{/if}
@@ -925,13 +980,16 @@ $effect(() => {
 								covers the edit.
 							</p>
 						{/if}
-						{#if selectedProvider === "toapis"}
+						{#if !catalogRow && selectedProvider === "toapis"}
 							<span class={styles.note}>Standard-route pricing</span>
 						{/if}
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
 							{#if quote.unit === "toapis_credit"}
-								<p>Standard-route estimate ${quote.usd.perRequest} USD.</p>
+								<p>
+									{catalogRow ? "Estimated" : "Standard-route estimate"} ${quote.usd.perRequest}
+									USD.
+								</p>
 								{#if quote.referenceImages}
 									<p>{reviewReferenceCharge(quote.referenceImages)}</p>
 								{/if}
@@ -1059,8 +1117,8 @@ $effect(() => {
 							<p>
 								Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
 								{stage.size.toLocaleString("en-US")} bytes (limit
-								{fileByteLimit[provider].toLocaleString("en-US")}) · default storage path and
-								purpose
+								{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
+								· default storage path and purpose
 							</p>
 						{/each}
 						<p>Edit</p>
@@ -1083,10 +1141,11 @@ $effect(() => {
 		</Tabs.Content>
 	</Tabs.Root>
 
-	{#if selectedProvider === "toapis"}
+	{#if !catalogRow && selectedProvider === "toapis"}
 		<p class={styles.note}>
 			ToAPIs may use a fallback for eligible accounts and regions. Fallback pricing is unknown.
 		</p>
+		<p class={styles.note}>{seedreamEligibilityNote}</p>
 	{/if}
 	{#if acknowledgement && current && tabValue === "review"}
 		<label class={styles.consent} for={`${headingId}-acknowledgement`}>
@@ -1115,7 +1174,7 @@ $effect(() => {
 					: "I accept the unknown total cost of the uploads and edit, the provider access and retention terms above, and that uploaded copies may stay accessible even if the edit never runs."
 				: count > 1 || retryLimit > 0
 					? "I accept unknown costs for this batch, including authorized retries and any applicable fallback."
-					: selectedProvider !== "toapis"
+					: catalogRow || selectedProvider !== "toapis"
 						? "I accept the unknown cost of this request."
 						: current.quote.status === "known"
 							? "I accept the unknown cost if ToAPIs uses a fallback."

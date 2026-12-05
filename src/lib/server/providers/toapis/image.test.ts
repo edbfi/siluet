@@ -204,3 +204,36 @@ test("a ToAPIs image status 429 is limited; other temporary failures are not", a
 		expect(observed).not.toHaveProperty("limited");
 	}
 });
+
+test("ToAPIs holds multiple completed images and keeps a failed image's settlement", async () => {
+	const status = (result: object) =>
+		createToapisImage(async () =>
+			Response.json({
+				id: taskId,
+				status: "completed",
+				result,
+				expires_at: 1700000000,
+				billing: { status: "settled", credits: "2", cost_usd: "0.01" },
+			}),
+		).status(key, taskId);
+	const url = "https://cdn.example.org/test.png";
+	expect(await status({ data: [{ url }, { url }] })).toMatchObject({
+		state: "completed",
+		multipleImageResult: true,
+		resultUrl: null,
+		expiresAt: 1700000000000,
+	});
+	const empty = await status({
+		data: [],
+		failed_images: [{ image_index: 0, error: "private diagnostic" }],
+	});
+	expect(empty).toMatchObject({
+		state: "failed",
+		failureReason: null,
+		resultUrl: null,
+		expiresAt: null,
+		billing: { status: "settled", credits: "2", usd: "0.01" },
+	});
+	expect(JSON.stringify(empty)).not.toContain("private diagnostic");
+	expect(await status({ data: [] })).toMatchObject({ state: "completed", resultUrl: null });
+});

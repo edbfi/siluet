@@ -113,12 +113,12 @@ export function undocumentedTierValues(
 	domain: Domain,
 	operation: string,
 ) {
-	if (
-		row.media !== "image" ||
-		!(undocumentedTiers.fields as readonly string[]).includes(option.field)
-	)
+	// A ToAPIs `metadata.resolution` is a resolution tier, and its tiers match in any case (G10a D2).
+	const field = option.field.replace(/^metadata\./, "");
+	if (row.media !== "image" || !(undocumentedTiers.fields as readonly string[]).includes(field))
 		return [];
 	const documented = (value: Json) =>
+		option.documentedTiers?.includes(value) ||
 		documentedTiers.some(
 			(tier) =>
 				tier.model === row.model &&
@@ -127,9 +127,12 @@ export function undocumentedTierValues(
 				tier.value === value &&
 				tier.schemaSha256 === row.catalog,
 		);
-	return (domain.values ?? []).filter(
-		(value) => (undocumentedTiers.values as readonly Json[]).includes(value) && !documented(value),
-	);
+	const tier = (value: Json) =>
+		typeof value === "string" &&
+		(undocumentedTiers.values as readonly string[]).some(
+			(listed) => listed.toLowerCase() === value.toLowerCase(),
+		);
+	return (domain.values ?? []).filter((value) => tier(value) && !documented(value));
 }
 
 /**

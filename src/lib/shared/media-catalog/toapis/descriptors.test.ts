@@ -1,0 +1,202 @@
+import { expect, test } from "bun:test";
+import ledger from "../../../../../docs/media-catalog.v1.json";
+import type { ToapisPage } from "./descriptor";
+import {
+	toapisAdmittedPages,
+	toapisDescriptorPages,
+	toapisPages,
+	toapisStubPages,
+} from "./descriptors";
+import { routeEvidenced } from "./status-route";
+
+const base = "https://docs.toapis.com/docs/en/api-reference/images/";
+const linkLine =
+	"The `id` in the submit response is the task ID. Use the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) to get the status and the final image.";
+const retired = (id: string, page: string, official: string, standard: string) =>
+	`**Deprecation Notice:** \`${id}\` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/${page}-official/generation) (\`${official}\`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/${page}/generation) (\`${standard}\`).`;
+const q2 = {
+	state: "unknown" as const,
+	question: 2,
+	reason: "the page neither names nor links the image status route",
+};
+const unsupported = (quote: string) =>
+	Object.fromEntries(
+		["text-to-image", "reference-image-edit"].map((operation) => [
+			operation,
+			{ state: "unsupported" as const, line: 13, quote, observedOn: "2026-12-04" },
+		]),
+	);
+
+// Each stub's URL, digest, status-route lines and verdicts, checked one page at a time against
+// the 2026-12-04 copies.
+const expected: Record<string, Omit<ToapisPage, "accessed">> = {
+	"gpt-image-2": {
+		url: `${base}gpt-image-2/generation`,
+		markdownSha256: "ffee0704287b559d351c3c0940d57e9cdc91a026bd6866157a0881c65f7a8f12",
+		models: ["gpt-image-2"],
+		status: { names: [], links: [] },
+		verdicts: { "text-to-image": q2 },
+	},
+	"gpt-image-2-official": {
+		url: `${base}gpt-image-2/official`,
+		markdownSha256: "4f279094ce47ea198b9d07e4d6686d548c62c33b6e61c82028478a42e5170084",
+		models: ["gpt-image-2-official"],
+		status: { names: [], links: [] },
+		verdicts: { "text-to-image": q2 },
+	},
+	"gpt-image-2-vip": {
+		url: `${base}gpt-image-2-vip/generation`,
+		markdownSha256: "107eeff9e0a627bb5b3844f11f26572f73f363c716dfd6d9d47739d445a98ab7",
+		models: ["gpt-image-2-vip"],
+		status: { names: [], links: [] },
+		verdicts: { "text-to-image": q2 },
+	},
+	"gpt-4o-image": {
+		url: `${base}gpt-4o/generation`,
+		markdownSha256: "c9144dad7cc7291e6fc160b0cf68a3654e5c5a4c0cf9db942b06c6188c75d129",
+		models: ["gpt-4o-image"],
+		status: { names: [], links: [] },
+		verdicts: { "text-to-image": q2 },
+	},
+	"flux-kontext-max": {
+		url: `${base}flux-kontext/generation`,
+		markdownSha256: "594b359c80cd7ad01056c816d924e6ffff084a7cfcd37da18cfe220aca446c25",
+		models: ["flux-kontext-max", "flux-kontext-pro"],
+		status: {
+			names: [],
+			links: [
+				{
+					line: 209,
+					quote:
+						"Image generation is an async task. After submission, a task ID is returned. Use the [Get Image Task Status](/docs/en/api-reference/tasks/image-status) endpoint to query generation progress and results.",
+				},
+			],
+		},
+		verdicts: {
+			"text-to-image": {
+				state: "unknown" as const,
+				question: "documented one output" as const,
+				reason: "one output not stated: “Maximum 1 image” (line 78) limits the input images",
+			},
+		},
+	},
+	"kling-image-4.0-long": {
+		url: `${base}kling-image-4.0-long/generation`,
+		markdownSha256: "20883e6da6a939fcd93292977ea9286382a2531931043cf8c1f2607c99dbf9e0",
+		models: ["kling-image-4.0-long"],
+		status: {
+			names: [{ line: 100, quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\' }],
+			links: [
+				{
+					line: 97,
+					quote:
+						"Use the returned `id` and the same API key to [query the image task](/docs/en/api-reference/tasks/image-status). Keep polling while the status is `queued` or `in_progress`. On `completed`, read the image URL from `result.data[0].url`. On `failed`, check `error`.",
+				},
+			],
+		},
+		verdicts: {
+			"text-to-webpage-image": {
+				state: "unknown" as const,
+				question: "documented output bound" as const,
+				reason: "output size not documented; `n` is fixed at `1` (line 59)",
+			},
+		},
+	},
+	"gemini-3-pro-image-preview-vip": {
+		url: `${base}gemini-3-pro-image-vip/generation`,
+		markdownSha256: "82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f",
+		models: ["gemini-3-pro-image-preview-vip"],
+		status: { names: [], links: [{ line: 119, quote: linkLine }] },
+		verdicts: unsupported(
+			retired(
+				"gemini-3-pro-image-preview-vip",
+				"gemini-3-pro-image",
+				"gemini-3-pro-image-official",
+				"gemini-3-pro-image-preview",
+			),
+		),
+	},
+	"gemini-3.1-flash-image-preview-vip": {
+		url: `${base}gemini-3.1-flash-vip/generation`,
+		markdownSha256: "5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b",
+		models: ["gemini-3.1-flash-image-preview-vip"],
+		status: { names: [], links: [{ line: 121, quote: linkLine }] },
+		verdicts: unsupported(
+			retired(
+				"gemini-3.1-flash-image-preview-vip",
+				"gemini-3.1-flash",
+				"gemini-3.1-flash-image-official",
+				"gemini-3.1-flash-image-preview",
+			),
+		),
+	},
+};
+
+for (const [model, page] of Object.entries(expected))
+	test(`the ${model} stub records its page, digest, status route and verdicts`, () => {
+		const stub = toapisStubPages.find((candidate) => candidate.models.includes(model));
+		expect(stub?.url).toBe(page.url);
+		expect(stub?.accessed).toBe("2026-12-04");
+		expect(stub?.markdownSha256).toBe(page.markdownSha256);
+		expect(stub?.models).toEqual(page.models);
+		expect(stub?.status).toEqual(page.status);
+		expect(stub?.verdicts).toEqual(page.verdicts);
+	});
+
+test("question 2 holds exactly the stubs that neither name nor link the status route", () => {
+	expect(toapisStubPages).toHaveLength(8);
+	for (const page of toapisPages)
+		expect(
+			Object.values(page.verdicts ?? {}).some(
+				(verdict) => verdict.state === "unknown" && verdict.question === 2,
+			),
+		).toBe(!routeEvidenced(page.status));
+});
+
+test("each descriptor's page is the ledger's source for its IDs and their operations", () => {
+	const sources = ledger.providers.toapis.sources as Record<string, string>;
+	const rowOf = (model: string) =>
+		ledger.providers.toapis.rows.find((candidate) => candidate.ids.includes(model));
+	for (const page of toapisDescriptorPages)
+		for (const model of page.models) {
+			expect(rowOf(model)?.contract).toBe("documented");
+			expect(rowOf(model)?.sources.map((source) => sources[source])).toContain(page.url);
+		}
+	for (const page of toapisStubPages)
+		for (const operation of Object.keys(page.verdicts ?? {}))
+			for (const model of page.models) expect(rowOf(model)?.operations).toContain(operation);
+});
+
+test("drift watches each stub's page beside Seedream 5.5's", () => {
+	expect(toapisDescriptorPages.map((page) => page.url)).toEqual([
+		`${base}seedream-5.5/generation`,
+		...toapisPages.map((page) => page.url),
+	]);
+});
+
+test("the 22 admitted pages type 32 IDs, each naming or linking the route and stating one output", () => {
+	expect(toapisAdmittedPages).toHaveLength(22);
+	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(32);
+	for (const page of toapisAdmittedPages) {
+		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
+		expect(page.verdicts).toBeUndefined();
+		expect(page.accessed).toBe("2026-12-04");
+		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
+		expect(page.origin.quote).toContain("POST https://toapis.com/v1/images/generations");
+		// Every quote names its line, and each field is quoted.
+		const quotes = [
+			page.origin,
+			page.oneOutput,
+			...(page.d4.state === "declared" ? [page.d4.quote] : []),
+			...(page.saveBound.mode === "pixels" ? [page.saveBound.quote] : []),
+			...page.fields.map((field) => field.quote),
+			...page.combinations.map((combination) => combination.quote),
+			...page.recorded.map((field) => field.quote),
+		];
+		for (const { line, quote } of quotes) {
+			expect(line).toBeGreaterThan(0);
+			expect(quote.trim()).toBe(quote);
+			expect(quote.length).toBeGreaterThan(0);
+		}
+	}
+});

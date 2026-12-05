@@ -11,6 +11,7 @@ export type ImageContracts = (key: QueueKey) => string | undefined;
 
 /** The current contract digest of an image row's exact key, or undefined when none is eligible. */
 export const imageContract: ImageContracts = (key) => {
+	if (key.provider !== "poyo") return undefined;
 	const id = `${key.model} ${key.operation}`;
 	return Object.hasOwn(digests, id) ? digests[id] : undefined;
 };

@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { pickerRows } from "../../src/lib/shared/media-catalog/picker";
+import { pickerRows, pickerToken, poyoPickerRows } from "../../src/lib/shared/media-catalog/picker";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { localFilenameMarker, markedFile } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -10,16 +10,27 @@ import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-const rows = pickerRows;
+const rows = poyoPickerRows;
+// An image row's value is its `provider:model` token; the video picker keeps bare IDs.
+const value = (row: (typeof rows)[number]) =>
+	row.media === "image" ? pickerToken(row) : row.model;
 // A row with no operation that can Queue is Review-only.
 const expected = (media: string) =>
 	rows
 		.filter((row) => row.media === media && !row.queue?.length)
-		.map((row) => ({ value: row.model, text: `${row.model} (Review only: ${row.reason})` }));
+		.map((row) => ({ value: value(row), text: `${row.model} (Review only: ${row.reason})` }));
 // Derived image rows with an operation that can Queue get their own group.
 const queueable = rows
 	.filter((row) => row.media === "image" && row.queue?.length)
-	.map((row) => ({ value: row.model, text: row.model, disabled: false }));
+	.map((row) => ({ value: pickerToken(row), text: row.model, disabled: false }));
+// ToAPIs' image rows are Review-only in their own group until G10a-2 queues them.
+const toapisRows = pickerRows
+	.filter((row) => row.provider === "toapis" && !row.queue?.length)
+	.map((row) => ({
+		value: pickerToken(row),
+		text: `${row.model} (Review only: ${row.reason})`,
+		disabled: false,
+	}));
 
 /** Each option in a family group, as the picker lists it. */
 function listed(picker: Locator, family: string) {
@@ -80,13 +91,20 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		expect(imageRows.length).toBeGreaterThan(30);
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
+		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
+		expect(toapisRows).toHaveLength(6);
+		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
+			pickerRows
+				.filter((row) => row.provider === "toapis" && row.queue?.length)
+				.map((row) => ({ value: pickerToken(row), text: row.model, disabled: false })),
+		);
 		await expect(model.locator("option").first()).toHaveText("Seedream 5.5");
 		await expect(model).toHaveValue("seedream-5.5");
 		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
 		await prompt.fill("Fog over a quiet harbour");
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeVisible();
 
-		await model.selectOption("flux-2-pro");
+		await model.selectOption("poyo:flux-2-pro");
 		const review = page.getByRole("region", { name: "Review request" });
 		await expect(review.getByRole("status")).toHaveText(
 			"Review only. Poyo.ai does not document that it returns one image. Siluet sends nothing for this model.",
@@ -101,15 +119,48 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(page.getByRole("button", { name: "Review request" })).toHaveCount(0);
 		await expect(prompt).toHaveCount(0);
 		// A closed-absent row whose page is silent on its output count stays Review-only (G6).
-		await model.selectOption("nano-banana-2.1");
+		await model.selectOption("poyo:nano-banana-2.1");
 		await expect(review.getByRole("status")).toHaveText(
 			"Review only. Poyo.ai does not document that it returns one image. Siluet sends nothing for this model.",
 		);
 		// Format names keep their capitals.
-		await model.selectOption("ideogram-vector-1.0/text-to-vector");
+		await model.selectOption("poyo:ideogram-vector-1.0/text-to-vector");
 		await expect(review.getByRole("definition").last()).toHaveText(
 			"Text to SVG, Reference guided text to SVG",
 		);
+
+		// The same ID on both providers: picking ToAPIs H3 while Poyo.ai H3 is open switches rows.
+		await model.selectOption("poyo:minimax-h3-image");
+		await expect(prompt).toHaveValue("Fog over a quiet harbour");
+		await expect(page.getByText("Poyo.ai image", { exact: true })).toBeVisible();
+		await model.selectOption("toapis:minimax-h3-image");
+		await expect(prompt).toHaveValue("Fog over a quiet harbour");
+		await expect(review.getByRole("definition").first()).toHaveText("ToAPIs");
+		await model.selectOption("toapis:gpt-4o-image");
+		await expect(review.getByRole("status")).toHaveText(
+			"Review only. ToAPIs does not say where to check this image's status. Siluet sends nothing for this model.",
+		);
+		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
+		expect(fixture.requests).toHaveLength(providerCalls);
+		await model.selectOption("toapis:flux-kontext-max");
+		await expect(review.getByRole("status")).toHaveText(
+			"Review only. ToAPIs does not document that it returns one image. Siluet sends nothing for this model.",
+		);
+		await expect(page.getByText("ToAPIs image", { exact: true })).toBeVisible();
+		await expect(review.getByRole("definition").first()).toHaveText("ToAPIs");
+		await expect(review.getByRole("definition").nth(1)).toHaveText("flux-kontext-max");
+		await expect(prompt).toHaveCount(0);
+		// Its Settings link names ToAPIs and opens ToAPIs' section by keyboard.
+		const settings = review.getByRole("link", { name: "ToAPIs connection in Settings" });
+		await expect(settings).toHaveAttribute("href", "/settings/providers?provider=toapis");
+		await settings.focus();
+		await expect(settings).toBeFocused();
+		await page.keyboard.press("Enter");
+		await page.waitForURL(/\/settings\/providers\?provider=toapis$/);
+		await page.goBack();
+		await page.waitForURL(/\/image$/);
+		await model.selectOption("poyo:minimax-h3-image");
+		await expect(page.getByText("Poyo.ai image", { exact: true })).toBeVisible();
 
 		await model.selectOption("seedream-5.5");
 		await expect(prompt).toHaveValue("Fog over a quiet harbour");
@@ -261,7 +312,7 @@ test("a lost Queue keeps its Retry across a Review-only row, and the Model picke
 		await expect(status).toContainText("Queue confirmation is unavailable");
 		await expect(model).toBeEnabled();
 
-		await model.selectOption("flux-2-pro");
+		await model.selectOption("poyo:flux-2-pro");
 		await expect(review.getByRole("status")).toContainText("Review only.");
 		await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
 		await model.selectOption("seedream-5.5");
@@ -291,7 +342,7 @@ test("a local reference file survives a Review-only round trip, even while Silue
 		});
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Checking file…/);
-		await model.selectOption("flux-2-pro");
+		await model.selectOption("poyo:flux-2-pro");
 		await expect(file).toBeHidden();
 		await model.selectOption("seedream-5.5");
 		await page.evaluate(() => (window as unknown as { releaseDecode: () => void }).releaseDecode());
@@ -299,7 +350,7 @@ test("a local reference file survives a Review-only round trip, even while Silue
 		await expect(file).toHaveAccessibleDescription(new RegExp(`${localFilenameMarker}\\.png`));
 
 		// Once checked, the file stays attached across another round trip.
-		await model.selectOption("flux-2-pro");
+		await model.selectOption("poyo:flux-2-pro");
 		await model.selectOption("seedream-5.5");
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await inspect.press("Enter");

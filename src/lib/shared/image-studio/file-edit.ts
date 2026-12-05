@@ -6,9 +6,10 @@ import {
 	labelInSentence,
 	labelList,
 	localReferenceCap,
+	maxReferenceSlots,
 	type SlotSources,
 	takesArticle,
-	uploadLimitMessage,
+	uploadLimitMessageFor,
 } from "./references";
 import { type SeedreamProvider, seedreamProviderNames } from "./seedream-options";
 
@@ -89,11 +90,22 @@ export function fileAnswerMessage(
 ): string | null {
 	if (status === 413) return fileLimitMessage(answer, fileWord, alternatives, sources);
 	if (status !== 400 || !answer || typeof answer !== "object") return null;
-	const { error, files } = answer as Record<string, unknown>;
+	const { error, files, provider, limit } = answer as Record<string, unknown>;
 	if (error === "duplicate") return duplicateMessage(answerPositions(answer), sources);
-	if (error === "uploads" && Number.isSafeInteger(files) && (files as number) > localReferenceCap)
-		return uploadLimitMessage((files as number) - localReferenceCap);
-	return null;
+	if (
+		error !== "uploads" ||
+		(provider !== "poyo" && provider !== "toapis") ||
+		typeof files !== "number" ||
+		!Number.isSafeInteger(files) ||
+		typeof limit !== "number" ||
+		!Number.isSafeInteger(limit) ||
+		limit < 1 ||
+		limit > maxReferenceSlots ||
+		(provider === "poyo" && limit !== localReferenceCap) ||
+		files <= limit
+	)
+		return null;
+	return uploadLimitMessageFor(provider, files - limit, limit);
 }
 
 /** Shown only with an original whose file declares a rotation (D10). */

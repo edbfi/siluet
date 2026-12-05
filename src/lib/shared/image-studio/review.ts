@@ -2,6 +2,7 @@ import { expectedImageType } from "../media-catalog/formats";
 import type { PricingProvider } from "../pricing/feeds";
 import type { ReviewPricingInput } from "./review-price";
 import type { SeedreamOperation } from "./seedream";
+import { seedream3kSquareDefault } from "./seedream-options";
 
 export type ReviewOperation = SeedreamOperation;
 
@@ -146,9 +147,16 @@ export function createImageReview(
 	return {
 		pricing,
 		sources,
+		framing:
+			provider === "toapis" &&
+			model === "doubao-seedream-5-5" &&
+			options.size === "3K" &&
+			options.aspect_ratio === undefined
+				? seedream3kSquareDefault
+				: undefined,
 		outgoing: { method: request.method, url: request.url, body },
 		/** The type Gallery expects to verify, or null when the provider chooses it. */
-		expected: expectedImageType(outputFormat),
+		expected: expectedImageType(outputFormat, { provider, model }),
 	};
 }
 

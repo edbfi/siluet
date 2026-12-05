@@ -76,7 +76,7 @@ test("a closed-absent row composes its optional fields and resets, quotes at mos
 	page.setDefaultTimeout(12_000);
 	await withConnectedStudio(page, async (_origin, submitted) => {
 		const model = page.getByLabel("Model", { exact: true });
-		await model.selectOption("gpt-image-2.6-flare");
+		await model.selectOption("poyo:gpt-image-2.6-flare");
 		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
 		await prompt.fill("A lighthouse at dusk");
 		// Documented preselects, never values[0] by accident.
@@ -162,7 +162,7 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 	page.setDefaultTimeout(12_000);
 	await withConnectedStudio(page, async () => {
 		const model = page.getByLabel("Model", { exact: true });
-		await model.selectOption("ideogram-v4.6");
+		await model.selectOption("poyo:ideogram-v4.6");
 		const background = page.getByLabel("Background (optional)", { exact: true });
 		await expect(background).toHaveValue("");
 		await expect(background.locator("option").first()).toHaveText("Model default");
@@ -170,7 +170,7 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 			page.getByText("Leave it empty for the model default: the model chooses the background."),
 		).toBeVisible();
 
-		await model.selectOption("mai-image-2.7");
+		await model.selectOption("poyo:mai-image-2.7");
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 		const size = page.getByLabel("Size (optional)", { exact: true });
 		await expect(size).toHaveValue("");
@@ -192,12 +192,12 @@ test("optional enums start on Model default, and a MAI 2.7 edit states the size 
 			"Size left out: the output follows the aspect ratio of the first reference image at about 1 megapixel.",
 		);
 		// MAI 2.6 edits drop size and resolution: "Ignored when image_urls is provided".
-		await model.selectOption("mai-image-2.6");
+		await model.selectOption("poyo:mai-image-2.6");
 		await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveCount(0);
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveCount(0);
 		// An Ideogram edit keeps one source image slot, and its reference images in their own group.
-		await model.selectOption("ideogram-v4.6-edit");
+		await model.selectOption("poyo:ideogram-v4.6-edit");
 		await expect(page.getByRole("group", { name: "Source image", exact: true })).toBeVisible();
 		await expect(page.getByLabel("Source image", { exact: true })).toBeVisible();
 		await expect(
@@ -247,7 +247,7 @@ test("mai-image-2.7 asks for the acknowledgement and the consent, queues a custo
 		expect(connected.ok()).toBe(true);
 
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("mai-image-2.7");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:mai-image-2.7");
 		const prompt = "A tidal pool at low tide, seen from above";
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await page.getByLabel("Size", { exact: true }).selectOption("custom");
@@ -332,7 +332,7 @@ test("gpt-image-2's composer: a valid custom size disables 1K and resets it to 2
 	test.setTimeout(60_000);
 	page.setDefaultTimeout(12_000);
 	await withConnectedStudio(page, async () => {
-		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-2");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:gpt-image-2");
 		const size = page.getByLabel("Size", { exact: true });
 		const resolution = page.getByLabel("Resolution", { exact: true });
 		const typed = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });

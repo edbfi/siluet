@@ -17,9 +17,13 @@
 			"!!src/lib/shared/media-catalog/poyo-formats.json",
 			"!!src/lib/shared/media-catalog/poyo-queue.json",
 			"!!src/lib/shared/media-catalog/poyo-video-queue.json",
+			"!!src/lib/shared/media-catalog/toapis-picker.json",
+			"!!src/lib/shared/media-catalog/toapis-queue.json",
 			"!!src/lib/server/providers/poyo/image-contracts.json",
 			"!!src/lib/server/providers/poyo/queue-schemas.json",
-			"!!src/lib/server/providers/poyo/video-queue.json"
+			"!!src/lib/server/providers/poyo/video-queue.json",
+			"!!src/lib/server/providers/toapis/image-contracts.json",
+			"!!src/lib/server/providers/toapis/queue-schemas.json"
 		]
 	},
 	"formatter": { "enabled": true, "lineWidth": 100 },

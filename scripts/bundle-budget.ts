@@ -144,12 +144,31 @@ import type { Plugin } from "vite";
  * budget fell to 623 KiB. `poyo-picker.json` then tabled its reasons and operation lists (about
  * 16 KB, was 32 KB): 619,912 bytes the same day, and the budget fell to 608 KiB. A new browser
  * projection uses the same format from its first commit.
+ * G10a's ToAPIs picker rows (38 Review-only image IDs, with their provider and media shared and
+ * their operations and reasons tabled, about 2.9 KB), Poyo.ai's picker stating its provider once,
+ * and one picker group set per provider measured 624,144 bytes on 2026-12-04, 1,552 over it. The
+ * picker reads each field the rows ship (provider and media group them, and Review-only names the
+ * operations and the reason), so nothing was left to trim, and the budget rose to 612 KiB.
+ * G10a's fields left out by mode (the shared draft logic that omits, restores and announces a
+ * field a mode refuses outright, and the typed W:H ratio check) measured 626,183 bytes the same
+ * day, 505 under it. The composer runs every line of it on each choice, and ToAPIs' rows and
+ * descriptors stay on the server, so nothing was left to trim, and the budget rose to 614 KiB.
+ * The 32 compact ToAPIs composer rows, controls and provider review paths measured 645,763
+ * bytes on 2026-12-05. Schema and contract data stay server-side; this allows 633 KiB.
+ * G10b adds 32 reference-edit rows. The compact projection shares fields and page evidence
+ * across text and edits, tables reference limits, and keeps unread page URLs in the descriptors.
+ * The 40 client JS/CSS assets measured 660,554 bytes (223,791 bytes summed after gzip) on
+ * 2026-12-05, so the budget rose to 648 KiB. After integrating #115, the same 40 assets measured
+ * 660,540 bytes. The review corrections added the Seedream framing and keyboard behavior,
+ * Gemini’s grounding billing terms and provider-specific upload refusal copy. They measured
+ * 661,900 bytes (224,185 bytes summed after gzip). The browser reads the grounding terms without
+ * the page quotes or source records. The budget rose to 649 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 608 * 1024;
+export const clientBudgetBytes = 649 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
@@ -163,10 +182,23 @@ const serverOnly = [
 	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
 	"src/lib/server/providers/poyo/video-queue.json",
+	"src/lib/server/providers/toapis/image-contracts.json",
+	"src/lib/server/providers/toapis/queue-schemas.json",
 	"src/lib/shared/media-catalog/follow-notes.ts",
 	"src/lib/shared/media-catalog/reference-notes.ts",
 	"src/lib/shared/media-catalog/rules.ts",
 ];
+
+/**
+ * ToAPIs' page descriptors, their registry and rules (G10a D2): every module in `toapis/` but
+ * released Seedream 5.5's, which the shipped composer reads for its formats.
+ */
+const toapisDescriptor =
+	/(src\/lib\/shared\/media-catalog\/toapis\/(?!seedream-5\.5\.ts$)[^/]+\.ts)$/;
+
+/** The server-only module a client module ID names, or undefined. */
+const serverOnlyPath = (id: string) =>
+	serverOnly.find((path) => id.endsWith(`/${path}`)) ?? toapisDescriptor.exec(id)?.[1];
 
 /** The bytes of JavaScript and CSS one client bundle emits. */
 export function clientBytes(bundle: Record<string, Output>) {
@@ -192,10 +224,10 @@ export function clientBudget(budget = clientBudgetBytes): Plugin {
 			if (this.environment?.name !== "client") return;
 			const outputs = Object.values(bundle as unknown as Record<string, Output>);
 			for (const output of outputs)
-				for (const id of output.type === "chunk" ? (output.moduleIds ?? []) : [])
-					for (const path of serverOnly)
-						if (id.endsWith(`/${path}`))
-							this.error(`The client bundle includes the server-only ${path}.`);
+				for (const id of output.type === "chunk" ? (output.moduleIds ?? []) : []) {
+					const path = serverOnlyPath(id);
+					if (path) this.error(`The client bundle includes the server-only ${path}.`);
+				}
 			const total = clientBytes(bundle as unknown as Record<string, Output>);
 			if (total > budget)
 				this.error(`The client bundle is ${total} bytes, over its ${budget}-byte budget.`);

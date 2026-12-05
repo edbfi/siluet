@@ -166,7 +166,7 @@ async function queueSeedream(page: Page, origin: string) {
 /** Queue a derived row from the composer at `resolution`, checking Review's Gallery statement. */
 async function queueDerived(page: Page, origin: string, model: string, resolution: string) {
 	await page.goto(`${origin}/image`);
-	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A glacier at noon.");
 	await page.getByLabel("Resolution", { exact: true }).selectOption(resolution);
 	const review = page.getByRole("region", { name: "Review request" });
@@ -192,7 +192,7 @@ async function queueDerived(page: Page, origin: string, model: string, resolutio
  */
 async function queueKling8K(page: Page, origin: string) {
 	await page.goto(`${origin}/image`);
-	await page.getByLabel("Model", { exact: true }).selectOption("kling-4.0-image");
+	await page.getByLabel("Model", { exact: true }).selectOption("poyo:kling-4.0-image");
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill("A glacier at noon.");
 	await page.getByLabel("Resolution", { exact: true }).selectOption("8K");
 	await page.getByLabel("Size", { exact: true }).selectOption("1:1");

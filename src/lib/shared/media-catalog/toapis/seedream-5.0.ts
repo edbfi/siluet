@@ -1,0 +1,225 @@
+import type { AdmittedPage } from "./descriptor";
+
+/** ToAPIs' Seedream 5.0 page, typed in full (G10a). Each quote is its line on the page. */
+export const seedream50Page: AdmittedPage = {
+	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0/generation",
+	accessed: "2026-12-04",
+	markdownSha256: "5778d12d9702e0731c321b747ba644b83633f85bd82a05904a48bbe62a6e3b9c",
+	models: ["doubao-seedream-5-0"],
+	status: {
+		names: [
+			{
+				line: 223,
+				quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\',
+			},
+		],
+		links: [],
+	},
+	edit: {
+		max: 14,
+		countQuote: {
+			line: 109,
+			quote: "- Maximum 14 images (combined reference images + generated images must be ≤ 15)",
+		},
+		file: { maxBytes: 30000000, minSide: 15, maxPixels: 36000000, maxAspect: 16 },
+		fileQuote: { line: 114, quote: "- Total pixels: not exceeding 6000×6000 px" },
+	},
+	origin: {
+		line: 5,
+		quote: "**API:** POST https://toapis.com/v1/images/generations",
+	},
+	oneOutput: {
+		line: 183,
+		quote:
+			"- `disabled`: Disable sequential mode, generates only 1 image even with multiple reference images (default)",
+	},
+	d4: {
+		state: "declared",
+		accountRegion: true,
+		quote: {
+			line: 53,
+			quote:
+				"- `false`: Allow NSFW content generation (subject to account and regional eligibility)",
+		},
+	},
+	count: 1,
+	saveBound: {
+		mode: "pixels",
+		maxPixels: 10404496,
+		quote: {
+			line: 80,
+			quote:
+				'Also accepts resolution keywords (`2K`, `3K`) or explicit `WIDTHxHEIGHT` pixels (total pixels `3686400-10404496`, i.e. `2560x1440` to `3072x3072x1.1025`, aspect ratio `[1/16, 16]`). `1K`, `4K`, and `size="auto"` are not supported.',
+		},
+	},
+	fields: [
+		{
+			wire: "prompt",
+			kind: "free-text",
+			quote: {
+				line: 61,
+				quote:
+					"Recommended length: up to 300 Chinese characters or 600 English words for best results",
+			},
+			gap: {
+				state: "unknown",
+				reason: "prompt limit not documented",
+				question: 10,
+			},
+		},
+		{
+			wire: "metadata.resolution",
+			kind: "enum",
+			quote: {
+				line: 130,
+				quote: "Image resolution",
+			},
+			values: ["2K", "3K"],
+			default: "2K",
+		},
+		{
+			wire: "size",
+			kind: "enum",
+			quote: {
+				line: 80,
+				quote:
+					'Also accepts resolution keywords (`2K`, `3K`) or explicit `WIDTHxHEIGHT` pixels (total pixels `3686400-10404496`, i.e. `2560x1440` to `3072x3072x1.1025`, aspect ratio `[1/16, 16]`). `1K`, `4K`, and `size="auto"` are not supported.',
+			},
+			values: ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9", "9:21", "2K", "3K"],
+			default: "1:1",
+			preselect: "1:1",
+			custom: {
+				range: {
+					minPixels: 3686400,
+					maxPixels: 10404496,
+					maxAspect: 16,
+				},
+				pending: "class not yet qualified: custom size",
+			},
+		},
+		{
+			wire: "n",
+			kind: "count",
+			quote: {
+				line: 88,
+				quote: "Range: 1-15 (minimum 1, maximum 15)",
+			},
+			min: 1,
+			max: 15,
+			default: 1,
+		},
+		{
+			wire: "seed",
+			kind: "integer",
+			quote: {
+				line: 118,
+				quote:
+					"Optional random seed (`-1` to `2147483647`) for best-effort reproducibility of generated content. Exact determinism is not guaranteed.",
+			},
+			min: -1,
+			max: 2147483647,
+			optional: true,
+		},
+		{
+			wire: "metadata.output_format",
+			kind: "enum",
+			quote: {
+				line: 153,
+				quote: "Accepts `png` (default) or `jpeg`.",
+			},
+			values: ["png", "jpeg"],
+			default: "png",
+		},
+		{
+			wire: "metadata.tools",
+			kind: "construct",
+			quote: {
+				line: 155,
+				quote: "**metadata.tools (array)**",
+			},
+			gap: {
+				state: "pending",
+				reason: "uses nested object",
+			},
+		},
+		{
+			wire: "metadata.optimize_prompt_options",
+			kind: "construct",
+			quote: {
+				line: 163,
+				quote: "**metadata.optimize_prompt_options (object)**",
+			},
+			gap: {
+				state: "pending",
+				reason: "uses nested object",
+			},
+		},
+		{
+			wire: "metadata.watermark",
+			kind: "boolean",
+			quote: {
+				line: 213,
+				quote: "Whether to add a visible watermark to the generated image",
+			},
+			default: false,
+		},
+	],
+	// Siluet uses one resolution control per request. The page lists size keywords without
+	// specifying how a second resolution field would interact with them.
+	combinations: [
+		{
+			when: {
+				size: "2K",
+			},
+			refuses: {
+				"metadata.resolution": [
+					{
+						any: true,
+					},
+				],
+			},
+			quote: {
+				line: 80,
+				quote:
+					'Also accepts resolution keywords (`2K`, `3K`) or explicit `WIDTHxHEIGHT` pixels (total pixels `3686400-10404496`, i.e. `2560x1440` to `3072x3072x1.1025`, aspect ratio `[1/16, 16]`). `1K`, `4K`, and `size="auto"` are not supported.',
+			},
+		},
+		{
+			when: {
+				size: "3K",
+			},
+			refuses: {
+				"metadata.resolution": [
+					{
+						any: true,
+					},
+				],
+			},
+			quote: {
+				line: 80,
+				quote:
+					'Also accepts resolution keywords (`2K`, `3K`) or explicit `WIDTHxHEIGHT` pixels (total pixels `3686400-10404496`, i.e. `2560x1440` to `3072x3072x1.1025`, aspect ratio `[1/16, 16]`). `1K`, `4K`, and `size="auto"` are not supported.',
+			},
+		},
+		{
+			when: {
+				size: {
+					custom: true,
+				},
+			},
+			refuses: {
+				"metadata.resolution": [
+					{
+						any: true,
+					},
+				],
+			},
+			quote: {
+				line: 80,
+				quote:
+					'Also accepts resolution keywords (`2K`, `3K`) or explicit `WIDTHxHEIGHT` pixels (total pixels `3686400-10404496`, i.e. `2560x1440` to `3072x3072x1.1025`, aspect ratio `[1/16, 16]`). `1K`, `4K`, and `size="auto"` are not supported.',
+			},
+		},
+	],
+	recorded: [],
+};

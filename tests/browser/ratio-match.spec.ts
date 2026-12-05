@@ -18,7 +18,7 @@ async function sized(width: number, height: number) {
 
 async function openEdit(page: Page, origin: string, model: string) {
 	await page.goto(`${origin}/image`);
-	await page.getByLabel("Model", { exact: true }).selectOption(model);
+	await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
 	const operation = page.getByLabel("Operation", { exact: true });
 	if (await operation.count()) await operation.selectOption("reference-image-edit");
 	await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
@@ -168,7 +168,7 @@ test("a reorder that puts a link first returns to the preselect, and a file back
 		await expect(page.getByText(linkLine)).toHaveCount(0);
 		// Switching models starts over at default: a fresh row matches its own reference 1.
 		await size.selectOption("16:9");
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-pro-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
 		await attach(page, 3000, 2000);
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("3:2");
@@ -241,7 +241,7 @@ test("switching models clears the match announcement", async ({ page }) => {
 		await expect(status(page)).toHaveText(
 			"Size 3:2, the closest this model offers to reference 1 (3000 × 2000).",
 		);
-		await page.getByLabel("Model", { exact: true }).selectOption("nano-banana-pro-edit");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:nano-banana-pro-edit");
 		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("auto");
 		await expect(status(page)).toHaveText("");
 	});
@@ -251,7 +251,7 @@ test("switching operation keeps keyboard focus on Operation (WCAG 3.2.2)", async
 	test.setTimeout(120_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption("gpt-image-1.5");
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:gpt-image-1.5");
 		const operation = page.getByLabel("Operation", { exact: true });
 		await operation.focus();
 		await operation.selectOption("reference-image-edit");
@@ -447,36 +447,84 @@ test("a chosen ratio sticks across a new frame until another model starts over",
 	});
 });
 
-for (const provider of ["poyo", "toapis"] as const)
-	test(`Seedream 5.5 on ${provider} keeps its size with a local reference: no ratio line and no Match`, async ({
-		page,
-	}) => {
-		test.setTimeout(120_000);
-		await withEditStudio(page, provider, "completed", async ({ origin }) => {
-			await page.goto(`${origin}/image`);
-			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-			await page.getByLabel("Operation", { exact: true }).selectOption("edit");
-			const follow = page.getByRole("button", { name: "Follow references" });
-			const mode = page.getByLabel("Size mode", { exact: true });
-			const resolution = page.getByLabel("Resolution", { exact: true });
-			const before =
-				provider === "poyo"
-					? { follow: await follow.getAttribute("aria-pressed") }
-					: { mode: await mode.inputValue(), resolution: await resolution.inputValue() };
-			if (provider === "poyo") expect(before).toEqual({ follow: "true" });
-			const file = page.getByLabel("Reference image 1", { exact: true });
-			await file.setInputFiles(await sized(3024, 4032));
-			await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
-			const after =
-				provider === "poyo"
-					? { follow: await follow.getAttribute("aria-pressed") }
-					: { mode: await mode.inputValue(), resolution: await resolution.inputValue() };
-			expect(after).toEqual(before);
-			await expect(
-				page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
-			).toHaveCount(0);
-			await expect(
-				page.getByText(/closest this model offers|Siluet does not open links/),
-			).toHaveCount(0);
-		});
+test("Poyo.ai Seedream 5.5 keeps Follow references selected for a local file", async ({ page }) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "poyo", "completed", async ({ origin }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		const follow = page.getByRole("button", { name: "Follow references" });
+		await expect(follow).toHaveAttribute("aria-pressed", "true");
+		const file = page.getByLabel("Reference image 1", { exact: true });
+		await file.setInputFiles(await sized(3024, 4032));
+		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./, { timeout: 20_000 });
+		await expect(follow).toHaveAttribute("aria-pressed", "true");
+		await expect(
+			page.getByRole("button", { name: /^Use .*(closest to|which follows)/ }),
+		).toHaveCount(0);
 	});
+});
+
+test("ToAPIs Seedream 5.5 matches a local reference by keyboard and explains links", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
+		await page.goto(`${origin}/image`);
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByRole("combobox", { name: "Aspect ratio", exact: true }).selectOption("16:9");
+		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
+		const aspectRatio = page.getByRole("combobox", { name: "Aspect ratio", exact: true });
+		const resolution = page.getByLabel("Resolution", { exact: true });
+		await expect(aspectRatio).toHaveValue("");
+		await expect(resolution).toHaveValue("3K");
+		const linkShape = page.getByText(
+			"Siluet does not open links, so it cannot match reference 1's shape. Choose the aspect ratio yourself.",
+			{ exact: true },
+		);
+		const square = "ToAPIs defaults to 2880 × 2880 (1:1) at 3K without an aspect ratio.";
+		const composer = page.getByRole("region", { name: "Request", exact: true });
+		const review = page.getByRole("region", { name: "Review request", exact: true });
+		await expect(linkShape).toHaveCount(0);
+		await expect(composer.getByText(square, { exact: true })).toBeVisible();
+		await attach(page, 3024, 4032);
+		await expect(page.getByText(square, { exact: true })).toHaveCount(0);
+		await expect(aspectRatio).toHaveValue("3:4");
+		await aspectRatio.selectOption("1:1");
+		await attach(page, 3000, 2000);
+		await expect(aspectRatio).toHaveValue("1:1");
+		const match = page.getByRole("button", { name: "Use 3:2, closest to 3000 × 2000" });
+		await match.focus();
+		await page.keyboard.press("Enter");
+		await expect(aspectRatio).toHaveValue("3:2");
+		await expect(aspectRatio).toBeFocused();
+		await expect(match).toHaveCount(0);
+		await expect(resolution).toHaveValue("3K");
+
+		await page.getByRole("button", { name: "Remove reference image 1" }).click();
+		let linkReads = 0;
+		await page.route(
+			(url) => url.hostname === new URL(signedReference).hostname,
+			(route) => {
+				linkReads++;
+				return route.abort();
+			},
+		);
+		const before = fixtures.requests.length;
+		await chooseUrl(page, signedReference);
+		await expect(aspectRatio).toHaveValue("");
+		await expect(linkShape).toBeVisible();
+		await expect(composer.getByText(square, { exact: true })).toBeVisible();
+		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
+		await expect(review.getByText(square, { exact: true })).toBeVisible();
+		const mode = page.getByLabel("Size mode", { exact: true });
+		await mode.selectOption("resolution");
+		await expect(linkShape).toBeVisible();
+		await expect(page.getByText(square, { exact: true })).toHaveCount(0);
+		await mode.selectOption("preset");
+		await expect(linkShape).toHaveCount(0);
+		await expect(resolution).toHaveCount(0);
+		expect(linkReads).toBe(0);
+		expect(fixtures.requests).toHaveLength(before);
+	});
+});
