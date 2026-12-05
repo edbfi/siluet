@@ -585,7 +585,11 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		const result = coverage({ rows });
 		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
 		// five reference keys (−30) and T7 four more (−16).
-		expect(result.tagBlocking).toBe(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16);
+		expect(
+			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16);
+		// The tag counts operations on top of these item states (docs-first rule).
+		expect(result.tagBlocking).toBe(587);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

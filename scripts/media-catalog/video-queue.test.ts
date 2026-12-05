@@ -591,7 +591,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 	});
 });
 
-test("a re-pin adding 1:1 to veo3.1-lite adds three held items and offers none of them", () => {
+test("a re-pin adding 1:1 to veo3.1-lite adds three held items, offers none of them and leaves its composer incomplete", () => {
 	const offered = (candidate: DerivedRow[]) => {
 		const projected = queueProjection(candidate).rows.filter(
 			(entry) => entry.key.operation === "text-to-video",
@@ -630,7 +630,13 @@ test("a re-pin adding 1:1 to veo3.1-lite adds three held items and offers none o
 		["aspect_ratio × resolution", '"1:1" × "1080p"', "pending"],
 		["aspect_ratio × resolution", '"1:1" × "4k"', "pending"],
 	]);
-	expect(after.tagBlocking).toBe(before.tagBlocking + 3);
+	// The operation already counts as D for its 4k cell; the three cells make it C as well.
+	expect(after.tagBlocking).toBe(before.tagBlocking + 1);
+	expect(
+		after.tag
+			.filter((item) => item.key?.provider === "poyo" && item.key.model === "veo3.1-lite")
+			.map(({ kind }) => kind),
+	).toEqual(["C", "D"]);
 });
 
 describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
