@@ -98,7 +98,7 @@ type DraftErrors = Partial<
 	Record<"provider" | "prompt" | "size" | "outputFormat" | "references", string>
 >;
 type DraftValidation =
-	| { ok: true; input: SeedreamReviewInput; entry: ReleasedImageOperation }
+	| { ok: true; replayOnly?: true; input: SeedreamReviewInput; entry: ReleasedImageOperation }
 	| { ok: false; errors: DraftErrors };
 
 export function createSeedreamDraft(
@@ -155,6 +155,7 @@ function pixelSize(width: number | undefined, height: number | undefined): Pixel
 export function validateSeedreamDraft(
 	draft: SeedreamDraft,
 	eligibleProviders: readonly SeedreamProvider[] = releasedProviders,
+	allowClaimedPrompt = false,
 ): DraftValidation {
 	const { provider, operation, options } = draft;
 	const entry = provider && seedreamOperation(provider, operation);
@@ -173,7 +174,8 @@ export function validateSeedreamDraft(
 			errors.prompt = `Use ${min}–${max.toLocaleString("en-US")} characters for Poyo.ai.`;
 		}
 	}
-	if (provider === "toapis" && Array.from(prompt).length > 5000)
+	const overPromptLimit = provider === "toapis" && Array.from(prompt).length > 5000;
+	if (overPromptLimit && !allowClaimedPrompt)
 		errors.prompt = "Use up to 5,000 characters for this request.";
 
 	const references: SeedreamReference[] = [];
@@ -246,6 +248,7 @@ export function validateSeedreamDraft(
 				: { size };
 	return {
 		ok: true,
+		...(overPromptLimit && { replayOnly: true as const }),
 		entry,
 		input: {
 			...input,

@@ -234,6 +234,40 @@ test.each(["poyo", "toapis"] as const)(
 	},
 );
 
+test("a ToAPIs prompt above the current limit can replay only its previously signed claim", async () => {
+	const api = await queue();
+	const draft = createSeedreamDraft("toapis");
+	draft.options.resolution = "2K";
+	draft.prompt = "🌿".repeat(5001);
+	const body = { draft, count: 1, retryLimit: 0, acceptUnknown: true };
+	expect(parseQueueRequest(body)).toBeNull();
+	expect(parseQueueRequest(body, "submit")).toBeNull();
+	const digest = await installationReviewDigest();
+	const id = crypto.randomUUID();
+	const terms = "c".repeat(64);
+	const wire = {
+		model: "doubao-seedream-5-5",
+		prompt: draft.prompt,
+		size: "2K",
+		disable_nsfw: false,
+		metadata: { background: "auto", output_format: "png", watermark: false },
+	} as const;
+	const signed = digest("review-v1", id, terms, "owner", "toapis", wire, 1, 0);
+	const token = [id, terms, signed].join(".");
+	const replay = parseQueueRequest({ ...body, token }, "submit");
+	if (!replay) throw new Error("Missing legacy request");
+	expect(replay.request.body).toEqual(wire);
+	expect(await api.submit("owner", replay)).toEqual({ error: "invalid" });
+	const binding = digest("accepted-v1", signed, true);
+	await db.use((conn) =>
+		conn.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,created_at,model,poll_deadline)
+		VALUES(${id},${binding},'toapis',1,'{}','waiting',1,'doubao-seedream-5-5',300001)`),
+	);
+	expect(await api.submit("owner", replay)).toEqual({ jobId: id });
+	expect(await api.submit("other", replay)).toEqual({ error: "invalid" });
+	expect(posted).toBeEmpty();
+});
+
 test("legacy generation Review tokens and accepted bindings remain compatible", async () => {
 	const input = makeInput();
 	const api = await queue();

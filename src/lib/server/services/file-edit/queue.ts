@@ -1016,6 +1016,7 @@ export async function createFileQueue(
 		// read, so it survives a later setting change, expiry, restart and upgrade.
 		const prior = await lookup();
 		if (prior) return replay(prior);
+		if (live.replayOnly) return invalid;
 		const verifies = (expected: string) =>
 			timingSafeEqual(Buffer.from(signed), Buffer.from(expected));
 		// The upgrade retired every R1b stage, so an unused R1b Review can only be stale.
