@@ -59,7 +59,7 @@ export const videoReferenceNotes: readonly ReferenceNote[] = [
 			hint: { template: "<IMAGE_{n}>", first: 0 },
 			page: {
 				url: "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
-				sha256: "7921c8760a195bfa24cb44f471c21a7d59be4db311159f5bb4400b99f379d240",
+				sha256: "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7",
 				quote: "In reference mode, use <IMAGE_0>, <IMAGE_1>, etc.",
 			},
 		},

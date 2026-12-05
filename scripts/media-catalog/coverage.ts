@@ -1,19 +1,40 @@
 // bun run catalog:coverage: expands every documented ledger key and every creator option of
-// the derived Poyo.ai rows, gives each exactly one state and prints the tag-blocking count.
+// the derived Poyo.ai rows, gives each exactly one state, and counts the tag-blocking operations,
+// classes and kinds on top of those states (docs-first rule).
 // `--write` regenerates the generated sections of docs/catalog-engine-inventory.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
+	imageOperations,
 	manyReferencesClass,
 	qualifiedClasses,
+	queueingD4,
 	secondRoleClass,
+	unqualifiedClass,
+	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { type OfferedCells, sameCell } from "../../src/lib/shared/video-studio/cells";
+import {
+	type HeldCell,
+	type OfferedCells,
+	sameCell,
+} from "../../src/lib/shared/video-studio/cells";
+import { fitsLabelFrame } from "../../src/lib/shared/video-studio/frame-limits";
+import { statedShape } from "../../src/lib/shared/video-studio/frame-shape";
+import {
+	areaTiers,
+	codecReason,
+	followingRecord,
+	frameFields,
+	idTier,
+	labelFrame,
+	textAutoNotes,
+} from "../../src/lib/shared/video-studio/frames";
 import { referenceOperations } from "../../src/lib/shared/video-studio/poyo-references";
 import { assignment, type Key, p3, q } from "./assignment";
 import {
@@ -31,6 +52,7 @@ import { countingBlockers, firstHold, frameCells, holdSentences, holds } from ".
 export { assignment };
 
 import { queueProjection } from "./queue";
+import { queueRow } from "./queue-build";
 import { toapisQueueRows, toapisRows } from "./toapis-derive";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
@@ -694,6 +716,13 @@ function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | 
 					evidence: `${page.url}.md (sha256 ${page.markdownSha256}) line ${verdict.line}, observed ${verdict.observedOn}: "${verdict.quote}"`,
 				}),
 		};
+	const missingStatus =
+		verdict.state === "unknown" &&
+		verdict.question === 2 &&
+		!page.status.names.length &&
+		!page.status.links.length &&
+		/^\d{4}-\d{2}-\d{2}$/.test(page.accessed) &&
+		/^[0-9a-f]{64}$/.test(page.markdownSha256);
 	if (verdict.state === "unknown")
 		return {
 			...key,
@@ -701,8 +730,254 @@ function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | 
 			state: "unknown",
 			reason: verdict.reason,
 			question: verdict.question,
+			...(missingStatus && {
+				evidence: `${page.url}.md (sha256 ${page.markdownSha256}), reviewed ${page.accessed}`,
+			}),
 		};
 	return { ...key, slice, state: "pending", reason: `${slice}; ${verdict.reason}` };
+}
+
+/** The six kinds of tag-blocking item (docs-first rule). */
+export const tagKinds = ["A", "B", "B-local", "C", "D", "E"] as const;
+export type TagKind = (typeof tagKinds)[number];
+
+/**
+ * One tag-blocking item: a Blocking operation (A), a family's untested class (B) or local-file kind
+ * (B-local), an operation that can queue but whose composer is incomplete (C) or whose output
+ * Gallery cannot save yet (D), or one coverage item a guard catches (E).
+ */
+export type TagItem = {
+	kind: TagKind;
+	family: string;
+	reason: string;
+	key?: Key;
+	/** The class or local-file kind of a B or B-local item. */
+	class?: string;
+};
+
+/** The closed categories of listed gaps. A listed gap never blocks, and the release notes name it. */
+export const listedCategories = {
+	1: "image operations whose docs don't state their output count",
+	2: "facts an approved check could not settle, including reviewed pages with no status route",
+	3: "single values left out because no bound is documented",
+} as const;
+export type ListedGap = {
+	category: keyof typeof listedCategories;
+	key: Key;
+	reason: string;
+	evidence?: string;
+};
+
+const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" } as const;
+
+/** Each documented row's media, by provider, exact ID and route. */
+const rowMedia = new Map(
+	(Object.keys(ledger.providers) as Provider[]).flatMap((provider) =>
+		(ledger.providers[provider].rows as Row[]).flatMap((row) =>
+			row.ids.map((model) => [`${provider} ${model} ${row.route}`, row.media] as const),
+		),
+	),
+);
+
+/** A key's D2 contract family, named by its provider and media. */
+const familyOf = (key: Key) =>
+	`${providerNames[key.provider]} ${rowMedia.get(`${key.provider} ${key.model} ${key.route}`)}`;
+
+/** Seedance 2.5's verified video input classes. */
+const toapisVideoClasses = ["prompt", "enum", "integer", "boolean", "frames", "source video"];
+
+/**
+ * The classes the docs-first rule names beyond today's qualified ones. With each family's
+ * registry, the list of classes is closed.
+ */
+export const untestedClasses = {
+	outputs: "more than one output",
+	referenceVideo: "reference video",
+	referenceAudio: "reference audio",
+	sourceVideo: "source video",
+	elements: "elements",
+	framesBesideReferences: "frames beside references",
+	number: "number",
+	freeText: "free text",
+	oneOf: "oneOf",
+	anyOf: "anyOf",
+	nested: "nested object",
+} as const;
+
+/**
+ * The local-file kinds each family needs before the tag (B-local), named as its registry names
+ * them once qualified: local WebP and GIF on each image family that takes local images, G8c's
+ * local frames and G8d's local reference images on Poyo.ai video, and Seedance's local frames,
+ * WAV, source MP4 and reference MP4 on ToAPIs video.
+ */
+const localKinds: Readonly<Record<string, readonly string[]>> = {
+	// The pinned bria-rmbg-3.0 image_urls schema accepts WebP and GIF as inputs.
+	"Poyo.ai image": ["local WebP", "local GIF"],
+	"Poyo.ai video": ["local frames", "local reference images"],
+	"ToAPIs image": ["local WebP", "local GIF"],
+	"ToAPIs video": [
+		"local frames",
+		"local audio (WAV)",
+		"local source video (MP4)",
+		"local reference video (MP4)",
+	],
+};
+
+/** The classes one family's registry qualifies; `image` is Poyo.ai image's, which tests replace. */
+function familyClasses(family: string, image: readonly string[], toapisImage: readonly string[]) {
+	if (family === "Poyo.ai image") return image;
+	if (family === "Poyo.ai video") return videoQualifiedClasses();
+	if (family === "ToAPIs image") return toapisImage;
+	return family === "ToAPIs video" ? toapisVideoClasses : [];
+}
+
+/** Classify held and omitted cells against Gallery limits, including input-following tiers and
+ * automatic ratios. A documented text-mode auto ratio is evaluated at 16:9. */
+export function cellKind(key: Key, held: HeldCell): "C" | "D" {
+	if (held.state === "pending" && (held.envelope || held.reason === codecReason)) return "D";
+	const { resolution, aspect_ratio: rawRatio } = held.cell;
+	const tier =
+		typeof resolution === "string" ? resolution.toLowerCase() : idTier(key.model)?.toLowerCase();
+	if (tier === undefined) return "C";
+	if (followingRecord(key.model, key.operation) && statedShape(tier) === null) return "D";
+	if (rawRatio === undefined) return "C";
+	let ratio = String(rawRatio);
+	if (
+		ratio.toLowerCase() === "auto" &&
+		key.operation === "text-to-video" &&
+		textAutoNotes.some((note) => note.model === key.model)
+	)
+		ratio = "16:9";
+	if (["auto", "adaptive"].includes(ratio.toLowerCase()) && statedShape(tier) === null) return "D";
+	if (
+		areaTiers.some(
+			(area) =>
+				area.model === key.model && area.tier.toLowerCase() === tier && area.ratios.includes(ratio),
+		)
+	)
+		return "D";
+	const frame = labelFrame(tier, ratio);
+	return frame && !fitsLabelFrame(frame) ? "D" : "C";
+}
+
+/** What one item adds to its operation that can queue. */
+export type ItemKind =
+	| { kind: "C" | "D" | "E" | "none" }
+	| { kind: "B"; classes: readonly string[] };
+
+/** Fields that set the saved file's duration, frame or size. */
+const saveFields = new Set<string>(["duration", "size", "width", "height", ...frameFields]);
+
+/** The class of each Phase 3 input an operation that can queue documents. */
+const phase3Classes: Readonly<Record<string, string>> = {
+	[p3("multi-output and image sets")]: untestedClasses.outputs,
+	[elementsFamily]: untestedClasses.elements,
+	[p3("source-video operations on Poyo.ai")]: untestedClasses.sourceVideo,
+	[p3("frames with image references")]: untestedClasses.framesBesideReferences,
+	[manyVideoReferences]: manyReferencesClass,
+};
+
+/** The class of a schema construct an option uses: `oneOf`, `anyOf` or a nested object. */
+function constructClass(construct: string) {
+	const name = construct.split(" in ")[0];
+	if (name === "oneOf" || name === "anyOf" || name === untestedClasses.nested) return name;
+	throw new Error(`No class for the construct ${construct}.`);
+}
+
+/** Whether a guard catches an item: unsupported without evidence, or unknown without a question. */
+const guarded = (item: CoverageItem) =>
+	(item.state === "unsupported" && !item.evidence) ||
+	(item.state === "unknown" && item.question === undefined);
+
+/**
+ * What one item, not a frame cell, adds to its operation that can queue. A value one source alone
+ * lists or the sources dispute (questions 7 and 8) adds nothing, and so does an offered tier with
+ * its Review statement. So does a value with no documented bound that sets no Save bound, such as a
+ * prompt limit, a seed, a reference count past its documented values or a domain not documented:
+ * today's shipped cap applies, or the field is refused. With no bound on a field that sets the
+ * saved file's duration, frame or size, it is C until a paid check settles it or it becomes listed
+ * gap 3. A class the family's registry does not qualify is B.
+ */
+export function itemKind(
+	item: CoverageItem,
+	row: DerivedRow | undefined,
+	qualifies: (name: string) => boolean,
+): ItemKind {
+	if (item.state === "verified" || item.state === "contract-covered") return { kind: "none" };
+	if (guarded(item)) return { kind: "E" };
+	if (item.state === "unsupported") return { kind: "none" };
+	if (item.envelope) return { kind: "D" };
+	if (item.question === 7 || item.question === 8) return { kind: "none" };
+	const untested = (name: string): ItemKind =>
+		qualifies(name) ? { kind: "C" } : { kind: "B", classes: [name] };
+	const option = row?.options.find((option) => option.field === item.option);
+	if (option?.kind === "number") return untested(untestedClasses.number);
+	if (option?.kind === "count") return untested(untestedClasses.outputs);
+	if (
+		item.reason === "G6b: more than 10 references" ||
+		item.reason === "G10b: more than 10 references"
+	)
+		return untested(manyReferencesClass);
+	if (option?.kind === "free-text" && item.question === 6)
+		return untested(untestedClasses.freeText);
+	const named = item.reason.startsWith(unqualifiedClass(""))
+		? item.reason.slice(unqualifiedClass("").length)
+		: null;
+	if (named) return untested(named);
+	const constructs = /^uses (.+)$/.exec(item.reason)?.[1];
+	if (constructs) {
+		const missing = constructs
+			.split(", ")
+			.map(constructClass)
+			.filter((name) => !qualifies(name));
+		return missing.length ? { kind: "B", classes: missing } : { kind: "C" };
+	}
+	if (item.reason === mediaReferences)
+		return untested(
+			item.option === "reference_audio_urls"
+				? untestedClasses.referenceAudio
+				: untestedClasses.referenceVideo,
+		);
+	if (item.reason.startsWith(p3(""))) {
+		const name = phase3Classes[item.reason];
+		if (!name) throw new Error(`No class for ${item.reason} on ${item.model} ${item.operation}.`);
+		return untested(name);
+	}
+	if (item.question === 10) return { kind: "none" };
+	if (item.question === 11) {
+		if (
+			item.reason === undocumentedTiers.reason ||
+			item.reason.includes(": output size documented only at ")
+		)
+			return { kind: "none" };
+		return saveFields.has(item.option ?? "") ? { kind: "C" } : { kind: "none" };
+	}
+	return { kind: "C" };
+}
+
+const outputCountReason = /^no evidence of one output(: question [69]| \(page reviewed, silent\))$/;
+
+/**
+ * Whether an image operation is held only by its undocumented output count (listed gap 1): with
+ * that reason gone, its row would queue. A class it sends goes with the gap, and any other hold
+ * keeps it Blocking.
+ */
+function outputCountOnly(row: DerivedRow, operation: string) {
+	const output = row.outputPending?.[operation];
+	if (
+		row.media !== "image" ||
+		!output ||
+		!outputCountReason.test(output) ||
+		!imageOperations.has(operation) ||
+		!queueingD4.includes(row.d4.d4)
+	)
+		return false;
+	const { [operation]: _held, ...outputPending } = row.outputPending ?? {};
+	const made = queueRow(
+		{ ...row, outputPending, counts: { ...row.counts, [operation]: null } },
+		operation as QueueOperation,
+	);
+	return typeof made !== "string" || made.startsWith(unqualifiedClass(""));
 }
 
 export function coverage({
@@ -722,7 +997,7 @@ export function coverage({
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
 	pages?: readonly ToapisPage[];
-	/** ToAPIs' typed text-to-image rows (G10a); its other keys stay untyped. */
+	/** Typed ToAPIs image generation and ordinary edits. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
 	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
@@ -730,6 +1005,9 @@ export function coverage({
 		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
 	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
 	const items: CoverageItem[] = [];
+	const tag: TagItem[] = [];
+	const listed: ListedGap[] = [];
+	const untested = new Map<string, TagItem>();
 	for (const key of expandKeys()) {
 		const row =
 			key.provider === "toapis"
@@ -738,11 +1016,11 @@ export function coverage({
 		const slice = assignment(key, row?.d4.d4);
 		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
 		const verdict = page && !key.verified && verdictItem(key, slice, page);
-		if (verdict) {
-			items.push(verdict);
-			continue;
-		}
-		const eligible = key.verified ? undefined : contract.find((entry) => sameKey(entry.key, key));
+		const eligible =
+			key.verified || verdict ? undefined : contract.find((entry) => sameKey(entry.key, key));
+		const start = items.length;
+		// Each held cell's kind (C or D), by its item.
+		const cellKinds = new Map<CoverageItem, "C" | "D">();
 		// A G7 key left Review-only only by its frame, Save or output hold is unknown with question 11.
 		const held = row && !key.verified && !eligible ? holds(row, key.operation) : {};
 		const hold = firstHold(held);
@@ -757,7 +1035,8 @@ export function coverage({
 						? "documented frame size"
 						: "documented Save bound",
 			);
-		if (withoutPath)
+		if (verdict) items.push(verdict);
+		else if (withoutPath)
 			items.push({
 				...key,
 				slice: holdSlice as string,
@@ -792,7 +1071,7 @@ export function coverage({
 						},
 			);
 		}
-		if (row) {
+		if (row && !verdict) {
 			const choices = (eligible ? [eligible] : offered).find(
 				(entry) =>
 					entry.key.provider === key.provider &&
@@ -845,16 +1124,16 @@ export function coverage({
 			);
 			// Each held cell is one item, and so is each documented cell the composer leaves out.
 			if (celled) {
-				items.push(...cellItems(key, slice, celled));
+				const cellItem = (held: HeldCell) => {
+					const [item] = cellItems(key, slice, { ...celled, held: [held] });
+					cellKinds.set(item, cellKind(key, held));
+					items.push(item);
+				};
+				for (const held of celled.held) cellItem(held);
 				const named = [...celled.offered, ...celled.held.map((held) => held.cell)];
 				for (const { cell } of frameCells(row, key.operation).cells)
 					if (!named.some((other) => sameCell(celled.fields, other, cell)))
-						items.push(
-							...cellItems(key, slice, {
-								...celled,
-								held: [{ cell, state: "pending", reason: "not offered by the composer" }],
-							}),
-						);
+						cellItem({ cell, state: "pending", reason: "not offered by the composer" });
 			}
 		} else if (key.verified)
 			items.push({
@@ -864,31 +1143,72 @@ export function coverage({
 				state: "pending",
 				reason: "page options not yet typed in a descriptor",
 			});
+		// The operation's tag items (docs-first rule): every item a guard catches, then its own state.
+		const own = items.slice(start);
+		const family = familyOf(key);
+		const [keyItem] = own;
+		for (const item of own)
+			if (guarded(item)) tag.push({ kind: "E", family, key, reason: item.reason });
+		if (!key.verified && !eligible) {
+			if (keyItem.state === "unsupported" || guarded(keyItem)) continue;
+			const additionalHold =
+				verdict &&
+				row &&
+				(hold ||
+					keyReasons(row, key.operation)[0] ||
+					(!queueingD4.includes(row.d4.d4)
+						? "filtering evidence does not allow Queue"
+						: undefined));
+			if (verdict && verdict.question === 2 && verdict.evidence && !additionalHold)
+				listed.push({ category: 2, key, reason: verdict.reason, evidence: verdict.evidence });
+			else if (verdict && verdict.question === "documented one output" && !additionalHold)
+				listed.push({ category: 1, key, reason: verdict.reason });
+			else if (!verdict && row && outputCountOnly(row, key.operation))
+				listed.push({ category: 1, key, reason: row.outputPending?.[key.operation] as string });
+			else tag.push({ kind: "A", family, key, reason: additionalHold || keyItem.reason });
+			continue;
+		}
+		const qualifies = (name: string) =>
+			familyClasses(family, qualified, toapisQualified).includes(name);
+		const found = { C: undefined as string | undefined, D: undefined as string | undefined };
+		for (const item of own) {
+			const cell = cellKinds.get(item);
+			const made: ItemKind = cell ? { kind: cell } : itemKind(item, row, qualifies);
+			if (made.kind === "C" || made.kind === "D") found[made.kind] ??= item.reason;
+			else if (made.kind === "B")
+				for (const name of made.classes)
+					if (!untested.has(`${family}\n${name}`))
+						untested.set(`${family}\n${name}`, {
+							kind: "B",
+							family,
+							class: name,
+							key,
+							reason: unqualifiedClass(name),
+						});
+		}
+		for (const kind of ["C", "D"] as const) {
+			const reason = found[kind];
+			if (reason) tag.push({ kind, family, key, reason });
+		}
 	}
-	return { items, ...tally(items) };
+	tag.push(...untested.values());
+	for (const [family, kinds] of Object.entries(localKinds))
+		for (const name of kinds)
+			if (!familyClasses(family, qualified, toapisQualified).includes(name))
+				tag.push({
+					kind: "B-local",
+					family,
+					class: name,
+					reason: "local-file kind not yet qualified",
+				});
+	return { items, tag, listed, ...tally(tag) };
 }
 
-/** The five tag-blocking buckets. Each item counts once, in the first bucket it meets. */
-export function tally(items: readonly CoverageItem[]) {
-	const blocking = {
-		envelope: 0,
-		pending: 0,
-		withoutPath: 0,
-		unsupportedWithoutEvidence: 0,
-		unknownWithoutQuestion: 0,
-	};
-	for (const item of items) {
-		if (item.state === "verified" || item.state === "contract-covered") continue;
-		if (item.state === "unsupported") {
-			if (!item.evidence) blocking.unsupportedWithoutEvidence++;
-		} else if (item.state === "unknown") {
-			if (item.question === undefined) blocking.unknownWithoutQuestion++;
-			else blocking.withoutPath++;
-		} else if (item.envelope) blocking.envelope++;
-		else blocking.pending++;
-	}
-	const total = Object.values(blocking).reduce((a, b) => a + b, 0);
-	return { blocking, tagBlocking: total };
+/** The tag-blocking count: the sum of the six kinds. */
+export function tally(tag: readonly TagItem[]) {
+	const blocking = Object.fromEntries(tagKinds.map((kind) => [kind, 0])) as Record<TagKind, number>;
+	for (const item of tag) blocking[item.kind]++;
+	return { blocking, tagBlocking: tag.length };
 }
 
 /** Order by UTF-16 code unit, independent of the host's locale. */
@@ -897,7 +1217,24 @@ export const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 const count = (items: readonly CoverageItem[], test: (item: CoverageItem) => boolean) =>
 	items.filter(test).length;
 
-export function summary(items: readonly CoverageItem[]) {
+/** Names each family's B and B-local items: `Poyo.ai image: more than one output, oneOf`. */
+const byFamily = (tag: readonly TagItem[]) => {
+	if (!tag.length) return "none";
+	const families = new Map<string, string[]>();
+	for (const item of tag)
+		families.set(item.family, [...(families.get(item.family) ?? []), item.class as string]);
+	return [...families].map(([family, names]) => `${family}: ${names.join(", ")}`).join("; ");
+};
+
+export function summary({
+	items,
+	tag,
+	listed,
+}: {
+	items: readonly CoverageItem[];
+	tag: readonly TagItem[];
+	listed: readonly ListedGap[];
+}) {
 	const keys = items.filter((item) => item.option === undefined);
 	const options = items.filter((item) => item.option !== undefined && item.option !== "*");
 	const placeholders = items.filter((item) => item.option === "*");
@@ -906,19 +1243,27 @@ export function summary(items: readonly CoverageItem[]) {
 	const engine = count(keys, (key) => /^G\d/.test(key.slice));
 	const phase3 = count(keys, (key) => key.slice.startsWith("P3"));
 	const questions = count(keys, (key) => key.slice.startsWith("Q"));
-	const { blocking, tagBlocking } = tally(items);
+	const { blocking, tagBlocking } = tally(tag);
 	const states = (list: CoverageItem[]) =>
 		coverageStates
 			.map((state) => `${state} ${count(list, (item) => item.state === state)}`)
 			.join(", ");
+	const gaps = Object.entries(listedCategories).map(
+		([category, label]) =>
+			`${label} ${listed.filter((gap) => gap.category === Number(category)).length}`,
+	);
 	return [
 		`Expanded keys: ${keys.length}, of which Poyo.ai ${byProvider("poyo").length} (${verified(byProvider("poyo"))} verified) and ToAPIs ${byProvider("toapis").length} (${verified(byProvider("toapis"))} verified). Engine slices hold ${engine}, Phase 3 ${phase3} and evidence questions ${questions}. A route alias adds no key: Midjourney \`imagine\` counts once, on its primary route. \`catalog:coverage\` names each pending key's reason.`,
 		"",
 		`Keys: ${states(keys)}. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options.length} (Poyo.ai ${count(options, (item) => item.provider === "poyo")}, ToAPIs ${count(options, (item) => item.provider === "toapis")}); ${states(options)}. Fixed values (the D4 \`false\`, a pinned \`n: 1\`, a fixed sentinel) add none.`,
 		"",
-		`The ${placeholders.length} verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.`,
+		`The ${placeholders.length} verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).`,
 		"",
-		`**Tag-blocking count: ${tagBlocking}.** Pending pairs and options ${blocking.pending}; documented values a Siluet envelope excludes ${blocking.envelope}; options or pairs without a covered path, each with its question, ${blocking.withoutPath}; provider-unsupported pairs without evidence ${blocking.unsupportedWithoutEvidence}; unknown pairs or options without a question ${blocking.unknownWithoutQuestion}.`,
+		`**Tag-blocking count: ${tagBlocking}.** It counts operations, not options: Blocking operations (A) ${blocking.A}; untested classes (B) ${blocking.B}; local-file kinds (B-local) ${blocking["B-local"]}; operations that can queue with an incomplete composer (C) ${blocking.C}; operations that can queue with output Gallery cannot save yet (D) ${blocking.D}; items a guard catches (E) ${blocking.E}.`,
+		"",
+		`Untested classes: ${byFamily(tag.filter((item) => item.kind === "B"))}. Local-file kinds: ${byFamily(tag.filter((item) => item.kind === "B-local"))}.`,
+		"",
+		`Listed gaps, which never block: ${gaps.join("; ")}.`,
 	].join("\n");
 }
 
@@ -966,8 +1311,6 @@ function operationsTable(items: readonly CoverageItem[]) {
 		),
 	].join("\n");
 }
-
-const providerNames = { poyo: "Poyo.ai", toapis: "ToAPIs" };
 
 /** Each row's option gaps, one line per provider and ID: both providers may list one ID. */
 function optionGaps(items: readonly CoverageItem[]) {
@@ -1062,9 +1405,10 @@ function unsupportedPairs(items: readonly CoverageItem[]) {
 export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", import.meta.url);
 
 /** The inventory with each generated section replaced by its current output. */
-export function renderInventory(current: string, items = coverage().items) {
+export function renderInventory(current: string, result = coverage()) {
+	const { items } = result;
 	const sections: Record<string, string> = {
-		summary: summary(items),
+		summary: summary(result),
 		operations: operationsTable(items),
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
@@ -1083,10 +1427,10 @@ export function renderInventory(current: string, items = coverage().items) {
 
 if (import.meta.main) {
 	const result = coverage();
-	console.log(summary(result.items));
+	console.log(summary(result));
 	console.table({ poyo: catalogCoverage("poyo"), toapis: catalogCoverage("toapis") });
 	if (process.argv.includes("--write")) {
 		const current = readFileSync(inventoryPath, "utf8");
-		writeFileSync(inventoryPath, renderInventory(current, result.items));
+		writeFileSync(inventoryPath, renderInventory(current, result));
 	}
 }

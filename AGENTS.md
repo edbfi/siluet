@@ -25,7 +25,7 @@ Organize files by responsibility and domain throughout the repository. Add a cat
 
 ## Provider work
 
-Research the provider's own documentation. Record the source and model-specific evidence for inputs, uploads, submission acknowledgements, job IDs and statuses, result retrieval, expiry and retry guarantees. Preserve unknowns. Author fresh fixtures for CI, including confirmed failure, uncertain submission and failed download. A live billable generation or edit requires express owner approval. The module spec defines credential handling, media access and retention, and diagnostic redaction before implementation.
+Research the provider's own documentation. Record the source and model-specific evidence for inputs, uploads, submission acknowledgements, job IDs and statuses, result retrieval, expiry and retry guarantees. Preserve unknowns. Author fresh fixtures for CI, including confirmed failure, uncertain submission and failed download. A live billable generation or edit needs express owner approval, which D2 makes standing for paid checks: at most 500 credits total per provider, with a heads-up before each call ([docs first](docs/decisions.md#docs-first)). The module spec defines credential handling, media access and retention, and diagnostic redaction before implementation.
 
 ## Tools and pull requests
 

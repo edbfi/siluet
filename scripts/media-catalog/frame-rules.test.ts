@@ -584,11 +584,10 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 	test("T3's figure, 1,873, then T4 −6, T5 −21, T6 +2 and T7 −17, and 23 video kling_elements items", () => {
 		const result = coverage({ rows });
 		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
-		// five reference keys (−30) and T7 four more (−16). G10a T2's ToAPIs stub verdicts take four (−4), and T4's typed
-		// ToAPIs rows add 204. G10a Queue removes 144 blockers and G10b and G13d add 60 net blockers.
-		expect(result.tagBlocking).toBe(
-			1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 - 4 + 204 - 144 + 60,
-		);
+		// five reference keys (−30) and T7 four more (−16).
+		expect(
+			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

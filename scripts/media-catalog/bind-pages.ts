@@ -21,7 +21,7 @@ export type ModelPage = { readonly models: readonly string[]; readonly note: str
 export const modelPages: Readonly<Record<string, ModelPage>> = {
 	"ltx-2-5": {
 		models: ["ltx-2.5-fast", "ltx-2.5-pro"],
-		note: "Output Schema read by hand: one model-level section with no response-field list, one example response whose `files` holds one video, `ramen-stall-text-to-video-c0e9add075d6.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+		note: "Output Schema read by hand: one model-level section with a response-field list, one example response whose `files` holds one video, `ramen-stall-text-to-video-c0e9add075d6.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
 	},
 	"minimax-h3-max": {
 		models: ["h3-max"],

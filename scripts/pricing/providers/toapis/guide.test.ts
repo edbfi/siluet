@@ -180,6 +180,11 @@ test("reads a free reference allowance as references the base rate covers", () =
 	});
 });
 
+test("rejects Seedance rates under the wrong video input heading", () => {
+	const page = tier(seedance25, 4, { group: "Without video input" });
+	expect(() => readGuide(guidePage(page), seedanceSpec)).toThrow("video input");
+});
+
 test("rejects a Seedance page whose rates depend on another duration", () => {
 	const page = tier(seedance25, 3, {
 		params: { duration: "15", has_video_input: false, resolution: "4k" },
@@ -247,6 +252,14 @@ test.each([
 		"a Quoting… row whose Common Cost Example differs",
 		{ ...seedream50Pro, costs: [["1K · 1 text-to-image", "$0.0428"], seedream50Pro.costs?.[1]] },
 	],
+	[
+		"two Common Cost Examples for the same quoted tier",
+		{
+			...seedream50Pro,
+			costs: [["1K · 1 text-to-image", "$0.01"], ...(seedream50Pro.costs ?? [])],
+		},
+	],
+	["an unbounded visible price", tier(seedream40, 0, { shown: "$1234567890123" })],
 	["a Quoting… row without a Common Cost Example", { ...seedream50Pro, costs: [] }],
 	["a Quoting… row whose display price differs", tier(seedream50Pro, 0, { display: "0.0430" })],
 	[

@@ -7,7 +7,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
-			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637"
+			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9"
 		}
 	},
 	{
@@ -18,7 +18,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
-			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637"
+			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9"
 		}
 	},
 	{
@@ -29,7 +29,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
-			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637"
+			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9"
 		}
 	},
 	{
@@ -40,7 +40,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
-			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637"
+			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9"
 		}
 	},
 	{
@@ -51,7 +51,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
-			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637"
+			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9"
 		}
 	},
 	{
@@ -62,7 +62,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",
-			"sha256": "70dfb75db34f650847543e5f4c1985efc101a454a3300e8e57d2403cd0883637"
+			"sha256": "45e0e605291d990c4a8a7442875c1040493331aa33f0a4ea45db5accb90451f9"
 		}
 	},
 	{
@@ -73,7 +73,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/minimax-h3-max/llms.txt",
-			"sha256": "bce3f1dc50e174aa1016d668a619f2576ef124d6251bfcfd9b87b18276f5b72c"
+			"sha256": "55ab60e76d4e5491f5c43162d5d5d77fdcc92efbdd134813e9cba13279240b0a"
 		}
 	},
 	{
@@ -84,7 +84,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/minimax-h3-max/llms.txt",
-			"sha256": "bce3f1dc50e174aa1016d668a619f2576ef124d6251bfcfd9b87b18276f5b72c"
+			"sha256": "55ab60e76d4e5491f5c43162d5d5d77fdcc92efbdd134813e9cba13279240b0a"
 		}
 	},
 	{
@@ -95,7 +95,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/minimax-h3-max/llms.txt",
-			"sha256": "bce3f1dc50e174aa1016d668a619f2576ef124d6251bfcfd9b87b18276f5b72c"
+			"sha256": "55ab60e76d4e5491f5c43162d5d5d77fdcc92efbdd134813e9cba13279240b0a"
 		}
 	},
 	{
@@ -106,7 +106,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/minimax-h3-max-turbo/llms.txt",
-			"sha256": "a3824d501457da3333c8b5b3df52bb9c95fc2ba3f30531402949d7b79a6aefa8"
+			"sha256": "2a63ed5672ac6626058508ca6cf59c643ea3a21afa2b20d9f13e213c644b3226"
 		}
 	},
 	{
@@ -117,7 +117,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/minimax-h3-max-turbo/llms.txt",
-			"sha256": "a3824d501457da3333c8b5b3df52bb9c95fc2ba3f30531402949d7b79a6aefa8"
+			"sha256": "2a63ed5672ac6626058508ca6cf59c643ea3a21afa2b20d9f13e213c644b3226"
 		}
 	},
 	{
@@ -128,7 +128,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/minimax-h3-max-turbo/llms.txt",
-			"sha256": "a3824d501457da3333c8b5b3df52bb9c95fc2ba3f30531402949d7b79a6aefa8"
+			"sha256": "2a63ed5672ac6626058508ca6cf59c643ea3a21afa2b20d9f13e213c644b3226"
 		}
 	},
 	{
@@ -139,7 +139,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/happy-horse/llms.txt",
-			"sha256": "34b220fbab1824cdb5b351f4529bee327ee8fa95c6a3fe3503480a2306cdfae8"
+			"sha256": "3d1614c4f853c9014a984d09807acbead2a0a05d7a225abf49ec27c77d9d9e14"
 		}
 	},
 	{
@@ -150,7 +150,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/happy-horse/llms.txt",
-			"sha256": "34b220fbab1824cdb5b351f4529bee327ee8fa95c6a3fe3503480a2306cdfae8"
+			"sha256": "3d1614c4f853c9014a984d09807acbead2a0a05d7a225abf49ec27c77d9d9e14"
 		}
 	},
 	{
@@ -161,7 +161,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/happy-horse/llms.txt",
-			"sha256": "34b220fbab1824cdb5b351f4529bee327ee8fa95c6a3fe3503480a2306cdfae8"
+			"sha256": "3d1614c4f853c9014a984d09807acbead2a0a05d7a225abf49ec27c77d9d9e14"
 		}
 	},
 	{
@@ -172,7 +172,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/happy-horse-1-1/llms.txt",
-			"sha256": "13a259b7029253a56c244faef40c64b2c8e3eccd8796d2e826b58a24922c7a56"
+			"sha256": "60f53966abb7855df8ffe9c35052d0ce6c2ff182aeb290dcab13b8fe882dd8cd"
 		}
 	},
 	{
@@ -183,7 +183,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/happy-horse-1-1/llms.txt",
-			"sha256": "13a259b7029253a56c244faef40c64b2c8e3eccd8796d2e826b58a24922c7a56"
+			"sha256": "60f53966abb7855df8ffe9c35052d0ce6c2ff182aeb290dcab13b8fe882dd8cd"
 		}
 	},
 	{
@@ -194,7 +194,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/happy-horse-1-1/llms.txt",
-			"sha256": "13a259b7029253a56c244faef40c64b2c8e3eccd8796d2e826b58a24922c7a56"
+			"sha256": "60f53966abb7855df8ffe9c35052d0ce6c2ff182aeb290dcab13b8fe882dd8cd"
 		}
 	},
 	{
@@ -205,7 +205,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-2-5/llms.txt",
-			"sha256": "c6e76aed5cff550dd47416b01a8fb86a134a02c8280b7982c402c68014e82cca"
+			"sha256": "5c58062493223dbf6fd73c9d81a8483a0d2a1e4d2437943ef3028d4756ced42d"
 		}
 	},
 	{
@@ -216,7 +216,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-2-6/llms.txt",
-			"sha256": "e04cb86a2a2a97360a5e5c0f71dcf30b4848002d1ce030b6bbb2e52c71e4aad2"
+			"sha256": "8726648b764a7619d63ab0d46dec39d0955f492f0a4a6594d9dd48277d2dc81d"
 		}
 	},
 	{
@@ -227,7 +227,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-2-7-video/llms.txt",
-			"sha256": "0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032"
+			"sha256": "4d93888eb64c32f6bbcb83eb83fe87623739fb1c9ae0b8cf1773b6e7df20a968"
 		}
 	},
 	{
@@ -238,7 +238,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-2-7-video/llms.txt",
-			"sha256": "0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032"
+			"sha256": "4d93888eb64c32f6bbcb83eb83fe87623739fb1c9ae0b8cf1773b6e7df20a968"
 		}
 	},
 	{
@@ -249,7 +249,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-2-7-video/llms.txt",
-			"sha256": "0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032"
+			"sha256": "4d93888eb64c32f6bbcb83eb83fe87623739fb1c9ae0b8cf1773b6e7df20a968"
 		}
 	},
 	{
@@ -260,7 +260,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-2-7-video/llms.txt",
-			"sha256": "0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032"
+			"sha256": "4d93888eb64c32f6bbcb83eb83fe87623739fb1c9ae0b8cf1773b6e7df20a968"
 		}
 	},
 	{
@@ -271,7 +271,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
-			"sha256": "6dd88a1030e00380407c1412933c24d7abdf8475701145038d0e6d48d7838437"
+			"sha256": "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b"
 		}
 	},
 	{
@@ -282,7 +282,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
-			"sha256": "6dd88a1030e00380407c1412933c24d7abdf8475701145038d0e6d48d7838437"
+			"sha256": "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b"
 		}
 	},
 	{
@@ -293,7 +293,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
-			"sha256": "6dd88a1030e00380407c1412933c24d7abdf8475701145038d0e6d48d7838437"
+			"sha256": "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b"
 		}
 	},
 	{
@@ -304,7 +304,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0/llms.txt",
-			"sha256": "6dd88a1030e00380407c1412933c24d7abdf8475701145038d0e6d48d7838437"
+			"sha256": "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b"
 		}
 	},
 	{
@@ -315,7 +315,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
-			"sha256": "d280ce705b7224a014d2809a1bb9fc3ec8b1bbf4ac5f488b8f554eb58c3bd000"
+			"sha256": "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce"
 		}
 	},
 	{
@@ -326,7 +326,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
-			"sha256": "d280ce705b7224a014d2809a1bb9fc3ec8b1bbf4ac5f488b8f554eb58c3bd000"
+			"sha256": "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce"
 		}
 	},
 	{
@@ -337,7 +337,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
-			"sha256": "d280ce705b7224a014d2809a1bb9fc3ec8b1bbf4ac5f488b8f554eb58c3bd000"
+			"sha256": "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce"
 		}
 	},
 	{
@@ -348,7 +348,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
-			"sha256": "d280ce705b7224a014d2809a1bb9fc3ec8b1bbf4ac5f488b8f554eb58c3bd000"
+			"sha256": "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce"
 		}
 	},
 	{
@@ -359,7 +359,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3/llms.txt",
-			"sha256": "6bff5421c88c7216c136d2be28ff6d8a95c8b523fd4c80689300adde5b3d4803"
+			"sha256": "a0c699dcfa7b344ddf9ec4ff9951ae3805c4e65b9b3c56351bb42ade7addd3b9"
 		}
 	},
 	{
@@ -370,7 +370,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3/llms.txt",
-			"sha256": "6bff5421c88c7216c136d2be28ff6d8a95c8b523fd4c80689300adde5b3d4803"
+			"sha256": "a0c699dcfa7b344ddf9ec4ff9951ae3805c4e65b9b3c56351bb42ade7addd3b9"
 		}
 	},
 	{
@@ -381,7 +381,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3/llms.txt",
-			"sha256": "6bff5421c88c7216c136d2be28ff6d8a95c8b523fd4c80689300adde5b3d4803"
+			"sha256": "a0c699dcfa7b344ddf9ec4ff9951ae3805c4e65b9b3c56351bb42ade7addd3b9"
 		}
 	},
 	{
@@ -392,7 +392,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3-max/llms.txt",
-			"sha256": "6acceb32f4c8ff6a3e773220749229394093a1466c6f31011f8cd320bad1824a"
+			"sha256": "bc107426e41e33dfbfdfbade1c5c462fc8ebceb0296785653a77d462acf81f29"
 		}
 	},
 	{
@@ -403,7 +403,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3-max/llms.txt",
-			"sha256": "6acceb32f4c8ff6a3e773220749229394093a1466c6f31011f8cd320bad1824a"
+			"sha256": "bc107426e41e33dfbfdfbade1c5c462fc8ebceb0296785653a77d462acf81f29"
 		}
 	},
 	{
@@ -414,7 +414,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/flux-3-max/llms.txt",
-			"sha256": "6acceb32f4c8ff6a3e773220749229394093a1466c6f31011f8cd320bad1824a"
+			"sha256": "bc107426e41e33dfbfdfbade1c5c462fc8ebceb0296785653a77d462acf81f29"
 		}
 	},
 	{
@@ -425,7 +425,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
-			"sha256": "7921c8760a195bfa24cb44f471c21a7d59be4db311159f5bb4400b99f379d240"
+			"sha256": "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7"
 		}
 	},
 	{
@@ -436,7 +436,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
-			"sha256": "7921c8760a195bfa24cb44f471c21a7d59be4db311159f5bb4400b99f379d240"
+			"sha256": "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7"
 		}
 	},
 	{
@@ -447,7 +447,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/grok-imagine-video-1-5/llms.txt",
-			"sha256": "7921c8760a195bfa24cb44f471c21a7d59be4db311159f5bb4400b99f379d240"
+			"sha256": "7d9b678354956b8b9532ef47894894ffa3852c441404ea1e54ced36442c6d9f7"
 		}
 	},
 	{
@@ -458,7 +458,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/omni-flash/llms.txt",
-			"sha256": "ca66c0ea477b7d0d57aaee3ecdd8503c9469633bab9346034ec1b95f5a45681f"
+			"sha256": "a710eb2c2b4a07fadc06cc565acce9cae718231ca6e2a606e6e8b54b7c4b219f"
 		}
 	},
 	{
@@ -469,7 +469,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/omni-flash/llms.txt",
-			"sha256": "ca66c0ea477b7d0d57aaee3ecdd8503c9469633bab9346034ec1b95f5a45681f"
+			"sha256": "a710eb2c2b4a07fadc06cc565acce9cae718231ca6e2a606e6e8b54b7c4b219f"
 		}
 	},
 	{
@@ -480,7 +480,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/omni-flash/llms.txt",
-			"sha256": "ca66c0ea477b7d0d57aaee3ecdd8503c9469633bab9346034ec1b95f5a45681f"
+			"sha256": "a710eb2c2b4a07fadc06cc565acce9cae718231ca6e2a606e6e8b54b7c4b219f"
 		}
 	},
 	{
@@ -491,7 +491,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
-			"sha256": "bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9"
+			"sha256": "ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865"
 		}
 	},
 	{
@@ -502,7 +502,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
-			"sha256": "bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9"
+			"sha256": "ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865"
 		}
 	},
 	{
@@ -513,7 +513,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
-			"sha256": "bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9"
+			"sha256": "ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865"
 		}
 	},
 	{
@@ -524,7 +524,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-1-flash/llms.txt",
-			"sha256": "bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9"
+			"sha256": "ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865"
 		}
 	},
 	{
@@ -535,7 +535,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt",
-			"sha256": "4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652"
+			"sha256": "4e9f73223c69c794341625fb4af1d14bc5f8740091dc01b9bc93978066182cae"
 		}
 	},
 	{
@@ -546,7 +546,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt",
-			"sha256": "4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652"
+			"sha256": "4e9f73223c69c794341625fb4af1d14bc5f8740091dc01b9bc93978066182cae"
 		}
 	},
 	{
@@ -557,7 +557,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt",
-			"sha256": "4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652"
+			"sha256": "4e9f73223c69c794341625fb4af1d14bc5f8740091dc01b9bc93978066182cae"
 		}
 	},
 	{
@@ -568,7 +568,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/gemini-omni-1-2-flash/llms.txt",
-			"sha256": "4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652"
+			"sha256": "4e9f73223c69c794341625fb4af1d14bc5f8740091dc01b9bc93978066182cae"
 		}
 	},
 	{
@@ -579,7 +579,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/kling-4-0-flash/llms.txt",
-			"sha256": "a7d5f32bd84f87d31adee16f3eaea32b64817a719453861aaa1d83fae170df75"
+			"sha256": "a643d9488f3272940795f16586356ea80f53dd9460b04d0746a816644c2ba3c2"
 		}
 	},
 	{
@@ -590,7 +590,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/kling-4-0-flash/llms.txt",
-			"sha256": "a7d5f32bd84f87d31adee16f3eaea32b64817a719453861aaa1d83fae170df75"
+			"sha256": "a643d9488f3272940795f16586356ea80f53dd9460b04d0746a816644c2ba3c2"
 		}
 	},
 	{
@@ -601,7 +601,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/kling-4-0-flash/llms.txt",
-			"sha256": "a7d5f32bd84f87d31adee16f3eaea32b64817a719453861aaa1d83fae170df75"
+			"sha256": "a643d9488f3272940795f16586356ea80f53dd9460b04d0746a816644c2ba3c2"
 		}
 	},
 	{
@@ -612,7 +612,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/runway-gen-4-5/llms.txt",
-			"sha256": "6ad394cdf5a069bd0f4583a332f23b5ac35a7e17799d58e356fd09845d999c82"
+			"sha256": "ef89d8eb3e7ceb23b4ddefbe66b0047ecdc4781951fdfa6b8682873d1062e7ff"
 		}
 	},
 	{
@@ -623,7 +623,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/runway-gen-4-5/llms.txt",
-			"sha256": "6ad394cdf5a069bd0f4583a332f23b5ac35a7e17799d58e356fd09845d999c82"
+			"sha256": "ef89d8eb3e7ceb23b4ddefbe66b0047ecdc4781951fdfa6b8682873d1062e7ff"
 		}
 	},
 	{
@@ -634,7 +634,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-1-pro/llms.txt",
-			"sha256": "b4ce55823962f72f1349c7764da8074acc916f30efaffa5699517892e9af345f"
+			"sha256": "d1a8fc7e2543d63208abe3bbbc95dfe9aaf20b1c428c7d22a91599523b04e8f1"
 		}
 	},
 	{
@@ -645,7 +645,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-1-pro/llms.txt",
-			"sha256": "b4ce55823962f72f1349c7764da8074acc916f30efaffa5699517892e9af345f"
+			"sha256": "d1a8fc7e2543d63208abe3bbbc95dfe9aaf20b1c428c7d22a91599523b04e8f1"
 		}
 	},
 	{
@@ -656,7 +656,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a"
+			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698"
 		}
 	},
 	{
@@ -667,7 +667,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a"
+			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698"
 		}
 	},
 	{
@@ -678,7 +678,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a"
+			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698"
 		}
 	},
 	{
@@ -689,7 +689,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -700,7 +700,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -711,7 +711,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -722,7 +722,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -733,7 +733,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -744,7 +744,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -755,7 +755,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -766,7 +766,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
-			"sha256": "e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545"
+			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3"
 		}
 	},
 	{
@@ -777,7 +777,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-mini/llms.txt",
-			"sha256": "7d7d91742f8ae386bebeb0dfd2adb96ea161e2aadec4a4a918bc6f2b8d5b507e"
+			"sha256": "bdabe18e08bf9be126280d1314ac2f8300d1be98a5fc052aa3fdecddd2b4e7b7"
 		}
 	},
 	{
@@ -788,7 +788,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-mini/llms.txt",
-			"sha256": "7d7d91742f8ae386bebeb0dfd2adb96ea161e2aadec4a4a918bc6f2b8d5b507e"
+			"sha256": "bdabe18e08bf9be126280d1314ac2f8300d1be98a5fc052aa3fdecddd2b4e7b7"
 		}
 	},
 	{
@@ -799,7 +799,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-mini/llms.txt",
-			"sha256": "7d7d91742f8ae386bebeb0dfd2adb96ea161e2aadec4a4a918bc6f2b8d5b507e"
+			"sha256": "bdabe18e08bf9be126280d1314ac2f8300d1be98a5fc052aa3fdecddd2b4e7b7"
 		}
 	},
 	{
@@ -810,7 +810,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-mini/llms.txt",
-			"sha256": "7d7d91742f8ae386bebeb0dfd2adb96ea161e2aadec4a4a918bc6f2b8d5b507e"
+			"sha256": "bdabe18e08bf9be126280d1314ac2f8300d1be98a5fc052aa3fdecddd2b4e7b7"
 		}
 	},
 	{
@@ -821,7 +821,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5/llms.txt",
-			"sha256": "d9c027a97c1371b1b5c741b05b070486b237f62feca3c655cc0a80a0745a7093"
+			"sha256": "de4e7d0415c404db21eb1753e1faee18a9aad8f4d22a9d886f363a3117f76a22"
 		}
 	},
 	{
@@ -832,7 +832,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5/llms.txt",
-			"sha256": "d9c027a97c1371b1b5c741b05b070486b237f62feca3c655cc0a80a0745a7093"
+			"sha256": "de4e7d0415c404db21eb1753e1faee18a9aad8f4d22a9d886f363a3117f76a22"
 		}
 	},
 	{
@@ -843,7 +843,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5/llms.txt",
-			"sha256": "d9c027a97c1371b1b5c741b05b070486b237f62feca3c655cc0a80a0745a7093"
+			"sha256": "de4e7d0415c404db21eb1753e1faee18a9aad8f4d22a9d886f363a3117f76a22"
 		}
 	},
 	{
@@ -854,7 +854,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5/llms.txt",
-			"sha256": "d9c027a97c1371b1b5c741b05b070486b237f62feca3c655cc0a80a0745a7093"
+			"sha256": "de4e7d0415c404db21eb1753e1faee18a9aad8f4d22a9d886f363a3117f76a22"
 		}
 	},
 	{
@@ -865,7 +865,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5-flash/llms.txt",
-			"sha256": "82c22f7514e59b153d7d51a312d4057d85b27a48cb94cb3fe38181697e147ec2"
+			"sha256": "d59289478f96c84886f135dd27275ced5a80c3f81e1d51450fa220fbda62200f"
 		}
 	},
 	{
@@ -876,7 +876,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5-flash/llms.txt",
-			"sha256": "82c22f7514e59b153d7d51a312d4057d85b27a48cb94cb3fe38181697e147ec2"
+			"sha256": "d59289478f96c84886f135dd27275ced5a80c3f81e1d51450fa220fbda62200f"
 		}
 	},
 	{
@@ -887,7 +887,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5-flash/llms.txt",
-			"sha256": "82c22f7514e59b153d7d51a312d4057d85b27a48cb94cb3fe38181697e147ec2"
+			"sha256": "d59289478f96c84886f135dd27275ced5a80c3f81e1d51450fa220fbda62200f"
 		}
 	},
 	{
@@ -898,7 +898,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/seedance-2-5-flash/llms.txt",
-			"sha256": "82c22f7514e59b153d7d51a312d4057d85b27a48cb94cb3fe38181697e147ec2"
+			"sha256": "d59289478f96c84886f135dd27275ced5a80c3f81e1d51450fa220fbda62200f"
 		}
 	},
 	{
@@ -909,7 +909,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -920,7 +920,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -931,7 +931,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -942,7 +942,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -953,7 +953,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -964,7 +964,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -975,7 +975,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -986,7 +986,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1/llms.txt",
-			"sha256": "4813ce12942dfd55be43db7f87e328c4af323f38f33c1a458d115f11367e0359"
+			"sha256": "0a92212db432ed95c74b7f7014851d90baee019eafac0145b412d6666e5e86aa"
 		}
 	},
 	{
@@ -997,7 +997,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1008,7 +1008,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1019,7 +1019,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1030,7 +1030,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1041,7 +1041,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1052,7 +1052,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1063,7 +1063,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1074,7 +1074,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1085,7 +1085,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1096,7 +1096,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1107,7 +1107,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/veo-3-1-official/llms.txt",
-			"sha256": "6f132d3e0e45a1528493dae09a3887086e36d4625fb9ebbf9c6e17e9cd8074b6"
+			"sha256": "34386c90c07fc8e793e3cfb89cbeaaeba87ae50388138b888dc392660d0cca04"
 		}
 	},
 	{
@@ -1118,7 +1118,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/pixverse-v6-max/llms.txt",
-			"sha256": "d14e94b9051e21a5cd726bde4252bcdeba69d3b27a5d050ff175c47fd820ce65"
+			"sha256": "bfa91fcf70271565c53af04f0c1958d349f450bd7cdeaa4bdddd1cdbe3167eae"
 		}
 	},
 	{
@@ -1129,7 +1129,7 @@
 		"source": {
 			"kind": "page",
 			"url": "https://poyo.ai/models/pixverse-v6-max/llms.txt",
-			"sha256": "d14e94b9051e21a5cd726bde4252bcdeba69d3b27a5d050ff175c47fd820ce65"
+			"sha256": "bfa91fcf70271565c53af04f0c1958d349f450bd7cdeaa4bdddd1cdbe3167eae"
 		}
 	}
 ]

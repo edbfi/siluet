@@ -7,9 +7,13 @@ Expanded keys: 663, of which Poyo.ai 333 (14 verified) and ToAPIs 330 (8 verifie
 
 Keys: verified 22, contract-covered 186, pending 340, unsupported 4, unknown 111. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2336 (Poyo.ai 1861, ToAPIs 475); verified 86, contract-covered 755, pending 976, unsupported 0, unknown 519. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.
+The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 1950.** Pending pairs and options 1280; documented values a Siluet envelope excludes 40; options or pairs without a covered path, each with its question, 630; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
+**Tag-blocking count: 529.** It counts operations, not options: Blocking operations (A) 405; untested classes (B) 13; local-file kinds (B-local) 9; operations that can queue with an incomplete composer (C) 50; operations that can queue with output Gallery cannot save yet (D) 52; items a guard catches (E) 0.
+
+Untested classes: Poyo.ai image: more than one output, oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text. Local-file kinds: Poyo.ai image: local WebP, local GIF; Poyo.ai video: local reference images; ToAPIs image: local WebP, local GIF; ToAPIs video: local frames, local audio (WAV), local source video (MP4), local reference video (MP4).
+
+Listed gaps, which never block: image operations whose docs don't state their output count 38; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 0.
 <!-- /catalog:coverage -->
 
 Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 when its maximum is undocumented (question 11), and none when documented, because G6b offers a documented maximum whole and qualifies more than 10 references on `minimax-h3-image`; any other key its whole range. Ideogram's `reference_image_urls` on the two edit keys is a second-role reference that G6b qualifies on `ideogram-v4.6-edit`. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.
@@ -186,9 +190,7 @@ G10a read the docs index, the model list, the public catalog and the 31 ToAPIs p
 - **Three open evidence questions.** Flux Kontext Max and Pro state no output count, and Kling Image 4.0 Long states one output but no output size.
 - **Provider-unsupported: 4 keys.** ToAPIs retired `gemini-3-pro-image-preview-vip` and `gemini-3.1-flash-image-preview-vip`; their ledger rows stay documented, and each key carries the retirement notice as evidence ([below](#provider-unsupported-pairs)).
 
-Before the docs-first tally change, typing the options brought the count to 2,034. H3 qualification brought it to 2,026, the 32 Queue paths to 1,893 and the Seedream 5.5 options to 1,890.
-
-**Reference edits.** G10b types the 32 admitted ordinary edits from the same pages and binds each model's count and local file limits. H3 qualifies 16 references with one output. Kling Image 4.0 documents array order and lowers the prompt cap at eight references. Its 8K tier remains held on both operations because ToAPIs does not document 8K dimensions. The four status-route questions and the two Flux Kontext output-count questions also apply to their edits. Seedream 5.5's shipped edit now has typed coverage. The resulting tag-blocking count is 1,950.
+**Reference edits.** G10b types the 32 admitted ordinary edits from the same pages and binds each model's count and local file limits. H3 qualifies 16 references with one output. Kling Image 4.0 documents array order and lowers the prompt cap at eight references. Its 8K tier remains held on both operations because ToAPIs does not document 8K dimensions. The four status-route questions and the two Flux Kontext output-count questions also apply to their edits. Seedream 5.5's shipped edit now has typed coverage. The release counter classifies the remaining operations and classes in the summary above.
 
 **ToAPIs image prices.** Review uses the bundled public global-site rate for the exact model and tier. An unmatched tier, an unpriced reference count or enabled Gemini grounding requires unknown-cost consent. Kling and Qwen rates can vary by account region.
 

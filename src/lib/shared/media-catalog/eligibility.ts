@@ -10,7 +10,8 @@ export const manyReferencesClass = "more than 10 references";
 /** The input class G6b qualifies on ideogram-v4.6-edit: `reference_image_urls` as guides. */
 export const secondRoleClass = "second-role reference";
 
-const imageOperations = new Set([
+/** Operations the derived image path supports. */
+export const imageOperations: ReadonlySet<string> = new Set([
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",

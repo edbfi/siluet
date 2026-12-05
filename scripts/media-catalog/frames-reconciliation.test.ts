@@ -208,5 +208,5 @@ describe("every Poyo.ai frame key by name", () => {
 // G8 left the figure at 1,831; G8b's reconciliation (references-reconciliation.test.ts) holds it now.
 test("catalog:coverage regenerates the inventory", () => {
 	const inventory = readFileSync(inventoryPath, "utf8");
-	expect(renderInventory(inventory, result.items)).toBe(inventory);
+	expect(renderInventory(inventory, result)).toBe(inventory);
 });

@@ -154,7 +154,8 @@ export function pricingFeedConflict(
 	) {
 		return "revision conflict";
 	}
-	// Each page, keyed by model, may not move back. A model either feed lacks is a gap.
+	// Observations are keyed by conversion URL or model ID. Check keys in both feeds
+	// for rollback. A model missing from either feed is a gap.
 	const prior = toapisEffectiveObservations(current);
 	const next = toapisEffectiveObservations(candidate);
 	if (

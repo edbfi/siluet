@@ -136,6 +136,12 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await model.selectOption("toapis:minimax-h3-image");
 		await expect(prompt).toHaveValue("Fog over a quiet harbour");
 		await expect(review.getByRole("definition").first()).toHaveText("ToAPIs");
+		await model.selectOption("toapis:gpt-4o-image");
+		await expect(review.getByRole("status")).toHaveText(
+			"Review only. ToAPIs does not say where to check this image's status. Siluet sends nothing for this model.",
+		);
+		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
+		expect(fixture.requests).toHaveLength(providerCalls);
 		await model.selectOption("toapis:flux-kontext-max");
 		await expect(review.getByRole("status")).toHaveText(
 			"Review only. ToAPIs does not document that it returns one image. Siluet sends nothing for this model.",

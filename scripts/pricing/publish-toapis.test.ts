@@ -3,7 +3,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import shippedToapis from "../../pricing/v1/toapis.json";
-import { decodeToapisPricingFeed } from "../../src/lib/shared/pricing/toapis-feed";
+import {
+	decodeToapisPricingFeed,
+	toapisRateExpiryMs,
+} from "../../src/lib/shared/pricing/toapis-feed";
 import { toapisFeed, toapisSnapshot } from "../../tests/fixtures/toapis-feed";
 
 const ref = "refs/heads/pricing-data-toapis";
@@ -429,4 +432,22 @@ test("checks each page's observation against the same page in the published feed
 	expect(freshness(aged(imageModel, 3.5 * daySeconds, 3), previous).stderr.toString()).toContain(
 		"rollback",
 	);
+});
+
+test("a model named conversion cannot hide expiry of the conversion page", () => {
+	const feed = toapisFeed(
+		snapshot({
+			conversion: { cacheAgeSeconds: 30 * daySeconds, receiptDelaySeconds: 0 },
+			models: {
+				...toapisSnapshot.models,
+				conversion: { ...toapisSnapshot.models[imageModel], source: "conversion" },
+			},
+			rates: [...toapisSnapshot.rates, { model: "conversion", tier: {}, usd: "1" }],
+		}),
+	);
+	const decoded = decodeToapisPricingFeed(feed);
+	if (!decoded) throw new Error("The feed must decode before freshness is checked.");
+	expect(toapisRateExpiryMs(decoded, "conversion")).toBe(Date.parse(feed.observedAt));
+	expect(validate(feed).success).toBe(true);
+	expect(freshness(feed, null).stderr.toString()).toContain("expired");
 });

@@ -254,7 +254,11 @@ test("keys each page's observation by model, and ages each rate with its own pag
 			(observed - time) / 1000,
 		]),
 	);
-	expect(seconds).toEqual({ conversion: 4, "doubao-seedream-5-5": 11, "seedance-2-5": 0 });
+	expect(seconds).toEqual({
+		"https://toapis.com/pricing": 4,
+		"doubao-seedream-5-5": 11,
+		"seedance-2-5": 0,
+	});
 	const expiry = observed + 30 * day;
 	expect(toapisRateExpiryMs(feed, "doubao-seedream-5-5")).toBe(expiry - 11_000);
 	expect(toapisRateExpiryMs(feed, "seedance-2-5")).toBe(expiry - 4000);
