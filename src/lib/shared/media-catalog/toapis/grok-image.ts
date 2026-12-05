@@ -21,6 +21,15 @@ export const grokImagePage: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 5,
+		countQuote: { line: 121, quote: "- Maximum 5 images" },
+		file: { maxBytes: 30000000 },
+		fileQuote: {
+			line: 122,
+			quote: "- Recommended up to 10MB per image (platform upload and mirroring limit is 30 MB)",
+		},
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

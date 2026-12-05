@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { toapisRates } from "../../../../tests/fixtures/toapis-feed";
 import { contractDeclaresField, d4Acknowledgement, d4Disclosure } from "../media-catalog/filtering";
-import { queueRows } from "../media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { estimateDerivedPrice } from "../pricing/derived-estimate";
 import { decodePricingFeeds } from "../pricing/feeds";

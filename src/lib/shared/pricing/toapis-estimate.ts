@@ -1,3 +1,9 @@
+import {
+	poyoAspectRatios,
+	toapisPixelLimits,
+	toapisSeedreamResolutions,
+} from "../image-studio/seedream-options";
+import { customSizeError } from "../media-catalog/custom-size";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
@@ -12,7 +18,14 @@ import {
 // Seedream 5.5's size tiers. "`3K` is not supported in layer decomposition mode" (the `resolution`
 // field, https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation), so layer
 // decomposition, which this estimate already leaves unknown, never reaches it.
-const shippedSizes = ["1K", "1.5K", "2K", "3K"] as const;
+const shippedSizes = toapisSeedreamResolutions;
+// The same guide assigns explicit sizes above 4,624,220 pixels to 3K. It does not
+// identify the billed tier for smaller custom sizes.
+const seedream3kPixels = {
+	minPixels: 4_624_221,
+	maxPixels: toapisPixelLimits.maxArea,
+	maxAspect: toapisPixelLimits.maxRatio,
+};
 
 function standardMetadata(value: unknown): boolean {
 	if (!isPricingRecord(value)) return false;
@@ -36,6 +49,10 @@ function standardImageOptions(options: Record<string, unknown>): boolean {
 		switch (key) {
 			case "size":
 				return true;
+			case "resolution":
+				return shippedSizes.some((tier) => tier === value);
+			case "aspect_ratio":
+				return poyoAspectRatios.some((ratio) => ratio === value);
 			case "disable_nsfw":
 				// Studio sends a boolean preference. The advertised rate covers the standard route.
 				return typeof value === "boolean";
@@ -201,7 +218,22 @@ export function estimateToapis(
 					sourceCount >= 1 &&
 					sourceCount <= 10 &&
 					(!input.sourceKinds || input.sourceKinds.every((kind) => kind === "image"));
-		const size = shippedSizes.find((tier) => tier === options.size);
+		const preset = poyoAspectRatios.find((ratio) => ratio === options.size);
+		const tier = shippedSizes.find((value) => value === options.size);
+		const resolution = shippedSizes.find((value) => value === options.resolution);
+		const pixelTier =
+			options.resolution === undefined &&
+			options.aspect_ratio === undefined &&
+			customSizeError(seedream3kPixels, options.size) === null
+				? "3K"
+				: undefined;
+		if (
+			(options.size !== undefined && !preset && !tier && !pixelTier) ||
+			(tier && resolution && tier !== resolution) ||
+			(preset && options.aspect_ratio !== undefined && preset !== options.aspect_ratio)
+		)
+			return unknown("unsupported-input");
+		const size = resolution ?? tier ?? pixelTier ?? (preset ? "2K" : undefined);
 		if (!validSources || !standardImageOptions(options) || !size)
 			return unknown("unsupported-input");
 		// Seedream's size names its billed resolution.

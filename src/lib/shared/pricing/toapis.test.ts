@@ -554,3 +554,35 @@ test("shipped Seedream 5.5 quotes its 3K tier", () => {
 		),
 	).toMatchObject({ status: "known", perRequest: "15.2", referenceImages: { count: 2 } });
 });
+
+test("Seedream 5.5 prices a valid explicit size above 4,624,220 pixels at 3K", () => {
+	const quote = estimatePrice(
+		toapisRates,
+		{
+			...image,
+			operation: "edit",
+			sourceCount: 2,
+			count: 1,
+			options: { size: "3269x1415" },
+		},
+		now,
+	);
+	expect(quote).toMatchObject({
+		status: "known",
+		usd: { perRequest: "0.076" },
+		referenceImages: { count: 2 },
+	});
+});
+
+test.each([
+	{ size: "3268x1415" },
+	{ size: "2881x2880" },
+	{ size: "16001x300" },
+	{ size: "3269x1415", aspect_ratio: "16:9" },
+	{ size: "3269x1415", resolution: "2K" },
+])("Seedream 5.5 leaves an unpriced or invalid pixel size unknown %#", (options) => {
+	expect(estimatePrice(toapisRates, { ...image, options }, now)).toMatchObject({
+		status: "unknown",
+		reason: "unsupported-input",
+	});
+});

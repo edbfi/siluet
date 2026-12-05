@@ -153,11 +153,12 @@ for (const provider of ["poyo", "toapis"] as const) {
 						else expect(sent.equals(attached.buffer)).toBe(true);
 					}
 					expect(fixtures.submissions).toEqual([
-						providerPayload(provider, [
-							fixtures.hostedFor(1),
-							signedReference,
-							fixtures.hostedFor(2),
-						]),
+						providerPayload(
+							provider,
+							[fixtures.hostedFor(1), signedReference, fixtures.hostedFor(2)],
+							prompt,
+							"4:3",
+						),
 					]);
 					assertOneSubmission();
 					await assertPrivate();
@@ -204,7 +205,12 @@ for (const provider of ["poyo", "toapis"] as const) {
 			await expect(page).toHaveURL(/\/jobs/);
 			await expect.poll(() => fixtures.submissions.length, { timeout: 20_000 }).toBe(1);
 			expect(fixtures.submissions).toEqual([
-				providerPayload(provider, [fixtures.hostedFor(1), signedReference, secondSignedReference]),
+				providerPayload(
+					provider,
+					[fixtures.hostedFor(1), signedReference, secondSignedReference],
+					prompt,
+					"4:3",
+				),
 			]);
 			expect(fixtures.uploads).toHaveLength(1);
 		});
@@ -234,6 +240,8 @@ for (const provider of ["poyo", "toapis"] as const) {
 				providerPayload(
 					provider,
 					Array.from({ length: 10 }, (_, i) => fixtures.hostedFor(i + 1)),
+					prompt,
+					"4:3",
 				),
 			]);
 		});

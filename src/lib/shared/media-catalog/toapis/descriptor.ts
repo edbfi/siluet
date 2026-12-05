@@ -1,3 +1,5 @@
+import type { QueueReferences } from "../queue-row";
+
 /** A line of a ToAPIs page's Markdown rendering and the text quoted from it. */
 export type PageQuote = { readonly line: number; readonly quote: string };
 
@@ -19,7 +21,11 @@ export type KeyVerdict =
 			readonly quote: string;
 			readonly observedOn: string;
 	  }
-	| { readonly state: "unknown"; readonly question: number; readonly reason: string }
+	| {
+			readonly state: "unknown";
+			readonly question: number | "documented one output" | "documented output bound";
+			readonly reason: string;
+	  }
 	| { readonly state: "pending"; readonly reason: string };
 
 /**
@@ -132,10 +138,22 @@ export type AdmittedPage = ToapisPage & {
 	readonly oneOutput: PageQuote;
 	/** D4: declared with the page's `disable_nsfw`, or open-absent. */
 	readonly d4:
-		| { readonly state: "declared"; readonly quote: PageQuote }
+		| { readonly state: "declared"; readonly quote: PageQuote; readonly accountRegion?: true }
 		| { readonly state: "open-absent" };
 	/** `1` where the page documents a count field Siluet pins at `n: 1`. */
 	readonly count: 1 | null;
+	/** The ordinary reference edit on the same JSON route, with page-bound limits. */
+	readonly edit?: {
+		readonly max: number;
+		readonly countQuote: PageQuote;
+		readonly file: NonNullable<QueueReferences["file"]>;
+		readonly fileQuote?: PageQuote;
+		readonly order?: true;
+		readonly prompt?: NonNullable<QueueReferences["prompt"]> & { readonly quote: PageQuote };
+		readonly fixed?: Readonly<Record<string, boolean>>;
+		readonly directPrompt?: PageQuote;
+		readonly followsAuto?: { readonly wire: string; readonly quote: PageQuote };
+	};
 	readonly fields: readonly DescriptorField[];
 	readonly combinations: readonly PageCombination[];
 	/** What bounds the output for Save: the page's maximum pixels, or Gallery's statement. */

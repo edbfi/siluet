@@ -8,7 +8,7 @@ import ledger from "../../docs/media-catalog.v1.json";
 import { createDerivedDraft } from "../../src/lib/shared/image-studio/derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
-import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker";
+import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
 import type {
 	QueueCombination,
@@ -30,14 +30,11 @@ import {
 import { seedream55Descriptor } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import type { DerivedOption, DerivedRow } from "./derive";
 
-// What the slice that holds ToAPIs text-to-image admits, from the spec's slice table.
-const sliceReason = "ToAPIs text-to-image is not verified yet (G10a)";
-
 /** One plain sentence for a text-to-image verdict that keeps a row Review-only. */
 function verdictReason(model: string, verdict: KeyVerdict) {
 	if (verdict.state === "unknown" && verdict.question === 2)
 		return "ToAPIs does not say where to check this image's status";
-	if (verdict.state === "pending" && verdict.reason.startsWith("one output not stated"))
+	if (verdict.state === "unknown" && verdict.question === "documented one output")
 		return "ToAPIs does not document that it returns one image";
 	throw new Error(`No picker reason for ToAPIs ${model} (${verdict.state}).`);
 }
@@ -47,6 +44,7 @@ function verdictReason(model: string, verdict: KeyVerdict) {
  * their own entry, and a key a page shows is provider-unsupported is not listed.
  */
 export function toapisPickerRows(): ReviewOnlyRow[] {
+	const queueRows = toapisQueueRows();
 	const released = new Set<string>(
 		releasedOperations
 			.filter(({ key }) => key.provider === "toapis")
@@ -68,13 +66,19 @@ export function toapisPickerRows(): ReviewOnlyRow[] {
 				);
 				if (!operations.includes("text-to-image")) return [];
 				const held = verdict(model, "text-to-image");
+				const queue = queueRows
+					.filter((row) => row.key.model === model)
+					.map((row) => row.key.operation);
 				return [
 					{
 						provider: "toapis",
 						model,
 						media: "image",
 						operations,
-						reason: held ? verdictReason(model, held) : sliceReason,
+						...(queue.length && { queue }),
+						reason: held
+							? verdictReason(model, held)
+							: "This operation is available only in Review",
 					},
 				];
 			}),
@@ -91,6 +95,26 @@ export const fieldsOf = (page: AdmittedPage, model: string): DescriptorField[] =
 		.map((field) =>
 			field.valuesFor?.[model] ? { ...field, values: field.valuesFor[model] } : field,
 		);
+
+function operationFields(page: AdmittedPage, model: string, edit?: AdmittedPage["edit"]) {
+	return fieldsOf(page, model)
+		.filter(({ wire }) => !Object.hasOwn(edit?.fixed ?? {}, wire))
+		.map((field): DescriptorField => {
+			if (edit?.directPrompt && field.wire === "metadata.prompt_extend_mode")
+				return { ...field, values: ["direct"], quote: edit.directPrompt };
+			if (edit?.prompt && field.wire === "prompt")
+				return {
+					...field,
+					gap: {
+						state: "unknown",
+						question: 11,
+						reason:
+							"the prompt limit depends on language and reference count (8–10 references: 10,000 English, 4,200 other)",
+					},
+				};
+			return field;
+		});
+}
 
 /** A descriptor field as coverage reads a derived option. */
 function option(field: DescriptorField): DerivedOption {
@@ -113,6 +137,9 @@ function option(field: DescriptorField): DerivedOption {
 				? { state: "unresolved", reason: "missing" }
 				: { state: "resolved", value: field.default },
 		...(field.gap && { gap: field.gap }),
+		...(field.kind === "number" && {
+			gap: { state: "pending" as const, reason: "number: question 3" },
+		}),
 		...(custom && { custom }),
 		...(field.unlisted && {
 			unlisted: { state: "unknown", question: 11, ...field.unlisted },
@@ -127,24 +154,48 @@ function option(field: DescriptorField): DerivedOption {
  * Seedream 5.5, whose composer keeps its own offers until G10a-3.
  */
 export function toapisRows(): DerivedRow[] {
-	return [...toapisAdmittedPages, seedream55Descriptor].flatMap((page) =>
-		page.models.map((model) => ({
-			model,
-			media: "image",
-			route,
-			operations: ["text-to-image"],
-			category: null,
-			// The page digest binds the row, as a schema digest binds a Poyo.ai row.
-			catalog: page.markdownSha256,
-			rest: null,
-			spec: null,
-			basis: null,
-			d4: { d4: page.d4.state },
-			pending: [],
-			inputs: [],
-			options: fieldsOf(page, model).map(option),
-		})),
-	);
+	const rows: DerivedRow[] = [];
+	for (const page of [...toapisAdmittedPages, seedream55Descriptor]) {
+		for (const model of page.models) {
+			const root = {
+				model,
+				media: "image",
+				route,
+				category: null,
+				catalog: page.markdownSha256,
+				rest: null,
+				spec: null,
+				basis: null,
+				d4: { d4: page.d4.state },
+				pending: [],
+				inputs: [],
+			} as const;
+			rows.push({
+				...root,
+				pending: [],
+				inputs: [],
+				operations: ["text-to-image"],
+				options: fieldsOf(page, model).map(option),
+			});
+			const edit = page.edit;
+			if (edit)
+				rows.push({
+					...root,
+					pending: [],
+					inputs: ["image_urls"],
+					operations: ["reference-image-edit"],
+					options: operationFields(page, model, edit).map(option),
+					references: {
+						wire: "image_urls",
+						min: 1,
+						max: edit.max,
+						documentedMax: edit.max,
+						order: edit.order ? { promised: true, quote: edit.countQuote.quote } : { caveat: true },
+					},
+				});
+		}
+	}
+	return rows;
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -160,8 +211,15 @@ const offers = (field: DescriptorField) =>
  * largest offered tier (G16), the page's combinations on those fields, its prompt limit and count,
  * D4 state, page and Save bound. Quotes stay in the descriptor.
  */
-function queueRowOf(page: AdmittedPage, model: string): ToapisImageRow {
-	const own = fieldsOf(page, model);
+function queueRowOf(
+	page: AdmittedPage,
+	model: string,
+	operation: "text-to-image" | "reference-image-edit" = "text-to-image",
+): ToapisImageRow {
+	const edit = operation === "reference-image-edit" ? page.edit : undefined;
+	if (operation === "reference-image-edit" && !edit)
+		throw new Error(`Missing reference limits for ${model}.`);
+	const own = operationFields(page, model, edit);
 	const prompt = own.find((field) => field.wire === "prompt") as DescriptorField;
 	const fields: QueueField[] = own.filter(offers).map((field) => {
 		const values = field.values?.filter((value) => !field.held?.values.includes(value));
@@ -183,6 +241,7 @@ function queueRowOf(page: AdmittedPage, model: string): ToapisImageRow {
 			...(field.max !== undefined && { max: field.max }),
 			...(optional && { optional: true as const }),
 			...(range && { custom: range }),
+			...(edit?.followsAuto?.wire === field.wire && { follows: "auto" as const }),
 			...(field.customRatio && {
 				ratio: {
 					maxComponent: field.customRatio.maxComponent,
@@ -203,7 +262,7 @@ function queueRowOf(page: AdmittedPage, model: string): ToapisImageRow {
 	// The tier field starts on its largest offered tier that no combination refuses (G16), from
 	// the start the composer makes, with any field left out by mode omitted (D15).
 	const tier = tierField(fields);
-	const key = { provider: "toapis", model, route, operation: "text-to-image" } as const;
+	const key = { provider: "toapis", model, route, operation } as const;
 	const start = createDerivedDraft({
 		key,
 		fields,
@@ -221,12 +280,29 @@ function queueRowOf(page: AdmittedPage, model: string): ToapisImageRow {
 			documented: !prompt.gap,
 		},
 		count: page.count,
+		...(edit && {
+			references: {
+				wire: "image_urls" as const,
+				min: 1,
+				max: edit.max,
+				documentedMax: edit.max,
+				localMax: edit.max,
+				file: edit.file,
+				order: edit.order ? { promised: true as const } : { caveat: true as const },
+				...(edit.order && { hint: { template: "@image_{n}", first: 1 } }),
+				...(edit.prompt && {
+					prompt: { from: edit.prompt.from, maxCodePoints: edit.prompt.maxCodePoints },
+				}),
+			},
+			...(edit.fixed && { fixed: edit.fixed }),
+		}),
 		fields: fields.map((field) =>
 			field === tier && largest !== undefined ? { ...field, preselect: largest } : field,
 		),
 		combinations,
 		d4: { d4: page.d4.state },
-		page: { url: page.url, accessed: page.accessed, sha256: page.markdownSha256 },
+		page: { accessed: page.accessed, sha256: page.markdownSha256 },
+		...(page.d4.state === "declared" && page.d4.accountRegion && { accountRegion: true as const }),
 		saveBound:
 			page.saveBound.mode === "pixels"
 				? { mode: "pixels", maxPixels: page.saveBound.maxPixels }
@@ -234,9 +310,13 @@ function queueRowOf(page: AdmittedPage, model: string): ToapisImageRow {
 	};
 }
 
-/** Every admitted ID's composer row, Review-only until G10a-2 queues it. */
-export const toapisQueueRows = (): ToapisImageRow[] =>
-	toapisAdmittedPages.flatMap((page) => page.models.map((model) => queueRowOf(page, model)));
+/** Every admitted text model has an ordinary edit on the same documented route. */
+export const toapisQueueRows = (): ToapisImageRow[] => [
+	...toapisAdmittedPages.flatMap((page) => page.models.map((model) => queueRowOf(page, model))),
+	...toapisAdmittedPages.flatMap((page) =>
+		page.models.map((model) => queueRowOf(page, model, "reference-image-edit")),
+	),
+];
 
 /** A ToAPIs body's two closed, flat schemas: the body without `metadata`, and `metadata` itself. */
 export type ToapisRowSchemas = { readonly top: RowSchemas; readonly metadata: RowSchemas };
@@ -269,6 +349,18 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		disable_nsfw: { type: "boolean", enum: [false] },
 	};
 	const metadata: Record<string, Schema> = {};
+	if (row.references)
+		top.image_urls = {
+			type: "array",
+			minItems: row.references.min,
+			maxItems: row.references.max,
+			items: { type: "string", format: "uri" },
+		};
+	for (const [wire, value] of Object.entries(row.fixed ?? {})) {
+		const declaration = { type: typeof value, enum: [value] } as Schema;
+		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = declaration;
+		else top[wire] = declaration;
+	}
 	for (const field of row.fields)
 		if (field.wire.startsWith("metadata."))
 			metadata[field.wire.slice("metadata.".length)] = declaration(field, quote(field.wire));
@@ -281,7 +373,13 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 		rest: null,
 	});
 	return {
-		top: closed(top, ["model", "prompt", ...(row.count === 1 ? ["n"] : []), "disable_nsfw"]),
+		top: closed(top, [
+			"model",
+			"prompt",
+			...(row.count === 1 ? ["n"] : []),
+			"disable_nsfw",
+			...(row.references ? ["image_urls"] : []),
+		]),
 		metadata: closed(metadata, []),
 	};
 }
@@ -323,7 +421,7 @@ export function renderToapisQueue() {
 	return `${canonicalJson(
 		tabulate(toapisQueueRows(), {
 			shared: { key: { provider: "toapis", route } },
-			tables: ["fields", "combinations", "d4", "prompt", "page", "saveBound"],
+			tables: ["fields", "combinations", "d4", "prompt", "page", "saveBound", "references"],
 		}),
 	)}\n`;
 }

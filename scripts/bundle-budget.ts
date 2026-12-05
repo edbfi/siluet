@@ -153,12 +153,18 @@ import type { Plugin } from "vite";
  * field a mode refuses outright, and the typed W:H ratio check) measured 626,183 bytes the same
  * day, 505 under it. The composer runs every line of it on each choice, and ToAPIs' rows and
  * descriptors stay on the server, so nothing was left to trim, and the budget rose to 614 KiB.
+ * The 32 compact ToAPIs composer rows, controls and provider review paths measured 645,763
+ * bytes on 2026-12-05. Schema and contract data stay server-side; this allows 633 KiB.
+ * G10b adds 32 reference-edit rows. The compact projection shares fields and page evidence
+ * across text and edits, tables reference limits, and keeps unread page URLs in the descriptors.
+ * The 40 client JS/CSS assets measured 660,554 bytes (223,791 bytes summed after gzip) on
+ * 2026-12-05, so the budget rose to 648 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 614 * 1024;
+export const clientBudgetBytes = 648 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

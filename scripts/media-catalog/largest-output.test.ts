@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import {
 	largestOffered,
 	tierField,

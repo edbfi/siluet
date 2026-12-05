@@ -9,6 +9,7 @@ import {
 	poyoAspectRatios,
 	seedreamBackgrounds,
 	seedreamResolutions,
+	toapisSeedreamResolutions,
 } from "../../../shared/image-studio/seedream-options";
 import { buildZImageRequest, validateZImageDraft } from "../../../shared/image-studio/z-image";
 import {
@@ -39,6 +40,7 @@ const optionFields = [
 	"width",
 	"height",
 	"watermark",
+	"toapisRatio",
 ];
 
 function within(value: unknown, minimum: number, maximum: number): value is number {
@@ -103,10 +105,12 @@ export function parseQueueRequest(
 		!record(options) ||
 		!member(options.aspectRatio, [...poyoAspectRatios, "auto"] as const) ||
 		!member(options.background, seedreamBackgrounds) ||
-		!member(options.resolution, seedreamResolutions) ||
+		!member(options.resolution, toapisSeedreamResolutions) ||
+		(draft.provider === "poyo" && !member(options.resolution, seedreamResolutions)) ||
 		// The draft validation below checks it against the provider's offered formats.
 		typeof options.outputFormat !== "string" ||
-		!member(options.sizeMode, ["tier", "pixels"] as const) ||
+		(options.toapisRatio !== undefined && !member(options.toapisRatio, poyoAspectRatios)) ||
+		!member(options.sizeMode, ["tier", "pixels", "preset", "resolution"] as const) ||
 		typeof options.watermark !== "boolean"
 	)
 		return null;
@@ -155,6 +159,7 @@ export function parseQueueRequest(
 		references,
 		options: {
 			aspectRatio: options.aspectRatio,
+			...(options.toapisRatio !== undefined && { toapisRatio: options.toapisRatio }),
 			background: options.background,
 			resolution: options.resolution,
 			outputFormat: options.outputFormat,

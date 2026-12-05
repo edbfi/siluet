@@ -11,6 +11,7 @@ const projection = pinned as unknown as {
 
 /** Both pinned schemas of one derived Queue row, or undefined when the row is not eligible. */
 export function queueSchemas(key: QueueKey): RowSchemas | undefined {
+	if (key.provider !== "poyo") return undefined;
 	const id = `${key.model} ${key.operation}`;
 	if (!Object.hasOwn(projection.rows, id)) return undefined;
 	const { catalog, rest } = projection.rows[id];

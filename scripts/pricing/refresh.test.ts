@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { estimateDerivedPrice } from "../../src/lib/shared/pricing/derived-estimate";
 import { estimatePrice } from "../../src/lib/shared/pricing/estimate";
 import { poyoBasisByteLimit } from "../../src/lib/shared/pricing/poyo-basis";

@@ -26,6 +26,17 @@ export const qwenImage30Page: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 3,
+		countQuote: { line: 94, quote: "- Maximum 3 images" },
+		file: { maxBytes: 10000000, minSide: 384, maxSide: 3072 },
+		fileQuote: {
+			line: 97,
+			quote:
+				"- Official model image specs: JPG, JPEG, PNG, WebP, BMP, or TIFF (GIF/SVG unsupported); 384-3072 px per side; max 10 MB per image",
+		},
+		directPrompt: { line: 134, quote: "- `agent`: Agent expansion, text-to-image only" },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

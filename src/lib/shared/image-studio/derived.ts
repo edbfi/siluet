@@ -21,6 +21,7 @@ import type {
 	ImageQueueOperation,
 	ImageQueueRow,
 	QueueField,
+	QueueReferences,
 	ValueMatch,
 } from "../media-catalog/queue-row";
 import {
@@ -30,16 +31,18 @@ import {
 	type RatioInput,
 	type Shape,
 } from "../media-catalog/ratio-match";
-import { filePlaceholder, slotPlaceholder } from "./file-edit";
+import type { StageShape } from "../media-staging/descriptor";
+import { fileByteLimit, filePlaceholder, slotPlaceholder } from "./file-edit";
 import {
 	capitalised,
-	localReferenceCap,
+	localReferenceLimit,
 	parseReferenceUrl,
 	publicReferenceUrlError,
 	repeatMessage,
 	slotLabel,
-	uploadLimitMessage,
+	uploadLimitMessageFor,
 } from "./references";
+import { buildToapisDerivedTemplate } from "./toapis-derived";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -64,6 +67,28 @@ export type DerivedDraft = {
 
 type Errors = Partial<Record<string, string>>;
 export type DerivedValidation = { ok: true; draft: DerivedDraft } | { ok: false; errors: Errors };
+
+/** The effective prompt cap in code points, including a reference-count rule. */
+export function derivedPromptLimit(row: ComposerRow, referenceCount: number) {
+	const rule = row.references?.prompt;
+	return rule && referenceCount >= rule.from
+		? Math.min(row.prompt.max, rule.maxCodePoints)
+		: row.prompt.max;
+}
+
+/** A prepared file has to fit both the upload route and the model. */
+export function referenceFileByteLimit(provider: "poyo" | "toapis", references?: QueueReferences) {
+	return Math.min(fileByteLimit[provider], references?.file?.maxBytes ?? Infinity);
+}
+
+/** Why a prepared local reference's oriented shape is out of the model's range. */
+export function referenceFileShapeError(
+	references: QueueReferences | undefined,
+	shape: StageShape,
+) {
+	const limits = references?.file;
+	return limits ? customSizeError(limits, `${shape.width}x${shape.height}`) : null;
+}
 
 const submitUrl = "https://api.poyo.ai/api/generate/submit";
 const draftKeys = ["model", "operation", "prompt", "options"];
@@ -148,8 +173,14 @@ function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked
 	const slots: unknown[] = [...value, ...extras];
 	// Poyo.ai uploads at most 10 files for one request; the rest must be public URLs (S:59).
 	const files = slots.filter((reference) => plain(reference) && reference.kind === "file").length;
-	if (files > localReferenceCap)
-		return { ok: false, errors: { references: uploadLimitMessage(files - localReferenceCap) } };
+	const localLimit = localReferenceLimit(row.key.provider, range.localMax);
+	if (files > localLimit)
+		return {
+			ok: false,
+			errors: {
+				references: uploadLimitMessageFor(row.key.provider, files - localLimit, localLimit),
+			},
+		};
 	const sources = guides ? { references: value.length, guides: extras.length } : undefined;
 	const group = (position: number) => (position > value.length ? "guides" : "references");
 	const checked: DerivedReference[] = [];
@@ -244,7 +275,11 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 	const errors: Errors = {};
 	const prompt = value.prompt.trim();
 	const length = Array.from(prompt).length;
-	const { min, max, optional } = row.prompt;
+	const { min, optional } = row.prompt;
+	const max = derivedPromptLimit(
+		row,
+		Array.isArray(value.references) ? value.references.length : 0,
+	);
 	if (optional && length > max)
 		errors.prompt = `Use up to ${max.toLocaleString("en-US")} characters for this model, or leave the prompt empty.`;
 	else if (!optional && (!prompt || length < min || length > max))
@@ -314,7 +349,7 @@ type DerivedInput = {
  * has a count field, and the D4 field as `false` unless the row is closed-absent. No defaults are
  * added.
  */
-export function buildDerivedTemplate(row: ImageQueueRow, draft: DerivedDraft) {
+export function buildDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
 	const options = Object.fromEntries(
 		row.fields
 			.filter((field) => Object.hasOwn(draft.options, field.wire))
@@ -347,8 +382,23 @@ export function buildDerivedTemplate(row: ImageQueueRow, draft: DerivedDraft) {
 }
 
 export type DerivedRequest = ReturnType<typeof buildDerivedTemplate>;
+export type ToapisDerivedRequest = ReturnType<typeof buildToapisDerivedTemplate>;
 
-/** The exact request of a draft whose references are all public URLs. */
+export function derivedPricedInput(
+	request: DerivedRequest | ToapisDerivedRequest,
+): Readonly<Record<string, unknown>> {
+	if (request.url === "https://api.poyo.ai/api/generate/submit") return request.body.input;
+	const { model: _model, ...options } = request.body;
+	return options;
+}
+export function buildDerivedFor(
+	row: ComposerRow,
+	draft: DerivedDraft,
+): DerivedRequest | ToapisDerivedRequest {
+	if (row.key.provider === "toapis") return buildToapisDerivedTemplate(row, draft);
+	return buildDerivedTemplate(row, draft);
+}
+
 export function buildDerivedRequest(row: ImageQueueRow, draft: DerivedDraft): DerivedRequest {
 	if ([...(draft.references ?? []), ...(draft.guides ?? [])].some(({ kind }) => kind === "file"))
 		throw new Error("A local reference needs its upload before the request can be built.");
@@ -363,23 +413,36 @@ export function buildDerivedRequest(row: ImageQueueRow, draft: DerivedDraft): De
 export function fillTemplate(
 	template: DerivedRequest,
 	uploads: Readonly<Record<number, string>>,
-): DerivedRequest | null {
-	const { image_urls: urls, reference_image_urls: guides } = template.body.input;
-	if (!urls) return template;
+): DerivedRequest | null;
+export function fillTemplate(
+	template: ToapisDerivedRequest,
+	uploads: Readonly<Record<number, string>>,
+): ToapisDerivedRequest | null;
+export function fillTemplate(
+	template: DerivedRequest | ToapisDerivedRequest,
+	uploads: Readonly<Record<number, string>>,
+): DerivedRequest | ToapisDerivedRequest | null;
+export function fillTemplate(
+	template: DerivedRequest | ToapisDerivedRequest,
+	uploads: Readonly<Record<number, string>>,
+): DerivedRequest | ToapisDerivedRequest | null {
 	const fill = (list: readonly string[], offset: number) => {
 		const filled: string[] = [];
 		for (const [index, url] of list.entries()) {
 			const position = offset + index + 1;
-			if (url !== slotPlaceholder(position)) {
-				filled.push(url);
-				continue;
-			}
-			const hosted = uploads[position];
+			const hosted = url === slotPlaceholder(position) ? uploads[position] : url;
 			if (typeof hosted !== "string") return null;
 			filled.push(hosted);
 		}
 		return filled;
 	};
+	if (template.url !== submitUrl) {
+		if (!template.body.image_urls) return template;
+		const image_urls = fill(template.body.image_urls, 0);
+		return image_urls && { ...template, body: Object.assign({}, template.body, { image_urls }) };
+	}
+	const { image_urls: urls, reference_image_urls: guides } = template.body.input;
+	if (!urls) return template;
 	const image_urls = fill(urls, 0);
 	const reference_image_urls = guides && fill(guides, urls.length);
 	if (!image_urls || reference_image_urls === null) return null;

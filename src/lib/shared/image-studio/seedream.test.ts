@@ -199,7 +199,10 @@ test.each([
 	[3840, 240, true],
 	[3841, 240, false],
 	[1280, 719, false],
-	[2210, 2093, false],
+	[2210, 2093, true],
+	[2880, 2880, true],
+	[3840, 2160, true],
+	[3841, 2160, false],
 	[1280.5, 720, false],
 	[undefined, 1080, false],
 ])("ToAPIs dimensions %s×%s have validity %s", (width, height, valid) => {
@@ -388,4 +391,22 @@ test("Seedream's provider names and type live in the catalog-free options module
 	expect(Object.keys(seedreamModule)).not.toContain("seedreamProviderNames");
 	for (const name of ["poyoAspectRatios", "seedreamResolutions", "seedreamBackgrounds"])
 		expect(Object.keys(seedreamModule)).not.toContain(name);
+});
+
+test("ToAPIs Seedream starts at 3K, prices tier framing separately and caps its prompt", () => {
+	const draft = createSeedreamDraft("toapis");
+	draft.prompt = "🌿".repeat(5000);
+	expect(draft.options.resolution).toBe("3K");
+	draft.options.toapisRatio = "21:9";
+	const result = validateSeedreamDraft(draft);
+	if (!result.ok) throw new Error("Expected a valid 3K tier");
+	expect(buildSeedreamRequest(result.input, () => "").body).toMatchObject({
+		size: "3K",
+		aspect_ratio: "21:9",
+	});
+	draft.prompt += "a";
+	expect(validateSeedreamDraft(draft)).toMatchObject({
+		ok: false,
+		errors: { prompt: expect.any(String) },
+	});
 });

@@ -19,7 +19,7 @@ export const toapisRules: readonly ReviewedRule[] = toapisAdmittedPages.flatMap(
 				id: `toapis ${page.models.join(", ")} ${field.wire}`,
 				model: page.models[0],
 				models: page.models,
-				operations: ["text-to-image"],
+				operations: ["text-to-image", "reference-image-edit"],
 				source: "catalog",
 				schemaSha256: page.markdownSha256,
 				field: field.wire,

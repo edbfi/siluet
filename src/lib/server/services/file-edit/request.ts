@@ -157,7 +157,7 @@ export type DerivedFileRequest = {
 	readonly draft: DerivedDraft;
 	readonly slots: OrderedReference[];
 	readonly files: { position: number; stage: StageDescriptor }[];
-	readonly input: { readonly provider: "poyo"; readonly model: string };
+	readonly input: { readonly provider: "poyo" | "toapis"; readonly model: string };
 	readonly acceptUnknown: boolean;
 	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
 	readonly acknowledgeD4: boolean;
@@ -247,7 +247,7 @@ function parseDerivedFile(
 		},
 		slots,
 		files: checked.files,
-		input: { provider: "poyo", model: shape.key.model },
+		input: { provider: shape.key.provider, model: shape.key.model },
 		acceptUnknown: value.acceptUnknown as boolean,
 		acknowledgeD4: shape.acknowledgeD4,
 		token: value.token,

@@ -144,7 +144,7 @@ test("Seedance 2 opens at 1080p and 1:1 and quotes 360, its starting frame at 72
 	}
 });
 
-test("ToAPIs Seedream 5.5 opens at 2K with its quote, and ToAPIs Seedance 2.5 at 720p", async ({
+test("ToAPIs Seedream 5.5 opens at 3K with its quote, and ToAPIs Seedance 2.5 at 720p", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
@@ -153,9 +153,9 @@ test("ToAPIs Seedream 5.5 opens at 2K with its quote, and ToAPIs Seedance 2.5 at
 		await page.goto(`${studio.origin}/image`);
 		await page.getByLabel("Model", { exact: true }).selectOption("seedream-5.5");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("2K");
+		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("3K");
 		await expect(page.locator("[data-studio-price]")).toContainText(
-			"Estimated 5.6 ToAPIs credits per request",
+			"Estimated 12.64 ToAPIs credits per request",
 		);
 
 		await page.goto(`${studio.origin}/video`);

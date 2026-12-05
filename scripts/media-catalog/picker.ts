@@ -3,7 +3,7 @@
 // beside poyo-rows.json, in the compact format of projection-tables.ts, so the client never ships
 // the whole rows file.
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker";
+import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { assignment } from "./coverage";

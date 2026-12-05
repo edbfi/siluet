@@ -236,7 +236,11 @@ export function createJobTracking(
 			correlation === null ? null : await video.status(key, correlation, reserved.task_id);
 		// A contract written by a newer adapter version is held rather than read as this one.
 		const held =
-			contractReader(reserved.contract, isVideoJob(reserved) ? "video" : "image") === "held";
+			contractReader(
+				reserved.contract,
+				isVideoJob(reserved) ? "video" : "image",
+				reserved.provider,
+			) === "held";
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
 			: (videoRead ??

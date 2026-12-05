@@ -77,6 +77,7 @@ test("the re-bound Seedream 5.5 page declares disable_nsfw by eligibility and do
 	expect(seedream55Descriptor.markdownSha256).toBe(seedream55Page.markdownSha256);
 	expect(seedream55Descriptor.d4).toEqual({
 		state: "declared",
+		accountRegion: true,
 		quote: {
 			line: 46,
 			quote:
@@ -89,4 +90,15 @@ test("the re-bound Seedream 5.5 page declares disable_nsfw by eligibility and do
 		...seedream55Descriptor.fields.map((field) => field.quote),
 	].map(({ quote }) => quote);
 	expect(quotes.some((quote) => /fallback/i.test(quote))).toBe(false);
+});
+
+test("ToAPIs GPT Image 2.5 Official delivers PNG for a WebP request on both IDs", () => {
+	for (const model of ["gpt-image-2.5-flare-official", "gpt-image-2.5-sunburst-official"]) {
+		expect(expectedImageType("webp", { provider: "toapis", model })).toEqual({
+			format: "webp",
+			type: "image/png",
+			name: "PNG",
+		});
+		expect(expectedImageType("webp", { provider: "poyo", model })?.type).toBe("image/webp");
+	}
 });

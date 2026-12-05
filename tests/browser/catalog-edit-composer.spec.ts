@@ -24,6 +24,49 @@ const references = (page: Page) =>
 const slots = (page: Page) =>
 	references(page).getByRole("button", { name: /^Reference image \d+$/ });
 
+test("ToAPIs Kling Review shows its reference limits and the eighth reference lowers the prompt cap", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	const model = "kling-image-4.0";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			const promptField = page.getByRole("textbox", { name: "Prompt", exact: true });
+			await promptField.fill("𝄞".repeat(4201));
+			for (let slot = 1; slot <= 7; slot++)
+				await chooseUrl(page, slot, signedReference.replace("?", `?slot=${slot}&`));
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await expect(review.locator("[data-studio-reference-order]")).toContainText("@image_1");
+			await expect(review.locator("[data-studio-reference-file-limit]")).toContainText([
+				"at least 300 pixels per side",
+				"Check linked images",
+			]);
+			await expect(promptField).toHaveAccessibleDescription("1–21,000 characters");
+			const file = page.getByLabel("Reference image 8", { exact: true });
+			await file.setInputFiles(await markedFile("png"));
+			await expect(promptField).toHaveAccessibleDescription(
+				"Use 1–4,200 characters for this model.",
+			);
+			await promptField.fill("𝄞".repeat(4200));
+			await expect(promptField).toHaveAccessibleDescription("1–4,200 characters");
+			await expect(
+				review.getByText("Reference 8 has a side under 300 pixels. Choose another image."),
+			).toBeVisible();
+			await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+			expect(fixtures.uploads).toEqual([]);
+			expect(fixtures.submissions).toEqual([]);
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
 test("an edit-only row queues its edit, and a one-reference row keeps one slot that its removal refills", async ({
 	page,
 }) => {

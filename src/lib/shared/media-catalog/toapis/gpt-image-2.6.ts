@@ -21,6 +21,28 @@ export const gptImage26Page: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 10,
+		countQuote: {
+			line: 133,
+			quote:
+				"Optional list of reference image URLs, up to 10 images. The images must be reachable by the server. Only image URLs are supported: local file uploads and base64 images are not accepted. For local images, obtain a URL first through the [Upload Image API](/docs/en/api-reference/uploads/images).",
+		},
+		file: { maxBytes: 20000000 },
+		fileQuote: {
+			line: 135,
+			quote:
+				"Supports `jpeg`, `jpg`, `png`, and `webp`. Maximum `20 MB` per reference image (platform limit; official model limit is `50 MB`).",
+		},
+		followsAuto: {
+			wire: "size",
+			quote: {
+				line: 93,
+				quote:
+					'Defaults to `1:1` when omitted. When `"auto"` is passed explicitly with reference images (`reference_images` or `image_urls`), the platform automatically detects the first reference image\'s aspect ratio (respecting EXIF orientation) and selects the closest supported ratio; without reference images or if detection fails, it falls back to `1:1`.',
+			},
+		},
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

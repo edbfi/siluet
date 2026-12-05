@@ -6,6 +6,7 @@ import { jobResponses } from "../fixtures/job-responses";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { referencePng } from "../fixtures/reference-image";
+import { webpFixtures } from "../fixtures/webp";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
@@ -22,12 +23,19 @@ async function journey(
 	prompt: string,
 	compose: () => Promise<void>,
 	cost: "unknown" | "bundled",
+	provider: "poyo" | "toapis" = "poyo",
 ) {
 	const directory = await createOwnerDirectory();
 	const submitted: Body[] = [];
 	const respond = jobResponses();
+	const result = provider === "toapis" ? (await webpFixtures()).saves.losslessAlpha : referencePng;
+	const mime = provider === "toapis" ? "image/webp" : "image/png";
 	const fixtures = startProviderFixtures(async (request, path) => {
-		if (path === "/poyo/submit" && request.method === "POST")
+		if (path === "/media/image" && provider === "toapis")
+			return new Response(result, { headers: { "content-type": mime } });
+		if (path === "/toapis/models" && provider === "toapis")
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
+		if (path === `/${provider}/submit` && request.method === "POST")
 			submitted.push(await request.clone().json());
 		return respond(request, path);
 	});
@@ -46,12 +54,12 @@ async function journey(
 		await claimOwner(page, server, crypto.randomUUID());
 		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
 			headers: { origin, accept: "text/html" },
-			form: { provider: "poyo", key: providerFixtureKeys.poyo },
+			form: { provider, key: providerFixtureKeys[provider] },
 		});
 		expect(connected.ok()).toBe(true);
 
 		await page.goto(`${origin}/image`);
-		await page.getByLabel("Model", { exact: true }).selectOption(`poyo:${model}`);
+		await page.getByLabel("Model", { exact: true }).selectOption(`${provider}:${model}`);
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
 		await compose();
 		const review = page.getByRole("region", { name: "Review request" });
@@ -59,6 +67,12 @@ async function journey(
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		// A bundled-basis row is priced until the bundled feed expires, then Review asks consent; a
 		// row the feed never prices always asks.
+		if (provider === "toapis") {
+			await expect(
+				review.getByRole("button", { name: "Check again: ToAPIs model access" }),
+			).toBeVisible();
+			await expect(review.getByText(/ToAPIs may use a fallback/)).toHaveCount(0);
+		}
 		const consent = review.getByLabel("I accept the unknown cost of this request.");
 		await expect(consent.or(queue.and(page.locator(":enabled")))).not.toHaveCount(0);
 		if (cost === "unknown") await expect(consent).toBeVisible();
@@ -82,10 +96,10 @@ async function journey(
 		stopped = true;
 		server = await startStudio(directory, port, false, fixtures.env);
 		await page.goto(origin + path);
-		await expect(page.getByText("PNG · ")).toBeVisible();
+		await expect(page.getByText(provider === "toapis" ? "WebP · " : "PNG · ")).toBeVisible();
 		const media = await ownerRequest(page).get(`${origin}${path}/media`);
-		expect(media.headers()["content-type"]).toBe("image/png");
-		expect(await media.body()).toEqual(referencePng);
+		expect(media.headers()["content-type"]).toBe(mime);
+		expect(await media.body()).toEqual(result);
 		expect(fixtures.requests.length).toBe(calls);
 		expect(outbound).toEqual([]);
 		return submitted[0];
@@ -170,4 +184,47 @@ test("flux-dev queues once after its disclosure, access note and unknown-price c
 		model: "flux-dev",
 		input: { prompt, output_format: "png", n: 1, enable_safety_checker: false },
 	});
+});
+
+test("ToAPIs H3 queues its custom size and one WebP, saves and reopens offline", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	page.setDefaultTimeout(12_000);
+	const prompt = "Morning light on an empty platform";
+	const body = await journey(
+		page,
+		"minimax-h3-image",
+		prompt,
+		async () => {
+			const custom = page.getByLabel("Custom size (WIDTHxHEIGHT)", { exact: true });
+			await custom.fill("1536x1024");
+			await custom.fill("1536x");
+			await expect(page.getByText("Left out with a custom size")).toHaveCount(2);
+			await custom.fill("1536x1024");
+			await custom.fill("");
+			await page.getByLabel("Custom aspect ratio (W:H)", { exact: true }).fill("7:5");
+			await page.getByRole("checkbox", { name: "Disable prompt enhanced" }).check();
+			await custom.fill("1536x1024");
+			await page.getByRole("checkbox", { name: "Aigc watermark" }).check();
+			await page.getByLabel("Output format", { exact: true }).selectOption("webp");
+			await page.getByLabel("Output compression (optional)", { exact: true }).fill("80");
+		},
+		"unknown",
+		"toapis",
+	);
+	expect(body).toMatchObject({
+		model: "minimax-h3-image",
+		prompt,
+		n: 1,
+		size: "1536x1024",
+		output_compression: 80,
+		aigc_watermark: true,
+		output_format: "webp",
+		disable_prompt_enhanced: true,
+		disable_nsfw: false,
+	});
+	expect(body).not.toHaveProperty("input");
+	expect(body).not.toHaveProperty("resolution");
+	expect(body).not.toHaveProperty("aspect_ratio");
 });

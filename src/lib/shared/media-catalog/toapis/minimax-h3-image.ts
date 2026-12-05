@@ -27,6 +27,21 @@ export const minimaxH3ImagePage: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 16,
+		countQuote: {
+			line: 63,
+			quote:
+				"Optional list of reference image URLs, up to 16 (also accepted via `reference_images`). Use accessible HTTP(S) URLs; credentials embedded in the URL are not allowed, and Base64 or data URIs are not supported. Requests with reference images are processed as edits and always enable prompt enhancement.",
+		},
+		file: { maxBytes: 30000000, minSide: 128, maxSide: 8192 },
+		fileQuote: {
+			line: 65,
+			quote:
+				"Official model requirements: JPG, JPEG, PNG, WebP, HEIC, or HEIF; 128-8192 px per side; up to 64 MiB per image. Platform limit: up to 30 MB per image when uploaded via ToAPIs or fetched from a URL.",
+		},
+		fixed: { disable_prompt_enhanced: false },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

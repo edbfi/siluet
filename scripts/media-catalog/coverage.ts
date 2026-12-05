@@ -31,7 +31,7 @@ import { countingBlockers, firstHold, frameCells, holdSentences, holds } from ".
 export { assignment };
 
 import { queueProjection } from "./queue";
-import { toapisRows } from "./toapis-derive";
+import { toapisQueueRows, toapisRows } from "./toapis-derive";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
 type Provider = keyof typeof ledger.providers;
@@ -226,7 +226,7 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  */
 export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
 	const verified = verifiedOptions(rows);
-	return queueProjection(rows)
+	const poyo = queueProjection(rows)
 		.rows.filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key)))
 		.map((queued) => ({
 			key: queued.key,
@@ -234,6 +234,12 @@ export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] 
 			// A video row's held cells are its own items, not per-field gaps.
 			...(queued.cells && { cells: queued.cells }),
 		}));
+	return [
+		...poyo,
+		...toapisQueueRows()
+			.filter((row) => !verified.some((entry) => sameKey(entry.key, row.key)))
+			.map((row) => ({ key: row.key, offered: queueRowOffered(row) })),
+	];
 }
 
 /**
@@ -599,7 +605,7 @@ export function inputObligations(
 	row: DerivedRow,
 	slice: string,
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
-	qualified: readonly string[] = qualifiedClasses(),
+	qualified: readonly string[] = qualifiedClasses(undefined, key.provider),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
 	if (row.media === "video" && referenceOperations.includes(key.operation))
@@ -634,7 +640,10 @@ export function inputObligations(
 				...base,
 				values: `${referenceCap + 1}–${documentedMax}`,
 				state: "pending",
-				reason: "G6b: more than 10 references",
+				reason:
+					key.provider === "toapis"
+						? "G10b: more than 10 references"
+						: "G6b: more than 10 references",
 			});
 	}
 	// A second-role reference input on an image edit, such as Ideogram's reference_image_urls, is
@@ -667,7 +676,12 @@ export function inputObligations(
  * without its line and quote carries no evidence, so it blocks the tag.
  */
 function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | undefined {
-	const verdict = page.verdicts?.[key.operation];
+	const verdict =
+		page.verdicts?.[key.operation] ??
+		(key.operation === "reference-image-edit" &&
+		page.verdicts?.["text-to-image"]?.state !== "unsupported"
+			? page.verdicts?.["text-to-image"]
+			: undefined);
 	if (!verdict) return undefined;
 	if (verdict.state === "unsupported")
 		return {
@@ -681,7 +695,13 @@ function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | 
 				}),
 		};
 	if (verdict.state === "unknown")
-		return { ...key, slice, state: "unknown", reason: verdict.reason, question: verdict.question };
+		return {
+			...key,
+			slice: typeof verdict.question === "string" ? q(verdict.question) : slice,
+			state: "unknown",
+			reason: verdict.reason,
+			question: verdict.question,
+		};
 	return { ...key, slice, state: "pending", reason: `${slice}; ${verdict.reason}` };
 }
 
@@ -690,12 +710,14 @@ export function coverage({
 	offered = verifiedOptions(rows),
 	contract = contractOptions(rows),
 	qualified = qualifiedClasses(),
+	toapisQualified = qualifiedClasses(undefined, "toapis"),
 	pages = toapisPages,
 	toapis = toapisRows(),
 }: {
 	rows?: DerivedRow[];
 	/** The image family's qualified classes; tests stand in for a registration. */
 	qualified?: readonly string[];
+	toapisQualified?: readonly string[];
 	offered?: readonly VerifiedOptions[];
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
@@ -704,14 +726,15 @@ export function coverage({
 	toapis?: readonly DerivedRow[];
 } = {}) {
 	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
-	for (const row of toapis) derived.set(`toapis ${row.model}`, row);
+	for (const row of toapis)
+		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
 	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
 	const items: CoverageItem[] = [];
 	for (const key of expandKeys()) {
 		const row =
-			key.provider === "poyo" || key.operation === "text-to-image"
-				? derived.get(`${key.provider} ${key.model}`)
-				: undefined;
+			key.provider === "toapis"
+				? derived.get(`toapis ${key.model} ${key.operation}`)
+				: derived.get(`poyo ${key.model}`);
 		const slice = assignment(key, row?.d4.d4);
 		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
 		const verdict = page && !key.verified && verdictItem(key, slice, page);
@@ -811,7 +834,15 @@ export function coverage({
 						: made),
 				);
 			}
-			items.push(...inputObligations(key, row, slice, covered, qualified));
+			items.push(
+				...inputObligations(
+					key,
+					row,
+					slice,
+					covered,
+					key.provider === "poyo" ? qualified : toapisQualified,
+				),
+			);
 			// Each held cell is one item, and so is each documented cell the composer leaves out.
 			if (celled) {
 				items.push(...cellItems(key, slice, celled));
@@ -831,7 +862,7 @@ export function coverage({
 				slice,
 				option: "*",
 				state: "pending",
-				reason: "page options not yet typed in a descriptor (G10a, G11a)",
+				reason: "page options not yet typed in a descriptor",
 			});
 	}
 	return { items, ...tally(items) };

@@ -15,6 +15,16 @@ export const seedream50ProPage: AdmittedPage = {
 		],
 		links: [],
 	},
+	edit: {
+		max: 10,
+		countQuote: {
+			line: 115,
+			quote:
+				"- Image count: 0-10 for ordinary generation/editing (omit for text-to-image); exactly 1 when `layer_decomposition=true`",
+		},
+		file: { maxBytes: 30000000, minSide: 15, maxPixels: 36000000, maxAspect: 16 },
+		fileQuote: { line: 120, quote: "- Total pixels: not exceeding 6000×6000 px" },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",
@@ -26,6 +36,7 @@ export const seedream50ProPage: AdmittedPage = {
 	},
 	d4: {
 		state: "declared",
+		accountRegion: true,
 		quote: {
 			line: 53,
 			quote:

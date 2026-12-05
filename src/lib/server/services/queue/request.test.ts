@@ -366,7 +366,7 @@ describe("derived URL edit requests", () => {
 				},
 			});
 		const parsed = parseDerivedRequest(request(sixteen), "review", rows);
-		expect(parsed?.request?.body.input.image_urls).toEqual(sixteen);
+		expect(parsed?.request?.body.input?.image_urls).toEqual(sixteen);
 		expect(parseDerivedRequest(request(sixteen), "submit")).not.toBeNull();
 		// The shipped kling row still takes ten: 11 parse by shape on a submit, and Review refuses them.
 		const eleven = linked(sixteen.slice(0, 11));

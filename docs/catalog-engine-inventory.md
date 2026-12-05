@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 663, of which Poyo.ai 333 (14 verified) and ToAPIs 330 (6 verified). Engine slices hold 420, Phase 3 153 and evidence questions 90. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
+Expanded keys: 663, of which Poyo.ai 333 (14 verified) and ToAPIs 330 (8 verified). Engine slices hold 376, Phase 3 153 and evidence questions 95. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 20, contract-covered 124, pending 413, unsupported 4, unknown 102. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2069 (Poyo.ai 1861, ToAPIs 208); verified 62, contract-covered 493, pending 1088, unsupported 0, unknown 426. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 22, contract-covered 186, pending 340, unsupported 4, unknown 111. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2336 (Poyo.ai 1861, ToAPIs 475); verified 86, contract-covered 755, pending 976, unsupported 0, unknown 519. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
-The 5 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.
+The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a). Each is pending and counts as tag-blocking.
 
-**Tag-blocking count: 2034.** Pending pairs and options 1467; documented values a Siluet envelope excludes 39; options or pairs without a covered path, each with its question, 528; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
+**Tag-blocking count: 1950.** Pending pairs and options 1280; documented values a Siluet envelope excludes 40; options or pairs without a covered path, each with its question, 630; provider-unsupported pairs without evidence 0; unknown pairs or options without a question 0.
 <!-- /catalog:coverage -->
 
 Reference counts and Kling elements are counted per key. Each Poyo.ai `reference-image-edit` key has one reference item: a Queue-eligible key only its tail above 10 when its maximum is undocumented (question 11), and none when documented, because G6b offers a documented maximum whole and qualifies more than 10 references on `minimax-h3-image`; any other key its whole range. Ideogram's `reference_image_urls` on the two edit keys is a second-role reference that G6b qualifies on `ideogram-v4.6-edit`. The six Kling image keys have a Phase 3 "character and object elements" item. The `kling_elements` input on the nine Kling video rows has a Phase 3 item on 30 keys, owned by G7. The eight text-to-video keys carry none, because each source limits elements to other modes and G7 narrows them with that quote.
@@ -31,9 +31,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G8 | Poyo.ai | `first-frame-to-video` | 21 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 20 | 1 |
 | G8b | Poyo.ai | `reference-to-video` | 11 | 1 |
-| G10a | ToAPIs | `text-to-image` | 41 | 1 |
-| G10a within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `text-to-webpage-image` | 1 |  |
-| G10b | ToAPIs | `reference-image-edit` | 41 | 1 |
+| G10b | ToAPIs | `reference-image-edit` | 39 | 2 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
 | G11a | ToAPIs | `text-to-video` | 43 | 1 |
@@ -54,6 +52,9 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 13 |  |
 | Q · documented frame size | Poyo.ai | `reference-to-video` | 8 |  |
 | Q · documented frame size | Poyo.ai | `image-reference-to-video` | 2 |  |
+| Q · documented one output | ToAPIs | `reference-image-edit` | 2 |  |
+| Q · documented one output | ToAPIs | `text-to-image` | 2 |  |
+| Q · documented output bound | ToAPIs | `text-to-webpage-image` | 1 |  |
 | Q · file and webpage references (accepted types, who fetches) | ToAPIs | `file-reference-to-video` | 2 |  |
 | Q · file and webpage references (accepted types, who fetches) | ToAPIs | `webpage-reference-to-video` | 2 |  |
 | P3 · GIF and SVG output | Poyo.ai | `text-to-svg` | 3 |  |
@@ -122,6 +123,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `image-and-audio-reference-to-video` | 1 |  |
+| ToAPIs image | ToAPIs | `text-to-image` | 39 | 2 |
 <!-- /catalog:coverage -->
 
 ## Discovery-only IDs
@@ -175,20 +177,22 @@ The eight added IDs without a docs page or OpenAPI spec (the LTX, Recraft and Sy
 
 G9 re-read the ToAPIs model list and public catalog anonymously on 2026-11-28. Both match their recorded digests, so the baseline moves to that access date unchanged. The inventory snapshot reads only `type=image` or `type=video` for an operation's output media.
 
-## ToAPIs image pages, re-read on 2026-12-04 (G10a)
+## ToAPIs image pages, re-read on 2026-12-04 (G10a and G10b)
 
 G10a read the docs index, the model list, the public catalog and the 31 ToAPIs pages behind the 42 `text-to-image` and `text-to-webpage-image` keys anonymously on 2026-12-04. Each page is a descriptor under `src/lib/shared/media-catalog/toapis/`, bound to the SHA-256 of its Markdown, and `catalog:drift` watches each digest, the docs index and the lines where each page names or links the image status route. The model list, the catalog (now checked on 2026-12-01) and the Seedream 5.5 page changed and are re-bound. The catalog no longer lists the two Gemini VIP IDs or `gpt-4o-image`.
 
-- **Admitted: 32 IDs on 22 pages.** Each page names `GET /v1/images/generations/{id}` or links the image-status page, and states one output. Their descriptors type every field with its line, and coverage counts their 199 option items and Kling 4.0's held `8K`, while the rows stay Review-only until G10a-2 queues them. Seedream 4.0, 4.5, 5.0 and 5.0 Pro declare `disable_nsfw`; the other 28 are open-absent.
+- **32 text-to-image IDs on 22 pages can queue.** Each page names or links the image status route and documents one output. Each row retains its own page hash, fields and Save bound. H3 qualifies the shared request path through offline submission, polling and Gallery fixtures.
 - **Question 2: 4 IDs** neither name nor link the status route: `gpt-4o-image`, `gpt-image-2`, `gpt-image-2-official` and `gpt-image-2-vip`.
-- **Pending: 3 keys.** Flux Kontext Max and Pro state no output count, and Kling Image 4.0 Long states one output but no output size.
+- **Three open evidence questions.** Flux Kontext Max and Pro state no output count, and Kling Image 4.0 Long states one output but no output size.
 - **Provider-unsupported: 4 keys.** ToAPIs retired `gemini-3-pro-image-preview-vip` and `gemini-3.1-flash-image-preview-vip`; their ledger rows stay documented, and each key carries the retirement notice as evidence ([below](#provider-unsupported-pairs)).
 
-The tag-blocking count moved from 1,834 to 1,830 with the page verdicts, then to 2,034 once the 32 IDs were typed. The rise is visibility of options already in scope, not new scope: G10a-2 brings it to 1,893 and G10a-3 to 1,890.
+Before the docs-first tally change, typing the options brought the count to 2,034. H3 qualification brought it to 2,026, the 32 Queue paths to 1,893 and the Seedream 5.5 options to 1,890.
 
-**G10c ToAPIs image prices.** The 32 rows ask for unknown-price consent until G10c. Its three parts are: rates published on the pages and the feed (gpt-image-2.5 standard per tier, Seedream 5.5 at `3K` and Gemini grounding at $0.014 per search query beside the image rate); rates ToAPIs moved to its key-scoped `GET /v1/pricing` (Qwen Image 3.0, Kling Image 4.0 and 4.0 Long, and the pages that publish none: Vidu, Flux 2 and Grok 2.0's quality tiers); and H3's console quote and the Official GPT token formulas, which stay unknown before output. A key-scoped pricing read is a credentialed request with the creator's key, so G10c's spec takes it to the owner with a recommendation, with caching, region and D1's freshness.
+**Reference edits.** G10b types the 32 admitted ordinary edits from the same pages and binds each model's count and local file limits. H3 qualifies 16 references with one output. Kling Image 4.0 documents array order and lowers the prompt cap at eight references. Its 8K tier remains held on both operations because ToAPIs does not document 8K dimensions. The four status-route questions and the two Flux Kontext output-count questions also apply to their edits. Seedream 5.5's shipped edit now has typed coverage. The resulting tag-blocking count is 1,950.
 
-**Open slice.** G10a-2 verifies H3 and queues the 32 IDs; G10a-3 offers Seedream 5.5's `3K`, ratios and `resolution`. Two ledger follow-ups are outside G10a: the Seedream 5.0 Pro page now says sequential multi-image generation is not supported, while the ledger still lists `sequential-image-set` for it, and the 5.0 and 5.0 Pro pages accept `doubao-seedream-5-0-lite` and `doubao-seedream-5-0-pro-global` as `model` values, whose ledger rows are still discovery-only.
+**ToAPIs image prices.** Review uses the bundled public global-site rate for the exact model and tier. An unmatched tier, an unpriced reference count or enabled Gemini grounding requires unknown-cost consent. Kling and Qwen rates can vary by account region.
+
+**Ledger follow-ups.** the Seedream 5.0 Pro page now says sequential multi-image generation is not supported, while the ledger still lists `sequential-image-set` for it, and the 5.0 and 5.0 Pro pages accept `doubao-seedream-5-0-lite` and `doubao-seedream-5-0-pro-global` as `model` values, whose ledger rows are still discovery-only.
 
 ## Provider-unsupported pairs
 
@@ -355,33 +359,39 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `wan3.0-prime-text-to-video` | `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
 | Poyo.ai `wan3.0-reference-to-video` | `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `reference_file_urls`, `reference_link_urls`: question file and webpage references (accepted types, who fetches): Q · file and webpage references (accepted types, who fetches) |
 | Poyo.ai `wan3.0-text-to-video` | `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
-| ToAPIs `doubao-seedream-4-0` | `prompt`: question 10: prompt limit not documented; `n`: P3 · multi-output and image sets; `metadata.optimize_prompt_options`: uses nested object |
+| ToAPIs `doubao-seedream-4-0` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`, `size`: question 11: 4K: output size not documented; Review states Gallery's limit; `n`: P3 · multi-output and image sets; `metadata.optimize_prompt_options`: uses nested object |
 | ToAPIs `doubao-seedream-4-5` | `prompt`: question 10: prompt limit not documented; `n`: P3 · multi-output and image sets; `metadata.optimize_prompt_options`: uses nested object |
 | ToAPIs `doubao-seedream-5-0` | `prompt`: question 10: prompt limit not documented; `n`: P3 · multi-output and image sets; `metadata.tools`, `metadata.optimize_prompt_options`: uses nested object |
-| ToAPIs `doubao-seedream-5-0-pro` | `prompt`: question 10: prompt limit not documented; `metadata.optimize_prompt_options`: uses nested object |
-| ToAPIs `doubao-seedream-5-5` | `prompt`: question 10: prompt limit not documented; `size`: composer omits "3K", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"; `resolution`, `aspect_ratio`: not offered by the composer; `optimize_prompt_options`: uses nested object |
+| ToAPIs `doubao-seedream-5-0-pro` | `prompt`: question 10: prompt limit not documented; `size`: question 11: which metadata.resolution a pixel size aligns with is undocumented; `metadata.optimize_prompt_options`: uses nested object |
+| ToAPIs `doubao-seedream-5-5` | `prompt`: question 10: prompt limit not documented; `optimize_prompt_options`: uses nested object |
 | ToAPIs `flux-2-flex` | `prompt`: question 10: prompt limit not documented |
 | ToAPIs `flux-2-pro` | `prompt`: question 10: prompt limit not documented |
-| ToAPIs `gemini-2.5-flash-image-official` | `prompt`: question 10: prompt limit not documented; `metadata.maxOutputTokens`: question 11: no documented maximum; `metadata.imageOutputOptions`, `metadata.safetySettings`: uses nested object |
+| ToAPIs `gemini-2.5-flash-image-official` | `prompt`: question 10: prompt limit not documented; `metadata.temperature`, `metadata.topP`: number: question 3; `metadata.maxOutputTokens`: question 11: no documented maximum; `metadata.imageOutputOptions`, `metadata.safetySettings`: uses nested object |
 | ToAPIs `gemini-2.5-flash-image-preview` | `prompt`: question 10: prompt limit not documented; `metadata.orientation`: question 11: how orientation and a ratio size combine is undocumented |
-| ToAPIs `gemini-3-pro-image-official` | `prompt`: question 10: prompt limit not documented; `metadata.maxOutputTokens`: question 11: no documented maximum; `metadata.imageOutputOptions`, `metadata.thinkingConfig`, `metadata.safetySettings`: uses nested object |
-| ToAPIs `gemini-3-pro-image-preview` | `prompt`: question 10: prompt limit not documented; `metadata.orientation`: question 11: how orientation and a ratio size combine is undocumented |
-| ToAPIs `gemini-3.1-flash-image-official` | `prompt`: question 10: prompt limit not documented; `metadata.maxOutputTokens`: question 11: no documented maximum; `metadata.imageOutputOptions`, `metadata.thinkingConfig`, `metadata.safetySettings`: uses nested object |
-| ToAPIs `gemini-3.1-flash-image-preview` | `prompt`: question 10: prompt limit not documented |
-| ToAPIs `gemini-nano-banana-2.1` | `prompt`: question 10: prompt limit not documented |
-| ToAPIs `gemini-nano-banana-2.1-official` | `prompt`: question 10: prompt limit not documented; `metadata.systemInstruction`: question 6: free text: question 6; `metadata.safetySettings`, `metadata.imageOutputOptions`, `metadata.thinkingConfig`: uses nested object; `metadata.maxOutputTokens`: question 11: no documented maximum |
-| ToAPIs `gpt-image-2.6-flare-official` | `n`: P3 · multi-output and image sets |
-| ToAPIs `gpt-image-2.6-sunburst-official` | `n`: P3 · multi-output and image sets |
+| ToAPIs `gemini-3-pro-image-official` | `prompt`: question 10: prompt limit not documented; `metadata.temperature`, `metadata.topP`: number: question 3; `metadata.maxOutputTokens`: question 11: no documented maximum; `metadata.resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.imageOutputOptions`, `metadata.thinkingConfig`, `metadata.safetySettings`: uses nested object |
+| ToAPIs `gemini-3-pro-image-preview` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.orientation`: question 11: how orientation and a ratio size combine is undocumented |
+| ToAPIs `gemini-3.1-flash-image-official` | `prompt`: question 10: prompt limit not documented; `metadata.temperature`, `metadata.topP`: number: question 3; `metadata.maxOutputTokens`: question 11: no documented maximum; `metadata.resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.imageOutputOptions`, `metadata.thinkingConfig`, `metadata.safetySettings`: uses nested object |
+| ToAPIs `gemini-3.1-flash-image-preview` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gemini-nano-banana-2.1` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gemini-nano-banana-2.1-official` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.systemInstruction`: question 6: free text: question 6; `metadata.safetySettings`, `metadata.imageOutputOptions`, `metadata.thinkingConfig`: uses nested object; `metadata.maxOutputTokens`: question 11: no documented maximum |
+| ToAPIs `gpt-image-2.5-flare` | `size`: question 11: ratio names given as examples only; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gpt-image-2.5-flare-official` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gpt-image-2.5-sunburst` | `size`: question 11: ratio names given as examples only; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gpt-image-2.5-sunburst-official` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gpt-image-2.6-flare` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gpt-image-2.6-flare-official` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `n`: P3 · multi-output and image sets |
+| ToAPIs `gpt-image-2.6-sunburst` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `gpt-image-2.6-sunburst-official` | `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `n`: P3 · multi-output and image sets |
 | ToAPIs `grok-image` | `prompt`: question 10: prompt limit not documented |
 | ToAPIs `grok-image-2.0` | `prompt`: question 10: prompt limit not documented |
-| ToAPIs `kling-image-4.0` | `prompt`: question 11: the limit depends on the prompt's language (50,000 English, 21,000 other); `resolution`: G13d: ToAPIs documents no 8K output size |
-| ToAPIs `minimax-h3-image` | `n`: P3 · multi-output and image sets |
-| ToAPIs `qwen-image-3.0` | `prompt`: question 10: prompt limit not documented; `metadata.negative_prompt`: question 6: free text: question 6 |
-| ToAPIs `qwen-image-3.0-pro` | `prompt`: question 10: prompt limit not documented; `metadata.negative_prompt`: question 6: free text: question 6 |
-| ToAPIs `vidu-image` | `metadata.seed`: question 11: no documented maximum |
-| ToAPIs `viduq2-fast` | `metadata.seed`: question 11: no documented maximum |
-| ToAPIs `viduq2-pro` | `metadata.seed`: question 11: no documented maximum |
-| ToAPIs `viduq3-fast` | `metadata.seed`: question 11: no documented maximum |
+| ToAPIs `kling-image-4.0` | `prompt`: question 11: the limit depends on the prompt's language (50,000 English, 21,000 other); `resolution`: G13d: ToAPIs documents no 8K output size; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `prompt`: question 11: the prompt limit depends on language and reference count (8–10 references: 10,000 English, 4,200 other) |
+| ToAPIs `minimax-h3-image` | `n`: P3 · multi-output and image sets; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit |
+| ToAPIs `qwen-image-3.0` | `prompt`: question 10: prompt limit not documented; `size`: question 11: ratio names given as recommended values only; `metadata.negative_prompt`: question 6: free text: question 6 |
+| ToAPIs `qwen-image-3.0-pro` | `prompt`: question 10: prompt limit not documented; `size`: question 11: ratio names given as recommended values only; `metadata.negative_prompt`: question 6: free text: question 6 |
+| ToAPIs `vidu-image` | `size`: question 11: explicit pixel sizes have no documented range; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.seed`: question 11: no documented maximum |
+| ToAPIs `viduq2-fast` | `size`: question 11: explicit pixel sizes have no documented range; `metadata.seed`: question 11: no documented maximum |
+| ToAPIs `viduq2-pro` | `size`: question 11: explicit pixel sizes have no documented range; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.seed`: question 11: no documented maximum |
+| ToAPIs `viduq3-fast` | `size`: question 11: explicit pixel sizes have no documented range; `resolution`: question 11: 4K: output size not documented; Review states Gallery's limit; `metadata.seed`: question 11: no documented maximum |
 <!-- /catalog:coverage -->
 
 Constructs outside the validator at `ec73207`, each until a reviewed rule covers it. G2a binds the `flux-3-klein` and `flux-3-klein-edit` `size` rule to both schemas:

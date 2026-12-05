@@ -18,7 +18,7 @@ import {
 	rowPromptLimit,
 	validateDerivedVideoDraft,
 } from "../video-studio/derived-video";
-import { queueRows } from "./image-queue";
+import { poyoQueueRows as queueRows } from "./image-queue";
 import {
 	pickerGroups,
 	pickerRows,

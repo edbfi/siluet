@@ -4,7 +4,7 @@
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
 import {
-	buildDerivedRequest,
+	buildDerivedFor,
 	type DerivedDraft,
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
@@ -19,12 +19,18 @@ import type {
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { toapisRules } from "../../../shared/media-catalog/toapis/rules";
 import { poyoRateKey } from "../../../shared/pricing/poyo-feed";
 import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import {
+	type ToapisRowSchemas,
+	toapisImageContract,
+	toapisSchemas,
+} from "../../providers/toapis/image-contracts";
 import { parseAcknowledgement } from "./acknowledgement";
 
-export type DerivedRequest = ReturnType<typeof buildDerivedRequest>;
+export type DerivedRequest = ReturnType<typeof buildDerivedFor>;
 
 /** A derived Queue request: the draft exactly as submitted, and its row once resolved. */
 export type DerivedLiveRequest = {
@@ -45,12 +51,18 @@ export type DerivedLiveRequest = {
 	readonly request?: DerivedRequest;
 };
 
+export const derivedImageContract: ImageContracts = (key) =>
+	key.provider === "poyo" ? imageContract(key) : toapisImageContract(key);
+
 /** Where a derived row and its pinned schemas come from: the current projection by default. */
 export type DerivedRows = {
 	readonly row: (key: QueueKey) => ImageQueueRow | undefined;
-	readonly schemas: (key: QueueKey) => RowSchemas | undefined;
+	readonly schemas: (key: QueueKey) => RowSchemas | ToapisRowSchemas | undefined;
 };
-export const derivedRows: DerivedRows = { row: queueRowFor, schemas: queueSchemas };
+export const derivedRows: DerivedRows = {
+	row: queueRowFor,
+	schemas: (key) => (key.provider === "toapis" ? toapisSchemas(key) : queueSchemas(key)),
+};
 
 const requestKeys = [
 	"draft",
@@ -124,8 +136,12 @@ export function derivedShape(
 	if (
 		!plain(key) ||
 		!exactly(key, keyKeys) ||
-		key.provider !== "poyo" ||
-		key.route !== "POST /api/generate/submit" ||
+		!(
+			(key.provider === "poyo" && key.route === "POST /api/generate/submit") ||
+			(key.provider === "toapis" &&
+				key.route === "POST /v1/images/generations" &&
+				(key.operation === "text-to-image" || key.operation === "reference-image-edit"))
+		) ||
 		typeof key.operation !== "string" ||
 		!operations.includes(key.operation) ||
 		typeof key.model !== "string" ||
@@ -189,7 +205,7 @@ export function parseDerivedRequest(
 export function resolveDerived(
 	live: DerivedLiveRequest,
 	rows: DerivedRows = derivedRows,
-	contracts: ImageContracts = imageContract,
+	contracts: ImageContracts = derivedImageContract,
 ) {
 	const found = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
@@ -198,13 +214,26 @@ export function resolveDerived(
 	const row: ContractedImageRow = { ...found, contract };
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
-	const request = buildDerivedRequest(row, validated.draft);
-	if (
-		validateBody(schemas, request.body.input, reviewedRules, {
-			model: live.key.model,
-			operation: live.key.operation,
-		}).length
-	)
-		return null;
-	return { row, request };
+	const request = buildDerivedFor(row, validated.draft);
+	return validDerivedBody(live.key, schemas, request) ? { row, request } : null;
+}
+
+/** Check the exact provider request at Review and again after filling staged references. */
+export function validDerivedBody(
+	key: QueueKey,
+	schemas: RowSchemas | ToapisRowSchemas,
+	request: DerivedRequest,
+) {
+	const target = { model: key.model, operation: key.operation };
+	if (request.url === "https://api.poyo.ai/api/generate/submit")
+		return (
+			!("top" in schemas) &&
+			!validateBody(schemas, request.body.input, reviewedRules, target).length
+		);
+	if (!("top" in schemas)) return false;
+	const { metadata = {}, ...top } = request.body;
+	return (
+		!validateBody(schemas.top, top, toapisRules, target).length &&
+		!validateBody(schemas.metadata, metadata, toapisRules, target).length
+	);
 }

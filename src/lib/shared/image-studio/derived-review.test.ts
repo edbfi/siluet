@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Disclosure } from "../media-catalog/filtering";
-import { queueRows } from "../media-catalog/image-queue";
+import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
 import { derivedWording, samePathSentence } from "./derived-review";
 
@@ -15,7 +15,6 @@ const asToapis = (row: ImageQueueRow, d4: ImageQueueRow["d4"]): ImageQueueRow =>
 	key: { ...row.key, provider: "toapis", route: "POST /v1/images/generations" },
 	d4,
 	page: {
-		url: "https://docs.toapis.com/docs/en/api-reference/images/minimax-h3-image/generation",
 		accessed: "2026-12-04",
 		sha256: "9b34e37d".padEnd(64, "0"),
 	},
@@ -30,7 +29,7 @@ test("a ToAPIs row's Review names its page, its D4 wording and ToAPIs access; th
 
 	const open = derivedWording(asToapis(h3, { d4: "open-absent" }));
 	expect(open.samePath).toBe(
-		"Same request path as verified Seedream 5.5 on ToAPIs. Options from ToAPIs' page read on 2026-12-04 (9b34e37). This model was not tested individually.",
+		"minimax-h3-image is verified on ToAPIs for enum and boolean and integer and custom size and typed custom ratio options. Options from ToAPIs' model page read 2026-12-04 (9b34e37).",
 	);
 	expect(open.d4).toEqual([d4Disclosure("toapis")]);
 	expect(open.access).toBe(toapisAccessNote);
@@ -44,5 +43,58 @@ test("a verified Poyo.ai representative's sentence never names the ToAPIs row of
 	expect(derivedWording(qwen).samePath).toContain("qwen-image-2.1 is verified on Poyo.ai");
 	expect(derivedWording(asToapis(qwen, { d4: "open-absent" })).samePath).not.toContain(
 		"verified on Poyo.ai",
+	);
+});
+
+test("ToAPIs Review binds the declared page's eligibility and the model's pricing scope", () => {
+	const row = (model: string) => {
+		const match = queueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		});
+		if (!match) throw new Error(model);
+		return match;
+	};
+	const declared = derivedWording(row("doubao-seedream-5-0"));
+	expect(declared.d4).toEqual([]);
+	expect(declared.d4Notes?.[0]).toContain("eligible accounts and regions");
+	const h3 = derivedWording(row("minimax-h3-image"), { size: "1536x1024" });
+	expect(h3.d4Notes).toBeUndefined();
+	expect(h3.gallery).toContain("20,000,000 pixels");
+	expect(h3.priceNotes).toEqual(["Public advertised ToAPIs rate, global site."]);
+	expect(derivedWording(row("qwen-image-3.0")).priceNotes?.[1]).toContain("pricing region");
+});
+
+test("Kling Review discloses model limits without promising to check linked files", () => {
+	const kling = queueRowFor({
+		provider: "toapis",
+		model: "kling-image-4.0",
+		route: "POST /v1/images/generations",
+		operation: "reference-image-edit",
+	});
+	if (!kling) throw new Error("Missing the ToAPIs Kling edit row.");
+	const { edit, gallery } = derivedWording(kling);
+	expect(edit?.order).toContain("@image_1, @image_2");
+	expect(edit?.fileLimits).toEqual([
+		"ToAPIs reference limits are up to 30 MB per image, at least 300 pixels per side, and a long-to-short side ratio up to 2.5:1.",
+		"Siluet checks prepared local files. Check linked images against these limits before queuing.",
+	]);
+	expect(gallery).toContain(
+		"8K is unavailable because ToAPIs does not document its output dimensions.",
+	);
+});
+
+test("GPT-Image 2.6 Auto size follows the first reference", () => {
+	const gpt = queueRowFor({
+		provider: "toapis",
+		model: "gpt-image-2.6-flare",
+		route: "POST /v1/images/generations",
+		operation: "reference-image-edit",
+	});
+	if (!gpt) throw new Error("Missing the ToAPIs GPT-Image 2.6 edit row.");
+	expect(derivedWording(gpt).edit?.order).toContain(
+		"With Auto size, the first reference sets the shape.",
 	);
 });

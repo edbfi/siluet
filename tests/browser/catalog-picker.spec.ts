@@ -25,7 +25,7 @@ const queueable = rows
 	.map((row) => ({ value: pickerToken(row), text: row.model, disabled: false }));
 // ToAPIs' image rows are Review-only in their own group until G10a-2 queues them.
 const toapisRows = pickerRows
-	.filter((row) => row.provider === "toapis")
+	.filter((row) => row.provider === "toapis" && !row.queue?.length)
 	.map((row) => ({
 		value: pickerToken(row),
 		text: `${row.model} (Review only: ${row.reason})`,
@@ -92,9 +92,12 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
-		expect(toapisRows).toHaveLength(38);
-		// A provider's Queue group is left out while none of its rows can queue.
-		await expect(model.locator('optgroup[label="ToAPIs image · Queue"]')).toHaveCount(0);
+		expect(toapisRows).toHaveLength(6);
+		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
+			pickerRows
+				.filter((row) => row.provider === "toapis" && row.queue?.length)
+				.map((row) => ({ value: pickerToken(row), text: row.model, disabled: false })),
+		);
 		await expect(model.locator("option").first()).toHaveText("Seedream 5.5");
 		await expect(model).toHaveValue("seedream-5.5");
 		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
@@ -131,12 +134,15 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(prompt).toHaveValue("Fog over a quiet harbour");
 		await expect(page.getByText("Poyo.ai image", { exact: true })).toBeVisible();
 		await model.selectOption("toapis:minimax-h3-image");
+		await expect(prompt).toHaveValue("Fog over a quiet harbour");
+		await expect(review.getByRole("definition").first()).toHaveText("ToAPIs");
+		await model.selectOption("toapis:flux-kontext-max");
 		await expect(review.getByRole("status")).toHaveText(
-			"Review only. ToAPIs text-to-image is not verified yet (G10a). Siluet sends nothing for this model.",
+			"Review only. ToAPIs does not document that it returns one image. Siluet sends nothing for this model.",
 		);
 		await expect(page.getByText("ToAPIs image", { exact: true })).toBeVisible();
 		await expect(review.getByRole("definition").first()).toHaveText("ToAPIs");
-		await expect(review.getByRole("definition").nth(1)).toHaveText("minimax-h3-image");
+		await expect(review.getByRole("definition").nth(1)).toHaveText("flux-kontext-max");
 		await expect(prompt).toHaveCount(0);
 		// Its Settings link names ToAPIs and opens ToAPIs' section by keyboard.
 		const settings = review.getByRole("link", { name: "ToAPIs connection in Settings" });

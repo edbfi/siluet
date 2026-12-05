@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
-import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import { inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { deriveRows } from "./derive";

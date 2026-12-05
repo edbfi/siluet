@@ -16,6 +16,19 @@ export const geminiNanoBanana21Page: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 14,
+		countQuote: {
+			line: 70,
+			quote:
+				"Array of reference image URL strings for image-to-image generation or editing. Maximum 14 images (official spec recommends up to 10 objects and 4 characters/humans for high fidelity). Each URL must be publicly accessible. The reference image count is not the output image count.",
+		},
+		file: { maxBytes: 20000000 },
+		fileQuote: {
+			line: 72,
+			quote: "Maximum 20 MB per image. Supported formats: .jpeg, .jpg, .png, .webp, .heic, .heif.",
+		},
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

@@ -65,8 +65,16 @@ export type ExpectedImageType = {
  * The type Review expects from the format a request sends. Without one, the provider chooses,
  * and Save records whatever type it verifies.
  */
-export function expectedImageType(format: string | undefined): ExpectedImageType | null {
+export function expectedImageType(
+	format: string | undefined,
+	key?: { readonly provider: string; readonly model: string },
+): ExpectedImageType | null {
 	if (format === undefined) return null;
 	if (!saved(format)) throw new Error(`Gallery does not save ${format}.`);
-	return { format, ...galleryTypes[format] };
+	// Both official GPT Image 2.5 IDs document PNG output for a WebP request.
+	const pngFallback =
+		key?.provider === "toapis" &&
+		format === "webp" &&
+		["gpt-image-2.5-flare-official", "gpt-image-2.5-sunburst-official"].includes(key.model);
+	return { format, ...galleryTypes[pngFallback ? "png" : format] };
 }

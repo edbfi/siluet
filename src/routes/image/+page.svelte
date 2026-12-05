@@ -17,7 +17,7 @@ import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
 import {
-	buildDerivedTemplate,
+	buildDerivedFor,
 	createDerivedDraft,
 	type DerivedDraft,
 	validateDerivedDraft,
@@ -233,9 +233,16 @@ const derivedCheck = $derived(
 	derivedDraft && derivedRow ? validateDerivedDraft(derivedRow, derivedDraft) : null,
 );
 // The active model's exact Poyo.ai ID: a derived row's, Z-Image's, or Seedream 5.5's on Poyo.ai.
+const derivedConnected = $derived(
+	derivedRow?.key.provider === "toapis"
+		? data.eligibleProviders.includes("toapis")
+		: data.zImageConnected,
+);
 const poyoModel = $derived(
 	composer.model === "derived"
-		? derivedRow?.key.model
+		? derivedRow?.key.provider === "poyo"
+			? derivedRow.key.model
+			: undefined
 		: composer.model === "z-image"
 			? zImageModel.id
 			: composer.request.provider === "poyo"
@@ -275,14 +282,16 @@ const zImage = $derived(
 const active = $derived.by(() => {
 	if (derivedCheck?.ok && derivedRow && composer.model === "derived") {
 		// A file slot keeps its placeholder here; Review shows it as a local image.
-		const request = buildDerivedTemplate(derivedRow, derivedCheck.draft);
-		const format = derivedCheck.draft.options.output_format;
+		const request = buildDerivedFor(derivedRow, derivedCheck.draft);
+		const format =
+			derivedCheck.draft.options.output_format ??
+			derivedCheck.draft.options["metadata.output_format"];
 		const sources = derivedRow.references ? (editSources() ?? []) : [];
 		return {
 			entry: { key: derivedRow.key, evidence: derivedRow.d4 },
 			review: createImageReview(
 				{
-					provider: "poyo",
+					provider: derivedRow.key.provider,
 					operation: derivedRow.references ? "edit" : "generate",
 					references: sources,
 					...(typeof format === "string" && { outputFormat: format }),
@@ -368,7 +377,7 @@ $effect(() => {
 					focusPreview={() => shell.focusPreview()}
 				/>
 			{:else if composer.model === "derived" && derivedRow}
-				{#key `${derivedRow.key.model} ${derivedRow.key.operation}`}
+				{#key `${derivedRow.key.provider} ${derivedRow.key.model} ${derivedRow.key.operation}`}
 					<DerivedImageFields
 						bind:draft={composer.request}
 						bind:sources={composer.sources}
@@ -380,7 +389,7 @@ $effect(() => {
 						operations={derivedOffered}
 						onOperation={chooseOperation}
 						focusOperation={operationFocus}
-						connected={data.zImageConnected}
+						connected={derivedConnected}
 						{localCopies}
 						{duplicateWarning}
 						focusPreview={() => shell.focusPreview()}
@@ -406,7 +415,7 @@ $effect(() => {
 				modelId={composer.model === "derived" ? composer.request.model : composer.model}
 				connected={composer.model === "seedream-5.5"
 					? !!composer.request.provider
-					: data.zImageConnected}
+					: derivedConnected}
 				entry={active?.entry ?? null}
 				review={active?.review ?? null}
 				draft={derivedDraft ?? composer.request}
@@ -417,7 +426,7 @@ $effect(() => {
 				nowMs={data.pricingNowMs}
 				provider={composer.model === "seedream-5.5"
 					? (composer.request.provider ?? undefined)
-					: "poyo"}
+					: (derivedRow?.key.provider ?? "poyo")}
 				operation={editing ? "edit" : "generate"}
 				catalogRow={derivedRow ?? null}
 				{refusedAt}

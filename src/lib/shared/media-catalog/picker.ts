@@ -1,21 +1,9 @@
+import type { PickerProvider, ReviewOnlyRow } from "./picker-row";
 import poyoProjection from "./poyo-picker.json";
 import { expandRows, type Tabulated } from "./projection-tables";
 import toapisProjection from "./toapis-picker.json";
 
-/** A provider whose derived rows the picker lists. */
-export type PickerProvider = "poyo" | "toapis";
-
-/** A derived row the picker lists as Review-only, with the one reason it cannot queue. */
-export type ReviewOnlyRow = {
-	provider: PickerProvider;
-	model: string;
-	media: "image" | "video";
-	operations: string[];
-	/** The operations that can Queue, when any can. */
-	queue?: string[];
-	/** Why the row, or its operations outside `queue`, are Review-only. */
-	reason: string;
-};
+export type { PickerProvider, ReviewOnlyRow } from "./picker-row";
 
 /** Every derived Poyo.ai row the picker lists, expanded once from its compact projection. */
 export const poyoPickerRows = expandRows<ReviewOnlyRow>(poyoProjection as unknown as Tabulated);

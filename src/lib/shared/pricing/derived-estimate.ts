@@ -21,9 +21,14 @@ import {
 	priceTableLevels,
 } from "./poyo-feed";
 
+import { estimateToapisImage } from "./toapis-estimate";
+import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
+
 type Reason = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 /** What the estimate reads of an image or a video Queue row: its size fields for a billed tier. */
-export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields">;
+export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields"> & {
+	readonly key: Pick<QueueRow["key"], "provider" | "model">;
+};
 /** A derived row queues one request with zero retries. */
 const maxAttempts = 1;
 const unknown = (reason: Reason): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
@@ -150,18 +155,50 @@ function requestCredits(
 	return "rate-unavailable";
 }
 
+function toapisQuote(
+	feed: ToapisPricingFeed | undefined,
+	model: string,
+	input: Readonly<Record<string, unknown>>,
+	now: number,
+) {
+	if (!feed) return unknown("missing-feed");
+	const rates = toapisModelRates(feed, model);
+	if (!rates.length) return unknown("rate-unavailable");
+	const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
+	const references = input.image_urls;
+	if (references !== undefined && !Array.isArray(references)) return unknown("unsupported-input");
+	const matches = rates.filter(({ tier }) =>
+		Object.entries(tier).every(([key, expected]) => {
+			const actual = input[key] ?? metadata[key];
+			return typeof actual === "string" && actual.toLowerCase() === expected.toLowerCase();
+		}),
+	);
+	if (matches.length !== 1) return unknown("rate-unavailable");
+	return estimateToapisImage(
+		feed,
+		{
+			model,
+			tier: matches[0].tier,
+			references: references?.length ?? 0,
+			grounding: metadata.grounding !== undefined && metadata.grounding !== "none",
+		},
+		now,
+	);
+}
+
 /**
  * The estimate for a derived row's built request body (`body.input`, with the row's fixed values
  * and `n: 1`), so the quote prices what is sent. The server pairs the basis with the feed's body
  * digest before it offers either; this also requires the same revision.
  */
 export function estimateDerivedPrice(
-	{ poyo: feed, poyoBasis: basis }: PricingFeeds,
+	{ poyo: feed, poyoBasis: basis, toapis }: PricingFeeds,
 	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 ): PriceEstimate {
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
+	if (row.key.provider === "toapis") return toapisQuote(toapis, row.key.model, input, nowMs);
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(feed, nowMs);

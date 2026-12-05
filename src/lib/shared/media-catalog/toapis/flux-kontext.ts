@@ -21,7 +21,8 @@ export const fluxKontextPage: ToapisPage = {
 	},
 	verdicts: {
 		"text-to-image": {
-			state: "pending",
+			state: "unknown",
+			question: "documented one output",
 			reason: "one output not stated: “Maximum 1 image” (line 78) limits the input images",
 		},
 	},

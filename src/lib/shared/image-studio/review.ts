@@ -148,7 +148,7 @@ export function createImageReview(
 		sources,
 		outgoing: { method: request.method, url: request.url, body },
 		/** The type Gallery expects to verify, or null when the provider chooses it. */
-		expected: expectedImageType(outputFormat),
+		expected: expectedImageType(outputFormat, { provider, model }),
 	};
 }
 

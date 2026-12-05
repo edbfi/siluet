@@ -11,7 +11,7 @@ import {
 	createDerivedDraft,
 	validateDerivedDraft,
 } from "../image-studio/derived";
-import { queueRows } from "../media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow, QueueField, QueuePrice } from "../media-catalog/queue-row";
 import type { BilledTier } from "../media-catalog/schema";
 import { estimateDerivedPrice, type PricedRow } from "./derived-estimate";
@@ -173,6 +173,7 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 		billedTier,
 	});
 	const priced = (rateKey: string, price: QueuePrice, fields: QueueField[] = []): PricedRow => ({
+		key: { provider: "poyo", model: rateKey.split(":")[0] },
 		rateKey,
 		basis: digest,
 		price,
@@ -311,7 +312,12 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			// A tier dimension whose field states no billed tier.
 			priced("ideogram-v4.6", { dims: [{ tier: "size" }, "quality"] }),
 			// A row without a binding on any table kind.
-			{ rateKey: "gpt-image-2.5-flare", basis: digest, fields: [size(flareTier)] },
+			{
+				key: { provider: "poyo", model: "gpt-image-2.5-flare" },
+				rateKey: "gpt-image-2.5-flare",
+				basis: digest,
+				fields: [size(flareTier)],
+			},
 		];
 		for (const row of cases)
 			expect<unknown>([row.rateKey, quoteOf(row, input)]).toEqual([

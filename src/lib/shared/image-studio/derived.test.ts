@@ -4,7 +4,7 @@ import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
 import { customClass } from "../media-catalog/eligibility";
-import { queueRows } from "../media-catalog/image-queue";
+import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueOperation, ImageQueueRow } from "../media-catalog/queue-row";
 import { reviewedRules } from "../media-catalog/rules";
 import { type RowSchemas, type Schema, validateBody } from "../media-catalog/schema";
@@ -357,6 +357,24 @@ test("a prompt outside its limit in code points is refused, at the 5,000 envelop
 	const longer = { ...flux, prompt: { min: 3, max: 10, documented: true } };
 	expect(errors(longer, { ...draft("flux-dev"), prompt: "ab" })).toEqual({
 		prompt: "Use 3–10 characters for this model.",
+	});
+});
+
+test("Kling lowers its prompt cap when the eighth reference is present", () => {
+	const kling = queueRowFor({
+		provider: "toapis",
+		model: "kling-image-4.0",
+		route: "POST /v1/images/generations",
+		operation: "reference-image-edit",
+	});
+	if (!kling) throw new Error("Missing the ToAPIs Kling edit row.");
+	const references = [...urls(7), { kind: "file" as const }];
+	const valid = { ...createDerivedDraft(kling, "𝄞".repeat(4200)), references };
+	const tooLong = { ...valid, prompt: `  ${valid.prompt}𝄞  ` };
+	expect(errors(kling, { ...tooLong, references: references.slice(0, 7) })).toBeNull();
+	expect(errors(kling, valid)).toBeNull();
+	expect(errors(kling, tooLong)).toEqual({
+		prompt: "Use 1–4,200 characters for this model.",
 	});
 });
 

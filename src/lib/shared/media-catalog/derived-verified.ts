@@ -15,6 +15,28 @@ export type DerivedVerifiedOperation = {
 
 export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
+		key: {
+			provider: "toapis",
+			model: "minimax-h3-image",
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		},
+		classes: ["enum", "boolean", "integer", "custom size", "typed custom ratio"],
+		profile: "toapis-minimax-h3-image-generate",
+		evidence: { d4: "open-absent" },
+	},
+	{
+		key: {
+			provider: "toapis",
+			model: "minimax-h3-image",
+			route: "POST /v1/images/generations",
+			operation: "reference-image-edit",
+		},
+		classes: ["more than 10 references"],
+		profile: "toapis-minimax-h3-image-edit",
+		evidence: { d4: "open-absent" },
+	},
+	{
 		// Booleans (`prompt_extend`) and integers (`seed`) on Poyo.ai images (G4).
 		key: {
 			provider: "poyo",

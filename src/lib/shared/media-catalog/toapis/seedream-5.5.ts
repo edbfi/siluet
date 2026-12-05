@@ -40,6 +40,11 @@ export const seedream55Descriptor: AdmittedPage = {
 		],
 		links: [],
 	},
+	edit: {
+		max: 10,
+		countQuote: { line: 80, quote: "- Up to 10 reference images." },
+		file: { maxBytes: 30000000 },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",
@@ -51,6 +56,7 @@ export const seedream55Descriptor: AdmittedPage = {
 	},
 	d4: {
 		state: "declared",
+		accountRegion: true,
 		quote: {
 			line: 46,
 			quote:

@@ -6,6 +6,10 @@ import {
 	validateDerivedDraft,
 } from "../../src/lib/shared/image-studio/derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import {
+	queueRows as composerRows,
+	poyoQueueRows,
+} from "../../src/lib/shared/media-catalog/image-queue";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import type { ToapisImageRow } from "../../src/lib/shared/media-catalog/queue-row";
@@ -27,6 +31,11 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
+test("the composer reads the 64 ToAPIs page rows after the 62 Poyo rows", () => {
+	expect(poyoQueueRows).toHaveLength(62);
+	expect(composerRows).toEqual([...poyoQueueRows, ...toapisQueueRows()]);
+});
+
 const committed = readFileSync(toapisPickerPath, "utf8");
 const picker = toapisPickerRows();
 const reason = (model: string) => picker.find((row) => row.model === model)?.reason;
@@ -38,11 +47,19 @@ test("the ToAPIs picker projection reproduces byte for byte and round-trips", ()
 	// shared; operations and reasons repeat, so they are tabled. No row queues before G10a-2.
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ media: "image", provider: "toapis" });
-	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "reason"]);
+	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
-	expect(picker.some((row) => row.queue)).toBe(false);
+	expect(
+		picker
+			.flatMap((row) => row.queue?.map((operation) => `${row.model} ${operation}`) ?? [])
+			.sort(),
+	).toEqual(
+		toapisQueueRows()
+			.map(({ key }) => `${key.model} ${key.operation}`)
+			.sort(),
+	);
 });
 
 test("the picker lists the 41 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
@@ -63,11 +80,15 @@ test("the picker lists the 41 text-to-image IDs less released Seedream 5.5 and t
 	expect(picker).toHaveLength(38);
 	for (const row of picker) {
 		const ledgerRow = ledger.providers.toapis.rows.find((entry) => entry.ids.includes(row.model));
+		const queue = toapisQueueRows()
+			.filter(({ key }) => key.model === row.model)
+			.map(({ key }) => key.operation);
 		expect(row).toEqual({
 			provider: "toapis",
 			model: row.model,
 			media: "image",
 			operations: ledgerRow?.operations as string[],
+			...(queue.length && { queue }),
 			reason: expect.any(String),
 		});
 		expect(row.reason.length).toBeLessThanOrEqual(80);
@@ -79,8 +100,9 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 		expect(reason(model)).toBe("ToAPIs does not say where to check this image's status");
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
-	for (const model of ["minimax-h3-image", "flux-2-pro", "gpt-image-2.5-flare"])
-		expect(reason(model)).toBe("ToAPIs text-to-image is not verified yet (G10a)");
+	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
+	for (const model of ["flux-2-pro", "gpt-image-2.5-flare"])
+		expect(reason(model)).toBe("This operation is available only in Review");
 });
 
 describe("the typed ToAPIs rows (G10a T4)", () => {
@@ -121,12 +143,12 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			key: { provider: "toapis", route: "POST /v1/images/generations" },
 		});
 		expect(Object.keys(file.tables ?? {}).sort()).toEqual(
-			["combinations", "d4", "fields", "page", "prompt", "saveBound"].sort(),
+			["combinations", "d4", "fields", "page", "prompt", "references", "saveBound"].sort(),
 		);
 		const expanded = expandRows(file);
 		expect(expanded).toStrictEqual(rows);
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(rows));
-		expect(rows).toHaveLength(32);
+		expect(rows).toHaveLength(64);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(Object.keys(contracts).sort()).toEqual(

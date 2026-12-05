@@ -21,7 +21,8 @@ export const klingImage40LongPage: ToapisPage = {
 	},
 	verdicts: {
 		"text-to-webpage-image": {
-			state: "pending",
+			state: "unknown",
+			question: "documented output bound",
 			reason: "output size not documented; `n` is fixed at `1` (line 59)",
 		},
 	},

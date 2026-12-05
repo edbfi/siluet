@@ -1,0 +1,37 @@
+import type { ComposerRow } from "../media-catalog/queue-row";
+import type { DerivedDraft } from "./derived";
+import { slotPlaceholder } from "./file-edit";
+
+type Options = DerivedDraft["options"];
+
+/** Build exactly the validated model options, collecting dotted fields into ToAPIs metadata. */
+export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
+	const top: Options = {};
+	const metadata: Options = {};
+	for (const { wire } of row.fields) {
+		if (!Object.hasOwn(draft.options, wire)) continue;
+		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
+		else top[wire] = draft.options[wire];
+	}
+	const body: Options & {
+		model: string;
+		prompt: string;
+		metadata?: Options;
+		image_urls?: string[];
+		input?: never;
+	} = {
+		model: row.key.model,
+		prompt: draft.prompt,
+		...top,
+		...row.fixed,
+		...(row.count === 1 && { n: 1 }),
+		disable_nsfw: false,
+		...(draft.references && {
+			image_urls: draft.references.map((slot, i) =>
+				slot.kind === "url" ? slot.url : slotPlaceholder(i + 1),
+			),
+		}),
+		...(Object.keys(metadata).length > 0 && { metadata }),
+	};
+	return { method: "POST", url: "https://toapis.com/v1/images/generations", body } as const;
+}

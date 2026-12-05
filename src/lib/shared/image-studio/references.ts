@@ -29,6 +29,17 @@ export const maxReferenceSlots = 16;
 export const uploadLimitMessage = (replace: number) =>
 	`Poyo.ai takes at most ${localReferenceCap} uploaded files in one request. Replace ${replace} of them with public image links.`;
 
+/** Provider-keyed local upload cap for a derived row. */
+export function localReferenceLimit(provider: "poyo" | "toapis", documented?: number) {
+	return provider === "toapis" ? (documented ?? maxReferenceSlots) : localReferenceCap;
+}
+
+export function uploadLimitMessageFor(provider: "poyo" | "toapis", replace: number, limit: number) {
+	return provider === "toapis"
+		? `ToAPIs allows at most ${limit} local reference images for this model. Replace ${replace} with public image links.`
+		: uploadLimitMessage(replace);
+}
+
 /**
  * The ordered count of each role's references on an edit with a second-role input: the source
  * images in `image_urls`, then the guides (Ideogram's `reference_image_urls`). Positions run over

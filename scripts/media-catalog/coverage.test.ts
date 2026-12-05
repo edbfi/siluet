@@ -127,7 +127,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
 	// derived path, from G8 h3-max's two frame operations, and from G8b its reference mode.
-	expect(shipped).toHaveLength(20);
+	expect(shipped).toHaveLength(22);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -220,13 +220,20 @@ test("the tag-blocking count matches the ledger", () => {
 				(version) => [`gpt-image-${version}`, "reference-image-edit", 9],
 			),
 			["qwen-image-2.1", "reference-image-edit", 9],
+			...["flux-kontext-max", "flux-kontext-pro"].flatMap((model) =>
+				["text-to-image", "reference-image-edit"].map((operation) => [
+					model,
+					operation,
+					"documented one output",
+				]),
+			),
+			["kling-image-4.0-long", "text-to-webpage-image", "documented output bound"],
 			["seedream-5.0-flash-edit", "reference-image-edit", 9],
 			// G10a: ToAPIs pages that neither name nor link the status route (question 2).
-			...["gpt-4o-image", "gpt-image-2", "gpt-image-2-official", "gpt-image-2-vip"].map((model) => [
-				model,
-				"text-to-image",
-				2,
-			]),
+			...["gpt-4o-image", "gpt-image-2", "gpt-image-2-official", "gpt-image-2-vip"].flatMap(
+				(model) =>
+					["text-to-image", "reference-image-edit"].map((operation) => [model, operation, 2]),
+			),
 			// G7: text-to-video keys held only by an undocumented frame or Save bound, or a WebM example
 			// output (question 11).
 			...g7HeldKeys.map((model) => [model, "text-to-video", 11]),
@@ -256,30 +263,29 @@ test("the tag-blocking count matches the ledger", () => {
 	// frame reads its stated frames as text, three of them over the caps (+3).
 	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
 	// G10a T4: ToAPIs Kling 4.0's 8K is held for G13d, an image value on the envelope again (+1).
-	expect(result.blocking.envelope).toBe(15 + 19 + 3 + 1 + 1);
+	expect(result.blocking.envelope).toBe(15 + 19 + 3 + 1 + 1 + 1);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
 		["h3-max", '"21:9" × "1080p"'],
 	]);
-	// ToAPIs Kling 4.0's held 8K is the one image value on the envelope, labelled with G13d.
+	// G13d accounts for Kling's held 8K once per operation.
 	expect(
 		envelope
-			.filter((item) => item.operation === "text-to-image")
-			.map(({ provider, model, option, values, slice }) => [
-				provider,
+			.filter(({ provider }) => provider === "toapis")
+			.map(({ model, operation, option, values, slice }) => [
 				model,
+				operation,
 				option,
 				values,
 				slice,
 			]),
-	).toEqual([["toapis", "kling-image-4.0", "resolution", '"8K"', "G13d"]]);
-	const frames = envelope.filter(
-		(item) =>
-			item.operation !== "text-to-video" &&
-			item.operation !== "reference-to-video" &&
-			item.operation !== "text-to-image",
-	);
+	).toEqual([
+		["kling-image-4.0", "text-to-image", "resolution", '"8K"', "G13d"],
+		["kling-image-4.0", "reference-image-edit", "resolution", '"8K"', "G13d"],
+	]);
+	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
+
 	expect(frames).toHaveLength(22);
 	expect(
 		frames.filter(
@@ -326,7 +332,7 @@ test("the tag-blocking count matches the ledger", () => {
 	const undocumented = "4K: output size not documented; Review states Gallery's limit";
 	expect(
 		result.items
-			.filter((item) => item.reason === undocumented)
+			.filter((item) => item.provider === "poyo" && item.reason === undocumented)
 			.map(({ model, operation, option, values, state, question }) => [
 				model,
 				operation,
@@ -378,7 +384,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
 	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
 	// G10a T4: ToAPIs Kling 4.0's 8K is held for G13d (+1).
-	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 1);
+	expect(result.blocking.envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 1 + 1);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -431,7 +437,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 -
 			4 +
 			4 +
-			33,
+			33 +
+			33 +
+			69,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -491,7 +499,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 -
 			12 -
 			8 +
-			170,
+			170 -
+			177 -
+			10,
 	);
 	expect(result.tagBlocking).toBe(
 		2133 -
@@ -520,7 +530,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			30 -
 			16 -
 			4 +
-			204,
+			204 -
+			144 +
+			60,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -590,7 +602,7 @@ test("ToAPIs stub verdicts: question 2 on four keys, and the retired VIP IDs uns
 			model,
 			"unknown",
 			"the page neither names nor links the image status route",
-			"G10a",
+			"ToAPIs image",
 		]),
 	);
 	const vip = result.items.filter((item) => item.state === "unsupported");
@@ -620,18 +632,18 @@ test("ToAPIs stub verdicts: question 2 on four keys, and the retired VIP IDs uns
 	).toEqual([
 		[
 			"flux-kontext-max",
-			"pending",
-			"G10a; one output not stated: “Maximum 1 image” (line 78) limits the input images",
+			"unknown",
+			"one output not stated: “Maximum 1 image” (line 78) limits the input images",
 		],
 		[
 			"flux-kontext-pro",
-			"pending",
-			"G10a; one output not stated: “Maximum 1 image” (line 78) limits the input images",
+			"unknown",
+			"one output not stated: “Maximum 1 image” (line 78) limits the input images",
 		],
 		[
 			"kling-image-4.0-long",
-			"pending",
-			"G10a within G13's 20 MP, else a later slice · Q: documented output bound; output size not documented; `n` is fixed at `1` (line 59)",
+			"unknown",
+			"output size not documented; `n` is fixed at `1` (line 59)",
 		],
 	]);
 });
@@ -1189,7 +1201,7 @@ test("verified composer facts: Z-Image edit offers size, and H3 Max text mode ex
 test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligations", () => {
 	// G10a T4 types released Seedream 5.5's text-to-image page, so its placeholder leaves.
 	const placeholders = result.items.filter((item) => item.option === "*");
-	expect(placeholders).toHaveLength(5);
+	expect(placeholders).toHaveLength(4);
 	expect(placeholders.every((item) => item.provider === "toapis")).toBe(true);
 	const options = (provider: string) =>
 		result.items.filter(
@@ -1200,7 +1212,7 @@ test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligati
 		`Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options("poyo") + options("toapis")} (Poyo.ai ${options("poyo")}, ToAPIs ${options("toapis")});`,
 	);
 	expect(text).toContain(
-		"The 5 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a).",
+		"The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options (G10a, G11a).",
 	);
 });
 
@@ -1550,7 +1562,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	expect(key).toMatchObject({ state: "verified", reason: "shipped operation" });
 	// Only Seedream's undocumented custom sizes remain, unknown under question 11.
 	const custom = result.items.filter(
-		(item) => item.option === "size" && item.values === "custom sizes",
+		(item) => item.provider === "poyo" && item.option === "size" && item.values === "custom sizes",
 	);
 	expect(custom.every((item) => item.model.startsWith("seedream-") && item.question === 11)).toBe(
 		true,
@@ -1577,8 +1589,8 @@ test("G8's figure: 1873, and without each G6b registration its two items return"
 	// VIP IDs' four keys are provider-unsupported with evidence (pending −8, without a path +4): 1830.
 	// T4 types the 32 admitted IDs, still Review-only: 199 option items and Kling's held 8K on the
 	// envelope (+200), and Seedream 5.5's page replaces its placeholder (+4): 2034.
-	expect(result.tagBlocking).toBe(2034);
-	expect(result.blocking).toMatchObject({ pending: 1467, envelope: 39, withoutPath: 528 });
+	expect(result.tagBlocking).toBe(1950);
+	expect(result.blocking).toMatchObject({ pending: 1280, envelope: 40, withoutPath: 630 });
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -1633,13 +1645,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(g7.blocking).toEqual({
-		envelope: 39,
-		pending: 1471,
-		withoutPath: 528,
+		envelope: 40,
+		pending: 1284,
+		withoutPath: 630,
 		unsupportedWithoutEvidence: 0,
 		unknownWithoutQuestion: 0,
 	});
-	expect(g7.tagBlocking).toBe(2038);
+	expect(g7.tagBlocking).toBe(1954);
 	// Question 9 holds eight edit keys: G5's two and the six gpt-image-2.5/2.6 edits.
 	expect(
 		result.items.filter((item) => !item.option && item.question === 9).map(({ model }) => model),
@@ -1900,19 +1912,34 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			(item) => item.provider === "toapis" && item.model === model && item.option === option,
 		);
 
-	test("only text-to-image keys take a typed row: an edit key gets no typed options", () => {
+	test("ordinary edits have their own options and other operations stay untyped", () => {
 		expect(ofToapis("minimax-h3-image", "size").map(({ operation }) => operation)).toEqual([
 			"text-to-image",
+			"reference-image-edit",
 		]);
 		expect(
-			result.items.filter(
-				(item) =>
-					item.provider === "toapis" &&
-					item.model === "minimax-h3-image" &&
-					item.operation === "reference-image-edit" &&
-					item.option !== undefined,
-			),
-		).toEqual([]);
+			ofToapis("minimax-h3-image", "disable_prompt_enhanced").map(({ operation }) => operation),
+		).toEqual(["text-to-image"]);
+		expect(
+			ofToapis("kling-image-4.0", "resolution")
+				.filter(({ envelope }) => envelope)
+				.map(({ operation }) => operation),
+		).toEqual(["text-to-image", "reference-image-edit"]);
+	});
+
+	test("ToAPIs and Poyo qualify their larger reference counts independently", () => {
+		const noLarge = (provider: "poyo" | "toapis") =>
+			qualifiedClasses(undefined, provider).filter((name) => name !== manyReferencesClass);
+		const noToapis = coverage({ rows, toapisQualified: noLarge("toapis") });
+		const newBlockers = noToapis.items.filter(
+			({ reason }) => reason === "G10b: more than 10 references",
+		);
+		expect(newBlockers).toHaveLength(18);
+		expect(newBlockers.every(({ provider }) => provider === "toapis")).toBe(true);
+		const noPoyo = coverage({ rows, qualified: noLarge("poyo") });
+		expect(noPoyo.items.filter(({ reason }) => reason === "G10b: more than 10 references")).toEqual(
+			[],
+		);
 	});
 
 	test("free text beside the prompt is unknown with question 6, and Poyo.ai's H3 rules never reach ToAPIs H3", () => {
@@ -1922,6 +1949,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			["gemini-nano-banana-2.1-official", "metadata.systemInstruction"],
 		])
 			expect(ofToapis(model, option).map(({ state, question }) => [state, question])).toEqual([
+				["unknown", 6],
 				["unknown", 6],
 			]);
 		// Poyo.ai's H3 size is a reviewed rule kind; ToAPIs H3's size keeps its page's one value.
@@ -1935,7 +1963,10 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 		expect(narrowedDomain(toapisRow("minimax-h3-image"), size, "text-to-image")).toEqual({
 			values: ["auto"],
 		});
-		expect(ofToapis("minimax-h3-image", "size").map(({ values }) => values)).toEqual(['"auto"']);
+		expect(ofToapis("minimax-h3-image", "size").map(({ values }) => values)).toEqual([
+			'"auto"',
+			'"auto"',
+		]);
 	});
 
 	test("an unlisted-names item stays when the composer offers the custom branch", () => {
@@ -1946,7 +1977,7 @@ describe("typed ToAPIs rows in coverage (G10a T4)", () => {
 			row,
 			size,
 			{ size: { values: size.domain.values ?? [], custom: true } },
-			"G10a",
+			"ToAPIs image",
 			"contract-covered",
 		);
 		expect(items.map(({ values, state, question }) => [values, state, question])).toEqual([

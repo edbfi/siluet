@@ -21,6 +21,20 @@ export const viduImagePage: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 14,
+		countQuote: {
+			line: 60,
+			quote:
+				"Optional reference image URL array (0-14 images; omit for text-to-image). Only HTTP/HTTPS URLs are accepted; base64 Data URIs are rejected.",
+		},
+		file: { maxBytes: 30000000, minSide: 128, maxAspect: 4 },
+		fileQuote: {
+			line: 66,
+			quote:
+				"- Max file size (platform): up to 30 MB when uploaded via ToAPIs or fetched from a URL",
+		},
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

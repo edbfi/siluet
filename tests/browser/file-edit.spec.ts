@@ -81,7 +81,9 @@ for (const provider of ["poyo", "toapis"] as const) {
 					const sent = Buffer.from(await upload.file.arrayBuffer());
 					if (cleaning) expect(sent.includes(Buffer.from(localImageMarker))).toBe(false);
 					else expect(sent.equals(attached.buffer)).toBe(true);
-					expect(fixtures.submissions).toEqual([providerPayload(provider, [fixtures.hosted])]);
+					expect(fixtures.submissions).toEqual([
+						providerPayload(provider, [fixtures.hosted], prompt, "4:3"),
+					]);
 					assertOneSubmission();
 					await assertPrivate();
 

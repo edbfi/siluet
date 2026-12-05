@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { toapisQueueRows } from "../../../../scripts/media-catalog/toapis-derive";
 import { combinationApplies, matchLabel, refusedBy } from "../media-catalog/combination";
 import { isCustomSizeMatch } from "../media-catalog/custom-size";
-import { queueRows } from "../media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type {
 	ComposerRow,
 	QueueCombination,

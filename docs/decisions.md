@@ -82,7 +82,7 @@ Directed by the owner on 2026-12-01: where an operation takes an input image and
 - **Reference 1 or the starting frame sets the shape**, and only a local file's staged copy makes it known. Siluet never opens a link: fetching one would reveal the owner's address to a third party.
 - **A documented follow value wins**, and an undocumented `auto` loses to the closest offered ratio when the shape is known.
 - **The creator's choice sticks.** A chosen ratio is never overwritten; Match applies the suggestion on request.
-- **ToAPIs Seedream 5.5 waits for G10a**, whose tier-and-ratio fields the matcher can set without choosing pixels. Its estimate prices only tiers today.
+- **ToAPIs Seedream 5.5** matches the local reference at the selected resolution tier. Its page documents no follow value.
 
 Rejected: any `auto` wins (those sources promise nothing about the input); preselecting an exact custom size at the preset's area (it locks out other tiers on `flux-3-klein-edit` and has no stated price on `gpt-image-2-edit`); fetching a link for its shape; a pixel suggestion on ToAPIs Seedream 5.5 (it would choose the output size).
 

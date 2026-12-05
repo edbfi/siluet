@@ -12,7 +12,7 @@ import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-stud
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import { d4States } from "../../src/lib/shared/media-catalog/filtering";
-import { queueRows } from "../../src/lib/shared/media-catalog/image-queue";
+import { poyoQueueRows as queueRows } from "../../src/lib/shared/media-catalog/image-queue";
 import {
 	documentedTiers,
 	type QualifierDisposition,
@@ -159,7 +159,7 @@ const browserProjections = {
 	toapisPicker: { file: "toapis-picker.json", reader: "picker.ts", path: "toapisPickerPath" },
 	toapisQueue: {
 		file: "toapis-queue.json",
-		reader: "../../server/providers/toapis/queue-rows.ts",
+		reader: "image-queue.ts",
 		path: "toapisQueuePath",
 	},
 } as const;
@@ -640,14 +640,16 @@ test("a representative is matched by model and operation, and an edit key's offe
 	);
 });
 
-test("a ToAPIs entry of a Poyo.ai ID is neither offered nor cross-checked from Poyo.ai's rows", () => {
+test("a ToAPIs entry of a Poyo.ai ID has an independent offer and cross-check", () => {
 	const toapisKey = {
 		provider: "toapis",
 		model: "minimax-h3-image",
 		route: "POST /v1/images/generations",
 		operation: "text-to-image",
 	} as const;
-	expect(derivedOffered(rows, toapisKey)).toEqual({ offered: {} });
+	expect(derivedOffered(rows, toapisKey)).toMatchObject({
+		offered: { size: { values: ["auto"], custom: true } },
+	});
 	// A ToAPIs entry that disagrees with the Poyo.ai row of the same ID is not Poyo.ai's to check.
 	const verified = [...optionsOf(rows), { key: toapisKey, offered: { size: { values: ["9:9"] } } }];
 	const toapisRepresentative = {

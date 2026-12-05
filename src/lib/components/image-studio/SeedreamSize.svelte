@@ -4,8 +4,15 @@ import {
 	poyoAspectRatios,
 	type SeedreamProvider,
 	seedreamResolutions,
+	toapisSeedreamResolutions,
 } from "#lib/shared/image-studio/seedream-options.ts";
+import {
+	closestValue,
+	type RatioInput,
+	type RatioSource,
+} from "#lib/shared/media-catalog/ratio-match.ts";
 import { css } from "#styled-system/css";
+import { RatioFollower } from "../media-catalog/ratio-follower.svelte.ts";
 import {
 	requestControl,
 	requestError,
@@ -56,15 +63,54 @@ let {
 	provider,
 	operation,
 	options = $bindable(),
+	reference,
 	error,
 }: {
 	provider: SeedreamProvider;
 	operation: SeedreamOperation;
 	options: SeedreamDraft["options"];
+	reference?: RatioInput;
 	error?: string;
 } = $props();
 
 const id = $props.id();
+let source = $state<RatioSource>("default");
+let status = $state("");
+const ratio = new RatioFollower({
+	role: "reference 1",
+	label: () => "aspect ratio",
+	input: () =>
+		provider === "toapis" &&
+		operation === "edit" &&
+		(options.sizeMode === "tier" || options.sizeMode === "resolution")
+			? reference
+			: undefined,
+	source: () => source,
+	setSource: (value) => {
+		source = value;
+	},
+	value: () => options.toapisRatio,
+	set: (value) => {
+		options.toapisRatio = poyoAspectRatios.find((ratio) => ratio === value);
+	},
+	target: (shape) => ({
+		value: closestValue(poyoAspectRatios, shape, undefined, () => true),
+		matched: true,
+	}),
+	follows: () => false,
+	revert: () => {
+		options.toapisRatio = undefined;
+	},
+	announce: (text) => {
+		status = text;
+	},
+});
+function setMode(mode: SeedreamDraft["options"]["sizeMode"]) {
+	options.sizeMode = mode;
+	if (mode === "pixels") options.toapisRatio = undefined;
+	if (mode === "preset") options.toapisRatio ??= "1:1";
+}
+
 const toapisPresets = [
 	{ ratio: "1:1", width: 2048, height: 2048 },
 	{ ratio: "4:3", width: 2304, height: 1728 },
@@ -129,7 +175,7 @@ function frameDimensions(ratio: string) {
 							!!options.height &&
 							options.width * height === options.height * width}
 						onclick={() => {
-							options = { ...options, sizeMode: "pixels", width, height };
+							options = { ...options, sizeMode: "pixels", width, height, toapisRatio: undefined };
 						}}
 					>
 						<span
@@ -148,17 +194,27 @@ function frameDimensions(ratio: string) {
 		{#if provider === "toapis"}
 			<div class={requestField}>
 				<label class={requestLabel} for={`${id}-size-mode`}>Size mode</label>
-				<select class={requestControl} id={`${id}-size-mode`} bind:value={options.sizeMode}>
+				<select
+					class={requestControl}
+					id={`${id}-size-mode`}
+					value={options.sizeMode}
+					onchange={(event) =>
+						setMode(event.currentTarget.value as SeedreamDraft["options"]["sizeMode"])}
+				>
 					<option value="tier">Resolution tier</option>
+					<option value="resolution">Resolution and aspect ratio</option>
+					<option value="preset">Preset ratio at 2K</option>
 					<option value="pixels">Exact dimensions</option>
 				</select>
 			</div>
 		{/if}
-		{#if provider === "poyo" || options.sizeMode === "tier"}
+		{#if provider === "poyo" || options.sizeMode === "tier" || options.sizeMode === "resolution"}
 			<div class={requestField}>
 				<label class={requestLabel} for={`${id}-resolution`}>Resolution</label>
 				<select class={requestControl} id={`${id}-resolution`} bind:value={options.resolution}>
-					{#each seedreamResolutions as resolution (resolution)}
+					{#each provider === "toapis"
+						? toapisSeedreamResolutions
+						: seedreamResolutions as resolution (resolution)}
 						<option value={resolution}>{resolution}</option>
 					{/each}
 				</select>
@@ -194,10 +250,37 @@ function frameDimensions(ratio: string) {
 				</label>
 			</div>
 			<p class={error ? requestError : requestHelp} id={`${id}-dimensions`}>
-				{error ?? "921,600–4,624,220 pixels total. Ratio from 1:16 to 16:1."}
+				{error ?? "921,600–8,294,400 pixels total. Ratio from 1:16 to 16:1."}
 			</p>
 		{:else}
-			<p class={requestHelp}>The provider chooses the ratio at this resolution.</p>
+			<label class={[requestField, requestLabel]} for={`${id}-toapis-ratio`}
+				>Aspect ratio
+				<select
+					class={requestControl}
+					id={`${id}-toapis-ratio`}
+					value={options.toapisRatio ?? ""}
+					onchange={(event) => {
+						ratio.pick();
+						options.toapisRatio = poyoAspectRatios.find(
+							(value) => value === event.currentTarget.value,
+						);
+					}}
+				>
+					{#if options.sizeMode !== "preset"}
+						<option value="">Model default</option>
+					{/if}
+					{#each poyoAspectRatios as offered (offered)}
+						<option value={offered}>{offered}</option>
+					{/each}
+				</select>
+			</label>
+			{#if ratio.notice}
+				<p class={requestHelp}>{ratio.notice.text}</p>
+				<button type="button" class={requestControl} onclick={() => ratio.match()}>
+					{ratio.notice.button}
+				</button>
+			{/if}
+			<p class={requestHelp} role="status">{status}</p>
 		{/if}
 	{/if}
 </div>

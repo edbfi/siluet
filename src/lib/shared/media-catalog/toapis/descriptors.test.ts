@@ -74,7 +74,8 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 		},
 		verdicts: {
 			"text-to-image": {
-				state: "pending" as const,
+				state: "unknown" as const,
+				question: "documented one output" as const,
 				reason: "one output not stated: “Maximum 1 image” (line 78) limits the input images",
 			},
 		},
@@ -95,7 +96,8 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 		},
 		verdicts: {
 			"text-to-webpage-image": {
-				state: "pending" as const,
+				state: "unknown" as const,
+				question: "documented output bound" as const,
 				reason: "output size not documented; `n` is fixed at `1` (line 59)",
 			},
 		},

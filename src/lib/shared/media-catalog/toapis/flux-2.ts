@@ -16,6 +16,16 @@ export const flux2Page: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 8,
+		countQuote: { line: 71, quote: "- Maximum 8 reference images" },
+		file: { maxBytes: 30000000 },
+		fileQuote: {
+			line: 72,
+			quote:
+				"- Supports JPEG, PNG, and WebP; up to 30 MB per image via ToAPIs upload and mirroring",
+		},
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

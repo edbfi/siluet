@@ -21,6 +21,30 @@ export const klingImage40Page: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 10,
+		countQuote: {
+			line: 69,
+			quote:
+				"Up to 10 reference images. Use `@image_1`, `@image_2`, and so on in the prompt to describe each image's role in array order. Each entry must be an HTTP or HTTPS image URL the service can reach. For local files, use the [Upload Image API](/docs/en/api-reference/uploads/images) to get a URL.",
+		},
+		file: { maxBytes: 30000000, minSide: 300, maxAspect: 2.5 },
+		fileQuote: {
+			line: 71,
+			quote:
+				"Use JPG, JPEG, or PNG files up to 30 MB each. Both dimensions must be at least 300 pixels, with an aspect ratio between `2:5` and `5:2`.",
+		},
+		order: true,
+		prompt: {
+			from: 8,
+			maxCodePoints: 4200,
+			quote: {
+				line: 39,
+				quote:
+					"Describe the image to generate or the changes to make to the reference images. Supply non-blank text (official limit: up to 50,000 English / 21,000 non-English characters with 7 or fewer reference images; up to 10,000 English / 4,200 non-English characters with 8-10 reference images).",
+			},
+		},
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

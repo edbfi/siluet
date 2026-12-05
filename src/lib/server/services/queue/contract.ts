@@ -1,5 +1,7 @@
 // The recoverable contract a claimed Poyo.ai job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
+
+import { createHash } from "node:crypto";
 import {
 	referenceCap,
 	type SlotSources,
@@ -7,15 +9,21 @@ import {
 } from "../../../shared/image-studio/references";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
-import { queueRevision } from "../../../shared/media-catalog/image-queue";
+import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
+
+const toapisRevision = createHash("sha256")
+	.update(`${JSON.stringify(toapisProjection)}\n`)
+	.digest("hex");
 
 /** The Poyo.ai image adapter this build reads: its submit, status route and result envelope. */
 export const poyoImageAdapter = "poyo-image-v1";
 /** The Poyo.ai video adapter this build reads for derived text-to-video jobs. */
 export const poyoVideoAdapter = "poyo-video-v1";
+export const toapisImageAdapter = "toapis-image-v1";
 
 const statusRoute = "GET /api/generate/status/{task_id}";
+const toapisStatusRoute = "GET /v1/images/generations/{task_id}";
 
 type OperationKey = {
 	readonly provider: string;
@@ -36,15 +44,19 @@ export function imageJobContract(
 	sentFormat: string | undefined,
 	sources?: SlotSources,
 ) {
+	const toapis = operationKey.provider === "toapis";
 	return JSON.stringify({
 		v: 1,
 		operationKey,
-		revision: queueRevision,
+		revision: toapis ? toapisRevision : queueRevision,
 		rowDigest,
-		adapter: poyoImageAdapter,
-		statusRoute,
-		result: { envelope: poyoImageAdapter, responseModel: "none" },
-		formats: { sent: sentFormat ?? null, expected: expectedImageType(sentFormat)?.type ?? null },
+		adapter: toapis ? toapisImageAdapter : poyoImageAdapter,
+		statusRoute: toapis ? toapisStatusRoute : statusRoute,
+		result: { envelope: toapis ? toapisImageAdapter : poyoImageAdapter, responseModel: "none" },
+		formats: {
+			sent: sentFormat ?? null,
+			expected: expectedImageType(sentFormat, operationKey)?.type ?? null,
+		},
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
 	});
 }
@@ -151,11 +163,16 @@ const adapters = { image: poyoImageAdapter, video: poyoVideoAdapter } as const;
 export function contractReader(
 	contract: string | null,
 	media: keyof typeof adapters,
+	provider = "poyo",
 ): "shipped" | "current" | "held" {
 	if (contract === null) return "shipped";
 	try {
 		const parsed = JSON.parse(contract) as { v?: unknown; adapter?: unknown };
-		return parsed.v === 1 && parsed.adapter === adapters[media] ? "current" : "held";
+		if (provider === "toapis" && media !== "image") return "held";
+		return parsed.v === 1 &&
+			parsed.adapter === (provider === "toapis" ? toapisImageAdapter : adapters[media])
+			? "current"
+			: "held";
 	} catch {
 		return "held";
 	}

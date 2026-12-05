@@ -16,6 +16,15 @@ export const gemini25FlashPage: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 3,
+		countQuote: {
+			line: 83,
+			quote: "- Maximum 3 reference images (input count does not equal output count)",
+		},
+		file: { maxBytes: 20000000 },
+		fileQuote: { line: 84, quote: "- Single image must not exceed 20 MB" },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

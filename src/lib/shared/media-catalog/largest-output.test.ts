@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { queueRows } from "./image-queue";
+import { poyoQueueRows as queueRows } from "./image-queue";
 import {
 	largestOffered,
 	nearestTier,

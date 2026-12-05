@@ -9,6 +9,18 @@
 		"support": "inventory"
 	},
 	"supportProfiles": {
+		"toapis-minimax-h3-image-generate": {
+			"addedSinceBaseline": true,
+			"review": "typed ToAPIs text-to-image options, a prompt up to 32,000 code points, a resolution and ratio or custom pixel size, and filtering disclosure",
+			"queue": "one reviewed request with a fresh listing for the ToAPIs key and unknown-cost consent, zero retries",
+			"optionCoverage": "partial"
+		},
+		"toapis-minimax-h3-image-edit": {
+			"addedSinceBaseline": true,
+			"review": "one to sixteen public links or local JPEG or PNG references with page limits and an order caveat",
+			"queue": "one reviewed edit with a fresh listing for the ToAPIs key and unknown-cost consent, zero retries",
+			"optionCoverage": "partial"
+		},
 		"h3-max-animate": {
 			"addedSinceBaseline": true,
 			"review": "Poyo video frames representative (G8): one public HTTP(S) starting-frame URL that framing follows, 5–15 seconds at 480p or 768p, 1080p held, with the framing statement",
@@ -3181,6 +3193,11 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["h3img"],
+					"support": {
+						"text-to-image": "toapis-minimax-h3-image-generate",
+						"reference-image-edit": "toapis-minimax-h3-image-edit"
+					},
+					"d4": "open-absent",
 					"variant": "Single SKU for token-billed T2I and URL edits, resolution/aspect_ratio or explicit size, PNG/JPEG/WebP URL output; partial success exposes image_index. Public artifacts include it despite snapshot availability caveat. Prompt enhancement may be disabled only in text-only mode and requires fixed ratio or pixels. Snapshot warns that regional/account availability is unconfirmed."
 				},
 				{

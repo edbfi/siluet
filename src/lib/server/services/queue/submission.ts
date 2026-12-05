@@ -8,7 +8,12 @@ import type { ImageQueueRow, ReadQueueRow } from "../../../shared/media-catalog/
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import type { ProviderId } from "../../../shared/providers/connections";
-import { accessLine, accessQueues, type ModelAccess } from "../../../shared/providers/inventory";
+import {
+	accessLine,
+	accessQueues,
+	type InventoryKey,
+	type ModelAccess,
+} from "../../../shared/providers/inventory";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
 import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import type { Installation } from "../../db/installation";
@@ -16,7 +21,7 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
-import { type ImageContracts, imageContract } from "../../providers/poyo/image-contracts";
+import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
 import {
@@ -27,7 +32,13 @@ import {
 } from "./acknowledgement";
 import type { BatchAuthorization } from "./batch-dispatch";
 import { imageJobContract } from "./contract";
-import { type DerivedLiveRequest, type DerivedRows, derivedRows, resolveDerived } from "./derived";
+import {
+	type DerivedLiveRequest,
+	type DerivedRows,
+	derivedImageContract,
+	derivedRows,
+	resolveDerived,
+} from "./derived";
 import type { LiveRequest } from "./request";
 import { batchDisclosureVersion, reviewBinding } from "./review-binding";
 import { reviewSigner, tokenFormat } from "./review-signature";
@@ -71,7 +82,7 @@ export async function createSubmissionQueue(
 		rows = derivedRows,
 		wording = derivedWording,
 		inventory,
-		contracts = imageContract,
+		contracts = derivedImageContract,
 	}: DerivedQueueOptions = {},
 ) {
 	const { dispatch, dispatchBatch } =
@@ -90,12 +101,12 @@ export async function createSubmissionQueue(
 	 * A ToAPIs Review's access evidence. Only an opened Review runs the automatic check on a stale
 	 * snapshot; the fresh Review a stale claim answers with only reads.
 	 */
-	async function toapisAccess(live: LiveRequest, revision: number, automatic: boolean) {
-		if (inventory && automatic) return inventory.review(live.entry.key, "image");
+	async function toapisAccess(key: InventoryKey, revision: number, automatic: boolean) {
+		if (inventory && automatic) return inventory.review(key, "image");
 		const access = await installation.use((db) =>
 			inventoryAccess(
 				db,
-				{ origin: inventoryOrigin, scope: "image", key: live.entry.key, readable: revision },
+				{ origin: inventoryOrigin, scope: "image", key, readable: revision },
 				now(),
 			),
 		);
@@ -110,7 +121,7 @@ export async function createSubmissionQueue(
 		]);
 		if (!saved) return stale;
 		const evidence =
-			provider === "toapis" ? await toapisAccess(live, saved.revision, automatic) : null;
+			provider === "toapis" ? await toapisAccess(live.entry.key, saved.revision, automatic) : null;
 		const { terms, ...display } = reviewTerms(
 			live,
 			feeds,
@@ -133,15 +144,25 @@ export async function createSubmissionQueue(
 	const derivedBlocked = (row: ReadQueueRow, bound: DerivedWording) =>
 		d4Blocked(row.d4, bound.d4, row.key.provider);
 	const derivedCredential = (live: DerivedLiveRequest) =>
-		credential("poyo", undefined, imageCredentialAccess("poyo", live.key.model));
+		credential(
+			live.key.provider,
+			undefined,
+			imageCredentialAccess(live.key.provider, live.key.model),
+		);
 
-	async function reviewDerived(owner: string, live: DerivedLiveRequest) {
+	async function reviewDerived(owner: string, live: DerivedLiveRequest, automatic = true) {
 		const resolved = resolveDerived(live, rows, contracts);
 		if (!resolved) return invalid;
 		const bound = wording(resolved.row, live.draft.options);
 		if (derivedBlocked(resolved.row, bound)) return invalid;
 		const [saved, feeds] = await Promise.all([derivedCredential(live), loadFeeds(now())]);
 		if (!saved) return stale;
+		const evidence =
+			live.key.provider === "toapis"
+				? await toapisAccess(live.key, saved.revision, automatic)
+				: null;
+		const access = evidence?.access ?? null;
+		const line = evidence && accessLine(evidence.access, live.key.model, "image", evidence.skipped);
 		const { terms, ...display } = derivedTerms(
 			{ ...live, row: resolved.row },
 			resolved.request,
@@ -149,12 +170,17 @@ export async function createSubmissionQueue(
 			feeds,
 			saved.revision,
 			now(),
+			access,
 		);
 		const id = crypto.randomUUID();
 		return {
 			token: [id, terms, derivedSignature(id, terms, owner, live)].join("."),
 			...display,
 			acceptUnknown: false,
+			...(line && {
+				access: { state: line.state, text: line.text },
+				blockers: line.queues ? [] : [line.text],
+			}),
 			// A closed-absent row queues only with its own acknowledgement beside any consent.
 			requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 		};
@@ -197,9 +223,23 @@ export async function createSubmissionQueue(
 					const current = await tx.get<{
 						revision: number;
 					}>(sql`SELECT c.revision FROM provider_credential c
-						WHERE c.provider='poyo' AND c.ciphertext IS NOT NULL AND ${credentialPermitsImage(live.key.model)}`);
+						WHERE c.provider=${live.key.provider} AND c.ciphertext IS NOT NULL AND ${credentialPermitsImage(live.key.model)}`);
 					if (current?.revision !== saved.revision) return stale;
 					const time = now();
+					const access =
+						live.key.provider === "toapis"
+							? await inventoryAccess(
+									tx,
+									{
+										origin: inventoryOrigin,
+										scope: "image",
+										key: live.key,
+										readable: saved.revision,
+									},
+									time,
+								)
+							: null;
+					if (access && !accessQueues(access)) return stale;
 					const reviewed = derivedTerms(
 						{ ...live, row },
 						request,
@@ -207,19 +247,23 @@ export async function createSubmissionQueue(
 						feeds,
 						saved.revision,
 						time,
+						access,
 					);
 					if (reviewed.terms !== terms) return stale;
 					if (reviewed.requiresConsent && !live.acceptUnknown) return invalid;
-					const until = await nextProviderStart(tx, "poyo", "submit", time);
+					const until = await nextProviderStart(tx, live.key.provider, "submit", time);
 					if (until > time) return { error: "cooldown" as const, until };
-					const format = request.body.input.output_format;
+					const format =
+						request.url === "https://api.poyo.ai/api/generate/submit"
+							? request.body.input.output_format
+							: (request.body.output_format ?? request.body.metadata?.output_format);
 					const contract = imageJobContract(
 						row.key,
 						row.contract,
 						typeof format === "string" ? format : undefined,
 					);
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,contract)
-						VALUES(${id},${binding},'poyo',${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs.poyo},${contract})`);
+						VALUES(${id},${binding},${live.key.provider},${saved.revision},${JSON.stringify(reviewed.quote)},${Number(live.acceptUnknown)},'submitting',${time},${row.key.model},${row.key.operation},${time + imagePollWindowMs[live.key.provider]},${contract})`);
 					return { key: saved.key };
 				},
 				{ behavior: "immediate" },
@@ -227,11 +271,11 @@ export async function createSubmissionQueue(
 		);
 		if (!("key" in claimed) || claimed.key === undefined) {
 			if (!("error" in claimed) || claimed.error !== "stale") return claimed;
-			const fresh = await reviewDerived(owner, live);
+			const fresh = await reviewDerived(owner, live, false);
 			return "token" in fresh ? { error: "stale" as const, review: fresh } : stale;
 		}
 		// Only the transaction that inserted the job can dispatch.
-		await dispatch(id, "poyo", claimed.key, request);
+		await dispatch(id, live.key.provider, claimed.key, request);
 		return { jobId: id };
 	}
 

@@ -80,6 +80,16 @@ export type QueueReferences = {
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */
 	readonly documentedMax: number | null;
+	/** Maximum local files this provider row accepts in one request. Defaults to Poyo's ten. */
+	readonly localMax?: number;
+	readonly file?: {
+		readonly maxBytes?: number;
+		readonly minSide?: number;
+		readonly maxSide?: number;
+		readonly maxPixels?: number;
+		readonly maxAspect?: number;
+	};
+	readonly prompt?: { readonly from: number; readonly maxCodePoints: number };
 	readonly order: { readonly promised: true } | { readonly caveat: true };
 	/** How the prompt names each reference, as a bound quote gives it (G8b). */
 	readonly hint?: ReferenceHint;
@@ -168,7 +178,6 @@ export type QueuePrice = {
 
 /** The page a ToAPIs row is typed from, as Review names it. */
 export type QueuePage = {
-	readonly url: string;
 	readonly accessed: string;
 	readonly sha256: string;
 };
@@ -187,6 +196,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly page?: QueuePage;
 	/** A ToAPIs row's Save bound (G10a). */
 	readonly saveBound?: QueueSaveBound;
+	/** The page makes disable_nsfw conditional on the account and region. */
+	readonly accountRegion?: true;
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.

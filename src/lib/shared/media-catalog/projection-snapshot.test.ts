@@ -5,7 +5,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { canonicalJson } from "./canonical";
-import { queueRevision, queueRows } from "./image-queue";
+import { queueRevision, poyoQueueRows as queueRows } from "./image-queue";
 import { poyoPickerRows } from "./picker";
 import imageProjection from "./poyo-queue.json";
 import videoProjection from "./poyo-video-queue.json";

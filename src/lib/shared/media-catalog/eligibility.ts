@@ -26,10 +26,12 @@ const imageOperations = new Set([
  */
 export function qualifiedClasses(
 	operations: readonly DerivedVerifiedOperation[] = derivedVerifiedOperations,
+	provider: "poyo" | "toapis" = "poyo",
 ): readonly string[] {
 	const registered = operations
-		.filter(({ key }) => imageOperations.has(key.operation))
+		.filter(({ key }) => key.provider === provider && imageOperations.has(key.operation))
 		.flatMap(({ classes }) => classes);
+	if (provider === "toapis") return [...new Set(["prompt", "output_format", ...registered])];
 	return [
 		...new Set([
 			"prompt",

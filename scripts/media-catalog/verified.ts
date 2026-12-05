@@ -8,6 +8,7 @@ import {
 	poyoPromptLimits,
 	seedreamBackgrounds,
 	seedreamResolutions,
+	toapisSeedreamResolutions,
 } from "../../src/lib/shared/image-studio/seedream-options";
 import { zImagePromptCharacters, zImageSizes } from "../../src/lib/shared/image-studio/z-image";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
@@ -19,6 +20,7 @@ import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studi
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
+import { toapisQueueRows } from "./toapis-derive";
 
 export type Offered =
 	/** Listed values, and `custom` where a documented custom range is offered beside them. */
@@ -91,7 +93,10 @@ const { fields } = h3MaxOperation.descriptor;
  * `metadata` format, background and watermark. G10a-3 offers the rest of its page.
  */
 const toapisSeedream: Record<string, Offered> = {
-	size: { values: seedreamResolutions, custom: true },
+	size: { values: [...toapisSeedreamResolutions, ...poyoAspectRatios], custom: true },
+	resolution: { values: toapisSeedreamResolutions },
+	aspect_ratio: { values: poyoAspectRatios },
+	prompt: { maxCodePoints: 5000 },
 	"metadata.output_format": { values: seedream55Page.outputFormat.values },
 	"metadata.background": { values: seedreamBackgrounds },
 	"metadata.watermark": { values: [false, true] },
@@ -127,14 +132,19 @@ function poyoOffered(rows: readonly DerivedRow[]): Record<string, Record<string,
 }
 
 /** What a queue row's composer offers: its prompt limit and every field it sends. */
-export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
+export function queueRowOffered(
+	queued: Pick<QueueRow, "prompt" | "fields">,
+): Record<string, Offered> {
 	return {
 		prompt: { maxCodePoints: queued.prompt.max },
 		...Object.fromEntries(
 			queued.fields.map((field): [string, Offered] => [
 				field.wire,
 				field.kind === "enum"
-					? { values: field.values ?? [], ...(field.custom && { custom: true as const }) }
+					? {
+							values: field.values ?? [],
+							...((field.custom || field.ratio) && { custom: true as const }),
+						}
 					: field.kind === "free-text"
 						? { maxBytes: field.maxBytes ?? 0 }
 						: field.kind === "boolean"
@@ -153,9 +163,13 @@ export function queueRowOffered(queued: QueueRow): Record<string, Offered> {
  * row's frame cells. A row that no longer queues offers none.
  */
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
-	// The derived rows are Poyo.ai's: a ToAPIs key of the same ID offers nothing from them.
-	const row =
-		key.provider === "poyo" ? rows.find((candidate) => candidate.model === key.model) : undefined;
+	if (key.provider === "toapis") {
+		const row = toapisQueueRows().find(
+			(row) => row.key.model === key.model && row.key.operation === key.operation,
+		);
+		return { offered: row ? queueRowOffered(row) : {} };
+	}
+	const row = rows.find((candidate) => candidate.model === key.model);
 	const queued = row && queueRow(row, key.operation);
 	if (!queued || typeof queued === "string") return { offered: {} };
 	// A rectangular key, such as explicit W*H frames, is its offer alone (R1.14).

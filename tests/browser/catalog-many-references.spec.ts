@@ -471,6 +471,136 @@ test("minimax queues 16 references with files at 11 and 16, saves, reopens offli
 	);
 });
 
+test("ToAPIs H3 uploads eleven local images among sixteen references, saves and reopens offline", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	page.setDefaultTimeout(10_000);
+	const model = "minimax-h3-image";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures, restart, newSession }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByLabel("Output format", { exact: true }).selectOption("png");
+			const links: string[] = [];
+			for (let slot = 1; slot <= 16; slot++) {
+				if (slot % 3 === 0) {
+					await chooseUrl(page, slot, url(slot));
+					links.push(url(slot));
+					continue;
+				}
+				const buffer = await sharp({
+					create: { width: 128 + slot, height: 128, channels: 3, background: "#225588" },
+				})
+					.png()
+					.toBuffer();
+				const input = page.getByLabel(`Reference image ${slot}`, { exact: true });
+				await input.setInputFiles({ name: `local-${slot}.png`, mimeType: "image/png", buffer });
+				await expect(input).toHaveAccessibleDescription(/Cleaned copy ready/);
+				links.push(fixtures.hostedFor(slot - Math.floor(slot / 3)));
+			}
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await expect(review.getByRole("list", { name: "Provider disclosure" })).toContainText(
+				"up to 12 potentially billable requests",
+			);
+			await review
+				.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).click();
+			await expect(page).toHaveURL(/\/jobs/);
+			const saved = page.getByRole("link", { name: "Open saved image" });
+			await expect(saved).toBeVisible({ timeout: 30_000 });
+			expect(fixtures.uploads).toHaveLength(11);
+			expect(fixtures.submissions).toHaveLength(1);
+			expect(fixtures.submissions[0]).toMatchObject({
+				model,
+				image_urls: links,
+				n: 1,
+				disable_nsfw: false,
+			});
+			const gallery = await saved.getAttribute("href");
+			await fixtures.stop();
+			await restart();
+			await newSession();
+			const before = fixtures.requests.length;
+			await page.goto(origin + gallery);
+			expect(await downloaded(page)).toEqual(editedPng);
+			expect(fixtures.requests.length).toBe(before);
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
+test("ToAPIs Gemini uploads one local reference and saves the edit", async ({ page }) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	const model = "gemini-2.5-flash-image-preview";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			const input = page.getByLabel("Reference image 1", { exact: true });
+			await input.setInputFiles(await markedFile("png"));
+			await expect(input).toHaveAccessibleDescription(/Cleaned copy ready/);
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await review
+				.getByRole("checkbox", { name: /unknown total cost of the upload and edit/ })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).click();
+			await expect(page.getByRole("link", { name: "Open saved image" })).toBeVisible({
+				timeout: 30000,
+			});
+			expect(fixtures.uploads).toHaveLength(1);
+			expect(fixtures.submissions).toHaveLength(1);
+			expect(fixtures.submissions[0]).toMatchObject({
+				model,
+				image_urls: [fixtures.hostedFor(1)],
+				n: 1,
+			});
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
+test("ToAPIs Kling Review names the references in provider order", async ({ page }) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(15_000);
+	const model = "kling-image-4.0";
+	await withEditStudio(
+		page,
+		"toapis",
+		"completed",
+		async ({ origin, fixtures }) => {
+			await page.goto(`${origin}/image`);
+			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+			await page.getByLabel("Operation", { exact: true }).selectOption("reference-image-edit");
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await chooseUrl(page, 1, url(1));
+			const review = page.getByRole("region", { name: "Review request", exact: true });
+			await review.getByRole("button", { name: "Review request", exact: true }).click();
+			await expect(review).toContainText("ToAPIs uses the references in this order.");
+			await expect(review).toContainText("@image_1, @image_2");
+			expect(fixtures.submissions).toHaveLength(0);
+		},
+		undefined,
+		[model, "doubao-seedream-5-5"],
+	);
+});
+
 test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs names its role", async ({
 	page,
 }) => {

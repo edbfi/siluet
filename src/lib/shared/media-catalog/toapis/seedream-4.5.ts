@@ -15,6 +15,15 @@ export const seedream45Page: AdmittedPage = {
 		],
 		links: [],
 	},
+	edit: {
+		max: 14,
+		countQuote: {
+			line: 107,
+			quote: "- Maximum 14 images (combined reference images + generated images must be ≤ 15)",
+		},
+		file: { maxBytes: 30000000, minSide: 15, maxPixels: 36000000, maxAspect: 16 },
+		fileQuote: { line: 112, quote: "- Total pixels: not exceeding 6000×6000 px" },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",
@@ -26,6 +35,7 @@ export const seedream45Page: AdmittedPage = {
 	},
 	d4: {
 		state: "declared",
+		accountRegion: true,
 		quote: {
 			line: 51,
 			quote:

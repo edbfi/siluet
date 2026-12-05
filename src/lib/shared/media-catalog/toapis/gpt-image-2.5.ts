@@ -21,6 +21,15 @@ export const gptImage25Page: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 10,
+		countQuote: {
+			line: 119,
+			quote:
+				"Optional list of reference image URLs for image-to-image generation (up to 10 images). The images must be reachable by the server. Only image URLs are supported: local file uploads and base64 images are not accepted. Maximum 20 MB per reference image (platform limit; model official limit is 50 MB); supports PNG, JPEG, and WebP. For local images, obtain a URL first through the [Upload Image API](/docs/en/api-reference/uploads/images).",
+		},
+		file: { maxBytes: 20000000 },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

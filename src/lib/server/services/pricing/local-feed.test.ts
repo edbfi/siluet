@@ -11,7 +11,7 @@ import h3Fixture from "../../../../../tests/fixtures/h3-rate.json";
 import pair from "../../../../../tests/fixtures/poyo-basis-pair.json";
 import { buildDerivedTemplate, validateDerivedDraft } from "../../../shared/image-studio/derived";
 import { slotPlaceholder } from "../../../shared/image-studio/file-edit";
-import { queueRowFor, queueRows } from "../../../shared/media-catalog/image-queue";
+import { queueRowFor, poyoQueueRows as queueRows } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueOperation, ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import { estimatePrice } from "../../../shared/pricing/estimate";

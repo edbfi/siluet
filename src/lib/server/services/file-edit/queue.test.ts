@@ -381,9 +381,15 @@ describe("derived file edits", () => {
 		await claimOwner(db, scope.owner, scope.session, clock);
 		const credentials = providerStore(db);
 		await credentials.save("poyo", "balance-key", clock, seedream, 0);
+		await credentials.save("toapis", "model-key", clock, true, 0);
 		// Each slot's copy has its own draft; one draft holds one stage.
-		const staged = async (seed: number, draft = scope.draft) => {
-			const bytes = new Uint8Array([seed, 2, 7]);
+		const staged = async (
+			seed: number,
+			draft = scope.draft,
+			{ width = 1, height = 1, size = 3 } = {},
+		) => {
+			const bytes = new Uint8Array(size);
+			bytes.set([seed, 2, 7]);
 			return stages.put(
 				{ ...scope, draft },
 				{
@@ -394,8 +400,8 @@ describe("derived file edits", () => {
 					transform: "none",
 					revision: 0,
 					rotated: false,
-					width: 1,
-					height: 1,
+					width,
+					height,
 				},
 			);
 		};
@@ -474,6 +480,114 @@ describe("derived file edits", () => {
 				? change(queueRowFor(key) as ImageQueueRow)
 				: queueRowFor(key),
 		schemas: derivedRows.schemas,
+	});
+
+	const toapis = (model: string) => {
+		const row = queueRowFor({
+			provider: "toapis",
+			model,
+			operation: "reference-image-edit",
+			route: "POST /v1/images/generations",
+		});
+		if (!row) throw new Error(`Missing ToAPIs edit row for ${model}.`);
+		return row;
+	};
+
+	test("Review refuses a prepared file above the Qwen row's byte limit before checking provider access", async () => {
+		const h = await harness({
+			inventory: {
+				review: async () => {
+					throw new Error("unexpected inventory call");
+				},
+			},
+		});
+		try {
+			const row = toapis("qwen-image-3.0");
+			const stage = await h.staged(1, h.scope.draft, {
+				width: 384,
+				height: 384,
+				size: 10_000_001,
+			});
+			expect(await h.api.review(h.scope, parse(body(row, [remote, stage])))).toEqual({
+				error: "limit",
+				provider: "toapis",
+				limit: 10_000_000,
+				size: 10_000_001,
+				position: 2,
+			});
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("Review checks prepared dimensions before provider access and accepts Kling's inclusive bounds", async () => {
+		let accessChecks = 0;
+		const h = await harness({
+			inventory: {
+				review: async () => {
+					accessChecks++;
+					return {
+						access: { state: "unchecked", revision: 1, checkedAt: null, basis: "none" },
+						skipped: false,
+					};
+				},
+			},
+		});
+		try {
+			const row = toapis("kling-image-4.0");
+			for (const shape of [
+				{ width: 299, height: 300 },
+				{ width: 300, height: 900 },
+			]) {
+				const stage = await h.staged(1, h.scope.draft, shape);
+				expect(await h.api.review(h.scope, parse(body(row, [remote, stage])))).toMatchObject({
+					error: "invalid",
+					position: 2,
+				});
+			}
+			expect(accessChecks).toBe(0);
+			const boundary = await h.staged(2, h.scope.draft, { width: 750, height: 300 });
+			expect(await h.api.review(h.scope, parse(body(row, [remote, boundary])))).toHaveProperty(
+				"token",
+			);
+			expect(accessChecks).toBe(1);
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
+	});
+
+	test("Queue rechecks the shape of the live stage under the current row before claiming", async () => {
+		let minSide = 300;
+		const row = toapis("kling-image-4.0");
+		const h = await harness({
+			rows: withRow(row.key.model, (current) => {
+				if (!current.references) throw new Error("Expected references");
+				return {
+					...current,
+					references: { ...current.references, file: { ...current.references.file, minSide } },
+				};
+			}),
+		});
+		try {
+			const stage = await h.staged(1, h.scope.draft, { width: 300, height: 300 });
+			const slots = [remote, stage];
+			const review = await h.api.review(h.scope, parse(body(row, slots)));
+			if (!("token" in review)) throw new Error("Expected a file Review");
+			minSide = 301;
+			expect(await h.api.submit(h.scope, click(row, slots, review))).toMatchObject({
+				error: "invalid",
+				position: 2,
+			});
+			expect(await imageJobStore(h.db).list()).toEqual([]);
+			expect(h.uploads).toEqual([]);
+			expect(h.posts).toEqual([]);
+		} finally {
+			await h.close();
+		}
 	});
 
 	test("Review binds the order, limit and unknown upload price, and refuses a slot past the maximum", async () => {
@@ -856,7 +970,7 @@ describe("derived file edits", () => {
 					row: queueRowFor,
 					schemas: (key) => {
 						const pinned = derivedRows.schemas(key);
-						if (!pinned) return undefined;
+						if (!pinned || !("catalog" in pinned)) return undefined;
 						const one = (schema: Schema) => ({
 							...schema,
 							properties: {
@@ -930,7 +1044,7 @@ describe("derived file edits", () => {
 		row: queueRowFor,
 		schemas: (key: QueueKey) => {
 			const pinned = derivedRows.schemas(key);
-			if (!pinned || key.model !== "wan-2.7-image") return pinned;
+			if (!pinned || !("catalog" in pinned) || key.model !== "wan-2.7-image") return pinned;
 			const tighten = (schema: Schema): Schema => {
 				const properties = schema.properties as Record<string, Schema>;
 				const urls = properties.image_urls;

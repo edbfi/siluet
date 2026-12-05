@@ -16,6 +16,16 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 14,
+		countQuote: {
+			line: 92,
+			quote:
+				"- Maximum 14 reference images (input count does not equal output count; official spec recommends up to 10 objects and 4 characters/humans for high fidelity)",
+		},
+		file: { maxBytes: 20000000 },
+		fileQuote: { line: 93, quote: "- Maximum file size per image: 20 MB" },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",

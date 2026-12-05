@@ -16,6 +16,16 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 			},
 		],
 	},
+	edit: {
+		max: 14,
+		countQuote: {
+			line: 91,
+			quote:
+				"- Maximum 14 reference images (input count does not equal output count; official spec recommends up to 6 objects and 5 humans for high fidelity)",
+		},
+		file: { maxBytes: 20000000 },
+		fileQuote: { line: 92, quote: "- Maximum file size per image: 20 MB" },
+	},
 	origin: {
 		line: 5,
 		quote: "**API:** POST https://toapis.com/v1/images/generations",
