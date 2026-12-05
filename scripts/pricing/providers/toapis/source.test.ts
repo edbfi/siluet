@@ -348,7 +348,9 @@ test("records a best-effort guide the feed cannot hold as a gap and keeps the re
 	expect(raw.models).toHaveProperty("doubao-seedream-5-5");
 	expect(raw.models).toHaveProperty("seedance-2-5");
 	expect(raw.models).toHaveProperty("flux-2-pro");
-	expect(new TextEncoder().encode(JSON.stringify(raw)).byteLength).toBeLessThanOrEqual(16 * 1024);
+	expect(new TextEncoder().encode(`${JSON.stringify(raw)}\n`).byteLength).toBeLessThanOrEqual(
+		16 * 1024,
+	);
 });
 
 test("a feed near the publish limit fits with every failed page's gap, newline included", async () => {
@@ -370,6 +372,8 @@ test("a feed near the publish limit fits with every failed page's gap, newline i
 				),
 			observed,
 		);
+		if (count <= 201) expect(raw.models).toHaveProperty(spec.model);
+		else expect(raw.gaps[spec.model]).toBe("changed");
 		expect(new TextEncoder().encode(`${JSON.stringify(raw)}\n`).byteLength).toBeLessThanOrEqual(
 			16 * 1024,
 		);

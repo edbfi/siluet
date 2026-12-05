@@ -267,7 +267,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 const modelPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
 	kind: "page",
 	url: `https://poyo.ai/models/${slug}/llms.txt`,
-	accessedAt: "2026-11-30",
+	accessedAt: "2026-12-05",
 	sha256,
 	quote,
 });
@@ -288,7 +288,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"gemini-omni-1-1-flash",
-			"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
+			"ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865",
 			"First and last frame video:",
 		),
 	},
@@ -310,7 +310,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"gemini-omni-1-2-flash",
-			"4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652",
+			"4e9f73223c69c794341625fb4af1d14bc5f8740091dc01b9bc93978066182cae",
 			"First and last frame video:",
 		),
 	},
@@ -332,7 +332,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"seedance-1-5-pro",
-			"21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a",
+			"9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698",
 			"Full Example:",
 		),
 	},
@@ -342,7 +342,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"seedance-1-5-pro",
-			"21613e29badbf3392b23606946e362621092c5e9024a76853f0b18ebc1faf70a",
+			"9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698",
 			"Seedance 1.5 Pro Image-to-Video:",
 		),
 	},
@@ -352,7 +352,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"seedance-2",
-			"e45b05c880bce02c59f7d0b22dec96a8c3a169b2d2ef786ac658fb03d5548545",
+			"446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3",
 			"Seedance 2 First and Last Frame:",
 		),
 	},
@@ -417,7 +417,7 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		rule: "example",
 		source: modelPage(
 			"wan-2-7-video",
-			"0147e9d241d22040576c749805cdeafc8a080367a07373ccf693fefb1865c032",
+			"4d93888eb64c32f6bbcb83eb83fe87623739fb1c9ae0b8cf1773b6e7df20a968",
 			"Reference to video:",
 		),
 	},
@@ -427,12 +427,12 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			[
 				"gemini-omni-1.1-flash",
 				"gemini-omni-1-1-flash",
-				"bd18df57b4f19b52618eeb00cad21b50bd9deb7afc7dbe2d79b2314108ac9fa9",
+				"ac6b528038219f36f228e688d64034fbba01d919cca0395f978bb5e0313b3865",
 			],
 			[
 				"gemini-omni-1.2-flash",
 				"gemini-omni-1-2-flash",
-				"4bd9879cbb67cde39bde2c5077b8a291cf3e03f1ff4915f58547027872d6e652",
+				"4e9f73223c69c794341625fb4af1d14bc5f8740091dc01b9bc93978066182cae",
 			],
 		] as const
 	).map(

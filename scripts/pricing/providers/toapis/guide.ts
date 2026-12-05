@@ -146,11 +146,11 @@ function decimal(value: unknown): string | undefined {
 
 /** Whether `usd` rounds half up to `shown`, which the page writes to at most 4 places. */
 function roundsTo(usd: string, shown: string): boolean {
-	if (!/^\d+(?:\.\d{1,4})?$/.test(shown)) return false;
+	if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,4})?$/.test(shown)) return false;
 	return ((creditUnits(usd) + 50n) / 100n) * 100n === creditUnits(shown);
 }
 
-type PriceRow = { label: string; price: string };
+type PriceRow = { label: string; price: string; group: string | undefined };
 
 /** The rows of the one table headed by Item / Spec, below any group headings. */
 function readPriceTable(root: Node, title: string): PriceRow[] {
@@ -169,29 +169,34 @@ function readPriceTable(root: Node, title: string): PriceRow[] {
 		head[4] !== "Savings"
 	)
 		throw changed;
-	const rows = findAll(tables[0], byTag("tr"), "table")
-		.map((row) => findAll(row, byTag("td"), "table").map((cell) => normalize(textOf(cell))))
-		// The head row has no data cells, and a group heading has one.
-		.filter((cells) => cells.length > 1);
-	if (!rows.length || rows.some((cells) => cells.length !== 5)) throw changed;
-	return rows.map(([label, , price]) => ({ label, price }));
+	const rows: PriceRow[] = [];
+	let group: string | undefined;
+	for (const row of findAll(tables[0], byTag("tr"), "table")) {
+		const cells = findAll(row, byTag("td"), "table").map((cell) => normalize(textOf(cell)));
+		if (!cells.length) continue;
+		if (cells.length === 1) group = cells[0];
+		else if (cells.length === 5) rows.push({ label: cells[0], price: cells[2], group });
+		else throw changed;
+	}
+	if (!rows.length) throw changed;
+	return rows;
 }
 
 /** The cost each Common Cost Examples card shows, by its spec line. */
-function readCostExamples(root: Node): Map<string, string> {
+function readCostExamples(root: Node): [string, string][] {
 	const sections = findAll(root, byTag("section")).filter((section) =>
 		findAll(section, byTag("h2")).some(
 			(heading) => normalize(textOf(heading)) === "Common Cost Examples",
 		),
 	);
-	const costs = new Map<string, string>();
+	const costs: [string, string][] = [];
 	for (const article of sections.flatMap((section) => findAll(section, byTag("article")))) {
 		const spec = findAll(article, byTag("p")).map((node) => normalize(textOf(node)));
 		const shown = findAll(article, byTag("div"))
 			.filter((node) => node.children.every((child) => typeof child === "string"))
 			.map((node) => /^\$(\d+(?:\.\d+)?)$/.exec(normalize(textOf(node)))?.[1])
 			.filter((cost) => cost !== undefined);
-		if (spec.length === 1 && shown.length === 1) costs.set(spec[0].toLowerCase(), shown[0]);
+		if (spec.length === 1 && shown.length === 1) costs.push([spec[0].toLowerCase(), shown[0]]);
 	}
 	return costs;
 }
@@ -301,7 +306,15 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (!display || !roundsTo(usd, display[1]) || Boolean(display[2]) !== tokens) {
 			throw changed("the display price does not match the rate");
 		}
-		const { label, price } = shown[index];
+		const { label, price, group } = shown[index];
+		if (
+			tokens &&
+			!(
+				(tier.has_video_input === "true" && group === "With video input") ||
+				(tier.has_video_input === "false" && group === "Without video input")
+			)
+		)
+			throw changed("a visible heading for another video input tier");
 		const note = label.endsWith(referenceNote);
 		if (note) noted++;
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
@@ -314,7 +327,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		} else if (tokens || !quotingPrice.test(price)) {
 			throw changed("a visible price in another form");
 		} else {
-			const example = [...costs].filter(([line]) =>
+			const example = costs.filter(([line]) =>
 				sameParts(line.split("·").slice(0, -1).join("·").trim(), tier),
 			);
 			if (example.length !== 1 || !roundsTo(usd, example[0][1])) {
