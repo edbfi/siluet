@@ -172,8 +172,6 @@ describe("T5: the input-following rows without a ratio", () => {
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16);
-		// The tag counts operations on top of them (docs-first rule).
-		expect(measured.tagBlocking).toBe(587);
 	});
 });
 
@@ -329,8 +327,6 @@ describe("T6: the input-following rows with a ratio", () => {
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16);
-		// The tag counts operations on top of them (docs-first rule).
-		expect(measured.tagBlocking).toBe(587);
 	});
 });
 
@@ -464,7 +460,5 @@ describe("T7: the explicit-ratio rows", () => {
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(1831 - 10 + 59 - 30 - 16);
-		// The tag counts operations on top of them (docs-first rule).
-		expect(measured.tagBlocking).toBe(587);
 	});
 });

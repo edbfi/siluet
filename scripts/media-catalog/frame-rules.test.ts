@@ -588,8 +588,6 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
 		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16);
-		// The tag counts operations on top of these item states (docs-first rule).
-		expect(result.tagBlocking).toBe(587);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

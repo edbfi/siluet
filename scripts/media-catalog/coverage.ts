@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
+	imageOperations,
 	manyReferencesClass,
 	qualifiedClasses,
 	queueingD4,
@@ -871,11 +872,6 @@ export function itemKind(
 	return { kind: "C" };
 }
 
-const imageQueueOperations = new Set([
-	"text-to-image",
-	"reference-image-edit",
-	"image-background-removal",
-]);
 const outputCountReason = /^no evidence of one output(: question [69]| \(page reviewed, silent\))$/;
 
 /**
@@ -889,7 +885,7 @@ function outputCountOnly(row: DerivedRow, operation: string) {
 		row.media !== "image" ||
 		!output ||
 		!outputCountReason.test(output) ||
-		!imageQueueOperations.has(operation) ||
+		!imageOperations.has(operation) ||
 		!queueingD4.includes(row.d4.d4)
 	)
 		return false;
@@ -1130,9 +1126,9 @@ export function summary({
 		coverageStates
 			.map((state) => `${state} ${count(list, (item) => item.state === state)}`)
 			.join(", ");
-	const gaps = (Object.keys(listedCategories) as unknown as (keyof typeof listedCategories)[]).map(
-		(category) =>
-			`${listedCategories[category]} ${listed.filter((gap) => gap.category === Number(category)).length}`,
+	const gaps = Object.entries(listedCategories).map(
+		([category, label]) =>
+			`${label} ${listed.filter((gap) => gap.category === Number(category)).length}`,
 	);
 	return [
 		`Expanded keys: ${keys.length}, of which Poyo.ai ${byProvider("poyo").length} (${verified(byProvider("poyo"))} verified) and ToAPIs ${byProvider("toapis").length} (${verified(byProvider("toapis"))} verified). Engine slices hold ${engine}, Phase 3 ${phase3} and evidence questions ${questions}. A route alias adds no key: Midjourney \`imagine\` counts once, on its primary route. \`catalog:coverage\` names each pending key's reason.`,

@@ -424,7 +424,7 @@ The migration adds the snapshot table. **Pre-snapshot exception:** the shipped T
 
 ### The tag-blocking count
 
-Item states stay as above, and the tag-blocking count sits on top of them. It counts operations, not options. An operation **can queue** when its key is verified or Queue-eligible. Each operation that cannot is in one state:
+Item states stay as above, and the tag-blocking count sits on top of them. It counts operations, not options. An operation **can queue** when its key is verified or Queue-eligible. An operation that cannot queue is Blocking unless it is a listed gap or provider unsupported. A listed gap can also be one omitted value on an operation that can queue.
 
 - **Listed gap.** It never blocks, and the release notes name it. The list is closed:
   1. an image operation whose docs don't state its output count: [question 9](#open-questions), a reviewed silent page, and question 6's Qwen rows;

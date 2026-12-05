@@ -48,5 +48,5 @@ Deferred: the capability map's [not-committed list](../docs/SPEC.md#design-and-o
 | A provider changes a contract during the long run to the tag | Re-date the baseline and record the drift in the ledger. The catalog drift check fails on schema changes. |
 | Price feeds approach expiry between releases | The weekly backstop warns. Refresh the published and bundled feeds before the tag. |
 | A new mode produces a structure the verifier refuses | Fix the verifier or the mode's limits; never ship the family as verified. |
-| Paid checks spend credits | The owner's standing approval caps them at 500 credits per provider, with a heads-up before each call ([D2](../docs/decisions.md#docs-first)). |
+| Paid checks spend credits | The owner's standing approval caps them at 500 credits total per provider, with a heads-up before each call ([D2](../docs/decisions.md#docs-first)). |
 | The real-clip originals are lost | Regenerating them needs express owner approval. Keep them by SHA-256 outside git. |
