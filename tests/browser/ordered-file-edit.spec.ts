@@ -119,10 +119,11 @@ for (const provider of ["poyo", "toapis"] as const) {
 						await expect(outgoing).not.toContainText(marker);
 					await review.getByRole("tab", { name: "Review", exact: true }).press("Enter");
 					if (provider === "toapis") {
-						// Files and URLs are billed alike: the 2K tier plus three references.
+						// Files and URLs are billed alike: the 3K tier plus three references.
+						await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("3K");
 						const price = review.locator("[data-studio-price]");
-						await expect(price).toContainText("Estimated 9.44 ToAPIs credits per request");
-						await expect(price).toContainText("$0.0472 USD");
+						await expect(price).toContainText("Estimated 16.48 ToAPIs credits per request");
+						await expect(price).toContainText("$0.0824 USD");
 						await expect(price).toContainText(
 							"Includes 3 reference images at $0.0064 (≈1.28 credits) each.",
 						);

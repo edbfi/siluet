@@ -706,7 +706,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				const queue = review.getByRole("button", { name: "Queue 5 requests" });
 				await expect(review).toContainText("3 extra attempts per request");
 				await expect(review).toContainText(
-					provider === "poyo" ? "204 Poyo.ai credits" : "163.2 ToAPIs credits",
+					provider === "poyo" ? "204 Poyo.ai credits" : "304 ToAPIs credits",
 				);
 				if (provider === "toapis") {
 					await expect(queue).toBeDisabled();
