@@ -7,7 +7,7 @@ import {
 	seedreamOperation,
 	seedreamRoutes,
 } from "../media-catalog/registry";
-import { seedream55Page } from "../media-catalog/toapis/seedream-5.5";
+import { seedream55Formats } from "../media-catalog/toapis/seedream-5.5";
 import {
 	parseReferenceUrl,
 	publicReferenceUrlError,
@@ -24,6 +24,7 @@ import {
 	type seedreamBackgrounds,
 	type seedreamResolutions,
 	toapisPixelLimits,
+	toapisPromptMax,
 	type toapisSeedreamResolutions,
 } from "./seedream-options";
 
@@ -83,7 +84,7 @@ export type SeedreamReviewInput = CommonReviewInput &
 // formats ToAPIs' page documents.
 const formats = {
 	poyo: poyoOutputFormats(seedreamRoutes.poyo.model),
-	toapis: offeredFormats(seedream55Page.outputFormat),
+	toapis: offeredFormats(seedream55Formats),
 };
 
 /** The output formats Seedream offers on a provider, with the one the composer preselects. */
@@ -174,9 +175,9 @@ export function validateSeedreamDraft(
 			errors.prompt = `Use ${min}–${max.toLocaleString("en-US")} characters for Poyo.ai.`;
 		}
 	}
-	const overPromptLimit = provider === "toapis" && Array.from(prompt).length > 5000;
+	const overPromptLimit = provider === "toapis" && Array.from(prompt).length > toapisPromptMax;
 	if (overPromptLimit && !allowClaimedPrompt)
-		errors.prompt = "Use up to 5,000 characters for this request.";
+		errors.prompt = `Use up to ${toapisPromptMax.toLocaleString("en-US")} characters for this request.`;
 
 	const references: SeedreamReference[] = [];
 	if (operation === "edit") {

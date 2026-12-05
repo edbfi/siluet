@@ -112,7 +112,13 @@ export type DescriptorField = {
 export type RecordedField = {
 	readonly wire: string;
 	readonly quote: PageQuote;
-	readonly reason: "alias" | "pinned" | "fixed" | "callback" | "business identifier";
+	readonly reason:
+		| "alias"
+		| "pinned"
+		| "fixed"
+		| "callback"
+		| "business identifier"
+		| "parent task";
 };
 
 /** Values that cannot go together, as the composer and Queue refuse them (`QueueCombination`). */

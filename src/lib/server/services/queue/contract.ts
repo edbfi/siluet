@@ -1,4 +1,4 @@
-// The recoverable contract a claimed Poyo.ai job stores (catalog engine spec, "Claims and
+// The recoverable contract a claimed catalog job stores (catalog engine spec, "Claims and
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import { createHash } from "node:crypto";

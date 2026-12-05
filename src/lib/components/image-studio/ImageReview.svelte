@@ -928,6 +928,12 @@ $effect(() => {
 						{/if}
 					</dd>
 				</div>
+				{#if wording?.promptNote}
+					<div class={styles.fact}>
+						<dt class={styles.term}>Prompt limit</dt>
+						<dd class={styles.detail}>{wording.promptNote}</dd>
+					</div>
+				{/if}
 				{#if review?.framing}
 					<div class={styles.fact}>
 						<dt class={styles.term}>Framing</dt>

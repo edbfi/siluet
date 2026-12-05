@@ -377,7 +377,7 @@ function enter(field: QueueField, text: string) {
 />
 {#if !row.prompt.documented}
 	<p class={requestHelp}>
-		{providerName} documents no prompt limit for this model, so Siluet keeps its own
+		{providerName} documents no character limit for this model, so Siluet keeps its own
 		{row.prompt.max.toLocaleString("en-US")}-character limit.
 	</p>
 {/if}

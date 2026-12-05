@@ -69,7 +69,7 @@ export const qwenImage30Page: AdmittedPage = {
 			},
 			gap: {
 				state: "unknown",
-				reason: "prompt limit not documented",
+				reason: "character limit not documented; prompts truncate at 4,500 tokens",
 				question: 10,
 			},
 		},

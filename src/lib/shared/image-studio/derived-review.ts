@@ -135,6 +135,7 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>) {
 export const guidesCaveat = "Poyo.ai does not say whether the order of reference images matters.";
 
 export type DerivedWording = {
+	readonly promptNote?: string;
 	readonly d4Notes?: readonly string[];
 	readonly priceNotes?: readonly string[];
 	readonly samePath: string;
@@ -254,6 +255,15 @@ export function derivedWording(
 		...(row.accountRegion && {
 			d4Notes: [seedreamEligibilityNote],
 		}),
+		...(toapis &&
+			(row.key.model === "qwen-image-3.0" || row.key.model === "qwen-image-3.0-pro") && {
+				promptNote: "ToAPIs truncates the prompt after 4,500 tokens.",
+			}),
+		...(toapis &&
+			row.key.model === "minimax-h3-image" &&
+			options.disable_prompt_enhanced === true && {
+				promptNote: "With prompt enhancement off, only the first roughly 4,096 tokens take effect.",
+			}),
 		...(priceNotes.length && { priceNotes }),
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),

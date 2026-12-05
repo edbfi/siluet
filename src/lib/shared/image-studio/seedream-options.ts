@@ -23,6 +23,7 @@ export const seedreamEligibilityNote =
 	"ToAPIs says disable_nsfw: false takes effect only for eligible accounts and regions. Siluet cannot check whether this key is eligible.";
 export const seedreamBackgrounds = ["auto", "opaque", "transparent"] as const;
 export const toapisPixelLimits = { minArea: 921_600, maxArea: 8_294_400, maxRatio: 16 } as const;
+export const toapisPromptMax = 5000;
 export const poyoPromptLimits = { min: 5, max: 5000 } as const;
 
 // The size field's default on https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.

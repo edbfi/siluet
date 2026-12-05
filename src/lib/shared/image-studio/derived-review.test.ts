@@ -62,8 +62,16 @@ test("ToAPIs Review binds the declared page's eligibility and the model's pricin
 	expect(declared.d4Notes?.[0]).toContain("eligible accounts and regions");
 	const h3 = derivedWording(row("minimax-h3-image"), { size: "1536x1024" });
 	expect(h3.d4Notes).toBeUndefined();
+	expect(h3.promptNote).toBeUndefined();
+	expect(
+		derivedWording(row("minimax-h3-image"), { disable_prompt_enhanced: true }).promptNote,
+	).toContain("4,096 tokens");
+	for (const model of ["qwen-image-3.0", "qwen-image-3.0-pro"])
+		expect(derivedWording(row(model)).promptNote).toContain("4,500 tokens");
 	expect(h3.gallery).toContain("20,000,000 pixels");
-	expect(h3.priceNotes).toEqual(["Public advertised ToAPIs rate, global site."]);
+	expect(h3.priceNotes).toEqual([
+		"When available, estimates use ToAPIs’ advertised global-site rate.",
+	]);
 	expect(derivedWording(row("qwen-image-3.0")).priceNotes?.[1]).toContain("pricing region");
 });
 
@@ -107,7 +115,9 @@ test("ToAPIs Review states observed billing only when the creator selects ground
 		operation: "text-to-image",
 	});
 	if (!row) throw new Error("Missing the ToAPIs Gemini row");
-	expect(derivedWording(row).priceNotes).toEqual(["Public advertised ToAPIs rate, global site."]);
+	expect(derivedWording(row).priceNotes).toEqual([
+		"When available, estimates use ToAPIs’ advertised global-site rate.",
+	]);
 	expect(derivedWording(row, { "metadata.grounding": "none" }).priceNotes).toEqual(
 		derivedWording(row).priceNotes,
 	);

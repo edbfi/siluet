@@ -472,6 +472,7 @@ test("ToAPIs Seedream 5.5 matches a local reference by keyboard and explains lin
 	await withEditStudio(page, "toapis", "completed", async ({ origin, fixtures }) => {
 		await page.goto(`${origin}/image`);
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+		await page.getByRole("combobox", { name: "Aspect ratio", exact: true }).selectOption("16:9");
 		await page.getByLabel("Operation", { exact: true }).selectOption("edit");
 		const aspectRatio = page.getByRole("combobox", { name: "Aspect ratio", exact: true });
 		const resolution = page.getByLabel("Resolution", { exact: true });

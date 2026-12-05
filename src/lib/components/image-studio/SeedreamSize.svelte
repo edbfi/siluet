@@ -65,18 +65,19 @@ let {
 	provider,
 	operation,
 	options = $bindable(),
+	source = $bindable(),
 	reference,
 	error,
 }: {
 	provider: SeedreamProvider;
 	operation: SeedreamOperation;
 	options: SeedreamDraft["options"];
+	source: RatioSource;
 	reference?: RatioInput;
 	error?: string;
 } = $props();
 
 const id = $props.id();
-let source = $state<RatioSource>("default");
 let status = $state("");
 const ratio = new RatioFollower({
 	role: "reference 1",

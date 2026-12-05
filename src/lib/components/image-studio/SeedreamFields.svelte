@@ -13,8 +13,9 @@ import {
 	type SeedreamProvider,
 	seedreamBackgrounds,
 	seedreamProviderNames,
+	toapisPromptMax,
 } from "#lib/shared/image-studio/seedream-options.ts";
-import type { RatioInput } from "#lib/shared/media-catalog/ratio-match.ts";
+import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import {
 	releasedImageOperations,
 	releasedProviders,
@@ -118,7 +119,11 @@ const operations = $derived(
 			entry.key.provider === (draft.provider ?? releasedProviders[0]),
 	),
 );
-const rememberedOptions = new Map<string, SeedreamDraft["options"]>();
+const rememberedOptions = new Map<
+	string,
+	{ options: SeedreamDraft["options"]; source: RatioSource }
+>();
+let ratioSource = $state<RatioSource>("default");
 
 let selectionStatus = $state("");
 
@@ -138,10 +143,14 @@ function select(provider: SeedreamProvider | null, operation: SeedreamOperation 
 	const next = switchSeedreamDraft(draft, provider, operation);
 	if (next === draft) return;
 	if (draft.provider) {
-		rememberedOptions.set(`${draft.provider}/${draft.operation}`, { ...draft.options });
+		rememberedOptions.set(`${draft.provider}/${draft.operation}`, {
+			options: { ...draft.options },
+			source: ratioSource,
+		});
 	}
 	const previousOptions = rememberedOptions.get(`${provider}/${operation}`);
-	if (previousOptions) next.options = { ...previousOptions };
+	if (previousOptions) next.options = { ...previousOptions.options };
+	ratioSource = previousOptions?.source ?? "default";
 	selectionStatus = "";
 	if (draft.references.length) {
 		selectionStatus =
@@ -265,18 +274,21 @@ function setBackground(background: SeedreamDraft["options"]["background"]) {
 	hint={draft.provider === "poyo"
 		? `${poyoPromptLimits.min}–${poyoPromptLimits.max.toLocaleString("en-US")} characters`
 		: draft.provider === "toapis"
-			? "1–5,000 characters"
+			? `1–${toapisPromptMax.toLocaleString("en-US")} characters`
 			: undefined}
 />
 
 {#if draft.provider}
-	<SeedreamSize
-		reference={ratioReference}
-		provider={draft.provider}
-		operation={draft.operation}
-		bind:options={draft.options}
-		error={errors.size}
-	/>
+	{#key `${draft.provider}/${draft.operation}`}
+		<SeedreamSize
+			reference={ratioReference}
+			provider={draft.provider}
+			operation={draft.operation}
+			bind:source={ratioSource}
+			bind:options={draft.options}
+			error={errors.size}
+		/>
+	{/key}
 
 	<details class={css({ minWidth: 0, borderTop: "1px solid {colors.line}" })}>
 		<summary

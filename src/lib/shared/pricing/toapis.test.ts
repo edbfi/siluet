@@ -531,7 +531,7 @@ test.each([0, -1, 1.5, Number.NaN])("a derived quote refuses a request count of 
 });
 
 test("Review states the public, global-site scope and, where ToAPIs says so, the account region", () => {
-	const global = "Public advertised ToAPIs rate, global site.";
+	const global = "When available, estimates use ToAPIs’ advertised global-site rate.";
 	const region =
 		"ToAPIs says this rate depends on your account's pricing region, so yours may differ.";
 	expect(toapisPriceScope("doubao-seedream-5-5")).toEqual([global]);

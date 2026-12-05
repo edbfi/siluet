@@ -189,5 +189,15 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 		},
 	],
 	combinations: [],
-	recorded: [],
+	recorded: [
+		{
+			wire: "previous_task_id",
+			reason: "parent task",
+			quote: {
+				line: 98,
+				quote:
+					"Optional parent task ID from a completed `gemini-nano-banana-2.1-official` task for multi-turn image editing.",
+			},
+		},
+	],
 };

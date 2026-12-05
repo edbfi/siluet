@@ -141,6 +141,8 @@ export const seedream40Page: AdmittedPage = {
 			default: false,
 		},
 	],
+	// Siluet uses one resolution control per request. The page lists size keywords without
+	// specifying how a second resolution field would interact with them.
 	combinations: [
 		{
 			when: {

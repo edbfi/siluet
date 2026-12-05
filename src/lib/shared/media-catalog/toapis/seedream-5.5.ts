@@ -1,5 +1,7 @@
 import type { AdmittedPage } from "./descriptor";
 
+export const seedream55Formats = { values: ["png", "jpeg"], default: "png" } as const;
+
 /**
  * ToAPIs' Seedream 5.5 page, as far as G3 reads it: the output formats it documents for
  * `metadata.output_format`. G10a completes this descriptor with the page's other fields.
@@ -12,16 +14,15 @@ export const seedream55Page = {
 	models: ["doubao-seedream-5-5"],
 	outputFormat: {
 		field: "metadata.output_format",
-		values: ["png", "jpeg"],
-		default: "png",
+		...seedream55Formats,
 		quote:
 			"Accepts `png` or `jpeg`, defaulting to `png`. Transparency requires PNG and rejects JPEG.",
 	},
 } as const;
 
 /**
- * The page typed in full (G10a), for coverage and drift. It is released Seedream 5.5's page, so
- * the shipped composer keeps its own offers until G10a-3; this export never reaches the browser.
+ * Fields used by coverage and drift. The shipped Seedream 5.5 composer owns the offered
+ * combinations; this descriptor is excluded from the derived Queue rows.
  * Its `disable_nsfw` (lines 39–48) is declared, and `false` is subject to account and regional
  * eligibility. The page documents no fallback, so the fallback wording shipped Seedream 5.5 shows
  * is Siluet's D4 policy text, not the page's (G10a D12, D14).
@@ -43,7 +44,12 @@ export const seedream55Descriptor: AdmittedPage = {
 	edit: {
 		max: 10,
 		countQuote: { line: 80, quote: "- Up to 10 reference images." },
-		file: { maxBytes: 30000000 },
+		file: { maxBytes: 30000000, minSide: 15, maxPixels: 36000000, maxAspect: 16 },
+		fileQuote: {
+			line: 84,
+			quote:
+				"- Each reference image must be at most 30 MB, with aspect ratio in `[1/16, 16]`, width and height > 14 px, and total pixels ≤ 6000×6000 px.",
+		},
 	},
 	origin: {
 		line: 5,

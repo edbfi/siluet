@@ -200,7 +200,7 @@ export function toapisRows(): DerivedRow[] {
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
-/** Siluet's image envelope where a page documents no prompt limit (S:140), in code points. */
+/** Siluet's image envelope where a page documents no character limit (S:140), in code points. */
 const promptEnvelope = 5000;
 /** The free text a page types beside the prompt, which no ToAPIs row offers yet (question 6). */
 const offers = (field: DescriptorField) =>

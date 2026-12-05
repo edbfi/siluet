@@ -124,7 +124,7 @@ const regionalModels = new Set(["kling-image-4.0", "qwen-image-3.0", "qwen-image
 
 /** What Review says about where a ToAPIs rate applies. */
 export function toapisPriceScope(model: string): string[] {
-	const scope = ["Public advertised ToAPIs rate, global site."];
+	const scope = ["When available, estimates use ToAPIs’ advertised global-site rate."];
 	if (regionalModels.has(model))
 		scope.push(
 			"ToAPIs says this rate depends on your account's pricing region, so yours may differ.",

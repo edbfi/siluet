@@ -189,6 +189,8 @@ export const gptImage26OfficialPage: AdmittedPage = {
 			preselect: "high",
 		},
 	],
+	// Siluet omits resolution with a custom size so the dimensions determine the tier.
+	// The provider gives an explicit resolution precedence over its inferred tier.
 	combinations: [
 		{
 			when: {
