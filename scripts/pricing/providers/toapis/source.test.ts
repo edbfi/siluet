@@ -356,8 +356,9 @@ test("records a best-effort guide the feed cannot hold as a gap and keeps the re
 test("a feed near the publish limit fits with every failed page's gap, newline included", async () => {
 	const spec = bestEffortGuides.find(({ model }) => model === "vidu-image");
 	if (!spec) throw new Error("vidu-image");
-	// Every other best-effort page fails to load, so each records the longest gap reason. The
-	// guide's size crosses the limit within this range of tiers.
+	// Every other best-effort page records the longest gap reason. With 201 Vidu tiers and
+	// the 12 required rows, the feed is 16,325 bytes including the newline. Adding a 202nd
+	// tier brings it to 16,395 bytes, over the 16 KiB publish limit and below the 512-row cap.
 	for (let count = 199; count <= 206; count++) {
 		const large = plainGuide(spec);
 		large.tiers = Array.from({ length: count }, (_, index) => {
