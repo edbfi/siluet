@@ -205,30 +205,8 @@ describe("ToAPIs inventory access", () => {
 		expect(posts).toHaveLength(1);
 	});
 
-	test("the Seedance exception queues before any snapshot and ends at a failed check", async () => {
-		const { check, next, queueReview, posts } = await inventoryQueue();
-		await db.use((c) =>
-			c.run(sql`INSERT INTO model_access VALUES ('toapis','seedance-2-5',1,'eligible',${now})`),
-		);
-		const first = await queueReview();
-		expect(first.review.access).toEqual({
-			state: "exception",
-			text: "Seedance 2.5 was listed for this key.",
-		});
-		expect(await first.click()).toEqual({ jobId: expect.any(String) });
-		next(new Response(null, { status: 500 }));
-		await check();
-		const second = await queueReview();
-		expect(second.review.access?.state).toBe("failed");
-		expect(await second.click()).toMatchObject(staleWithReview);
-		expect(posts).toHaveLength(1);
-	});
-
-	test("a derived video key gets no exception", async () => {
+	test("a derived video without a listing stays unchecked", async () => {
 		const { queueReview, posts } = await inventoryQueue();
-		await db.use((c) =>
-			c.run(sql`INSERT INTO model_access VALUES ('toapis','seedance-2-5',1,'eligible',${now})`),
-		);
 		const derived = {
 			...live,
 			operation: {

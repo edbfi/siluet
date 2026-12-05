@@ -49,7 +49,7 @@ test.each(["studio.db", "installation.id"])(
 test("a database and marker from different installations are rejected", async () => {
 	const initial = await openInstallation(directory);
 	await initial.close();
-	await writeFile(join(directory, "installation.id"), crypto.randomUUID());
+	await writeFile(join(directory, "installation.id"), `v1\n${crypto.randomUUID()}`);
 	await expect(openInstallation(directory)).rejects.toThrow("storage");
 });
 
@@ -59,9 +59,9 @@ test("a missing session table keeps setup closed", async () => {
 	await initial.close();
 	await expect(openInstallation(directory)).rejects.toThrow("storage");
 });
-test("a migration from a different build prevents startup", async () => {
+test("a missing schema version prevents startup", async () => {
 	const initial = await openInstallation(directory);
-	await initial.use((db) => db.run(sql`UPDATE __drizzle_migrations SET name='unknown'`));
+	await initial.use((db) => db.run(sql`DELETE FROM installation_schema`));
 	await initial.close();
 	await expect(openInstallation(directory)).rejects.toThrow("storage");
 });

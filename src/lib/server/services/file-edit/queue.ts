@@ -49,14 +49,13 @@ import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import { idleMs, lifetimeMs } from "../../db/access-store";
 import { claimFileSlots } from "../../db/file-attempt";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
-import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess, inventoryListedSql } from "../../db/inventory-store";
 import { mediaCleaning, readCleaningIn } from "../../db/media-cleaning";
+import { imagePollWindowMs, videoClaimWindowMs } from "../../db/poll-windows";
 import { nextPoyoUploadStart } from "../../db/poyo-upload-window";
 import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
-import { videoClaimWindowMs } from "../../db/video-schema";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { cleanupRules } from "../media-cleanup/rules";
 import {
@@ -1146,8 +1145,7 @@ export async function createFileQueue(
 			evidence?.access ?? null,
 		);
 		if (!terms) return stale(files.map(({ position }) => position));
-		const line =
-			evidence && accessLine(evidence.access, live.input.model, "image", evidence.skipped);
+		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 		const id = crypto.randomUUID();
 		return {
 			files: files.map(({ position, stage }) => ({ position, stage })),
@@ -1216,8 +1214,7 @@ export async function createFileQueue(
 				evidence?.access ?? null,
 			);
 			if (!terms) return stale(files.map(({ position }) => position));
-			const line =
-				evidence && accessLine(evidence.access, live.input.model, "image", evidence.skipped);
+			const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 			const id = crypto.randomUUID();
 			return {
 				files: files.map(({ position, stage }) => ({ position, stage })),

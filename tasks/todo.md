@@ -9,6 +9,10 @@
 - [x] Verify Dependabot security updates are enabled in the [repository settings](https://github.com/edbfi/siluet/settings/security_analysis). Checked 2026-11-22.
 - [ ] Confirm the central Bun maintenance token can open a maintenance PR for Siluet. The owner reads back the `edbfi-bun-maintenance` token: it covers `edbfi/siluet` with read-write Contents and Pull requests and has not expired. Close this item when the first real Bun maintenance PR opens. The [scheduled run](https://github.com/edbfi/edbfi-ci/actions/runs/44910073092) found Bun 1.4.5 clean on 2026-11-21, so it exercised discovery only. The [upstream setup](https://github.com/edbfi/edbfi-ci/blob/main/SETUP.md#credentials) lists the account-level grant.
 
+## Batch R
+
+- [x] Verify fresh storage, old-directory refusal in both entry points, schema constraints, Queue replay and the built app before merge. Batch R checks are recorded for the release candidate.
+
 ## v0.1.0, the complete feature set
 
 Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for-full-d2-coverage). The owner moved the release to full D2 coverage on 2026-11-26.
@@ -85,7 +89,7 @@ Preparation for the earlier scoped preview.
 - [x] Clear an expired intent with no request; resume a paused one after one Refresh; wait for the original key. `auto-save.test.ts`, `save-intent.test.ts`.
 - [x] Count no try for shutdown, restart, a refused read gate or a failed database write; recover an interrupted attempt with one read. `auto-save.test.ts`, `save-intent.test.ts`.
 - [x] Keep Remove until Download again; show File missing until Download again. `auto-save.test.ts`, `gallery-download.spec.ts`.
-- [x] Upgrade a #37 installation: arm completed, unsaved jobs, keep holds and save once with no POST. `media-upgrade.test.ts`, `migrations.test.ts`.
+- [x] Preserve completed-job Save behavior on current storage. Pre-release development directories are refused and kept as backups under Batch R.
 - [x] Keep signed result links out of the database, logs and summaries. `auto-save.test.ts`.
 
 ## First saved video
@@ -118,7 +122,7 @@ Preparation for the earlier scoped preview.
 - [x] Turn cleaning off only in Settings or during setup (D10); send an original only when it is one still SDR JPEG or PNG (`original.test.ts`, `settings-files.spec.ts`).
 - [x] Retire staged copies when the setting changes, and prepare again in other tabs (`local-file-review.spec.ts`).
 - [x] Keep a lost Queue answer replayable byte-for-byte without a second charge (`queue.test.ts`, `local-file-review.spec.ts`).
-- [x] Fail CI when a released migration is changed, removed or backdated (`scripts/db/released-append-only.test.ts`).
+- [x] Keep the untagged preview on one canonical installation schema with an in-tree fingerprint and recovery guard (Batch R).
 
 ## Ordered files and URLs (R2)
 

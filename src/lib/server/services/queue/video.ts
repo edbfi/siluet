@@ -14,8 +14,8 @@ import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import type { SeedanceBody } from "../../../shared/video-studio/seedance";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
+import { videoClaimWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
-import { videoClaimWindowMs } from "../../db/video-schema";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
@@ -59,7 +59,7 @@ type Evidence =
 /** The ToAPIs access line a Review shows for its exact model. Poyo.ai keeps its balance note. */
 function videoAccessLine(input: VideoRequest, evidence: Evidence) {
 	if (evidence.provider !== "toapis") return null;
-	return accessLine(evidence.access, input.operation.key.model, "video", evidence.skipped);
+	return accessLine(evidence.access, input.operation.key.model, evidence.skipped);
 }
 
 export async function createVideoQueue(

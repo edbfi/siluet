@@ -30,7 +30,7 @@ bun run start
 
 Open the setup URL printed in the terminal, paste the claim token, and choose a password. Later starts open at `http://127.0.0.1:3000`.
 
-- Data lives in `~/.local/share/siluet` (or `$XDG_DATA_HOME/siluet`). Set `SILUET_DATA_DIR` for a separate installation, and back up the whole directory while Siluet is stopped.
+- Data lives in `~/.local/share/siluet` (or `$XDG_DATA_HOME/siluet`). Set `SILUET_DATA_DIR` for a separate installation, and back up the whole directory while Siluet is stopped. If Siluet reports the old development schema, keep that directory as a backup and set `SILUET_DATA_DIR` to a new empty directory.
 - Image Studio and Video Studio share one Gallery. Video Studio creates clips from a prompt, optionally guided by public frame URLs, or edits a clip from a public video URL. Review shows the limits each clip must meet to save there.
 - Siluet removes metadata from every attached image before upload. Turn this off in Settings → Attached files.
 - An authenticator is optional. Add one in Settings → Security.
@@ -58,7 +58,7 @@ bun run --bun check
 bun run --bun lint
 bun run --bun test
 bun run --bun build
-bun test --timeout 60000 ./tests/media-cleanup
+bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
 bunx --bun --no-install playwright install chromium firefox  # and webkit on macOS
 bun run --bun smoke
 prek run --all-files --hook-stage manual

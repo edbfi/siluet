@@ -6,7 +6,6 @@ import type { InstallationTransaction } from "./installation";
 const windowMs = 60_000;
 // One request uploads at most this many local files: the whole window.
 const limit = localReferenceCap;
-export const poyoUploadWindowSchema = "CREATE TABLE poyo_upload_start (started INTEGER NOT NULL)";
 
 /** When `needed` more uploads (1–10) fit the account's rolling window; 0 when they fit now. */
 export async function nextPoyoUploadStart(

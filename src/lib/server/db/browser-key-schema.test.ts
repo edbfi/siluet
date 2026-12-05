@@ -3,42 +3,13 @@ import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { insertSession, newLogin } from "./access-store";
-import { installationMigrations, migrateInstallation } from "./migrations";
-
-const name = "20261127120000_browser_key_sessions";
-
-test("the upgrade revokes every cookie session and proof and keeps other data", async () => {
-	const client = await connect(":memory:");
-	try {
-		const db = drizzle({ client });
-		const released = Object.fromEntries(
-			Object.entries(installationMigrations).filter(([key]) => key < name),
-		);
-		await migrateInstallation(db, true, released);
-		await db.run(sql`INSERT INTO installation VALUES (1, 'fixture', 1)`);
-		await db.run(sql`INSERT INTO owner VALUES (1, 'owner', 'hash', 1)`);
-		await db.run(sql`INSERT INTO session VALUES ('old-cookie', 1, 1, 1)`);
-		await db.run(
-			sql`INSERT INTO owner_proof VALUES ('pending', 1, 'password', 0, 0, 'http://127.0.0.1:3000', 'signin', NULL, NULL, 9)`,
-		);
-		await db.run(
-			sql`INSERT INTO owner_proof VALUES ('candidate', 1, 'password', 0, 0, 'http://127.0.0.1:3000', 'enable', 'old-cookie', 'sealed', 9)`,
-		);
-		await migrateInstallation(db, false, installationMigrations);
-		expect(await db.all(sql`SELECT * FROM session`)).toEqual([]);
-		expect(await db.all(sql`SELECT * FROM owner_proof`)).toEqual([]);
-		expect(await db.get(sql`SELECT username FROM owner`)).toEqual({ username: "owner" });
-		expect(await db.get(sql`SELECT claimed FROM installation`)).toEqual({ claimed: 1 });
-	} finally {
-		await client.close();
-	}
-});
+import { initializeSchema } from "./installation-schema";
 
 test("one session per key and unique IDs; only a sign-in proof names a key", async () => {
 	const client = await connect(":memory:");
 	try {
 		const db = drizzle({ client });
-		await migrateInstallation(db, true, installationMigrations);
+		await initializeSchema(db, crypto.randomUUID());
 		await db.run(sql`INSERT INTO owner VALUES (1, 'owner', 'hash', 1)`);
 		const first = newLogin();
 		await db.run(insertSession("key-a", first, 1));

@@ -15,9 +15,9 @@ import {
 	type ModelAccess,
 } from "../../../shared/providers/inventory";
 import { credentialPermitsImage, imageCredentialAccess } from "../../db/image-credential-access";
-import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import type { Installation } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
+import { imagePollWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
@@ -129,8 +129,7 @@ export async function createSubmissionQueue(
 			now(),
 			evidence?.access ?? null,
 		);
-		const line =
-			evidence && accessLine(evidence.access, live.input.model, "image", evidence.skipped);
+		const line = evidence && accessLine(evidence.access, live.input.model, evidence.skipped);
 		const id = crypto.randomUUID();
 		return {
 			token: [id, terms, signature(id, terms, owner, live)].join("."),
@@ -162,7 +161,7 @@ export async function createSubmissionQueue(
 				? await toapisAccess(live.key, saved.revision, automatic)
 				: null;
 		const access = evidence?.access ?? null;
-		const line = evidence && accessLine(evidence.access, live.key.model, "image", evidence.skipped);
+		const line = evidence && accessLine(evidence.access, live.key.model, evidence.skipped);
 		const { terms, ...display } = derivedTerms(
 			{ ...live, row: resolved.row },
 			resolved.request,

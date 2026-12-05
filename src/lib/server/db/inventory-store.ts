@@ -4,12 +4,11 @@
 // snapshot's, so a late or superseded answer is discarded.
 import { sql } from "drizzle-orm";
 import {
+	hasSeedreamEvidence,
 	type InventoryKey,
 	type InventoryScope,
 	inventoryFreshMs,
 	type ModelAccess,
-	preSnapshotScope,
-	preSnapshotVideoModel,
 	resolveAccess,
 } from "../../shared/providers/inventory";
 import type { Installation, InstallationTransaction } from "./installation";
@@ -93,13 +92,7 @@ type AccessQuery = { origin: string; scope: InventoryScope; key: InventoryKey };
 export function inventoryListedSql({ origin, scope, key }: AccessQuery, now: number) {
 	const snapshot = sql`provider_inventory i WHERE i.provider='toapis' AND i.origin=${origin}
 		AND i.scope=${scope} AND i.revision=c.revision`;
-	const evidence =
-		preSnapshotScope(key) !== scope
-			? sql`0`
-			: scope === "image"
-				? sql`c.seedream=1`
-				: sql`EXISTS(SELECT 1 FROM model_access a WHERE a.provider='toapis'
-					AND a.model=${preSnapshotVideoModel} AND a.revision=c.revision AND a.state='eligible')`;
+	const evidence = hasSeedreamEvidence(key, scope) ? sql`c.seedream=1` : sql`0`;
 	return sql`(c.provider='toapis' AND c.ciphertext IS NOT NULL AND (EXISTS(SELECT 1 FROM ${snapshot}
 		AND i.outcome='succeeded' AND i.checked_at<=${now} AND i.checked_at>${now - inventoryFreshMs}
 		AND EXISTS(SELECT 1 FROM json_each(i.models) WHERE json_each.value=${key.model}))
@@ -118,10 +111,7 @@ export async function inventoryAccess(
 	const row = await tx.get<{
 		revision: number;
 		seedream: number;
-		accessRevision: number | null;
-		accessState: string | null;
-	}>(sql`SELECT c.revision, c.seedream, a.revision AS accessRevision, a.state AS accessState
-		FROM provider_credential c LEFT JOIN model_access a ON a.provider=c.provider AND a.model=${preSnapshotVideoModel}
+	}>(sql`SELECT c.revision, c.seedream FROM provider_credential c
 		WHERE c.provider='toapis' AND c.ciphertext IS NOT NULL`);
 	const revision = row && row.revision === readable ? row.revision : null;
 	return resolveAccess(
@@ -131,10 +121,6 @@ export async function inventoryAccess(
 			revision,
 			snapshot: revision === null ? null : await currentSnapshot(tx, origin, scope),
 			seedream: row?.seedream === 1,
-			modelAccess:
-				row?.accessRevision != null && row.accessState !== null
-					? { revision: row.accessRevision, state: row.accessState }
-					: null,
 		},
 		now,
 	);

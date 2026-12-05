@@ -16,12 +16,11 @@ import {
 	credentialPermitsImage,
 	imageCredentialAccess,
 } from "./image-credential-access";
-import { imagePollWindowMs } from "./image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "./installation";
 import { recordRefusal } from "./model-refusal";
+import { imagePollWindowMs, videoJobPollingWindowMs } from "./poll-windows";
 import { nextProviderStart, recordProviderStart } from "./provider-gate";
 import { type CycleSpan, cycleOpenSql } from "./status-cycle";
-import { videoJobPollingWindowMs } from "./video-schema";
 
 export type JobState = "submitting" | "unknown" | "rejected" | TaskState;
 export type StatusNote =

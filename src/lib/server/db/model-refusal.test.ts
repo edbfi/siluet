@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { imagePollWindowMs } from "./image-poll-window-schema";
 import { type Installation, openInstallation } from "./installation";
 import { modelRefusals, recordRefusal } from "./model-refusal";
+import { imagePollWindowMs } from "./poll-windows";
 import { providerStore } from "./provider-store";
 
 let db: Installation;

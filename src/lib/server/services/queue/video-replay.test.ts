@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
-import { createInstallation37 } from "../../../../../tests/fixtures/db/installation-37";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h3MaxOperation, seedanceOperation } from "../../../shared/media-catalog/registry";
 import { parseVideo } from "../../../shared/video-studio/request";
 import { videoDefaults } from "../../../shared/video-studio/seedance";
 import { type Installation, openInstallation } from "../../db/installation";
-import { installationMigrations } from "../../db/migrations";
 import { providerStore } from "../../db/provider-store";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
@@ -15,18 +13,8 @@ import { reviewSigner } from "./review-signature";
 import { createVideoQueue, type VideoTarget } from "./video";
 
 // The exact inputs a released Seedance Review signs since #55 (no verifier identity), kept as
-// literals. The #37 migrations stay a prefix; later ones (automatic Save) only append.
+// literals.
 const released = {
-	migrations: [
-		"20261121000000_owner_access",
-		"20261121191912_provider_credentials",
-		"20261121223139_first_saved_image",
-		"20261122000549_seedream_reference_failure",
-		"20261122030400_image_job_operation",
-		"20261122120000_live_image_batches",
-		"20261122121000_first_saved_video",
-		"20261122122000_owner_authenticator",
-	],
 	key: {
 		provider: "toapis",
 		model: "seedance-2-5",
@@ -58,8 +46,6 @@ const now = Date.parse("2026-11-22T00:00:00Z");
 
 beforeEach(async () => {
 	directory = await createOwnerDirectory();
-	// Released Review tokens replay on a #37 installation after this build upgrades it.
-	await createInstallation37(directory);
 	db = await openInstallation(directory);
 });
 afterEach(async () => {
@@ -80,14 +66,12 @@ function seedance() {
 }
 
 test("a released Seedance Review goes stale across per-mode Save limits, and a claimed one replays without a POST", async () => {
-	expect(Object.keys(installationMigrations).slice(0, released.migrations.length)).toEqual(
-		released.migrations,
-	);
 	const store = providerStore(db);
 	await store.save("toapis", "video-only", now, false, 0);
 	await store.save("poyo", "balance-only", now, false, 0);
 	await db.use((c) =>
-		c.run(sql`INSERT INTO model_access VALUES ('toapis','seedance-2-5',1,'eligible',${checkedAt})`),
+		c.run(sql`INSERT INTO provider_inventory VALUES
+		('toapis','https://toapis.com','video',1,1,${now},'succeeded','["seedance-2-5"]')`),
 	);
 	const sign = await reviewSigner(db);
 	const dispatched: VideoTarget[] = [];

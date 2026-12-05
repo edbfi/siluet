@@ -1,49 +1,23 @@
 import { expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import { connect } from "@tursodatabase/database";
 import { type SQL, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/tursodatabase/database";
-import { createInstallation37 } from "../../../../tests/fixtures/db/installation-37";
-import { structure } from "../../../../tests/fixtures/db/schema-structure";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import type { CheckFetch } from "../providers/connection-check";
 import { createJobTracking } from "../services/jobs/tracking";
 import { fileAttemptStore } from "./file-attempt";
 import { imageJobStore } from "./image-job-store";
-import {
-	imagePollWindowMigration,
-	imagePollWindowMigrationName,
-	imagePollWindowMs,
-} from "./image-poll-window-schema";
 import { openInstallation } from "./installation";
-import { installationMigrations, migrateInstallation } from "./migrations";
+import { imagePollWindowMs } from "./poll-windows";
 import { providerStore } from "./provider-store";
-import { currentSchema, schemaFingerprint } from "./recovery-schema";
-import { referenceSlotMigrationName } from "./reference-slot-schema";
 import { openRuntimeInstallation } from "./runtime-installation";
 
-type Database = ReturnType<typeof drizzle>;
-// Only the migrations released before this one, so it cannot run early.
-const released = Object.fromEntries(
-	Object.entries(installationMigrations).filter(([key]) => key < imagePollWindowMigrationName),
-);
-const through = Object.fromEntries(
-	Object.entries(installationMigrations).filter(([key]) => key <= imagePollWindowMigrationName),
-);
 // Each seeded job's durable acknowledgement; replay is measured from here.
 const acknowledged = 1_800_000_000_000;
 const claimed = acknowledged - 2_000;
-const oldCheck =
-	"poll_deadline=(CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END) + 120000";
-const newCheck =
-	"poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000,(CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)";
-
-/** Every job kind an installation can hold when it upgrades, each on the 120 s window. */
 async function seeded(directory: string) {
-	await createInstallation37(
-		directory,
-		async (db) => {
+	const installation = await openInstallation(directory);
+	try {
+		await installation.use(async (db) => {
 			const window = 120_000;
 			// A legacy waiting image per provider, acknowledged with a task.
 			const waiting = (id: string, provider: string, model: string) =>
@@ -91,99 +65,21 @@ async function seeded(directory: string) {
 				(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,batch_id,slot,attempt,task_id,submission_recorded_at)
 				VALUES ('batch-1','batch-1-binding','poyo',1,'{}','completed','seedream-5.5',${claimed},${acknowledged + window},'batch',1,1,'batch-task',${acknowledged}),
 				('batch-2','batch-2-binding','poyo',1,'{}','submitting','seedream-5.5',${claimed},${claimed + window},'batch',2,1,NULL,NULL)`);
-		},
-		undefined,
-		released,
-	);
-}
-
-const kept: Record<string, SQL> = {
-	image_job: sql`SELECT * FROM image_job ORDER BY id`,
-	file_slot: sql`SELECT * FROM file_slot ORDER BY job_id, position`,
-	image_batch: sql`SELECT * FROM image_batch ORDER BY id`,
-	__drizzle_migrations: sql`SELECT * FROM __drizzle_migrations ORDER BY id`,
-};
-
-async function snapshot(db: Database) {
-	const rows = Object.fromEntries(
-		await Promise.all(
-			Object.entries(kept).map(async ([name, query]) => [name, await db.all(query)] as const),
-		),
-	);
-	return { rows, structure: await structure(db) };
-}
-
-async function withDatabase<T>(directory: string, run: (db: Database) => Promise<T>) {
-	const client = await connect(join(directory, "studio.db"));
-	try {
-		return await run(drizzle({ client }));
-	} finally {
-		await client.close();
-	}
-}
-
-const absent = (db: Database) =>
-	db.all(sql`SELECT name FROM sqlite_schema WHERE name='poll_bounds'`);
-
-test("the rebuild replaces only poll_deadline's CHECK and keeps every row, key and index", async () => {
-	const directory = await createOwnerDirectory();
-	try {
-		await seeded(directory);
-		const old = await withDatabase(directory, snapshot);
-		await withDatabase(directory, async (db) => {
-			await migrateInstallation(db, false, through);
-			const now = await structure(db);
-			const others = (shape: typeof now) =>
-				Object.fromEntries(Object.entries(shape).filter(([name]) => name !== "image_job"));
-			expect(others(now)).toEqual(others(old.structure));
-			// image_job: poll_deadline moves last, becomes nullable and takes the two-value CHECK.
-			const job = now.image_job;
-			const previous = old.structure.image_job;
-			expect(job.order).toEqual([
-				...previous.order.filter((column) => column !== "poll_deadline"),
-				"poll_deadline",
-			]);
-			expect(previous.columns.poll_deadline).toMatchObject({ notnull: 1 });
-			expect(job.columns).toEqual({
-				...previous.columns,
-				poll_deadline: { ...(previous.columns.poll_deadline as object), notnull: 0 },
-			});
-			expect(job.foreignKeys).toEqual(previous.foreignKeys);
-			expect(job.indexes).toEqual(previous.indexes);
-			expect(previous.checks).toContain(oldCheck);
-			expect(job.checks).toEqual(
-				previous.checks.map((check) => (check === oldCheck ? newCheck : check)).sort(),
-			);
-			expect(await db.all(sql`PRAGMA integrity_check`)).toEqual([{ integrity_check: "ok" }]);
-			expect(await db.all(sql`PRAGMA foreign_key_check`)).toEqual([]);
-			expect(await absent(db)).toEqual([]);
-			// Every row keeps every value, compared by column name: poll_deadline changed place.
-			const { __drizzle_migrations: _, ...rows } = old.rows;
-			for (const [name, value] of Object.entries(rows))
-				expect(await db.all(kept[name])).toEqual(value as never);
 		});
-		const upgraded = await openInstallation(directory);
-		try {
-			expect(await upgraded.use((db) => schemaFingerprint(db))).toBe(currentSchema);
-		} finally {
-			await upgraded.close();
-		}
-		const recovery = await openInstallation(directory, "recovery");
-		await recovery.close();
 	} finally {
-		await rm(directory, { recursive: true, force: true });
+		await installation.close();
 	}
-}, 30_000);
+}
 
-test("after the upgrade the CHECK accepts exactly 120 s or 300 s from the job's base, or NULL", async () => {
+test("after reopening the CHECK accepts exactly 120 s or 300 s from the job's base, or NULL", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await seeded(directory);
-		const upgraded = await openInstallation(directory);
+		const installation = await openInstallation(directory);
 		try {
-			const run = (statement: SQL) => upgraded.use((db) => db.run(statement).execute());
+			const run = (statement: SQL) => installation.use((db) => db.run(statement).execute());
 			const deadline = (id: string) =>
-				upgraded.use((db) =>
+				installation.use((db) =>
 					db.get<{ poll_deadline: number | null }>(
 						sql`SELECT poll_deadline FROM image_job WHERE id=${id}`,
 					),
@@ -214,7 +110,7 @@ test("after the upgrade the CHECK accepts exactly 120 s or 300 s from the job's 
 			).rejects.toThrow();
 			// The legacy uncertain row is acknowledged on its provider's window, and either value fits.
 			const later = acknowledged + 9_000;
-			const recorded = await imageJobStore(upgraded).recordSubmission(
+			const recorded = await imageJobStore(installation).recordSubmission(
 				"toapis-unknown",
 				{ kind: "accepted", taskId: "late-task" },
 				later,
@@ -231,36 +127,14 @@ test("after the upgrade the CHECK accepts exactly 120 s or 300 s from the job's 
 			);
 			expect(await deadline("toapis-unknown")).toEqual({ poll_deadline: later + 120_000 });
 		} finally {
-			await upgraded.close();
+			await installation.close();
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
 }, 30_000);
 
-test("a failure after the rebuild rolls back the schema, the rows and the history, then the rebuild succeeds", async () => {
-	const directory = await createOwnerDirectory();
-	try {
-		await seeded(directory);
-		const old = await withDatabase(directory, snapshot);
-		await withDatabase(directory, async (db) => {
-			await expect(
-				migrateInstallation(db, false, {
-					...released,
-					[imagePollWindowMigrationName]: `${imagePollWindowMigration}\n--> statement-breakpoint\nUPDATE image_job SET poll_deadline=poll_deadline+1`,
-				}),
-			).rejects.toThrow();
-			expect(await snapshot(db)).toEqual(old);
-			expect(await absent(db)).toEqual([]);
-			await migrateInstallation(db, false, installationMigrations);
-			expect(await schemaFingerprint(db)).toBe(currentSchema);
-		});
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-}, 30_000);
-
-test("after the upgrade jobs in flight keep their recorded deadline and every seeded job replays", async () => {
+test("after reopening jobs in flight keep their recorded deadline and every seeded job replays", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await seeded(directory);
@@ -346,20 +220,6 @@ test("after the upgrade jobs in flight keep their recorded deadline and every se
 		await rm(directory, { recursive: true, force: true });
 	}
 }, 30_000);
-
-test("the chain on an empty database produces the recorded schema with the poll window last", async () => {
-	const client = await connect(":memory:");
-	try {
-		const db = drizzle({ client });
-		await migrateInstallation(db, true, installationMigrations);
-		expect(await schemaFingerprint(db)).toBe(currentSchema);
-		const names = Object.keys(installationMigrations).sort();
-		expect(names.at(-1)).toBe(imagePollWindowMigrationName);
-		expect(names.at(-2)).toBe(referenceSlotMigrationName);
-	} finally {
-		await client.close();
-	}
-});
 
 test("each provider's image window is one the CHECK accepts", () => {
 	for (const window of Object.values(imagePollWindowMs))

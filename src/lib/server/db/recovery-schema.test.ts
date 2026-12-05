@@ -1,17 +1,19 @@
 import { expect, test } from "bun:test";
-import { connect } from "@tursodatabase/database";
-import { drizzle } from "drizzle-orm/tursodatabase/database";
-import { installationMigrations, migrateInstallation } from "./migrations";
+import { rm } from "node:fs/promises";
+import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
+import { openInstallation } from "./installation";
 import { currentSchema, schemaFingerprint, verifyRecoverySchema } from "./recovery-schema";
 
-test("the migration chain on an empty database produces the recorded schema", async () => {
-	const client = await connect(":memory:");
+test("a fresh installation produces the recorded schema and recovery accepts it", async () => {
+	const directory = await createOwnerDirectory();
+	const installation = await openInstallation(directory);
 	try {
-		const db = drizzle({ client });
-		await migrateInstallation(db, true, installationMigrations);
-		expect(await schemaFingerprint(db)).toBe(currentSchema);
-		await expect(verifyRecoverySchema(db)).resolves.toBeUndefined();
+		await installation.use(async (db) => {
+			expect(await schemaFingerprint(db)).toBe(currentSchema);
+			await expect(verifyRecoverySchema(db)).resolves.toBeUndefined();
+		});
 	} finally {
-		await client.close();
+		await installation.close();
+		await rm(directory, { recursive: true, force: true });
 	}
 });
