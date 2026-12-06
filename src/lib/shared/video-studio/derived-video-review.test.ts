@@ -45,6 +45,21 @@ test("Mini text Review keeps the text-only routing and Save disclosures", () => 
 	expect(wording.save).toContain("up to 15 seconds");
 });
 
+test("Review verification sentences require the provider to match", () => {
+	const mini = toapisVideoQueueRowFor({ ...key, operation: "image-reference-to-video" });
+	assert.ok(mini);
+	const poyoRow = {
+		...mini,
+		key: {
+			...mini.key,
+			provider: "poyo" as const,
+			route: "POST /api/generate/submit" as const,
+		},
+	};
+	const wording = derivedVideoWording(poyoRow);
+	expect(wording.samePath).not.toContain("verified ToAPIs representative");
+});
+
 test.each([
 	["image-reference-to-video", "public image references", "JPEG, PNG or WebP"],
 	["video-reference-to-video", "one public video reference", "MP4 or MOV"],

@@ -264,6 +264,10 @@ function expectReferenceLinksPrivate(value: unknown, links: readonly string[]) {
 	}
 }
 
+function submittedLinks(draft: { references?: readonly string[]; frames?: readonly string[] }) {
+	return (draft.references ?? draft.frames ?? []).map((link) => link.trim());
+}
+
 test.each(referenceRequests)(
 	"Mini $operation queues once, saves and replays without the row",
 	async (entry) => {
@@ -661,7 +665,12 @@ const mediaRejectionRequests = [twoFrames, ...referenceRequests.map(referenceReq
 test.each(mediaRejectionRequests)(
 	"Mini $operationKey.operation rejection without task attributes is final and safe to replay",
 	async (draftRequest) => {
-		submit = () => Response.json({ error: frameError }, { status: 400 });
+		const links = submittedLinks(draftRequest.draft);
+		submit = () =>
+			Response.json(
+				{ error: { ...frameError, message: `Could not read ${links.join(", ")}` } },
+				{ status: 400 },
+			);
 		const { jobs, queue, id, click } = await queueOnce(draftRequest);
 		const [job] = await jobs.list();
 		expect(job).toMatchObject({
@@ -679,6 +688,7 @@ test.each(mediaRejectionRequests)(
 					: "a frame";
 		expect(job.message).toContain(`refused ${media} before creating a task`);
 		expectFrameLinksPrivate(job);
+		expectReferenceLinksPrivate(job, links);
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(sent).toEqual([`siluet-${id}`]);
 		expect(reads).toEqual([]);
@@ -689,7 +699,12 @@ test.each(mediaRejectionRequests)(
 test.each(mediaRejectionRequests)(
 	"a contradictory Mini $operationKey.operation rejection attaches only a matching task",
 	async (draftRequest) => {
-		submit = () => Response.json({ ...envelope, error: frameError }, { status: 400 });
+		const links = submittedLinks(draftRequest.draft);
+		submit = () =>
+			Response.json(
+				{ ...envelope, error: { ...frameError, message: `Could not read ${links.join(", ")}` } },
+				{ status: 400 },
+			);
 		const { jobs, queue, id, click } = await queueOnce(draftRequest);
 		const business = `siluet-${id}`;
 		expect((await jobs.list())[0]).toMatchObject({
@@ -715,6 +730,7 @@ test.each(mediaRejectionRequests)(
 		await jobs.lookup(id);
 		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
 		expectFrameLinksPrivate(await jobs.list());
+		expectReferenceLinksPrivate(await jobs.list(), links);
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(sent).toEqual([business]);
 		expect(reads).toEqual([business, business]);

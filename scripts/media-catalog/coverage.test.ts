@@ -525,7 +525,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 +
 			3 +
 			6 +
-			14,
+			14 -
+			1,
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -559,7 +560,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			60 +
 			6 +
 			12 +
-			20,
+			20 -
+			1,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1629,10 +1631,10 @@ test("the measured figure, 541, and without each G6b registration its class retu
 	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
 	// acknowledgement (pending −12, without a path −4): 1834.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1303,
+		pending: 1302,
 		envelope: 45,
 		withoutPath: 640,
-		total: 1988,
+		total: 1987,
 	});
 	// Of 669 keys, 213 can queue, four are evidenced provider retirements and 46 are listed gaps.
 	expect(result.tagBlocking).toBe(541);
@@ -1694,9 +1696,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 45,
-		pending: 1307,
+		pending: 1306,
 		withoutPath: 640,
-		total: 1992,
+		total: 1991,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2463,6 +2465,8 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 			expect.objectContaining({ option: "prompt", state: "unknown", question: 11 }),
 		]),
 	);
+	// ToAPIs' verified Mini reference operation does not inherit Poyo.ai's reference-image obligation.
+	expect(mini.some((item) => item.option === "image_urls")).toBe(false);
 	const tag = result.tag.filter(
 		({ key }) =>
 			key?.provider === "toapis" &&

@@ -6,6 +6,7 @@ import {
 	poyoAccessNote,
 	qualifiedClasses,
 	secondRoleClass,
+	videoQualifiedClasses,
 } from "./eligibility";
 import { poyoQueueRows as queueRows } from "./image-queue";
 
@@ -69,6 +70,11 @@ test("the access note says what Siluet checked and what Poyo.ai does not publish
 	expect(poyoAccessNote).toBe(
 		"Poyo.ai does not publish per-key model access. Siluet has checked only that this key works.",
 	);
+});
+
+test("Poyo.ai video classes ignore ToAPIs representatives", () => {
+	expect(videoQualifiedClasses()).not.toContain("reference video");
+	expect(videoQualifiedClasses()).toContain("image references");
 });
 
 test("nano-banana-pro and wan-2.7-image and -pro queue once booleans and integers qualify", () => {

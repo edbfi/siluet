@@ -640,7 +640,11 @@ export function inputObligations(
 	qualified: readonly string[] = qualifiedClasses(undefined, key.provider),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
-	if (row.media === "video" && referenceOperations.includes(key.operation))
+	if (
+		row.media === "video" &&
+		key.provider === "poyo" &&
+		referenceOperations.includes(key.operation)
+	)
 		items.push(...referenceObligations(key, row, slice, covered));
 	const { references } = row;
 	if (references && key.operation === "reference-image-edit") {

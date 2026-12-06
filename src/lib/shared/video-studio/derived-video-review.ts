@@ -195,7 +195,10 @@ export function referenceStatements(
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
 	const verified = derivedVerifiedOperations.find(
-		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
+		({ key }) =>
+			key.provider === row.key.provider &&
+			key.model === row.key.model &&
+			key.operation === row.key.operation,
 	);
 	if (!verified) return null;
 	// The frame and reference classes are the media themselves, not options.

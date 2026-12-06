@@ -67,7 +67,7 @@ let registeredVideoClasses: readonly string[] | undefined;
 
 function videoClassesOf(operations: readonly DerivedVerifiedOperation[]): readonly string[] {
 	const registered = operations
-		.filter(({ key }) => isVideoQueueOperation(key.operation))
+		.filter(({ key }) => key.provider === "poyo" && isVideoQueueOperation(key.operation))
 		.flatMap(({ classes }) => classes);
 	return [
 		...new Set([
