@@ -35,9 +35,9 @@ import {
 } from "#lib/shared/video-studio/seedance-references.ts";
 import { css } from "#styled-system/css";
 
-// Reference inputs are public URLs sent in this order and
-// never opened. A row whose order is promised names each slot's prompt token; any other row shows
-// its hint once. Adding, removing and moving keep keyboard focus on the list.
+// Siluet sends the public URLs in list order without opening them. When the provider documents
+// a prompt token for each position, show it beside the slot. Otherwise show the hint once.
+// Adding, removing and moving references keeps keyboard focus on the list.
 let {
 	references,
 	kind,
