@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ImageJob } from "../../db/image-job-store";
-import { imagePollWindowMs } from "../../db/image-poll-window-schema";
+import { imagePollWindowMs } from "../../db/poll-windows";
 import { summarizeJob } from "./summary";
 
 const now = 1_000_000;

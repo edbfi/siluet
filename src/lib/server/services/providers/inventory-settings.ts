@@ -46,7 +46,7 @@ export async function inventorySection(
 		snapshot?.fresh && snapshot.outcome === "succeeded" ? new Set(snapshot.models) : null;
 	return {
 		scope,
-		line: accessText(access, key.model, scope),
+		line: accessText(access, key.model),
 		models: ledgerIds(scope).map((id) => ({
 			id,
 			status: listed ? (listed.has(id) ? "listed" : "absent") : "unknown",

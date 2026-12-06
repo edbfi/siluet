@@ -1,80 +1,8 @@
 import { expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
-import { connect } from "@tursodatabase/database";
 import { type SQL, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/tursodatabase/database";
-import { createInstallation37 } from "../../../../tests/fixtures/db/installation-37";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
-import { imageContractMigrationName } from "./image-contract-schema";
 import { openInstallation } from "./installation";
-import { inventoryMigrationName } from "./inventory-schema";
-import { installationMigrations } from "./migrations";
-import { currentSchema, schemaFingerprint } from "./recovery-schema";
-import { referenceSlotMigrationName } from "./reference-slot-schema";
-
-// Only the migrations released before this one, so a later migration cannot run early.
-const released = Object.fromEntries(
-	Object.entries(installationMigrations).filter(([key]) => key < inventoryMigrationName),
-);
-const kept = [
-	sql`SELECT * FROM provider_credential ORDER BY provider`,
-	sql`SELECT * FROM model_access ORDER BY provider, model`,
-	sql`SELECT * FROM image_job ORDER BY id`,
-	sql`SELECT * FROM model_refusal ORDER BY provider, model`,
-];
-
-test("the upgrade keeps every credential, access record, job and refusal, and adds empty inventory tables", async () => {
-	const directory = await createOwnerDirectory();
-	try {
-		await createInstallation37(
-			directory,
-			async (db) => {
-				await db.run(sql`UPDATE provider_credential SET revision=3, ciphertext='sealed', verified_at=2,
-					seedream=1 WHERE provider='toapis'`);
-				await db.run(
-					sql`INSERT INTO model_access VALUES ('toapis', 'seedance-2-5', 3, 'eligible', 2)`,
-				);
-				await db.run(sql`INSERT INTO image_job
-					(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline,contract)
-					VALUES ('image','image-binding','toapis',3,'{}','submitting','doubao-seedream-5-5','text-to-image',4,120004,NULL),
-					('derived','derived-binding','poyo',1,'{}','submitting','flux-dev','text-to-image',5,120005,'{"v":1}')`);
-				await db.run(sql`INSERT INTO image_job
-					(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline,business_id,video_terms)
-					VALUES ('video','video-binding','toapis',3,'{}','submitting','seedance-2-5','text-to-video',6,120006,'siluet-1','[]')`);
-				await db.run(sql`INSERT INTO model_refusal VALUES ('poyo','flux-dev',1,7,'derived')`);
-			},
-			undefined,
-			released,
-		);
-		const before = await (async () => {
-			const client = await connect(join(directory, "studio.db"));
-			try {
-				const db = drizzle({ client });
-				return await Promise.all(kept.map((query) => db.all<Record<string, unknown>>(query)));
-			} finally {
-				await client.close();
-			}
-		})();
-		const upgraded = await openInstallation(directory);
-		try {
-			expect(await upgraded.use((db) => schemaFingerprint(db))).toBe(currentSchema);
-			const after = await upgraded.use((db) =>
-				Promise.all(kept.map((query) => db.all<Record<string, unknown>>(query))),
-			);
-			// Compared as objects: a later rebuild moves columns (G6b's reference slots).
-			expect(after).toEqual(before);
-			expect(await upgraded.use((db) => db.all(sql`SELECT * FROM provider_inventory`))).toEqual([]);
-			expect(
-				await upgraded.use((db) => db.all(sql`SELECT * FROM provider_inventory_generation`)),
-			).toEqual([]);
-		} finally {
-			await upgraded.close();
-		}
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-});
 
 test("the inventory CHECKs refuse every malformed row", async () => {
 	const directory = await createOwnerDirectory();
@@ -131,10 +59,4 @@ test("the inventory CHECKs refuse every malformed row", async () => {
 		await installation.close();
 		await rm(directory, { recursive: true, force: true });
 	}
-});
-
-test("the inventory migration sorts after the image contract and before the reference slots", () => {
-	const names = Object.keys(installationMigrations).sort();
-	expect(names.indexOf(inventoryMigrationName)).toBe(names.indexOf(imageContractMigrationName) + 1);
-	expect(inventoryMigrationName < referenceSlotMigrationName).toBe(true);
 });

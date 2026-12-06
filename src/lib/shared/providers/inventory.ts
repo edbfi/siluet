@@ -10,41 +10,14 @@ export const inventoryFreshMs = 86_400_000;
 
 export type InventoryKey = { provider: string; model: string; route: string; operation: string };
 
-/**
- * The shipped ToAPIs operations that keep their pre-snapshot evidence, frozen here so a later
- * release cannot widen the exception. Each is the exact released key.
- */
-export const preSnapshotOperations: readonly (InventoryKey & { scope: InventoryScope })[] = [
-	...["text-to-image", "reference-image-edit"].map((operation) => ({
-		scope: "image" as const,
-		provider: "toapis",
-		model: "doubao-seedream-5-5",
-		route: "POST /v1/images/generations",
-		operation,
-	})),
-	...["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video", "video-edit"].map(
-		(operation) => ({
-			scope: "video" as const,
-			provider: "toapis",
-			model: "seedance-2-5",
-			route: "POST /v1/videos/generations",
-			operation,
-		}),
-	),
-];
-
-/** The model whose `model_access` record is the video exception's evidence. */
-export const preSnapshotVideoModel = "seedance-2-5";
-
-export function preSnapshotScope(key: InventoryKey): InventoryScope | null {
+/** Seedream's saved credential flag is evidence for these two original image operations. */
+export function hasSeedreamEvidence(key: InventoryKey, scope: InventoryScope) {
 	return (
-		preSnapshotOperations.find(
-			(entry) =>
-				entry.provider === key.provider &&
-				entry.model === key.model &&
-				entry.route === key.route &&
-				entry.operation === key.operation,
-		)?.scope ?? null
+		scope === "image" &&
+		key.provider === "toapis" &&
+		key.model === "doubao-seedream-5-5" &&
+		key.route === "POST /v1/images/generations" &&
+		(key.operation === "text-to-image" || key.operation === "reference-image-edit")
 	);
 }
 
@@ -62,8 +35,6 @@ export type AccessInputs = {
 	} | null;
 	/** The Seedream flag in the saved key's authenticated data. */
 	seedream: boolean;
-	/** The shipped `model_access` record for Seedance 2.5. */
-	modelAccess: { revision: number; state: string } | null;
 };
 
 export type AccessState =
@@ -99,11 +70,7 @@ export function resolveAccess(
 	const snapshot = inputs.snapshot?.revision === revision ? inputs.snapshot : null;
 	if (!snapshot) {
 		// Only while no snapshot exists for this revision, and never for a derived row.
-		const exception =
-			preSnapshotScope(key) === scope &&
-			(scope === "image"
-				? inputs.seedream
-				: inputs.modelAccess?.revision === revision && inputs.modelAccess.state === "eligible");
+		const exception = hasSeedreamEvidence(key, scope) && inputs.seedream;
 		return exception
 			? { state: "exception", revision, checkedAt: null, basis: "pre-snapshot" }
 			: { state: "unchecked", revision, checkedAt: null, basis: "none" };
@@ -131,16 +98,11 @@ export const uncheckedText = "Check ToAPIs model access.";
 export const staleText = "The ToAPIs model list is more than 24 hours old. Check again.";
 export const listingCaveat =
 	"A listing is not evidence of entitlement, filtering compatibility or price.";
-const exceptionText: Record<InventoryScope, string> = {
-	image: "Seedream 5.5 was listed for this key.",
-	video: "Seedance 2.5 was listed for this key.",
-};
-
 export const utcTime = (time: number) =>
 	`${new Date(time).toISOString().slice(0, 19).replace("T", " ")} UTC`;
 
 /** The line Settings and Review show for one exact model. */
-export function accessText(access: ModelAccess, model: string, scope: InventoryScope) {
+export function accessText(access: ModelAccess, model: string) {
 	const at = access.checkedAt === null ? "" : utcTime(access.checkedAt);
 	switch (access.state) {
 		case "listed":
@@ -156,7 +118,7 @@ export function accessText(access: ModelAccess, model: string, scope: InventoryS
 		case "disconnected":
 			return disconnectedText;
 		case "exception":
-			return exceptionText[scope];
+			return "Seedream 5.5 was listed for this key.";
 	}
 }
 
@@ -165,16 +127,11 @@ export function rateLimitText(retryAfterSeconds: number) {
 }
 
 /** What a Review shows for its exact ToAPIs model: the state, its line and whether it queues. */
-export function accessLine(
-	access: ModelAccess,
-	model: string,
-	scope: InventoryScope,
-	skipped = false,
-) {
+export function accessLine(access: ModelAccess, model: string, skipped = false) {
 	return {
 		state: access.state,
 		queues: accessQueues(access),
-		text: skipped ? skippedText : accessText(access, model, scope),
+		text: skipped ? skippedText : accessText(access, model),
 	};
 }
 

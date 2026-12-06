@@ -23,11 +23,14 @@ import type { ProviderId } from "../../../shared/providers/connections";
 import { parseVideo } from "../../../shared/video-studio/request";
 import { claimFileSlots, startFileUpload, undoFileUpload } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
-import { imagePollWindowMs } from "../../db/image-poll-window-schema";
 import { type Installation, openInstallation } from "../../db/installation";
+import {
+	imagePollWindowMs,
+	videoClaimWindowMs,
+	videoJobPollingWindowMs,
+} from "../../db/poll-windows";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
-import { videoClaimWindowMs, videoJobPollingWindowMs } from "../../db/video-schema";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";

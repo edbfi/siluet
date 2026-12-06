@@ -22,14 +22,7 @@ Gallery saved no video over 12 s, whatever the mode. Each Queue-enabled video op
 
 **Review** shows: "Gallery saves complete H.264/AAC MP4 files up to N seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider." For basis `upstream`, the clause reads "the upstream model's documented maximum for this mode, unverified on this route".
 
-**Upgrade.** One append-only migration:
-
-- It adds `image_job.save_seconds`, a positive integer that only video jobs may have.
-- It fills every video job from its (provider, model, operation), so jobs queued before this version adopt their mode's limit: Seedance 30, H3 Max 15. Each released key has exactly one route.
-- A video job without a recognised key keeps NULL and the former rule: ≤ 12 s, no allowance, 720 video and 580 audio samples.
-- It rebuilds `gallery_image` with the 61 s ceiling and copies every row unchanged.
-
-Then each completed, unsaved video held outside the profile is re-armed once if it now has a limit. That costs one status read and no generation, and a clip that still fails is held again. A result the provider reported as not a video stays held, or is held again after one status read once its reads resume. An expired one makes no read. A Review issued before the upgrade goes stale: a fresh click returns `stale` and sends zero POSTs.
+**Storage and replay.** Fresh installations enforce a positive integer `image_job.save_seconds` on video jobs and a 61 s ceiling on Gallery videos. A job with no stored limit keeps the conservative 12 s bound, 720 video samples and 580 audio samples. When the reviewed limit changes, an unclaimed Review goes stale. Replaying a claimed Review returns its existing job without another submission.
 
 **Out of scope:** the offered ranges stay as they are (Seedance 4–10 s; H3 Max offers Poyo.ai's documented 5–15 s since G7); widening Seedance is a separate owner decision. Also out: `-1` requests, new operations, byte-cap changes and a Jobs message that names the limit.
 
@@ -38,6 +31,6 @@ Then each completed, unsaved video held outside the profile is re-armed once if 
 - For each shipped mode, a clip at limit + 1 s saves and one tick over is held.
 - Sample bounds follow the limit and the declared AAC frame length.
 - A mode without a limit is Review-only with zero POSTs.
-- Old Gallery rows and jobs upgrade intact.
+- Saved Gallery rows and claimed jobs reopen on current storage with their recorded limits.
 - Review states each limit.
 - The recorded H3 Max and Seedance structures still verify.

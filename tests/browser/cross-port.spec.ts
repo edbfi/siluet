@@ -2,14 +2,12 @@ import { createHash, createHmac } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { installationMigrations } from "../../src/lib/server/db/migrations";
-import { releasedMigrations } from "../../src/lib/server/db/released-migrations";
+import { openInstallation, type StudioDatabase } from "../../src/lib/server/db/installation";
 import { verifyImage } from "../../src/lib/server/services/gallery/verify-image";
 import { parseQueueRequest } from "../../src/lib/server/services/queue/request";
 import { reviewBinding } from "../../src/lib/server/services/queue/review-binding";
 import { editDisclosure } from "../../src/lib/shared/image-studio/edit-disclosure";
 import { createSeedreamDraft } from "../../src/lib/shared/image-studio/seedream";
-import { createInstallation37 } from "../fixtures/db/installation-37";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { referencePng } from "../fixtures/reference-image";
@@ -147,13 +145,7 @@ for (const host of ["127.0.0.1", "::1"] as const) {
 	});
 }
 
-/**
- * A Poyo generation the cookie release queued, charged and saved: its accepted Review token,
- * the job its Queue recorded and the Gallery copy, as `a507bde` left them.
- */
-async function savedSubmission(
-	db: Parameters<NonNullable<Parameters<typeof createInstallation37>[1]>>[0],
-) {
+async function savedSubmission(db: StudioDatabase) {
 	const { sql } = await import("drizzle-orm");
 	const key = await db.get<{ secret: string }>(
 		sql`SELECT secret FROM image_review_key WHERE singleton=1`,
@@ -190,34 +182,26 @@ async function savedSubmission(
 	};
 }
 
-test("the upgrade revokes cookie sessions and expires legacy cookies; the saved Gallery opens offline and a replayed Queue charges nothing", async ({
+test("legacy cookies expire, Gallery opens offline, and a replayed Queue charges nothing", async ({
 	page,
 	context,
 }) => {
 	test.setTimeout(60000);
 	const directory = await createOwnerDirectory();
 	const fixtures = startProviderFixtures();
-	let saved: Awaited<ReturnType<typeof savedSubmission>> | undefined;
-	// The migrations of a507bde, the last release with cookie sessions.
-	const released = Object.fromEntries(
-		Object.entries(installationMigrations).filter(
-			([name]) => releasedMigrations.has(name) && name < "20261127120000_browser_key_sessions",
-		),
-	);
+	const installation = await openInstallation(directory);
+	const id = installation.id;
+	const password = crypto.randomUUID();
 	const token = "legacy-cookie-session-token-that-leaked-to-another-port0";
-	const { id, password } = await createInstallation37(
-		directory,
-		async (db) => {
+	const { id: jobId, queue } = await installation
+		.use(async (db) => {
 			const { sql } = await import("drizzle-orm");
-			const digest = createHash("sha256").update(token).digest("hex");
-			await db.run(sql`INSERT INTO session VALUES (${digest}, 1, ${Date.now()}, ${Date.now()})`);
-			saved = await savedSubmission(db);
-		},
-		undefined,
-		released,
-	);
-	if (!saved) throw new Error("Missing the saved submission.");
-	const { id: jobId, queue } = saved;
+			const hash = await Bun.password.hash(password, { algorithm: "argon2id" });
+			await db.run(sql`INSERT INTO owner VALUES (1, 'creator', ${hash}, 10)`);
+			await db.run(sql`UPDATE installation SET claimed=1 WHERE singleton=1`);
+			return savedSubmission(db);
+		})
+		.finally(() => installation.close());
 	await writeFile(
 		join(directory, `gallery-${createHash("sha256").update(jobId).digest("hex")}`),
 		referencePng,

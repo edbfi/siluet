@@ -35,12 +35,9 @@ test.each([
 		"Seedream 5.5 was listed for this key.",
 	],
 ] as const)("Review and Settings say what the evidence says", (state, text) => {
-	expect(accessText(state, "doubao-seedream-5-5", "image")).toBe(text);
+	expect(accessText(state, "doubao-seedream-5-5")).toBe(text);
 });
 
-test("the video exception keeps today's text, and a refused check says when to try again", () => {
-	expect(accessText(access("exception", { checkedAt: null }), "seedance-2-5", "video")).toBe(
-		"Seedance 2.5 was listed for this key.",
-	);
+test("a refused check says when to try again", () => {
 	expect(rateLimitText(41.2)).toBe("Three checks a minute per scope. Try again in 42 s.");
 });

@@ -1,9 +1,5 @@
 // Check 11 end to end: the shared ToAPIs inventory snapshot in the built app.
-import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { connect } from "@tursodatabase/database";
-import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { seedanceOperation } from "../../src/lib/shared/media-catalog/registry";
 import { videoDefaults } from "../../src/lib/shared/video-studio/seedance";
 import { jobResponses } from "../fixtures/job-responses";
@@ -205,42 +201,12 @@ test("Settings and Review show listed, absent or unknown per exact ToAPIs model,
 			expect(count("/toapis/video-models")).toBe(reads + 3);
 		});
 
-		await test.step("a pre-G9 Seedance record queues under its exception until the first video check", async () => {
+		await test.step("a video check records failure and a later check restores access", async () => {
+			await restart({
+				...fixtures.env,
+				SILUET_TEST_PROVIDER_TIME: String(Date.now() + 61_000),
+			});
 			await saveKey(keys.listed, "Replace key");
-			await server?.stop();
-			server = undefined;
-			// The shipped record, eligible at the current revision, with no video snapshot yet.
-			const client = await connect(join(directory, "studio.db"));
-			try {
-				const db = drizzle({ client });
-				const row = await db.get<{ revision: number }>(
-					sql`SELECT revision FROM provider_credential WHERE provider='toapis'`,
-				);
-				await db.run(
-					sql`INSERT OR REPLACE INTO model_access VALUES ('toapis','seedance-2-5',${row?.revision},'eligible',${Date.now()})`,
-				);
-				expect(
-					await db.all(
-						sql`SELECT * FROM provider_inventory WHERE scope='video' AND revision=${row?.revision}`,
-					),
-				).toEqual([]);
-			} finally {
-				await client.close();
-			}
-			server = await startStudio(directory, port, false, fixtures.env);
-			await page.goto(`${origin}/video`);
-			const first = await (await post("/video/review", video)).json();
-			expect(first.access).toEqual({
-				state: "exception",
-				text: "Seedance 2.5 was listed for this key.",
-			});
-			const queued = await post("/video/queue", {
-				...video,
-				token: first.token,
-				acceptTerms: true,
-			});
-			expect(await queued.json()).toHaveProperty("jobId");
-			expect(count("/toapis/video-submit", "POST")).toBe(1);
 			failing = true;
 			await settings();
 			await checkAgain("video");

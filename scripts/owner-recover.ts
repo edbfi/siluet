@@ -118,7 +118,7 @@ if (import.meta.main)
 		const allowed = [
 			"Studio recovery lock unavailable.",
 			"Studio storage could not be verified.",
-			"Start the installed version once",
+			"This installation uses the old development schema.",
 			"Run recovery from an interactive terminal.",
 			"Recovery cancelled.",
 			"Passwords did not match.",

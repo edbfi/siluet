@@ -33,25 +33,6 @@ jobs:
           done
           echo "$RUNNER_TEMP/bun-only" >> "$GITHUB_PATH"
       - run: bun ci
-      # A released migration never changes. Compare against the event's base commit, fetched
-      # alone into the shallow checkout (the repository is public, so no credentials are needed).
-      - name: Keep released migrations append-only
-        env:
-          EVENT: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: |
-          case "$EVENT" in
-            pull_request) BASE="$PR_BASE" ;;
-            push) BASE="$PUSH_BEFORE" ;;
-            *) echo "::notice::No base commit for $EVENT; the in-tree migration test still runs."; exit 0 ;;
-          esac
-          if [ "$BASE" = 0000000000000000000000000000000000000000 ]; then
-            echo "::notice::This push has no previous commit to compare migrations with."
-            exit 0
-          fi
-          git fetch --no-tags --depth=1 origin "$BASE"
-          bun scripts/db/released-append-only.ts "$BASE"
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         with: { extra-args: "--all-files --hook-stage manual" }
   smoke:
@@ -143,7 +124,7 @@ jobs:
         run: bun test --timeout 60000 ./src/lib/server/services/gallery/budget.test.ts
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
-        run: bun test --timeout 60000 ./tests/media-cleanup
+        run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
   ci-ok:
     if: always()
     needs: [checks, smoke, native-owner, media-cleanup]

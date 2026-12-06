@@ -12,13 +12,10 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
-import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/tursodatabase/database";
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { createProviderConnections } from "../services/providers/connections";
 import { type Installation, openInstallation } from "./installation";
-import { migrateInstallation, ownerMigrations } from "./migrations";
 import { providerKeyFilename, readProviderKey } from "./provider-key";
 import { providerStore } from "./provider-store";
 
@@ -243,34 +240,6 @@ test("a failed directory sync leaves the credential unpublished", async () => {
 	}
 	expect(await statusOf(store, "poyo")).toEqual({ id: "poyo", state: "disconnected" });
 	expect(await store.revision("poyo")).toBe(revision);
-});
-
-test("an owner-only installation upgrades in place and revokes its cookie session", async () => {
-	await installation.close();
-	await rm(directory, { recursive: true, force: true });
-	directory = await createOwnerDirectory();
-	const id = crypto.randomUUID();
-	await writeFile(join(directory, "installation.id"), id, { mode: 0o600 });
-	const client = await connect(join(directory, "studio.db"));
-	try {
-		const db = drizzle({ client });
-		await migrateInstallation(db, true, ownerMigrations);
-		await db.run(sql`INSERT INTO installation VALUES (1, ${id}, 1)`);
-		await db.run(sql`INSERT INTO owner VALUES (1, 'owner', 'existing-hash', 42)`);
-		await db.run(sql`INSERT INTO session VALUES ('fixture-digest', 1, 42, 42)`);
-	} finally {
-		await client.close();
-	}
-	installation = await openInstallation(directory);
-	expect(installation.id).toBe(id);
-	expect(await installation.hasOwner()).toBe(true);
-	// A cookie session may have reached another port, so the browser-key upgrade revokes it.
-	expect(await installation.use((db) => db.all(sql`SELECT digest FROM session`))).toEqual([]);
-	expect(await statusOf(providerStore(installation), "poyo")).toEqual({
-		id: "poyo",
-		state: "disconnected",
-	});
-	await expect(lstat(keyPath())).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 test("an independent writer supersedes a check that started against an older provider revision", async () => {

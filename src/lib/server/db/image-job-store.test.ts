@@ -12,7 +12,7 @@ import {
 	jobPollDeadline,
 } from "./image-job-store";
 import { openInstallation } from "./installation";
-import { videoJobPollingWindowMs } from "./video-schema";
+import { videoJobPollingWindowMs } from "./poll-windows";
 
 const image = {
 	provider: "poyo",
@@ -99,14 +99,7 @@ test("no business_id truthiness test remains outside the job helpers", async () 
 	const sqlSites: Record<string, number> = {};
 	const root = resolve(import.meta.dir, "../../../..");
 	for await (const path of new Glob("src/**/*.{ts,svelte}").scan(root)) {
-		// Released migrations are fixed SQL text, so they spell the video test out.
-		if (
-			path.endsWith(".test.ts") ||
-			path.endsWith("video-schema.ts") ||
-			path.endsWith("video-profile-rearm.ts") ||
-			path.endsWith("video-save-limit-schema.ts")
-		)
-			continue;
+		if (path.endsWith(".test.ts")) continue;
 		const text = await Bun.file(resolve(root, path)).text();
 		if (truthiness.test(text)) offenders.push(path);
 		const count = text.match(sqlTest)?.length ?? 0;
@@ -115,5 +108,8 @@ test("no business_id truthiness test remains outside the job helpers", async () 
 	expect(offenders).toEqual([]);
 	// videoJobSql, jobsNeedCredential, recordSubmission (twice), recordMissingCredential and
 	// identityConflict.
-	expect(sqlSites).toEqual({ "src/lib/server/db/image-job-store.ts": 6 });
+	expect(sqlSites).toEqual({
+		"src/lib/server/db/image-job-store.ts": 6,
+		"src/lib/server/db/installation-schema.ts": 2,
+	});
 });

@@ -3,8 +3,8 @@ import { type SeedreamOperation, seedreamOperation } from "../../shared/media-ca
 import type { ProviderId } from "../../shared/providers/connections";
 import { readFileSlots } from "./file-attempt";
 import type { ImageJob } from "./image-job-store";
-import { imagePollWindowMs } from "./image-poll-window-schema";
 import type { Installation, InstallationTransaction } from "./installation";
+import { imagePollWindowMs } from "./poll-windows";
 import { nextProviderStart } from "./provider-gate";
 
 function retryContradicted(previous: ImageJob) {

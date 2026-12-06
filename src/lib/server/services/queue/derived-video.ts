@@ -38,8 +38,8 @@ import {
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import type { Installation } from "../../db/installation";
+import { videoClaimWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
-import { videoClaimWindowMs } from "../../db/video-schema";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";

@@ -46,7 +46,6 @@ const snapshot = (
 	outcome: "succeeded" | "rejected" | "unavailable" = "succeeded",
 	revision = 1,
 ) => ({ revision, checkedAt, outcome, models });
-const eligible = { revision: 1, state: "eligible" };
 
 // One case table for the resolution rule and its SQL twin.
 const cases: Case[] = [
@@ -82,7 +81,7 @@ const cases: Case[] = [
 		name: "failed: unavailable",
 		key: seedance,
 		scope: "video",
-		inputs: { snapshot: snapshot(null, now - 1000, "unavailable"), modelAccess: eligible },
+		inputs: { snapshot: snapshot(null, now - 1000, "unavailable") },
 		state: "failed",
 	},
 	{
@@ -142,13 +141,6 @@ const cases: Case[] = [
 		state: "exception",
 	},
 	{
-		name: "video exception",
-		key: seedance,
-		scope: "video",
-		inputs: { modelAccess: eligible },
-		state: "exception",
-	},
-	{
 		name: "no exception: key outside the list",
 		key: derived,
 		scope: "image",
@@ -166,7 +158,7 @@ const cases: Case[] = [
 		name: "no exception: derived video key",
 		key: derivedVideo,
 		scope: "video",
-		inputs: { modelAccess: eligible },
+		inputs: {},
 		state: "unchecked",
 	},
 	{
@@ -177,31 +169,10 @@ const cases: Case[] = [
 		state: "unchecked",
 	},
 	{
-		name: "no exception: model_access missing",
+		name: "video without a snapshot",
 		key: seedance,
 		scope: "video",
 		inputs: {},
-		state: "unchecked",
-	},
-	{
-		name: "no exception: model_access missing state",
-		key: seedance,
-		scope: "video",
-		inputs: { modelAccess: { revision: 1, state: "missing" } },
-		state: "unchecked",
-	},
-	{
-		name: "no exception: model_access unverified",
-		key: seedance,
-		scope: "video",
-		inputs: { modelAccess: { revision: 1, state: "unverified" } },
-		state: "unchecked",
-	},
-	{
-		name: "no exception: model_access at another revision",
-		key: seedance,
-		scope: "video",
-		inputs: { modelAccess: { revision: 0, state: "eligible" } },
 		state: "unchecked",
 	},
 	{
@@ -216,7 +187,6 @@ const cases: Case[] = [
 		key: seedance,
 		scope: "video",
 		inputs: {
-			modelAccess: eligible,
 			snapshot: snapshot(["seedance-2-5"], now - 2 * inventoryFreshMs),
 		},
 		state: "stale",
@@ -225,7 +195,7 @@ const cases: Case[] = [
 		name: "no revival after an absent snapshot",
 		key: seedance,
 		scope: "video",
-		inputs: { modelAccess: eligible, snapshot: snapshot([]) },
+		inputs: { snapshot: snapshot([]) },
 		state: "absent",
 	},
 ];
@@ -234,7 +204,6 @@ const inputsOf = (partial: Partial<AccessInputs>): AccessInputs => ({
 	revision: 1,
 	snapshot: null,
 	seedream: false,
-	modelAccess: null,
 	...partial,
 });
 
@@ -263,13 +232,9 @@ describe("the SQL twin", () => {
 	beforeEach(async () => {
 		await db.use(async (conn) => {
 			await conn.run(sql`DELETE FROM provider_inventory`);
-			await conn.run(sql`DELETE FROM model_access`);
 		});
 	});
-	async function seed(
-		{ revision, snapshot, seedream, modelAccess }: AccessInputs,
-		scope: InventoryScope,
-	) {
+	async function seed({ revision, snapshot, seedream }: AccessInputs, scope: InventoryScope) {
 		await db.use(async (conn) => {
 			await conn.run(
 				revision === null
@@ -283,9 +248,6 @@ describe("the SQL twin", () => {
 			// A snapshot of the other scope never changes this one.
 			await conn.run(sql`INSERT INTO provider_inventory VALUES ('toapis',${origin},${scope === "image" ? "video" : "image"},
 				${revision ?? 1},1,${now},'succeeded','[]')`);
-			if (modelAccess)
-				await conn.run(sql`INSERT INTO model_access VALUES ('toapis','seedance-2-5',${modelAccess.revision},
-					${modelAccess.state},1)`);
 		});
 	}
 
