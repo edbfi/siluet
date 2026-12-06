@@ -415,3 +415,28 @@ test("a ToAPIs video status 429 is limited; other temporary failures are not", a
 	expect(malformed).toMatchObject({ kind: "paused", reason: "unknown-status" });
 	expect(malformed).not.toHaveProperty("limited");
 });
+
+test("a failed Mini task drops an unverified reason and signed URL from the observation", async () => {
+	const model = "seedance-2-mini";
+	const adapter = createToapisVideo(async () =>
+		Response.json({
+			...envelope,
+			model,
+			status: "failed",
+			error: {
+				code: "generation_failed",
+				reason: "reference_media_unreadable",
+				message: "Could not open https://frames.example.com/one.jpg?sig=secret",
+			},
+			billing: { status: "refunded", credits: "0", cost_usd: "0" },
+		}),
+	);
+	const observed = await adapter.status("fixture", "siluet-abc", "task_one", model);
+	expect(observed).toMatchObject({
+		kind: "observed",
+		state: "failed",
+		failureReason: null,
+		billing: { status: "refunded", credits: "0", usd: "0" },
+	});
+	expect(JSON.stringify(observed)).not.toContain("frames.example.com");
+});

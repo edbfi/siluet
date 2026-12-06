@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import bundled from "../../../../pricing/v1/toapis.json";
 import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../tests/fixtures/toapis-feed";
+import { estimateDerivedPrice, type PricedRow } from "./derived-estimate";
 import { estimatePrice, type PriceInput } from "./estimate";
 import { estimateToapisImage, toapisPriceScope } from "./toapis-estimate";
 import {
@@ -81,6 +82,43 @@ test("standard Mini text-to-video uses exact token rates and always requires unk
 	expect(estimatePrice(feed, { ...input, options: { resolution: "1080p" } }, now)).toMatchObject({
 		reason: "unsupported-input",
 	});
+});
+
+test("Mini frame quotes use the no-video rate only for their exact image roles", () => {
+	const model = "seedance-2-mini";
+	const row: PricedRow = {
+		key: { provider: "toapis", model, route: "POST /v1/videos/generations" },
+		rateKey: model,
+		basis: "fixture-basis",
+		price: undefined,
+		fields: [],
+	};
+	const feed = { toapis: decodeToapisPricingFeed(bundled) };
+	const time = Date.parse(bundled.observedAt) + 1000;
+	const first = { role: "first_frame", url: "https://frames.example.com/one" };
+	const last = { role: "last_frame", url: "https://frames.example.com/two" };
+	for (const [operation, frames] of [
+		["first-frame-to-video", [first]],
+		["first-and-last-frame-to-video", [first, last]],
+	] as const) {
+		const priced = { ...row, key: { ...row.key, operation } };
+		for (const resolution of ["480p", "720p"]) {
+			const body = { model, resolution, prompt: "Animate", image_with_roles: frames };
+			expect(estimateDerivedPrice(feed, priced, body, time)).toMatchObject({
+				status: "unknown",
+				reason: "token-usage-unknown",
+				advertisedUnitRate: { usd: "1.88806" },
+			});
+			for (const invalid of [[], [last], [last, first], [first, first]]) {
+				expect(
+					estimateDerivedPrice(feed, priced, { ...body, image_with_roles: invalid }, time),
+				).toMatchObject({ reason: "unsupported-input" });
+			}
+			expect(
+				estimateDerivedPrice(feed, priced, { ...body, video_with_roles: [last] }, time),
+			).toMatchObject({ reason: "unsupported-input" });
+		}
+	}
 });
 
 const image: PriceInput = {

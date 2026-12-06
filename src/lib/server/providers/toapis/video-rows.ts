@@ -3,6 +3,7 @@ import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import { rectangular } from "../../../shared/video-studio/cells";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
 const page = {
@@ -10,8 +11,7 @@ const page = {
 	sha256: "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
 };
 
-const mini = {
-	...toapisVideoRows[0],
+const miniContract = {
 	page,
 	accountRegion: true,
 	save: { seconds: 15, basis: "provider", quote: "4-15 seconds" },
@@ -22,13 +22,44 @@ const mini = {
 	formats: ["mp4"],
 	rateKey: "seedance-2-mini",
 	basis: page.sha256,
-} satisfies Omit<VideoQueueRow, "contract">;
+} as const;
 
-const row: VideoQueueRow = {
-	...mini,
-	contract: createHash("sha256").update(canonicalJson(mini)).digest("hex"),
-};
+// Each image role is explicit on the pinned page. The shared rows hold their order and choices.
+const roleQuotes = {
+	start: "`first_frame` for first-frame image-to-video",
+	end: "`first_frame` + `last_frame` for first-last-frame video generation",
+} as const;
+
+// Every offered ratio works at both tiers. The composer needs only its two enum lists;
+// coverage and the signed contract enumerate their cells here.
+const miniFields = toapisVideoRows[0].fields;
+const miniFrameCells = rectangular({
+	aspect_ratio: miniFields[2].values,
+	resolution: miniFields[1].values,
+});
+
+const rows: readonly VideoQueueRow[] = toapisVideoRows.map((composer) => {
+	const descriptor: Omit<VideoQueueRow, "contract"> =
+		"frames" in composer
+			? {
+					...composer,
+					...miniContract,
+					cells: miniFrameCells,
+					following: true,
+					frames: composer.frames.map(({ role }, index) => ({
+						role,
+						wire: "image_with_roles",
+						index,
+						quote: roleQuotes[role],
+					})),
+				}
+			: { ...composer, ...miniContract };
+	return {
+		...descriptor,
+		contract: createHash("sha256").update(canonicalJson(descriptor)).digest("hex"),
+	};
+});
 
 export function toapisVideoQueueRowFor(key: QueueKey): VideoQueueRow | undefined {
-	return sameQueueKey(key, row.key) ? row : undefined;
+	return rows.find((row) => sameQueueKey(key, row.key));
 }

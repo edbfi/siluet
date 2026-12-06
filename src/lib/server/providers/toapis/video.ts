@@ -192,8 +192,9 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 						? result.progress
 						: null,
 				billing: videoBilling(result.billing),
-				// Only an allowlisted reason on a verified failure is kept; messages and codes are dropped.
+				// The Seedance 2.5 guide documents this optional reason; Mini does not.
 				failureReason:
+					expectedModel === seedanceOperation.key.model &&
 					state === "failed" &&
 					isRecord(result.error) &&
 					result.error.reason === "reference_media_unreadable"

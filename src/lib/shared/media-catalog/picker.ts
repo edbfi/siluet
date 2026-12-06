@@ -51,14 +51,23 @@ export function pickerGroups(rows: readonly ReviewOnlyRow[]) {
 }
 
 const groups = pickerGroups(pickerRows);
-const toapisVideoChoices: readonly ReviewOnlyRow[] = toapisVideoRows.map(({ key }) => ({
-	provider: "toapis",
-	model: key.model,
-	media: "video",
-	operations: [key.operation],
-	queue: [key.operation],
-	reason: "",
-}));
+const toapisVideoChoices: ReviewOnlyRow[] = [];
+for (const { key } of toapisVideoRows) {
+	const existing = toapisVideoChoices.find((row) => row.model === key.model);
+	if (existing) {
+		existing.operations.push(key.operation);
+	} else {
+		const operations: string[] = [key.operation];
+		toapisVideoChoices.push({
+			provider: "toapis",
+			model: key.model,
+			media: "video",
+			operations,
+			queue: operations,
+			reason: "",
+		});
+	}
+}
 /** Derived image rows with any operation that can Queue: text-to-image, edit or both. */
 export const queueImageRows = groups.queueImageRows;
 export const reviewOnlyImageRows = groups.reviewOnlyImageRows;

@@ -246,11 +246,12 @@ export function estimateToapis(
 			maxAttempts,
 		);
 	}
-	// The standard Mini row is text-to-video. Global and media-input rows need their own evidence.
+	// Standard Mini text and keyframes use the tier without video input.
 	if (
 		isMini &&
-		(operation !== "generate" ||
-			sourceCount !== 0 ||
+		((operation === "generate"
+			? sourceCount !== 0
+			: operation !== "animate" && operation !== "interpolate") ||
 			(options.resolution !== "480p" && options.resolution !== "720p"))
 	)
 		return unknown("unsupported-input");

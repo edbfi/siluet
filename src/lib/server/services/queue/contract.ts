@@ -9,7 +9,11 @@ import {
 	validSources,
 } from "../../../shared/image-studio/references";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
-import type { FrameRole } from "../../../shared/media-catalog/frame-roles";
+import {
+	type FrameRole,
+	isFrameOperation,
+	operationRoles,
+} from "../../../shared/media-catalog/frame-roles";
 import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 
@@ -119,7 +123,8 @@ export function videoJobContract(
 
 /**
  * A reviewed ToAPIs video claim retains the contract facts required after a catalog re-pin.
- * Save's duration remains in the job's save_seconds column.
+ * The operation supplies the roles without retaining frame URLs. Save's duration remains in
+ * the job's save_seconds column.
  */
 export function toapisVideoJobContract(
 	operationKey: OperationKey & {
@@ -131,6 +136,7 @@ export function toapisVideoJobContract(
 	sentFormat?: "mp4",
 ) {
 	const { provider, model, route, operation } = operationKey;
+	const frames = isFrameOperation(operation) ? operationRoles[operation] : undefined;
 	return JSON.stringify({
 		v: 1,
 		operationKey: { provider, model, route, operation },
@@ -140,6 +146,7 @@ export function toapisVideoJobContract(
 		statusRoute: toapisVideoStatusRoute,
 		result: { envelope: toapisVideoAdapter, responseModel: model },
 		formats: { sent: sentFormat ?? null, expected: "video/mp4" },
+		...(frames && { frames }),
 	});
 }
 
@@ -203,8 +210,19 @@ type StoredContract = {
 	statusRoute?: unknown;
 	result?: { envelope?: unknown; responseModel?: unknown };
 	formats?: { sent?: unknown; expected?: unknown };
+	frames?: unknown;
 };
 type JobOperation = { model: string; operation: string | null };
+
+function matchesToapisFrames(operation: string, stored: unknown) {
+	if (!isFrameOperation(operation)) return stored === undefined;
+	const roles = operationRoles[operation];
+	return (
+		Array.isArray(stored) &&
+		stored.length === roles.length &&
+		roles.every((role, index) => stored[index] === role)
+	);
+}
 
 function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 	const key = contract.operationKey;
@@ -215,6 +233,7 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 		key.model === job.model &&
 		typeof key.operation === "string" &&
 		key.operation === job.operation &&
+		matchesToapisFrames(key.operation, contract.frames) &&
 		typeof contract.revision === "string" &&
 		contract.revision.trim().length > 0 &&
 		typeof contract.rowDigest === "string" &&

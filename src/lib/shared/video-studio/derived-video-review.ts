@@ -14,6 +14,7 @@ import {
 import { labelFrameLimits } from "./frame-limits";
 import { statedShape } from "./frame-shape";
 import { cellVerdict } from "./frames";
+import { keyframeDisclosures } from "./keyframes";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
 
@@ -79,6 +80,20 @@ export function framingStatement(
 		? "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape."
 		: "Framing follows the starting frame.";
 	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
+}
+
+// The Mini API reference lists the same image limits for both roles. See the page and digest
+// bound by providers/toapis/video-rows.ts.
+const miniFrameRouting = [
+	keyframeDisclosures[0],
+	keyframeDisclosures[1],
+	"ToAPIs offers an optional verified likeness group for frames depicting real people. Siluet omits it, and portrait acceptance without it is unknown.",
+	"ToAPIs keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
+].join(" ");
+
+function miniFrameStatement(input?: Readonly<Record<string, unknown>>) {
+	const tier = input?.resolution;
+	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. Siluet never opens frame links to check those properties. ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. At ${tier}, Siluet expects a starting frame within that shape range to produce a clip that fits Gallery's limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. Gallery checks the completed MP4. A larger billable clip stays with ToAPIs.`;
 }
 
 /** A model's own words on references Siluet cannot check (G8b). */
@@ -148,8 +163,9 @@ export function derivedVideoWording(
 	if (row.key.provider === "toapis") {
 		return {
 			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,
-			routing:
-				"The prompt is sent to ToAPIs for one potentially billable submission. ToAPIs may send it to upstream processors and keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
+			routing: row.frames
+				? miniFrameRouting
+				: "The prompt is sent to ToAPIs for one potentially billable submission. ToAPIs may send it to upstream processors and keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
 			d4: [
 				...(d4Wording("toapis", row.d4) ?? []),
 				...(row.accountRegion ? [seedreamEligibilityNote] : []),
@@ -157,7 +173,7 @@ export function derivedVideoWording(
 			save: saveDisclosure({ save: row.save ?? null }),
 			output: "ToAPIs returns one video. Gallery saves the verified MP4.",
 			access: toapisAccessNote,
-			framing: null,
+			framing: row.frames ? miniFrameStatement(input) : null,
 			references: null,
 			price: row.unpriced ?? null,
 		};

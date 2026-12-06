@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	contractFrames,
 	contractReader,
 	contractShared,
 	contractSources,
@@ -147,4 +148,30 @@ test("a ToAPIs video contract reads only its exact stored operation and adapter"
 			contractReader(JSON.stringify({ ...stored, ...change }), "video", "toapis", operationKey),
 		).toBe("held");
 	}
+});
+
+test.each([
+	["first-frame-to-video", ["start"]],
+	["first-and-last-frame-to-video", ["start", "end"]],
+] as const)("a ToAPIs %s contract retains only its ordered frame roles", (operation, roles) => {
+	const key = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation,
+	} as const;
+	const contract = toapisVideoJobContract(key, "a".repeat(64), "reviewed-video-revision");
+	expect(contractFrames(contract)).toEqual([...roles]);
+	expect(contractReader(contract, "video", "toapis", key)).toBe("current");
+	const stored = JSON.parse(contract);
+	for (const frames of [
+		undefined,
+		[],
+		["end", "start"],
+		["start", "start"],
+		["https://example.com"],
+	])
+		expect(contractReader(JSON.stringify({ ...stored, frames }), "video", "toapis", key)).toBe(
+			"held",
+		);
 });

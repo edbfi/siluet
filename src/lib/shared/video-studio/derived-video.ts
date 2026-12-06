@@ -5,11 +5,13 @@
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
+import type { FrameRole } from "../media-catalog/frame-roles";
 import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
 import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
+import { duplicateFrames, frameLabels, frameUrlProblem } from "./keyframes";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
@@ -42,6 +44,7 @@ export type DerivedVideoValidation =
 const draftKeys = ["model", "operation", "prompt", "options"];
 const frameDraftKeys = [...draftKeys, "frames"];
 const referenceDraftKeys = [...draftKeys, "references"];
+const toapisFrameRole = { start: "first_frame", end: "last_frame" } as const;
 
 const plain = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" &&
@@ -85,6 +88,13 @@ export function createDerivedVideoDraft(
 
 /** The error key of one frame slot's value, as the composer shows it beside the field. */
 export const frameErrorKey = (role: string) => `frame-${role}`;
+
+function toapisFrameProblem(role: FrameRole, url: string) {
+	const wireRole = toapisFrameRole[role];
+	const problem = frameUrlProblem(wireRole, url);
+	if (problem) return problem;
+	return /^https:\/\//i.test(url) ? null : `${frameLabels[wireRole]} requires a public HTTPS URL.`;
+}
 
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
@@ -182,14 +192,24 @@ export function validateDerivedVideoDraft(
 		if (
 			!Array.isArray(given) ||
 			given.length !== row.frames.length ||
-			!given.every((entry) => typeof entry === "string")
+			!row.frames.every((_, index) => typeof given[index] === "string")
 		)
 			return { ok: false, errors: { draft: "Enter this operation's frames again." } };
 		frames = given.map((entry: string) => entry.trim());
 		for (const [index, slot] of row.frames.entries()) {
-			const problem = poyoFrameProblem(slot.role, frames[index]);
+			const problem =
+				row.key.provider === "toapis"
+					? toapisFrameProblem(slot.role, frames[index])
+					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
 		}
+		if (
+			row.key.provider === "toapis" &&
+			frames.length === 2 &&
+			frames[0] === frames[1] &&
+			!errors[frameErrorKey("end")]
+		)
+			errors[frameErrorKey("end")] = duplicateFrames;
 	}
 	// A reference row's URLs, in the order sent: trimmed and sent exactly, never opened (G8b). The
 	// row offers its own documented maximum, so H3 Max refuses a tenth.
@@ -251,14 +271,27 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 	};
 }
 
-/** The reviewed text-to-video fields sent to ToAPIs' unified video route. */
+/** The reviewed fields sent to ToAPIs' unified video route. */
 export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
 	const options = Object.fromEntries(
 		row.fields
 			.filter(({ wire }) => Object.hasOwn(draft.options, wire))
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
-	return { ...options, ...row.fixed, model: row.key.model, prompt: draft.prompt };
+	const frames = draft.frames;
+	return {
+		...options,
+		...row.fixed,
+		model: row.key.model,
+		prompt: draft.prompt,
+		...(row.frames &&
+			frames && {
+				image_with_roles: row.frames.map(({ role }, i) => ({
+					role: toapisFrameRole[role],
+					url: frames[i],
+				})),
+			}),
+	};
 }
 
 /** A frame value as the composer shows it: an explicit `W*H` aspect ratio is a frame. */

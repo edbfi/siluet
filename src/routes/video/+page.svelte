@@ -198,6 +198,7 @@ const offeredTiers = (row: VideoComposerRow) => [
 	),
 ];
 const frameRoleNames = (row: VideoComposerRow) => row.frames?.map(({ role }) => role) ?? [];
+const miniFrameHint = "Public HTTPS image URL, up to 2,048 UTF-8 bytes. Siluet never opens it.";
 const operationNames: Record<VideoQueueOperation, string> = {
 	"text-to-video": "Text to video",
 	"first-frame-to-video": "Animate a still",
@@ -235,6 +236,7 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
+const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
 const modes = $derived(
@@ -943,11 +945,15 @@ const frame = css({
 								bind:files={derivedFrameFiles}
 								errors={derivedFrameErrors}
 								labels={poyoFrameLabels}
-								hints={{ start: poyoFrameHint, end: poyoFrameHint }}
-								note={poyoFrameNote(derivedRow)}
+								hints={derivedToapisFrames
+									? { start: miniFrameHint, end: miniFrameHint }
+									: { start: poyoFrameHint, end: poyoFrameHint }}
+								note={derivedToapisFrames
+									? "ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape."
+									: poyoFrameNote(derivedRow)}
 								copies={frameCopies}
 								local={!!derivedRow.localFrames}
-								limitNote={frameLimitNote(derivedRow.key.model)}
+								limitNote={derivedRow.localFrames ? frameLimitNote(derivedRow.key.model) : ""}
 							/>
 						{/if}
 						{#if derivedRow.references}
@@ -1206,7 +1212,7 @@ const frame = css({
 									? "I accept the estimate, routing terms and Gallery Save limitations."
 									: editing
 										? editAcceptance
-										: roles.length
+										: roles.length || derivedToapisFrames
 											? keyframeAcceptance
 											: "I accept the unknown charge, routing terms and Gallery Save limitations."}</label
 					>

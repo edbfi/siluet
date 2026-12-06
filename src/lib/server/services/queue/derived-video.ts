@@ -156,7 +156,7 @@ export function parseDerivedVideoRequest(
 				isVideoQueueOperation(key.operation)) ||
 			(key.provider === "toapis" &&
 				key.route === "POST /v1/videos/generations" &&
-				key.operation === "text-to-video")
+				(key.operation === "text-to-video" || framed))
 		) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
@@ -230,16 +230,22 @@ function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
 		const resolved = resolveDerivedVideo(live, rows);
 		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };
 	}
-	if (live.key.route !== "POST /v1/videos/generations" || live.key.operation !== "text-to-video")
-		return null;
+	if (live.key.route !== "POST /v1/videos/generations") return null;
 	// This curated ToAPIs row is itself the reviewed schema. The same strict draft validation
-	// checks each field, its domain, and the absence of media and extra fields on the text row.
+	// checks each field, its domain, and the row's exact frame slots.
 	const row = rows.row(live.key);
 	if (!row || !sameQueueKey(row.key, live.key)) return null;
 	const validated = validateDerivedVideoDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const body = buildToapisDerivedVideoBody(row, validated.draft);
-	return { row, body, provider: "toapis" as const, input: body, frames: [], references: [] };
+	return {
+		row,
+		body,
+		provider: "toapis" as const,
+		input: body,
+		frames: validated.draft.frames ?? [],
+		references: [],
+	};
 }
 
 type ResolvedVideo = NonNullable<ReturnType<typeof resolveQueueVideo>>;
@@ -415,6 +421,7 @@ export async function createDerivedVideoQueue(
 				? accessLine(evidence.access, row.key.model, evidence.skipped)
 				: null;
 		const id = crypto.randomUUID();
+		const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
 		return {
 			token: [id, digest, signature(id, digest, owner, live)].join("."),
 			quote,
@@ -430,9 +437,15 @@ export async function createDerivedVideoQueue(
 					: {
 							...body,
 							prompt: redactPrompt(body.prompt),
+							...(body.image_with_roles && {
+								image_with_roles: body.image_with_roles.map(({ role }, i) => ({
+									role,
+									url: frameLabels[i],
+								})),
+							}),
 							client_business_id: "[Siluet assigns a correlation ID at Queue]",
 						},
-			frames: poyoFrameLabelsFor(row.frames ?? [], frames),
+			frames: frameLabels,
 			...(row.references && { references: poyoReferenceLabelsFor(references) }),
 		};
 	}
