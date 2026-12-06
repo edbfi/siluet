@@ -80,11 +80,16 @@ test("Mini limits trimmed frame URLs by UTF-8 bytes and requires distinct public
 			frames,
 		});
 	expect(check([start, `  ${atLimit}  `]).ok).toBe(true);
+	for (const url of [`${atLimit}x`, `  ${start}  `]) expect(check([start, url]).ok).toBe(false);
 	for (const url of [
-		`${atLimit}x`,
-		`  ${start}  `,
+		"invalid link",
+		"http://frames.example.com/end.png",
 		"https://127.0.0.1/frame.png",
 		"https://user:secret@frames.example.com/frame.png",
-	])
-		expect(check([start, url]).ok).toBe(false);
+	]) {
+		expect(check([start, url])).toMatchObject({
+			ok: false,
+			errors: { "frame-end": "Ending frame requires a public HTTPS URL without credentials." },
+		});
+	}
 });

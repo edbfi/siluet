@@ -5,13 +5,12 @@
 // prompt limit. The server then re-validates the body against both pinned schemas.
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
-import type { FrameRole } from "../media-catalog/frame-roles";
 import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
 import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
-import { duplicateFrames, frameLabels, frameUrlProblem } from "./keyframes";
+import { duplicateFrames, frameUrlProblem } from "./keyframes";
 import { frameInput, poyoFrameProblem } from "./poyo-frames";
 import { poyoReferenceProblem, referenceErrorKey } from "./poyo-references";
 import type { PoyoVideoBody } from "./poyo-video";
@@ -88,13 +87,6 @@ export function createDerivedVideoDraft(
 
 /** The error key of one frame slot's value, as the composer shows it beside the field. */
 export const frameErrorKey = (role: string) => `frame-${role}`;
-
-function toapisFrameProblem(role: FrameRole, url: string) {
-	const wireRole = toapisFrameRole[role];
-	const problem = frameUrlProblem(wireRole, url);
-	if (problem) return problem;
-	return /^https:\/\//i.test(url) ? null : `${frameLabels[wireRole]} requires a public HTTPS URL.`;
-}
 
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
@@ -199,7 +191,7 @@ export function validateDerivedVideoDraft(
 		for (const [index, slot] of row.frames.entries()) {
 			const problem =
 				row.key.provider === "toapis"
-					? toapisFrameProblem(slot.role, frames[index])
+					? frameUrlProblem(toapisFrameRole[slot.role], frames[index], "https")
 					: poyoFrameProblem(slot.role, frames[index]);
 			if (problem) errors[frameErrorKey(slot.role)] = problem;
 		}
