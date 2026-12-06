@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import type { ToapisPricingFeed } from "../../../../src/lib/shared/pricing/toapis-feed.ts";
 import { bestEffortGuides } from "./catalog.ts";
+import { readGuide } from "./guide.ts";
 import {
 	conversionPage,
 	conversionUrl,
@@ -34,13 +36,14 @@ const collectToapisPricing = async (...args: Parameters<typeof collectFeed>) =>
 const imageUrl = guideUrl("doubao-seedream-5-5");
 const videoUrl = guideUrl("seedance-2-5");
 test("the archived Mini pricing page has the pinned digest and collector contract", async () => {
-	const html = await readFile(new URL("./evidence/seedance-2-mini.html", import.meta.url));
+	const archive = await readFile(new URL("./evidence/seedance-2-mini.html.gz", import.meta.url));
+	const html = gunzipSync(archive);
 	expect(createHash("sha256").update(html).digest("hex")).toBe(
 		"96164c3ab199496c3a37ddce43c52f328e53d40870b7de2bea17d20b76917b37",
 	);
 	const spec = bestEffortGuides.find(({ model }) => model === "seedance-2-mini");
 	if (!spec) throw new Error("Missing Mini pricing spec.");
-	const parsed = (await import("./guide.ts")).readGuide(html.toString(), spec);
+	const parsed = readGuide(html.toString(), spec);
 	expect(parsed.rates).toEqual([
 		{ tier: { has_video_input: "false", resolution: "480p" }, usd: "1.88806" },
 		{ tier: { has_video_input: "false", resolution: "720p" }, usd: "1.88806" },
