@@ -6,6 +6,7 @@ import { test } from "./studio-test";
 
 const entry = new URL("../../design/workspace/workspace.html", import.meta.url).href;
 test.beforeAll(() => {
+	if (process.env.SILUET_WORKSPACE_PREPARED === "1") return;
 	execFileSync(
 		"bun",
 		[fileURLToPath(new URL("../../design/workspace/export.js", import.meta.url))],

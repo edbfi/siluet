@@ -86,13 +86,15 @@ export function padPng(png: Buffer, size: number) {
 	const ihdrEnd = 8 + 8 + png.readUInt32BE(8) + 4;
 	const padding = size - png.length - 12;
 	if (padding < 0) throw new Error("The PNG is already larger than the padded size.");
-	const data = Buffer.alloc(padding, 0x53);
-	const chunk = Buffer.alloc(12 + data.length);
-	chunk.writeUInt32BE(data.length, 0);
-	chunk.write("siLu", 4, "latin1");
-	data.copy(chunk, 8);
-	chunk.writeUInt32BE(crc32(chunk.subarray(4, 8 + data.length)), 8 + data.length);
-	return Buffer.concat([png.subarray(0, ihdrEnd), chunk, png.subarray(ihdrEnd)]);
+	const crcOffset = ihdrEnd + 8 + padding;
+	const result = Buffer.alloc(size);
+	png.copy(result, 0, 0, ihdrEnd);
+	result.writeUInt32BE(padding, ihdrEnd);
+	result.write("siLu", ihdrEnd + 4, "latin1");
+	result.fill(0x53, ihdrEnd + 8, crcOffset);
+	result.writeUInt32BE(crc32(result.subarray(ihdrEnd + 4, crcOffset)), crcOffset);
+	png.copy(result, crcOffset + 4, ihdrEnd);
+	return result;
 }
 
 type Spec = {
