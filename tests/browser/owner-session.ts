@@ -242,10 +242,8 @@ export async function claimOwner(
 ) {
 	const origin = studio.origin.origin;
 	await expect.poll(studio.token).not.toBe("");
-	if (new URL(page.url()).origin !== origin) {
-		await page.goto(`${origin}/setup`);
-		await page.waitForLoadState("networkidle");
-	}
+	// The setup document provides the installation ID for the signed claim.
+	if (new URL(page.url()).origin !== origin) await page.goto(`${origin}/setup`);
 	const claimed = await rotate(page, "claim", { token: studio.token(), username, password });
 	expect(claimed.status).toBe(200);
 	return claimed.body as Issued;
