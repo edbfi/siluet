@@ -362,15 +362,19 @@ export function summarizeJob(
 	const note =
 		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
 	let message = note ? statusNotes[note] : null;
-	if (job.rejection)
+	const referenceCount = video ? contractReferences(job.contract) : undefined;
+	if (job.rejection === "media-input") {
+		const kind = mediaKind(job, video);
+		if (job.provider === "poyo" && kind === "frame") message = poyoFrameRejection(job);
+		else if (kind === "mini-video" && (referenceCount ?? 0) > 1)
+			message =
+				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.";
+		else message = mediaRejections[kind];
+	} else if (job.rejection)
 		message =
-			job.rejection === "media-input"
-				? job.provider === "poyo" && mediaKind(job, video) === "frame"
-					? poyoFrameRejection(job)
-					: mediaRejections[mediaKind(job, video)]
-				: job.provider === "toapis" && video && job.rejection === "authorization"
-					? "ToAPIs denied this submission."
-					: rejections[job.rejection];
+			job.provider === "toapis" && video && job.rejection === "authorization"
+				? "ToAPIs denied this submission."
+				: rejections[job.rejection];
 	if (video && note === "unknown-status")
 		message = "Task identity or status could not be verified. Check provider history.";
 	if (video && note === "result-unavailable")
@@ -439,14 +443,13 @@ export function summarizeJob(
 				frames: contractFrames(job.contract)?.map((role) => poyoFrameLabels[role]),
 			}),
 		// A reference job's references by position; their links never return (G8b).
-		...(video &&
-			contractReferences(job.contract) && {
-				references: Array.from({ length: contractReferences(job.contract) ?? 0 }, (_, index) =>
-					referenceKind
-						? seedanceReferenceLabel(referenceKind, index + 1)
-						: poyoReferenceLabel(index + 1),
-				),
-			}),
+		...(referenceCount && {
+			references: Array.from({ length: referenceCount }, (_, index) =>
+				referenceKind
+					? seedanceReferenceLabel(referenceKind, index + 1, referenceCount)
+					: poyoReferenceLabel(index + 1),
+			),
+		}),
 		...(job.file_phase && {
 			filePhase: job.file_phase,
 			file: {

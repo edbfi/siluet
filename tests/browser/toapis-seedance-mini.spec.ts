@@ -1,5 +1,7 @@
 import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
+import { openInstallation } from "../../src/lib/server/db/installation";
 import { keyframeAcceptance } from "../../src/lib/shared/video-studio/keyframes";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -25,6 +27,26 @@ const imageReferences = [
 const videoReferences = [
 	{ url: `https://${frameHost}/clock.mp4?sig=private-video#clip`, role: "reference_video" },
 ] as const;
+const threeVideoReferences = [
+	{
+		url: "https://mini-first.example.com/private-jetty.mp4?sig=first-signed-token#first-position",
+		role: "reference_video",
+	},
+	{
+		url: "https://mini-second.example.net/private-cove.mov?sig=second-signed-token#second-position",
+		role: "reference_video",
+	},
+	{
+		url: "https://mini-third.example.org/private-bay.mp4?sig=third-signed-token#third-position",
+		role: "reference_video",
+	},
+] as const;
+const singleVideoHint = "Refer to the video as video 1 in your prompt.";
+const multipleVideoHint = "The ToAPIs guide gives ‘video 1’ as a prompt example.";
+const multipleVideoAcceptance =
+	"I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.";
+const videoUrlError =
+	"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.";
 const modes = [
 	{ operation: "text-to-video", label: "Text to video", frames: [] },
 	{ operation: "first-frame-to-video", label: "Animate a still", frames: frames.slice(0, 1) },
@@ -38,21 +60,111 @@ const modes = [
 	},
 	{
 		operation: "video-reference-to-video",
-		label: "Guide with a reference video",
+		label: "Guide with reference videos",
 		frames: [],
 		references: videoReferences,
 		wire: "video_with_roles",
 	},
 ] as const;
 
-type Mode = (typeof modes)[number];
+const multiVideoMode = { ...modes[4], references: threeVideoReferences } as const;
+type Mode = (typeof modes)[number] | typeof multiVideoMode;
 
-async function miniJourney(page: Page, mode: Mode) {
-	const references = "references" in mode ? mode.references : [];
+async function reviewRequest(page: Page) {
+	const reviewing = page.waitForResponse(
+		(response) => new URL(response.url()).pathname === "/video/review",
+	);
+	await page.getByRole("button", { name: "Review request" }).click();
+	const review = await reviewing;
+	expect(review.ok()).toBe(true);
+	return review;
+}
+
+async function enterThreeVideoReferences(page: Page) {
+	const add = page.getByRole("button", { name: "Add a reference video", exact: true });
+	await add.press("Enter");
+	const group = page.getByRole("group", { name: "Video references", exact: true });
+	const slot = (number: number) =>
+		group.getByRole("textbox", { name: `Video reference ${number}`, exact: true });
+	await expect(slot(2)).toBeFocused();
+	await group.getByRole("button", { name: "Remove video reference 2", exact: true }).press("Enter");
+	await expect(page.getByRole("textbox", { name: "Video reference", exact: true })).toBeFocused();
+	await add.press("Enter");
+	await expect(slot(2)).toBeFocused();
+	await add.press("Enter");
+	await expect(slot(3)).toBeFocused();
+	await expect(add).toHaveCount(0);
+	await expect(group.getByRole("textbox")).toHaveCount(3);
+	await slot(3).fill(` ${threeVideoReferences[2].url} `);
+	// A blank or malformed middle slot keeps its index and blocks Review.
+	const review = page.getByRole("button", { name: "Review request" });
+	await expect(slot(2)).toHaveValue("");
+	await expect(slot(2)).toHaveAttribute("aria-invalid", "true");
+	await expect(slot(2)).toHaveAccessibleDescription(new RegExp(videoUrlError));
+	await expect(group).toHaveAccessibleDescription(/Add 1 to 3 public video links/);
+	await expect(review).toBeDisabled();
+	await slot(2).fill(threeVideoReferences[1].url.replace("https:", "ftp:"));
+	await expect(slot(2)).toHaveAccessibleDescription(new RegExp(videoUrlError));
+	await expect(review).toBeDisabled();
+	await slot(2).fill(` ${threeVideoReferences[1].url} `);
+	await expect(slot(2)).not.toHaveAttribute("aria-invalid", "true");
+	await expect(page.getByText(multipleVideoHint, { exact: true })).toHaveCount(1);
+	await expect(page.getByText(singleVideoHint, { exact: true })).toHaveCount(0);
+
+	await reviewRequest(page);
+	const acceptance = page.getByRole("checkbox", { name: multipleVideoAcceptance, exact: true });
+	await acceptance.check();
+	const queue = page.getByRole("button", { name: "Queue 1 request" });
+	await expect(queue).toBeEnabled();
+	await group
+		.getByRole("button", { name: "Move up video reference 2", exact: true })
+		.press("Enter");
+	await expect(group.getByRole("status")).toHaveText("Video reference 2 moved to position 1 of 3.");
+	await expect(
+		group.getByRole("button", { name: "Move down video reference 1", exact: true }),
+	).toBeFocused();
+	await expect(slot(1)).toHaveValue(` ${threeVideoReferences[1].url} `);
+	await expect(slot(2)).toHaveValue(` ${threeVideoReferences[0].url} `);
+	await expect(slot(3)).toHaveValue(` ${threeVideoReferences[2].url} `);
+	await expect(queue).toHaveCount(0);
+}
+
+function expectPrivate(markers: readonly string[], ...surfaces: string[]) {
+	for (const surface of surfaces) {
+		for (const marker of markers) expect(surface).not.toContain(marker);
+	}
+}
+
+async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" = "saved") {
+	const enteredReferences = "references" in mode ? mode.references : [];
 	const videoReference = mode.operation === "video-reference-to-video";
+	const multipleVideos = videoReference && enteredReferences.length > 1;
+	const references = multipleVideos
+		? [threeVideoReferences[1], threeVideoReferences[0], threeVideoReferences[2]]
+		: enteredReferences;
+	const referenceUrls = references.map(({ url }) => new URL(url));
+	const linkMarkers = referenceUrls.flatMap(({ pathname, searchParams, hash }) =>
+		[pathname.slice(1), searchParams.get("sig") ?? "", hash.slice(1)].filter(Boolean),
+	);
+	const referenceHosts = referenceUrls.map(({ hostname }) => hostname);
+	const privateMarkers = [...referenceHosts, ...linkMarkers];
+	if (outcome === "failed")
+		privateMarkers.push(
+			"mini_fixture_asset_failure",
+			"reference_media_unreadable",
+			"Asset review echoed",
+		);
+	const browserDiagnostics: string[] = [];
+	if (multipleVideos) {
+		page.on("console", (message) => browserDiagnostics.push(message.text()));
+		page.on("pageerror", (error) => browserDiagnostics.push(error.message));
+	}
 	const rate = videoReference ? "3.14159" : "1.88806";
-	const referenceLabel = (index: number) =>
-		videoReference ? "Video reference" : `Reference image ${index + 1}`;
+	const referenceLabels = references.map((_, index) =>
+		videoReference
+			? `Video reference${multipleVideos ? ` ${index + 1}` : ""}`
+			: `Reference image ${index + 1}`,
+	);
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
 	const pricingFeed = toapisFeed({
@@ -84,39 +196,73 @@ async function miniJourney(page: Page, mode: Mode) {
 		resolution: "720p",
 		aspect_ratio: "16:9",
 	};
-	const fixture = startProviderFixtures(
-		seedanceProvider(
-			bytes,
-			async (request) => {
-				const body = await request.json();
-				expect(body).toEqual({
-					model,
-					...draft,
-					client_business_id: expect.stringMatching(
-						/^siluet-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-					),
-					generate_audio: true,
-					disable_nsfw: false,
-					return_last_frame: false,
-					...(mode.frames.length && { image_with_roles: mode.frames }),
-					...("wire" in mode && { [mode.wire]: references }),
-				});
-				return body.client_business_id;
-			},
-			model,
-		),
+	const provider = seedanceProvider(
+		bytes,
+		async (request) => {
+			const body = await request.json();
+			expect(body).toEqual({
+				model,
+				...draft,
+				client_business_id: expect.stringMatching(
+					/^siluet-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+				),
+				generate_audio: true,
+				disable_nsfw: false,
+				return_last_frame: false,
+				...(mode.frames.length && { image_with_roles: mode.frames }),
+				...("wire" in mode && { [mode.wire]: references }),
+			});
+			return body.client_business_id;
+		},
+		model,
 	);
+	const fixture = startProviderFixtures((request, path) => {
+		if (outcome === "failed" && path === "/toapis/video-status/clip_1")
+			return Response.json({
+				object: "generation.task",
+				id: "clip_1",
+				model,
+				status: "failed",
+				error: {
+					code: "mini_fixture_asset_failure",
+					reason: "reference_media_unreadable",
+					message: `Asset review echoed ${references.map(({ url }) => url).join(" ")}`,
+				},
+				billing: { status: "pending" },
+			});
+		return provider(request, path);
+	});
 	const env = {
 		...fixture.env,
 		XDG_CACHE_HOME: cacheHome,
 		SILUET_TEST_PROVIDER_TIME: String(fixtureTime),
 	};
 	const submissions = () => fixture.requests.filter(({ path }) => path === "/toapis/video-submit");
-	const frameReads: string[] = [];
-	await page.route(`https://${frameHost}/**`, (route) => {
-		frameReads.push(route.request().url());
-		return route.abort();
-	});
+	const sourceHosts = new Set([frameHost, ...referenceHosts]);
+	const browserReads: string[] = [];
+	await page.route(
+		(url) => sourceHosts.has(url.hostname),
+		(route) => {
+			browserReads.push(route.request().url());
+			return route.abort();
+		},
+	);
+	const expectNoSourceTraffic = () => {
+		expect(browserReads).toEqual([]);
+		expect(
+			fixture.requests.filter(
+				({ path }) => path === "/unexpected" || path.includes("upload") || path.startsWith("/dns/"),
+			),
+		).toEqual([]);
+	};
+	const expectPrivateJobs = async () => {
+		expectPrivate(
+			privateMarkers,
+			await page.content(),
+			browserDiagnostics.join("\n"),
+			await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+		);
+	};
 	let server: Awaited<ReturnType<typeof startStudio>> | undefined;
 	try {
 		await page.clock.setFixedTime(new Date(fixtureTime));
@@ -185,24 +331,29 @@ async function miniJourney(page: Page, mode: Mode) {
 			await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveCount(0);
 			await expect(page.getByLabel("Duration (seconds)")).toHaveValue("10");
 			await expect(page.getByRole("radio", { name: "adaptive", exact: true })).toHaveCount(0);
-			const first = references[0];
+			const first = enteredReferences[0];
 			if (!first) throw new Error("Missing reference fixture");
-			await page
-				.getByRole("textbox", { name: referenceLabel(0), exact: true })
-				.fill(first.url.replace("https:", videoReference ? "ftp:" : "http:"));
+			const firstSlot = page.getByRole("textbox", {
+				name: videoReference ? "Video reference" : "Reference image 1",
+				exact: true,
+			});
+			await firstSlot.fill(first.url.replace("https:", videoReference ? "ftp:" : "http:"));
 			await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
-			for (const [index, reference] of references.entries()) {
-				if (index) await page.getByRole("button", { name: "Add a reference image" }).click();
-				await page
-					.getByRole("textbox", { name: referenceLabel(index), exact: true })
-					.fill(` ${reference.url} `);
-			}
+			await firstSlot.fill(` ${first.url} `);
 			if (videoReference) {
-				await expect(page.getByRole("button", { name: /Add a reference/ })).toHaveCount(0);
-				await expect(page.getByText("Refer to the video as video 1 in your prompt.")).toHaveCount(
-					1,
-				);
+				await expect(
+					page.getByRole("button", { name: "Add a reference video", exact: true }),
+				).toBeVisible();
+				await expect(page.getByText(singleVideoHint, { exact: true })).toHaveCount(1);
+				if (multipleVideos) await enterThreeVideoReferences(page);
 			} else {
+				for (const [index, reference] of references.entries()) {
+					if (index === 0) continue;
+					await page.getByRole("button", { name: "Add a reference image" }).click();
+					await page
+						.getByRole("textbox", { name: referenceLabels[index], exact: true })
+						.fill(` ${reference.url} `);
+				}
 				await expect(page.getByText(/Refer to images as image 1/)).toHaveCount(1);
 			}
 		}
@@ -211,12 +362,7 @@ async function miniJourney(page: Page, mode: Mode) {
 		await page.getByRole("radio", { name: draft.aspect_ratio, exact: true }).check();
 		await expect(page.getByRole("checkbox", { name: "Generate audio" })).toBeChecked();
 
-		const reviewing = page.waitForResponse(
-			(response) => new URL(response.url()).pathname === "/video/review",
-		);
-		await page.getByRole("button", { name: "Review request" }).click();
-		const review = await reviewing;
-		expect(review.ok()).toBe(true);
+		const review = await reviewRequest(page);
 		const reply = await review.json();
 		const { token, blockers, quote } = reply;
 		if (mode.frames.length) {
@@ -229,12 +375,28 @@ async function miniJourney(page: Page, mode: Mode) {
 				expect(answer).not.toContain(secret);
 		}
 		if (references.length) {
-			expect(reply.references).toEqual(
-				references.map((_, index) => `${referenceLabel(index)} · ${frameHost}`),
+			const hostLabels = referenceLabels.map(
+				(label, index) => `${label} · ${referenceHosts[index]}`,
 			);
+			expect(reply.references).toEqual(hostLabels);
+			await expect(
+				page
+					.getByRole("region", { name: "Review", exact: true })
+					.getByRole("list", {
+						name: videoReference
+							? multipleVideos
+								? "Video references"
+								: "Video reference"
+							: "Reference images",
+						exact: true,
+					})
+					.getByRole("listitem"),
+			).toHaveText(hostLabels);
 			const answer = JSON.stringify(reply);
-			for (const { url } of references) expect(answer).not.toContain(new URL(url).pathname);
-			expect(answer).not.toContain("sig=private-");
+			const reviewMarkers = multipleVideos
+				? linkMarkers
+				: referenceUrls.flatMap(({ pathname, search }) => [pathname, search.slice(1)]);
+			expectPrivate(reviewMarkers, answer);
 		}
 		expect(token).toEqual(expect.any(String));
 		expect(blockers).toEqual([]);
@@ -272,7 +434,7 @@ async function miniJourney(page: Page, mode: Mode) {
 			await expect(page.getByText(/15 seconds.+1 second for container rounding/)).toBeVisible();
 		} else if (references.length) {
 			const preview = page.locator("pre").filter({ hasText: model });
-			await expect(preview).not.toContainText(frameHost);
+			for (const hostname of referenceHosts) await expect(preview).not.toContainText(hostname);
 			await expect(
 				page.getByRole("link", { name: "Seedance 2 API reference · 2026-12-06" }),
 			).toHaveAttribute(
@@ -284,25 +446,49 @@ async function miniJourney(page: Page, mode: Mode) {
 				await expect(
 					page.getByText(/ToAPIs does not document how it counts reference-video tokens/),
 				).toBeVisible();
-			await expect(preview).not.toContainText("private-");
-			for (const [index] of references.entries())
-				await expect(preview).toContainText(referenceLabel(index));
+			if (multipleVideos) {
+				const reviewPanel = page.getByRole("region", { name: "Review", exact: true });
+				await expect(
+					reviewPanel.getByText(
+						/Siluet sends the links in the displayed order\. ToAPIs does not specify how the model numbers them\./,
+					),
+				).toBeVisible();
+				await expect(
+					reviewPanel.getByText(
+						/recommends at most 15 seconds of combined reference duration\. Siluet does not enforce this recommendation\./,
+					),
+				).toBeVisible();
+				expectPrivate(linkMarkers, (await reviewPanel.textContent()) ?? "");
+			}
+			if (!("wire" in mode)) throw new Error("Missing reference wire.");
+			const hidden = referenceLabels.map((label, index) => ({
+				role: references[index].role,
+				url: `[${label} URL hidden]`,
+			}));
+			expect(reply.preview[mode.wire]).toEqual(hidden);
+			expect(JSON.parse((await preview.textContent()) ?? "{}")[mode.wire]).toEqual(hidden);
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 			const draftRequest = review.request().postDataJSON();
-			const changed = references.map((reference, index) =>
-				index === 0 ? reference.url.replace("sig=private-", "sig=changed-") : reference.url,
+			const links = references.map(({ url }) => url);
+			const changed = links.map((url, index) =>
+				index === 0 ? url.replace("sig=", "sig=changed-") : url,
 			);
-			const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
-				headers: { origin },
-				data: {
-					...draftRequest,
-					draft: { ...draftRequest.draft, references: changed },
-					token,
-					acceptUnknown: true,
-				},
-			});
-			expect(refused.status()).toBe(400);
-			expect(await refused.json()).toEqual({ error: "invalid" });
+			const mutations = [changed];
+			if (multipleVideos)
+				mutations.push([...links].reverse(), links.slice(1), [links[0], "", links[2]]);
+			for (const references of mutations) {
+				const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
+					headers: { origin },
+					data: {
+						...draftRequest,
+						draft: { ...draftRequest.draft, references },
+						token,
+						acceptUnknown: true,
+					},
+				});
+				expect(refused.status()).toBe(400);
+				expect(await refused.json()).toEqual({ error: "invalid" });
+			}
 			expect(submissions()).toHaveLength(0);
 		} else {
 			await expect(
@@ -314,7 +500,9 @@ async function miniJourney(page: Page, mode: Mode) {
 				name: mode.frames.length
 					? keyframeAcceptance
 					: videoReference
-						? "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
+						? multipleVideos
+							? multipleVideoAcceptance
+							: "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
 						: references.length
 							? "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits."
 							: "I accept the unknown charge, routing terms and Gallery Save limitations.",
@@ -331,11 +519,30 @@ async function miniJourney(page: Page, mode: Mode) {
 		expect(queued.ok()).toBe(true);
 		const request = queued.request().postDataJSON();
 		const { jobId } = await queued.json();
-		await expect(page).toHaveURL(`${origin}/jobs#job-${jobId}`);
-		await expect(page.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
-		await page.getByRole("link", { name: "Open saved video" }).click();
+		const jobs = `${origin}/jobs#job-${jobId}`;
+		const job = page.locator(`#job-${jobId}`);
+		await expect(page).toHaveURL(jobs);
+		await expect(
+			job.getByText(outcome === "saved" ? "Completed" : "Job failed", { exact: true }),
+		).toBeVisible({ timeout: 25_000 });
+		if (multipleVideos) {
+			await expect(job.getByText(referenceLabels.join(" · "), { exact: true })).toBeVisible();
+			await expectPrivateJobs();
+		}
 		const gallery = `${origin}/gallery/${jobId}`;
-		await expect(page).toHaveURL(gallery);
+		const openSaved = job.getByRole("link", { name: "Open saved video" });
+		if (outcome === "saved") {
+			await openSaved.click();
+			await expect(page).toHaveURL(gallery);
+		} else {
+			await expect(
+				job.getByText("The provider reported that the job failed.", { exact: true }),
+			).toBeVisible();
+			await expect(job.getByText("Pending", { exact: true })).toBeVisible();
+			await expect(job.getByText("Confirmed refund", { exact: true })).toHaveCount(0);
+			await expect(openSaved).toHaveCount(0);
+			expect(fixture.requests.filter(({ path }) => path === "/media/video")).toEqual([]);
+		}
 		expect(fixture.requests).toContainEqual({
 			path: "/toapis/video-status/clip_1",
 			method: "GET",
@@ -348,14 +555,31 @@ async function miniJourney(page: Page, mode: Mode) {
 		};
 		expect(submissions()).toEqual([expectedPost]);
 
-		const removal = await ownerRequest(page).post(`${settings}?/remove`, {
-			headers: { origin, "x-sveltekit-action": "true" },
-			form: { provider: "toapis" },
-		});
-		expect(removal.ok()).toBe(true);
-		expect((await removal.json()).type).toBe("success");
+		if (outcome === "saved") {
+			const removal = await ownerRequest(page).post(`${settings}?/remove`, {
+				headers: { origin, "x-sveltekit-action": "true" },
+				form: { provider: "toapis" },
+			});
+			expect(removal.ok()).toBe(true);
+			expect((await removal.json()).type).toBe("success");
+		}
 		const providerRequests = fixture.requests.length;
 		await server.stop();
+		const diagnostics = server.diagnostics();
+		server = undefined;
+		if (multipleVideos) {
+			const db = await openInstallation(directory);
+			try {
+				const rows = await db.use((tx) => tx.all(sql`SELECT * FROM image_job`));
+				expect(rows).toMatchObject([{ id: jobId }]);
+				expectPrivate(privateMarkers, diagnostics, JSON.stringify(rows));
+			} finally {
+				await db.close();
+			}
+		}
+		expectNoSourceTraffic();
+		if (outcome === "failed") return;
+
 		// Resume after the quoted rate expires. Restarting at the original fixture time
 		// would move the owner's clock behind its last recorded session activity.
 		server = await startStudio(directory, port, false, {
@@ -369,17 +593,19 @@ async function miniJourney(page: Page, mode: Mode) {
 		expect(replay.ok()).toBe(true);
 		expect(await replay.json()).toEqual({ jobId });
 		if (references.length) {
-			await page.goto(`${origin}/jobs#job-${jobId}`);
-			await expect(
-				page.getByText(references.map((_, index) => referenceLabel(index)).join(" · "), {
-					exact: true,
-				}),
-			).toBeVisible();
-			await expect(page.locator("body")).not.toContainText(frameHost);
-			expect(
-				await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
-			).not.toContain(frameHost);
+			await page.goto(jobs);
+			await expect(job.getByText(referenceLabels.join(" · "), { exact: true })).toBeVisible();
+			if (multipleVideos) {
+				await expectPrivateJobs();
+			} else {
+				await expect(page.locator("body")).not.toContainText(frameHost);
+				expect(
+					await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+				).not.toContain(frameHost);
+			}
 		}
+		expect(fixture.requests).toHaveLength(providerRequests);
+		if (multipleVideos) await fixture.stop();
 		await page.goto(gallery);
 		await expect(page.getByLabel("Saved video playback")).toBeVisible();
 		const downloading = page.waitForEvent("download");
@@ -389,12 +615,8 @@ async function miniJourney(page: Page, mode: Mode) {
 		expect(await readFile(await file.path())).toEqual(bytes);
 		expect(fixture.requests).toHaveLength(providerRequests);
 		expect(submissions()).toEqual([expectedPost]);
-		expect(frameReads).toEqual([]);
-		expect(
-			fixture.requests.filter(
-				({ path }) => path === "/unexpected" || path.includes("upload") || path.includes(frameHost),
-			),
-		).toEqual([]);
+		expectNoSourceTraffic();
+		if (multipleVideos) expectPrivate(privateMarkers, server.diagnostics());
 	} finally {
 		await server?.stop();
 		fixture.stop();
@@ -411,3 +633,17 @@ for (const mode of modes) {
 		await miniJourney(page, mode);
 	});
 }
+
+test("ToAPIs Seedance 2 Mini queues three reordered video references and reopens its saved clip offline", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await miniJourney(page, multiVideoMode);
+});
+
+test("ToAPIs Seedance 2 Mini keeps all three references private when the failed task echoes them", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await miniJourney(page, multiVideoMode, "failed");
+});

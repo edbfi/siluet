@@ -3,6 +3,7 @@
 // a built request body whose values match a published tier or table cell.
 import { billedTierOf } from "../media-catalog/billed-tier";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
+import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate } from "./estimate";
@@ -227,8 +228,8 @@ export function estimateDerivedPrice(
 			other !== undefined ||
 			!Array.isArray(slots) ||
 			slots.length < 1 ||
-			slots.length > (video ? 1 : 9) ||
-			!slots.every(
+			slots.length > (video ? miniVideoReferenceLimits.max : 9) ||
+			!Array.from(slots).every(
 				(slot) => isPricingRecord(slot) && slot.role === role && typeof slot.url === "string",
 			)
 		)

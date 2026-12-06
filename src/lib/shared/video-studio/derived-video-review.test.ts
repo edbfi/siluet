@@ -62,7 +62,7 @@ test("Review verification sentences require the provider to match", () => {
 
 test.each([
 	["image-reference-to-video", "public image references", "JPEG, PNG or WebP"],
-	["video-reference-to-video", "one public video reference", "MP4 or MOV"],
+	["video-reference-to-video", "one to three public video references", "MP4 or MOV"],
 ] as const)("Mini %s Review binds generation terms", (operation, mode, formats) => {
 	const row = toapisVideoQueueRowFor({ ...key, operation });
 	assert.ok(row);
@@ -79,4 +79,47 @@ test.each([
 	expect(wording.framing).toContain("1,920 px per edge and 2,073,600 total pixels");
 	expect(wording.acceptance).toContain("I accept the unknown charge");
 	expect(wording.save).toContain("plus 1 second for container rounding");
+});
+
+test.each([1, 2, 3])("Mini Review binds video terms for %i submitted references", (total) => {
+	const row = toapisVideoQueueRowFor({ ...key, operation: "video-reference-to-video" });
+	assert.ok(row);
+	const wording = derivedVideoWording(row, {
+		resolution: "720p",
+		aspect_ratio: "16:9",
+		video_with_roles: Array.from({ length: total }, (_, index) => ({
+			url: `https://clip-${index + 1}.example.com/private.mov?signature=secret#marker`,
+			role: "reference_video",
+		})),
+	});
+	const disclosures = wording.references?.join(" ");
+	expect(disclosures).toContain("MP4 or MOV, 2–15 seconds and up to 50 MB per file");
+	expect(disclosures).toContain("separate 100 MiB platform preparation limit");
+	expect(disclosures).toContain("at most 15 seconds of combined reference duration");
+	expect(disclosures).toContain("does not enforce this recommendation");
+	expect(disclosures).toContain("Generate audio requests synced output audio.");
+	expect(wording.routing).toContain(
+		total === 1
+			? "the complete video reference URL, including its signed query"
+			: "each complete video reference URL, including signed queries",
+	);
+	expect(wording.routing).toContain(
+		total === 1 ? "its soundtrack and metadata" : "their soundtracks and metadata",
+	);
+	expect(wording.acceptance).toBe(
+		total === 1
+			? "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
+			: "I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
+	);
+	const order =
+		"Siluet sends the links in the displayed order. ToAPIs does not specify how the model numbers them.";
+	if (total === 1) expect(disclosures).not.toContain(order);
+	else {
+		expect(disclosures).toContain(order);
+		expect(disclosures).toContain("ToAPIs acceptance of repeated links is unknown.");
+	}
+	expect(JSON.stringify(wording)).not.toContain("clip-");
+	expect(JSON.stringify(wording)).not.toContain("private.mov");
+	expect(JSON.stringify(wording)).not.toContain("signature=secret");
+	expect(JSON.stringify(wording)).not.toContain("#marker");
 });

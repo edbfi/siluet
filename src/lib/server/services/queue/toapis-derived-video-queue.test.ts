@@ -162,3 +162,37 @@ test("only the exact Mini text contract can review and only its reviewed options
 	}
 	expect(dispatched).toEqual([]);
 });
+
+const operationKey = { ...key, operation: "video-reference-to-video" };
+const videoReferences = [
+	"http://first.example.com/a.mp4?sig=one#start",
+	"https://second.example.com/b.mov?sig=two#middle",
+	"https://third.example.com/c.mp4?sig=three#end",
+];
+
+test("the Mini video reference parser admits one to three ordered URL slots on its exact key", () => {
+	const payload = (references: unknown) => ({
+		...request,
+		operationKey,
+		draft: { ...draft, operation: operationKey.operation, references },
+	});
+	for (const count of [1, 2, 3]) {
+		const references = videoReferences.slice(0, count);
+		expect(parseDerivedVideoRequest(payload(references))?.draft.references).toEqual(references);
+	}
+	for (const references of [
+		[],
+		[...videoReferences, videoReferences[0]],
+		Array(2),
+		[videoReferences[0], { url: videoReferences[1] }],
+	]) {
+		expect(parseDerivedVideoRequest(payload(references))).toBeNull();
+	}
+	expect(
+		parseDerivedVideoRequest({
+			...payload(videoReferences),
+			operationKey: key,
+			draft: { ...draft, references: videoReferences },
+		}),
+	).toBeNull();
+});
