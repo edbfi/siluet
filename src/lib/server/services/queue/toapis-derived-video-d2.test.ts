@@ -255,10 +255,22 @@ function referenceRequest({
 	};
 }
 
+function expectReferenceLinksPrivate(value: unknown, links: readonly string[]) {
+	const json = JSON.stringify(value);
+	for (const link of links) {
+		const url = new URL(link);
+		for (const part of [url.hostname, url.pathname, url.searchParams.get("sig"), url.hash])
+			if (part) expect(json).not.toContain(part);
+	}
+}
+
 test.each(referenceRequests)(
 	"Mini $operation queues once, saves and replays without the row",
 	async (entry) => {
 		const draftRequest = referenceRequest(entry);
+		using errors = spyOn(console, "error");
+		using warnings = spyOn(console, "warn");
+		using logs = spyOn(console, "log");
 		const api = await queueOnce(draftRequest);
 		const { id, review, click } = api;
 		const labels = entry.links.map((_, index) =>
@@ -283,7 +295,8 @@ test.each(referenceRequests)(
 		});
 		expect(review.requiresConsent).toBe(true);
 		expect(review.blockers).toEqual([]);
-		for (const url of entry.links) expect(JSON.stringify(review)).not.toContain(url);
+		const { references: _hostLabels, ...redactedReview } = review;
+		expectReferenceLinksPrivate(redactedReview, entry.links);
 		expect(posts.map((body) => JSON.parse(body))).toEqual([
 			{
 				model,
@@ -327,14 +340,7 @@ test.each(referenceRequests)(
 		const jobs = await reopened.jobs.list();
 		expect(jobs).toHaveLength(1);
 		expect(jobs[0]).toMatchObject({ id, references: labels, library: "saved" });
-		const serial = JSON.stringify({ row, jobs });
-		for (const secret of [
-			frameHost,
-			"mini-first-fixture",
-			"mini-video-fixture",
-			"mini-last-fixture",
-		])
-			expect(serial).not.toContain(secret);
+		expectReferenceLinksPrivate({ row, jobs }, entry.links);
 		const saved = await createGallery(db).openVideo(id);
 		if (!saved) throw new Error("Missing saved Mini video after restart.");
 		try {
@@ -345,6 +351,10 @@ test.each(referenceRequests)(
 		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
 		expect(resolutions).toEqual([cdnHost]);
 		expect(transfers).toBe(1);
+		expectReferenceLinksPrivate(
+			inspect([errors, warnings, logs].flatMap((log) => log.mock.calls)),
+			entry.links,
+		);
 	},
 );
 
@@ -715,6 +725,10 @@ test.each(mediaRejectionRequests)(
 test.each(mediaRejectionRequests)(
 	"Mini $operationKey.operation reports a failed asset review generically with verified billing",
 	async (draftRequest) => {
+		const { draft } = draftRequest;
+		const links = ("references" in draft ? draft.references : draft.frames).map((link) =>
+			link.trim(),
+		);
 		const { id, jobs } = await queueOnce(draftRequest);
 		status = () =>
 			Response.json({
@@ -723,7 +737,7 @@ test.each(mediaRejectionRequests)(
 				error: {
 					code: "fixture_reviewer_code",
 					reason: "reference_media_unreadable",
-					message: `Reviewer saw ${lastUrl}`,
+					message: `Reviewer saw ${links.join(", ")}`,
 				},
 				billing: { status: "pending" },
 			});
@@ -731,7 +745,9 @@ test.each(mediaRejectionRequests)(
 		const logs = [spyOn(console, "error"), spyOn(console, "warn"), spyOn(console, "log")];
 		try {
 			await jobs.refresh(id);
-			expectFrameLinksPrivate(inspect(logs.flatMap((log) => log.mock.calls)));
+			const diagnostics = inspect(logs.flatMap((log) => log.mock.calls));
+			expectFrameLinksPrivate(diagnostics);
+			expectReferenceLinksPrivate(diagnostics, links);
 		} finally {
 			for (const log of logs) log.mockRestore();
 		}
@@ -743,6 +759,7 @@ test.each(mediaRejectionRequests)(
 		});
 		const row = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${id}`));
 		expectFrameLinksPrivate({ job, row });
+		expectReferenceLinksPrivate({ job, row }, links);
 		expect(JSON.stringify(row)).not.toContain("reference_media_unreadable");
 		expect(JSON.stringify(row)).not.toContain("fixture_reviewer_code");
 		status = () =>
