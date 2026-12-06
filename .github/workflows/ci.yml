@@ -50,6 +50,7 @@ jobs:
     env:
       BROWSER: ${{ matrix.browser }}
       LANE: ${{ matrix.lane }}
+      SHARD_TOTAL: "2"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -83,7 +84,7 @@ jobs:
       - name: Run ordinary browser tests
         if: matrix.lane != 'gallery'
         env: { SILUET_SKIP_GALLERY_LIMITS: "1" }
-        run: bun run --bun smoke --project="$BROWSER" --shard="${LANE#shard-}/2" --workers=2 --reporter=list --output="test-results/${BROWSER}-${LANE}"
+        run: bun run --bun smoke --project="$BROWSER" --shard="${LANE#shard-}/${SHARD_TOTAL}" --workers=2 --reporter=list --output="test-results/${BROWSER}-${LANE}"
       # Playwright keeps a trace and error context for each failed test. They hold fixture data only.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,7 +153,8 @@ jobs:
         run: bun scripts/media-cleanup/exiftool.ts >> "$GITHUB_ENV"
       - run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/db/runtime-installation.test.ts ./src/lib/server/db/recovery-lock.test.ts ./src/lib/server/db/media-cleaning.test.ts ./src/lib/server/db/file-attempt.test.ts ./src/lib/server/db/poyo-upload-window.test.ts ./src/lib/server/services/file-edit
       # Gallery's peak-memory budgets on arm64 (D5). x64 runs them in `checks` and macOS in
-      # the native tests below. Each scenario also appends its figures to the job summary.
+      # the native tests below. Each scenario prints a GALLERY-BUDGET line to the log and appends
+      # its figures to the job summary.
       - name: Measure Gallery's peak memory at its bounds
         if: matrix.runner == 'ubuntu-24.04-arm'
         run: bun test --timeout 60000 ./src/lib/server/services/gallery/budget.test.ts
