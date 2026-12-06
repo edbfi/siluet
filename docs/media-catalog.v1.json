@@ -17,7 +17,7 @@
 		},
 		"toapis-mini-video-reference": {
 			"addedSinceBaseline": true,
-			"review": "one public video link, its input limits, video-input token rate and Gallery limits",
+			"review": "one to three ordered public video links, their input limits, video-input token rate and Gallery limits",
 			"queue": "one signed generation request under its business ID, with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},

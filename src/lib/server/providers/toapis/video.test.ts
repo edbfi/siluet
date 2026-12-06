@@ -454,6 +454,13 @@ test.each([
 			{ url: "http://refs.example.com/a.mov?sig=private", role: "reference_video" },
 		],
 	},
+	{
+		video_with_roles: [
+			{ url: "http://first.example.com/a.mov?sig=one#start", role: "reference_video" },
+			{ url: "https://second.example.com/b.mp4?sig=two#middle", role: "reference_video" },
+			{ url: "https://third.example.com/c.mp4?sig=three#end", role: "reference_video" },
+		],
+	},
 ])("Mini reference refusals distinguish confirmed from uncertain submissions", async (media) => {
 	const model = "seedance-2-mini";
 	const body = {

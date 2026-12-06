@@ -527,8 +527,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 +
 			6 +
 			14 -
-			1 -
-			2, // The Kling correction removes four pending keys and records two Phase 3 keys.
+			1 - // Scope Seedance's video-reference obligation to Poyo.ai.
+			2 - // The Kling correction removes four pending keys and records two Phase 3 keys.
+			1, // Mini offers the full one-to-three-video range.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -564,7 +565,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			12 +
 			20 -
 			1 -
-			2,
+			2 -
+			1,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1807,11 +1809,12 @@ test("the measured figure, 539, and without each G6b registration its class retu
 	// envelope +1, without a path +5): 1880. T6 queues the declared and open-absent reference rows
 	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
 	// acknowledgement (pending −12, without a path −4): 1834.
+	// The full Mini video-reference range moves one more option out of pending.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1300,
+		pending: 1299,
 		envelope: 45,
 		withoutPath: 640,
-		total: 1985,
+		total: 1984,
 	});
 	// Of 669 keys, 213 can queue, six are provider-unsupported and 46 are listed gaps.
 	expect(result.tagBlocking).toBe(539);
@@ -1873,9 +1876,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 45,
-		pending: 1304,
+		pending: 1303,
 		withoutPath: 640,
-		total: 1989,
+		total: 1988,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2676,7 +2679,7 @@ test("both Mini frame keys count their omitted likeness group under C without te
 	}
 });
 
-test("G11c qualifies Mini references while keeping other IDs, local files and multi-video counts open", () => {
+test("G11c qualifies Mini reference counts and keeps other IDs and local files open", () => {
 	for (const operation of ["image-reference-to-video", "video-reference-to-video"]) {
 		const seedance = result.items.filter(
 			(item) =>
@@ -2698,13 +2701,21 @@ test("G11c qualifies Mini references while keeping other IDs, local files and mu
 			mini.some((item) => item.option === "real_avatar_group_id" && item.state === "pending"),
 		).toBe(true);
 		expect(mini.some((item) => item.option === "tools")).toBe(false);
-		if (operation === "video-reference-to-video")
+		if (operation === "video-reference-to-video") {
 			expect(
-				mini.some(
-					(item) =>
-						item.option === "video_with_roles" && item.reason === "composer offers 1–1 of 1–3",
-				),
-			).toBe(true);
+				mini.some((item) => item.option === "video_with_roles" && item.state === "pending"),
+			).toBe(false);
+			expect(
+				result.tag
+					.filter(
+						({ key }) =>
+							key?.provider === "toapis" &&
+							key.model === "seedance-2-mini" &&
+							key.operation === operation,
+					)
+					.map(({ kind }) => kind),
+			).toEqual(["C", "D"]);
+		}
 	}
 	const classes = result.tag.filter(
 		(item) => item.class === "reference video" && item.kind === "B",

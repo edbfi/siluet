@@ -121,13 +121,20 @@ function miniReferenceWording(
 	"samePath" | "framing" | "routing" | "references" | "price" | "acceptance" | "evidence"
 > {
 	const video = kind === "video";
+	const links = input?.video_with_roles;
+	const multipleVideos = video && Array.isArray(links) && links.length > 1;
 	const sharing = video
-		? "Queue sends your prompt and the complete video reference URL, including its signed query, to ToAPIs. ToAPIs and its upstream processors can retrieve the full clip, including its soundtrack and metadata. Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when the clip changes."
+		? [
+				multipleVideos
+					? "Queue sends your prompt and each complete video reference URL, including signed queries, to ToAPIs. ToAPIs and its upstream processors can access those complete URLs and retrieve the full clips, including their soundtracks and metadata."
+					: "Queue sends your prompt and the complete video reference URL, including its signed query, to ToAPIs. ToAPIs and its upstream processors can retrieve the full clip, including its soundtrack and metadata.",
+				"Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when the clip changes.",
+			].join(" ")
 		: "Queue sends your prompt and each complete image reference URL, including signed queries, to ToAPIs and possibly its upstream processors. Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when an image changes.";
 	const likeness =
 		"ToAPIs offers an optional verified likeness group for media depicting real people. Siluet omits it, and portrait acceptance without it is unknown.";
 	return {
-		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one public video reference" : "public image references"} in generation.`,
+		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one to three public video references" : "public image references"} in generation.`,
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
 		routing: [
 			sharing,
@@ -139,7 +146,13 @@ function miniReferenceWording(
 		framing: miniReferenceFraming(input),
 		references: video
 			? [
-					"ToAPIs lists MP4 or MOV, 2–15 seconds and up to 50 MB per file, with a separate 100 MiB platform preparation limit. Siluet never opens the link to check these limits.",
+					`ToAPIs lists MP4 or MOV, 2–15 seconds and up to 50 MB per file, with a separate 100 MiB platform preparation limit. Siluet never opens the ${multipleVideos ? "links" : "link"} to check these limits.`,
+					"ToAPIs recommends at most 15 seconds of combined reference duration. Siluet does not enforce this recommendation.",
+					...(multipleVideos
+						? [
+								"Siluet sends the links in the displayed order. ToAPIs does not specify how the model numbers them. ToAPIs acceptance of repeated links is unknown.",
+							]
+						: []),
 					"Generate audio requests synced output audio. ToAPIs does not say whether Mini uses the reference soundtrack or how that switch affects any soundtrack carried into the result.",
 				]
 			: [
@@ -150,7 +163,7 @@ function miniReferenceWording(
 			? "ToAPIs does not document how it counts reference-video tokens, so the reference contribution and total charge are unknown."
 			: null,
 		acceptance: video
-			? "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
+			? `I accept the unknown charge, sharing the complete video reference URL${multipleVideos ? "s" : ""} with ToAPIs and its upstream processors, and Gallery’s Save limits.`
 			: "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
 	};
 }
@@ -214,7 +227,7 @@ function verifiedSentence(row: VideoQueueRow) {
 
 /**
  * Everything a derived video Review shows and binds besides the request and its price. `input`
- * is the request a frame row's statement reads; text rows ignore it. `frame` is a local starting
+ * is the materialized request read by frame and reference wording. `frame` is a local starting
  * frame's checked size (G8c).
  */
 export function derivedVideoWording(

@@ -25,6 +25,8 @@ const mini = {
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
+export const miniVideoReferenceLimits = { min: 1, max: 3 } as const;
+
 const miniReferences = [
 	{
 		...mini,
@@ -39,7 +41,7 @@ const miniReferences = [
 	{
 		...mini,
 		key: { ...mini.key, operation: "video-reference-to-video" },
-		references: { min: 1, max: 1 },
+		references: miniVideoReferenceLimits,
 	},
 ] as const satisfies readonly VideoComposerRow[];
 

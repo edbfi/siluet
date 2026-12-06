@@ -32,6 +32,7 @@ import {
 import {
 	seedanceReferenceHint,
 	seedanceReferenceLabel,
+	seedanceVideoReferencePromptHint,
 } from "#lib/shared/video-studio/seedance-references.ts";
 import { css } from "#styled-system/css";
 
@@ -57,7 +58,8 @@ let status = $state("");
 let add = $state<HTMLButtonElement>();
 const shown = $derived(kind === null ? hintDisplay(references, values.length) : null);
 const labelFor = (index: number) =>
-	kind ? seedanceReferenceLabel(kind, index + 1) : poyoReferenceLabel(index + 1);
+	kind ? seedanceReferenceLabel(kind, index + 1, values.length) : poyoReferenceLabel(index + 1);
+const media = $derived(kind === "video" ? "video" : "image");
 const urlHint = $derived(kind ? seedanceReferenceHint(kind) : poyoReferenceHint);
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
@@ -73,8 +75,9 @@ async function append() {
 	await focusInput(values.length - 1);
 }
 async function remove(index: number) {
+	const label = labelFor(index);
 	values = values.filter((_, at) => at !== index);
-	status = `${labelFor(index)} removed.`;
+	status = `${label} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
 	await tick();
@@ -99,14 +102,21 @@ async function move(index: number, by: -1 | 1) {
 }
 </script>
 
-<fieldset class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}>
-	<legend class={requestLegend}>{kind === "video" ? "Reference video" : "Reference images"}</legend>
-	<p class={style.note} id={`${id}-count`}>
+<fieldset
+	class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}
+	aria-describedby={kind === "video" ? `${id}-count` : undefined}
+>
+	<legend class={requestLegend}>
 		{kind === "video"
-			? "Add one public video link."
-			: references.min === references.max
-				? `Add ${references.max} public image link${references.max === 1 ? "" : "s"}.`
-				: `Add ${references.min} to ${references.max} public image links, in the order to send them.`}
+			? values.length > 1
+				? "Video references"
+				: "Reference video"
+			: "Reference images"}
+	</legend>
+	<p class={style.note} id={`${id}-count`}>
+		{references.min === references.max
+			? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
+			: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
 		{errors.references ?? ""}
 	</p>
 	{#each values as _, index (index)}
@@ -125,13 +135,16 @@ async function move(index: number, by: -1 | 1) {
 					required
 					bind:value={values[index]}
 					aria-describedby={`${inputId(index)}-help ${id}-count`}
-					aria-invalid={!!error && !!values[index]}
+					aria-invalid={!!error && (kind === "video" || !!values[index])}
 				></label
 			>
 			<p class={style.note} id={`${inputId(index)}-help`}>
-				{(values[index] && error) || urlHint}
+				{kind === "video" ? urlHint : (values[index] && error) || urlHint}
+				{#if kind === "video" && error}
+					<br><span>{error}</span>
+				{/if}
 			</p>
-			{#if kind !== "video"}
+			{#if kind !== "video" || values.length > 1}
 				<div class={actions}>
 					<button
 						class={referenceAction}
@@ -168,11 +181,11 @@ async function move(index: number, by: -1 | 1) {
 	{/each}
 	{#if values.length < references.max}
 		<button class={referenceAction} type="button" bind:this={add} onclick={append}>
-			Add a reference image
+			Add a reference {media}
 		</button>
 	{/if}
 	{#if kind === "video"}
-		<p class={style.note}>Refer to the video as video 1 in your prompt.</p>
+		<p class={style.note}>{seedanceVideoReferencePromptHint(values.length)}</p>
 	{:else if kind === "image"}
 		<p class={style.note}>Refer to images as image 1, image 2 and so on in your prompt.</p>
 	{:else if shown && "once" in shown}

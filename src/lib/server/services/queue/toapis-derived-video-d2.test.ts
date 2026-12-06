@@ -38,7 +38,12 @@ const request = {
 		model,
 		operation: key.operation,
 		prompt: "A pier at sunrise",
-		options: { resolution: "720p", duration: 8, aspect_ratio: "16:9", generate_audio: false },
+		options: {
+			resolution: "720p",
+			duration: 8,
+			aspect_ratio: "16:9",
+			generate_audio: false,
+		},
 	},
 	count: 1,
 	retryLimit: 0,
@@ -55,8 +60,16 @@ const price = decodePricingFeeds(
 		},
 		rates: [
 			...toapisSnapshot.rates,
-			{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.88806" },
-			{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "1.12345" },
+			{
+				model,
+				tier: { resolution: "720p", has_video_input: "false" },
+				usd: "1.88806",
+			},
+			{
+				model,
+				tier: { resolution: "720p", has_video_input: "true" },
+				usd: "1.12345",
+			},
 		],
 	}),
 );
@@ -247,11 +260,17 @@ const referenceRequests = [
 function referenceRequest({
 	operation,
 	links,
-}: Pick<(typeof referenceRequests)[number], "operation"> & { links: readonly string[] }) {
+}: Pick<(typeof referenceRequests)[number], "operation"> & {
+	links: readonly string[];
+}) {
 	return {
 		...request,
 		operationKey: { ...key, operation },
-		draft: { ...request.draft, operation, references: links.map((url) => `  ${url}  `) },
+		draft: {
+			...request.draft,
+			operation,
+			references: links.map((url) => `  ${url}  `),
+		},
 	};
 }
 
@@ -318,7 +337,10 @@ test.each(referenceRequests)(
 		now += 10_000;
 		await api.jobs.refresh(id);
 		await settle(api);
-		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "saved",
+		});
 
 		await providerStore(db).remove("toapis");
 		const reopened = await restart();
@@ -362,8 +384,160 @@ test.each(referenceRequests)(
 	},
 );
 
+const multiClipUrls = [
+	"http://mini-amber.example.com/amber-take.mov?sig=amber-signed#amber-cut",
+	"https://mini-cobalt.example.net/cobalt-take.mp4?sig=cobalt-signed#cobalt-cut",
+	"https://mini-jade.example.org/jade-take.mp4?sig=jade-signed#jade-cut",
+] as const;
+const multiClipEntry = { ...referenceRequests[1], links: multiClipUrls };
+const multiClipRequest = referenceRequest(multiClipEntry);
+
+function expectMultiClipPrivacy(value: unknown, includeHosts = true) {
+	const text = typeof value === "string" ? value : JSON.stringify(value);
+	for (const url of multiClipUrls.map((link) => new URL(link))) {
+		if (includeHosts) expect(text).not.toContain(url.hostname);
+		expect(text).not.toContain(url.pathname.slice(1));
+		expect(text).not.toContain(url.search.slice("?sig=".length));
+		expect(text).not.toContain(url.hash.slice(1));
+	}
+}
+
+function expectedVideoReferencePost(jobId: string, links: readonly string[]) {
+	return JSON.stringify({
+		duration: 8,
+		resolution: "720p",
+		aspect_ratio: "16:9",
+		generate_audio: false,
+		disable_nsfw: false,
+		return_last_frame: false,
+		model,
+		prompt: request.draft.prompt,
+		video_with_roles: links.map((url) => ({ url, role: "reference_video" })),
+		client_business_id: `siluet-${jobId}`,
+	});
+}
+
+test("Mini preserves the one-video-reference request bytes", async () => {
+	const entry = referenceRequests[1];
+	const { id } = await queueOnce(referenceRequest(entry));
+	expect(posts).toEqual([expectedVideoReferencePost(id, entry.links)]);
+});
+
+test.each([
+	{ name: "distinct", links: [multiClipUrls[1], multiClipUrls[0]] },
+	{ name: "repeated", links: [multiClipUrls[2], multiClipUrls[2]] },
+])("Mini sends two $name video links in slot order", async ({ links }) => {
+	const { id } = await queueOnce(referenceRequest({ ...multiClipEntry, links }));
+	expect(posts).toEqual([expectedVideoReferencePost(id, links)]);
+	const row = await db.use((c) =>
+		c.get<{ contract: string }>(sql`SELECT contract FROM image_job WHERE id=${id}`),
+	);
+	expect(JSON.parse(row?.contract ?? "{}").references).toBe(links.length);
+});
+
+test("Mini sends three ordered video links, saves and replays once", async () => {
+	const links = [multiClipUrls[2], multiClipUrls[0], multiClipUrls[1]];
+	using errors = spyOn(console, "error");
+	using warnings = spyOn(console, "warn");
+	using logs = spyOn(console, "log");
+	const draftRequest = referenceRequest({ ...multiClipEntry, links });
+	const api = await open();
+	runtime = api;
+	const { review, click } = await reviewOnce(api, draftRequest);
+	const labels = links.map((_, index) => `Video reference ${index + 1}`);
+	expect(review.references).toEqual(
+		links.map((link, index) => `${labels[index]} · ${new URL(link).hostname}`),
+	);
+	expect(review.preview).toHaveProperty(
+		"video_with_roles",
+		labels.map((label) => ({
+			url: `[${label} URL hidden]`,
+			role: "reference_video",
+		})),
+	);
+	expectMultiClipPrivacy(review.preview);
+	expectMultiClipPrivacy(review, false);
+	expect(review.quote).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: {
+			usd: "1.12345",
+			unit: "million-total-tokens",
+			sourceDate: "2026-12-05T12:00:00Z",
+			source: {
+				url: "https://toapis.com/model-guide/seedance-2-mini",
+				scope: "public-advertised",
+				region: "global-site",
+			},
+			expiresAt: "2027-01-04T12:00:00.000Z",
+		},
+	});
+	expect(review.blockers).toEqual([]);
+	expect(review.requiresConsent).toBe(true);
+	expect(review.wording.acceptance).toBe(
+		"I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
+	);
+	expect(await api.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	expect(requests).toEqual([]);
+	expect(await api.jobs.list()).toEqual([]);
+
+	const claim = await api.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error("Missing Mini claim.");
+	const { jobId } = claim;
+	expect(posts).toEqual([expectedVideoReferencePost(jobId, links)]);
+	expect(resolutions).toEqual([]);
+	expect(transfers).toBe(0);
+
+	status = () => finished();
+	now += 10_000;
+	await api.jobs.refresh(jobId);
+	await settle(api);
+	await providerStore(db).remove("toapis");
+	const reopened = await restart();
+	const withoutRows = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, providerStore(db)),
+		reopened.jobs.dispatchVideo,
+		{ rows: { row: () => undefined, schemas: () => undefined } },
+	);
+	expect(await withoutRows.submit("owner", click)).toEqual({ jobId });
+	const jobs = await reopened.jobs.list();
+	expect(jobs).toHaveLength(1);
+	expect(jobs[0]).toMatchObject({
+		id: jobId,
+		state: "completed",
+		library: "saved",
+		references: labels,
+	});
+	const row = await db.use((c) =>
+		c.get<{ contract: string; save_seconds: number }>(
+			sql`SELECT * FROM image_job WHERE id=${jobId}`,
+		),
+	);
+	if (!row) throw new Error("Missing durable reference claim.");
+	expect(row.save_seconds).toBe(15);
+	expect(JSON.parse(row.contract)).toMatchObject({
+		operationKey: draftRequest.operationKey,
+		references: links.length,
+	});
+	expectMultiClipPrivacy({ row, jobs });
+	expectMultiClipPrivacy(inspect([errors, warnings, logs].flatMap((log) => log.mock.calls)));
+	const saved = await createGallery(db).openVideo(jobId);
+	if (!saved) throw new Error("Missing saved Mini video after restart.");
+	try {
+		expect(await saved.handle.readFile()).toEqual(h264Aac());
+	} finally {
+		await saved.handle.close();
+	}
+	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+	expect(resolutions).toEqual([cdnHost]);
+	expect(transfers).toBe(1);
+});
+
 test("Mini video-reference Save refuses a 16.1-second clip", async () => {
-	const api = await queueOnce(referenceRequest(referenceRequests[1]));
+	const api = await queueOnce(multiClipRequest);
 	media = () =>
 		new Response(retimeClip(h264Aac(), 161, 20), {
 			headers: { "content-type": "video/mp4" },
@@ -372,26 +546,64 @@ test("Mini video-reference Save refuses a 16.1-second clip", async () => {
 	now += 10_000;
 	await api.jobs.refresh(api.id);
 	await settle(api);
-	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "unsupported" });
+	expect((await api.jobs.list())[0]).toMatchObject({
+		state: "completed",
+		library: "unsupported",
+	});
 	expect(await createGallery(db).list()).toEqual([]);
 	expect(transfers).toBe(1);
 	expect(posts).toHaveLength(1);
 });
 
-test.each(referenceRequests)(
+test("Mini refuses an added video link or a changed operation under an unused Review", async () => {
+	const api = await open();
+	runtime = api;
+	const original = referenceRequest({
+		...multiClipEntry,
+		links: multiClipUrls.slice(1),
+	});
+	const { review } = await reviewOnce(api, original);
+	for (const request of [
+		multiClipRequest,
+		referenceRequest({
+			operation: referenceRequests[0].operation,
+			links: multiClipUrls.slice(1),
+		}),
+	]) {
+		await reviewOnce(api, request);
+		const switched = parseDerivedVideoRequest(
+			{ ...request, token: review.token, acceptUnknown: true },
+			"submit",
+		);
+		if (!switched) throw new Error("Missing structurally valid but changed reference claim.");
+		expect(await api.queue.submit("owner", switched)).toEqual({
+			error: "invalid",
+		});
+	}
+	expect(requests).toEqual([]);
+	expect(resolutions).toEqual([]);
+	expect(await api.jobs.list()).toEqual([]);
+});
+
+test.each([referenceRequests[0], multiClipEntry])(
 	"Mini $operation rejects changed and invalid references",
 	async (entry) => {
 		runtime = await open();
 		const original = referenceRequest(entry);
 		const { review } = await reviewOnce(runtime, original);
 		const { aspect_ratio: _ratio, ...withoutRatio } = original.draft.options;
-		const withLinks = (references: unknown[]) => ({ ...original.draft, references });
+		const withLinks = (references: unknown[]) => ({
+			...original.draft,
+			references,
+		});
 		const nine = Array.from({ length: 9 }, (_, i) => `https://${frameHost}/${i}.png`);
 		const invalidRequests = [
 			{ draft: withLinks([]) },
 			{
 				draft: withLinks(
-					entry.role === "reference_video" ? [firstUrl, lastUrl] : [...nine, firstUrl],
+					entry.role === "reference_video"
+						? [...entry.links, "https://fourth.example.com/fourth.mov"]
+						: [...nine, firstUrl],
 				),
 			},
 			{ draft: withLinks(["ftp://example.com/file.mp4"]) },
@@ -407,18 +619,40 @@ test.each(referenceRequests)(
 					options: { ...original.draft.options, aspect_ratio: "adaptive" },
 				},
 			},
-			{ draft: { ...original.draft, options: { ...original.draft.options, duration: 0 } } },
+			{
+				draft: {
+					...original.draft,
+					options: { ...original.draft.options, duration: 0 },
+				},
+			},
+			{
+				draft: {
+					...original.draft,
+					options: { ...original.draft.options, duration: -1 },
+				},
+			},
 			...[
 				"image_with_roles",
 				"video_with_roles",
 				"reference_images",
+				"reference_video",
 				"video_operation",
 				"tools",
 				"output_format",
 			].map((field) => ({
-				draft: { ...original.draft, options: { ...original.draft.options, [field]: "forged" } },
+				draft: {
+					...original.draft,
+					options: { ...original.draft.options, [field]: "forged" },
+				},
 			})),
-			{ operationKey: key, draft: { ...original.draft, operation: key.operation } },
+			{
+				operationKey: key,
+				draft: { ...original.draft, operation: key.operation },
+			},
+			{
+				operationKey: twoFrames.operationKey,
+				draft: { ...twoFrames.draft, references: entry.links },
+			},
 			{
 				operationKey: seedanceEditOperation.key,
 				draft: {
@@ -428,28 +662,45 @@ test.each(referenceRequests)(
 				},
 			},
 			{
-				operationKey: { ...original.operationKey, model: "seedance-2-mini-global" },
+				operationKey: {
+					...original.operationKey,
+					model: "seedance-2-mini-global",
+				},
 				draft: { ...original.draft, model: "seedance-2-mini-global" },
 			},
 			...(entry.role === "reference_image"
 				? [{ draft: withLinks(["http://example.com/file.png"]) }]
-				: []),
+				: [
+						{ draft: withLinks([entry.links[0], "  ", entry.links[2]]) },
+						{
+							draft: withLinks([
+								entry.links[0],
+								{ url: firstUrl, role: "reference_image" },
+								entry.links[2],
+							]),
+						},
+					]),
 		];
 		for (const change of invalidRequests) {
 			const raw = { ...original, ...change };
 			const input = parseDerivedVideoRequest(raw);
-			if (input) expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+			if (input)
+				expect(await runtime.queue.review("owner", input)).toEqual({
+					error: "invalid",
+				});
 			const click = parseDerivedVideoRequest(
 				{ ...raw, token: review.token, acceptUnknown: true },
 				"submit",
 			);
-			if (click) expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+			if (click)
+				expect(await runtime.queue.submit("owner", click)).toEqual({
+					error: "invalid",
+				});
 		}
 		for (const links of [
 			entry.links.map((link, index) => (index === 0 ? link.replace("sig=", "sig=changed-") : link)),
-			...(entry.role === "reference_image"
-				? [[entry.links[1], entry.links[0], entry.links[2]]]
-				: []),
+			[entry.links[1], entry.links[0], entry.links[2]],
+			...(entry.role === "reference_video" ? [entry.links.slice(0, 2)] : []),
 		]) {
 			const click = parseDerivedVideoRequest(
 				{
@@ -461,7 +712,9 @@ test.each(referenceRequests)(
 				"submit",
 			);
 			if (!click) throw new Error("Missing structurally valid but changed reference claim.");
-			expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+			expect(await runtime.queue.submit("owner", click)).toEqual({
+				error: "invalid",
+			});
 		}
 
 		expect(requests).toEqual([]);
@@ -516,7 +769,10 @@ test.each(frameOperations)(
 		const labels = roles.map((role) => `${role} · ${frameHost}`);
 		expect(review.frames).toEqual(labels);
 		expect(review.preview).toMatchObject({
-			image_with_roles: wireFrames.map(({ role }, index) => ({ role, url: labels[index] })),
+			image_with_roles: wireFrames.map(({ role }, index) => ({
+				role,
+				url: labels[index],
+			})),
 		});
 		for (const secret of [firstUrl, lastUrl, "mini-first-fixture", "mini-last-fixture"])
 			expect(JSON.stringify(review)).not.toContain(secret);
@@ -543,18 +799,26 @@ test.each(frameOperations)(
 		expect(transfers).toBe(0);
 
 		now += 11 * 60_000;
-		expect((await api.jobs.list())[0]).toMatchObject({ state: "waiting", canRefresh: true });
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "waiting",
+			canRefresh: true,
+		});
 		status = () => finished();
 		await api.jobs.refresh(id);
 		await settle(api);
-		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "saved",
+		});
 		expect(reads).toEqual([taskId]);
 		expect(transfers).toBe(1);
 
 		await providerStore(db).remove("toapis");
 		const reopened = await restart();
 		expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
-		expect(await reopened.queue.submit("different-owner", click)).toEqual({ error: "invalid" });
+		expect(await reopened.queue.submit("different-owner", click)).toEqual({
+			error: "invalid",
+		});
 		const row = await db.use((c) =>
 			c.get<{
 				business_id: string;
@@ -604,7 +868,9 @@ test("Mini frame consent binds signed query values and ordered slots before Queu
 		[lastUrl, firstUrl],
 	]) {
 		const changed = { ...click, draft: { ...click.draft, frames } };
-		expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
+		expect(await runtime.queue.submit("owner", changed)).toEqual({
+			error: "invalid",
+		});
 	}
 	expect(requests).toEqual([]);
 	expect(resolutions).toEqual([]);
@@ -619,14 +885,29 @@ test("Mini frame Review refuses invalid links, roles, keys and ratios without pr
 	const longPrefix = `https://${frameHost}/`;
 	const tooLong = longPrefix + "x".repeat(2049 - longPrefix.length);
 	for (const invalid of [
-		{ draft: { ...draft, frames: [firstUrl.replace("https:", "http:"), lastUrl] } },
+		{
+			draft: {
+				...draft,
+				frames: [firstUrl.replace("https:", "http:"), lastUrl],
+			},
+		},
 		{ draft: { ...draft, frames: ["https://127.0.0.1/first.png", lastUrl] } },
-		{ draft: { ...draft, frames: [`https://user:password@${frameHost}/first.png`, lastUrl] } },
+		{
+			draft: {
+				...draft,
+				frames: [`https://user:password@${frameHost}/first.png`, lastUrl],
+			},
+		},
 		{ draft: { ...draft, frames: [firstUrl, ` ${firstUrl} `] } },
 		{ draft: { ...draft, frames: [tooLong, lastUrl] } },
 		{ draft: { ...draft, frames: [longPrefix + "é".repeat(1024), lastUrl] } },
 		{ draft: { ...draft, frames: [lastUrl] } },
-		{ draft: { ...draft, frames: [{ role: "reference_image", url: firstUrl }, lastUrl] } },
+		{
+			draft: {
+				...draft,
+				frames: [{ role: "reference_image", url: firstUrl }, lastUrl],
+			},
+		},
 		{
 			draft: {
 				...draft,
@@ -638,22 +919,41 @@ test("Mini frame Review refuses invalid links, roles, keys and ratios without pr
 		},
 		{ draft: { ...draft, references: [lastUrl] } },
 		{ operationKey: key, draft: { ...draft, operation: key.operation } },
-		{ operationKey: { ...twoFrames.operationKey, route: "POST /v1/images/generations" } },
 		{
-			operationKey: { ...twoFrames.operationKey, model: "seedance-2-mini-global" },
+			operationKey: {
+				...twoFrames.operationKey,
+				route: "POST /v1/images/generations",
+			},
+		},
+		{
+			operationKey: {
+				...twoFrames.operationKey,
+				model: "seedance-2-mini-global",
+			},
 			draft: { ...draft, model: "seedance-2-mini-global" },
 		},
 		{ draft: { ...draft, options: withoutRatio } },
-		{ draft: { ...draft, options: { ...draft.options, aspect_ratio: "adaptive" } } },
+		{
+			draft: {
+				...draft,
+				options: { ...draft.options, aspect_ratio: "adaptive" },
+			},
+		},
 	]) {
 		const raw = { ...twoFrames, ...invalid };
 		const input = parseDerivedVideoRequest(raw, "review");
-		if (input) expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+		if (input)
+			expect(await runtime.queue.review("owner", input)).toEqual({
+				error: "invalid",
+			});
 		const click = parseDerivedVideoRequest(
 			{ ...raw, token: review.token, acceptUnknown: true },
 			"submit",
 		);
-		if (click) expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+		if (click)
+			expect(await runtime.queue.submit("owner", click)).toEqual({
+				error: "invalid",
+			});
 	}
 	expect(requests).toEqual([]);
 	expect(resolutions).toEqual([]);
@@ -662,9 +962,10 @@ test("Mini frame Review refuses invalid links, roles, keys and ratios without pr
 
 const mediaRejectionRequests = [twoFrames, ...referenceRequests.map(referenceRequest)];
 
-test.each(mediaRejectionRequests)(
+test.each([...mediaRejectionRequests, multiClipRequest])(
 	"Mini $operationKey.operation rejection without task attributes is final and safe to replay",
 	async (draftRequest) => {
+		const isVideo = draftRequest.operationKey.operation === multiClipEntry.operation;
 		const links = submittedLinks(draftRequest.draft);
 		submit = () =>
 			Response.json(
@@ -679,14 +980,19 @@ test.each(mediaRejectionRequests)(
 			canLookup: false,
 			retryable: false,
 		});
-		const operation = draftRequest.operationKey.operation;
-		const media =
-			operation === "video-reference-to-video"
-				? "the video reference"
-				: operation === "image-reference-to-video"
+		if (isVideo) {
+			expect(job.message).toBe(
+				links.length === 1
+					? "ToAPIs refused the video reference before creating a task. Check that the URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials."
+					: "ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
+			);
+		} else {
+			const media =
+				draftRequest.operationKey.operation === "image-reference-to-video"
 					? "a reference image"
 					: "a frame";
-		expect(job.message).toContain(`refused ${media} before creating a task`);
+			expect(job.message).toContain(`refused ${media} before creating a task`);
+		}
 		expectFrameLinksPrivate(job);
 		expectReferenceLinksPrivate(job, links);
 		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
@@ -725,7 +1031,12 @@ test.each(mediaRejectionRequests)(
 			taskId: null,
 			canLookup: true,
 		});
-		status = () => Response.json({ ...envelope, client_business_id: business, status: "queued" });
+		status = () =>
+			Response.json({
+				...envelope,
+				client_business_id: business,
+				status: "queued",
+			});
 		now += 5000;
 		await jobs.lookup(id);
 		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
@@ -801,16 +1112,35 @@ test("an uncertain Mini frame submission is recovered by matching business ID wi
 	submit = () => new Response("connection reset", { status: 502 });
 	const { jobs, id } = await queueOnce(twoFrames);
 	const business = `siluet-${id}`;
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+	expect((await jobs.list())[0]).toMatchObject({
+		state: "unknown",
+		canLookup: true,
+	});
 	const reopened = await restart();
-	status = () => Response.json({ ...envelope, client_business_id: "wrong", status: "queued" });
+	status = () =>
+		Response.json({
+			...envelope,
+			client_business_id: "wrong",
+			status: "queued",
+		});
 	now += 5000;
 	await reopened.jobs.lookup(id);
-	expect((await reopened.jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
-	status = () => Response.json({ ...envelope, client_business_id: business, status: "queued" });
+	expect((await reopened.jobs.list())[0]).toMatchObject({
+		state: "unknown",
+		canLookup: true,
+	});
+	status = () =>
+		Response.json({
+			...envelope,
+			client_business_id: business,
+			status: "queued",
+		});
 	now += 5000;
 	await reopened.jobs.lookup(id);
-	expect((await reopened.jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+	expect((await reopened.jobs.list())[0]).toMatchObject({
+		state: "waiting",
+		taskId,
+	});
 	expect(sent).toEqual([business]);
 	expect(posts).toHaveLength(1);
 	expect(reads).toEqual([business, business]);
@@ -837,12 +1167,25 @@ test("Mini preserves the text-to-video request bytes", async () => {
 test("Mini recovers a lost acknowledgement only with the matching business ID", async () => {
 	submit = () => new Response(null, { status: 502 });
 	const { jobs, id } = await queueOnce();
-	status = () => Response.json({ ...envelope, client_business_id: "wrong", status: "queued" });
+	status = () =>
+		Response.json({
+			...envelope,
+			client_business_id: "wrong",
+			status: "queued",
+		});
 	now += 5000;
 	await jobs.lookup(id);
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
+	expect((await jobs.list())[0]).toMatchObject({
+		state: "unknown",
+		canLookup: true,
+	});
 	now += 5000;
-	status = () => Response.json({ ...envelope, client_business_id: sent[0], status: "queued" });
+	status = () =>
+		Response.json({
+			...envelope,
+			client_business_id: sent[0],
+			status: "queued",
+		});
 	await jobs.lookup(id);
 	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
 	expect(reads).toEqual([sent[0], sent[0]]);
@@ -858,7 +1201,106 @@ test("Mini confirmed rejection replays its claim without a second POST", async (
 	expect(reads).toEqual([]);
 });
 
-const miniRequests = [request, ...mediaRejectionRequests];
+test("Mini multi-video uncertain rejection recovers only a matching task after restart", async () => {
+	submit = () =>
+		Response.json(
+			{
+				...envelope,
+				error: { ...frameError, message: multiClipUrls.join(" ") },
+			},
+			{ status: 400 },
+		);
+	const { jobs, id, click } = await queueOnce(multiClipRequest);
+	const business = `siluet-${id}`;
+	const pending = { state: "unknown", taskId: null, canLookup: true };
+	expect((await jobs.list())[0]).toMatchObject(pending);
+	const reopened = await restart();
+	const match = { ...envelope, client_business_id: business, status: "queued" };
+	const mismatches = [
+		{ client_business_id: "siluet-some-other-claim" },
+		{ model: "seedance-2-mini-global" },
+		{ object: "other.task" },
+		{ id: "" },
+	];
+	for (const change of mismatches) {
+		status = () => Response.json({ ...match, ...change });
+		now += 5000;
+		await reopened.jobs.lookup(id);
+		expect((await reopened.jobs.list())[0]).toMatchObject(pending);
+	}
+	status = () => Response.json(match);
+	now += 5000;
+	await reopened.jobs.lookup(id);
+	const summaries = await reopened.jobs.list();
+	expect(summaries[0]).toMatchObject({
+		state: "waiting",
+		taskId,
+		references: ["Video reference 1", "Video reference 2", "Video reference 3"],
+	});
+	expectMultiClipPrivacy(summaries);
+	expect(await reopened.queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(requests).toEqual([
+		`POST ${endpoint}`,
+		...Array.from({ length: mismatches.length + 1 }, () => `GET ${endpoint}/${business}`),
+	]);
+	expect(resolutions).toEqual([]);
+	expect(transfers).toBe(0);
+});
+
+test("Mini multi-video failure sanitizes all echoed links and shows only confirmed refund", async () => {
+	using errors = spyOn(console, "error");
+	using warnings = spyOn(console, "warn");
+	using logs = spyOn(console, "log");
+	const { id, jobs } = await queueOnce(multiClipRequest);
+	const failed = {
+		...envelope,
+		status: "failed",
+		error: {
+			code: "fixture_multiclip_reviewer_code",
+			reason: "reference_media_unreadable",
+			message: `Reviewer saw ${multiClipUrls.join(", ")}`,
+		},
+	};
+	const message = "The provider reported that the job failed.";
+	for (const billing of [
+		{ status: "pending" },
+		{ status: "refunded", credits: "0", cost_usd: "0" },
+	]) {
+		status = () => Response.json({ ...failed, billing });
+		now += 10_000;
+		await jobs.refresh(id);
+		const [job] = await jobs.list();
+		expect(job).toMatchObject({
+			state: "failed",
+			message,
+			references: ["Video reference 1", "Video reference 2", "Video reference 3"],
+		});
+		expect(job.billing).toEqual(
+			billing.status === "pending"
+				? { status: "pending" }
+				: { status: "refunded", credits: "0", usd: "0" },
+		);
+		const row = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${id}`));
+		expect(row).toBeDefined();
+		const serialized = JSON.stringify({ job, row });
+		const diagnostics = inspect([errors, warnings, logs].flatMap((log) => log.mock.calls));
+		for (const value of [serialized, diagnostics]) {
+			expectMultiClipPrivacy(value);
+			expect(value).not.toContain(failed.error.reason);
+			expect(value).not.toContain(failed.error.code);
+			expect(value).not.toContain("Reviewer saw");
+		}
+	}
+	expect(requests).toEqual([
+		`POST ${endpoint}`,
+		`GET ${endpoint}/${taskId}`,
+		`GET ${endpoint}/${taskId}`,
+	]);
+	expect(resolutions).toEqual([]);
+	expect(transfers).toBe(0);
+});
+
+const miniRequests = [request, ...mediaRejectionRequests, multiClipRequest];
 
 test.each(miniRequests)(
 	"Mini $operationKey.operation async-submit throttling records a provider cooldown",
@@ -868,7 +1310,10 @@ test.each(miniRequests)(
 				{ error: { code: "rate_limit_exceeded" } },
 				{
 					status: 429,
-					headers: { "retry-after": "30", "x-ratelimit-category": "async_submit" },
+					headers: {
+						"retry-after": "30",
+						"x-ratelimit-category": "async_submit",
+					},
 				},
 			);
 		const { jobs } = await queueOnce(draftRequest);
@@ -893,7 +1338,10 @@ test.each(miniRequests)(
 		status = () => finished(true);
 		await api.jobs.refresh(api.id);
 		await settle(api);
-		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "expired" });
+		expect((await api.jobs.list())[0]).toMatchObject({
+			state: "completed",
+			library: "expired",
+		});
 		expect(transfers).toBe(0);
 		expect(resolutions).toEqual([]);
 		expect(reads).toEqual([taskId]);
@@ -916,7 +1364,10 @@ test.each(miniRequests)(
 			await settle(api);
 		}
 		expect(transfers).toBe(3);
-		expect((await api.jobs.list())[0]).toMatchObject({ library: "failed", retryable: true });
+		expect((await api.jobs.list())[0]).toMatchObject({
+			library: "failed",
+			retryable: true,
+		});
 		media = clip;
 		expect(await api.autoSave.retry(api.id)).toBe(true);
 		await settle(api);

@@ -4,6 +4,7 @@ import {
 	toapisSeedreamResolutions,
 } from "../image-studio/seedream-options";
 import { customSizeError } from "../media-catalog/custom-size";
+import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
@@ -98,6 +99,14 @@ function seedanceVideoInput(input: PriceInput): boolean | undefined {
 		case "edit":
 			return videos > 0 ? true : undefined;
 		case "generate":
+			// Mini's admitted generation inputs are text, image-only references or video-only references.
+			if (input.model === "seedance-2-mini") {
+				if (videos > 0)
+					return videos === sourceCount && videos <= miniVideoReferenceLimits.max
+						? true
+						: undefined;
+				return images === sourceCount && images <= 9 ? false : undefined;
+			}
 			if (videos > 0) return true;
 			return sources.includes("unknown") ? undefined : false;
 	}
@@ -246,15 +255,9 @@ export function estimateToapis(
 			maxAttempts,
 		);
 	}
-	// Mini generation admits text, up to nine image references, or one video reference.
 	if (
 		isMini &&
-		((operation === "generate"
-			? !(
-					(sourceCount === 1 && input.sourceKinds?.[0] === "video") ||
-					(sourceCount <= 9 && (input.sourceKinds ?? []).every((kind) => kind === "image"))
-				)
-			: operation !== "animate" && operation !== "interpolate") ||
+		((operation !== "generate" && operation !== "animate" && operation !== "interpolate") ||
 			(options.resolution !== "480p" && options.resolution !== "720p"))
 	)
 		return unknown("unsupported-input");

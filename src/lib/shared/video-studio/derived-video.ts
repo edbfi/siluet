@@ -24,7 +24,7 @@ import {
 import {
 	seedanceReferenceKind,
 	seedanceReferenceProblem,
-	seedanceVideoReferenceError,
+	seedanceVideoReferenceCountError,
 } from "./seedance-references";
 
 type Value = string | number | boolean;
@@ -37,7 +37,7 @@ export type DerivedVideoDraft = {
 	options: Record<string, Value>;
 	/** A frame row's public frame URLs, in its slots' role order (G8). */
 	frames?: string[];
-	/** A reference row's public image URLs, in the order sent (G8b). */
+	/** A reference row's public media URLs, in the order sent (G8b, G11c). */
 	references?: string[];
 };
 
@@ -222,7 +222,7 @@ export function validateDerivedVideoDraft(
 		if (references.length < min || references.length > max)
 			errors.references =
 				kind === "video"
-					? seedanceVideoReferenceError
+					? seedanceVideoReferenceCountError
 					: min === max
 						? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
 						: `Add ${min} to ${max} reference images.`;

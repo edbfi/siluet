@@ -111,7 +111,7 @@ test.each([
 		"video_with_roles",
 		"reference_video",
 		"http://cdn.example.com/video.mp4?sig=one#clip",
-		1,
+		3,
 	],
 ] as const)("builds only the Mini %s role wire", (operation, wire, role, url, max) => {
 	const key = { ...toapisVideoRows[0].key, operation };
@@ -124,19 +124,23 @@ test.each([
 	const urls = Array.from({ length: max }, (_, index) =>
 		index < 2 ? url : url.replace("sig=one", `sig=${index}`),
 	);
-	const checked = validateDerivedVideoDraft(row, {
-		...draft,
-		references: urls.map((value) => `  ${value}  `),
-	});
-	if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
-	expect(buildToapisDerivedVideoBody(row, checked.draft) as Record<string, unknown>).toEqual({
-		model: key.model,
-		prompt: draft.prompt,
-		...options,
-		disable_nsfw: false,
-		return_last_frame: false,
-		[wire]: urls.map((url) => ({ url, role })),
-	});
+	const counts = role === "reference_video" ? [1, 2, 3] : [1, max];
+	for (const count of counts) {
+		const selected = urls.slice(0, count);
+		const checked = validateDerivedVideoDraft(row, {
+			...draft,
+			references: selected.map((value) => `  ${value}  `),
+		});
+		if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+		expect(buildToapisDerivedVideoBody(row, checked.draft) as Record<string, unknown>).toEqual({
+			model: key.model,
+			prompt: draft.prompt,
+			...options,
+			disable_nsfw: false,
+			return_last_frame: false,
+			[wire]: selected.map((url) => ({ url, role })),
+		});
+	}
 	for (const invalid of [
 		{ ...draft, references: [url], options: { ...options, aspect_ratio: "adaptive" } },
 		{ ...draft, references: [url], options: { ...options, aspect_ratio: undefined } },
@@ -150,7 +154,6 @@ test.each([
 		{ ...draft, operation: "text-to-video", references: [url] },
 	])
 		expect(validateDerivedVideoDraft(row, invalid).ok).toBe(false);
-	expect(validateDerivedVideoDraft(row, { ...draft, references: [url] }).ok).toBe(true);
 	for (const references of [
 		[],
 		[...urls, url],
@@ -167,4 +170,30 @@ test.each([
 		).toBe(false);
 	}
 	expect(toapisVideoQueueRowFor({ ...key, model: "seedance-2-mini-global" })).toBeUndefined();
+});
+
+test("Mini keeps the video reference count error separate from the middle slot error", () => {
+	const key = { ...toapisVideoRows[0].key, operation: "video-reference-to-video" } as const;
+	const row = toapisVideoQueueRowFor(key);
+	if (!row) throw new Error("Missing standard Mini video reference descriptor.");
+	const draft = {
+		model: key.model,
+		operation: key.operation,
+		prompt: "A quiet pier",
+		options: { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: true },
+	};
+	const url = "https://cdn.example.com/clip.mp4";
+	for (const references of [[], [url, url, url, url]]) {
+		expect(validateDerivedVideoDraft(row, { ...draft, references })).toEqual({
+			ok: false,
+			errors: { references: "Enter one to three public video URLs." },
+		});
+	}
+	expect(validateDerivedVideoDraft(row, { ...draft, references: [url, " ", url] })).toEqual({
+		ok: false,
+		errors: {
+			"reference-2":
+				"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.",
+		},
+	});
 });

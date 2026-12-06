@@ -143,7 +143,7 @@ let derivedOptions = $state<Record<string, string | number | boolean>>(
 let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
-// A reference row's public image links, in the order sent, in this page's memory only (G8b).
+// A reference row's public links, in the order sent, in this page's memory only.
 let derivedReferences = $state<string[]>(
 	Array.from({ length: initialDerived?.references?.min ?? 0 }, () => ""),
 );
@@ -206,7 +206,7 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"first-and-last-frame-to-video": "First and last frame",
 	"reference-to-video": "Guide with reference images",
 	"image-reference-to-video": "Guide with reference images",
-	"video-reference-to-video": "Guide with a reference video",
+	"video-reference-to-video": "Guide with reference videos",
 };
 
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
@@ -1136,7 +1136,11 @@ const frame = css({
 				{#if reviewed.references?.length}
 					<ul
 						class={cx(style.mediaList, style.detail)}
-						aria-label={seedanceReferences === "video" ? "Video reference" : "Reference images"}
+						aria-label={seedanceReferences === "video"
+							? reviewed.references.length === 1
+								? "Video reference"
+								: "Video references"
+							: "Reference images"}
 					>
 						{#each reviewed.references as reference (reference)}
 							<li>{reference}</li>

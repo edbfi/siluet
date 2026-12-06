@@ -184,9 +184,17 @@ test("stores and validates ToAPIs reference slot count in video contracts", () =
 		route: "POST /v1/videos/generations",
 		operation: "video-reference-to-video",
 	} as const;
+	const read = (contract: string) =>
+		contractReader(contract, "video", "toapis", { model: key.model, operation: key.operation });
+	for (const count of [1, 2, 3]) {
+		const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, count);
+		expect(contractReferences(contract)).toBe(count);
+		expect(read(contract)).toBe("current");
+	}
 	const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, 1);
-	expect(contractReferences(contract)).toBe(1);
-	expect(
-		contractReader(contract, "video", "toapis", { model: key.model, operation: key.operation }),
-	).toBe("current");
+	for (const references of [undefined, 0, 4, 2.5, "2", ["https://private.example.com/a"]]) {
+		const invalid = JSON.stringify({ ...JSON.parse(contract), references });
+		expect(read(invalid)).toBe("held");
+		expect(contractReferences(invalid)).toBeUndefined();
+	}
 });

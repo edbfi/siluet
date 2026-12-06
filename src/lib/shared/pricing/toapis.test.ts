@@ -145,29 +145,67 @@ test("Mini video-reference quotes the fresh video-input rate and leaves total un
 				},
 				rates: [
 					...toapisSnapshot.rates,
+					{ model, tier: { resolution: "480p", has_video_input: "true" }, usd: "2.71828" },
 					{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.14159" },
 				],
 			}),
 		),
 	};
-	const estimate = estimateDerivedPrice(
-		feed,
-		row,
-		{
-			model,
-			resolution: "720p",
-			video_with_roles: [{ url: "https://video.example/clip.mp4", role: "reference_video" }],
-		},
-		now,
-	);
-	expect(estimate).toMatchObject({
-		status: "unknown",
-		reason: "token-usage-unknown",
-		advertisedUnitRate: { usd: "3.14159", unit: "million-total-tokens" },
-	});
-	expect(
-		estimateDerivedPrice(feed, row, { model, resolution: "720p", image_with_roles: [] }, now),
-	).toMatchObject({ reason: "unsupported-input" });
+	if (!feed.toapis) throw new Error("Invalid Mini pricing fixture.");
+	const { observedAt } = feed.toapis;
+	const expiresAt = new Date(toapisRateExpiryMs(feed.toapis, model)).toISOString();
+	const video = { url: "https://video.example/clip.mp4", role: "reference_video" };
+	const image = { url: "https://image.example/guide.png", role: "reference_image" };
+	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
+	for (const [resolution, usd] of [
+		["480p", "2.71828"],
+		["720p", "3.14159"],
+	]) {
+		const body = { model, resolution };
+		const estimate = (video_with_roles: unknown) =>
+			estimateDerivedPrice(feed, row, { ...body, video_with_roles }, now);
+		for (const count of [1, 2, 3]) {
+			expect(estimate(Array.from({ length: count }, () => video))).toMatchObject({
+				status: "unknown",
+				reason: "token-usage-unknown",
+				advertisedUnitRate: {
+					usd,
+					unit: "million-total-tokens",
+					sourceDate: observedAt,
+					source: { url: "https://toapis.com/model-guide/seedance-2-mini" },
+					expiresAt,
+				},
+			});
+		}
+		for (const slots of [[], [video, video, video, video], [video, image], Array(2)]) {
+			expect(estimate(slots)).toEqual(unsupported);
+		}
+		expect(
+			estimateDerivedPrice(
+				feed,
+				row,
+				{ ...body, video_with_roles: [video], image_with_roles: [image] },
+				now,
+			),
+		).toEqual(unsupported);
+	}
+	const input = {
+		provider: "toapis",
+		model,
+		operation: "generate",
+		options: { resolution: "720p" },
+		count: 1,
+		retryLimit: 0,
+	} as const;
+	for (const sourceKinds of [
+		["video", "video", "video", "video"],
+		["video", "image"],
+		["video", "audio"],
+	] as const) {
+		expect(
+			estimatePrice(feed, { ...input, sourceCount: sourceKinds.length, sourceKinds }, now),
+		).toEqual(unsupported);
+	}
 });
 
 const image: PriceInput = {

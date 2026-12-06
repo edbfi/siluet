@@ -17,10 +17,18 @@ export function seedanceReferenceKind(
 	return null;
 }
 
-export const seedanceReferenceLabel = (kind: SeedanceReferenceKind, position: number) =>
-	kind === "video" ? "Video reference" : `Reference image ${position}`;
+export function seedanceReferenceLabel(kind: SeedanceReferenceKind, position: number, total = 1) {
+	if (kind === "image") return `Reference image ${position}`;
+	return total > 1 ? `Video reference ${position}` : "Video reference";
+}
+
+export const seedanceVideoReferencePromptHint = (total: number) =>
+	total > 1
+		? "The ToAPIs guide gives ‘video 1’ as a prompt example."
+		: "Refer to the video as video 1 in your prompt.";
 
 const videoHint = "Public HTTP or HTTPS video URL, up to 2,048 UTF-8 bytes.";
+export const seedanceVideoReferenceCountError = "Enter one to three public video URLs.";
 export const seedanceVideoReferenceError =
 	"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.";
 
@@ -47,8 +55,8 @@ export function seedanceReferenceProblem(
 		: `${seedanceReferenceLabel(kind, position)} requires a public HTTPS URL without credentials, up to 2,048 UTF-8 bytes.`;
 }
 
-export const hiddenSeedanceReference = (kind: SeedanceReferenceKind, position: number) =>
-	`[${seedanceReferenceLabel(kind, position)} URL hidden]`;
+export const hiddenSeedanceReference = (kind: SeedanceReferenceKind, position: number, total = 1) =>
+	`[${seedanceReferenceLabel(kind, position, total)} URL hidden]`;
 
 export const seedanceReferenceLabelsFor = (
 	kind: SeedanceReferenceKind,
@@ -56,5 +64,5 @@ export const seedanceReferenceLabelsFor = (
 ) =>
 	values.map(
 		(value, index) =>
-			`${seedanceReferenceLabel(kind, index + 1)} · ${parseReferenceUrl(value)?.hostname ?? "unknown host"}`,
+			`${seedanceReferenceLabel(kind, index + 1, values.length)} · ${parseReferenceUrl(value)?.hostname ?? "unknown host"}`,
 	);

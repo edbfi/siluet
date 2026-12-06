@@ -16,6 +16,7 @@ import {
 import { resolveOperationKey } from "../../../shared/media-catalog/registry";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -152,7 +153,11 @@ export function parseDerivedVideoRequest(
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const referenced = poyoReferences || referenceKind !== null;
 	const maxReferences =
-		referenceKind === "video" ? 1 : referenceKind === "image" ? 9 : referenceLimit;
+		referenceKind === "video"
+			? miniVideoReferenceLimits.max
+			: referenceKind === "image"
+				? 9
+				: referenceLimit;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -175,7 +180,7 @@ export function parseDerivedVideoRequest(
 			(!Array.isArray(draft.references) ||
 				draft.references.length < 1 ||
 				draft.references.length > maxReferences ||
-				!draft.references.every(
+				!Array.from(draft.references).every(
 					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
 				))) ||
 		(framed &&
@@ -455,9 +460,9 @@ export async function createDerivedVideoQueue(
 								})),
 							}),
 							...(body.video_with_roles && {
-								video_with_roles: body.video_with_roles.map(({ role }) => ({
+								video_with_roles: body.video_with_roles.map(({ role }, i) => ({
 									role,
-									url: hiddenSeedanceReference("video", 1),
+									url: hiddenSeedanceReference("video", i + 1, references.length),
 								})),
 							}),
 							client_business_id: "[Siluet assigns a correlation ID at Queue]",

@@ -722,7 +722,7 @@ test("an unreadable Poyo.ai frame names a local file or a link (G8c)", () => {
 	);
 });
 
-test("Mini Jobs labels and refuses a video reference according to its stored operation", () => {
+test("Mini Jobs labels and refuses video references using the stored operation and count", () => {
 	const operation = "video-reference-to-video";
 	const job = {
 		...h3,
@@ -748,4 +748,12 @@ test("Mini Jobs labels and refuses a video reference according to its stored ope
 		message:
 			"ToAPIs refused the video reference before creating a task. Check that the URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
 	});
+	for (const count of [2, 3]) {
+		const contract = JSON.stringify({ ...JSON.parse(job.contract), references: count });
+		expect(summarizeJob({ ...job, contract }, true, now)).toMatchObject({
+			references: Array.from({ length: count }, (_, index) => `Video reference ${index + 1}`),
+			message:
+				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
+		});
+	}
 });

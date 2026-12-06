@@ -15,6 +15,7 @@ import {
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
 import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
+import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 
@@ -153,16 +154,21 @@ export function toapisVideoJobContract(
 	});
 }
 
-/** How many references a stored video contract sent (G8b), or undefined, never throwing. */
+function isReferenceCount(count: unknown, max: number): count is number {
+	return typeof count === "number" && Number.isSafeInteger(count) && count >= 1 && count <= max;
+}
+
+/** How many references a stored video contract sent (G8b, G11c), or undefined, never throwing. */
 export function contractReferences(contract: string | null): number | undefined {
 	if (contract === null) return undefined;
 	try {
-		const references = (JSON.parse(contract) as { references?: unknown } | null)?.references;
-		return Number.isSafeInteger(references) &&
-			(references as number) >= 1 &&
-			(references as number) <= referenceCap
-			? (references as number)
-			: undefined;
+		const stored = JSON.parse(contract) as StoredContract | null;
+		const key = stored?.operationKey;
+		const kind = key && seedanceReferenceKind(key);
+		const max =
+			kind === "video" ? miniVideoReferenceLimits.max : kind === "image" ? 9 : referenceCap;
+		const references = stored?.references;
+		return isReferenceCount(references, max) ? references : undefined;
 	} catch {
 		return undefined;
 	}
@@ -230,9 +236,8 @@ function matchesToapisFrames(operation: string, stored: unknown) {
 
 function matchesToapisReferences(key: Partial<OperationKey>, count: unknown) {
 	const kind = seedanceReferenceKind(key);
-	if (kind === "video") return count === 1;
-	if (kind === "image")
-		return typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 9;
+	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
+	if (kind === "image") return isReferenceCount(count, 9);
 	return count === undefined;
 }
 
