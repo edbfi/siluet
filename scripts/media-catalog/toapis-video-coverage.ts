@@ -1,7 +1,7 @@
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import { toapisVideoRows } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import type { DerivedOption, DerivedRow } from "./derive";
-import { queueRowOffered, type VerifiedOptions } from "./verified";
+import { offeredToapisVideo, type VerifiedOptions } from "./verified";
 
 const rows = toapisVideoRows.flatMap(({ key }) => {
 	const row = toapisVideoQueueRowFor(key);
@@ -10,10 +10,7 @@ const rows = toapisVideoRows.flatMap(({ key }) => {
 
 export const toapisVideoOptions: readonly VerifiedOptions[] = rows.map((row) => ({
 	key: row.key,
-	offered: {
-		...queueRowOffered(row),
-		return_last_frame: { values: [row.fixed?.return_last_frame] },
-	},
+	offered: offeredToapisVideo(row),
 }));
 
 /**
@@ -63,7 +60,7 @@ const textTools: DerivedOption = {
 	gap: { state: "pending", reason: "uses nested object" },
 };
 
-// The optional per-image string on image_with_roles is documented for both Mini frame modes.
+// Each reference image, reference video or frame may carry a likeness group.
 const likenessGroup: DerivedOption = {
 	field: "real_avatar_group_id",
 	kind: "free-text",
@@ -126,7 +123,20 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 				},
 				...options,
 				...sharedOmissions,
-				row.frames ? likenessGroup : textTools,
+				row.key.operation === "text-to-video" ? textTools : likenessGroup,
+				...(row.references
+					? [
+							{
+								field: row.references.wire,
+								kind: "integer",
+								domain: {
+									minimum: 1,
+									maximum: row.references.documentedMax ?? undefined,
+								},
+								default: { state: "unresolved", reason: "a reference is required" },
+							} satisfies DerivedOption,
+						]
+					: []),
 			],
 		};
 	});

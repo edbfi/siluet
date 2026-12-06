@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	contractFrames,
 	contractReader,
+	contractReferences,
 	contractShared,
 	contractSources,
 	imageJobContract,
@@ -174,4 +175,18 @@ test.each([
 		expect(contractReader(JSON.stringify({ ...stored, frames }), "video", "toapis", key)).toBe(
 			"held",
 		);
+});
+
+test("stores and validates ToAPIs reference slot count in video contracts", () => {
+	const key = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "video-reference-to-video",
+	} as const;
+	const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, 1);
+	expect(contractReferences(contract)).toBe(1);
+	expect(
+		contractReader(contract, "video", "toapis", { model: key.model, operation: key.operation }),
+	).toBe("current");
 });

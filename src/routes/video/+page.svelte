@@ -76,6 +76,7 @@ import {
 	videoDefaults,
 	videoRatios,
 } from "#lib/shared/video-studio/seedance.ts";
+import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
 import { editAcceptance } from "#lib/shared/video-studio/source-edit.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -204,6 +205,8 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"first-frame-to-video": "Animate a still",
 	"first-and-last-frame-to-video": "First and last frame",
 	"reference-to-video": "Guide with reference images",
+	"image-reference-to-video": "Guide with reference images",
+	"video-reference-to-video": "Guide with a reference video",
 };
 
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
@@ -236,6 +239,7 @@ const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
 		.map((row) => row.key.operation);
 const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
 const poyo = $derived(provider === "poyo");
+const seedanceReferences = $derived(derivedRow ? seedanceReferenceKind(derivedRow.key) : null);
 const derivedToapisFrames = $derived(!poyo && !!derivedRow?.frames?.length);
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
@@ -297,6 +301,8 @@ let reviewed = $state<{
 	references?: string[];
 	/** Why a derived row's price is unknown, beside the consent (G8b). */
 	price?: string | null;
+	acceptance?: string;
+	evidence?: { url: string; date: string };
 } | null>(null);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
 let acknowledgedToken = $state<string | null>(null);
@@ -545,6 +551,8 @@ type DerivedWording = {
 	framing: string | null;
 	references: string[] | null;
 	price: string | null;
+	acceptance?: string;
+	evidence?: { url: string; date: string };
 };
 /**
  * A Review as this page shows it. A derived Review states its wording as disclosures, and a
@@ -558,8 +566,19 @@ function shown(
 	},
 ) {
 	if (!result.wording) return result;
-	const { samePath, routing, d4, save, output, access, framing, references, price } =
-		result.wording;
+	const {
+		samePath,
+		routing,
+		d4,
+		save,
+		output,
+		access,
+		framing,
+		references,
+		price,
+		acceptance,
+		evidence,
+	} = result.wording;
 	// A local-frame Review (G8c) adds its upload disclosure after the frame statement.
 	const uploads = result.uploadDisclosure ?? [];
 	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
@@ -572,6 +591,8 @@ function shown(
 		// A reference request states its frame expectation, order and hint after the frame statement,
 		// and its unknown-price reason beside the consent (G8b).
 		price,
+		acceptance,
+		evidence,
 		disclosures: [
 			samePath,
 			routing,
@@ -959,6 +980,7 @@ const frame = css({
 						{#if derivedRow.references}
 							<VideoReferenceFields
 								references={derivedRow.references}
+								kind={seedanceReferences}
 								bind:values={derivedReferences}
 								errors={derivedErrors}
 								onchange={edit}
@@ -1112,7 +1134,10 @@ const frame = css({
 					</ul>
 				{/if}
 				{#if reviewed.references?.length}
-					<ul class={cx(style.mediaList, style.detail)} aria-label="Reference images">
+					<ul
+						class={cx(style.mediaList, style.detail)}
+						aria-label={seedanceReferences === "video" ? "Video reference" : "Reference images"}
+					>
 						{#each reviewed.references as reference (reference)}
 							<li>{reference}</li>
 						{/each}
@@ -1145,7 +1170,11 @@ const frame = css({
 					{#if reviewed.quote.advertisedUnitRate}
 						{@const rate = reviewed.quote.advertisedUnitRate}
 						<p>
-							Public rate · ${rate.usd} per million total tokens ·
+							Public rate · ${rate.usd} per million total tokens
+							{#if seedanceReferences && rate.approximateCredits}
+								(≈{rate.approximateCredits} ToAPIs credits)
+							{/if}
+							·
 							<a href={rate.source.url} rel="noreferrer">ToAPIs, {rate.sourceDate.slice(0, 10)}</a>
 						</p>
 					{/if}
@@ -1155,6 +1184,13 @@ const frame = css({
 					<p>{(derivedRow ?? operation).key.route}</p>
 					<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
 				</details>
+				{#if reviewed.evidence}
+					<p class={style.note}>
+						<a href={reviewed.evidence.url} rel="noreferrer">
+							Seedance 2 API reference · {reviewed.evidence.date}
+						</a>
+					</p>
+				{/if}
 				<ul class={style.disclosure}>
 					{#each reviewed.disclosures as disclosure (disclosure)}
 						<li>{disclosure}</li>
@@ -1200,21 +1236,22 @@ const frame = css({
 					{/if}
 					<label
 						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-						{reviewed.uploads
-							? reviewed.uploads === 1
-								? "I accept the unknown total cost of the upload and video, the provider access and retention terms above, that the uploaded copy may stay accessible even if the video never runs, and Gallery Save limitations."
-								: "I accept the unknown total cost of the uploads and video, the provider access and retention terms above, that uploaded copies may stay accessible even if the video never runs, and Gallery Save limitations."
-							: poyo
-								? reviewed.quote.status === "known"
-									? "I accept the estimate and Gallery Save limitations."
-									: "I accept the unknown price and Gallery Save limitations."
-								: reviewed.quote.status === "known"
-									? "I accept the estimate, routing terms and Gallery Save limitations."
-									: editing
-										? editAcceptance
-										: roles.length || derivedToapisFrames
-											? keyframeAcceptance
-											: "I accept the unknown charge, routing terms and Gallery Save limitations."}</label
+						{reviewed.acceptance ??
+							(reviewed.uploads
+								? reviewed.uploads === 1
+									? "I accept the unknown total cost of the upload and video, the provider access and retention terms above, that the uploaded copy may stay accessible even if the video never runs, and Gallery Save limitations."
+									: "I accept the unknown total cost of the uploads and video, the provider access and retention terms above, that uploaded copies may stay accessible even if the video never runs, and Gallery Save limitations."
+								: poyo
+									? reviewed.quote.status === "known"
+										? "I accept the estimate and Gallery Save limitations."
+										: "I accept the unknown price and Gallery Save limitations."
+									: reviewed.quote.status === "known"
+										? "I accept the estimate, routing terms and Gallery Save limitations."
+										: editing
+											? editAcceptance
+											: roles.length || derivedToapisFrames
+												? keyframeAcceptance
+												: "I accept the unknown charge, routing terms and Gallery Save limitations.")}</label
 					>
 				</div>
 				<button

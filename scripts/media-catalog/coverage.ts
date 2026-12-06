@@ -640,7 +640,11 @@ export function inputObligations(
 	qualified: readonly string[] = qualifiedClasses(undefined, key.provider),
 ): CoverageItem[] {
 	const items: CoverageItem[] = [];
-	if (row.media === "video" && referenceOperations.includes(key.operation))
+	if (
+		row.media === "video" &&
+		key.provider === "poyo" &&
+		referenceOperations.includes(key.operation)
+	)
 		items.push(...referenceObligations(key, row, slice, covered));
 	const { references } = row;
 	if (references && key.operation === "reference-image-edit") {
@@ -793,8 +797,17 @@ const rowMedia = new Map(
 const familyOf = (key: Key) =>
 	`${providerNames[key.provider]} ${rowMedia.get(`${key.provider} ${key.model} ${key.route}`)}`;
 
-/** Seedance 2.5's verified video input classes. */
-const toapisVideoClasses = ["prompt", "enum", "integer", "boolean", "frames", "source video"];
+/** Seedance 2.5's generation/edit and Mini's public reference inputs. */
+const toapisVideoClasses = [
+	"prompt",
+	"enum",
+	"integer",
+	"boolean",
+	"frames",
+	"source video",
+	"image references",
+	"reference video",
+];
 
 /**
  * The classes the docs-first rule names beyond today's qualified ones. With each family's

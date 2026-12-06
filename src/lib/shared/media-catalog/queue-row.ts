@@ -33,10 +33,36 @@ export const videoQueueOperations = [
 	...frameOperations,
 	"reference-to-video",
 ] as const;
-export type VideoQueueOperation = (typeof videoQueueOperations)[number];
+export type VideoQueueOperation =
+	| (typeof videoQueueOperations)[number]
+	| "image-reference-to-video"
+	| "video-reference-to-video";
+
+/** A derived video row as the server's Queue path reads it. */
+export type VideoQueueRow = QueueRow<VideoQueueOperation>;
+
+/** A row's offered frame cells, as the composer reads them. */
+export type ComposerCells = Pick<OfferedCells, "fields" | "offered"> & {
+	readonly held?: OfferedCells["held"];
+};
+
+/** The part of a video row the composer reads. */
+export type VideoComposerRow = Pick<
+	VideoQueueRow,
+	"key" | "prompt" | "fields" | "combinations" | "following" | "localFrames"
+> & {
+	readonly cells?: ComposerCells;
+	/** The frame roles in order. Wires, indexes and quotes stay on the server. */
+	readonly frames?: readonly Pick<FrameSlot, "role">[];
+	/** The offered count, order and hint. The wire and documented maximum stay on the server. */
+	readonly references?: Pick<QueueReferences, "min" | "max" | "hint"> &
+		Partial<Pick<QueueReferences, "order">>;
+};
 
 /** Whether an operation is one a derived Poyo.ai video row can be built for. */
-export const isVideoQueueOperation = (operation: string): operation is VideoQueueOperation =>
+export const isVideoQueueOperation = (
+	operation: string,
+): operation is (typeof videoQueueOperations)[number] =>
 	(videoQueueOperations as readonly string[]).includes(operation);
 
 /** Every operation a derived Poyo.ai row can be built for. */
@@ -76,7 +102,7 @@ export const sameQueueKey = (a: QueueKey, b: QueueKey) =>
  * binds; otherwise Review states the caveat.
  */
 export type QueueReferences = {
-	readonly wire: "image_urls" | "reference_image_urls";
+	readonly wire: "image_urls" | "reference_image_urls" | "image_with_roles" | "video_with_roles";
 	readonly min: number;
 	readonly max: number;
 	/** The documented maximum, or null when Poyo.ai documents none. */

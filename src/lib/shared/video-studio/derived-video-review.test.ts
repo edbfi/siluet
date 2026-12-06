@@ -44,3 +44,39 @@ test("Mini text Review keeps the text-only routing and Save disclosures", () => 
 	expect(wording.framing).toBeNull();
 	expect(wording.save).toContain("up to 15 seconds");
 });
+
+test("Review verification sentences require the provider to match", () => {
+	const mini = toapisVideoQueueRowFor({ ...key, operation: "image-reference-to-video" });
+	assert.ok(mini);
+	const poyoRow = {
+		...mini,
+		key: {
+			...mini.key,
+			provider: "poyo" as const,
+			route: "POST /api/generate/submit" as const,
+		},
+	};
+	const wording = derivedVideoWording(poyoRow);
+	expect(wording.samePath).not.toContain("verified ToAPIs representative");
+});
+
+test.each([
+	["image-reference-to-video", "public image references", "JPEG, PNG or WebP"],
+	["video-reference-to-video", "one public video reference", "MP4 or MOV"],
+] as const)("Mini %s Review binds generation terms", (operation, mode, formats) => {
+	const row = toapisVideoQueueRowFor({ ...key, operation });
+	assert.ok(row);
+	const wording = derivedVideoWording(row, { resolution: "720p", aspect_ratio: "16:9" });
+	expect(wording.samePath).toContain(`verified ToAPIs representative for ${mode}`);
+	expect(wording.evidence).toEqual({
+		url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
+		date: "2026-12-06",
+	});
+	expect(wording.routing).toContain("signed");
+	expect(wording.routing).toContain("refund only when billing confirms it");
+	expect(wording.references?.join(" ")).toContain(formats);
+	expect(wording.framing).toContain("1,280 × 720");
+	expect(wording.framing).toContain("1,920 px per edge and 2,073,600 total pixels");
+	expect(wording.acceptance).toContain("I accept the unknown charge");
+	expect(wording.save).toContain("plus 1 second for container rounding");
+});

@@ -121,6 +121,55 @@ test("Mini frame quotes use the no-video rate only for their exact image roles",
 	}
 });
 
+test("Mini video-reference quotes the fresh video-input rate and leaves total unknown", () => {
+	const model = "seedance-2-mini";
+	const row: PricedRow = {
+		key: {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "video-reference-to-video",
+		},
+		rateKey: model,
+		basis: "fixture-basis",
+		price: undefined,
+		fields: [],
+	};
+	const feed = {
+		toapis: decodeToapisPricingFeed(
+			toapisFeed({
+				...toapisSnapshot,
+				models: {
+					...toapisSnapshot.models,
+					[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+				},
+				rates: [
+					...toapisSnapshot.rates,
+					{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.14159" },
+				],
+			}),
+		),
+	};
+	const estimate = estimateDerivedPrice(
+		feed,
+		row,
+		{
+			model,
+			resolution: "720p",
+			video_with_roles: [{ url: "https://video.example/clip.mp4", role: "reference_video" }],
+		},
+		now,
+	);
+	expect(estimate).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: { usd: "3.14159", unit: "million-total-tokens" },
+	});
+	expect(
+		estimateDerivedPrice(feed, row, { model, resolution: "720p", image_with_roles: [] }, now),
+	).toMatchObject({ reason: "unsupported-input" });
+});
+
 const image: PriceInput = {
 	provider: "toapis",
 	model: "doubao-seedream-5-5",

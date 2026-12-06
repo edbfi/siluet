@@ -4,7 +4,8 @@ import { inspect } from "node:util";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { toapisFeed, toapisSnapshot } from "../../../../../tests/fixtures/toapis-feed";
-import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { seedanceEditOperation } from "../../../shared/media-catalog/registry";
 import { decodePricingFeeds } from "../../../shared/pricing/feeds";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -55,6 +56,7 @@ const price = decodePricingFeeds(
 		rates: [
 			...toapisSnapshot.rates,
 			{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.88806" },
+			{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "1.12345" },
 		],
 	}),
 );
@@ -224,6 +226,263 @@ async function restart() {
 	runtime = await open();
 	return runtime;
 }
+
+const referenceRequests = [
+	{
+		operation: "image-reference-to-video",
+		wire: "image_with_roles",
+		role: "reference_image",
+		links: [firstUrl, lastUrl, firstUrl],
+		label: "Reference image",
+	},
+	{
+		operation: "video-reference-to-video",
+		wire: "video_with_roles",
+		role: "reference_video",
+		links: [`http://${frameHost}/clip.mov?sig=mini-video-fixture#clip`],
+		label: "Video reference",
+	},
+] as const;
+
+function referenceRequest({
+	operation,
+	links,
+}: Pick<(typeof referenceRequests)[number], "operation"> & { links: readonly string[] }) {
+	return {
+		...request,
+		operationKey: { ...key, operation },
+		draft: { ...request.draft, operation, references: links.map((url) => `  ${url}  `) },
+	};
+}
+
+function expectReferenceLinksPrivate(value: unknown, links: readonly string[]) {
+	const json = JSON.stringify(value);
+	for (const link of links) {
+		const url = new URL(link);
+		for (const part of [url.hostname, url.pathname, url.searchParams.get("sig"), url.hash])
+			if (part) expect(json).not.toContain(part);
+	}
+}
+
+function submittedLinks(draft: { references?: readonly string[]; frames?: readonly string[] }) {
+	return (draft.references ?? draft.frames ?? []).map((link) => link.trim());
+}
+
+test.each(referenceRequests)(
+	"Mini $operation queues once, saves and replays without the row",
+	async (entry) => {
+		const draftRequest = referenceRequest(entry);
+		using errors = spyOn(console, "error");
+		using warnings = spyOn(console, "warn");
+		using logs = spyOn(console, "log");
+		const api = await queueOnce(draftRequest);
+		const { id, review, click } = api;
+		const labels = entry.links.map((_, index) =>
+			entry.role === "reference_video" ? entry.label : `${entry.label} ${index + 1}`,
+		);
+		expect(review.references).toEqual(labels.map((label) => `${label} · ${frameHost}`));
+		expect(review.preview).toHaveProperty(
+			entry.wire,
+			labels.map((label) => ({
+				role: entry.role,
+				url: `[${label} URL hidden]`,
+			})),
+		);
+		expect(review.frames).toEqual([]);
+		expect(review.quote).toMatchObject({
+			status: "unknown",
+			reason: "token-usage-unknown",
+			advertisedUnitRate: {
+				usd: entry.role === "reference_video" ? "1.12345" : "1.88806",
+				unit: "million-total-tokens",
+			},
+		});
+		expect(review.requiresConsent).toBe(true);
+		expect(review.blockers).toEqual([]);
+		const { references: _hostLabels, ...redactedReview } = review;
+		expectReferenceLinksPrivate(redactedReview, entry.links);
+		expect(posts.map((body) => JSON.parse(body))).toEqual([
+			{
+				model,
+				prompt: request.draft.prompt,
+				...request.draft.options,
+				return_last_frame: false,
+				disable_nsfw: false,
+				client_business_id: `siluet-${id}`,
+				[entry.wire]: entry.links.map((url) => ({ url, role: entry.role })),
+			},
+		]);
+		expect(resolutions).toEqual([]);
+		expect(transfers).toBe(0);
+		status = () => finished();
+		now += 10_000;
+		await api.jobs.refresh(id);
+		await settle(api);
+		expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "saved" });
+
+		await providerStore(db).remove("toapis");
+		const reopened = await restart();
+		const store = providerStore(db);
+		const withoutRows = await createDerivedVideoQueue(
+			db,
+			createVideoAccess(db, store),
+			reopened.jobs.dispatchVideo,
+			{ rows: { row: () => undefined, schemas: () => undefined } },
+		);
+		expect(await withoutRows.submit("owner", click)).toEqual({ jobId: id });
+		const row = await db.use((c) =>
+			c.get<{ contract: string; save_seconds: number }>(
+				sql`SELECT * FROM image_job WHERE id=${id}`,
+			),
+		);
+		if (!row) throw new Error("Missing durable reference claim.");
+		expect(row.save_seconds).toBe(15);
+		expect(JSON.parse(row.contract)).toMatchObject({
+			operationKey: draftRequest.operationKey,
+			references: entry.links.length,
+		});
+		const jobs = await reopened.jobs.list();
+		expect(jobs).toHaveLength(1);
+		expect(jobs[0]).toMatchObject({ id, references: labels, library: "saved" });
+		expectReferenceLinksPrivate({ row, jobs }, entry.links);
+		const saved = await createGallery(db).openVideo(id);
+		if (!saved) throw new Error("Missing saved Mini video after restart.");
+		try {
+			expect(await saved.handle.readFile()).toEqual(h264Aac());
+		} finally {
+			await saved.handle.close();
+		}
+		expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+		expect(resolutions).toEqual([cdnHost]);
+		expect(transfers).toBe(1);
+		expectReferenceLinksPrivate(
+			inspect([errors, warnings, logs].flatMap((log) => log.mock.calls)),
+			entry.links,
+		);
+	},
+);
+
+test("Mini video-reference Save refuses a 16.1-second clip", async () => {
+	const api = await queueOnce(referenceRequest(referenceRequests[1]));
+	media = () =>
+		new Response(retimeClip(h264Aac(), 161, 20), {
+			headers: { "content-type": "video/mp4" },
+		});
+	status = () => finished();
+	now += 10_000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({ state: "completed", library: "unsupported" });
+	expect(await createGallery(db).list()).toEqual([]);
+	expect(transfers).toBe(1);
+	expect(posts).toHaveLength(1);
+});
+
+test.each(referenceRequests)(
+	"Mini $operation rejects changed and invalid references",
+	async (entry) => {
+		runtime = await open();
+		const original = referenceRequest(entry);
+		const { review } = await reviewOnce(runtime, original);
+		const { aspect_ratio: _ratio, ...withoutRatio } = original.draft.options;
+		const withLinks = (references: unknown[]) => ({ ...original.draft, references });
+		const nine = Array.from({ length: 9 }, (_, i) => `https://${frameHost}/${i}.png`);
+		const invalidRequests = [
+			{ draft: withLinks([]) },
+			{
+				draft: withLinks(
+					entry.role === "reference_video" ? [firstUrl, lastUrl] : [...nine, firstUrl],
+				),
+			},
+			{ draft: withLinks(["ftp://example.com/file.mp4"]) },
+			{ draft: withLinks(["https://192.168.1.1/file.mp4"]) },
+			{ draft: withLinks(["https://user@example.com/file.mp4"]) },
+			{ draft: withLinks([`https://example.com/${"a".repeat(2029)}`]) },
+			{ draft: withLinks([{ url: firstUrl, role: "first_frame" }]) },
+			{ draft: { ...original.draft, frames: [firstUrl] } },
+			{ draft: { ...original.draft, options: withoutRatio } },
+			{
+				draft: {
+					...original.draft,
+					options: { ...original.draft.options, aspect_ratio: "adaptive" },
+				},
+			},
+			{ draft: { ...original.draft, options: { ...original.draft.options, duration: 0 } } },
+			...[
+				"image_with_roles",
+				"video_with_roles",
+				"reference_images",
+				"video_operation",
+				"tools",
+				"output_format",
+			].map((field) => ({
+				draft: { ...original.draft, options: { ...original.draft.options, [field]: "forged" } },
+			})),
+			{ operationKey: key, draft: { ...original.draft, operation: key.operation } },
+			{
+				operationKey: seedanceEditOperation.key,
+				draft: {
+					...original.draft,
+					model: seedanceEditOperation.key.model,
+					operation: seedanceEditOperation.key.operation,
+				},
+			},
+			{
+				operationKey: { ...original.operationKey, model: "seedance-2-mini-global" },
+				draft: { ...original.draft, model: "seedance-2-mini-global" },
+			},
+			...(entry.role === "reference_image"
+				? [{ draft: withLinks(["http://example.com/file.png"]) }]
+				: []),
+		];
+		for (const change of invalidRequests) {
+			const raw = { ...original, ...change };
+			const input = parseDerivedVideoRequest(raw);
+			if (input) expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+			const click = parseDerivedVideoRequest(
+				{ ...raw, token: review.token, acceptUnknown: true },
+				"submit",
+			);
+			if (click) expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+		}
+		for (const links of [
+			entry.links.map((link, index) => (index === 0 ? link.replace("sig=", "sig=changed-") : link)),
+			...(entry.role === "reference_image"
+				? [[entry.links[1], entry.links[0], entry.links[2]]]
+				: []),
+		]) {
+			const click = parseDerivedVideoRequest(
+				{
+					...original,
+					draft: withLinks(links),
+					token: review.token,
+					acceptUnknown: true,
+				},
+				"submit",
+			);
+			if (!click) throw new Error("Missing structurally valid but changed reference claim.");
+			expect(await runtime.queue.submit("owner", click)).toEqual({ error: "invalid" });
+		}
+
+		expect(requests).toEqual([]);
+		expect(resolutions).toEqual([]);
+		expect(await runtime.jobs.list()).toEqual([]);
+	},
+);
+
+test.each([1, 9])("Mini sends %i image references in slot order", async (count) => {
+	const links = Array.from(
+		{ length: count },
+		(_, i) => `https://${frameHost}/${i}.png?sig=signed-${i}`,
+	);
+	await queueOnce(referenceRequest({ operation: referenceRequests[0].operation, links }));
+	expect(posts).toHaveLength(1);
+	expect(JSON.parse(posts[0]).image_with_roles).toEqual(
+		links.map((url) => ({ url, role: "reference_image" })),
+	);
+	expect(resolutions).toEqual([]);
+	expect(transfers).toBe(0);
+});
 
 function expectFrameLinksPrivate(value: unknown) {
 	const json = JSON.stringify(value);
@@ -401,80 +660,142 @@ test("Mini frame Review refuses invalid links, roles, keys and ratios without pr
 	expect(await runtime.jobs.list()).toEqual([]);
 });
 
-test("a Mini frame rejection without task attributes is final and safe to replay", async () => {
-	submit = () => Response.json({ error: frameError }, { status: 400 });
-	const { jobs, queue, id, click } = await queueOnce(twoFrames);
-	const [job] = await jobs.list();
-	expect(job).toMatchObject({
-		state: "rejected",
-		taskId: null,
-		canLookup: false,
-		retryable: false,
-	});
-	expect(job.message).toMatch(/refused a frame before creating a task/i);
-	expectFrameLinksPrivate(job);
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(sent).toEqual([`siluet-${id}`]);
-	expect(reads).toEqual([]);
-	expect(transfers).toBe(0);
-});
+const mediaRejectionRequests = [twoFrames, ...referenceRequests.map(referenceRequest)];
 
-test("a contradictory Mini frame rejection can attach only its matching task through lookup", async () => {
-	submit = () => Response.json({ ...envelope, error: frameError }, { status: 400 });
-	const { jobs, queue, id, click } = await queueOnce(twoFrames);
-	const business = `siluet-${id}`;
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", taskId: null, canLookup: true });
-	status = () =>
-		Response.json({ ...envelope, client_business_id: "siluet-some-other-claim", status: "queued" });
-	now += 5000;
-	await jobs.lookup(id);
-	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", taskId: null, canLookup: true });
-	status = () => Response.json({ ...envelope, client_business_id: business, status: "queued" });
-	now += 5000;
-	await jobs.lookup(id);
-	expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
-	expectFrameLinksPrivate(await jobs.list());
-	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
-	expect(sent).toEqual([business]);
-	expect(reads).toEqual([business, business]);
-	expect(transfers).toBe(0);
-});
+test.each(mediaRejectionRequests)(
+	"Mini $operationKey.operation rejection without task attributes is final and safe to replay",
+	async (draftRequest) => {
+		const links = submittedLinks(draftRequest.draft);
+		submit = () =>
+			Response.json(
+				{ error: { ...frameError, message: `Could not read ${links.join(", ")}` } },
+				{ status: 400 },
+			);
+		const { jobs, queue, id, click } = await queueOnce(draftRequest);
+		const [job] = await jobs.list();
+		expect(job).toMatchObject({
+			state: "rejected",
+			taskId: null,
+			canLookup: false,
+			retryable: false,
+		});
+		const operation = draftRequest.operationKey.operation;
+		const media =
+			operation === "video-reference-to-video"
+				? "the video reference"
+				: operation === "image-reference-to-video"
+					? "a reference image"
+					: "a frame";
+		expect(job.message).toContain(`refused ${media} before creating a task`);
+		expectFrameLinksPrivate(job);
+		expectReferenceLinksPrivate(job, links);
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(sent).toEqual([`siluet-${id}`]);
+		expect(reads).toEqual([]);
+		expect(transfers).toBe(0);
+	},
+);
 
-test("Mini reports a failed asset review generically and keeps only verified billing", async () => {
-	const { id, jobs } = await queueOnce(twoFrames);
-	status = () =>
-		Response.json({
-			...envelope,
-			status: "failed",
-			error: {
-				code: "fixture_reviewer_code",
-				reason: "reference_media_unreadable",
-				message: `Reviewer saw ${lastUrl}`,
-			},
+test.each(mediaRejectionRequests)(
+	"a contradictory Mini $operationKey.operation rejection attaches only a matching task",
+	async (draftRequest) => {
+		const links = submittedLinks(draftRequest.draft);
+		submit = () =>
+			Response.json(
+				{ ...envelope, error: { ...frameError, message: `Could not read ${links.join(", ")}` } },
+				{ status: 400 },
+			);
+		const { jobs, queue, id, click } = await queueOnce(draftRequest);
+		const business = `siluet-${id}`;
+		expect((await jobs.list())[0]).toMatchObject({
+			state: "unknown",
+			taskId: null,
+			canLookup: true,
+		});
+		status = () =>
+			Response.json({
+				...envelope,
+				client_business_id: "siluet-some-other-claim",
+				status: "queued",
+			});
+		now += 5000;
+		await jobs.lookup(id);
+		expect((await jobs.list())[0]).toMatchObject({
+			state: "unknown",
+			taskId: null,
+			canLookup: true,
+		});
+		status = () => Response.json({ ...envelope, client_business_id: business, status: "queued" });
+		now += 5000;
+		await jobs.lookup(id);
+		expect((await jobs.list())[0]).toMatchObject({ state: "waiting", taskId });
+		expectFrameLinksPrivate(await jobs.list());
+		expectReferenceLinksPrivate(await jobs.list(), links);
+		expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+		expect(sent).toEqual([business]);
+		expect(reads).toEqual([business, business]);
+		expect(transfers).toBe(0);
+	},
+);
+
+test.each(mediaRejectionRequests)(
+	"Mini $operationKey.operation reports a failed asset review generically with verified billing",
+	async (draftRequest) => {
+		const { draft } = draftRequest;
+		const links = ("references" in draft ? draft.references : draft.frames).map((link) =>
+			link.trim(),
+		);
+		const { id, jobs } = await queueOnce(draftRequest);
+		status = () =>
+			Response.json({
+				...envelope,
+				status: "failed",
+				error: {
+					code: "fixture_reviewer_code",
+					reason: "reference_media_unreadable",
+					message: `Reviewer saw ${links.join(", ")}`,
+				},
+				billing: { status: "pending" },
+			});
+		now += 10_000;
+		const logs = [spyOn(console, "error"), spyOn(console, "warn"), spyOn(console, "log")];
+		try {
+			await jobs.refresh(id);
+			const diagnostics = inspect(logs.flatMap((log) => log.mock.calls));
+			expectFrameLinksPrivate(diagnostics);
+			expectReferenceLinksPrivate(diagnostics, links);
+		} finally {
+			for (const log of logs) log.mockRestore();
+		}
+		const [job] = await jobs.list();
+		expect(job).toMatchObject({
+			state: "failed",
+			message: "The provider reported that the job failed.",
 			billing: { status: "pending" },
 		});
-	now += 10_000;
-	const logs = [spyOn(console, "error"), spyOn(console, "warn"), spyOn(console, "log")];
-	try {
+		const row = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${id}`));
+		expectFrameLinksPrivate({ job, row });
+		expectReferenceLinksPrivate({ job, row }, links);
+		expect(JSON.stringify(row)).not.toContain("reference_media_unreadable");
+		expect(JSON.stringify(row)).not.toContain("fixture_reviewer_code");
+		status = () =>
+			Response.json({
+				...envelope,
+				status: "failed",
+				billing: { status: "refunded", credits: "0", cost_usd: "0" },
+			});
+		now += 10_000;
 		await jobs.refresh(id);
-		expectFrameLinksPrivate(inspect(logs.flatMap((log) => log.mock.calls)));
-	} finally {
-		for (const log of logs) log.mockRestore();
-	}
-	const [job] = await jobs.list();
-	expect(job).toMatchObject({
-		state: "failed",
-		message: "The provider reported that the job failed.",
-		billing: { status: "pending" },
-	});
-	const row = await db.use((c) => c.get(sql`SELECT * FROM image_job WHERE id=${id}`));
-	expectFrameLinksPrivate({ job, row });
-	expect(JSON.stringify(row)).not.toContain("reference_media_unreadable");
-	expect(JSON.stringify(row)).not.toContain("fixture_reviewer_code");
-	expect(sent).toEqual([`siluet-${id}`]);
-	expect(reads).toEqual([taskId]);
-	expect(transfers).toBe(0);
-});
+		expect((await jobs.list())[0]).toMatchObject({
+			state: "failed",
+			message: "The provider reported that the job failed.",
+			billing: { status: "refunded", credits: "0", usd: "0" },
+		});
+		expect(sent).toEqual([`siluet-${id}`]);
+		expect(reads).toEqual([taskId, taskId]);
+		expect(transfers).toBe(0);
+	},
+);
 
 test("an uncertain Mini frame submission is recovered by matching business ID without resubmitting", async () => {
 	submit = () => new Response("connection reset", { status: 502 });
@@ -537,9 +858,9 @@ test("Mini confirmed rejection replays its claim without a second POST", async (
 	expect(reads).toEqual([]);
 });
 
-const textAndFrames = [request, twoFrames];
+const miniRequests = [request, ...mediaRejectionRequests];
 
-test.each(textAndFrames)(
+test.each(miniRequests)(
 	"Mini $operationKey.operation async-submit throttling records a provider cooldown",
 	async (draftRequest) => {
 		submit = () =>
@@ -564,7 +885,7 @@ test.each(textAndFrames)(
 	},
 );
 
-test.each(textAndFrames)(
+test.each(miniRequests)(
 	"an expired Mini $operationKey.operation result makes no download request",
 	async (draftRequest) => {
 		const api = await queueOnce(draftRequest);
@@ -580,7 +901,7 @@ test.each(textAndFrames)(
 	},
 );
 
-test.each(textAndFrames)(
+test.each(miniRequests)(
 	"Mini $operationKey.operation retries a failed CDN transfer on the same task",
 	async (draftRequest) => {
 		media = () => new Response(null, { status: 404 });

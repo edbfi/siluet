@@ -246,11 +246,14 @@ export function estimateToapis(
 			maxAttempts,
 		);
 	}
-	// Standard Mini text and keyframes use the tier without video input.
+	// Mini generation admits text, up to nine image references, or one video reference.
 	if (
 		isMini &&
 		((operation === "generate"
-			? sourceCount !== 0
+			? !(
+					(sourceCount === 1 && input.sourceKinds?.[0] === "video") ||
+					(sourceCount <= 9 && (input.sourceKinds ?? []).every((kind) => kind === "image"))
+				)
 			: operation !== "animate" && operation !== "interpolate") ||
 			(options.resolution !== "480p" && options.resolution !== "720p"))
 	)

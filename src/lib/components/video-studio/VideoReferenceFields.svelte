@@ -29,18 +29,24 @@ import {
 	poyoReferenceLabel,
 	referenceErrorKey,
 } from "#lib/shared/video-studio/poyo-references.ts";
+import {
+	seedanceReferenceHint,
+	seedanceReferenceLabel,
+} from "#lib/shared/video-studio/seedance-references.ts";
 import { css } from "#styled-system/css";
 
-// A Poyo.ai reference row's ordered image links (G8b): public URLs only, sent in this order and
-// never opened. A row whose order is promised names each slot's prompt token; any other row shows
-// its hint once. Adding, removing and moving keep keyboard focus on the list.
+// Siluet sends the public URLs in list order without opening them. When the provider documents
+// a prompt token for each position, show it beside the slot. Otherwise show the hint once.
+// Adding, removing and moving references keeps keyboard focus on the list.
 let {
 	references,
+	kind,
 	values = $bindable(),
 	errors,
 	onchange,
 }: {
 	references: NonNullable<VideoComposerRow["references"]>;
+	kind: "image" | "video" | null;
 	values: string[];
 	errors: Partial<Record<string, string>>;
 	/** Called after a change that is not typing, so the page sets its Review aside. */
@@ -49,7 +55,10 @@ let {
 
 let status = $state("");
 let add = $state<HTMLButtonElement>();
-const shown = $derived(hintDisplay(references, values.length));
+const shown = $derived(kind === null ? hintDisplay(references, values.length) : null);
+const labelFor = (index: number) =>
+	kind ? seedanceReferenceLabel(kind, index + 1) : poyoReferenceLabel(index + 1);
+const urlHint = $derived(kind ? seedanceReferenceHint(kind) : poyoReferenceHint);
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
@@ -65,7 +74,7 @@ async function append() {
 }
 async function remove(index: number) {
 	values = values.filter((_, at) => at !== index);
-	status = `${poyoReferenceLabel(index + 1)} removed.`;
+	status = `${labelFor(index)} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
 	await tick();
@@ -77,7 +86,7 @@ async function move(index: number, by: -1 | 1) {
 	const next = [...values];
 	[next[index], next[target]] = [next[target], next[index]];
 	values = next;
-	status = `${poyoReferenceLabel(index + 1)} moved to position ${target + 1} of ${values.length}.`;
+	status = `${labelFor(index)} moved to position ${target + 1} of ${values.length}.`;
 	onchange();
 	await tick();
 	const preferred = document.getElementById(
@@ -91,15 +100,17 @@ async function move(index: number, by: -1 | 1) {
 </script>
 
 <fieldset class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}>
-	<legend class={requestLegend}>Reference images</legend>
+	<legend class={requestLegend}>{kind === "video" ? "Reference video" : "Reference images"}</legend>
 	<p class={style.note} id={`${id}-count`}>
-		{references.min === references.max
-			? `Add ${references.max} public image link${references.max === 1 ? "" : "s"}.`
-			: `Add ${references.min} to ${references.max} public image links, in the order to send them.`}
+		{kind === "video"
+			? "Add one public video link."
+			: references.min === references.max
+				? `Add ${references.max} public image link${references.max === 1 ? "" : "s"}.`
+				: `Add ${references.min} to ${references.max} public image links, in the order to send them.`}
 		{errors.references ?? ""}
 	</p>
 	{#each values as _, index (index)}
-		{@const label = poyoReferenceLabel(index + 1)}
+		{@const label = labelFor(index)}
 		{@const error = errors[referenceErrorKey(index + 1)]}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
 			<label class={requestField}
@@ -118,39 +129,41 @@ async function move(index: number, by: -1 | 1) {
 				></label
 			>
 			<p class={style.note} id={`${inputId(index)}-help`}>
-				{(values[index] && error) || poyoReferenceHint}
+				{(values[index] && error) || urlHint}
 			</p>
-			<div class={actions}>
-				<button
-					class={referenceAction}
-					type="button"
-					id={`${inputId(index)}-up`}
-					disabled={index === 0}
-					onclick={() => move(index, -1)}
-					aria-label={`Move up ${label.toLowerCase()}`}
-				>
-					Move up
-				</button>
-				<button
-					class={referenceAction}
-					type="button"
-					id={`${inputId(index)}-down`}
-					disabled={index === values.length - 1}
-					onclick={() => move(index, 1)}
-					aria-label={`Move down ${label.toLowerCase()}`}
-				>
-					Move down
-				</button>
-				<button
-					class={referenceAction}
-					type="button"
-					disabled={values.length <= references.min}
-					onclick={() => remove(index)}
-					aria-label={`Remove ${label.toLowerCase()}`}
-				>
-					Remove
-				</button>
-			</div>
+			{#if kind !== "video"}
+				<div class={actions}>
+					<button
+						class={referenceAction}
+						type="button"
+						id={`${inputId(index)}-up`}
+						disabled={index === 0}
+						onclick={() => move(index, -1)}
+						aria-label={`Move up ${label.toLowerCase()}`}
+					>
+						Move up
+					</button>
+					<button
+						class={referenceAction}
+						type="button"
+						id={`${inputId(index)}-down`}
+						disabled={index === values.length - 1}
+						onclick={() => move(index, 1)}
+						aria-label={`Move down ${label.toLowerCase()}`}
+					>
+						Move down
+					</button>
+					<button
+						class={referenceAction}
+						type="button"
+						disabled={values.length <= references.min}
+						onclick={() => remove(index)}
+						aria-label={`Remove ${label.toLowerCase()}`}
+					>
+						Remove
+					</button>
+				</div>
+			{/if}
 		</div>
 	{/each}
 	{#if values.length < references.max}
@@ -158,7 +171,11 @@ async function move(index: number, by: -1 | 1) {
 			Add a reference image
 		</button>
 	{/if}
-	{#if shown && "once" in shown}
+	{#if kind === "video"}
+		<p class={style.note}>Refer to the video as video 1 in your prompt.</p>
+	{:else if kind === "image"}
+		<p class={style.note}>Refer to images as image 1, image 2 and so on in your prompt.</p>
+	{:else if shown && "once" in shown}
 		<p class={style.note}>{shown.once}</p>
 	{/if}
 	<p class={[style.note, css({ _empty: { position: "absolute" } })]} role="status">{status}</p>

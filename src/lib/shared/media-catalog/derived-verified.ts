@@ -17,6 +17,28 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		key: {
 			provider: "toapis",
+			model: "seedance-2-mini",
+			route: "POST /v1/videos/generations",
+			operation: "video-reference-to-video",
+		},
+		classes: ["reference video"],
+		profile: "toapis-mini-video-reference",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: {
+			provider: "toapis",
+			model: "seedance-2-mini",
+			route: "POST /v1/videos/generations",
+			operation: "image-reference-to-video",
+		},
+		classes: ["image references"],
+		profile: "toapis-mini-image-references",
+		evidence: { d4: "declared" },
+	},
+	{
+		key: {
+			provider: "toapis",
 			model: "minimax-h3-image",
 			route: "POST /v1/images/generations",
 			operation: "text-to-image",

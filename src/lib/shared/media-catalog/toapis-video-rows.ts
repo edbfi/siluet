@@ -1,5 +1,5 @@
 import { frameOperations, operationRoles } from "./frame-roles";
-import type { VideoComposerRow } from "./video-queue";
+import type { VideoComposerRow } from "./queue-row";
 
 const miniFields = [
 	{ wire: "duration", kind: "integer", min: 4, max: 15, preselect: 10 },
@@ -25,6 +25,24 @@ const mini = {
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
+const miniReferences = [
+	{
+		...mini,
+		key: { ...mini.key, operation: "image-reference-to-video" },
+		references: {
+			min: 1,
+			max: 9,
+			hint: { template: "image {n}", first: 1 },
+			order: { caveat: true },
+		},
+	},
+	{
+		...mini,
+		key: { ...mini.key, operation: "video-reference-to-video" },
+		references: { min: 1, max: 1 },
+	},
+] as const satisfies readonly VideoComposerRow[];
+
 const miniFrames = frameOperations.map(
 	(operation) =>
 		({
@@ -34,4 +52,4 @@ const miniFrames = frameOperations.map(
 		}) satisfies VideoComposerRow,
 );
 
-export const toapisVideoRows = [mini, ...miniFrames] as const;
+export const toapisVideoRows = [mini, ...miniFrames, ...miniReferences] as const;

@@ -3,6 +3,7 @@
 // D4 `false`, a pinned `n: 1`, a fixed sentinel such as Seedance edit's `-1`) are not choices and
 // are not listed. Nothing here reads a generated projection: the deriver and coverage pass the
 // rows in.
+import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import {
 	poyoAspectRatios,
 	poyoPromptLimits,
@@ -164,6 +165,8 @@ export function queueRowOffered(
  */
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	if (key.provider === "toapis") {
+		const video = toapisVideoQueueRowFor(key);
+		if (video) return { offered: offeredToapisVideo(video) };
 		const row = toapisQueueRows().find(
 			(row) => row.key.model === key.model && row.key.operation === key.operation,
 		);
@@ -176,6 +179,17 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	return {
 		offered: queueRowOffered(queued),
 		...(queued.cells?.held.length && { cells: queued.cells }),
+	};
+}
+
+/** Counts are for the role array on the selected operation. */
+export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVideoQueueRowFor>>) {
+	return {
+		...queueRowOffered(row),
+		return_last_frame: { values: [row.fixed?.return_last_frame] },
+		...(row.references && {
+			[row.references.wire]: { minimum: row.references.min, maximum: row.references.max },
+		}),
 	};
 }
 

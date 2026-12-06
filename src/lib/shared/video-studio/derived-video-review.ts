@@ -12,11 +12,12 @@ import {
 	videoQueueRevisionDate,
 } from "../media-catalog/video-queue";
 import { labelFrameLimits } from "./frame-limits";
-import { statedShape } from "./frame-shape";
+import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict } from "./frames";
 import { keyframeDisclosures } from "./keyframes";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
+import { seedanceReferenceKind } from "./seedance-references";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
 
@@ -53,6 +54,8 @@ export type DerivedVideoWording = {
 	readonly references: readonly string[] | null;
 	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
 	readonly price: string | null;
+	readonly acceptance?: string;
+	readonly evidence?: { readonly url: string; readonly date: string };
 };
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -96,6 +99,62 @@ function miniFrameStatement(input?: Readonly<Record<string, unknown>>) {
 	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. Siluet never opens frame links to check those properties. ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. At ${tier}, Siluet expects a starting frame within that shape range to produce a clip that fits Gallery's limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. Gallery checks the completed MP4. A larger billable clip stays with ToAPIs.`;
 }
 
+const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
+const miniRetention =
+	"ToAPIs keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.";
+
+function miniReferenceFraming(input?: Readonly<Record<string, unknown>>) {
+	const tier = input?.resolution;
+	const ratio = input?.aspect_ratio;
+	if (typeof tier !== "string" || typeof ratio !== "string") return null;
+	const [width, height] = ratio.split(":").map(Number);
+	const frame = frameAt(tier, width / height);
+	return `At ${tier} and ${ratio}, Siluet expects a ${count(frame.width)} × ${count(frame.height)} clip. ToAPIs does not state exact pixel sizes for reference generation. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
+}
+
+function miniReferenceWording(
+	row: VideoQueueRow,
+	kind: NonNullable<ReturnType<typeof seedanceReferenceKind>>,
+	input?: Readonly<Record<string, unknown>>,
+): Pick<
+	DerivedVideoWording,
+	"samePath" | "framing" | "routing" | "references" | "price" | "acceptance" | "evidence"
+> {
+	const video = kind === "video";
+	const sharing = video
+		? "Queue sends your prompt and the complete video reference URL, including its signed query, to ToAPIs. ToAPIs and its upstream processors can retrieve the full clip, including its soundtrack and metadata. Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when the clip changes."
+		: "Queue sends your prompt and each complete image reference URL, including signed queries, to ToAPIs and possibly its upstream processors. Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when an image changes.";
+	const likeness =
+		"ToAPIs offers an optional verified likeness group for media depicting real people. Siluet omits it, and portrait acceptance without it is unknown.";
+	return {
+		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one public video reference" : "public image references"} in generation.`,
+		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+		routing: [
+			sharing,
+			keyframeDisclosures[1],
+			likeness,
+			miniRetention,
+			keyframeDisclosures[3],
+		].join(" "),
+		framing: miniReferenceFraming(input),
+		references: video
+			? [
+					"ToAPIs lists MP4 or MOV, 2–15 seconds and up to 50 MB per file, with a separate 100 MiB platform preparation limit. Siluet never opens the link to check these limits.",
+					"Generate audio requests synced output audio. ToAPIs does not say whether Mini uses the reference soundtrack or how that switch affects any soundtrack carried into the result.",
+				]
+			: [
+					"ToAPIs lists JPEG, PNG or WebP up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. Siluet never opens the links to check these limits.",
+					"Siluet sends the links in the displayed order. ToAPIs gives no guarantee that the model assigns image numbers by position or accepts repeated links.",
+				],
+		price: video
+			? "ToAPIs does not document how it counts reference-video tokens, so the reference contribution and total charge are unknown."
+			: null,
+		acceptance: video
+			? "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
+			: "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
+	};
+}
+
 /** A model's own words on references Siluet cannot check (G8b). */
 const referenceNotes: Readonly<Record<string, string>> = {
 	"h3-max":
@@ -136,7 +195,10 @@ export function referenceStatements(
 /** A verified representative's own sentence: the classes it was verified for. */
 function verifiedSentence(row: VideoQueueRow) {
 	const verified = derivedVerifiedOperations.find(
-		({ key }) => key.model === row.key.model && key.operation === row.key.operation,
+		({ key }) =>
+			key.provider === row.key.provider &&
+			key.model === row.key.model &&
+			key.operation === row.key.operation,
 	);
 	if (!verified) return null;
 	// The frame and reference classes are the media themselves, not options.
@@ -161,6 +223,7 @@ export function derivedVideoWording(
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
 	if (row.key.provider === "toapis") {
+		const referenceKind = seedanceReferenceKind(row.key);
 		return {
 			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,
 			routing: row.frames
@@ -176,6 +239,7 @@ export function derivedVideoWording(
 			framing: row.frames ? miniFrameStatement(input) : null,
 			references: null,
 			price: row.unpriced ?? null,
+			...(referenceKind && miniReferenceWording(row, referenceKind, input)),
 		};
 	}
 	return {

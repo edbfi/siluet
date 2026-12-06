@@ -165,13 +165,15 @@ describe("T5: the input-following rows without a ratio", () => {
 	test("T5's figure was 1,846; T6 adds two and T7 removes 17 (see below)", () => {
 		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
 		// five reference keys (−30) and T7 four more (−16). G11a covers the ToAPIs Mini text
-		// operation (−1) and records seven uncovered items (+7). G11b does the same for two frame keys (+12).
+		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
+		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
+		// scoping removes one leaked ToAPIs image-reference obligation.
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12);
+		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 1);
 	});
 });
 
@@ -320,13 +322,15 @@ describe("T6: the input-following rows with a ratio", () => {
 	test("T6's figure was 1,848; T7 removes 17 (see below)", () => {
 		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
 		// five reference keys (−30) and T7 four more (−16). G11a covers the ToAPIs Mini text
-		// operation (−1) and records seven uncovered items (+7). G11b does the same for two frame keys (+12).
+		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
+		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
+		// scoping removes one leaked ToAPIs image-reference obligation.
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12);
+		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 1);
 	});
 });
 
@@ -453,12 +457,14 @@ describe("T7: the explicit-ratio rows", () => {
 	test("T7's figure: 1,831", () => {
 		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
 		// five reference keys (−30) and T7 four more (−16). G11a covers the ToAPIs Mini text
-		// operation (−1) and records seven uncovered items (+7). G11b does the same for two frame keys (+12).
+		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
+		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
+		// scoping removes one leaked ToAPIs image-reference obligation.
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12);
+		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 1);
 	});
 });
