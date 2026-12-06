@@ -1,0 +1,46 @@
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows";
+import { derivedVideoWording } from "./derived-video-review";
+
+const key = {
+	provider: "toapis",
+	model: "seedance-2-mini",
+	route: "POST /v1/videos/generations",
+} as const;
+
+test.each(["480p", "720p"])(
+	"Mini frame Review binds provider and Gallery limits at %s",
+	(resolution) => {
+		const frame = toapisVideoQueueRowFor({ ...key, operation: "first-frame-to-video" });
+		assert.ok(frame);
+		const wording = derivedVideoWording(frame, { resolution, aspect_ratio: "16:9" });
+		expect(wording.routing).toContain("each complete frame URL, including signed queries");
+		expect(wording.routing).toContain("Signed links can expire while fetched copies persist");
+		expect(wording.routing).toContain("20 minutes per round");
+		expect(wording.routing).toContain("no video generation fee");
+		expect(wording.routing).toContain("refund only when billing confirms it");
+		expect(wording.routing).toContain("portrait acceptance without it is unknown");
+		expect(wording.framing).toContain("JPEG, PNG or WebP");
+		expect(wording.framing).toContain("30 MB");
+		expect(wording.framing).toContain("300–6,000 px");
+		expect(wording.framing).toContain("2:5 to 5:2");
+		expect(wording.routing).toContain("optional verified likeness group");
+		expect(wording.framing).toContain("whether the selected ratio or the starting frame");
+		expect(wording.framing).toContain(`At ${resolution}`);
+		expect(wording.framing).toContain("1,920 px per edge and 2,073,600 total pixels");
+		expect(wording.save).toContain("up to 15 seconds");
+		expect(wording.save).toContain("plus 1 second for container rounding");
+	},
+);
+
+test("Mini text Review keeps the text-only routing and Save disclosures", () => {
+	const mini = toapisVideoQueueRowFor({ ...key, operation: "text-to-video" });
+	assert.ok(mini);
+	const wording = derivedVideoWording(mini);
+	expect(wording.routing).toBe(
+		"The prompt is sent to ToAPIs for one potentially billable submission. ToAPIs may send it to upstream processors and keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
+	);
+	expect(wording.framing).toBeNull();
+	expect(wording.save).toContain("up to 15 seconds");
+});

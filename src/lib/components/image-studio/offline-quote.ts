@@ -7,7 +7,7 @@ import {
 	derivedPricedInput,
 } from "../../shared/image-studio/derived";
 import type { ImageQueueRow } from "../../shared/media-catalog/queue-row";
-import { estimateDerivedPrice } from "../../shared/pricing/derived-estimate";
+import { estimateCatalogPrice } from "../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../shared/pricing/feeds";
 
 export function derivedOfflineQuote(
@@ -16,5 +16,5 @@ export function derivedOfflineQuote(
 	draft: DerivedDraft,
 	nowMs: number,
 ) {
-	return estimateDerivedPrice(feeds, row, derivedPricedInput(buildDerivedFor(row, draft)), nowMs);
+	return estimateCatalogPrice(feeds, row, derivedPricedInput(buildDerivedFor(row, draft)), nowMs);
 }

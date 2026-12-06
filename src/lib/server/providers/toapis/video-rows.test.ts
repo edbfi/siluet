@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import catalog from "../../../../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
+import {
+	buildToapisDerivedVideoBody,
+	validateDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
 
@@ -58,4 +62,38 @@ test("binds the standard Mini's evidence and complete server contract", () => {
 	expect(row.save?.seconds).toBe(15);
 	expect(contract).not.toBe(row.page?.sha256);
 	expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+});
+
+test.each([
+	["first-frame-to-video", ["first_frame"]],
+	["first-and-last-frame-to-video", ["first_frame", "last_frame"]],
+] as const)("builds the Mini %s request with ordered frame roles", (operation, roles) => {
+	const key = { ...toapisVideoRows[0].key, operation };
+	const row = toapisVideoQueueRowFor(key);
+	if (!row) throw new Error("Missing standard Mini frame descriptor.");
+	const { contract, ...descriptor } = row;
+	expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+	expect(row.save?.seconds).toBe(15);
+	expect(toapisVideoQueueRowFor({ ...key, model: "seedance-2-mini-global" })).toBeUndefined();
+	const options = { duration: 10, resolution: "720p", aspect_ratio: "4:3", generate_audio: false };
+	const frames = roles.map(
+		(_, index) => `https://frames.example.com/${index}.png?sig=signed#slice`,
+	);
+	const checked = validateDerivedVideoDraft(row, {
+		model: key.model,
+		operation,
+		prompt: " A quiet pier ",
+		options,
+		frames,
+	});
+	if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+	const expected = {
+		model: key.model,
+		prompt: "A quiet pier",
+		...options,
+		disable_nsfw: false,
+		return_last_frame: false,
+		image_with_roles: roles.map((role, index) => ({ role, url: frames[index] })),
+	};
+	expect(buildToapisDerivedVideoBody(row, checked.draft)).toEqual(expected);
 });

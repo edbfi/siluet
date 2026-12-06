@@ -33,11 +33,18 @@ export const keyframeAcceptance =
 	"I accept the unknown charge, sending the complete frame URLs to ToAPIs and its processors under their access and retention terms, and Gallery Save limitations.";
 
 /** Why one frame URL cannot be sent, or null. Nothing is fetched. */
-export function frameUrlProblem(role: FrameRole, value: string): string | null {
+export function frameUrlProblem(
+	role: FrameRole,
+	value: string,
+	scheme: "http-or-https" | "https" = "http-or-https",
+): string | null {
 	const label = frameLabels[role];
 	if (!value.trim()) return `Enter a public URL for the ${label.toLowerCase()}.`;
 	const reference = parseReferenceUrl(value);
-	if (!reference) return `${label} requires a public HTTP or HTTPS URL without credentials.`;
+	if (!reference || (scheme === "https" && !/^https:/i.test(reference.url))) {
+		const allowed = scheme === "https" ? "HTTPS" : "HTTP or HTTPS";
+		return `${label} requires a public ${allowed} URL without credentials.`;
+	}
 	if (new TextEncoder().encode(reference.url).length > maxFrameUrlBytes)
 		return `${label} exceeds 2,048 UTF-8 bytes.`;
 	return null;

@@ -3,6 +3,7 @@
 // a built request body whose values match a published tier or table cell.
 import { billedTierOf } from "../media-catalog/billed-tier";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
+import { type FrameRole, readFrames } from "../video-studio/keyframes";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
@@ -187,39 +188,64 @@ function toapisQuote(
 	);
 }
 
+const miniFrameRoles = {
+	"first-frame-to-video": ["first_frame"],
+	"first-and-last-frame-to-video": ["first_frame", "last_frame"],
+} as const satisfies Record<string, readonly FrameRole[]>;
+
 /**
  * The estimate for a derived row's built request body (`body.input`, with the row's fixed values
  * and `n: 1`), so the quote prices what is sent. The server pairs the basis with the feed's body
  * digest before it offers either; this also requires the same revision.
  */
 export function estimateDerivedPrice(
+	feeds: PricingFeeds,
+	row: PricedRow,
+	input: Readonly<Record<string, unknown>>,
+	nowMs: number,
+): PriceEstimate {
+	if (row.key.provider !== "toapis" || row.key.route !== "POST /v1/videos/generations")
+		return estimateCatalogPrice(feeds, row, input, nowMs);
+	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
+	const { operation } = row.key;
+	const { model, prompt: _prompt, image_with_roles, ...options } = input;
+	let priceMode = "generate";
+	let sourceKinds: "image"[] = [];
+	if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
+		const parsed = readFrames(miniFrameRoles[operation], image_with_roles);
+		if (model !== "seedance-2-mini" || "error" in parsed) return unknown("unsupported-input");
+		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
+		sourceKinds = parsed.frames.map(() => "image");
+	} else if (operation !== "text-to-video" || image_with_roles !== undefined) {
+		return unknown("unsupported-input");
+	}
+	if (model !== row.key.model) return unknown("unsupported-input");
+	return estimateToapis(
+		feeds.toapis,
+		{
+			provider: "toapis",
+			model,
+			operation: priceMode,
+			sourceCount: sourceKinds.length,
+			sourceKinds,
+			options,
+			count: 1,
+			retryLimit: 0,
+		},
+		nowMs,
+		maxAttempts,
+	);
+}
+
+/** Catalog table pricing shared by offline image Review and server-side Poyo.ai quotes. */
+export function estimateCatalogPrice(
 	{ poyo: feed, poyoBasis: basis, toapis }: PricingFeeds,
 	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
 	nowMs: number,
 ): PriceEstimate {
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	if (row.key.provider === "toapis") {
-		if (row.key.route !== "POST /v1/videos/generations")
-			return toapisQuote(toapis, row.key.model, input, nowMs);
-		if (row.key.operation !== "text-to-video") return unknown("unsupported-input");
-		const { model, prompt: _prompt, ...options } = input;
-		if (model !== row.key.model) return unknown("unsupported-input");
-		return estimateToapis(
-			toapis,
-			{
-				provider: "toapis",
-				model,
-				operation: "generate",
-				sourceCount: 0,
-				options,
-				count: 1,
-				retryLimit: 0,
-			},
-			nowMs,
-			maxAttempts,
-		);
-	}
+	if (row.key.provider === "toapis") return toapisQuote(toapis, row.key.model, input, nowMs);
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(feed, nowMs);

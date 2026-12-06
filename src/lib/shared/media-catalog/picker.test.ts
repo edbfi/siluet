@@ -4,6 +4,7 @@ import {
 	pickerRows,
 	pickerToken,
 	poyoPickerRows,
+	queuedVideoChoices,
 	queueImageRows,
 	queueVideoRows,
 	reviewOnlyFamily,
@@ -146,4 +147,14 @@ test("a row whose example output is WebM is Review-only with its plain reason", 
 		expect(reviewOnlyVideoRows.find((row) => row.model === model)?.reason).toBe(
 			"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
 		);
+});
+
+test("standard ToAPIs Mini has one model choice with all three admitted operations", () => {
+	const mini = queuedVideoChoices.filter((row) => pickerToken(row) === "toapis:seedance-2-mini");
+	expect(mini).toHaveLength(1);
+	expect(mini[0].queue).toEqual([
+		"text-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+	]);
 });

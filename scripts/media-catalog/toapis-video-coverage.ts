@@ -28,7 +28,7 @@ const adaptive = {
 	question: 11,
 } as const;
 
-const omitted: DerivedOption[] = [
+const sharedOmissions: DerivedOption[] = [
 	{
 		field: "return_last_frame",
 		kind: "enum",
@@ -53,14 +53,23 @@ const omitted: DerivedOption[] = [
 		domain: { values: [false, true] },
 		default: { state: "unresolved", reason: "Mini's watermark default is not documented" },
 	},
-	{
-		field: "tools",
-		kind: "construct",
-		domain: { values: ["web_search"] },
-		default: { state: "unresolved", reason: "optional tools may be omitted" },
-		gap: { state: "pending", reason: "uses nested object" },
-	},
 ];
+
+const textTools: DerivedOption = {
+	field: "tools",
+	kind: "construct",
+	domain: { values: ["web_search"] },
+	default: { state: "unresolved", reason: "optional tools may be omitted" },
+	gap: { state: "pending", reason: "uses nested object" },
+};
+
+// The optional per-image string on image_with_roles is documented for both Mini frame modes.
+const likenessGroup: DerivedOption = {
+	field: "real_avatar_group_id",
+	kind: "free-text",
+	domain: {},
+	default: { state: "unresolved", reason: "optional likeness group may be omitted" },
+};
 
 export function toapisVideoCoverageRows(): DerivedRow[] {
 	return rows.map((row) => {
@@ -116,7 +125,8 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 					},
 				},
 				...options,
-				...omitted,
+				...sharedOmissions,
+				row.frames ? likenessGroup : textTools,
 			],
 		};
 	});

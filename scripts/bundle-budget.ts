@@ -163,12 +163,16 @@ import type { Plugin } from "vite";
  * Gemini’s grounding billing terms and provider-specific upload refusal copy. They measured
  * 661,900 bytes (224,185 bytes summed after gzip). The browser reads the grounding terms without
  * the page quotes or source records. The budget rose to 649 KiB.
+ * The Mini HTTPS frame composer measured 665,098 bytes at this guard on 2026-12-06; its 40
+ * emitted JS/CSS assets totalled 665,986 bytes (224,012 after gzip). Offline image quotes
+ * exclude the video claim's role parser, and Mini's full tier/ratio cells stay on the server.
+ * The client keeps the role fields, validation, hints and consent. The budget rose to 653 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 649 * 1024;
+export const clientBudgetBytes = 653 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
