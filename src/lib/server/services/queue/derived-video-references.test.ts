@@ -252,6 +252,7 @@ describe("H3 Max is verified for image references", () => {
 			"Reference image 2 · media.example.org",
 		]);
 		expect(JSON.stringify(review)).not.toContain("signed-reference-sentinel");
+		if (!("input" in review.preview)) throw new Error("Missing Poyo.ai request preview.");
 		expect(review.preview.input).toMatchObject({
 			reference_image_urls: ["[Reference image 1 URL hidden]", "[Reference image 2 URL hidden]"],
 		});

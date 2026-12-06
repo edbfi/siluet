@@ -677,6 +677,8 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			const localPreview = preview.getByRole("img", { name: "Reference image 1" });
 			await expect(localPreview).toBeVisible();
 			const originalSource = await localPreview.getAttribute("src");
+			// Only the staged PNG supplies a shape. The offline GIF keeps the existing match.
+			await expect(request.getByRole("combobox", { name: "Aspect ratio" })).toHaveValue("1:1");
 
 			// The browser decodes the first frame even though the second frame is truncated.
 			expect(

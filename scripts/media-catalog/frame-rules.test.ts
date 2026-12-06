@@ -584,10 +584,11 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 	test("T3's figure, 1,873, then T4 −6, T5 −21, T6 +2 and T7 −17, and 23 video kling_elements items", () => {
 		const result = coverage({ rows });
 		// G8b T3 then narrows reference mode (−10), T4 counts its unsent inputs (+59), T6 queues
-		// five reference keys (−30) and T7 four more (−16).
+		// five reference keys (−30) and T7 four more (−16). G11a covers the ToAPIs Mini text
+		// operation (−1) and records seven options or values without coverage (+7).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
-		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120);
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

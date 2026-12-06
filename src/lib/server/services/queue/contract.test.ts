@@ -4,6 +4,7 @@ import {
 	contractShared,
 	contractSources,
 	imageJobContract,
+	toapisVideoJobContract,
 	videoJobContract,
 } from "./contract";
 
@@ -99,4 +100,51 @@ test("a local-frame contract stores its share map last, and only when a file fil
 		JSON.stringify({ shared: { 2: 0 } }),
 	])
 		expect(contractShared(malformed)).toBeUndefined();
+});
+
+test("a ToAPIs video contract reads only its exact stored operation and adapter", () => {
+	const operationKey = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const digest = "f".repeat(64);
+	const revision = "reviewed-video-revision";
+	const contract = toapisVideoJobContract(operationKey, digest, revision);
+	const stored = {
+		v: 1,
+		operationKey,
+		revision,
+		rowDigest: digest,
+		adapter: "toapis-video-v1",
+		statusRoute: "GET /v1/videos/generations/{task_id}",
+		result: { envelope: "toapis-video-v1", responseModel: operationKey.model },
+		formats: { sent: null, expected: "video/mp4" },
+	};
+	expect(JSON.parse(contract)).toEqual(stored);
+	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
+	expect(contractReader(contract, "video", "poyo", operationKey)).toBe("held");
+	expect(contractReader(contract, "image", "toapis", operationKey)).toBe("held");
+	expect(
+		contractReader(contract, "video", "toapis", { ...operationKey, model: "seedance-2-5" }),
+	).toBe("held");
+	expect(
+		contractReader(contract, "video", "toapis", { ...operationKey, operation: "video-edit" }),
+	).toBe("held");
+	for (const change of [
+		{ v: 2 },
+		{ adapter: "poyo-video-v1" },
+		{ revision: "" },
+		{ rowDigest: "bad-digest" },
+		{ statusRoute: "GET /v1/images/generations/{task_id}" },
+		{ operationKey: { ...operationKey, route: "POST /v1/images/generations" } },
+		{ operationKey: { ...operationKey, provider: "poyo" } },
+		{ result: { ...stored.result, responseModel: "seedance-2-5" } },
+		{ result: { ...stored.result, envelope: "poyo-video-v1" } },
+	]) {
+		expect(
+			contractReader(JSON.stringify({ ...stored, ...change }), "video", "toapis", operationKey),
+		).toBe("held");
+	}
 });

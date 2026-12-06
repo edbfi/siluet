@@ -14,6 +14,7 @@ import {
 	sameQueueKey,
 	type VideoQueueOperation,
 } from "./queue-row";
+import { toapisVideoRows } from "./toapis-video-rows";
 
 /** A derived video row, text, frames or references, as the server's Queue path reads it. */
 export type VideoQueueRow = QueueRow<VideoQueueOperation>;
@@ -55,7 +56,12 @@ export const videoQueueRevisionDate = queue.publishedAt.slice(0, 10);
 /** The composer rows, expanded once from the compact projection. */
 export const videoQueueRows: readonly VideoComposerRow[] = expandRows<VideoComposerRow>(queue);
 
+export const videoComposerRows: readonly VideoComposerRow[] = [
+	...videoQueueRows,
+	...toapisVideoRows,
+];
+
 /** The composer's row for an exact operation key, or undefined when none is eligible. */
 export function videoQueueRowFor(key: QueueKey) {
-	return videoQueueRows.find((row) => sameQueueKey(row.key, key));
+	return videoComposerRows.find((row) => sameQueueKey(row.key, key));
 }

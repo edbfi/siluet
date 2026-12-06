@@ -54,6 +54,7 @@ export { assignment };
 import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
 import { toapisQueueRows, toapisRows } from "./toapis-derive";
+import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
 type Provider = keyof typeof ledger.providers;
@@ -185,6 +186,14 @@ export function offerGap(
 		return domain.maxLength !== undefined && offered.maxBytes < 4 * domain.maxLength
 			? `Siluet's ${offered.maxBytes}-byte envelope excludes the documented ${domain.maxLength} characters`
 			: null;
+	if (domain.values) {
+		const missing = domain.values.filter(
+			(value) => typeof value !== "number" || value < offered.minimum || value > offered.maximum,
+		);
+		return missing.length
+			? `composer omits ${missing.map((value) => JSON.stringify(value)).join(", ")}`
+			: null;
+	}
 	const below = domain.minimum !== undefined && offered.minimum > domain.minimum;
 	const above = domain.maximum !== undefined && offered.maximum < domain.maximum;
 	return below || above
@@ -258,9 +267,10 @@ export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] 
 		}));
 	return [
 		...poyo,
-		...toapisQueueRows()
-			.filter((row) => !verified.some((entry) => sameKey(entry.key, row.key)))
-			.map((row) => ({ key: row.key, offered: queueRowOffered(row) })),
+		...[
+			...toapisQueueRows().map((row) => ({ key: row.key, offered: queueRowOffered(row) })),
+			...toapisVideoOptions,
+		].filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key))),
 	];
 }
 
@@ -987,7 +997,7 @@ export function coverage({
 	qualified = qualifiedClasses(),
 	toapisQualified = qualifiedClasses(undefined, "toapis"),
 	pages = toapisPages,
-	toapis = toapisRows(),
+	toapis = [...toapisRows(), ...toapisVideoCoverageRows()],
 }: {
 	rows?: DerivedRow[];
 	/** The image family's qualified classes; tests stand in for a registration. */
@@ -997,7 +1007,7 @@ export function coverage({
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
 	pages?: readonly ToapisPage[];
-	/** Typed ToAPIs image generation and ordinary edits. */
+	/** Typed ToAPIs image and video operations. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
 	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));

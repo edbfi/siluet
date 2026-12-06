@@ -168,6 +168,62 @@ const textBody = {
 	return_last_frame: false,
 	disable_nsfw: false,
 } as const;
+// The Flash generation page documents the same unified route as Seedance 2.5.
+// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
+const flashBody = { ...textBody, model: "seedance-2-5-flash" } as const;
+
+test("video submission accepts only the exact submitted model and matching business ID", async () => {
+	const matching = { ...envelope, model: flashBody.model };
+	for (const [result, expected] of [
+		[matching, { kind: "accepted", taskId: "task_one" }],
+		[{ ...matching, model: textBody.model }, { kind: "unknown" }],
+		[{ ...matching, client_business_id: "other" }, { kind: "unknown" }],
+	] as const) {
+		let posts = 0;
+		const adapter = createToapisVideo(async (url, init) => {
+			posts++;
+			expect(url).toBe("https://toapis.com/v1/videos/generations");
+			expect(init.method).toBe("POST");
+			expect(JSON.parse(String(init.body))).toEqual({
+				...flashBody,
+				client_business_id: "siluet-abc",
+			});
+			return Response.json(result);
+		});
+		expect(await adapter.submit("fixture", flashBody, "siluet-abc")).toEqual(expected);
+		expect(posts).toBe(1);
+	}
+});
+
+test("video status and recovery keep exact model and task correlation", async () => {
+	const matching = { ...envelope, model: flashBody.model };
+	const read = (result: unknown, taskId: string | null) =>
+		createToapisVideo(async (url, init) => {
+			expect(url).toBe(`https://toapis.com/v1/videos/generations/${taskId ?? "siluet-abc"}`);
+			expect(init.method).toBe("GET");
+			return Response.json(result);
+		}).status("fixture", "siluet-abc", taskId, flashBody.model);
+	for (const taskId of [null, "task_one"]) {
+		expect(await read(matching, taskId)).toMatchObject({
+			kind: "observed",
+			taskId: "task_one",
+		});
+		for (const result of [
+			{ ...matching, model: textBody.model },
+			{ ...matching, client_business_id: "other" },
+		]) {
+			expect(await read(result, taskId)).toMatchObject({
+				kind: "paused",
+				reason: "unknown-status",
+			});
+		}
+	}
+	expect(await read(matching, "other")).toMatchObject({
+		kind: "paused",
+		reason: "unknown-status",
+	});
+});
+
 const privateAssets = {
 	success: false,
 	error: { code: "invalid_private_assets", type: "invalid_request_error", message: "bad url" },

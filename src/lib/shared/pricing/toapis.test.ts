@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import bundled from "../../../../pricing/v1/toapis.json";
 import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../tests/fixtures/toapis-feed";
 import { estimatePrice, type PriceInput } from "./estimate";
 import { estimateToapisImage, toapisPriceScope } from "./toapis-estimate";
@@ -12,6 +13,76 @@ import {
 
 const now = Date.parse("2026-11-21T12:00:00Z");
 const day = 86_400_000;
+test("standard Mini text-to-video uses exact token rates and always requires unknown-total consent", () => {
+	const model = "seedance-2-mini";
+	const input: PriceInput = {
+		provider: "toapis",
+		model,
+		operation: "generate",
+		options: { resolution: "480p" },
+		sourceCount: 0,
+		count: 1,
+		retryLimit: 0,
+	};
+	const models = {
+		...toapisSnapshot.models,
+		[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+	};
+	const rates = [
+		...toapisSnapshot.rates,
+		...["480p", "720p"].flatMap((resolution) => [
+			{ model, tier: { resolution, has_video_input: "false" }, usd: "1.88806" },
+			{ model, tier: { resolution, has_video_input: "true" }, usd: "1.149254" },
+		]),
+	];
+	const feed = toapisFeed({ ...toapisSnapshot, models, rates });
+	for (const resolution of ["480p", "720p"]) {
+		const freshInstall = estimatePrice(
+			bundled,
+			{ ...input, options: { resolution } },
+			Date.parse(bundled.observedAt) + 1000,
+		);
+		expect(freshInstall).toMatchObject({
+			reason: "token-usage-unknown",
+			advertisedUnitRate: { usd: "1.88806" },
+		});
+		const quote = estimatePrice(feed, { ...input, options: { resolution } }, now);
+		expect(quote).toMatchObject({
+			status: "unknown",
+			reason: "token-usage-unknown",
+			maxAttempts: 1,
+			advertisedUnitRate: {
+				unit: "million-total-tokens",
+				usd: "1.88806",
+				approximateCredits: "377.612",
+				source: { url: "https://toapis.com/model-guide/seedance-2-mini" },
+			},
+		});
+	}
+	expect(estimatePrice(undefined, input, now)).toMatchObject({ reason: "missing-feed" });
+	expect(estimatePrice(toapisRates, input, now)).toMatchObject({ reason: "rate-unavailable" });
+	const decoded = decodeToapisPricingFeed(feed);
+	if (!decoded) throw new Error("Invalid Mini pricing fixture.");
+	expect(estimatePrice(feed, input, toapisRateExpiryMs(decoded, model))).toMatchObject({
+		reason: "expired-feed",
+	});
+	const imageRate = toapisFeed({
+		...toapisSnapshot,
+		models: {
+			...models,
+			[model]: { ...models[model], unit: "request", references: { covered: 0 } },
+		},
+		rates,
+	});
+	expect(estimatePrice(imageRate, input, now)).toMatchObject({ reason: "rate-unavailable" });
+	expect(estimatePrice(feed, { ...input, model: "seedance-2-mini-global" }, now)).toMatchObject({
+		reason: "unsupported-model",
+	});
+	expect(estimatePrice(feed, { ...input, options: { resolution: "1080p" } }, now)).toMatchObject({
+		reason: "unsupported-input",
+	});
+});
+
 const image: PriceInput = {
 	provider: "toapis",
 	model: "doubao-seedream-5-5",

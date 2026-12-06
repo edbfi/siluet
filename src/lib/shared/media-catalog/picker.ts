@@ -2,6 +2,7 @@ import type { PickerProvider, ReviewOnlyRow } from "./picker-row";
 import poyoProjection from "./poyo-picker.json";
 import { expandRows, type Tabulated } from "./projection-tables";
 import toapisProjection from "./toapis-picker.json";
+import { toapisVideoRows } from "./toapis-video-rows";
 
 export type { PickerProvider, ReviewOnlyRow } from "./picker-row";
 
@@ -50,11 +51,24 @@ export function pickerGroups(rows: readonly ReviewOnlyRow[]) {
 }
 
 const groups = pickerGroups(pickerRows);
+const toapisVideoChoices: readonly ReviewOnlyRow[] = toapisVideoRows.map(({ key }) => ({
+	provider: "toapis",
+	model: key.model,
+	media: "video",
+	operations: [key.operation],
+	queue: [key.operation],
+	reason: "",
+}));
 /** Derived image rows with any operation that can Queue: text-to-image, edit or both. */
 export const queueImageRows = groups.queueImageRows;
 export const reviewOnlyImageRows = groups.reviewOnlyImageRows;
 /** Derived video rows with an operation that can Queue (text-to-video or a frame mode), with the video composer. */
 export const queueVideoRows = groups.queueVideoRows;
+/** Queue choices include handwritten ToAPIs video descriptors beside generated Poyo.ai rows. */
+export const queuedVideoChoices: readonly ReviewOnlyRow[] = [
+	...queueVideoRows,
+	...toapisVideoChoices,
+];
 export const reviewOnlyVideoRows = groups.reviewOnlyVideoRows;
 /** A queueable derived video row as the picker lists it: its model and its MP4 output. */
 export const videoRowLabel = (model: string) => `${model} · MP4`;

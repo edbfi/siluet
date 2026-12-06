@@ -197,7 +197,7 @@ function provenance(feed: ToapisPricingFeed, model: string, expiry: number) {
 	};
 }
 
-/** The shipped models: Seedream 5.5 by its size tier, Seedance 2.5 by its advertised token rate. */
+/** Seedream uses its size tier. Seedance uses its own advertised token rate. */
 export function estimateToapis(
 	feed: ToapisPricingFeed | undefined,
 	input: PriceInput,
@@ -207,7 +207,8 @@ export function estimateToapis(
 	const unknown = (reason: Unknown): PriceEstimate => ({ status: "unknown", reason, maxAttempts });
 	const { model, sourceCount, options, operation, count } = input;
 	const isImage = model === "doubao-seedream-5-5";
-	if (!isImage && model !== "seedance-2-5") return unknown("unsupported-model");
+	const isMini = model === "seedance-2-mini";
+	if (!isImage && model !== "seedance-2-5" && !isMini) return unknown("unsupported-model");
 	if (!isPricingRecord(options)) return unknown("unsupported-input");
 	if (isImage) {
 		const validSources =
@@ -245,6 +246,14 @@ export function estimateToapis(
 			maxAttempts,
 		);
 	}
+	// The standard Mini row is text-to-video. Global and media-input rows need their own evidence.
+	if (
+		isMini &&
+		(operation !== "generate" ||
+			sourceCount !== 0 ||
+			(options.resolution !== "480p" && options.resolution !== "720p"))
+	)
+		return unknown("unsupported-input");
 	const wireOperation =
 		operation === "animate" || operation === "interpolate" ? "generate" : operation;
 	const videoInput = seedanceVideoInput(input);

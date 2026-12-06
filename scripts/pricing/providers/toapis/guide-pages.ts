@@ -161,6 +161,32 @@ export const seedream55: GuidePage = {
 	})),
 };
 
+/** Standard Mini's token grid, observed 2026-12-06. Budget examples are per-second P75 estimates. */
+// https://toapis.com/model-guide/seedance-2-mini, HTML SHA-256
+// 96164c3ab199496c3a37ddce43c52f328e53d40870b7de2bea17d20b76917b37.
+// Each quote names seedance-2-mini; the global sales region is separate from the model ID.
+export const seedance2Mini: GuidePage = {
+	slug: "seedance-2-mini",
+	model: "seedance-2-mini",
+	title: "Seedance 2.0 Mini",
+	unit: "1M total tokens",
+	tiers: (
+		[
+			[false, "480p", 1.88806],
+			[false, "720p", 1.88806],
+			[true, "480p", 1.149254],
+			[true, "720p", 1.149254],
+		] as const
+	).map(([video, resolution, unitPrice], index) => ({
+		label: resolution,
+		...(index % 2 === 0 && { group: video ? "With video input" : "Without video input" }),
+		shown: `$${unitPrice.toFixed(4)}`,
+		params: { has_video_input: video, resolution },
+		unitPrice,
+	})),
+	costs: [["720p · 5s text-to-video · ~$0.0409/s", "~$0.2045"]],
+};
+
 const seedanceRates = [
 	[false, "480p", "$10.00", 10],
 	[false, "720p", "$10.00", 10],

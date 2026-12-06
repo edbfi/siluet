@@ -35,6 +35,7 @@ import type { CheckFetch } from "../../providers/connection-check";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { galleryStorage } from "../gallery/storage";
+import { toapisVideoJobContract } from "../queue/contract";
 import { createJobTracking, type DeliveryHandoff } from "./tracking";
 
 const start = 1_799_000_000_000;
@@ -1473,6 +1474,70 @@ test("Jobs reads a file job's phase and slots from one snapshot", async () => {
 	);
 	advance = true;
 	expect((await tracker.history()).jobs.find(({ id }) => id === "file")).toMatchObject(before);
+});
+
+test("stored ToAPIs video recovery uses the exact model and holds unusable contracts before a read", async () => {
+	const operationKey = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const contract = toapisVideoJobContract(operationKey, "e".repeat(64), "reviewed-video-revision");
+	const business = "siluet-00000000-0000-4000-8000-00000000f0aa";
+	const remote = {
+		id: "task_mini",
+		object: "generation.task",
+		model: operationKey.model,
+		client_business_id: business,
+		status: "in_progress",
+	};
+	const requests: string[] = [];
+	const jobs = makeTracking(async (url, init) => {
+		requests.push(`${init.method} ${url}`);
+		return Response.json(remote);
+	});
+	const insertStored = (
+		id: string,
+		model: string,
+		businessId: string | null,
+		stored: string | null,
+		task: string | null,
+	) =>
+		installation.use((db) =>
+			db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,business_id,video_terms,contract,task_id)
+				VALUES (${id},${id},'toapis',1,${JSON.stringify(quote)},${task ? "waiting" : "unknown"},${now},
+					${model},${operationKey.operation},${businessId},'["terms"]',${stored},${task})`),
+		);
+	await insertStored("mini", operationKey.model, business, contract, null);
+	now += 10_000;
+	await jobs.lookup("mini");
+	expect(await imageJobStore(installation).get("mini")).toMatchObject({
+		state: "running",
+		task_id: remote.id,
+	});
+	now += 10_000;
+	await jobs.refresh("mini");
+	expect(requests).toEqual([
+		`GET https://toapis.com/v1/videos/generations/${business}`,
+		`GET https://toapis.com/v1/videos/generations/${remote.id}`,
+	]);
+
+	for (const [id, model, businessId, stored] of [
+		["future", operationKey.model, "siluet-other-future", contract.replace("video-v1", "video-v2")],
+		["wrong-model", "seedance-2-5", "siluet-other-model", contract],
+		["no-business", operationKey.model, null, contract],
+		["wrong-legacy-model", operationKey.model, "siluet-other-legacy", null],
+	] as const) {
+		await insertStored(id, model, businessId, stored, `task_${id}`);
+		now += 10_000;
+		await jobs.refresh(id);
+		expect(await imageJobStore(installation).get(id)).toMatchObject({
+			state: "waiting",
+			pause_reason: "held-contract",
+		});
+	}
+	expect(requests).toHaveLength(2);
 });
 
 // A Seedance keyframe claim as Video Queue writes it: correlation ID, keyframe operation and terms.
