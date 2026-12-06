@@ -12,20 +12,25 @@ export const uncertainUpload = { kind: "unknown" } as const;
 export function transient(value: unknown) {
 	return typeof value === "number" && (value === 408 || value === 429 || value >= 500);
 }
-function expiry(value: unknown) {
+function expiry(value: unknown, suffixlessUtc: boolean) {
 	if (typeof value !== "string") return undefined;
 	const match =
-		/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/i.exec(
+		/^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d+))?(Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)?$/i.exec(
 			value,
 		);
 	if (!match) return undefined;
-	const day = Date.parse(`${match[1]}T00:00:00Z`);
-	const time = Date.parse(value);
-	return Number.isFinite(day) &&
-		new Date(day).toISOString().startsWith(`${match[1]}T`) &&
-		Number.isFinite(time)
-		? time
-		: undefined;
+	const [, date, fraction = "", zone] = match;
+	if (!zone && !suffixlessUtc) return undefined;
+	const day = Date.parse(`${date}T00:00:00Z`);
+	const time = Date.parse(zone ? value : `${value}Z`);
+	if (
+		!Number.isFinite(day) ||
+		!new Date(day).toISOString().startsWith(`${date}T`) ||
+		!Number.isFinite(time)
+	)
+		return undefined;
+	// Date.parse truncates sub-millisecond digits, so round up and never refuse before true expiry.
+	return !zone && /[1-9]/.test(fraction.slice(3)) ? time + 1 : time;
 }
 export function storedUpload(
 	id: unknown,
@@ -34,8 +39,9 @@ export function storedUpload(
 	size: unknown,
 	expires: unknown,
 	file: UploadFile,
+	suffixlessZone?: "UTC",
 ): UploadOutcome {
-	const expiresAt = expiry(expires);
+	const expiresAt = expiry(expires, suffixlessZone === "UTC");
 	if (typeof id !== "string" || !id.trim()) return uncertainUpload;
 	if (
 		typeof url !== "string" ||

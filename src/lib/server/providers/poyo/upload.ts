@@ -38,6 +38,8 @@ export function interpretPoyoUpload(
 			data.file_size,
 			data.expires_at,
 			file,
+			// The stream receipt documents suffixless expires_at as UTC (2026-12-06).
+			"UTC",
 		);
 	}
 	if (

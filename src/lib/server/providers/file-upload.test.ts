@@ -28,13 +28,33 @@ for (const provider of ["poyo", "toapis"] as const) {
 		).toEqual({ kind: "stored", reason: "expired-link" });
 		expect(
 			interpret(200, { ...good, data: { ...data, expires_at: "2000-01-01T00:00:00" } }, file),
-		).toEqual({ kind: "ready", url });
+		).toEqual(poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url });
 		const expires = "2099-03-04T12:00:00+02:00";
 		expect(interpret(200, { ...good, data: { ...data, expires_at: expires } }, file)).toEqual({
 			kind: "ready",
 			url,
 			expiresAt: Date.parse(expires),
 		});
+		const suffixlessReceipt = (expires_at: string) =>
+			interpret(200, { ...good, data: { ...data, expires_at } }, file);
+		const instant = Date.UTC(2099, 2, 4, 12, 0, 0, 123);
+		const fractional = "2099-03-04T12:00:00.123456";
+		const originalNow = Date.now;
+		try {
+			Date.now = () => instant;
+			expect(suffixlessReceipt(fractional)).toEqual(
+				poyo ? { kind: "ready", url, expiresAt: instant + 1 } : { kind: "ready", url },
+			);
+			expect(suffixlessReceipt("2099-03-04T12:00:00.123000")).toEqual(
+				poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url },
+			);
+			Date.now = () => instant + 1;
+			expect(suffixlessReceipt(fractional)).toEqual(
+				poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url },
+			);
+		} finally {
+			Date.now = originalNow;
+		}
 		for (const status of [400, 404, 408, 429, 500])
 			expect(interpret(status, good, file)).toEqual({ kind: "unknown" });
 		expect(interpret(400, { ...good, success: false }, file)).toEqual({ kind: "unknown" });
