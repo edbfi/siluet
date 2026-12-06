@@ -99,6 +99,8 @@ test("ToAPIs Seedance 2 Mini queues one text-to-video task and reopens its saved
 		await expect(
 			page.getByRole("heading", { name: `${model} · Poyo.ai`, exact: true }),
 		).toBeVisible();
+		await picker.selectOption("seedance-2-5");
+		await page.getByRole("radio", { name: "First and last frame" }).check();
 		await picker.selectOption(`toapis:${model}`);
 		await expect(
 			page.getByRole("heading", { name: `${model} · ToAPIs`, exact: true }),
@@ -142,7 +144,14 @@ test("ToAPIs Seedance 2 Mini queues one text-to-video task and reopens its saved
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeDisabled();
 		expect(submissions()).toHaveLength(0);
-		await page.getByRole("checkbox", { name: /I accept/ }).check();
+		await expect(
+			page.getByText("The prompt is sent to ToAPIs for one potentially billable submission."),
+		).toBeVisible();
+		await page
+			.getByRole("checkbox", {
+				name: "I accept the unknown charge, routing terms and Gallery Save limitations.",
+			})
+			.check();
 		const queuing = page.waitForResponse(
 			(response) =>
 				new URL(response.url()).pathname === "/video/queue" &&

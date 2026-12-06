@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import bundled from "../../../../pricing/v1/toapis.json";
 import { toapisFeed, toapisRates, toapisSnapshot } from "../../../../tests/fixtures/toapis-feed";
 import { estimatePrice, type PriceInput } from "./estimate";
 import { estimateToapisImage, toapisPriceScope } from "./toapis-estimate";
@@ -36,6 +37,15 @@ test("standard Mini text-to-video uses exact token rates and always requires unk
 	];
 	const feed = toapisFeed({ ...toapisSnapshot, models, rates });
 	for (const resolution of ["480p", "720p"]) {
+		const freshInstall = estimatePrice(
+			bundled,
+			{ ...input, options: { resolution } },
+			Date.parse(bundled.observedAt) + 1000,
+		);
+		expect(freshInstall).toMatchObject({
+			reason: "token-usage-unknown",
+			advertisedUnitRate: { usd: "1.88806" },
+		});
 		const quote = estimatePrice(feed, { ...input, options: { resolution } }, now);
 		expect(quote).toMatchObject({
 			status: "unknown",

@@ -83,43 +83,43 @@
 			"model": "kling-3.0-turbo",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation",
 			"sha256": "1a5a1e4924810c1ef11494d300cab32f431d98d7bcecaa286c8c9deeea287aac",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "kling-4.0",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation",
 			"sha256": "0a61cd1ef872fc8c1560c4fc168a993ea4d71883a911103f6a112efadf41c4b6",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "kling-4.0-flash",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation",
 			"sha256": "d2a440baeb91f014508bf7a368b7c42e3fe91d878245a686a168536a0347ea90",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "kling-v2-6",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation",
 			"sha256": "af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "kling-v3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation",
 			"sha256": "1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "kling-v3-omni",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation",
 			"sha256": "64146ac758430ce5d01d55da75787f45b8cd551cf1f10fed58f16617d544f3e9",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "kling-video-o1",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-video-o1/generation",
 			"sha256": "e096451fab38578db95a96f9bb95875ed7fa75e3d5954c90ce8d1e737156ef5e",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "MiniMax-H3",
@@ -197,13 +197,13 @@
 			"model": "seedance-2-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
 			"sha256": "acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "seedance-2-fast-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-fast-ext/generation",
 			"sha256": "f0284275c831e4596decbc5dc806f99d3235013782d0598868af5161bfeb2c64",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "seedance-2-fast-global",
@@ -227,7 +227,7 @@
 			"model": "seedance-2.5-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation",
 			"sha256": "308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
-			"disposition": "filtering-evidence"
+			"disposition": "output-count"
 		},
 		{
 			"model": "sora-2-vvip",

@@ -243,7 +243,7 @@ const modes = $derived(
 			entry.key.provider === operation.key.provider && entry.key.model === operation.key.model,
 	),
 );
-const roles = $derived(frameRoles(operation));
+const roles = $derived(derivedRow ? [] : frameRoles(operation));
 // An edit's length and framing follow its source clip. A derived row is never an edit, even when
 // it was chosen from a ToAPIs edit, so its Review names its frames.
 const editing = $derived(!derivedRow && operation.mode === "edit");
@@ -535,6 +535,7 @@ $effect(() => {
 });
 type DerivedWording = {
 	samePath: string;
+	routing?: string;
 	d4: string[];
 	save: string | null;
 	output: string;
@@ -555,7 +556,8 @@ function shown(
 	},
 ) {
 	if (!result.wording) return result;
-	const { samePath, d4, save, output, access, framing, references, price } = result.wording;
+	const { samePath, routing, d4, save, output, access, framing, references, price } =
+		result.wording;
 	// A local-frame Review (G8c) adds its upload disclosure after the frame statement.
 	const uploads = result.uploadDisclosure ?? [];
 	const [acknowledgement, ...rest] = result.requiresAcknowledgement ? d4 : [undefined, ...d4];
@@ -570,6 +572,7 @@ function shown(
 		price,
 		disclosures: [
 			samePath,
+			routing,
 			...rest,
 			framing,
 			...(references ?? []),

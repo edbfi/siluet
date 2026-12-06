@@ -28,6 +28,8 @@ export const videoOutputSentence =
 
 export type DerivedVideoWording = {
 	readonly samePath: string;
+	/** Provider routing, access and retention terms bound by Review. */
+	readonly routing?: string;
 	/**
 	 * The D4 wording the row binds: an open-absent row's disclosure, a closed-absent row's
 	 * acknowledgement, and a catalog-only row's note; none for a declared row with an API page.
@@ -145,7 +147,9 @@ export function derivedVideoWording(
 ): DerivedVideoWording {
 	if (row.key.provider === "toapis") {
 		return {
-			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from the ${row.key.model} guide dated ${row.page?.accessed}. Siluet tested this model with fixtures.`,
+			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,
+			routing:
+				"The prompt is sent to ToAPIs for one potentially billable submission. ToAPIs may send it to upstream processors and keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
 			d4: [
 				...(d4Wording("toapis", row.d4) ?? []),
 				...(row.accountRegion ? [seedreamEligibilityNote] : []),

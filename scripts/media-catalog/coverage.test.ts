@@ -425,6 +425,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// T5: H3 Max's verified reference mode holds 1080p 4:3 and 3:4 and its three adaptive cells (+5).
 	// T6: five reference keys queue; their held items leave question 11 (−10 net). T7: four more
 	// (−4 net).
+	// G11a records Mini seed and watermark as pending omitted options (pending +2, withoutPath −2).
 	expect(uncovered(result.items).withoutPath).toBe(
 		144 +
 			12 +
@@ -453,7 +454,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			33 +
 			33 +
 			69 +
-			4,
+			2,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -514,7 +515,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			170 -
 			177 -
 			10 +
-			1,
+			3,
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1616,9 +1617,9 @@ test("the measured figure, 531, and without each G6b registration its class retu
 	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
 	// acknowledgement (pending −12, without a path −4): 1834.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1281,
+		pending: 1283,
 		envelope: 41,
-		withoutPath: 634,
+		withoutPath: 632,
 		total: 1956,
 	});
 	// Of 663 keys, 209 can queue, four are evidenced provider retirements and 46 are listed gaps.
@@ -1681,8 +1682,8 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 41,
-		pending: 1285,
-		withoutPath: 634,
+		pending: 1287,
+		withoutPath: 632,
 		total: 1960,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -2440,6 +2441,9 @@ test("G11a admits only the exact Seedance 2 Mini text-to-video key with its docu
 				envelope: true,
 			}),
 			expect.objectContaining({ option: "tools", state: "pending", reason: "uses nested object" }),
+			expect.objectContaining({ option: "seed", state: "pending" }),
+			expect.objectContaining({ option: "watermark", state: "pending" }),
+			expect.objectContaining({ option: "prompt", state: "unknown", question: 11 }),
 		]),
 	);
 	const tag = result.tag.filter(

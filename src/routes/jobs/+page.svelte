@@ -3,6 +3,7 @@ import { tick } from "svelte";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
+import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
@@ -400,7 +401,9 @@ function submit(id: string, action: Action): SubmitFunction {
 						{/if}
 						<a
 							class={styles.link}
-							href={job.video ? `/video?model=${encodeURIComponent(job.model)}` : "/image"}
+							href={job.video
+								? `/video?model=${encodeURIComponent(entry ? job.model : pickerToken(job))}`
+								: "/image"}
 							>Review a new request</a
 						>
 					{/if}

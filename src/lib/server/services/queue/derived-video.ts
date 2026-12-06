@@ -279,6 +279,7 @@ export function redacted(
 export const statements = (bound: DerivedVideoWording) =>
 	[
 		bound.samePath,
+		bound.routing,
 		...bound.d4,
 		bound.save,
 		bound.output,
@@ -424,7 +425,13 @@ export async function createDerivedVideoQueue(
 			blockers,
 			...(line && { access: { state: line.state, text: line.text } }),
 			preview:
-				provider === "poyo" ? redacted(body, row) : { ...body, prompt: redactPrompt(body.prompt) },
+				provider === "poyo"
+					? redacted(body, row)
+					: {
+							...body,
+							prompt: redactPrompt(body.prompt),
+							client_business_id: "[Siluet assigns a correlation ID at Queue]",
+						},
 			frames: poyoFrameLabelsFor(row.frames ?? [], frames),
 			...(row.references && { references: poyoReferenceLabelsFor(references) }),
 		};

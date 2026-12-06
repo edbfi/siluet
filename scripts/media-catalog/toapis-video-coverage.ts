@@ -45,23 +45,13 @@ const omitted: DerivedOption[] = [
 		field: "seed",
 		kind: "integer",
 		domain: { minimum: -1, maximum: 4_294_967_295 },
-		default: { state: "resolved", value: -1 },
-		gap: {
-			state: "unknown",
-			reason: "the family page lists seed without stating support on Mini",
-			question: 11,
-		},
+		default: { state: "unresolved", reason: "seed default is not documented" },
 	},
 	{
 		field: "watermark",
 		kind: "boolean",
 		domain: { values: [false, true] },
 		default: { state: "unresolved", reason: "Mini's watermark default is not documented" },
-		gap: {
-			state: "unknown",
-			reason: "the family page lists watermark without stating support on Mini",
-			question: 11,
-		},
 	},
 	{
 		field: "tools",
@@ -91,7 +81,10 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 								],
 							}
 						: { values: [...(field.values ?? [false, true])] },
-				default: { state: "resolved", value: field.preselect ?? null },
+				default: {
+					state: "resolved",
+					value: field.wire === "aspect_ratio" ? "adaptive" : (field.preselect ?? null),
+				},
 				...(field.wire === "aspect_ratio" && { unlisted: adaptive }),
 			}),
 		);
@@ -115,7 +108,12 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 					kind: "free-text",
 					domain: {},
 					default: { state: "unresolved", reason: "a prompt is required" },
-					gap: { state: "unknown", reason: "prompt limit not documented", question: 10 },
+					gap: {
+						state: "unknown",
+						reason:
+							"the page recommends up to 500 Chinese characters or 1,000 English words; Siluet enforces its 4,000-byte envelope",
+						question: 11,
+					},
 				},
 				...options,
 				...omitted,

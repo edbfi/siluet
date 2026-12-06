@@ -162,7 +162,9 @@ export const seedream55: GuidePage = {
 };
 
 /** Standard Mini's token grid, observed 2026-12-06. Budget examples are per-second P75 estimates. */
-// https://toapis.com/model-guide/seedance-2-mini
+// https://toapis.com/model-guide/seedance-2-mini, HTML SHA-256
+// 96164c3ab199496c3a37ddce43c52f328e53d40870b7de2bea17d20b76917b37.
+// Each quote names seedance-2-mini; the global sales region is separate from the model ID.
 export const seedance2Mini: GuidePage = {
 	slug: "seedance-2-mini",
 	model: "seedance-2-mini",
