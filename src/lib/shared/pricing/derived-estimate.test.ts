@@ -4,7 +4,7 @@ import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
 import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
-import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys";
+import { g7cPricingCases } from "../../../../tests/fixtures/poyo-g7c-keys";
 import {
 	buildDerivedRequest,
 	buildDerivedTemplate,
@@ -576,35 +576,38 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 		Array.from({ length: max - min + 1 }, (_, index) => min + index);
 
 	const g7c = decodePoyoPricingFeed(g7cFixture) as PoyoPricingFeed;
-	const g7cKeys = [...g7cRateKeys];
 	const at7c = Date.parse(g7c.confirmedAt) + 1000;
 
-	test("each of the 29 rows quotes the oracle's price and status, from the body it builds", () => {
-		const seen = new Set<string>();
-		let checked = 0;
-		const statuses = new Set<string>();
-		for (const row of queueRows) {
-			if (!row.rateKey || !g7cKeys.includes(row.rateKey)) continue;
+	for (const [rateKey, minimumOffers, expectedStatuses] of g7cPricingCases) {
+		test(rateKey, () => {
+			const matches = queueRows.filter((candidate) => candidate.rateKey === rateKey);
+			expect(matches).toHaveLength(1);
+			const [row] = matches;
+			const statuses = new Set<string>();
 			const feeds: PricingFeeds = {
 				poyo: g7c,
 				poyoBasis: {
 					revision: g7c.revision,
 					feedSha256: "0".repeat(64),
-					digests: { [row.rateKey]: row.basis },
+					digests: { [rateKey]: row.basis },
 				},
 			};
 			const start = createDerivedDraft(row, "A".repeat(row.prompt.min));
-			const referenceCounts = row.references ? range(row.references.min, row.references.max) : [0];
-			const guideCounts = row.guides ? range(row.guides.min, row.guides.max) : [0];
+			const referenceSlots = row.references
+				? range(row.references.min, row.references.max).map((count) => urls(1, count))
+				: [[]];
+			const guideSlots = row.guides
+				? range(row.guides.min, row.guides.max).map((count) => urls(100, count))
+				: [[]];
 			let offered = 0;
 			for (const chosen of options(row))
-				for (const references of referenceCounts)
-					for (const guides of guideCounts) {
+				for (const references of referenceSlots)
+					for (const guides of guideSlots) {
 						const validated = validateDerivedDraft(row, {
 							...start,
 							options: { ...start.options, ...chosen },
-							...(row.references && { references: urls(1, references) }),
-							...(row.guides && { guides: urls(100, guides) }),
+							...(row.references && { references }),
+							...(row.guides && { guides }),
 						});
 						if (!validated.ok) continue;
 						offered++;
@@ -617,15 +620,11 @@ describe("every G7c operation quotes its pinned billing at each offered combinat
 							input,
 							expected ?? { status: "unknown", reason: "unsupported-input" },
 						]);
-						checked++;
 					}
-			expect([row.rateKey, offered > 0]).toEqual([row.rateKey, true]);
-			seen.add(row.rateKey);
-		}
-		expect([...seen].sort()).toEqual(g7cKeys.sort());
-		expect(checked).toBeGreaterThan(10_000);
-		expect([...statuses].sort()).toEqual(["known", "maximum", "unknown"]);
-	});
+			expect(offered).toBeGreaterThanOrEqual(minimumOffers);
+			expect([...statuses].sort()).toEqual([...expectedStatuses]);
+		});
+	}
 });
 
 test("G16's defaults quote from the bundled feed with one link reference on edits", () => {
