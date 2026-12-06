@@ -1,15 +1,19 @@
 import { expect } from "@playwright/test";
 
 /** ToAPIs Seedance fixtures: one accepted task that completes with `bytes` at a public media URL. */
-export function seedanceProvider(bytes: Buffer, submit: (request: Request) => Promise<string>) {
+export function seedanceProvider(
+	bytes: Buffer,
+	submit: (request: Request) => Promise<string>,
+	model = "seedance-2-5",
+) {
 	return async (request: Request, path: string) => {
 		if (path === "/toapis/video-models")
-			return Response.json({ success: true, object: "list", data: [{ id: "seedance-2-5" }] });
+			return Response.json({ success: true, object: "list", data: [{ id: model }] });
 		if (path === "/toapis/video-submit")
 			return Response.json({
 				object: "generation.task",
 				id: "clip_1",
-				model: "seedance-2-5",
+				model,
 				client_business_id: await submit(request),
 				status: "queued",
 			});
@@ -17,7 +21,7 @@ export function seedanceProvider(bytes: Buffer, submit: (request: Request) => Pr
 			return Response.json({
 				object: "generation.task",
 				id: "clip_1",
-				model: "seedance-2-5",
+				model,
 				status: "completed",
 				progress: 100,
 				billing: { status: "settled", credits: "7", cost_usd: "0.035" },

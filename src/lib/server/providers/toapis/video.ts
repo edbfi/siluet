@@ -1,5 +1,4 @@
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
-import type { SeedanceBody } from "../../../shared/video-studio/seedance";
 import { type CheckFetch, isRecord } from "../connection-check";
 import {
 	decimalText,
@@ -21,15 +20,25 @@ const states = new Map<unknown, TaskState>([
 	["completed", "completed"],
 	["failed", "failed"],
 ]);
+/** Reviewed JSON fields for the unified video route. The adapter supplies the correlation ID. */
+export type ToapisVideoBody = Readonly<Record<string, unknown>> & {
+	readonly model: string;
+	readonly client_business_id?: never;
+};
+
 type Observation = TaskObservation & {
 	taskId?: string;
 	progress?: number | null;
 	fallback?: string | null;
 };
-function task(value: unknown, business: string): (Record<string, unknown> & { id: string }) | null {
+function task(
+	value: unknown,
+	business: string,
+	expectedModel: string,
+): (Record<string, unknown> & { id: string }) | null {
 	return isRecord(value) &&
 		value.object === "generation.task" &&
-		value.model === seedanceOperation.key.model &&
+		value.model === expectedModel &&
 		isTaskId(value.id) &&
 		(!("success" in value) || value.success === true) &&
 		(!("client_business_id" in value) || value.client_business_id === business)
@@ -104,12 +113,13 @@ function refusal(status: number, value: unknown, media: boolean): Submission {
 // https://docs.toapis.com/docs/en/api-reference/tasks/video-status
 export function createToapisVideo(read: CheckFetch = fetch) {
 	return {
-		async submit(key: string, body: SeedanceBody, business: string): Promise<Submission> {
+		async submit(key: string, body: ToapisVideoBody, business: string): Promise<Submission> {
+			const payload = { ...body, client_business_id: business };
 			const response = await requestImageJson(read, endpoint, key, {
 				method: "POST",
-				body: { ...body, client_business_id: business },
+				body: payload,
 			});
-			const result = task(response.body, business);
+			const result = task(response.body, business, payload.model);
 			if (response.ok)
 				return result && result.error == null
 					? { kind: "accepted", taskId: result.id }
@@ -122,7 +132,12 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				"image_with_roles" in body || "video_with_roles" in body,
 			);
 		},
-		async status(key: string, business: string, taskId: string | null): Promise<Observation> {
+		async status(
+			key: string,
+			business: string,
+			taskId: string | null,
+			expectedModel: string = seedanceOperation.key.model,
+		): Promise<Observation> {
 			const response = await requestImageJson(
 				read,
 				`${endpoint}/${encodeURIComponent(taskId ?? business)}`,
@@ -137,7 +152,7 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 			if (response.status === 404) return { kind: "paused", reason: "missing-task", ...limits };
 			if (response.status === 429) return { kind: "temporary", limited: true, ...limits };
 			if (!response.ok) return { kind: "temporary", ...limits };
-			const result = task(response.body, business);
+			const result = task(response.body, business, expectedModel);
 			const state = result && states.get(result.status);
 			if (
 				!result ||

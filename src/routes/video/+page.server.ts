@@ -1,18 +1,23 @@
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
-import { queueVideoRows, reviewOnlyVideoRows } from "#lib/shared/media-catalog/picker.ts";
+import {
+	parsePickerToken,
+	queuedVideoChoices,
+	reviewOnlyVideoRows,
+} from "#lib/shared/media-catalog/picker.ts";
 import { releasedVideoOperations, seedanceOperation } from "#lib/shared/media-catalog/registry.ts";
+import { videoComposerRows } from "#lib/shared/media-catalog/video-queue.ts";
 import ledger from "../../../docs/media-catalog.v1.json";
 import type { PageServerLoad } from "./$types";
 
 const providers = ["poyo", "toapis"] as const;
 const releasedFamilies = ["seedance", "hailuo"];
-// A derived Poyo.ai row is listed once, in its own Queue or Review-only group. A model with a
+// A derived row is listed once, in its own Queue or Review-only group. A model with a
 // shipped operation keeps its route here; its derived frame operations are its modes (G8).
 const shipped = new Set(releasedVideoOperations.map(({ key }) => `${key.provider} ${key.model}`));
 const derived = new Set(
-	[...queueVideoRows, ...reviewOnlyVideoRows]
-		.map((row) => row.model)
-		.filter((model) => !shipped.has(`poyo ${model}`)),
+	[...queuedVideoChoices, ...reviewOnlyVideoRows]
+		.map(({ provider, model }) => `${provider} ${model}`)
+		.filter((key) => !shipped.has(key)),
 );
 
 export const load: PageServerLoad = async ({ url, locals }) => {
@@ -23,7 +28,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			routes: family.models.flatMap((model) =>
 				providers.flatMap((provider) =>
 					model[provider].flatMap((id) => {
-						if (provider === "poyo" && derived.has(id)) return [];
+						if (derived.has(`${provider} ${id}`)) return [];
 						// Each provider record answers for itself, so ToAPIs H3 Max never borrows Poyo's route.
 						const operation = releasedVideoOperations.find(
 							(entry) => entry.key.provider === provider && entry.key.model === id,
@@ -40,13 +45,24 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 			),
 		}));
 	const requested = url.searchParams.get("model");
+	const selected = requested ? parsePickerToken(requested) : null;
+	const initialReleased = releasedVideoOperations.find(
+		({ key }) =>
+			key.model === (selected?.model ?? requested) &&
+			(!selected || key.provider === selected.provider),
+	);
+	const initialDerived =
+		selected && !initialReleased
+			? videoComposerRows.find(
+					({ key }) => key.provider === selected.provider && key.model === selected.model,
+				)?.key
+			: undefined;
 	return {
 		// A local frame's preparation mode (G8c). An unreadable setting leaves it unknown; preparation
 		// and Review refuse on the server.
 		cleaning: await locals.studio.cleaning.read().catch(() => null),
 		routes,
-		initialModel:
-			releasedVideoOperations.find((entry) => entry.key.model === requested)?.key.model ??
-			seedanceOperation.key.model,
+		initialModel: initialReleased?.key ?? seedanceOperation.key,
+		initialDerived,
 	};
 };

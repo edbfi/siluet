@@ -21,13 +21,14 @@ import {
 	priceTableLevels,
 } from "./poyo-feed";
 
-import { estimateToapisImage } from "./toapis-estimate";
+import { estimateToapis, estimateToapisImage } from "./toapis-estimate";
 import { type ToapisPricingFeed, toapisModelRates } from "./toapis-feed";
 
 type Reason = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 /** What the estimate reads of an image or a video Queue row: its size fields for a billed tier. */
 export type PricedRow = Pick<QueueRow, "rateKey" | "basis" | "price" | "fields"> & {
-	readonly key: Pick<QueueRow["key"], "provider" | "model">;
+	readonly key: Pick<QueueRow["key"], "provider" | "model"> &
+		Partial<Pick<QueueRow["key"], "route" | "operation">>;
 };
 /** A derived row queues one request with zero retries. */
 const maxAttempts = 1;
@@ -198,7 +199,27 @@ export function estimateDerivedPrice(
 	nowMs: number,
 ): PriceEstimate {
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	if (row.key.provider === "toapis") return toapisQuote(toapis, row.key.model, input, nowMs);
+	if (row.key.provider === "toapis") {
+		if (row.key.route !== "POST /v1/videos/generations")
+			return toapisQuote(toapis, row.key.model, input, nowMs);
+		if (row.key.operation !== "text-to-video") return unknown("unsupported-input");
+		const { model, prompt: _prompt, ...options } = input;
+		if (model !== row.key.model) return unknown("unsupported-input");
+		return estimateToapis(
+			toapis,
+			{
+				provider: "toapis",
+				model,
+				operation: "generate",
+				sourceCount: 0,
+				options,
+				count: 1,
+				retryLimit: 0,
+			},
+			nowMs,
+			maxAttempts,
+		);
+	}
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(feed, nowMs);

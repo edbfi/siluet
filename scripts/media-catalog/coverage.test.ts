@@ -277,7 +277,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// Seedance 2's first frame (3) are held with the envelope (+19). T7: Seedance 2's first and last
 	// frame reads its stated frames as text, three of them over the caps (+3).
 	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
-	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2);
+	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
@@ -297,6 +297,7 @@ test("the tag-blocking count matches the ledger", () => {
 	).toEqual([
 		["kling-image-4.0", "text-to-image", "resolution", '"8K"', "G13d"],
 		["kling-image-4.0", "reference-image-edit", "resolution", '"8K"', "G13d"],
+		["seedance-2-mini", "text-to-video", "return_last_frame", "true", "G11a"],
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
@@ -308,7 +309,9 @@ test("the tag-blocking count matches the ledger", () => {
 				item.reason?.endsWith("(text-mode frame; image mode follows the starting frame)"),
 		),
 	).toHaveLength(19);
-	const video = envelope.filter((item) => item.operation === "text-to-video");
+	const video = envelope.filter(
+		(item) => item.operation === "text-to-video" && item.slice === "G7",
+	);
 	expect(
 		video.every(
 			(item) => item.slice === "G7" && item.reason?.endsWith("over Gallery's video frame limits"),
@@ -397,7 +400,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
 	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
-	expect(uncovered(result.items).envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2);
+	expect(uncovered(result.items).envelope).toBe(15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
 	// T6: 25 closed-absent keys project. Each gpt Flare/Sunburst text-to-image key gains its
@@ -449,7 +452,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			33 +
 			33 +
-			69,
+			69 +
+			4,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -509,7 +513,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 +
 			170 -
 			177 -
-			10,
+			10 +
+			1,
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -540,7 +545,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			204 -
 			144 +
-			60,
+			60 +
+			6,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -937,7 +943,7 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// 25 rows queue: the 29 from T9 less the four whose example output is WebM, and wan3.0- and
 	// wan2.5-text-to-video are verified, not contract-covered.
 	expect(contractOptions(rows).filter(({ key }) => key.operation === "text-to-video").length).toBe(
-		23,
+		24,
 	);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
@@ -1593,7 +1599,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 529, and without each G6b registration its class returns", () => {
+test("the measured figure, 531, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -1610,14 +1616,14 @@ test("the measured figure, 529, and without each G6b registration its class retu
 	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
 	// acknowledgement (pending −12, without a path −4): 1834.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1280,
-		envelope: 40,
-		withoutPath: 630,
-		total: 1950,
+		pending: 1281,
+		envelope: 41,
+		withoutPath: 634,
+		total: 1956,
 	});
-	// Of 663 keys, 208 can queue, four are evidenced provider retirements and 46 are listed gaps.
-	expect(result.tagBlocking).toBe(529);
-	expect(result.blocking).toEqual({ A: 405, B: 13, "B-local": 9, C: 50, D: 52, E: 0 });
+	// Of 663 keys, 209 can queue, four are evidenced provider retirements and 46 are listed gaps.
+	expect(result.tagBlocking).toBe(531);
+	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 9, C: 51, D: 53, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -1674,10 +1680,10 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 40,
-		pending: 1284,
-		withoutPath: 630,
-		total: 1954,
+		envelope: 41,
+		pending: 1285,
+		withoutPath: 634,
+		total: 1960,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2187,6 +2193,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				"ToAPIs image: more than one output",
 				"ToAPIs image: nested object",
 				"ToAPIs image: number",
+				"ToAPIs video: nested object",
 			].sort(),
 		);
 		// Without G6b's registration, more than 10 references is one B item for both edits.
@@ -2289,7 +2296,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(22);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(23);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -2406,4 +2413,41 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			`image operations whose docs don't state their output count ${result.listed.filter((gap) => gap.category === 1).length}`,
 		);
 	});
+});
+
+test("G11a admits only the exact Seedance 2 Mini text-to-video key with its documented gaps", () => {
+	const mini = result.items.filter(
+		(item) => item.provider === "toapis" && item.model === "seedance-2-mini",
+	);
+	expect(mini.filter((item) => item.option === undefined)).toEqual([
+		expect.objectContaining({ operation: "text-to-video", state: "contract-covered" }),
+		expect.objectContaining({ operation: "first-frame-to-video", state: "pending" }),
+		expect.objectContaining({ operation: "first-and-last-frame-to-video", state: "pending" }),
+		expect.objectContaining({ operation: "multimodal-reference-to-video", state: "pending" }),
+	]);
+	expect(mini).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				option: "duration",
+				state: "pending",
+				reason: "composer omits -1, 0",
+			}),
+			expect.objectContaining({ option: "aspect_ratio", state: "unknown", question: 11 }),
+			expect.objectContaining({
+				option: "return_last_frame",
+				state: "pending",
+				values: "true",
+				envelope: true,
+			}),
+			expect.objectContaining({ option: "tools", state: "pending", reason: "uses nested object" }),
+		]),
+	);
+	const tag = result.tag.filter(
+		({ key }) =>
+			key?.provider === "toapis" &&
+			key.model === "seedance-2-mini" &&
+			key.operation === "text-to-video",
+	);
+	expect(tag.map(({ kind }) => kind).sort()).toEqual(["B", "C", "D"]);
+	expect(tag.find(({ kind }) => kind === "B")).toMatchObject({ class: "nested object" });
 });

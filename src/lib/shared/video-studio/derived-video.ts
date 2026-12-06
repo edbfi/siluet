@@ -251,6 +251,16 @@ export function buildDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDra
 	};
 }
 
+/** The reviewed text-to-video fields sent to ToAPIs' unified video route. */
+export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVideoDraft) {
+	const options = Object.fromEntries(
+		row.fields
+			.filter(({ wire }) => Object.hasOwn(draft.options, wire))
+			.map(({ wire }) => [wire, draft.options[wire]]),
+	);
+	return { ...options, ...row.fixed, model: row.key.model, prompt: draft.prompt };
+}
+
 /** A frame value as the composer shows it: an explicit `W*H` aspect ratio is a frame. */
 export function frameValueLabel(wire: string, value: Value) {
 	const frame = wire === "aspect_ratio" && /^(\d+)\*(\d+)$/.exec(String(value));

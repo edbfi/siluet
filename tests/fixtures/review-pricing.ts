@@ -10,6 +10,7 @@ export async function writeReviewPricing(
 	cachedSeconds = 2 * 24 * 60 * 60,
 	zImageCredits?: string,
 	extraPoyoRates: Record<string, unknown> = {},
+	toapisFeed = toapisRates,
 ) {
 	const latest = Math.max(Date.parse(poyoBundle.sourceDate), Date.parse(toapisBundle.observedAt));
 	// Keep cached conversion evidence at least as recent as the bundle.
@@ -35,7 +36,7 @@ export async function writeReviewPricing(
 		},
 	};
 	const toapis = {
-		...toapisRates,
+		...toapisFeed,
 		observedAt,
 		conversion: { cacheAgeSeconds: cachedSeconds, receiptDelaySeconds: 0 },
 	};

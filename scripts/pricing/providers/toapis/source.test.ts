@@ -8,6 +8,7 @@ import {
 	guidePage,
 	guideUrl,
 	plainGuide,
+	seedance2Mini,
 	seedance25,
 	seedream40,
 	seedream55,
@@ -45,7 +46,13 @@ const pages = new Map([
 	[conversionUrl, conversionPage],
 	[imageUrl, images],
 	[videoUrl, videos],
-	...bestEffortGuides.map((spec) => [guideUrl(spec.slug), guidePage(plainGuide(spec))] as const),
+	...bestEffortGuides.map(
+		(spec) =>
+			[
+				guideUrl(spec.slug),
+				guidePage(spec.model === seedance2Mini.model ? seedance2Mini : plainGuide(spec)),
+			] as const,
+	),
 ]);
 const shipped = new Map([...pages].slice(0, 3));
 
@@ -226,7 +233,7 @@ test.each([1, null])(
 	},
 );
 
-test("reads every other per-request image guide at its own slug", async () => {
+test("reads each best-effort model guide at its own slug", async () => {
 	const feed = await collectToapisPricing(
 		(url) => Promise.resolve(html(pages.get(url) ?? "")),
 		observed,
@@ -238,12 +245,38 @@ test("reads every other per-request image guide at its own slug", async () => {
 		...bestEffortGuides.map(({ model }) => model),
 	]);
 	expect(feed.models["gpt-image-2.5-flare"]).toMatchObject({ source: "gpt-image-2-5" });
+	expect(feed.models["seedance-2-mini"]).toMatchObject({
+		source: "seedance-2-mini",
+		unit: "million-total-tokens",
+	});
+	expect(feed.rates.filter(({ model }) => model === "seedance-2-mini")).toEqual([
+		{
+			model: "seedance-2-mini",
+			tier: { has_video_input: "false", resolution: "480p" },
+			usd: "1.88806",
+		},
+		{
+			model: "seedance-2-mini",
+			tier: { has_video_input: "false", resolution: "720p" },
+			usd: "1.88806",
+		},
+		{
+			model: "seedance-2-mini",
+			tier: { has_video_input: "true", resolution: "480p" },
+			usd: "1.149254",
+		},
+		{
+			model: "seedance-2-mini",
+			tier: { has_video_input: "true", resolution: "720p" },
+			usd: "1.149254",
+		},
+	]);
 	expect(feed.rates.filter(({ model }) => model === "grok-image-2.0")).toEqual([
 		{ model: "grok-image-2.0", tier: { quality: "low", resolution: "1K" }, usd: "0.02" },
 	]);
 });
 
-test("collects no Kontext, gpt-4o-image, token-billed or open-question guide", () => {
+test("collects no Kontext, gpt-4o-image, official token-billed image or open-question guide", () => {
 	const models = bestEffortGuides.map(({ model }) => model);
 	for (const excluded of [
 		"flux-kontext-max",

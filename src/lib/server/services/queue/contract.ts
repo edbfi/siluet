@@ -22,9 +22,12 @@ export const poyoImageAdapter = "poyo-image-v1";
 /** The Poyo.ai video adapter this build reads for derived text-to-video jobs. */
 export const poyoVideoAdapter = "poyo-video-v1";
 export const toapisImageAdapter = "toapis-image-v1";
+const toapisVideoAdapter = "toapis-video-v1";
 
 const statusRoute = "GET /api/generate/status/{task_id}";
 const toapisStatusRoute = "GET /v1/images/generations/{task_id}";
+const toapisVideoStatusRoute = "GET /v1/videos/generations/{task_id}";
+const toapisVideoSubmitRoute = "POST /v1/videos/generations";
 
 type OperationKey = {
 	readonly provider: string;
@@ -114,6 +117,32 @@ export function videoJobContract(
 	});
 }
 
+/**
+ * A reviewed ToAPIs video claim retains the contract facts required after a catalog re-pin.
+ * Save's duration remains in the job's save_seconds column.
+ */
+export function toapisVideoJobContract(
+	operationKey: OperationKey & {
+		readonly provider: "toapis";
+		readonly route: typeof toapisVideoSubmitRoute;
+	},
+	rowDigest: string,
+	revision: string,
+	sentFormat?: "mp4",
+) {
+	const { provider, model, route, operation } = operationKey;
+	return JSON.stringify({
+		v: 1,
+		operationKey: { provider, model, route, operation },
+		revision,
+		rowDigest,
+		adapter: toapisVideoAdapter,
+		statusRoute: toapisVideoStatusRoute,
+		result: { envelope: toapisVideoAdapter, responseModel: model },
+		formats: { sent: sentFormat ?? null, expected: "video/mp4" },
+	});
+}
+
 /** How many references a stored video contract sent (G8b), or undefined, never throwing. */
 export function contractReferences(contract: string | null): number | undefined {
 	if (contract === null) return undefined;
@@ -165,24 +194,55 @@ export function contractShared(contract: string | null): Record<string, number> 
 
 const adapters = { image: poyoImageAdapter, video: poyoVideoAdapter } as const;
 
-/**
- * How a stored contract is read, by the job's media: NULL keeps the shipped adapter paths (H3 Max
- * included), the current version of that media's adapter reads Poyo.ai's status route, and any
- * other version is held unread.
- */
+type StoredContract = {
+	v?: unknown;
+	adapter?: unknown;
+	operationKey?: Partial<OperationKey>;
+	revision?: unknown;
+	rowDigest?: unknown;
+	statusRoute?: unknown;
+	result?: { envelope?: unknown; responseModel?: unknown };
+	formats?: { sent?: unknown; expected?: unknown };
+};
+type JobOperation = { model: string; operation: string | null };
+
+function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
+	const key = contract.operationKey;
+	return (
+		job !== undefined &&
+		key?.provider === "toapis" &&
+		key.route === toapisVideoSubmitRoute &&
+		key.model === job.model &&
+		typeof key.operation === "string" &&
+		key.operation === job.operation &&
+		typeof contract.revision === "string" &&
+		contract.revision.trim().length > 0 &&
+		typeof contract.rowDigest === "string" &&
+		/^[0-9a-f]{64}$/.test(contract.rowDigest) &&
+		contract.adapter === toapisVideoAdapter &&
+		contract.statusRoute === toapisVideoStatusRoute &&
+		contract.result?.envelope === toapisVideoAdapter &&
+		contract.result.responseModel === job.model &&
+		contract.formats?.expected === "video/mp4" &&
+		(contract.formats.sent === null || contract.formats.sent === "mp4")
+	);
+}
+
+/** NULL selects the shipped path. Current contracts must use the job's provider and media. */
 export function contractReader(
 	contract: string | null,
 	media: keyof typeof adapters,
 	provider = "poyo",
+	job?: JobOperation,
 ): "shipped" | "current" | "held" {
 	if (contract === null) return "shipped";
 	try {
-		const parsed = JSON.parse(contract) as { v?: unknown; adapter?: unknown };
-		if (provider === "toapis" && media !== "image") return "held";
-		return parsed.v === 1 &&
-			parsed.adapter === (provider === "toapis" ? toapisImageAdapter : adapters[media])
-			? "current"
-			: "held";
+		const parsed = JSON.parse(contract) as StoredContract;
+		if (parsed.v !== 1) return "held";
+		if (provider === "toapis" && media === "video")
+			return matchesToapisVideo(parsed, job) ? "current" : "held";
+		const adapter = provider === "toapis" ? toapisImageAdapter : adapters[media];
+		return parsed.adapter === adapter ? "current" : "held";
 	} catch {
 		return "held";
 	}

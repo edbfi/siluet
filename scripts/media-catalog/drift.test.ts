@@ -550,6 +550,16 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "0cc0d98eddce24f7ee8eb5ca0971eff0f7a1d52d7e5901f2edf4455db6f51449",
 		},
 		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",
+			sha256: "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+			sha256: "f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf",
+		},
+		{
 			kind: "toapis-descriptor",
 			url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md",
 			sha256: "baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",

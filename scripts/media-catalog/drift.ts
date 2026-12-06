@@ -52,7 +52,8 @@ export type WatchedPage = {
 		| "toapis-descriptor"
 		| "toapis-model-list"
 		| "toapis-catalog"
-		| "toapis-index";
+		| "toapis-index"
+		| "toapis-guide";
 	url: string;
 	sha256: string;
 	note: string;
@@ -100,6 +101,7 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"toapis-model-list": "ToAPIs model list",
 	"toapis-catalog": "ToAPIs public catalog",
 	"toapis-index": "ToAPIs docs index",
+	"toapis-guide": "ToAPIs model guide",
 };
 
 /** The baseline the repository records today. */
@@ -232,6 +234,18 @@ export function committedBaseline(): Baseline {
 		{ ...modelList, kind: "toapis-model-list", url: `${keyList}.md` },
 		{ ...catalog, kind: "toapis-catalog", url: `${snapshot}.md` },
 		{ ...index, kind: "toapis-index" },
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",
+			sha256: "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+			note: "standard Mini model, input and 4-15 second output contract",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+			sha256: "f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf",
+			note: "video task envelope, status and result URLs",
+		},
 		...toapisDescriptorPages.map(
 			(page): WatchedPage => ({
 				kind: "toapis-descriptor",

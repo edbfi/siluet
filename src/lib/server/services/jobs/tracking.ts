@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
 import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/image-batch-store";
@@ -230,21 +231,22 @@ export function createJobTracking(
 			return null;
 		}
 
-		const correlation =
-			reserved.provider === "toapis" && isVideoJob(reserved) ? reserved.business_id : null;
-		const videoRead =
-			correlation === null ? null : await video.status(key, correlation, reserved.task_id);
-		// A contract written by a newer adapter version is held rather than read as this one.
+		const media = isVideoJob(reserved) ? "video" : "image";
+		const contract = contractReader(reserved.contract, media, reserved.provider, reserved);
+		const toapisVideo = reserved.provider === "toapis" && media === "video";
+		const { business_id: business, model } = reserved;
 		const held =
-			contractReader(
-				reserved.contract,
-				isVideoJob(reserved) ? "video" : "image",
-				reserved.provider,
-			) === "held";
+			contract === "held" ||
+			(toapisVideo &&
+				(business === null || (contract === "shipped" && model !== seedanceOperation.key.model)));
+		const videoRead =
+			!held && toapisVideo && business !== null
+				? await video.status(key, business, reserved.task_id, model)
+				: null;
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
 			: (videoRead ??
-				(await (isVideoJob(reserved) ? poyoVideo : adapters[job.provider]).status(
+				(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
 					key,
 					reserved.task_id ?? "",
 				)));

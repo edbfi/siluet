@@ -44,6 +44,7 @@ export type QueueOperation = ImageQueueOperation | VideoQueueOperation;
 
 /** ToAPIs' one image route, the one the registry builds for shipped Seedream 5.5. */
 export type ToapisImageRoute = "POST /v1/images/generations";
+export type ToapisVideoRoute = "POST /v1/videos/generations";
 
 /** An exact operation key: provider, model ID, route and operation. */
 export type QueueKey<Op extends QueueOperation = QueueOperation> =
@@ -56,7 +57,7 @@ export type QueueKey<Op extends QueueOperation = QueueOperation> =
 	| {
 			readonly provider: "toapis";
 			readonly model: string;
-			readonly route: ToapisImageRoute;
+			readonly route: Op extends VideoQueueOperation ? ToapisVideoRoute : ToapisImageRoute;
 			readonly operation: Op;
 	  };
 

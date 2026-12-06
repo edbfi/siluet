@@ -121,6 +121,7 @@ async function openOwner(dev: boolean) {
 			installation,
 			videoAccess,
 			jobs.dispatchVideo,
+			{ inventory },
 		);
 		const gallery = createGallery(installation);
 		const queue = await createSubmissionQueue(

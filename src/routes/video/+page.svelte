@@ -27,18 +27,20 @@ import {
 } from "#lib/shared/image-studio/review-price.ts";
 import { isFrameOperation } from "#lib/shared/media-catalog/frame-roles.ts";
 import {
-	queueVideoRows,
+	parsePickerToken,
+	pickerToken,
+	queuedVideoChoices,
 	reviewOnlyFamily,
 	reviewOnlyVideoRows,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker.ts";
-import type { VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
+import type { QueueKey, VideoQueueOperation } from "#lib/shared/media-catalog/queue-row.ts";
 import type { RatioInput, RatioSource } from "#lib/shared/media-catalog/ratio-match.ts";
 import { releasedModels, releasedVideoOperations } from "#lib/shared/media-catalog/registry.ts";
 import {
 	type VideoComposerRow,
+	videoComposerRows,
 	videoQueueRowFor,
-	videoQueueRows,
 } from "#lib/shared/media-catalog/video-queue.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
@@ -83,9 +85,12 @@ import type { PageProps } from "./$types";
 let { data }: PageProps = $props();
 type Operation = (typeof releasedVideoOperations)[number];
 // A model's first operation is its plain generation, so a model switch starts there.
-const find = (model: string, operation?: string) =>
+const find = (model: string, operation?: string, provider?: QueueKey["provider"]) =>
 	releasedVideoOperations.find(
-		(entry) => entry.key.model === model && (!operation || entry.key.operation === operation),
+		({ key }) =>
+			key.model === model &&
+			(!operation || key.operation === operation) &&
+			(!provider || key.provider === provider),
 	);
 const frameRoles = (operation: Operation): readonly FrameRole[] =>
 	"roles" in operation ? operation.roles : [];
@@ -118,17 +123,29 @@ function controls(operation: Operation) {
 }
 
 // Raw: registry entries are compared by identity and never mutated.
-let operation = $state.raw(untrack(() => find(data.initialModel) ?? releasedVideoOperations[0]));
+let operation = $state.raw(
+	untrack(
+		() =>
+			find(data.initialModel.model, undefined, data.initialModel.provider) ??
+			releasedVideoOperations[0],
+	),
+);
 const current = $derived(controls(operation));
-// A queueable derived row: its composer comes from poyo-video-queue.json.
-let derivedRow = $state.raw<VideoComposerRow | null>(null);
-let derivedOptions = $state<Record<string, string | number | boolean>>({});
+const initialDerived = untrack(() =>
+	data.initialDerived ? videoQueueRowFor(data.initialDerived) : undefined,
+);
+let derivedRow = $state.raw<VideoComposerRow | null>(initialDerived ?? null);
+let derivedOptions = $state<Record<string, string | number | boolean>>(
+	initialDerived ? createDerivedVideoDraft(initialDerived).options : {},
+);
 // Where its aspect ratio came from (G15), in page memory only; a new row starts over.
 let ratioSource = $state<RatioSource>("default");
 // A derived frame row's public frame URLs by role, in this page's memory only (G8).
 let derivedFrames = $state<Record<string, string>>({ start: "", end: "" });
 // A reference row's public image links, in the order sent, in this page's memory only (G8b).
-let derivedReferences = $state<string[]>([]);
+let derivedReferences = $state<string[]>(
+	Array.from({ length: initialDerived?.references?.min ?? 0 }, () => ""),
+);
 // Its local JPEG or PNG frames by role (G8c). One File in both slots shares one staged copy.
 let derivedFrameFiles = $state<Record<string, File | null>>({ start: null, end: null });
 /** Each frame slot's local File, or null where it holds a link or the row takes none. */
@@ -187,27 +204,37 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"first-and-last-frame-to-video": "First and last frame",
 	"reference-to-video": "Guide with reference images",
 };
-const poyoRoute = "POST /api/generate/submit" as const;
+
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
 const shippedPoyo = new Set<string>(
 	releasedVideoOperations.filter(({ key }) => key.provider === "poyo").map(({ key }) => key.model),
 );
-const queueVideoModels = queueVideoRows.filter((row) => !shippedPoyo.has(row.model));
+const queueProviders = ["poyo", "toapis"] as const;
+const queueVideoModels = queuedVideoChoices.filter(
+	(row) => row.provider !== "poyo" || !shippedPoyo.has(row.model),
+);
+const derivedPickerValue = (provider: QueueKey["provider"], model: string) =>
+	provider === "poyo" ? model : pickerToken({ provider, model });
+const providerName = (provider: QueueKey["provider"]) =>
+	provider === "poyo" ? "Poyo.ai" : "ToAPIs";
 /**
  * The derived operations a Poyo.ai model queues: a shipped model's frame and reference operations
  * only (G8, G8b).
  */
-const derivedOperationsOf = (model: string) =>
-	videoQueueRows
+const derivedOperationsOf = (provider: QueueKey["provider"], model: string) =>
+	videoComposerRows
 		.filter(
 			(row) =>
+				row.key.provider === provider &&
 				row.key.model === model &&
-				(!shippedPoyo.has(model) ||
+				(provider !== "poyo" ||
+					!shippedPoyo.has(model) ||
 					isFrameOperation(row.key.operation) ||
 					row.key.operation === "reference-to-video"),
 		)
 		.map((row) => row.key.operation);
-const poyo = $derived(!!derivedRow || operation.key.provider === "poyo");
+const provider = $derived(derivedRow?.key.provider ?? operation.key.provider);
+const poyo = $derived(provider === "poyo");
 const model = $derived(releasedModels.find((entry) => entry.id === operation.modelId));
 const title = $derived(`${model?.label} · ${poyo ? "Poyo.ai" : "ToAPIs"}`);
 const modes = $derived(
@@ -380,16 +407,18 @@ function switchMode(key: string) {
 	edit();
 }
 // The ToAPIs note names why Poyo.ai's Seedance 2.5 is Review-only, in the picker's own words.
-const poyoSeedance = [...queueVideoRows, ...reviewOnlyVideoRows].find(
-	(row) => row.model === "seedance-2.5",
+const poyoSeedance = [...queuedVideoChoices, ...reviewOnlyVideoRows].find(
+	(row) => row.provider === "poyo" && row.model === "seedance-2.5",
 );
 // A Review-only derived row. Choosing it sets the shipped draft aside, so nothing can queue.
 let reviewOnly = $state.raw<(typeof reviewOnlyVideoRows)[number] | null>(null);
 // Keep the prompt and any compatible setting. Apply the target's defaults to the rest.
-/** Chooses one derived operation of a Poyo.ai model; its options and frames start afresh. */
-function chooseDerived(model: string, chosen: VideoQueueOperation) {
+/** Changing a derived operation starts its options and media fields afresh. */
+function chooseDerived(provider: QueueKey["provider"], model: string, chosen: VideoQueueOperation) {
 	derivedRow =
-		videoQueueRowFor({ provider: "poyo", model, route: poyoRoute, operation: chosen }) ?? null;
+		videoComposerRows.find(
+			({ key }) => key.provider === provider && key.model === model && key.operation === chosen,
+		) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
 	ratioSource = "default";
 	derivedReferences = derivedRow?.references
@@ -404,17 +433,20 @@ function chooseDerived(model: string, chosen: VideoQueueOperation) {
  */
 const currentModel = $derived(derivedRow?.key.model ?? operation.key.model);
 const operationChoices = $derived([
-	...(derivedRow && !shippedPoyo.has(derivedRow.key.model)
+	...(derivedRow && (!poyo || !shippedPoyo.has(derivedRow.key.model))
 		? []
 		: modes.map((mode) => ({ value: mode.key.operation as string, label: mode.label }))),
-	...derivedOperationsOf(currentModel).map((value) => ({ value, label: operationNames[value] })),
+	...derivedOperationsOf(provider, currentModel).map((value) => ({
+		value,
+		label: operationNames[value],
+	})),
 ]);
 function chooseOperation(value: string) {
 	if (pending) return;
 	frameStatus = "";
 	const shippedMode =
-		!derivedRow || shippedPoyo.has(derivedRow.key.model)
-			? find(operation.key.model, value)
+		!derivedRow || (poyo && shippedPoyo.has(derivedRow.key.model))
+			? find(operation.key.model, value, operation.key.provider)
 			: undefined;
 	if (shippedMode) {
 		derivedRow = null;
@@ -422,20 +454,35 @@ function chooseOperation(value: string) {
 		else edit();
 		return;
 	}
-	chooseDerived(currentModel, value as VideoQueueOperation);
+	chooseDerived(provider, currentModel, value as VideoQueueOperation);
 	edit();
 }
 function switchModel(id: string) {
 	frameStatus = "";
-	reviewOnly = reviewOnlyVideoRows.find((row) => row.model === id) ?? null;
-	const queued = queueVideoModels.find((row) => row.model === id);
+	const selected = parsePickerToken(id);
+	const selectedProvider = selected?.provider ?? "poyo";
+	const selectedModel = selected?.model ?? id;
+	reviewOnly =
+		selectedProvider === "poyo"
+			? (reviewOnlyVideoRows.find((row) => row.model === selectedModel) ?? null)
+			: null;
+	const queued = queueVideoModels.find(
+		(row) => row.provider === selectedProvider && row.model === selectedModel,
+	);
 	derivedRow = null;
-	if (queued) chooseDerived(id, derivedOperationsOf(id)[0]);
+	if (queued) {
+		const [first] = derivedOperationsOf(queued.provider, queued.model);
+		if (first) chooseDerived(queued.provider, queued.model, first);
+	}
 	if (reviewOnly || derivedRow) return edit();
-	const target = find(id);
+	const target = find(selectedModel, undefined, selected?.provider);
 	// The current model, back from a Review-only or derived row, keeps its operation, frames and
 	// settings; the Review of the row it leaves never carries over.
-	if (!target || target.key.model === operation.key.model) return edit();
+	if (
+		!target ||
+		(target.key.model === operation.key.model && target.key.provider === operation.key.provider)
+	)
+		return edit();
 	operation = target;
 	frames = noFrames();
 	const next = controls(target);
@@ -516,7 +563,7 @@ function shown(
 		...result,
 		// A frame row's Review names each frame by role and host (G8).
 		frames: result.frames ?? [],
-		access: null,
+		access: result.access,
 		acknowledgement,
 		// A reference request states its frame expectation, order and hint after the frame statement,
 		// and its unknown-price reason beside the consent (G8b).
@@ -529,7 +576,7 @@ function shown(
 			...uploads,
 			save,
 			output,
-			access,
+			result.access ? null : access,
 		].filter((part): part is string => !!part),
 	};
 }
@@ -792,7 +839,10 @@ const frame = css({
 				><span class={requestLabel}>Video model and provider</span>
 				<select
 					class={requestControl}
-					value={reviewOnly?.model ?? derivedRow?.key.model ?? operation.key.model}
+					value={reviewOnly?.model ??
+						(derivedRow
+							? derivedPickerValue(derivedRow.key.provider, derivedRow.key.model)
+							: operation.key.model)}
 					disabled={pending}
 					onchange={(event) => switchModel(event.currentTarget.value)}
 				>
@@ -805,11 +855,15 @@ const frame = css({
 							{/each}
 						</optgroup>
 					{/each}
-					<optgroup label={`${reviewOnlyFamily("video")} · Queue`}>
-						{#each queueVideoModels as row (row.model)}
-							<option value={row.model}>{videoRowLabel(row.model)}</option>
-						{/each}
-					</optgroup>
+					{#each queueProviders as id (id)}
+						<optgroup label={`${reviewOnlyFamily("video", id)} · Queue`}>
+							{#each queueVideoModels.filter((row) => row.provider === id) as row (row.model)}
+								<option value={derivedPickerValue(id, row.model)}>
+									{videoRowLabel(row.model)}
+								</option>
+							{/each}
+						</optgroup>
+					{/each}
 					<optgroup label={reviewOnlyFamily("video")}>
 						{#each reviewOnlyVideoRows as row (row.model)}
 							<option value={row.model}>{row.model} (Review only: {row.reason})</option>
@@ -821,14 +875,14 @@ const frame = css({
 				{reviewOnly
 					? reviewOnlyFamily(reviewOnly.media)
 					: derivedRow
-						? reviewOnlyFamily("video")
+						? reviewOnlyFamily("video", provider)
 						: model?.family}
 			</p>
 			<h2 class={style.heading}>
 				{reviewOnly
 					? `${reviewOnly.model} · Poyo.ai`
 					: derivedRow
-						? `${derivedRow.key.model} · Poyo.ai`
+						? `${derivedRow.key.model} · ${providerName(provider)}`
 						: title}
 			</h2>
 			{#if reviewOnly}
@@ -878,7 +932,7 @@ const frame = css({
 				</p>
 				{#if derivedRow}
 					<!-- A fresh component per row, so a reset announced on one row never returns with it. -->
-					{#key `${derivedRow.key.model} ${derivedRow.key.operation}`}
+					{#key `${pickerToken(derivedRow.key)} ${derivedRow.key.operation}`}
 						{#if derivedRow.frames}
 							<PoyoFrameFields
 								roles={frameRoleNames(derivedRow)}
@@ -1023,7 +1077,7 @@ const frame = css({
 			{#if reviewed}
 				<p>
 					{derivedRow
-						? `${operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · Poyo.ai`
+						? `${operationNames[derivedRow.key.operation]} · ${videoRowLabel(derivedRow.key.model)} · ${providerName(provider)}`
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				{#if reviewed.uploads}
@@ -1067,6 +1121,15 @@ const frame = css({
 					<p class={style.note}>
 						Public list rates can differ from the charge on your account. Task credits and wallet
 						changes appear in Jobs.
+					</p>
+				{:else if reviewed.quote.status === "known" && reviewed.quote.unit === "toapis_credit"}
+					<p>
+						Estimated ${reviewed.quote.usd.perRequest} USD · approximately
+						{reviewed.quote.perRequest}
+						ToAPIs credits ·
+						<a href={reviewed.quote.source.url} rel="noreferrer">
+							ToAPIs, {reviewed.quote.sourceDate.slice(0, 10)}
+						</a>
 					</p>
 				{:else if reviewed.quote.status === "unknown"}
 					<p>Total unknown. {reviewPriceReason(reviewed.quote)}</p>
@@ -1136,11 +1199,13 @@ const frame = css({
 								? reviewed.quote.status === "known"
 									? "I accept the estimate and Gallery Save limitations."
 									: "I accept the unknown price and Gallery Save limitations."
-								: editing
-									? editAcceptance
-									: roles.length
-										? keyframeAcceptance
-										: "I accept the unknown charge, routing terms and Gallery Save limitations."}</label
+								: reviewed.quote.status === "known"
+									? "I accept the estimate, routing terms and Gallery Save limitations."
+									: editing
+										? editAcceptance
+										: roles.length
+											? keyframeAcceptance
+											: "I accept the unknown charge, routing terms and Gallery Save limitations."}</label
 					>
 				</div>
 				<button
@@ -1159,18 +1224,16 @@ const frame = css({
 				<p>Review the prompt and settings before queuing one request.</p>
 			{/if}
 			<p class={style.note}>
-				{derivedRow
+				{derivedRow && poyo
 					? `Poyo.ai confirms account access through your balance check. ${derivedRow.key.model} access for this key is unverified until Poyo.ai accepts a request.`
 					: poyo
 						? "Poyo.ai confirms account access through your balance check. H3 Max access for this key is unverified until Poyo.ai accepts a request."
-						: poyoSeedance
+						: !derivedRow && poyoSeedance
 							? poyoSeedance.queue?.length
 								? `Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: ${poyoSeedance.reason}.`
 								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
 							: ""}
-				<a href={`/settings/providers?provider=${derivedRow ? "poyo" : operation.key.provider}`}
-					>{poyo || derivedRow ? "Poyo.ai" : "ToAPIs"} settings</a
-				>
+				<a href={`/settings/providers?provider=${provider}`}>{providerName(provider)} settings</a>
 			</p>
 		</section>
 	{/if}

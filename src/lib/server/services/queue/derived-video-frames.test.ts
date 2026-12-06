@@ -542,11 +542,13 @@ describe("T5: the input-following rows without a ratio", () => {
 			),
 		);
 		if (!("token" in seedance)) throw new Error("No Review.");
+		if (!("input" in seedance.preview)) throw new Error("Missing Poyo.ai request preview.");
 		expect(seedance.preview.input).toMatchObject({ aspect_ratio: "auto", resolution: "480p" });
 		const kling = await reviewOf(
 			draftFor("kling-4.0-flash", "first-frame-to-video", { duration: 5 }, prompt),
 		);
 		if (!("token" in kling)) throw new Error("No Review.");
+		if (!("input" in kling.preview)) throw new Error("Missing Poyo.ai request preview.");
 		expect(kling.preview.input).toMatchObject({ resolution: "720p", duration: 5 });
 		// The fixed wire is not the creator's to send.
 		const sent = await reviewOf(
@@ -568,6 +570,7 @@ describe("T5: the input-following rows without a ratio", () => {
 				draftFor("kling-4.0-flash", "first-frame-to-video", { duration: 5 }, blank),
 			);
 			if (!("token" in review)) throw new Error(`No Review: ${JSON.stringify(review)}`);
+			if (!("input" in review.preview)) throw new Error("Missing Poyo.ai request preview.");
 			expect(review.preview.input).not.toHaveProperty("prompt");
 		}
 		// Turbo's prompt stays required.
@@ -592,6 +595,7 @@ describe("T5: the input-following rows without a ratio", () => {
 		const text = JSON.stringify(review);
 		for (const secret of ["frame-secret-start", "frame-secret-end", "boat-start", "boat-end"])
 			expect(text).not.toContain(secret);
+		if (!("input" in review.preview)) throw new Error("Missing Poyo.ai request preview.");
 		expect(review.preview.input.image_urls).toEqual([
 			"[Starting frame URL hidden]",
 			"[Ending frame URL hidden]",
@@ -670,6 +674,7 @@ describe("T7: the explicit-ratio rows", () => {
 			if (!("token" in review)) throw new Error(JSON.stringify(review));
 			expect(review.requiresAcknowledgement).toBe(true);
 			expect(review.wording.framing).toBeNull();
+			if (!("input" in review.preview)) throw new Error("Missing Poyo.ai request preview.");
 			expect(review.preview.input).toMatchObject({ aspect_ratio: "16:9" });
 		}
 		expect(posts).toEqual([]);

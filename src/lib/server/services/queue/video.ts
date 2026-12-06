@@ -11,12 +11,12 @@ import { frameReviewLabels, roleMedia } from "../../../shared/video-studio/keyfr
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { previewVideo, type VideoRequest } from "../../../shared/video-studio/request";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
-import type { SeedanceBody } from "../../../shared/video-studio/seedance";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
+import type { ToapisVideoBody } from "../../providers/toapis/video";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
 import {
@@ -29,7 +29,7 @@ import { reviewSigner, tokenFormat } from "./review-signature";
 
 /** The provider request of one claimed video job. Only ToAPIs has a correlation ID. */
 export type VideoTarget =
-	| { provider: "toapis"; body: SeedanceBody; business: string }
+	| { provider: "toapis"; body: ToapisVideoBody; business: string }
 	| { provider: "poyo"; body: PoyoVideoBody };
 
 function target(input: VideoRequest, business: string | null): VideoTarget | null {

@@ -41,9 +41,9 @@ export const requiredGuides = [
 ] as const satisfies readonly GuideSpec[];
 
 /**
- * The other per-request image models' guides. A guide that fails is left out of that run as a
- * gap, so its model asks for unknown-price consent. Kontext, `gpt-4o-image` (no guide), the
- * token-billed models and the IDs with open questions are not collected.
+ * Additional models' guides. A guide that fails is left out of that run as a gap, so its model
+ * asks for unknown-price consent. This includes the standard Mini's token rates, which do not
+ * determine the request total.
  */
 export const bestEffortGuides = [
 	guide("doubao-seedream-4-0", "doubao-seedream-4-0", "Seedream 4.0", []),
@@ -78,6 +78,13 @@ export const bestEffortGuides = [
 	guide("vidu-image", "vidu-image", "Vidu Image"),
 	guide("viduq2-fast", "viduq2-fast", "Viduq2 Fast"),
 	guide("viduq2-pro", "viduq2-pro", "Viduq2 Pro"),
+	{
+		model: "seedance-2-mini",
+		slug: "seedance-2-mini",
+		title: "Seedance 2.0 Mini",
+		unit: "million-total-tokens",
+		tier: ["has_video_input", "resolution"],
+	},
 	guide("viduq3-fast", "viduq3-fast", "Viduq3 Fast"),
 ] as const satisfies readonly GuideSpec[];
 

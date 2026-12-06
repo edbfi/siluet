@@ -1,9 +1,10 @@
-// What a derived Poyo.ai text-to-video Review states and binds (catalog engine spec, "Families and
+// What a derived video Review states and binds (catalog engine spec, "Families and
 // admission", condition 5 and D6). Review shows each part, and the Review terms bind them, so a
 // change to any of them makes an unclaimed Review stale.
 import { orderSentence } from "../image-studio/derived-review";
+import { seedreamEligibilityNote } from "../image-studio/seedream-options";
 import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
-import { poyoAccessNote } from "../media-catalog/eligibility";
+import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
 import {
 	type VideoQueueRow,
@@ -142,6 +143,21 @@ export function derivedVideoWording(
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ): DerivedVideoWording {
+	if (row.key.provider === "toapis") {
+		return {
+			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from the ${row.key.model} guide dated ${row.page?.accessed}. Siluet tested this model with fixtures.`,
+			d4: [
+				...(d4Wording("toapis", row.d4) ?? []),
+				...(row.accountRegion ? [seedreamEligibilityNote] : []),
+			],
+			save: saveDisclosure({ save: row.save ?? null }),
+			output: "ToAPIs returns one video. Gallery saves the verified MP4.",
+			access: toapisAccessNote,
+			framing: null,
+			references: null,
+			price: row.unpriced ?? null,
+		};
+	}
 	return {
 		samePath: verifiedSentence(row) ?? videoSamePathSentence,
 		d4: d4Wording("poyo", row.d4) ?? [],
