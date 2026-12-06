@@ -4,6 +4,12 @@
 // `--write` regenerates the generated sections of docs/catalog-engine-inventory.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import {
+	assertKlingInventoryPins,
+	type KlingOperationEvidence,
+	klingEvidenceSetProblems,
+	klingOperationEvidence,
+} from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import {
 	imageOperations,
@@ -751,6 +757,46 @@ function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | 
 	return { ...key, slice, state: "pending", reason: `${slice}; ${verdict.reason}` };
 }
 
+function evidenceText({ source, excerpts }: KlingOperationEvidence) {
+	return [
+		`${source.url} (sha256 ${source.sha256}), observed ${source.observedOn}`,
+		...excerpts.map(({ line, quote }) => `line ${line}: "${quote}"`),
+	].join("; ");
+}
+
+function klingVerdictItem(
+	key: Key,
+	slice: string,
+	records: readonly KlingOperationEvidence[],
+): CoverageItem | undefined {
+	const verdict = records.find((record) => sameKey(record.key, key));
+	if (!verdict || verdict.state === "alias") return undefined;
+	const reason =
+		verdict.state === "pending"
+			? `${slice}; ${verdict.reason}`
+			: `For ordinary frame generation, ${verdict.reason}`;
+	return { ...key, slice, state: verdict.state, reason, evidence: evidenceText(verdict) };
+}
+
+/** Every reviewed verdict binds a ledger operation, or an alias of a canonical ledger operation. */
+function operationAliases(
+	keys: ReturnType<typeof expandKeys>,
+	records: readonly KlingOperationEvidence[],
+) {
+	return records.flatMap((record) => {
+		const { key } = record;
+		const expanded = keys.find((candidate) => sameKey(candidate, key));
+		if (record.state !== "alias") {
+			if (!expanded || expanded.verified)
+				throw new Error(`Invalid Kling verdict for ${key.model} ${key.operation}.`);
+			return [];
+		}
+		if (expanded || !keys.some((candidate) => sameKey(candidate, record.target)))
+			throw new Error(`Invalid Kling alias for ${key.model} ${key.operation}.`);
+		return [record];
+	});
+}
+
 /** The six kinds of tag-blocking item (docs-first rule). */
 export const tagKinds = ["A", "B", "B-local", "C", "D", "E"] as const;
 export type TagKind = (typeof tagKinds)[number];
@@ -1011,7 +1057,10 @@ export function coverage({
 	toapisQualified = qualifiedClasses(undefined, "toapis"),
 	pages = toapisPages,
 	toapis = [...toapisRows(), ...toapisVideoCoverageRows()],
+	klingEvidence = klingOperationEvidence,
 }: {
+	/** Reviewed Kling verdicts. */
+	klingEvidence?: readonly KlingOperationEvidence[];
 	rows?: DerivedRow[];
 	/** The image family's qualified classes; tests stand in for a registration. */
 	qualified?: readonly string[];
@@ -1023,6 +1072,10 @@ export function coverage({
 	/** Typed ToAPIs image and video operations. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
+	assertKlingInventoryPins();
+	const evidenceProblems = klingEvidenceSetProblems(klingEvidence);
+	if (evidenceProblems.length)
+		throw new Error(evidenceProblems.map(({ detail }) => detail).join("; "));
 	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
 	for (const row of toapis)
 		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
@@ -1031,14 +1084,18 @@ export function coverage({
 	const tag: TagItem[] = [];
 	const listed: ListedGap[] = [];
 	const untested = new Map<string, TagItem>();
-	for (const key of expandKeys()) {
+	const keys = expandKeys();
+	const aliases = operationAliases(keys, klingEvidence);
+	for (const key of keys) {
 		const row =
 			key.provider === "toapis"
 				? derived.get(`toapis ${key.model} ${key.operation}`)
 				: derived.get(`poyo ${key.model}`);
 		const slice = assignment(key, row?.d4.d4);
 		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
-		const verdict = page && !key.verified && verdictItem(key, slice, page);
+		const verdict =
+			klingVerdictItem(key, slice, klingEvidence) ??
+			(page && !key.verified && verdictItem(key, slice, page));
 		const eligible =
 			key.verified || verdict ? undefined : contract.find((entry) => sameKey(entry.key, key));
 		const start = items.length;
@@ -1224,7 +1281,7 @@ export function coverage({
 					class: name,
 					reason: "local-file kind not yet qualified",
 				});
-	return { items, tag, listed, ...tally(tag) };
+	return { items, tag, listed, aliases, ...tally(tag) };
 }
 
 /** The tag-blocking count: the sum of the six kinds. */
@@ -1276,7 +1333,7 @@ export function summary({
 			`${label} ${listed.filter((gap) => gap.category === Number(category)).length}`,
 	);
 	return [
-		`Expanded keys: ${keys.length}, of which Poyo.ai ${byProvider("poyo").length} (${verified(byProvider("poyo"))} verified) and ToAPIs ${byProvider("toapis").length} (${verified(byProvider("toapis"))} verified). Engine slices hold ${engine}, Phase 3 ${phase3} and evidence questions ${questions}. A route alias adds no key: Midjourney \`imagine\` counts once, on its primary route. \`catalog:coverage\` names each pending key's reason.`,
+		`Expanded keys: ${keys.length}, of which Poyo.ai ${byProvider("poyo").length} (${verified(byProvider("poyo"))} verified) and ToAPIs ${byProvider("toapis").length} (${verified(byProvider("toapis"))} verified). Engine slices hold ${engine}, Phase 3 ${phase3} and evidence questions ${questions}. Aliases add no keys. Midjourney \`imagine\` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. \`catalog:coverage\` names each pending key's reason.`,
 		"",
 		`Keys: ${states(keys)}. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: ${options.length} (Poyo.ai ${count(options, (item) => item.provider === "poyo")}, ToAPIs ${count(options, (item) => item.provider === "toapis")}); ${states(options)}. Fixed values (the D4 \`false\`, a pinned \`n: 1\`, a fixed sentinel) add none.`,
 		"",
@@ -1413,14 +1470,28 @@ function disputedCombinations(items: readonly CoverageItem[]) {
 }
 
 /** Each key a provider's own page shows it does not support, with that evidence (S:418). */
-function unsupportedPairs(items: readonly CoverageItem[]) {
+function unsupportedPairs(
+	items: readonly CoverageItem[],
+	aliases: ReturnType<typeof operationAliases>,
+) {
 	const pairs = items.filter((item) => item.option === undefined && item.state === "unsupported");
 	return [
-		"| Provider | ID | Operation | Evidence |",
-		"| --- | --- | --- | --- |",
+		"| Provider | ID | Operation | Reason | Evidence |",
+		"| --- | --- | --- | --- | --- |",
 		...pairs.map(
 			(item) =>
-				`| ${providerNames[item.provider]} | \`${item.model}\` | \`${item.operation}\` | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
+				`| ${providerNames[item.provider]} | \`${item.model}\` | \`${item.operation}\` | ${item.reason.replaceAll("|", "\\|")} | ${(item.evidence ?? "none").replaceAll("|", "\\|")} |`,
+		),
+		"",
+		"## Operation aliases",
+		"",
+		"Each alias records a documented input form under the inventory key for its canonical operation.",
+		"",
+		"| Provider | ID | Route | Alias | Canonical operation | Evidence |",
+		"| --- | --- | --- | --- | --- | --- |",
+		...aliases.map(
+			(record) =>
+				`| ${providerNames[record.key.provider]} | \`${record.key.model}\` | \`${record.key.route}\` | \`${record.key.operation}\` | ${providerNames[record.target.provider]} \`${record.target.model}\` \`${record.target.route}\` \`${record.target.operation}\` | ${evidenceText(record).replaceAll("|", "\\|")} |`,
 		),
 	].join("\n");
 }
@@ -1429,14 +1500,14 @@ export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", i
 
 /** The inventory with each generated section replaced by its current output. */
 export function renderInventory(current: string, result = coverage()) {
-	const { items } = result;
+	const { items, aliases } = result;
 	const sections: Record<string, string> = {
 		summary: summary(result),
 		operations: operationsTable(items),
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),
-		"unsupported-pairs": unsupportedPairs(items),
+		"unsupported-pairs": unsupportedPairs(items, aliases),
 	};
 	return current.replace(
 		/(<!-- catalog:coverage (\S+) -->\n)[\s\S]*?(\n<!-- \/catalog:coverage -->)/g,

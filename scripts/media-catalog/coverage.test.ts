@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { klingOperationEvidence } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { derivedVerifiedOperations } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	manyReferencesClass,
@@ -162,8 +163,8 @@ test("the tag-blocking count matches the ledger", () => {
 	expect(shipped.map((key) => `${key.provider} ${key.model} ${key.operation}`).sort()).toEqual(
 		supportKeys.sort(),
 	);
-	// Nothing is provider-unsupported yet, and every unknown item has its question.
-	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(4);
+	// Provider-unsupported pairs have evidence, and every unknown item has its question.
+	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(6);
 	expect(result.blocking.E).toBe(0);
 	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
@@ -526,7 +527,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 +
 			6 +
 			14 -
-			1,
+			1 -
+			2, // The Kling correction removes four pending keys and records two Phase 3 keys.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -561,7 +563,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 +
 			12 +
 			20 -
-			1,
+			1 -
+			2,
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -634,7 +637,9 @@ test("ToAPIs stub verdicts: question 2 on four keys, and the retired VIP IDs uns
 			"G10a",
 		]),
 	);
-	const vip = result.items.filter((item) => item.state === "unsupported");
+	const vip = result.items.filter(
+		(item) => item.state === "unsupported" && item.model.startsWith("gemini-"),
+	);
 	expect(vip.map(({ model, operation }) => `${model} ${operation}`).sort()).toEqual([
 		"gemini-3-pro-image-preview-vip reference-image-edit",
 		"gemini-3-pro-image-preview-vip text-to-image",
@@ -807,14 +812,186 @@ test("disputed values are their own unknown obligations", () => {
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
 	expect(keys).toHaveLength(669);
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(421);
-	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(153);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(419);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(155);
 	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(95);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
 	expect(toapisText.filter(({ slice }) => slice === "G10a")).toHaveLength(39);
 	expect(toapisText.filter(({ slice }) => slice !== "G10a")).toHaveLength(2);
+});
+
+test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phase 3", () => {
+	const route = "POST /v1/videos/generations";
+	const frames = ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"];
+	const alias = "image-reference-to-video";
+	const combination = "frame-and-image-reference-to-video";
+	const modelKeys = (model: string) =>
+		result.items.filter(
+			(item) => item.provider === "toapis" && item.model === model && !item.option,
+		);
+	for (const [model, aliasLines, unsupportedLine] of [
+		["kling-v2-6", [102, 106, 151], 81],
+		["kling-v3", [103, 107, 203], 82],
+	] as const) {
+		const keys = modelKeys(model);
+		for (const operation of frames)
+			expect(keys.find((item) => item.operation === operation)).toMatchObject({
+				route,
+				state: "pending",
+			});
+		expect(
+			expandKeys().some(
+				(key) => key.provider === "toapis" && key.model === model && key.operation === alias,
+			),
+		).toBe(false);
+		const unsupported = keys.find((item) => item.operation === combination);
+		expect(unsupported).toMatchObject({ route, state: "unsupported", slice: "G11c" });
+		expect(unsupported?.reason).toMatch(
+			/^For ordinary frame generation, .*start(?:ing)? and end(?:ing)? frames/,
+		);
+		expect(unsupported?.evidence).toContain(`line ${unsupportedLine}`);
+		expect(
+			result.tag.some(
+				({ key }) =>
+					key?.provider === "toapis" &&
+					key.model === model &&
+					[alias, combination].includes(key.operation),
+			),
+		).toBe(false);
+		const aliasRecord = result.aliases.find(({ key }) => key.model === model);
+		expect(aliasRecord).toMatchObject({
+			key: { provider: "toapis", model, route, operation: alias },
+			target: { provider: "toapis", model, route, operation: "first-frame-to-video" },
+		});
+		expect(aliasRecord?.excerpts.map(({ line }) => line).sort((a, b) => a - b)).toEqual([
+			...aliasLines,
+		]);
+	}
+	expect(result.aliases).toHaveLength(2);
+	expect(modelKeys("kling-v2-6").map(({ operation }) => operation)).toEqual([
+		...frames,
+		combination,
+	]);
+	const v3 = modelKeys("kling-v3");
+	expect(v3).toHaveLength(6);
+	for (const [operation, slice, lines] of [
+		["image-and-motion-video-to-video", "P3 · video or audio references", [111, 205]],
+		["multi-shot-video-generation", "P3 · multi-shot", [129, 133, 135, 136]],
+	] as const) {
+		const pending = v3.find((item) => item.operation === operation);
+		expect(pending).toMatchObject({ route, state: "pending", slice });
+		expect(pending?.reason).toStartWith(slice);
+		expect(
+			[...(pending?.evidence ?? "").matchAll(/; line (\d+):/g)].map(([, line]) => Number(line)),
+		).toEqual([...lines]);
+		expect(
+			result.tag
+				.filter(
+					({ key }) =>
+						key?.provider === "toapis" && key.model === "kling-v3" && key.operation === operation,
+				)
+				.map(({ kind }) => kind),
+		).toEqual(["A"]);
+	}
+	expect(modelKeys("kling-v3-omni").map(({ operation, state }) => [operation, state])).toEqual(
+		[
+			...frames,
+			"image-reference-to-video",
+			"video-reference-to-video",
+			"video-edit",
+			"subject-and-motion-reference-to-video",
+		].map((operation) => [operation, "pending"]),
+	);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(339);
+});
+
+test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
+	const alias = klingOperationEvidence.find(
+		(record) => record.key.model === "kling-v2-6" && record.state === "alias",
+	);
+	const unsupported = klingOperationEvidence.find(
+		(record) => record.key.model === "kling-v2-6" && record.state === "unsupported",
+	);
+	if (alias?.state !== "alias" || !unsupported)
+		throw new Error("Missing Kling regression fixtures.");
+	for (const [klingEvidence, message] of [
+		[klingOperationEvidence.filter((record) => record !== alias), "missing Kling operation key"],
+		[
+			klingOperationEvidence.map((record) => (record === unsupported ? alias : record)),
+			"duplicate Kling operation key",
+		],
+		[
+			klingOperationEvidence.map((record) =>
+				record === alias
+					? { ...alias, target: { ...alias.target, model: "kling-v3" as const } }
+					: record,
+			),
+			"alias must target",
+		],
+		[
+			klingOperationEvidence.map((record) =>
+				record === unsupported ? { ...unsupported, excerpts: [] } : record,
+			),
+			"missing required evidence line 81",
+		],
+		[
+			klingOperationEvidence.map((record) =>
+				record === unsupported
+					? { ...unsupported, excerpts: [{ line: 81, quote: "first-frame" }] }
+					: record,
+			),
+			"line 81",
+		],
+	] as const) {
+		const input = { rows, klingEvidence };
+		expect(() => coverage(input)).toThrow(message);
+	}
+});
+
+test("the inventory shows both Kling aliases and unsupported combinations with evidence", () => {
+	const current = readFileSync(inventoryPath, "utf8");
+	const rendered = renderInventory(current, result);
+	const section = rendered
+		.split("<!-- catalog:coverage unsupported-pairs -->")[1]
+		?.split("<!-- /catalog:coverage -->")[0];
+	for (const [model, slug, sha, aliasLine, unsupportedLine] of [
+		[
+			"kling-v2-6",
+			"kling-2-6",
+			"af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
+			151,
+			81,
+		],
+		[
+			"kling-v3",
+			"kling-v3",
+			"1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
+			203,
+			82,
+		],
+	] as const) {
+		const lines = section?.split("\n").filter((line) => line.includes(`\`${model}\``));
+		expect(lines).toHaveLength(2);
+		const alias = lines?.find((line) => line.includes("| `image-reference-to-video` |"));
+		const unsupported = lines?.find((line) =>
+			line.includes("| `frame-and-image-reference-to-video` |"),
+		);
+		expect(alias).toContain("`first-frame-to-video`");
+		expect(alias).toContain(`line ${aliasLine}`);
+		expect(unsupported).toMatch(
+			/\| For ordinary frame generation, .*start(?:ing)? and end(?:ing)? frames.* \|/,
+		);
+		expect(unsupported).toContain(`line ${unsupportedLine}`);
+		for (const line of [alias, unsupported]) {
+			expect(line).toContain(
+				`https://docs.toapis.com/docs/en/api-reference/videos/${slug}/generation.md`,
+			);
+			expect(line).toContain(sha);
+			expect(line).toContain("2026-12-06");
+		}
+	}
 });
 
 test("each key has an assignment and the inventory regenerates unchanged", () => {
@@ -1614,7 +1791,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 541, and without each G6b registration its class returns", () => {
+test("the measured figure, 539, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -1631,14 +1808,14 @@ test("the measured figure, 541, and without each G6b registration its class retu
 	// (pending −20, without a path −10): 1850. T7 queues the closed-absent ones after the D4
 	// acknowledgement (pending −12, without a path −4): 1834.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1302,
+		pending: 1300,
 		envelope: 45,
 		withoutPath: 640,
-		total: 1987,
+		total: 1985,
 	});
-	// Of 669 keys, 213 can queue, four are evidenced provider retirements and 46 are listed gaps.
-	expect(result.tagBlocking).toBe(541);
-	expect(result.blocking).toEqual({ A: 406, B: 14, "B-local": 9, C: 55, D: 57, E: 0 });
+	// Of 669 keys, 213 can queue, six are provider-unsupported and 46 are listed gaps.
+	expect(result.tagBlocking).toBe(539);
+	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 9, C: 55, D: 57, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -1696,9 +1873,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 45,
-		pending: 1306,
+		pending: 1304,
 		withoutPath: 640,
-		total: 1991,
+		total: 1989,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2138,7 +2315,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	test("A: a Blocking operation is one item, and its options add none", () => {
 		// kling-4.0-image's image set is Phase 3, with its own resolution option.
 		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual(["A"]);
-		// Every operation that cannot queue is A or a listed gap: nothing here is unsupported.
+		// Every operation that cannot queue is A, provider-unsupported or a listed gap.
 		const blocked = result.items.filter(
 			(item) =>
 				item.option === undefined &&

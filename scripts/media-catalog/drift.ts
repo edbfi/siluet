@@ -24,6 +24,14 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import {
+	assertKlingInventoryPins,
+	type KlingModel,
+	type KlingOperationEvidence,
+	klingEvidenceSetProblems,
+	klingGuideSources,
+	klingOperationEvidence,
+} from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
@@ -68,6 +76,8 @@ export type WatchedPage = {
 	};
 	/** A ToAPIs descriptor's recorded status route: the lines that name it and that link it. */
 	status?: { names: readonly number[]; links: readonly number[] };
+	/** Kling operation verdicts bound to this guide's exact bytes. */
+	klingEvidence?: { model: KlingModel; records: readonly KlingOperationEvidence[] };
 };
 /** What a re-pin recorded: the source record, the committed projections and the watched pages. */
 export type Baseline = {
@@ -106,6 +116,7 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 
 /** The baseline the repository records today. */
 export function committedBaseline(): Baseline {
+	assertKlingInventoryPins();
 	const read = (file: string) =>
 		readFileSync(new URL(`./sources/${file}`, import.meta.url), "utf8");
 	const rest = pageReviews.pages.map(
@@ -245,6 +256,24 @@ export function committedBaseline(): Baseline {
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
 			sha256: "f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf",
 			note: "video task envelope, status and result URLs",
+		},
+		{
+			kind: "toapis-guide",
+			...klingGuideSources["kling-v2-6"],
+			note: "Kling v2.6 operation evidence",
+			klingEvidence: {
+				model: "kling-v2-6",
+				records: klingOperationEvidence.filter(({ key }) => key.model === "kling-v2-6"),
+			},
+		},
+		{
+			kind: "toapis-guide",
+			...klingGuideSources["kling-v3"],
+			note: "Kling v3 operation evidence",
+			klingEvidence: {
+				model: "kling-v3",
+				records: klingOperationEvidence.filter(({ key }) => key.model === "kling-v3"),
+			},
 		},
 		...toapisDescriptorPages.map(
 			(page): WatchedPage => ({
@@ -609,15 +638,30 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 	for (const page of baseline.pages) {
 		const source = pageSources[page.kind];
 		const text = read(mirrorPath(page.url));
-		if (text === undefined)
+		const digest = text === undefined ? undefined : sha256(text);
+		if (digest === undefined)
 			findings.push({ source, change: "unreadable", subject: page.url, detail: page.note });
-		else if (sha256(text) !== page.sha256)
+		else if (digest !== page.sha256)
 			findings.push({
 				source,
 				change: "changed",
 				subject: page.url,
-				detail: `sha256 ${short(page.sha256)} → ${short(sha256(text))}; reviewed for ${page.note}`,
+				detail: `sha256 ${short(page.sha256)} → ${short(digest)}; reviewed for ${page.note}`,
 			});
+		if (page.klingEvidence) {
+			const { model, records } = page.klingEvidence;
+			const reviewed = klingGuideSources[model];
+			if (page.url !== reviewed.url || page.sha256 !== reviewed.sha256)
+				findings.push({
+					source,
+					change: "unprojectable",
+					subject: page.url,
+					detail: `watched Kling guide differs from the reviewed pin for ${model}`,
+				});
+			const markdown = digest === reviewed.sha256 ? text : undefined;
+			for (const problem of klingEvidenceSetProblems(records, { model, markdown }))
+				findings.push({ source, subject: page.url, ...problem });
+		}
 		// A model page must still meet the one-output conditions, even at an unchanged hash, for
 		// text-to-video and, where its rows bind them, the frame modes' (G8) and reference mode's
 		// (G8b) prose. A problem its recorded verdict already names stays quiet (G8b): a held page,

@@ -2,6 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+	type KlingOperationEvidence,
+	klingOperationEvidence,
+} from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
@@ -360,6 +364,84 @@ test("a ToAPIs descriptor page must still name or link the status route where it
 	]);
 });
 
+test("the committed baseline attaches the exact Kling verdicts to each watched pin", () => {
+	const committed = committedBaseline();
+	for (const model of ["kling-v2-6", "kling-v3"] as const) {
+		const records = klingOperationEvidence.filter(({ key }) => key.model === model);
+		const { url, sha256 } = records[0].source;
+		expect(committed.pages.filter((page) => page.url === url)).toEqual([
+			expect.objectContaining({ kind: "toapis-guide", sha256, klingEvidence: { model, records } }),
+		]);
+	}
+});
+
+test("Kling drift rejects duplicate, missing and malformed verdicts on its watched page", () => {
+	const model = "kling-v2-6";
+	const watched = committedBaseline().pages.find((page) => page.klingEvidence?.model === model);
+	if (!watched?.klingEvidence) throw new Error("Missing watched Kling guide.");
+	const { url } = watched;
+	const { records } = watched.klingEvidence;
+	const [alias, combo] = records;
+	if (alias.state !== "alias" || combo.state !== "unsupported")
+		throw new Error("Missing Kling regression fixtures.");
+
+	const body = "# Changed guide\n";
+	const files = { ...upstreamFiles(), [mirrorPath(url)]: body };
+	const baseline = fixtureBaseline(files);
+	const findings = (records: readonly KlingOperationEvidence[], watchedPage = watched) =>
+		drift(
+			{
+				...baseline,
+				pages: [...baseline.pages, { ...watchedPage, klingEvidence: { model, records } }],
+			},
+			reader(files),
+		).findings;
+	const changed = expect.objectContaining({
+		change: "changed",
+		subject: url,
+		detail: expect.stringContaining("sha256"),
+	});
+	const unprojectable = (detail: string) =>
+		expect.objectContaining({
+			change: "unprojectable",
+			subject: url,
+			detail: expect.stringContaining(detail),
+		});
+	expect(findings(records)).toEqual([changed]);
+	expect(findings([alias, alias])).toEqual([
+		changed,
+		unprojectable("duplicate Kling operation key"),
+		unprojectable("missing Kling operation key"),
+	]);
+	expect(findings([alias])).toEqual([
+		changed,
+		unprojectable("expected 2 Kling operation records, found 1"),
+		unprojectable("missing Kling operation key"),
+	]);
+	const wrongRoute = {
+		...alias,
+		key: { ...alias.key, route: "POST /v1/videos" },
+	} as unknown as KlingOperationEvidence;
+	expect(findings([wrongRoute, combo])).toEqual([
+		changed,
+		unprojectable("unexpected Kling operation key"),
+		unprojectable("missing Kling operation key"),
+	]);
+	const wrongState = { ...combo, state: "pending" } as unknown as KlingOperationEvidence;
+	expect(findings([alias, wrongState])).toEqual([
+		changed,
+		expect.objectContaining({
+			detail: expect.stringContaining("expected verdict state unsupported, found pending"),
+		}),
+	]);
+	expect(findings(records, { ...watched, sha256: sha256(body) })).toEqual([
+		unprojectable("watched Kling guide differs from the reviewed pin"),
+	]);
+	expect(
+		drift({ ...baseline, pages: [...baseline.pages, watched] }, reader(upstreamFiles())).findings,
+	).toEqual([expect.objectContaining({ change: "unreadable", subject: url })]);
+});
+
 test("a source that could not be fetched fails rather than passing unseen", () => {
 	for (const missing of [
 		"capability-catalog.json",
@@ -558,6 +640,16 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
 			sha256: "f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md",
+			sha256: "af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
+		},
+		{
+			kind: "toapis-guide",
+			url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md",
+			sha256: "1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
 		},
 		{
 			kind: "toapis-descriptor",
