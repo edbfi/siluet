@@ -179,7 +179,9 @@
 			"model": "seedance-2-mini",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
 			"sha256": "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
-			"disposition": "covered"
+			"disposition": "covered",
+			"statusSource": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status",
+			"statusEvidenceGap": "The submit example returns seedance-2-mini. The status guide has no Mini example. The model ID in a live Mini status response is unverified. A different ID pauses tracking."
 		},
 		{
 			"model": "seedance-2-5-flash",
