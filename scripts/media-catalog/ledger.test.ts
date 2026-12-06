@@ -212,7 +212,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	}
 	const expanded = expandKeys().filter((key) => key.provider === provider);
 	expect(expanded).toHaveLength(keys.size);
-	expect(keys.size).toBe(provider === "poyo" ? 333 : 330);
+	expect(keys.size).toBe(provider === "poyo" ? 333 : 336);
 });
 
 test.each(providers)(
@@ -264,7 +264,7 @@ test.each(providers)(
 		expect(catalogCoverage(provider)).toEqual({
 			discoveredIds: provider === "poyo" ? 173 : 119,
 			unresolvedIds: provider === "poyo" ? 5 : 21,
-			documentedOperations: provider === "poyo" ? 333 : 330,
+			documentedOperations: provider === "poyo" ? 333 : 336,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and
@@ -272,10 +272,10 @@ test.each(providers)(
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
 			// verified for image references.
-			review: provider === "poyo" ? 14 : 8,
-			queue: provider === "poyo" ? 14 : 8,
-			partialOptions: provider === "poyo" ? 14 : 8,
-			addedSinceBaseline: provider === "poyo" ? 12 : 6,
+			review: provider === "poyo" ? 14 : 10,
+			queue: provider === "poyo" ? 14 : 10,
+			partialOptions: provider === "poyo" ? 14 : 10,
+			addedSinceBaseline: provider === "poyo" ? 12 : 8,
 		});
 	},
 );

@@ -18,15 +18,41 @@ const frames = [
 	{ url: `https://${frameHost}/start.png?sig=private-start`, role: "first_frame" },
 	{ url: `https://${frameHost}/end.webp?sig=private-end#image`, role: "last_frame" },
 ] as const;
+const imageReferences = [
+	{ url: `https://${frameHost}/clock.png?sig=private-image`, role: "reference_image" },
+	{ url: `https://${frameHost}/dial.webp?sig=private-dial#image`, role: "reference_image" },
+] as const;
+const videoReferences = [
+	{ url: `https://${frameHost}/clock.mp4?sig=private-video#clip`, role: "reference_video" },
+] as const;
 const modes = [
 	{ operation: "text-to-video", label: "Text to video", frames: [] },
 	{ operation: "first-frame-to-video", label: "Animate a still", frames: frames.slice(0, 1) },
 	{ operation: "first-and-last-frame-to-video", label: "First and last frame", frames },
+	{
+		operation: "image-reference-to-video",
+		label: "Guide with reference images",
+		frames: [],
+		references: imageReferences,
+		wire: "image_with_roles",
+	},
+	{
+		operation: "video-reference-to-video",
+		label: "Guide with a reference video",
+		frames: [],
+		references: videoReferences,
+		wire: "video_with_roles",
+	},
 ] as const;
 
 type Mode = (typeof modes)[number];
 
 async function miniJourney(page: Page, mode: Mode) {
+	const references = "references" in mode ? mode.references : [];
+	const videoReference = mode.operation === "video-reference-to-video";
+	const rate = videoReference ? "3.14159" : "1.88806";
+	const referenceLabel = (index: number) =>
+		videoReference ? "Video reference" : `Reference image ${index + 1}`;
 	const directory = await createOwnerDirectory();
 	const cacheHome = await createOwnerDirectory();
 	const pricingFeed = toapisFeed({
@@ -38,6 +64,7 @@ async function miniJourney(page: Page, mode: Mode) {
 		rates: [
 			...toapisSnapshot.rates,
 			{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.88806" },
+			{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.14159" },
 		],
 	});
 	const nearExpiry = await writeReviewPricing(
@@ -72,6 +99,7 @@ async function miniJourney(page: Page, mode: Mode) {
 					disable_nsfw: false,
 					return_last_frame: false,
 					...(mode.frames.length && { image_with_roles: mode.frames }),
+					...("wire" in mode && { [mode.wire]: references }),
 				});
 				return body.client_business_id;
 			},
@@ -152,6 +180,32 @@ async function miniJourney(page: Page, mode: Mode) {
 			await starting.fill(` ${first.url} `);
 			await expect(page.getByRole("radio", { name: "adaptive", exact: true })).toHaveCount(0);
 		}
+		if (references.length) {
+			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			await expect(page.getByRole("textbox", { name: "Starting frame" })).toHaveCount(0);
+			await expect(page.getByLabel("Duration (seconds)")).toHaveValue("10");
+			await expect(page.getByRole("radio", { name: "adaptive", exact: true })).toHaveCount(0);
+			const first = references[0];
+			if (!first) throw new Error("Missing reference fixture");
+			await page
+				.getByRole("textbox", { name: referenceLabel(0), exact: true })
+				.fill(first.url.replace("https:", videoReference ? "ftp:" : "http:"));
+			await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+			for (const [index, reference] of references.entries()) {
+				if (index) await page.getByRole("button", { name: "Add a reference image" }).click();
+				await page
+					.getByRole("textbox", { name: referenceLabel(index), exact: true })
+					.fill(` ${reference.url} `);
+			}
+			if (videoReference) {
+				await expect(page.getByRole("button", { name: /Add a reference/ })).toHaveCount(0);
+				await expect(page.getByText("Refer to the video as video 1 in your prompt.")).toHaveCount(
+					1,
+				);
+			} else {
+				await expect(page.getByText(/Refer to images as image 1/)).toHaveCount(1);
+			}
+		}
 		await page.getByLabel("Duration (seconds)").selectOption(String(draft.duration));
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption(draft.resolution);
 		await page.getByRole("radio", { name: draft.aspect_ratio, exact: true }).check();
@@ -174,13 +228,21 @@ async function miniJourney(page: Page, mode: Mode) {
 			for (const secret of ["start.png", "end.webp", "private-start", "private-end", "#image"])
 				expect(answer).not.toContain(secret);
 		}
+		if (references.length) {
+			expect(reply.references).toEqual(
+				references.map((_, index) => `${referenceLabel(index)} · ${frameHost}`),
+			);
+			const answer = JSON.stringify(reply);
+			for (const { url } of references) expect(answer).not.toContain(new URL(url).pathname);
+			expect(answer).not.toContain("sig=private-");
+		}
 		expect(token).toEqual(expect.any(String));
 		expect(blockers).toEqual([]);
 		expect(quote).toMatchObject({
 			status: "unknown",
 			reason: "token-usage-unknown",
 			advertisedUnitRate: {
-				usd: "1.88806",
+				usd: rate,
 				unit: "million-total-tokens",
 				sourceDate: nearExpiry.observedAt,
 			},
@@ -190,7 +252,7 @@ async function miniJourney(page: Page, mode: Mode) {
 			page.getByText(`ToAPIs listed ${model} for this key`, { exact: false }),
 		).toBeVisible();
 		await expect(
-			page.getByText("$1.88806 per million total tokens", { exact: false }),
+			page.getByText(`$${rate} per million total tokens`, { exact: false }),
 		).toBeVisible();
 		await expect(
 			page.getByText("Total unknown. The total depends on token usage.", { exact: true }),
@@ -208,6 +270,40 @@ async function miniJourney(page: Page, mode: Mode) {
 			await expect(page.getByText(/complete frame URL, including signed queries/)).toBeVisible();
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 			await expect(page.getByText(/15 seconds.+1 second for container rounding/)).toBeVisible();
+		} else if (references.length) {
+			const preview = page.locator("pre").filter({ hasText: model });
+			await expect(preview).not.toContainText(frameHost);
+			await expect(
+				page.getByRole("link", { name: "Seedance 2 API reference · 2026-12-06" }),
+			).toHaveAttribute(
+				"href",
+				"https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
+			);
+			await expect(page.getByText(/verified ToAPIs representative for/)).toBeVisible();
+			if (videoReference)
+				await expect(
+					page.getByText(/ToAPIs does not document how it counts reference-video tokens/),
+				).toBeVisible();
+			await expect(preview).not.toContainText("private-");
+			for (const [index] of references.entries())
+				await expect(preview).toContainText(referenceLabel(index));
+			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
+			const draftRequest = review.request().postDataJSON();
+			const changed = references.map((reference, index) =>
+				index === 0 ? reference.url.replace("sig=private-", "sig=changed-") : reference.url,
+			);
+			const refused = await ownerRequest(page).post(`${origin}/video/queue`, {
+				headers: { origin },
+				data: {
+					...draftRequest,
+					draft: { ...draftRequest.draft, references: changed },
+					token,
+					acceptUnknown: true,
+				},
+			});
+			expect(refused.status()).toBe(400);
+			expect(await refused.json()).toEqual({ error: "invalid" });
+			expect(submissions()).toHaveLength(0);
 		} else {
 			await expect(
 				page.getByText("The prompt is sent to ToAPIs for one potentially billable submission."),
@@ -217,7 +313,12 @@ async function miniJourney(page: Page, mode: Mode) {
 			.getByRole("checkbox", {
 				name: mode.frames.length
 					? keyframeAcceptance
-					: "I accept the unknown charge, routing terms and Gallery Save limitations.",
+					: videoReference
+						? "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
+						: references.length
+							? "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits."
+							: "I accept the unknown charge, routing terms and Gallery Save limitations.",
+				exact: true,
 			})
 			.check();
 		const queuing = page.waitForResponse(
@@ -267,6 +368,18 @@ async function miniJourney(page: Page, mode: Mode) {
 		});
 		expect(replay.ok()).toBe(true);
 		expect(await replay.json()).toEqual({ jobId });
+		if (references.length) {
+			await page.goto(`${origin}/jobs#job-${jobId}`);
+			await expect(
+				page.getByText(references.map((_, index) => referenceLabel(index)).join(" · "), {
+					exact: true,
+				}),
+			).toBeVisible();
+			await expect(page.locator("body")).not.toContainText(frameHost);
+			expect(
+				await page.evaluate(() => JSON.stringify([localStorage, sessionStorage])),
+			).not.toContain(frameHost);
+		}
 		await page.goto(gallery);
 		await expect(page.getByLabel("Saved video playback")).toBeVisible();
 		const downloading = page.waitForEvent("download");

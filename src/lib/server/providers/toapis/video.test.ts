@@ -440,3 +440,63 @@ test("a failed Mini task drops an unverified reason and signed URL from the obse
 	});
 	expect(JSON.stringify(observed)).not.toContain("frames.example.com");
 });
+
+// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation (2026-12-06)
+// Mini uses the unified generation/task path and returns one MP4.
+test.each([
+	{
+		image_with_roles: [
+			{ url: "https://refs.example.com/a.png?sig=private", role: "reference_image" },
+		],
+	},
+	{
+		video_with_roles: [
+			{ url: "http://refs.example.com/a.mov?sig=private", role: "reference_video" },
+		],
+	},
+])("Mini reference refusals distinguish confirmed from uncertain submissions", async (media) => {
+	const model = "seedance-2-mini";
+	const body = {
+		model,
+		prompt: "A quiet pier",
+		duration: 10,
+		resolution: "720p",
+		aspect_ratio: "16:9",
+		generate_audio: true,
+		disable_nsfw: false,
+		return_last_frame: false,
+		...media,
+	};
+	const business = "siluet-abc";
+	const invalidAsset = { error: { code: "invalid_private_assets", type: "invalid_request_error" } };
+	const matching = { ...envelope, model };
+	for (const [status, response, submission] of [
+		[200, matching, { kind: "accepted", taskId: "task_one" }],
+		[400, invalidAsset, { kind: "rejected", reason: "media-input" }],
+		[400, { ...invalidAsset, id: "task_one" }, { kind: "unknown" }],
+	] as const) {
+		let posts = 0;
+		const adapter = createToapisVideo(async (url, init) => {
+			if (init.method === "POST") {
+				posts++;
+				expect(url).toBe("https://toapis.com/v1/videos/generations");
+				expect(JSON.parse(String(init.body))).toEqual({ ...body, client_business_id: business });
+				return Response.json(response, { status });
+			}
+			expect(url).toBe(`https://toapis.com/v1/videos/generations/${business}`);
+			return Response.json({
+				...matching,
+				result: { type: "video", data: [{ url: "https://result.example.com/one.mp4" }] },
+			});
+		});
+		expect(await adapter.submit("fixture", body, business)).toEqual(submission);
+		if (submission.kind === "unknown") {
+			expect(await adapter.status("fixture", business, null, model)).toMatchObject({
+				kind: "observed",
+				taskId: "task_one",
+				resultUrl: "https://result.example.com/one.mp4",
+			});
+		}
+		expect(posts).toBe(1);
+	}
+});

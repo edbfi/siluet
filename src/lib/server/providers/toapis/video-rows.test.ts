@@ -97,3 +97,74 @@ test.each([
 	};
 	expect(buildToapisDerivedVideoBody(row, checked.draft)).toEqual(expected);
 });
+
+test.each([
+	[
+		"image-reference-to-video",
+		"image_with_roles",
+		"reference_image",
+		"https://cdn.example.com/image.png?sig=one#crop",
+		9,
+	],
+	[
+		"video-reference-to-video",
+		"video_with_roles",
+		"reference_video",
+		"http://cdn.example.com/video.mp4?sig=one#clip",
+		1,
+	],
+] as const)("builds only the Mini %s role wire", (operation, wire, role, url, max) => {
+	const key = { ...toapisVideoRows[0].key, operation };
+	const row = toapisVideoQueueRowFor(key);
+	if (!row) throw new Error("Missing standard Mini reference descriptor.");
+	const { contract, ...descriptor } = row;
+	expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+	const options = { duration: 10, resolution: "720p", aspect_ratio: "16:9", generate_audio: true };
+	const draft = { model: key.model, operation, prompt: "A quiet pier", options };
+	const urls = Array.from({ length: max }, (_, index) =>
+		index < 2 ? url : url.replace("sig=one", `sig=${index}`),
+	);
+	const checked = validateDerivedVideoDraft(row, {
+		...draft,
+		references: urls.map((value) => `  ${value}  `),
+	});
+	if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
+	expect(buildToapisDerivedVideoBody(row, checked.draft) as Record<string, unknown>).toEqual({
+		model: key.model,
+		prompt: draft.prompt,
+		...options,
+		disable_nsfw: false,
+		return_last_frame: false,
+		[wire]: urls.map((url) => ({ url, role })),
+	});
+	for (const invalid of [
+		{ ...draft, references: [url], options: { ...options, aspect_ratio: "adaptive" } },
+		{ ...draft, references: [url], options: { ...options, aspect_ratio: undefined } },
+		{ ...draft, references: [url], options: { ...options, duration: -1 } },
+		{ ...draft, references: [url], options: { ...options, tools: ["web_search"] } },
+		{ ...draft, references: [url], frames: [url] },
+		{ ...draft, references: [url], video_operation: "edit" },
+		{ ...draft, video_with_roles: [{ url, role }] },
+		{ ...draft, image_urls: [url] },
+		{ ...draft, references: [{ url, role }] },
+		{ ...draft, operation: "text-to-video", references: [url] },
+	])
+		expect(validateDerivedVideoDraft(row, invalid).ok).toBe(false);
+	expect(validateDerivedVideoDraft(row, { ...draft, references: [url] }).ok).toBe(true);
+	for (const references of [
+		[],
+		[...urls, url],
+		["https://127.0.0.1/image.png"],
+		["ftp://cdn.example.com/image.png"],
+		["https://user:pass@cdn.example.com/a"],
+		[`https://cdn.example.com/${"é".repeat(1024)}`],
+	]) {
+		expect(validateDerivedVideoDraft(row, { ...draft, references }).ok).toBe(false);
+	}
+	if (role === "reference_image") {
+		expect(
+			validateDerivedVideoDraft(row, { ...draft, references: [url.replace("https:", "http:")] }).ok,
+		).toBe(false);
+	}
+	expect(toapisVideoQueueRowFor({ ...key, model: "seedance-2-mini-global" })).toBeUndefined();
+});

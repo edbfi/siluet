@@ -16,6 +16,7 @@ import {
 } from "../../../shared/media-catalog/frame-roles";
 import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
+import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
 
 const toapisRevision = createHash("sha256")
 	.update(`${JSON.stringify(toapisProjection)}\n`)
@@ -134,6 +135,7 @@ export function toapisVideoJobContract(
 	rowDigest: string,
 	revision: string,
 	sentFormat?: "mp4",
+	references?: number,
 ) {
 	const { provider, model, route, operation } = operationKey;
 	const frames = isFrameOperation(operation) ? operationRoles[operation] : undefined;
@@ -147,6 +149,7 @@ export function toapisVideoJobContract(
 		result: { envelope: toapisVideoAdapter, responseModel: model },
 		formats: { sent: sentFormat ?? null, expected: "video/mp4" },
 		...(frames && { frames }),
+		...(references && { references }),
 	});
 }
 
@@ -211,6 +214,7 @@ type StoredContract = {
 	result?: { envelope?: unknown; responseModel?: unknown };
 	formats?: { sent?: unknown; expected?: unknown };
 	frames?: unknown;
+	references?: unknown;
 };
 type JobOperation = { model: string; operation: string | null };
 
@@ -224,6 +228,25 @@ function matchesToapisFrames(operation: string, stored: unknown) {
 	);
 }
 
+function matchesToapisReferences(key: Partial<OperationKey>, count: unknown) {
+	const kind = seedanceReferenceKind(key);
+	if (kind === "video") return count === 1;
+	if (kind === "image")
+		return typeof count === "number" && Number.isInteger(count) && count >= 1 && count <= 9;
+	return count === undefined;
+}
+
+/** The exact operation on a stored Mini reference contract, independent of the catalog. */
+export function contractSeedanceReferenceKind(contract: string | null) {
+	if (contract === null) return null;
+	try {
+		const key = (JSON.parse(contract) as StoredContract | null)?.operationKey;
+		return key ? seedanceReferenceKind(key) : null;
+	} catch {
+		return null;
+	}
+}
+
 function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 	const key = contract.operationKey;
 	return (
@@ -234,6 +257,7 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 		typeof key.operation === "string" &&
 		key.operation === job.operation &&
 		matchesToapisFrames(key.operation, contract.frames) &&
+		matchesToapisReferences(key, contract.references) &&
 		typeof contract.revision === "string" &&
 		contract.revision.trim().length > 0 &&
 		typeof contract.rowDigest === "string" &&

@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
-import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
+import {
+	type QueueKey,
+	sameQueueKey,
+	type VideoQueueRow,
+} from "../../../shared/media-catalog/queue-row";
 import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
-import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { rectangular } from "../../../shared/video-studio/cells";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
@@ -53,7 +56,22 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.map((composer) => {
 						quote: roleQuotes[role],
 					})),
 				}
-			: { ...composer, ...miniContract };
+			: "references" in composer
+				? {
+						...composer,
+						...miniContract,
+						cells: miniFrameCells,
+						references: {
+							...composer.references,
+							wire:
+								composer.key.operation === "image-reference-to-video"
+									? "image_with_roles"
+									: "video_with_roles",
+							documentedMax: composer.key.operation === "image-reference-to-video" ? 9 : 3,
+							order: { caveat: true },
+						},
+					}
+				: { ...composer, ...miniContract };
 	return {
 		...descriptor,
 		contract: createHash("sha256").update(canonicalJson(descriptor)).digest("hex"),

@@ -21,6 +21,12 @@ import {
 	promptProblem,
 } from "./prompt-limit";
 
+import {
+	seedanceReferenceKind,
+	seedanceReferenceProblem,
+	seedanceVideoReferenceError,
+} from "./seedance-references";
+
 type Value = string | number | boolean;
 
 export type DerivedVideoDraft = {
@@ -208,17 +214,22 @@ export function validateDerivedVideoDraft(
 	let references: string[] | undefined;
 	if (row.references) {
 		const given = value.references;
-		if (!Array.isArray(given) || !given.every((entry) => typeof entry === "string"))
-			return { ok: false, errors: { draft: "Enter this operation's reference images again." } };
+		const kind = seedanceReferenceKind(row.key);
+		if (!Array.isArray(given) || !Array.from(given).every((entry) => typeof entry === "string"))
+			return { ok: false, errors: { draft: "Enter this operation's references again." } };
 		references = given.map((entry: string) => entry.trim());
 		const { min, max } = row.references;
 		if (references.length < min || references.length > max)
 			errors.references =
-				min === max
-					? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
-					: `Add ${min} to ${max} reference images.`;
+				kind === "video"
+					? seedanceVideoReferenceError
+					: min === max
+						? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
+						: `Add ${min} to ${max} reference images.`;
 		for (const [index, link] of references.entries()) {
-			const problem = poyoReferenceProblem(index + 1, link);
+			const problem = kind
+				? seedanceReferenceProblem(kind, index + 1, link)
+				: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 		}
 	}
@@ -271,6 +282,8 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 			.map(({ wire }) => [wire, draft.options[wire]]),
 	);
 	const frames = draft.frames;
+	const kind = seedanceReferenceKind(row.key);
+	const references = draft.references ?? [];
 	return {
 		...options,
 		...row.fixed,
@@ -283,6 +296,12 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 					url: frames[i],
 				})),
 			}),
+		...(kind === "image" && {
+			image_with_roles: references.map((url) => ({ url, role: "reference_image" as const })),
+		}),
+		...(kind === "video" && {
+			video_with_roles: references.map((url) => ({ url, role: "reference_video" as const })),
+		}),
 	};
 }
 

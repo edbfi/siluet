@@ -9,6 +9,18 @@
 		"support": "inventory"
 	},
 	"supportProfiles": {
+		"toapis-mini-image-references": {
+			"addedSinceBaseline": true,
+			"review": "one to nine HTTPS image links, their order caveat, token rate and Gallery limits",
+			"queue": "one signed generation request under its business ID, with unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
+		"toapis-mini-video-reference": {
+			"addedSinceBaseline": true,
+			"review": "one public video link, its input limits, video-input token rate and Gallery limits",
+			"queue": "one signed generation request under its business ID, with unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-minimax-h3-image-generate": {
 			"addedSinceBaseline": true,
 			"review": "typed ToAPIs text-to-image options, a prompt up to 32,000 code points, a resolution and ratio or custom pixel size, and filtering disclosure",
@@ -3634,19 +3646,42 @@
 					"variant": "Fast requires a first frame via image_urls. No text-only mode."
 				},
 				{
-					"ids": ["seedance-2", "seedance-2-fast", "seedance-2-mini"],
+					"ids": ["seedance-2", "seedance-2-fast"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [
 						"text-to-video",
 						"first-frame-to-video",
 						"first-and-last-frame-to-video",
+						"image-reference-to-video",
+						"video-reference-to-video",
 						"multimodal-reference-to-video"
 					],
 					"contract": "documented",
 					"sources": ["seedance-2"],
 					"d4": "declared",
-					"variant": "Standard: 480p/720p/1080p/4k. Fast and Mini: 480p/720p. All 4–15s, Standard/Fast also auto. Nine image refs; routed limits for standard/fast video and audio, Mini up to three of each and exactly one output. Audio reference requires visual input. Frame and reference modes are exclusive. Supports generated audio and optional last-frame image. Web search is text-only."
+					"variant": "Standard: 480p/720p/1080p/4k. Fast: 480p/720p. Both 4–15s or auto. Up to nine image references. The page leaves the result count open. Audio reference requires visual input. Frame and reference modes are exclusive. Supports generated audio and optional last-frame image. Web search is text-only."
+				},
+				{
+					"ids": ["seedance-2-mini"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"image-reference-to-video",
+						"video-reference-to-video",
+						"multimodal-reference-to-video"
+					],
+					"support": {
+						"image-reference-to-video": "toapis-mini-image-references",
+						"video-reference-to-video": "toapis-mini-video-reference"
+					},
+					"contract": "documented",
+					"sources": ["seedance-2"],
+					"d4": "declared",
+					"variant": "480p/720p, 4–15s or auto. Exactly one video output. Up to nine images, three videos and three audios. Audio reference requires visual input. Frame and reference modes are exclusive. Supports generated audio and optional last-frame image. Web search is text-only."
 				},
 				{
 					"ids": ["seedance-2-5"],

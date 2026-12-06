@@ -208,15 +208,37 @@ export function estimateDerivedPrice(
 		return estimateCatalogPrice(feeds, row, input, nowMs);
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	const { operation } = row.key;
-	const { model, prompt: _prompt, image_with_roles, ...options } = input;
+	const { model, prompt: _prompt, image_with_roles, video_with_roles, ...options } = input;
 	let priceMode = "generate";
-	let sourceKinds: "image"[] = [];
+	let sourceKinds: Array<"image" | "video"> = [];
 	if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
 		const parsed = readFrames(miniFrameRoles[operation], image_with_roles);
-		if (model !== "seedance-2-mini" || "error" in parsed) return unknown("unsupported-input");
+		if (model !== "seedance-2-mini" || "error" in parsed || video_with_roles !== undefined)
+			return unknown("unsupported-input");
 		priceMode = operation === "first-frame-to-video" ? "animate" : "interpolate";
 		sourceKinds = parsed.frames.map(() => "image");
-	} else if (operation !== "text-to-video" || image_with_roles !== undefined) {
+	} else if (operation === "image-reference-to-video" || operation === "video-reference-to-video") {
+		const video = operation === "video-reference-to-video";
+		const slots = video ? video_with_roles : image_with_roles;
+		const other = video ? image_with_roles : video_with_roles;
+		const role = video ? "reference_video" : "reference_image";
+		if (
+			model !== "seedance-2-mini" ||
+			other !== undefined ||
+			!Array.isArray(slots) ||
+			slots.length < 1 ||
+			slots.length > (video ? 1 : 9) ||
+			!slots.every(
+				(slot) => isPricingRecord(slot) && slot.role === role && typeof slot.url === "string",
+			)
+		)
+			return unknown("unsupported-input");
+		sourceKinds = slots.map(() => (video ? "video" : "image"));
+	} else if (
+		operation !== "text-to-video" ||
+		image_with_roles !== undefined ||
+		video_with_roles !== undefined
+	) {
 		return unknown("unsupported-input");
 	}
 	if (model !== row.key.model) return unknown("unsupported-input");

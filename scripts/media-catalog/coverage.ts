@@ -793,8 +793,17 @@ const rowMedia = new Map(
 const familyOf = (key: Key) =>
 	`${providerNames[key.provider]} ${rowMedia.get(`${key.provider} ${key.model} ${key.route}`)}`;
 
-/** Seedance 2.5's verified video input classes. */
-const toapisVideoClasses = ["prompt", "enum", "integer", "boolean", "frames", "source video"];
+/** Seedance 2.5's generation/edit and Mini's public reference inputs. */
+const toapisVideoClasses = [
+	"prompt",
+	"enum",
+	"integer",
+	"boolean",
+	"frames",
+	"source video",
+	"image references",
+	"reference video",
+];
 
 /**
  * The classes the docs-first rule names beyond today's qualified ones. With each family's

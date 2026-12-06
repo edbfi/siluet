@@ -149,12 +149,14 @@ test("a row whose example output is WebM is Review-only with its plain reason", 
 		);
 });
 
-test("standard ToAPIs Mini has one model choice with all three admitted operations", () => {
+test("standard ToAPIs Mini has one model choice for text, frame and reference generation", () => {
 	const mini = queuedVideoChoices.filter((row) => pickerToken(row) === "toapis:seedance-2-mini");
 	expect(mini).toHaveLength(1);
 	expect(mini[0].queue).toEqual([
 		"text-to-video",
 		"first-frame-to-video",
 		"first-and-last-frame-to-video",
+		"image-reference-to-video",
+		"video-reference-to-video",
 	]);
 });

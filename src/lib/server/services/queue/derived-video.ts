@@ -9,7 +9,6 @@ import { redactPrompt } from "../../../shared/image-studio/review";
 import { filteringFields } from "../../../shared/media-catalog/filtering";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import {
-	isVideoQueueOperation,
 	type QueueKey,
 	sameQueueKey,
 	type VideoQueueOperation,
@@ -40,6 +39,11 @@ import {
 } from "../../../shared/video-studio/poyo-references";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
+import {
+	hiddenSeedanceReference,
+	seedanceReferenceKind,
+	seedanceReferenceLabelsFor,
+} from "../../../shared/video-studio/seedance-references";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
@@ -143,8 +147,12 @@ export function parseDerivedVideoRequest(
 	const draft = value.draft;
 	// A frame operation's draft carries its frame URLs, and only a frame operation's (G8).
 	const framed = plain(key) && typeof key.operation === "string" && isFrameOperation(key.operation);
-	// A reference operation's draft carries its reference URLs, and only its (G8b).
-	const referenced = plain(key) && key.operation === "reference-to-video";
+	// The exact ToAPIs operation selects its reference kind and slot limit.
+	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
+	const poyoReferences = plain(key) && key.operation === "reference-to-video";
+	const referenced = poyoReferences || referenceKind !== null;
+	const maxReferences =
+		referenceKind === "video" ? 1 : referenceKind === "image" ? 9 : referenceLimit;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -152,11 +160,10 @@ export function parseDerivedVideoRequest(
 		!(
 			(key.provider === "poyo" &&
 				key.route === "POST /api/generate/submit" &&
-				typeof key.operation === "string" &&
-				isVideoQueueOperation(key.operation)) ||
+				(key.operation === "text-to-video" || framed || poyoReferences)) ||
 			(key.provider === "toapis" &&
 				key.route === "POST /v1/videos/generations" &&
-				(key.operation === "text-to-video" || framed))
+				(key.operation === "text-to-video" || framed || referenceKind !== null))
 		) ||
 		typeof key.model !== "string" ||
 		!poyoRateKey.test(key.model) ||
@@ -167,7 +174,7 @@ export function parseDerivedVideoRequest(
 		(referenced &&
 			(!Array.isArray(draft.references) ||
 				draft.references.length < 1 ||
-				draft.references.length > referenceLimit ||
+				draft.references.length > maxReferences ||
 				!draft.references.every(
 					(link) => typeof link === "string" && link.length <= frameUrlCeiling,
 				))) ||
@@ -244,7 +251,7 @@ function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
 		provider: "toapis" as const,
 		input: body,
 		frames: validated.draft.frames ?? [],
-		references: [],
+		references: validated.draft.references ?? [],
 	};
 }
 
@@ -422,6 +429,7 @@ export async function createDerivedVideoQueue(
 				: null;
 		const id = crypto.randomUUID();
 		const frameLabels = poyoFrameLabelsFor(row.frames ?? [], frames);
+		const referenceKind = seedanceReferenceKind(row.key);
 		return {
 			token: [id, digest, signature(id, digest, owner, live)].join("."),
 			quote,
@@ -440,13 +448,26 @@ export async function createDerivedVideoQueue(
 							...(body.image_with_roles && {
 								image_with_roles: body.image_with_roles.map(({ role }, i) => ({
 									role,
-									url: frameLabels[i],
+									url:
+										referenceKind === "image"
+											? hiddenSeedanceReference("image", i + 1)
+											: frameLabels[i],
+								})),
+							}),
+							...(body.video_with_roles && {
+								video_with_roles: body.video_with_roles.map(({ role }) => ({
+									role,
+									url: hiddenSeedanceReference("video", 1),
 								})),
 							}),
 							client_business_id: "[Siluet assigns a correlation ID at Queue]",
 						},
 			frames: frameLabels,
-			...(row.references && { references: poyoReferenceLabelsFor(references) }),
+			...(row.references && {
+				references: referenceKind
+					? seedanceReferenceLabelsFor(referenceKind, references)
+					: poyoReferenceLabelsFor(references),
+			}),
 		};
 	}
 
@@ -500,6 +521,8 @@ export async function createDerivedVideoQueue(
 									{ ...live.key, provider: live.key.provider, route: live.key.route },
 									row.contract,
 									row.basis,
+									undefined,
+									references.length || undefined,
 								)
 							: videoJobContract(
 									row.key,

@@ -721,3 +721,31 @@ test("an unreadable Poyo.ai frame names a local file or a link (G8c)", () => {
 		"The provider rejected the request's media input.",
 	);
 });
+
+test("Mini Jobs labels and refuses a video reference according to its stored operation", () => {
+	const operation = "video-reference-to-video";
+	const job = {
+		...h3,
+		provider: "toapis",
+		model: "seedance-2-mini",
+		operation,
+		state: "rejected",
+		task_id: null,
+		business_id: "siluet-job",
+		rejection: "media-input",
+		contract: JSON.stringify({
+			operationKey: {
+				provider: "toapis",
+				model: "seedance-2-mini",
+				route: "POST /v1/videos/generations",
+				operation,
+			},
+			references: 1,
+		}),
+	} as const;
+	expect(summarizeJob(job, true, now)).toMatchObject({
+		references: ["Video reference"],
+		message:
+			"ToAPIs refused the video reference before creating a task. Check that the URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
+	});
+});
