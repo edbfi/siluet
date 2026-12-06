@@ -7,6 +7,7 @@ import { riffWebp, webpChunks, webpFixtures } from "../../../../../tests/fixture
 import { galleryImageLimits, largeProfile } from "../../../shared/gallery/limits";
 import { verificationPixels, verifyImage } from "./verify-image";
 
+// gallery-bounds.test.ts exercises the verifier at the 20 MP and 8K limits using shared fixtures.
 const jpeg = await new Bun.Image(referencePng).jpeg().buffer();
 // Five thousand columns, one row past each bound.
 const width = 5000;

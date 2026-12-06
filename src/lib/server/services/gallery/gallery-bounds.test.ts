@@ -17,8 +17,6 @@ import {
 import { largeProfile } from "../../../shared/gallery/limits";
 import { verifyImage } from "./verify-image";
 
-// Generate each boundary image once for the fixture checks and the production verifier.
-
 const formats = { "image/png": "png", "image/jpeg": "jpeg", "image/webp": "webp" } as const;
 // G13b's suites generate one large fixture at a time.
 const g13bNames = [
