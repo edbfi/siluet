@@ -3519,7 +3519,6 @@
 						"text-to-video",
 						"first-frame-to-video",
 						"first-and-last-frame-to-video",
-						"image-reference-to-video",
 						"frame-and-image-reference-to-video"
 					],
 					"contract": "documented",
@@ -3534,12 +3533,13 @@
 						"text-to-video",
 						"first-frame-to-video",
 						"first-and-last-frame-to-video",
-						"image-reference-to-video",
-						"frame-and-image-reference-to-video"
+						"frame-and-image-reference-to-video",
+						"image-and-motion-video-to-video",
+						"multi-shot-video-generation"
 					],
 					"contract": "documented",
 					"sources": ["kling-v3"],
-					"variant": "mode=std 720P / pro 1080P, audio supported. Explicit last-frame role. Marketplace advertises multi-shot storytelling; no distinct multi-shot request selector on this reference."
+					"variant": "mode=std 720P / pro 1080P, audio supported. Explicit last-frame role. Motion control uses one appearance image and video_list, excludes last_frame and follows the motion clip duration. For multi-shot, multi_shot=true enables automatic shots by default. With multi_shot=true, shot_type=customize selects custom shots."
 				},
 				{
 					"ids": ["kling-v3-omni"],

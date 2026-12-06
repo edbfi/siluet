@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 669, of which Poyo.ai 333 (14 verified) and ToAPIs 336 (10 verified). Engine slices hold 421, Phase 3 153 and evidence questions 95. A route alias adds no key: Midjourney `imagine` counts once, on its primary route. `catalog:coverage` names each pending key's reason.
+Expanded keys: 669, of which Poyo.ai 333 (14 verified) and ToAPIs 336 (10 verified). Engine slices hold 419, Phase 3 155 and evidence questions 95. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 24, contract-covered 189, pending 341, unsupported 4, unknown 111. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2391 (Poyo.ai 1861, ToAPIs 530); verified 95, contract-covered 765, pending 1002, unsupported 0, unknown 529. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 24, contract-covered 189, pending 339, unsupported 6, unknown 111. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2391 (Poyo.ai 1861, ToAPIs 530); verified 95, contract-covered 765, pending 1002, unsupported 0, unknown 529. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 541.** It counts operations, not options: Blocking operations (A) 406; untested classes (B) 14; local-file kinds (B-local) 9; operations that can queue with an incomplete composer (C) 55; operations that can queue with output Gallery cannot save yet (D) 57; items a guard catches (E) 0.
+**Tag-blocking count: 539.** It counts operations, not options: Blocking operations (A) 404; untested classes (B) 14; local-file kinds (B-local) 9; operations that can queue with an incomplete composer (C) 55; operations that can queue with output Gallery cannot save yet (D) 57; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: more than one output, oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local WebP, local GIF; Poyo.ai video: local reference images; ToAPIs image: local WebP, local GIF; ToAPIs video: local frames, local audio (WAV), local source video (MP4), local reference video (MP4).
 
@@ -43,7 +43,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G11b | ToAPIs | `first-frame-to-video` | 43 | 1 |
 | G11b | ToAPIs | `first-and-last-frame-to-video` | 26 | 1 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
-| G11c | ToAPIs | `image-reference-to-video` | 24 | 1 |
+| G11c | ToAPIs | `image-reference-to-video` | 22 | 1 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
 | G11d | ToAPIs | `video-edit` | 9 | 1 |
@@ -107,6 +107,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · multi-output and image sets | Poyo.ai | `sequential-image-set` | 1 |  |
 | P3 · multi-output and image sets | ToAPIs | `sequential-image-set` | 4 |  |
 | P3 · multi-shot | Poyo.ai | `multi-shot-video-generation` | 9 |  |
+| P3 · multi-shot | ToAPIs | `multi-shot-video-generation` | 1 |  |
 | P3 · music and parent-task prerequisites | Poyo.ai | `music-task-to-cover-image` | 1 |  |
 | P3 · music and parent-task prerequisites | Poyo.ai | `music-track-to-video` | 1 |  |
 | P3 · positioned, last-frame and multi keyframes | Poyo.ai | `positioned-keyframes-to-video` | 2 |  |
@@ -128,6 +129,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `image-and-audio-reference-to-video` | 1 |  |
+| P3 · video or audio references | ToAPIs | `image-and-motion-video-to-video` | 1 |  |
 <!-- /catalog:coverage -->
 
 ## Discovery-only IDs
@@ -201,12 +203,23 @@ G10a read the docs index, the model list, the public catalog and the 31 ToAPIs p
 Keys whose provider's own page shows it does not support them, each with that evidence: the page, its digest, the line and the date it was read. They do not block the tag, and the release notes list them.
 
 <!-- catalog:coverage unsupported-pairs -->
-| Provider | ID | Operation | Evidence |
-| --- | --- | --- | --- |
-| ToAPIs | `gemini-3-pro-image-preview-vip` | `text-to-image` | https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation.md (sha256 82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3-pro-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3-pro-image-official/generation) (`gemini-3-pro-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3-pro-image/generation) (`gemini-3-pro-image-preview`)." |
-| ToAPIs | `gemini-3-pro-image-preview-vip` | `reference-image-edit` | https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation.md (sha256 82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3-pro-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3-pro-image-official/generation) (`gemini-3-pro-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3-pro-image/generation) (`gemini-3-pro-image-preview`)." |
-| ToAPIs | `gemini-3.1-flash-image-preview-vip` | `text-to-image` | https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash-vip/generation.md (sha256 5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`)." |
-| ToAPIs | `gemini-3.1-flash-image-preview-vip` | `reference-image-edit` | https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash-vip/generation.md (sha256 5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`)." |
+| Provider | ID | Operation | Reason | Evidence |
+| --- | --- | --- | --- | --- |
+| ToAPIs | `gemini-3-pro-image-preview-vip` | `text-to-image` | provider-unsupported: ToAPIs retired the ID | https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation.md (sha256 82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3-pro-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3-pro-image-official/generation) (`gemini-3-pro-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3-pro-image/generation) (`gemini-3-pro-image-preview`)." |
+| ToAPIs | `gemini-3-pro-image-preview-vip` | `reference-image-edit` | provider-unsupported: ToAPIs retired the ID | https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation.md (sha256 82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3-pro-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3-pro-image-official/generation) (`gemini-3-pro-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3-pro-image/generation) (`gemini-3-pro-image-preview`)." |
+| ToAPIs | `gemini-3.1-flash-image-preview-vip` | `text-to-image` | provider-unsupported: ToAPIs retired the ID | https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash-vip/generation.md (sha256 5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`)." |
+| ToAPIs | `gemini-3.1-flash-image-preview-vip` | `reference-image-edit` | provider-unsupported: ToAPIs retired the ID | https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash-vip/generation.md (sha256 5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`)." |
+| ToAPIs | `kling-v2-6` | `frame-and-image-reference-to-video` | For ordinary frame generation, ToAPIs only accepts starting and ending frames on this model | https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md (sha256 af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456), observed 2026-12-06; line 81: "- `kling-v2-6` only has first-frame and last-frame slots; only the first image is used as the primary/first frame" |
+| ToAPIs | `kling-v3` | `frame-and-image-reference-to-video` | For ordinary frame generation, ToAPIs only accepts starting and ending frames on this model | https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md (sha256 1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101), observed 2026-12-06; line 82: "- `kling-v3` (non-Omni) only has first-frame and last-frame slots; only the first image is used as `first_frame` (or the character appearance image for motion control)" |
+
+## Operation aliases
+
+Each alias records a documented input form under the inventory key for its canonical operation.
+
+| Provider | ID | Route | Alias | Canonical operation | Evidence |
+| --- | --- | --- | --- | --- | --- |
+| ToAPIs | `kling-v2-6` | `POST /v1/videos/generations` | `image-reference-to-video` | ToAPIs `kling-v2-6` `POST /v1/videos/generations` `first-frame-to-video` | https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md (sha256 af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456), observed 2026-12-06; line 102: "- `reference` / `reference_image`: accepted as primary/start image"; line 106: "`last_frame` is only sent when explicitly declared in `image_with_roles`; the system never infers it from `reference_images[1]`. If both `reference_images` and `image_with_roles` are provided, `reference_images[0]` takes precedence over `first_frame`."; line 151: "\| `reference_images` / `image_urls` \| Uses the first image as the image-to-video start frame; never infers last frame \|" |
+| ToAPIs | `kling-v3` | `POST /v1/videos/generations` | `image-reference-to-video` | ToAPIs `kling-v3` `POST /v1/videos/generations` `first-frame-to-video` | https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md (sha256 1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101), observed 2026-12-06; line 103: "- `reference` / `reference_image`: accepted as primary/start frame"; line 107: "`last_frame` is only sent when explicitly declared in `image_with_roles`; the system never infers it from `reference_images[1]`. If both `reference_images` and `image_with_roles` are provided, `reference_images[0]` takes precedence over `first_frame`."; line 203: "\| `reference_images` / `image_urls` \| Uses the first image as `first_frame`; never infers `last_frame` \|" |
 <!-- /catalog:coverage -->
 
 ## Option classes in the pinned schemas
