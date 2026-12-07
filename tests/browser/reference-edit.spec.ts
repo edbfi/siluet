@@ -331,22 +331,10 @@ for (const provider of ["poyo", "toapis"] as const) {
 				]);
 				for (const name of privateNames) await expect(facts).not.toContainText(name);
 				const disclosure = facts.getByRole("list", { name: "Provider disclosure" });
-				for (const text of [
-					/every full (reference )?URL/i,
-					/path/i,
-					/quer(?:y|ies) with any signature/i,
-					/fragment/i,
-					/upstream model services/i,
-					/copy.*after the link expires/i,
-				])
-					await expect(disclosure).toContainText(text);
 				await expect(disclosure).toContainText(
-					provider === "poyo" ? /three months|3 months/i : /90 days/i,
+					/reachable.*during processing without cookies or extra headers/i,
 				);
-				await expect(disclosure).toContainText(
-					/fetched reference images is (unknown|unspecified)/i,
-				);
-				if (provider === "toapis") await expect(disclosure).toContainText(/through a fallback/i);
+				await expect(disclosure).not.toContainText(/retention|upstream|signed link/i);
 				await expect(facts.locator("[data-studio-price]")).toContainText(
 					provider === "poyo" ? "10.2 Poyo.ai credits" : "15.2 ToAPIs credits",
 				);
@@ -581,9 +569,7 @@ test("the built app replays a legacy single-reference claim and refreshes unused
 			expect(updated).toMatchObject({
 				quote: review.quote,
 				acceptUnknown: false,
-				editDisclosure: expect.arrayContaining([
-					expect.stringMatching(/every full reference URL/i),
-				]),
+				editDisclosure: expect.arrayContaining([expect.stringMatching(/image links reachable/i)]),
 			});
 			const refreshed = { ...input, token: updated.token };
 			expect((await post("/image/queue", refreshed)).status()).toBe(400);

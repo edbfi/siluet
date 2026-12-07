@@ -35,9 +35,11 @@ test("Review names each slot's preparation, the rotation note's slots and the Po
 		{ position: 3, transform: "reencoded-rotation", rotated: false },
 	]);
 	expect(cleaned).toContain(
-		"Poyo.ai allows ten uploads per account in any 60 seconds, shared by every key and signed-in session. Other activity on the account can throttle a later file and leave earlier copies hosted.",
+		"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet stops the remaining uploads and skips the model request.",
 	);
-	expect(cleaned.join(" ")).toContain("up to 3 potentially billable requests");
+	expect(cleaned.join(" ")).toContain(
+		"2 files one at a time in reference order, then submits one potentially billable edit",
+	);
 	expect(cleaned.join(" ")).toContain("re-encoded the JPEG of reference 3 once at quality 95");
 	expect(cleaned.some((line) => line.startsWith(notCleanedLead))).toBeFalse();
 	const originals = fileDisclosure("toapis", [
@@ -57,7 +59,7 @@ test("Review names each slot's preparation, the rotation note's slots and the Po
 	expect(single.join(" ")).not.toContain("ten uploads");
 });
 
-test("a derived edit has no ToAPIs alternative, and its disclosure says both prices are unknown", () => {
+test("only ToAPIs edits disclose separate unknown upload prices", () => {
 	expect(
 		fileLimitMessage({ provider: "poyo", limit: 10_000_000, size: 11_500_000 }, "file", false),
 	).toBe("Poyo.ai accepts files up to 10.0 MB; this file is 11.5 MB. Export a smaller image.");
@@ -65,10 +67,20 @@ test("a derived edit has no ToAPIs alternative, and its disclosure says both pri
 		{ position: 1, transform: "none", rotated: false },
 		{ position: 2, transform: "none", rotated: false },
 	] as const;
-	expect(fileDisclosure("poyo", files, "unknown").at(-1)).toBe(
-		"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create other copies and incur charges.",
+	const poyo = fileDisclosure("poyo", files, "unknown");
+	expect(poyo).toEqual(fileDisclosure("poyo", files));
+	expect(poyo.join(" ")).not.toMatch(/retention|anyone with|upload prices?|settlement/i);
+	const toapis = fileDisclosure("toapis", files, "unknown");
+	expect(toapis).toContain(
+		"The edit and upload prices are unknown. Upload settlement time is unknown.",
 	);
-	expect(fileDisclosure("poyo", files).at(-1)).toContain("The edit estimate excludes the uploads.");
+	expect(fileDisclosure("toapis", files)).toContain(
+		"The edit estimate excludes the uploads. Upload price and settlement time are unknown.",
+	);
+	expect(toapis).toContain(
+		"To start over, prepare the files and review a new request. The new request can incur upload and edit charges.",
+	);
+	expect(toapis.join(" ")).not.toMatch(/retention|anyone with|stored copies/i);
 });
 
 test("Review's file answer: the upload limit, the duplicate and the size limit, or null", () => {
@@ -174,44 +186,27 @@ test("a duplicate answer's positions count only when each is a whole position fr
 describe("a video's local frames (G8c)", () => {
 	const frames = { frames: ["start", "end"] } as const;
 	const cleaned = { transform: "none", rotated: false } as const;
-	const tail = {
-		estimate1:
-			"The video estimate excludes the upload. Upload price and settlement time are unknown. Starting again can create another copy and incur charges.",
-		unknown1:
-			"The video and upload prices are unknown. Settlement time is unknown. Starting again can create another copy and incur charges.",
-		estimate2:
-			"The video estimate excludes the uploads. Upload price and settlement time are unknown. Starting again can create other copies and incur charges.",
-		unknown2:
-			"The video and upload prices are unknown. Settlement time is unknown. Starting again can create other copies and incur charges.",
-	};
-	const retention =
-		"Poyo.ai describes temporary images as available for 72 hours. Retention of copies and task-history links is unknown.";
+	const retry =
+		"To start over, prepare the file and review a new request. The new video can incur a charge.";
 	const cleaning =
 		"Siluet sends only a cleaned private copy. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.";
 	const one =
-		"Queue first uploads the file, then submits one video using the hosted URL: up to 2 potentially billable requests. Anyone with that link may access the image, even after an interrupted or failed video.";
+		"Queue first uploads the file, then submits one potentially billable video using the hosted URL.";
 
-	test("one upload: video wording, two requests, and no edit disclosure", () => {
-		for (const [price, last] of [
-			["estimate", tail.estimate1],
-			["unknown", tail.unknown1],
-		] as const)
+	test("one upload and one potentially billable video", () => {
+		for (const price of ["estimate", "unknown"] as const)
 			expect(
 				fileDisclosure("poyo", [{ position: 1, ...cleaned }], price, frames, { media: "video" }),
 			).toEqual([
 				one,
-				retention,
 				cleaning,
 				"Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer.",
-				last,
+				retry,
 			]);
 	});
 
-	test("two uploads: starting frame first, three requests and the shared window", () => {
-		for (const [price, last] of [
-			["estimate", tail.estimate2],
-			["unknown", tail.unknown2],
-		] as const)
+	test("two uploads with starting frame first, one potentially billable video and the shared window", () => {
+		for (const price of ["estimate", "unknown"] as const)
 			expect(
 				fileDisclosure(
 					"poyo",
@@ -224,12 +219,11 @@ describe("a video's local frames (G8c)", () => {
 					{ media: "video" },
 				),
 			).toEqual([
-				"Queue first uploads 2 files one at a time, starting frame first, then submits one video using the hosted URLs: up to 3 potentially billable requests. Anyone with an upload link may access that image, even after an interrupted or failed video.",
-				retention,
-				"Poyo.ai allows ten uploads per account in any 60 seconds, shared by every key and signed-in session. Other activity on the account can throttle a later file and leave earlier copies hosted.",
+				"Queue first uploads 2 files one at a time, starting frame first, then submits one potentially billable video using the hosted URLs.",
+				"Poyo.ai allows ten uploads per account per 60-second window, shared by every key and signed-in session. Other activity can exhaust that window. If Poyo.ai throttles an upload, Siluet stops the remaining uploads and skips the model request.",
 				"Siluet sends only cleaned private copies. Cleaning removed recognized EXIF, XMP, IPTC, authorship and AI-source tags and embedded Content Credentials, and re-encoded the JPEG of the ending frame once at quality 95 to apply its rotation. An embedded ICC profile stays; its creator, copyright, date, device names, descriptions and private fields can survive, as can visible watermarks.",
 				"Idle staged bytes expire after 15 minutes, and Siluet releases each copy once it is read for upload.",
-				last,
+				"To start over, prepare the files and review a new request. The new video can incur a charge.",
 			]);
 		const originals = fileDisclosure(
 			"poyo",
@@ -250,10 +244,7 @@ describe("a video's local frames (G8c)", () => {
 	});
 
 	test("one file in both frames is uploaded once", () => {
-		for (const [price, last] of [
-			["estimate", tail.estimate1],
-			["unknown", tail.unknown1],
-		] as const)
+		for (const price of ["estimate", "unknown"] as const)
 			expect(
 				fileDisclosure("poyo", [{ position: 1, ...cleaned }], price, frames, {
 					media: "video",
@@ -262,18 +253,14 @@ describe("a video's local frames (G8c)", () => {
 			).toEqual([
 				one,
 				"The starting and ending frames are the same file; Siluet uploads it once.",
-				retention,
 				cleaning,
 				"Idle staged bytes expire after 15 minutes, and Siluet releases its copy after the transfer.",
-				last,
+				retry,
 			]);
 	});
 
 	test("two identical copies: one is uploaded, and no copy is said to be read", () => {
-		for (const [price, last] of [
-			["estimate", tail.estimate1],
-			["unknown", tail.unknown1],
-		] as const) {
+		for (const price of ["estimate", "unknown"] as const) {
 			const lines = fileDisclosure("poyo", [{ position: 1, ...cleaned }], price, frames, {
 				media: "video",
 				shared: true,
@@ -282,18 +269,17 @@ describe("a video's local frames (G8c)", () => {
 			expect(lines).toEqual([
 				one,
 				"The starting and ending frames are the same file; Siluet uploads it once.",
-				retention,
 				cleaning,
 				"Idle staged bytes expire after 15 minutes. Siluet uploads one of the identical copies and releases every copy when the uploads end.",
-				last,
+				retry,
 			]);
 			expect(lines.join(" ")).not.toContain("once it is read");
 		}
 	});
 
-	test("an edit's disclosure is unchanged", () => {
+	test("an edit’s disclosure identifies an edit", () => {
 		const edit = fileDisclosure("poyo", [{ position: 1, ...cleaned }]);
-		expect(edit.join(" ")).toContain("submits one edit using the hosted URL.");
+		expect(edit.join(" ")).toContain("submits one potentially billable edit using the hosted URL.");
 		expect(edit.join(" ")).not.toContain("video");
 	});
 });

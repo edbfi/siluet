@@ -2,7 +2,6 @@ import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
-import { keyframeAcceptance } from "../../src/lib/shared/video-studio/keyframes";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
@@ -43,8 +42,7 @@ const threeVideoReferences = [
 ] as const;
 const singleVideoHint = "Refer to the video as video 1 in your prompt.";
 const multipleVideoHint = "The ToAPIs guide gives ‘video 1’ as a prompt example.";
-const multipleVideoAcceptance =
-	"I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.";
+const priceAcceptance = "I accept the unknown price and Gallery Save limitations.";
 const videoUrlError =
 	"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.";
 const modes = [
@@ -88,7 +86,7 @@ async function enterTextScalars(page: Page) {
 	const reviewPanel = page.getByRole("region", { name: "Review", exact: true });
 	const queue = page.getByRole("button", { name: "Queue 1 request" });
 	const consent = reviewPanel.getByRole("checkbox", {
-		name: "I accept the unknown charge, routing terms and Gallery Save limitations.",
+		name: priceAcceptance,
 		exact: true,
 	});
 	await expect(seed).toHaveAttribute("inputmode", "text");
@@ -177,7 +175,7 @@ async function enterThreeVideoReferences(page: Page) {
 	await expect(page.getByText(singleVideoHint, { exact: true })).toHaveCount(0);
 
 	await reviewRequest(page);
-	const acceptance = page.getByRole("checkbox", { name: multipleVideoAcceptance, exact: true });
+	const acceptance = page.getByRole("checkbox", { name: priceAcceptance, exact: true });
 	await acceptance.check();
 	const queue = page.getByRole("button", { name: "Queue 1 request" });
 	await expect(queue).toBeEnabled();
@@ -529,7 +527,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			await expect(preview).toContainText(frameHost);
 			await expect(preview).not.toContainText("private-");
 			await expect(page.getByText("One clip, zero retries, zero uploads")).toBeVisible();
-			await expect(page.getByText(/complete frame URL, including signed queries/)).toBeVisible();
+			await expect(page.getByText(/Asset review can keep the task queued/)).toBeVisible();
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 			await expect(page.getByText(/15 seconds.+1 second for container rounding/)).toBeVisible();
 		} else if (references.length) {
@@ -592,20 +590,15 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			expect(submissions()).toHaveLength(0);
 		} else {
 			await expect(
-				page.getByText("The prompt is sent to ToAPIs for one potentially billable submission."),
+				page.getByText("1 potentially billable submission", { exact: true }),
 			).toBeVisible();
 		}
+		await expect(page.getByRole("region", { name: "Review", exact: true })).not.toContainText(
+			/api call logs|retention|upstream processors|fetched copies|sharing the complete/i,
+		);
 		await page
 			.getByRole("checkbox", {
-				name: mode.frames.length
-					? keyframeAcceptance
-					: videoReference
-						? multipleVideos
-							? multipleVideoAcceptance
-							: "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
-						: references.length
-							? "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits."
-							: "I accept the unknown charge, routing terms and Gallery Save limitations.",
+				name: priceAcceptance,
 				exact: true,
 			})
 			.check();

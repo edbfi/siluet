@@ -24,7 +24,7 @@ async function openEdit(page: Page, origin: string) {
 		file: (slot: number) => page.getByLabel(`Reference image ${slot}`, { exact: true }),
 		inspect: review.getByRole("button", { name: "Review request", exact: true }),
 		queue: review.getByRole("button", { name: "Queue 1 request" }),
-		consent: review.getByRole("checkbox", { name: /unknown total cost/ }),
+		consent: review.getByRole("checkbox", { name: /unknown cost of the uploads?/ }),
 	};
 }
 
@@ -90,7 +90,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 					await expect(disclosure).toContainText(
 						"Queue first uploads 2 files one at a time in reference order",
 					);
-					await expect(disclosure).toContainText("up to 3 potentially billable requests");
+					await expect(disclosure).not.toContainText(/anyone with|retention/i);
 					await expect(disclosure.getByText(/ten uploads per account/)).toHaveCount(
 						Number(provider === "poyo"),
 					);
@@ -100,8 +100,10 @@ for (const provider of ["poyo", "toapis"] as const) {
 						await expect(disclosure.getByText(/^Not cleaned\./)).toHaveText(
 							`Not cleaned. Metadata removal is off in Settings, so Siluet sends references 1 and 3 to ${providerName[provider]} unchanged, including any location, camera, authorship or AI-source metadata.`,
 						);
-					await expect(review.getByText(/Up to 3 potentially billable requests/)).toHaveText(
-						"Up to 3 potentially billable requests: 2 uploads and one edit.",
+					await expect(queue).toHaveAccessibleDescription(
+						provider === "toapis"
+							? /Up to 3 potentially billable requests: 2 uploads and one edit/
+							: /2 uploads, then one potentially billable edit/,
 					);
 					await review.getByRole("tab", { name: "Outgoing request" }).press("Enter");
 					await expect(review.getByText(/Multipart file/)).toHaveCount(2);
@@ -128,10 +130,14 @@ for (const provider of ["poyo", "toapis"] as const) {
 							"Includes 3 reference images at $0.0064 (≈1.28 credits) each.",
 						);
 					}
-					await expect(consent).toHaveAccessibleName(
-						"I accept the unknown total cost of the uploads and edit, the provider access and retention terms above, and that uploaded copies may stay accessible even if the edit never runs.",
-					);
-					await consent.press("Space");
+					if (provider === "toapis") {
+						await expect(consent).toHaveAccessibleName(
+							"I accept the unknown cost of the uploads and any unknown fallback edit charge.",
+						);
+						await consent.press("Space");
+					} else {
+						await expect(consent).toHaveCount(0);
+					}
 					// Preparation and Review make no provider calls.
 					expect(fixtures.requests.length).toBe(before);
 					await queue.press("Enter");
@@ -183,7 +189,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 		});
 	}
 
-	test(`${provider} keeps URL, file, URL in order and a move clears consent`, async ({ page }) => {
+	test(`${provider} keeps URL, file, URL in order and a move clears Review`, async ({ page }) => {
 		await withEditStudio(page, provider, "completed", async ({ origin, fixtures }) => {
 			const { review, file, inspect, queue, consent } = await openEdit(page, origin);
 			await chooseUrl(page, 1, signedReference);
@@ -191,7 +197,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			await expect(file(2)).toHaveAccessibleDescription(ready(true));
 			await chooseUrl(page, 3, secondSignedReference);
 			await inspect.press("Enter");
-			await consent.press("Space");
+			if (provider === "toapis") await consent.press("Space");
 			await expect(queue).toBeEnabled();
 			// A move changes the reviewed order: consent and the Review go.
 			await page.getByRole("button", { name: "Move up reference image 2" }).press("Enter");
@@ -201,7 +207,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			await review.getByRole("tab", { name: "Outgoing request" }).press("Enter");
 			await expect(review.getByText(/\[hosted upload URL\]/)).toBeVisible();
 			await review.getByRole("tab", { name: "Review", exact: true }).press("Enter");
-			await consent.press("Space");
+			if (provider === "toapis") await consent.press("Space");
 			await queue.press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);
 			await expect.poll(() => fixtures.submissions.length, { timeout: 20_000 }).toBe(1);
@@ -220,14 +226,19 @@ for (const provider of ["poyo", "toapis"] as const) {
 	test(`${provider} uploads ten files in order before one edit`, async ({ page }) => {
 		test.setTimeout(120_000);
 		await withEditStudio(page, provider, "completed", async ({ origin, fixtures }) => {
-			const { file, inspect, queue, consent, review } = await openEdit(page, origin);
+			const { file, inspect, queue, consent } = await openEdit(page, origin);
 			for (let slot = 1; slot <= 10; slot++) {
 				await file(slot).setInputFiles(await markedFile("png", slot));
 				await expect(file(slot)).toHaveAccessibleDescription(ready(true), { timeout: 20_000 });
 			}
 			await inspect.press("Enter");
-			await expect(review.getByText(/Up to 11 potentially billable requests/)).toBeVisible();
-			await consent.press("Space");
+			await expect(queue).toHaveAccessibleDescription(
+				provider === "toapis"
+					? /Up to 11 potentially billable requests/
+					: /10 uploads, then one potentially billable edit/,
+			);
+			if (provider === "toapis") await consent.press("Space");
+			await expect(queue).toBeEnabled();
 			await queue.press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);
 			await expect.poll(() => fixtures.submissions.length, { timeout: 30_000 }).toBe(1);
@@ -403,13 +414,12 @@ test("a lost three-file Queue answer after the edit, a restart and Retry: one jo
 }) => {
 	test.setTimeout(120_000);
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures, restart }) => {
-		const { file, review, inspect, queue, consent } = await openEdit(page, origin);
+		const { file, review, inspect, queue } = await openEdit(page, origin);
 		for (let slot = 1; slot <= 3; slot++) {
 			await file(slot).setInputFiles(await markedFile("jpeg", slot));
 			await expect(file(slot)).toHaveAccessibleDescription(ready(true));
 		}
 		await inspect.press("Enter");
-		await consent.press("Space");
 		let lose = true;
 		await page.route("**/image/file-queue", async (route) => {
 			if (!lose) return route.fallback();
@@ -418,6 +428,7 @@ test("a lost three-file Queue answer after the edit, a restart and Retry: one jo
 			await route.fetch();
 			await route.abort();
 		});
+		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toContainText("Queue confirmation is unavailable");
 		await expect.poll(() => fixtures.submissions.length, { timeout: 20_000 }).toBe(1);
@@ -453,15 +464,14 @@ test("a setting change elsewhere prepares every attached file again and clears c
 	});
 });
 
-test("a provider cooldown at Queue keeps the Review and its consent", async ({ page }) => {
+test("a provider cooldown at Queue keeps a priced Review", async ({ page }) => {
 	await withEditStudio(page, "poyo", "completed", async ({ origin, fixtures }) => {
-		const { file, review, inspect, queue, consent } = await openEdit(page, origin);
+		const { file, review, inspect, queue } = await openEdit(page, origin);
 		await file(1).setInputFiles(await markedFile("png"));
 		await expect(file(1)).toHaveAccessibleDescription(ready(true));
 		await file(2).setInputFiles(await markedFile("png", 1));
 		await expect(file(2)).toHaveAccessibleDescription(ready(true));
 		await inspect.press("Enter");
-		await consent.press("Space");
 		// A time within a second rounds up; one no date can hold reads as "shortly".
 		const cooldowns = [Date.parse("2026-11-24T09:59:59.200Z"), 1e300];
 		await page.route("**/image/file-queue", (route) =>
@@ -473,16 +483,17 @@ test("a provider cooldown at Queue keeps the Review and its consent", async ({ p
 					})
 				: route.fallback(),
 		);
+		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toHaveText(
 			"The provider is cooling down. Nothing was sent. Queue again after 2026-11-24 10:00:00 UTC.",
 		);
-		await expect(consent).toBeChecked();
+		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
 		await expect(review.getByRole("status")).toHaveText(
 			"The provider is cooling down. Nothing was sent. Queue again shortly.",
 		);
-		await expect(consent).toBeChecked();
+		await expect(queue).toBeEnabled();
 		await queue.press("Enter");
 		await expect(page).toHaveURL(/\/jobs/);
 		await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(2);

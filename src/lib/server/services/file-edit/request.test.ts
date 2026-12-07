@@ -289,6 +289,26 @@ describe("derived video frame requests with local files (G8c)", () => {
 		return live;
 	};
 
+	test("only a local-frame Queue accepts an affirmative Gallery Save acceptance", () => {
+		const request = frameBody([file(), link]);
+		const legacy = parseFileRequest(request, "submit");
+		expect(legacy).toMatchObject({ derivedVideoFile: true });
+		expect(legacy).not.toHaveProperty("acceptTerms");
+		expect(parseFileRequest({ ...request, acceptTerms: true }, "submit")).toMatchObject({
+			acceptTerms: true,
+		});
+		for (const acceptTerms of [false, null, "true", 1])
+			expect(parseFileRequest({ ...request, acceptTerms }, "submit")).toBeNull();
+		expect(parseFileRequest({ ...request, acceptTerms: true }, "review")).toBeNull();
+		expect(
+			parseDerivedVideoRequest(
+				{ ...frameBody([link], "first-frame-to-video"), acceptTerms: true },
+				"submit",
+			),
+		).toBeNull();
+		expect(parseFileRequest(body([file()], { acceptTerms: true }), "submit")).toBeNull();
+	});
+
 	test("a frame body with a file slot parses to a video file request with its draft as signed", () => {
 		const start = stage("a");
 		const live = parsed(frameBody([file(start), link]));

@@ -32,6 +32,7 @@ import { seedreamRoutes } from "../../../shared/media-catalog/registry";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
+import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import {
 	accessBinding,
@@ -369,10 +370,13 @@ export async function createFileQueue(
 			transform: stage.transform,
 			rotated: stage.transform === "original" && modes[index].rotated,
 		}));
-		const disclosure = fileDisclosure(provider, files);
+		const price = quote.status === "unknown" ? "unknown" : "estimate";
+		const disclosure = fileDisclosure(provider, files, price);
+		const requiresConsent = provider === "toapis" || quote.status === "unknown";
 		return {
 			quote,
 			disclosure,
+			requiresConsent,
 			terms: mac(
 				"file-disclosure-v3",
 				live.files.map(({ position, stage }) => [
@@ -387,7 +391,7 @@ export async function createFileQueue(
 				feeds[provider] ?? null,
 				fileByteLimit[provider],
 				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
-				true,
+				requiresConsent,
 				...(access ? [accessBinding(access)] : []),
 				...(provider === "toapis" ? [seedreamEligibilityNote] : []),
 				...(framing ? [framing] : []),
@@ -423,13 +427,14 @@ export async function createFileQueue(
 			rotated: stage.transform === "original" && modes[index].rotated,
 		}));
 		// A second-role row names each slot by role in its bound disclosure (G6b). The edit's own
-		// price is an estimate once a known rate or a published maximum quotes it; the uploads'
-		// price stays unknown either way.
+		// price is an estimate once a known rate or a published maximum quotes it.
 		const price = quote.status === "unknown" ? "unknown" : "estimate";
 		const disclosure = fileDisclosure(provider, files, price, roleCounts(resolved.row, live));
+		const requiresConsent = provider === "toapis" || quote.status === "unknown";
 		return {
 			quote,
 			disclosure,
+			requiresConsent,
 			terms: mac(
 				"derived-file-terms-v1",
 				resolved.template.body,
@@ -449,13 +454,13 @@ export async function createFileQueue(
 				...(provider === "poyo" ? [feeds.poyoBasis ?? null] : []),
 				referenceFileByteLimit(provider, resolved.row.references),
 				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
-				true,
+				requiresConsent,
 				...(access ? [accessBinding(access)] : []),
 			),
 		};
 	}
 	/**
-	 * derived-video-file-terms-v1 binds the body with its typed frame slots, the row's contract
+	 * The local-frame terms bind the body with its typed frame slots, the row's contract
 	 * digest, Save limit and bound statements, the blockers and the balance-verified record's
 	 * revision (not its check time), each file slot's preparation and the share map, the setting,
 	 * the upload disclosure, the quote with its feed and price basis, and the upload wire.
@@ -473,17 +478,19 @@ export async function createFileQueue(
 	) {
 		if (!agrees(setting, live)) return null;
 		const quote = estimateDerivedPrice(feeds, resolved.row, resolved.body.input, now());
+		const requiresConsent = quote.status === "unknown";
 		const disclosure = frameDisclosure(
 			live,
 			modes,
-			quote.status === "unknown" ? "unknown" : "estimate",
+			requiresConsent ? "unknown" : "estimate",
 			(resolved.row.frames ?? []).map(({ role }) => role),
 		);
 		return {
 			quote,
 			disclosure,
+			requiresConsent,
 			terms: mac(
-				"derived-video-file-terms-v1",
+				"derived-video-file-terms-v2",
 				resolved.body,
 				frameTypedSlots(live, resolved.row),
 				resolved.row.contract,
@@ -505,7 +512,7 @@ export async function createFileQueue(
 				feeds.poyoBasis ?? null,
 				fileByteLimit.poyo,
 				["POST", fileUploadRoutes.poyo, "Bearer", "multipart/form-data", "file", "default"],
-				true,
+				requiresConsent,
 			),
 		};
 	}
@@ -553,10 +560,9 @@ export async function createFileQueue(
 	}
 
 	/**
-	 * A frame Queue (G8c) checks its signature first and replays a claimed Review from storage
-	 * without its row. Only a new claim resolves the current row and its exact body; inside the
-	 * claim the access record, blockers and the starting frame's shape are checked again before
-	 * the terms, and nothing is uploaded on any refusal.
+	 * A frame Queue (G8c) replays an exact claim from storage before resolving the row. New
+	 * claims verify the signature, then check access, blockers, frame shape, terms and consent
+	 * before any upload.
 	 */
 	async function submitVideoFile(
 		scope: OwnerScope,
@@ -566,9 +572,13 @@ export async function createFileQueue(
 		const match = /^derived-video-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
 			live.token,
 		);
-		if (!match || !live.acceptUnknown) return invalid;
+		if (!match) return invalid;
 		const [, id, terms, signed] = match;
-		const binding = derivedFileBinding(mac, scope.owner, live.token, live);
+		const baseBinding = derivedFileBinding(mac, scope.owner, live.token, live);
+		// Pre-amendment Queue bodies omit acceptTerms and keep their original binding.
+		const binding = live.acceptTerms
+			? mac("derived-video-file-accepted-v1", baseBinding)
+			: baseBinding;
 		const { lookup, replay } = replayer(scope, id, binding);
 		const prior = await lookup();
 		if (prior) return replay(prior);
@@ -597,6 +607,7 @@ export async function createFileQueue(
 			claimed: live.handles,
 			uploads: live.uploads.map(({ position }) => position),
 			video: {
+				acceptTerms: live.acceptTerms === true,
 				async check(trx, modes, revision) {
 					const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
 					if (!record || record.revision !== revision) return { refused: stale() };
@@ -693,7 +704,7 @@ export async function createFileQueue(
 			preview: framePreview(body, row, live),
 			frames: frameFileLabels(live, roles),
 			uploads: live.uploads.length,
-			requiresConsent: true,
+			requiresConsent: terms.requiresConsent,
 			acceptUnknown: false,
 			requiresAcknowledgement: requiresAcknowledgement(row.d4),
 		};
@@ -748,12 +759,13 @@ export async function createFileQueue(
 		);
 		return work;
 	}
+	type CurrentTerms = { terms: string; quote: PriceEstimate; requiresConsent: boolean };
 	/** What one kind of file request admits: its claim, its terms now and what it dispatches. */
 	type Admission = {
 		id: string;
 		terms: string;
 		binding: string;
-		live: StagedFiles & { input: { provider: Provider; model: string } };
+		live: StagedFiles & { input: { provider: Provider; model: string }; acceptUnknown: boolean };
 		lookup: () => Promise<{ binding: string; active: number } | undefined>;
 		replay: (previous: { binding: string; active: number }) => Answer;
 		termsNow: (
@@ -762,7 +774,7 @@ export async function createFileQueue(
 			setting: CleaningSetting,
 			modes: readonly StageMode[],
 			access: ModelAccess | null,
-		) => { terms: string; quote: unknown } | null;
+		) => CurrentTerms | null;
 		/** The operation; a ToAPIs claim also reads its inventory access with it. */
 		key: InventoryKey;
 		contract: string | null;
@@ -780,6 +792,7 @@ export async function createFileQueue(
 		 * (after the setting, before the terms), and what the job row stores beside the claim.
 		 */
 		video?: {
+			acceptTerms: boolean;
 			check: (
 				trx: InstallationTransaction,
 				modes: readonly StageMode[],
@@ -791,7 +804,7 @@ export async function createFileQueue(
 				setting: CleaningSetting,
 				modes: readonly StageMode[],
 				record: PoyoVideoAccess,
-			) => { terms: string; quote: unknown; statements: string[] } | null;
+			) => (CurrentTerms & { statements: string[] }) | null;
 			save: number | null;
 		};
 	};
@@ -906,6 +919,14 @@ export async function createFileQueue(
 												refused = stale();
 												return false;
 											}
+											// Replay precedes admission. Check consent against the current signed terms.
+											if (
+												(plan.video && !plan.video.acceptTerms) ||
+												(termsNow.requiresConsent && !live.acceptUnknown)
+											) {
+												refused = invalid;
+												return false;
+											}
 											if (closed) {
 												refused = closing;
 												return false;
@@ -933,9 +954,12 @@ export async function createFileQueue(
 															{ origin: inventoryOrigin, scope: "image", key: plan.key },
 															time,
 														);
+											const acceptedUnknown = plan.video
+												? termsNow.requiresConsent
+												: live.acceptUnknown;
 											const inserted =
 												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds)
-								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},1,'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null}
+								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(acceptedUnknown)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
 									AND ${permits})
 								AND ${authenticated(scope, time)} RETURNING id`);
@@ -1007,7 +1031,7 @@ export async function createFileQueue(
 		if (typeof live.token !== "string") return invalid;
 		const match = /^(file[23])\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(live.token);
 		// The token's prefix names its body: R1b's single file, or ordered slots.
-		if (!match || match[1] !== `file${live.version}` || !live.acceptUnknown) return invalid;
+		if (!match || match[1] !== `file${live.version}`) return invalid;
 		const [, , id, terms, signed] = match;
 		const binding = acceptedFileBinding(mac, scope.owner, live.token, live);
 		const { lookup, replay } = replayer(scope, id, binding);
@@ -1055,7 +1079,7 @@ export async function createFileQueue(
 		const match = /^derived-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
 			live.token,
 		);
-		if (!match || !live.acceptUnknown) return invalid;
+		if (!match) return invalid;
 		const [, id, terms, signed] = match;
 		const binding = derivedFileBinding(mac, scope.owner, live.token, live);
 		const { lookup, replay } = replayer(scope, id, binding);
@@ -1162,7 +1186,7 @@ export async function createFileQueue(
 				access: { state: line.state, text: line.text },
 				blockers: line.queues ? [] : [line.text],
 			}),
-			requiresConsent: true,
+			requiresConsent: terms.requiresConsent,
 			acceptUnknown: false,
 			requiresAcknowledgement: requiresAcknowledgement(resolved.row.d4),
 		};
@@ -1221,7 +1245,7 @@ export async function createFileQueue(
 				token: ["file3", id, terms.terms, signature(id, terms.terms, scope, reviewed)].join("."),
 				quote: terms.quote,
 				editDisclosure: terms.disclosure,
-				requiresConsent: true,
+				requiresConsent: terms.requiresConsent,
 				acceptUnknown: false,
 				access: line && { state: line.state, text: line.text },
 				blockers: line && !line.queues ? [line.text] : [],

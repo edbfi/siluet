@@ -86,9 +86,7 @@ test("a claimed Mini Review replays after restart and key removal without a seco
 	expect(review.wording.samePath).toContain(
 		"Standard Seedance 2 Mini is the verified ToAPIs representative for optional seed and watermark on text-to-video.",
 	);
-	expect(review.wording.routing).toContain(
-		"The prompt is sent to ToAPIs for one potentially billable submission.",
-	);
+	expect(review.wording.routing).toContain("Its availability and price are unknown.");
 	expect(review.preview).toHaveProperty(
 		"client_business_id",
 		"[Siluet assigns a correlation ID at Queue]",

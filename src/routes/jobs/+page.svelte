@@ -81,8 +81,6 @@ function libraryText(job: Job) {
 			return "";
 	}
 }
-// Each provider's documented result retention, which ends automatic checks (G13e).
-const retention = { poyo: "Poyo.ai's 3-day", toapis: "ToAPIs' 30-day" };
 const walletReasons = {
 	missing: "A balance reading is missing.",
 	overlap: "Other jobs may have overlapped this attempt.",
@@ -223,15 +221,17 @@ function submit(id: string, action: Action): SubmitFunction {
 					{/each}
 				</ul>
 			{/if}
-			<!-- A copy may stay hosted whenever the edit ended without a result, even after acknowledgement. -->
-			{#if job.file?.hosted &&
+			{#if job.filePhase &&
 				(job.state === "unknown" ||
 					job.state === "rejected" ||
 					job.state === "failed" ||
 					job.state === "unsent")}
+				{@const oneFile = job.file?.slots.length === 1}
 				<p class={styles.note}>
-					An uploaded file may remain accessible. Check provider history before attaching it again.
-					A new attempt can create another copy and incur charges.
+					To try again, attach the {oneFile ? "file" : "files"} and review a new request. Queue will
+					upload {oneFile ? "it" : "them"} and can incur
+					{job.provider === "toapis" ? "upload and " : ""}{job.video ? "video" : "edit"}
+					charges.
 				</p>
 			{/if}
 			{#if job.tracking === "resting" && job.checksResumeAt}
@@ -243,12 +243,17 @@ function submit(id: string, action: Action): SubmitFunction {
 				</p>
 			{:else if job.tracking === "manual"}
 				<p class={styles.note}>
-					{job.trackingEnd === "retention"
-						? `Automatic checks stopped after ${retention[job.provider]} result retention.`
-						: job.trackingEnd === "expiry"
-							? "Automatic checks stopped at the provider's reported expiry."
-							: "Automatic tracking has ended."}
-					Refresh status to check the same task.
+					{#if job.trackingEnd === "retention"}
+						Automatic checks stopped because the provider’s result window ended.
+					{:else if job.trackingEnd === "expiry" && job.expiresAt !== null}
+						Automatic checks stopped at the provider-reported expiry
+						{@render date(job.expiresAt)}.
+					{:else}
+						Automatic checks have ended.
+					{/if}
+					{#if job.canRefresh}
+						Refresh status to check the same task.
+					{/if}
 				</p>
 			{/if}
 			<dl class={styles.billing} aria-label="Billing">
@@ -267,7 +272,7 @@ function submit(id: string, action: Action): SubmitFunction {
 						{:else}
 							Unknown. {reviewPriceReason(job.quote)}
 						{/if}
-						{#if job.filePhase}
+						{#if job.filePhase && job.provider === "toapis"}
 							<p class={styles.meta}>Upload cost unknown. Upload settlement timing is unknown.</p>
 						{/if}
 						{#if job.provider === "toapis"}
@@ -332,19 +337,14 @@ function submit(id: string, action: Action): SubmitFunction {
 					{libraryText(job)}
 				</p>
 			{/if}
-			{#if unsaved}
+			{#if unsaved && job.expiresAt !== null}
+				<p class={styles.note}>Provider result expires {@render date(job.expiresAt)}.</p>
+			{:else if job.library === "failed" && job.retryable}
 				<p class={styles.note}>
-					{#if job.expiresAt}
-						Provider result expires {@render date(job.expiresAt)}.
-					{:else if job.video && job.provider === "poyo"}
-						Poyo.ai keeps video content for three days after creation, and a file link can expire
-						after 24 hours.
-						{#if job.library === "waiting" || job.library === "saving"}
-							Siluet downloads it as soon as the job completes.
-						{/if}
-					{:else}
-						Expiry unknown. The provider keeps this result for a limited time.
-					{/if}
+					{job.provider === "poyo"
+						? "Poyo.ai documents a 3-day result window after creation."
+						: "ToAPIs documents a 30-day result window."}
+					Retry download while the result is available.
 				</p>
 			{/if}
 			{#if job.submitAfter !== null && job.submitAfter > data.now}

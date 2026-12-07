@@ -62,11 +62,12 @@ test("roles map to the media kind the estimator prices", () => {
 test("edit Review discloses the source, asset review, limits, length and charges, leaving the Save limit to Review", () => {
 	expect(editDisclosures).toHaveLength(5);
 	expect(editDisclosures[0]).toContain("complete source-clip URL, including any signed query");
-	expect(editDisclosures[0]).toContain("API call logs for 90 days by default");
+	expect(editDisclosures[0]).toContain("The link must work without cookies or extra headers.");
+	expect(editDisclosures[0]).not.toMatch(/processors|retention|API call logs/);
 	expect(editDisclosures[1]).toContain("20 minutes per round by default");
 	// Status checks continue in cycles (G13e).
 	expect(editDisclosures[1]).toContain(
-		"Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause, until ToAPIs' 30-day retention ends. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait.",
+		"Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait.",
 	);
 	expect(editDisclosures[1]).not.toContain("ten-minute");
 	expect(editDisclosures[2]).toContain("official 50 MB");
@@ -76,7 +77,7 @@ test("edit Review discloses the source, asset review, limits, length and charges
 	expect(editDisclosures[4]).toContain("pre-authorizes an estimated token deposit");
 	expect(editDisclosures[4]).toContain("usage.total_tokens");
 	expect(editAcceptance).toBe(
-		"I accept the unknown charge, sending the complete source-clip URL to ToAPIs and its processors under their access and retention terms, and Gallery Save limitations, including that a source longer than 15 seconds can be charged for an edit Gallery may not save, that a 15-second source plus its matching output accounts for 30 seconds of media handled, and the returned clip's one-second container allowance.",
+		"I agree to send the complete source-clip URL to ToAPIs. I accept the unknown charge and Gallery Save limitations, including that a source longer than 15 seconds can be charged for an edit Gallery may not save, that a 15-second source plus its matching output accounts for 30 seconds of media handled, and the returned clip's one-second container allowance.",
 	);
 	for (const text of [sourceClipHint, editAcceptance, ...editDisclosures])
 		expect(text).not.toMatch(/12.second|cannot save an edit/);

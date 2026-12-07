@@ -1,6 +1,6 @@
 // A local-file edit under G7c's published rates (the fixture equals the bundled feed): the
 // edit's quote at the offline, Review and claim estimates, the upload disclosure that follows the
-// quote's state, and the upload consent every file edit keeps. Every provider response is an
+// quote's state, and consent limited to unknown Poyo.ai edit prices. Every provider response is an
 // offline fixture; no live call is made.
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -13,6 +13,7 @@ import { createDerivedDraft, type DerivedDraft } from "../../../shared/image-stu
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow, QueueKey } from "../../../shared/media-catalog/queue-row";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { decodePoyoPricingFeed, type PoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { imageJobStore } from "../../db/image-job-store";
@@ -58,6 +59,7 @@ let directory: string;
 let installation: RuntimeInstallation;
 let files: Awaited<ReturnType<typeof createFileQueue>> | undefined;
 let stages: Awaited<ReturnType<typeof openTestStages>>;
+let uploads: number;
 let posts: unknown[];
 
 const fetch: CheckFetch = async (url, init) => {
@@ -71,7 +73,8 @@ const fetch: CheckFetch = async (url, init) => {
 };
 
 beforeEach(async () => {
-	now = Date.parse(feed.confirmedAt) + 1000;
+	now = Date.parse(feed.confirmedAt) + pricingMaxAgeMs - 60_000;
+	uploads = 0;
 	posts = [];
 	directory = await createOwnerDirectory();
 	installation = await openRuntimeInstallation(directory);
@@ -86,7 +89,6 @@ beforeEach(async () => {
 		scheduleRead: () => () => {},
 		onDelivery: () => {},
 	});
-	let uploads = 0;
 	files = await createFileQueue(
 		installation,
 		"runtime",
@@ -181,7 +183,7 @@ async function review(model: string, total: number, filePositions: readonly numb
 	return { row, reviewed, offline, click };
 }
 
-test("a MiniMax edit with 10 files and 6 URLs at 4K quotes 19.2 offline, at Review and at the claim, and keeps the upload consent", async () => {
+test("a MiniMax edit with 10 files and 6 URLs at 4K quotes 19.2 offline, at Review and at the claim, without upload consent", async () => {
 	const local = [7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 	const { row, reviewed, offline, click } = await review("minimax-h3-image", 16, local);
 	// 4K, its largest tier (G16), at 11.2 credits plus 16 references at 0.5 each.
@@ -191,45 +193,63 @@ test("a MiniMax edit with 10 files and 6 URLs at 4K quotes 19.2 offline, at Revi
 	});
 	expect(reviewed.quote).toMatchObject({ status: "known", perRequest: "19.2" });
 	expect(reviewed.editDisclosure.at(-1)).toBe(
-		"The edit estimate excludes the uploads. Upload price and settlement time are unknown. Starting again can create other copies and incur charges.",
+		"To start over, prepare the files and review a new request. The new edit can incur a charge.",
 	);
-	// Every file edit keeps its upload consent: the uploads' price stays unknown.
-	expect(reviewed.requiresConsent).toBe(true);
-	const claimed = await files?.submit(
-		scope,
-		parse(click({ acceptUnknown: true, acknowledgeD4: true }), "submit"),
-	);
+	expect(reviewed.requiresConsent).toBe(false);
+	const claimed = await files?.submit(scope, parse(click({ acknowledgeD4: true }), "submit"));
 	if (!claimed || !("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
 	const job = await imageJobStore(installation).get(claimed.jobId);
-	// The upload consent is stored as shipped.
-	expect(job).toMatchObject({ accepted_unknown: 1 });
+	expect(job).toMatchObject({ accepted_unknown: 0 });
 	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "19.2" });
 });
 
-test("a local-file Ideogram 4.6 edit at auto quotes at most its 4K price, discloses the estimate and keeps the upload consent", async () => {
+test("a local-file Ideogram 4.6 edit at auto quotes at most its 4K price, discloses the estimate without upload consent", async () => {
 	// The row preselects size auto and quality medium: at most the 4K medium cell.
 	const { reviewed, click } = await review("ideogram-v4.6-edit", 1, [1]);
 	expect(reviewed.quote).toMatchObject({ status: "maximum", perRequest: "40" });
 	expect(reviewed.editDisclosure.at(-1)).toBe(
-		"The edit estimate excludes the upload. Upload price and settlement time are unknown. Starting again can create another copy and incur charges.",
+		"To start over, prepare the file and review a new request. The new edit can incur a charge.",
 	);
-	expect(reviewed.requiresConsent).toBe(true);
-	const claimed = await files?.submit(
-		scope,
-		parse(click({ acceptUnknown: true, acknowledgeD4: true }), "submit"),
-	);
+	expect(reviewed.requiresConsent).toBe(false);
+	const claimed = await files?.submit(scope, parse(click({ acknowledgeD4: true }), "submit"));
 	if (!claimed || !("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
 	const job = await imageJobStore(installation).get(claimed.jobId);
-	expect(job).toMatchObject({ accepted_unknown: 1 });
+	expect(job).toMatchObject({ accepted_unknown: 0 });
 	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "maximum", perRequest: "40" });
 });
 
-test("a local-file flux-dev edit, whose price stays unknown, still discloses unknown edit and upload prices", async () => {
-	const { reviewed } = await review("flux-dev", 1, [1]);
+test("a local-file flux-dev edit, whose price stays unknown, requires consent to the unknown edit price", async () => {
+	const { reviewed, click } = await review("flux-dev", 1, [1]);
 	expect(reviewed.quote).toMatchObject({ status: "unknown", reason: "rate-unavailable" });
-	expect(reviewed.editDisclosure.at(-1)).toBe(
-		"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create another copy and incur charges.",
-	);
+	expect(reviewed.editDisclosure.join(" ")).not.toMatch(/upload price|retention/i);
 	expect(reviewed.requiresConsent).toBe(true);
+	const acknowledgement =
+		"requiresAcknowledgement" in reviewed && reviewed.requiresAcknowledgement
+			? { acknowledgeD4: true }
+			: {};
+	expect(await files?.submit(scope, parse(click(acknowledgement), "submit"))).toEqual({
+		error: "invalid",
+	});
+	expect(await imageJobStore(installation).list()).toEqual([]);
+	expect(uploads).toBe(0);
 	expect(posts).toEqual([]);
 });
+
+test.each([
+	["minimax-h3-image", "known"],
+	["ideogram-v4.6-edit", "maximum"],
+] as const)(
+	"an expired %s file quote needs fresh Review before any transfer",
+	async (model, status) => {
+		const { reviewed, click } = await review(model, 1, [1]);
+		expect(reviewed.quote.status).toBe(status);
+		if (reviewed.quote.status === "unknown") throw new Error("Missing priced Review.");
+		now = Date.parse(reviewed.quote.expiresAt);
+		expect(await files?.submit(scope, parse(click({ acknowledgeD4: true }), "submit"))).toEqual({
+			error: "stale",
+		});
+		expect(await imageJobStore(installation).list()).toEqual([]);
+		expect(uploads).toBe(0);
+		expect(posts).toEqual([]);
+	},
+);

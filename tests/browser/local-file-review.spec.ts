@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { expect, type Page, type Route } from "@playwright/test";
 import sharp from "sharp";
 import { cmykJpeg, markedFile } from "../fixtures/local-image";
+import { writeReviewPricing } from "../fixtures/review-pricing";
+import { toapisFeed, toapisSnapshot } from "../fixtures/toapis-feed";
 import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
@@ -34,7 +36,7 @@ async function openEdit(page: Page, origin: string) {
 		review,
 		inspect: review.getByRole("button", { name: "Review request", exact: true }),
 		queue: review.getByRole("button", { name: "Queue 1 request" }),
-		consent: review.getByRole("checkbox", { name: /unknown total cost/ }),
+		consent: review.getByRole("checkbox", { name: /unknown cost of the upload/ }),
 	};
 }
 
@@ -105,6 +107,33 @@ test("showing the tab with no change keeps an active Review and its consent", as
 		await page.waitForTimeout(300);
 		await expect(consent).toBeChecked();
 		await expect(queue).toBeEnabled();
+	});
+});
+
+test("an unpriced ToAPIs edit asks for the unknown upload and edit charges", async ({ page }) => {
+	await withEditStudio(page, "toapis", "completed", async ({ origin, cacheHome, fixtures }) => {
+		await writeReviewPricing(
+			cacheHome,
+			0,
+			undefined,
+			{},
+			toapisFeed({
+				...toapisSnapshot,
+				rates: toapisSnapshot.rates.filter(
+					(rate) => rate.model !== "doubao-seedream-5-5" || rate.tier.resolution !== "3K",
+				),
+			}),
+		);
+		const before = fixtures.requests.length;
+		const { file, inspect, consent, queue } = await openEdit(page, origin);
+		await file.setInputFiles(await markedFile("png"));
+		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
+		await inspect.press("Enter");
+		await expect(consent).toHaveAccessibleName(
+			"I accept the unknown cost of the upload and the unknown edit charge on the standard route or a fallback.",
+		);
+		await expect(queue).toBeDisabled();
+		expect(fixtures.requests).toHaveLength(before);
 	});
 });
 
@@ -448,9 +477,7 @@ test("Retry after an edit resends the earlier request and says so", async ({ pag
 		const promptBox = page.getByRole("textbox", { name: "Prompt", exact: true });
 		await promptBox.fill(`${prompt} Then add a lamp.`);
 		const retry = review.getByRole("button", { name: "Retry", exact: true });
-		await expect(retry).toHaveAccessibleDescription(
-			/Retry resends the earlier reviewed request unchanged/,
-		);
+		await expect(retry).toHaveAccessibleDescription(/Retry sends the same Queue request/);
 		// With no valid request in the composer, a Retry's lost answer is still reported.
 		await promptBox.fill("");
 		await retry.press("Enter");

@@ -32,11 +32,10 @@ const caption = $derived.by(() => {
 	</h3>
 	<p class={styles.note}>
 		{#if copy.cleaned}
-			Siluet cleans a private copy on this computer as soon as you attach the file. Cleaning makes
-			no provider calls, and your original file stays unchanged.
+			Siluet removes metadata from a separate copy on this computer when you attach the file.
 		{:else}
-			Metadata removal is off in Settings. Siluet checks this file on this computer and sends it
-			unchanged.
+			Metadata removal is off in Settings. Siluet checks the file on this computer.
+			<a href="/settings/files">Change metadata removal</a>.
 		{/if}
 	</p>
 	{#if copy.status}
@@ -62,8 +61,8 @@ const caption = $derived.by(() => {
 		</figure>
 		{#if !copy.cleaned}
 			<p class={styles.disclosure}>
-				<strong>Not cleaned.</strong> Its metadata, including any location, camera, authorship or
-				AI-source tags, reaches the provider.
+				<strong>Not cleaned.</strong> The copy keeps its metadata, including any location, camera,
+				authorship or AI-source tags.
 			</p>
 		{:else if stage.transform === "reencoded-rotation"}
 			<p class={styles.disclosure}>
