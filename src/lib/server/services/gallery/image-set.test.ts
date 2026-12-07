@@ -1,6 +1,16 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { open, readdir, rename, rm, writeFile } from "node:fs/promises";
+import * as fs from "node:fs/promises";
+import {
+	chmod,
+	type FileHandle,
+	open,
+	readdir,
+	rename,
+	rm,
+	truncate,
+	writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -215,6 +225,46 @@ test("the committed manifest preserves both bytes if the publication returns an 
 	await expectPanel(2, second);
 });
 
+test.each(["before", "after"] as const)(
+	"startup resolves cleanup when the database goes offline %s commit",
+	async (stage) => {
+		const faulty = transactionFault(stage);
+		let offline = false;
+		const interrupted: RuntimeInstallation = {
+			...faulty,
+			async use(work) {
+				if (offline) throw new Error("Database unavailable.");
+				try {
+					return await faulty.use(work);
+				} catch (error) {
+					offline = true;
+					throw error;
+				}
+			},
+		};
+		const { save, id } = await stashedPair(interrupted);
+		const paths = setPositions.map((position) => memberName(jobId, id, position));
+		await expect(save.publish()).rejects.toThrow(
+			stage === "before" ? "Commit interrupted" : "Commit acknowledgement lost",
+		);
+		await save.cleanup();
+		expect((await files()).sort()).toEqual(paths);
+
+		await install.close();
+		install = await openRuntimeInstallation(directory);
+		gallery = createGallery(install);
+		await gallery.recover();
+		if (stage === "before") {
+			expect(await files()).toEqual([]);
+			expect(await gallery.get(jobId)).toBeNull();
+		} else {
+			expect((await files()).sort()).toEqual(paths);
+			await expectPanel(1, first);
+			await expectPanel(2, second);
+		}
+	},
+);
+
 test("key replacement fences the full pair before publication", async () => {
 	const { save } = await stashedPair();
 	await providerStore(install).save("poyo", "fixture-new-key", 0, true, 1);
@@ -265,6 +315,120 @@ test("a temporary filesystem read failure leaves the saved pair available", asyn
 	await expectPanel(1, first);
 	await expectPanel(2, second);
 });
+
+test.each(["open", "lstat"] as const)(
+	"a temporary permission failure at %s leaves the saved pair available",
+	async (operation) => {
+		const { save } = await stashedPair();
+		expect(await save.publish()).toBe("saved");
+		await save.cleanup();
+		const failure = Object.assign(new Error("Temporary permission failure"), { code: "EACCES" });
+		const access = spyOn(fs, operation).mockRejectedValueOnce(failure);
+		try {
+			await expect(gallery.headImage(jobId, signal)).rejects.toThrow(
+				"Temporary permission failure",
+			);
+		} finally {
+			access.mockRestore();
+		}
+		expect((await gallery.get(jobId))?.available).toBe(true);
+		await expectPanel(1, first);
+		await expectPanel(2, second);
+	},
+);
+
+async function changeDuringMemberCheck(
+	path: string,
+	operation: "read" | "close",
+	change: () => Promise<void>,
+) {
+	const probe = await open(path);
+	const prototype = Object.getPrototypeOf(probe) as FileHandle;
+	await probe.close();
+	const original = prototype[operation];
+	return spyOn(prototype, operation).mockImplementationOnce(async function (
+		this: FileHandle,
+		...args: unknown[]
+	) {
+		await change();
+		return Reflect.apply(original, this, args);
+	});
+}
+
+test.each(["read", "close"] as const)(
+	"a metadata change at %s refuses the current read and leaves the pair available",
+	async (operation) => {
+		const { id, save } = await stashedPair();
+		expect(await save.publish()).toBe("saved");
+		await save.cleanup();
+		const path = join(directory, memberName(jobId, id, 2));
+		const change = await changeDuringMemberCheck(path, operation, async () => {
+			// Some filesystems give adjacent operations the same timestamp.
+			await Bun.sleep(20);
+			await chmod(path, 0o400);
+		});
+		try {
+			await expect(gallery.openImage(jobId, signal, 1)).rejects.toThrow(
+				"The saved image set changed during verification.",
+			);
+		} finally {
+			change.mockRestore();
+		}
+		expect((await gallery.get(jobId))?.available).toBe(true);
+		await expectPanel(1, first);
+		await expectPanel(2, second);
+	},
+);
+
+test("an early EOF during a size change leaves the saved pair available for another read", async () => {
+	const { id, save } = await stashedPair();
+	expect(await save.publish()).toBe("saved");
+	await save.cleanup();
+	const path = join(directory, memberName(jobId, id, 2));
+	const change = await changeDuringMemberCheck(path, "read", () => truncate(path, 0));
+	try {
+		await expect(gallery.openImage(jobId, signal, 1)).rejects.toThrow(
+			"The saved image set changed during verification.",
+		);
+	} finally {
+		change.mockRestore();
+	}
+	await writeFile(path, second);
+	expect((await gallery.get(jobId))?.available).toBe(true);
+	await expectPanel(1, first);
+	await expectPanel(2, second);
+});
+
+test.each([
+	["removed", (path: string) => rm(path)],
+	[
+		"replaced",
+		async (path: string) => {
+			const replacement = join(directory, "replacement");
+			await writeFile(replacement, Buffer.alloc(second.length));
+			await rename(replacement, path);
+		},
+	],
+	["resized", (path: string) => truncate(path, second.length - 1)],
+] as const)(
+	"a panel %s before the final path check makes the whole pair unavailable",
+	async (_operation, invalidate) => {
+		const { id, save } = await stashedPair();
+		expect(await save.publish()).toBe("saved");
+		await save.cleanup();
+		const path = join(directory, memberName(jobId, id, 2));
+		const change = await changeDuringMemberCheck(path, "close", () => invalidate(path));
+		try {
+			expect(await gallery.openImage(jobId, signal, 1)).toBeNull();
+		} finally {
+			change.mockRestore();
+		}
+		expect(
+			await install.use((db) => db.get(sql`SELECT state FROM gallery_image WHERE job_id=${jobId}`)),
+		).toEqual({ state: "unavailable" });
+		expect(await gallery.openImage(jobId, signal, 2)).toBeNull();
+	},
+);
 
 test("a socket replacing a saved panel invalidates the pair on the first private read", async () => {
 	const { id, save } = await stashedPair();

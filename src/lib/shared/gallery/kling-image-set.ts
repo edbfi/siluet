@@ -23,6 +23,9 @@ export function isKlingSet(key: {
 export const klingSetOptions = { enable_sequential: true, resolution: "2K", size: "1:1" } as const;
 export const klingSetRate = "kling-4.0-image:sequential-image-set";
 
+/** Published Kling conversion: https://poyo.ai/hub/kling-4-0-image-api-pricing */
+export const klingCreditsPerUsd = 200;
+
 export const klingSetSave = {
 	version: 1,
 	kind: "ordered-png-pair",

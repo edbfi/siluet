@@ -90,14 +90,11 @@ export function imageSetAttempt(
 	};
 }
 
-function unavailableMember(error: unknown) {
+function invalidMemberPath(error: unknown) {
 	return (
 		error instanceof Error &&
 		"code" in error &&
-		(error.code === "ENOENT" ||
-			error.code === "ELOOP" ||
-			error.code === "EACCES" ||
-			error.code === "EISDIR")
+		(error.code === "ENOENT" || error.code === "ELOOP" || error.code === "EISDIR")
 	);
 }
 
@@ -105,7 +102,7 @@ async function memberStat(path: string) {
 	try {
 		return await lstat(path, { bigint: true });
 	} catch (error) {
-		if (unavailableMember(error)) return null;
+		if (invalidMemberPath(error)) return null;
 		throw error;
 	}
 }
@@ -126,7 +123,8 @@ export async function checkMember(
 			if (!before.isFile() || before.size !== BigInt(member.size)) return null;
 			const bytes = retain ? Buffer.allocUnsafe(member.size) : Buffer.allocUnsafe(65_536);
 			const digest = createHash("sha256");
-			for (let offset = 0; offset < member.size; ) {
+			let offset = 0;
+			while (offset < member.size) {
 				signal?.throwIfAborted();
 				const start = retain ? offset : 0;
 				const { bytesRead } = await file.read(
@@ -135,37 +133,37 @@ export async function checkMember(
 					Math.min(65_536, member.size - offset),
 					offset,
 				);
-				if (!bytesRead) return null;
+				if (!bytesRead) break;
 				digest.update(bytes.subarray(start, start + bytesRead));
 				offset += bytesRead;
 			}
 			const after = await file.stat({ bigint: true });
-			if (
-				before.ctimeNs !== after.ctimeNs ||
-				before.size !== after.size ||
-				digest.digest("hex") !== member.digest
-			)
-				return null;
+			if (before.ctimeNs !== after.ctimeNs || before.size !== after.size)
+				throw new Error("The saved image set changed during verification.");
+			if (offset !== member.size || digest.digest("hex") !== member.digest) return null;
 			return {
 				bytes: retain ? bytes : null,
 				unchanged: async () => {
 					const current = await memberStat(path);
-					if (!current?.isFile()) return false;
-					return (
-						current.dev === after.dev &&
-						current.ino === after.ino &&
-						current.ctimeNs === after.ctimeNs &&
-						current.size === after.size
-					);
+					if (
+						!current?.isFile() ||
+						current.dev !== after.dev ||
+						current.ino !== after.ino ||
+						current.size !== after.size
+					)
+						return false;
+					if (current.ctimeNs !== after.ctimeNs)
+						throw new Error("The saved image set changed during verification.");
+					return true;
 				},
 			};
 		} finally {
 			await file.close();
 		}
 	} catch (error) {
-		// A missing file, symlink or unreadable local replacement makes the manifest unavailable.
+		// Only a confirmed missing or invalid file makes the manifest unavailable.
 		signal?.throwIfAborted();
-		if (unavailableMember(error)) return null;
+		if (invalidMemberPath(error)) return null;
 		// Some special files, including sockets, refuse open before the descriptor can be checked.
 		if (error instanceof Error && "code" in error && !(await memberStat(path))?.isFile())
 			return null;

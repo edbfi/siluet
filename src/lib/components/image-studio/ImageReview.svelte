@@ -1,6 +1,7 @@
 <script lang="ts">
 import { Tabs } from "@ark-ui/svelte/tabs";
 import { onDestroy, tick } from "svelte";
+import { klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
 import {
 	type DerivedDraft,
 	referenceFileByteLimit,
@@ -1002,7 +1003,10 @@ $effect(() => {
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
 							{#if entry?.key.operation === "sequential-image-set"}
-								<p>Estimated ${(Number(quote.perRequest) / 200).toFixed(2)} USD for both panels.</p>
+								<p>
+									Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
+									both panels.
+								</p>
 							{/if}
 							{#if quote.unit === "toapis_credit"}
 								<p>

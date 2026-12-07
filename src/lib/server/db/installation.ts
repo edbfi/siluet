@@ -23,6 +23,8 @@ const storageError = () =>
 
 const oldSchemaMessage =
 	"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.";
+const markerModeMessage =
+	"The installation marker must be private. In the data directory, run chmod 600 installation.id, then try again.";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const inspect = (path: string) =>
 	lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -37,10 +39,10 @@ async function markerText(path: string) {
 		!info.isFile() ||
 		info.uid !== process.getuid?.() ||
 		info.nlink !== 1 ||
-		info.mode & 0o077 ||
 		(info.size !== 36 && info.size !== 39)
 	)
 		throw storageError();
+	if (info.mode & 0o077) throw new DirectoryPolicyError(markerModeMessage);
 	const file = await open(
 		path,
 		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | (constants.O_NOATIME ?? 0),

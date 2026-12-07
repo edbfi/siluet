@@ -181,7 +181,13 @@ export function galleryStorage(installation: Installation) {
 			if (index === position)
 				selected = { mime: member.mime, size: member.size, bytes: file.bytes };
 		}
-		for (const check of unchanged) if (!(await check())) selected = undefined;
+		if (selected) {
+			for (const check of unchanged) {
+				if (await check()) continue;
+				selected = undefined;
+				break;
+			}
+		}
 		signal?.throwIfAborted();
 		if (!selected) await sets.unavailable(row.job_id, attempt);
 		// Remove or replacement may have committed while file I/O was outside the connection.
@@ -421,7 +427,7 @@ export function galleryStorage(installation: Installation) {
 			const bytes = row && (await checkedImage(row, signal));
 			return row && bytes ? { mime: row.mime as ImageInfo["mime"], bytes } : null;
 		},
-		/** A saved image's type and size from its row and file metadata, never its bytes. */
+		/** A saved image's type and size. For an image set, verify both members without retaining bytes. */
 		async headImage(
 			id: string,
 			withReadSlot: (work: () => ReturnType<typeof checkedSet>) => ReturnType<typeof checkedSet>,

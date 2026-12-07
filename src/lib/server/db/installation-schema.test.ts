@@ -1,7 +1,19 @@
 import { expect, spyOn, test } from "bun:test";
 import { constants } from "node:fs";
 import * as fs from "node:fs/promises";
-import { chmod, lstat, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	link,
+	lstat,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	symlink,
+	utimes,
+	writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import * as turso from "@tursodatabase/database";
 import { connect } from "@tursodatabase/database";
@@ -178,6 +190,100 @@ for (const [label, marker] of [
 	});
 }
 
+test("loose marker permissions give a chmod hint without modifying storage", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		const installation = await openInstallation(directory);
+		await installation.close();
+		const marker = join(await realpath(directory), "installation.id");
+		await chmod(marker, 0o644);
+		using open = spyOn(fs, "open");
+		using lock = spyOn(recoveryLock, "acquireRecoveryLock");
+		for (const mode of ["startup", "recovery"] as const)
+			await expect(openInstallation(directory, mode)).rejects.toThrow(
+				"In the data directory, run chmod 600 installation.id, then try again.",
+			);
+		expect(open.mock.calls.map(([path]) => path)).not.toContain(marker);
+		expect(lock).toHaveBeenCalledTimes(0);
+		expect((await lstat(marker)).mode & 0o777).toBe(0o644);
+		await chmod(marker, 0o600);
+		const reopened = await openInstallation(directory);
+		try {
+			expect(reopened.id).toBe(installation.id);
+		} finally {
+			await reopened.close();
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("a truncated marker with loose permissions gets the generic storage refusal", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		const installation = await openInstallation(directory);
+		await installation.close();
+		const marker = join(directory, "installation.id");
+		await writeFile(marker, "v2\n");
+		await chmod(marker, 0o644);
+		await expect(openInstallation(directory)).rejects.toThrow(
+			"Studio storage could not be verified.",
+		);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test.each(["hard link", "symbolic link", "foreign owner"] as const)(
+	"startup and recovery reject a marker with %s before opening it or locking storage",
+	async (violation) => {
+		const directory = await createOwnerDirectory();
+		try {
+			const installation = await openInstallation(directory);
+			await installation.close();
+			const marker = join(await realpath(directory), "installation.id");
+			// Use the marker's length so the symlink is rejected for its type.
+			const targetName = "marker-target".padEnd(39, "-");
+			const target = join(directory, targetName);
+			const stat = fs.lstat;
+			using statSpy = spyOn(fs, "lstat");
+			if (violation === "hard link") {
+				await link(marker, target);
+				await chmod(marker, 0o644);
+			}
+			if (violation === "symbolic link") {
+				await rename(marker, target);
+				await symlink(targetName, marker);
+			}
+			if (violation === "foreign owner") {
+				await chmod(marker, 0o644);
+				statSpy.mockImplementation(
+					new Proxy<typeof stat>(stat, {
+						async apply(actual, _receiver, args: Parameters<typeof stat>) {
+							const info = await actual(...args);
+							if (args[0] === marker) {
+								const uid = typeof info.uid === "bigint" ? info.uid + 1n : info.uid + 1;
+								Object.defineProperty(info, "uid", { value: uid });
+							}
+							return info;
+						},
+					}),
+				);
+			}
+			using open = spyOn(fs, "open");
+			using lock = spyOn(recoveryLock, "acquireRecoveryLock");
+			for (const mode of ["startup", "recovery"] as const)
+				await expect(openInstallation(directory, mode)).rejects.toThrow(
+					"Studio storage could not be verified.",
+				);
+			expect(open.mock.calls.map(([path]) => path)).not.toContain(marker);
+			expect(lock).toHaveBeenCalledTimes(0);
+		} finally {
+			await rm(directory, { recursive: true, force: true });
+		}
+	},
+);
+
 for (const [label, statement] of [
 	["extra table", "CREATE TABLE schema_extra (id INTEGER PRIMARY KEY)"],
 	["dropped index", "DROP INDEX video_business_id"],
@@ -322,6 +428,58 @@ test("startup recognizes a held initialization lock after the v2 marker is publi
 		} finally {
 			stillPublishing.close();
 		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("failure to publish the complete marker removes the temporary file and keeps setup closed", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		const marker = join(await realpath(directory), "installation.id");
+		let staged = "";
+		using publish = spyOn(fs, "rename").mockImplementationOnce(async (source) => {
+			staged = await readFile(source, "utf8");
+			throw new Error("Marker rename failed");
+		});
+		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
+		expect(staged).toStartWith("v2\n");
+		const temporary = `${marker}.${staged.slice(3)}.tmp`;
+		expect(publish.mock.calls).toEqual([[temporary, marker]]);
+		await expect(lstat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
+		await expect(lstat(marker)).rejects.toMatchObject({ code: "ENOENT" });
+		expect((await lstat(join(directory, "studio.db"))).size).toBeGreaterThan(0);
+		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("a marker changed after the first layout check keeps the database closed", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		const installation = await openInstallation(directory);
+		await installation.close();
+		const marker = join(directory, "installation.id");
+		const changed = `v2\n${crypto.randomUUID()}`;
+		const acquire = recoveryLock.acquireRecoveryLock;
+		using lock = spyOn(recoveryLock, "acquireRecoveryLock").mockImplementationOnce(
+			async (...args) => {
+				const acquired = await acquire(...args);
+				try {
+					await writeFile(marker, changed);
+					return acquired;
+				} catch (error) {
+					acquired.close();
+					throw error;
+				}
+			},
+		);
+		using open = spyOn(turso, "connect");
+		await expect(openInstallation(directory)).rejects.toThrow("Studio installation is in use.");
+		expect(lock).toHaveBeenCalledTimes(1);
+		expect(open).toHaveBeenCalledTimes(0);
+		expect(await readFile(marker, "utf8")).toBe(changed);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
