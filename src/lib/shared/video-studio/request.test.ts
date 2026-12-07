@@ -48,9 +48,6 @@ test("H3 golden default body", () => {
 
 const savesUpTo = (seconds: number) =>
 	`Gallery saves complete H.264/AAC MP4 files up to ${seconds} seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.`;
-const editSavesUpTo30 =
-	"Gallery saves complete H.264/AAC MP4 files up to 30 seconds, the upstream model's documented maximum for this mode, unverified on this route, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.";
-
 test("each released mode states its own limit", () => {
 	const seedance = { ...videoDefaults, prompt: "Drift" };
 	const frames = [
@@ -78,7 +75,7 @@ test("each released mode states its own limit", () => {
 		modes.map(([operation, draft]) =>
 			parseVideo({ ...raw, operationKey: operation.key, draft })?.disclosures.at(-1),
 		),
-	).toEqual([savesUpTo(30), savesUpTo(30), savesUpTo(30), editSavesUpTo30, savesUpTo(15)]);
+	).toEqual([savesUpTo(30), savesUpTo(30), savesUpTo(30), savesUpTo(15), savesUpTo(15)]);
 });
 
 test("Review picks an operation's disclosures by its mode, not its role count", () => {
@@ -86,7 +83,7 @@ test("Review picks an operation's disclosures by its mode, not its role count", 
 	expect(animate.roles).toHaveLength(seedanceEditOperation.roles.length);
 	expect(videoReviewDisclosures(seedanceEditOperation)).toEqual([
 		...editDisclosures,
-		editSavesUpTo30,
+		savesUpTo(15),
 	]);
 	expect(videoReviewDisclosures(animate)).toEqual([...keyframeDisclosures, savesUpTo(30)]);
 	expect(videoReviewDisclosures(seedanceOperation).slice(0, -1)).toEqual([...videoDisclosures]);
@@ -314,7 +311,7 @@ describe("Seedance source-video edit", () => {
 			}),
 		);
 		expect(input?.options).toEqual(options);
-		expect(input?.disclosures).toEqual([...editDisclosures, editSavesUpTo30]);
+		expect(input?.disclosures).toEqual([...editDisclosures, savesUpTo(15)]);
 		expect(input?.body).not.toHaveProperty("image_with_roles");
 		const low = parseVideo({
 			...edit,

@@ -115,13 +115,12 @@ export const seedanceKeyframeOperations = [
 		"last_frame",
 	]),
 ] as const;
-// An edit's length follows its source; ToAPIs caps neither the source nor the output. Upstream caps it at 30 s, unverified on
-// this route (2026-11-24). https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5/generation:
-// "Editing accepts only -1, and the output length matches the input video."
-// https://toapis.com/model-guide/seedance-2-5: "Generate, edit, and extend up to 30-second videos."
-// https://ai.byteplus.com/ark/region:ap-southeast-1/docs/seedance-2-5 (video duration): "The input
-// video to be edited must be [4, 30] seconds long."
-const seedanceEditSave = { seconds: 30, basis: "upstream" } as SaveLimit | null;
+// The edit source uses ToAPIs' `video_with_roles` field, documented at 2–15 s per clip. The
+// upstream BytePlus edit guide says 4–30 s and ToAPIs' model guide says up to 30 s, so Review
+// discloses the conflict. New measured local inputs use the conservative 4–15 s intersection.
+// Public URLs remain unmeasured. Editing follows the source, so Gallery's new-job Save limit is
+// 15 s with the existing one-second container allowance. (2026-12-06.)
+const seedanceEditSave = { seconds: 15, basis: "provider" } as SaveLimit | null;
 export const seedanceEditOperation = {
 	...seedanceMediaEntry("video-edit", "edit", "Edit video", ["reference_video"]),
 	save: seedanceEditSave,

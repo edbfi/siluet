@@ -193,7 +193,7 @@ const mediaRejections: Record<MediaKind, string> = {
 	frame:
 		"ToAPIs refused a frame before creating a task. Check that each URL is publicly reachable, points to a readable still image within 30 MB, and has no credentials.",
 	source:
-		"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable video within 100 MiB and has no credentials.",
+		"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials.",
 	reference:
 		"The provider refused a reference image before creating a task. Check that each URL is public and readable.",
 	"mini-image":

@@ -39,6 +39,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			interpret(200, { ...good, data: { ...data, expires_at } }, file);
 		const instant = Date.UTC(2099, 2, 4, 12, 0, 0, 123);
 		const fractional = "2099-03-04T12:00:00.123456";
+		const zonedFractional = "2099-03-04T12:00:00.123456Z";
 		const originalNow = Date.now;
 		try {
 			Date.now = () => instant;
@@ -52,6 +53,17 @@ for (const provider of ["poyo", "toapis"] as const) {
 			expect(suffixlessReceipt(fractional)).toEqual(
 				poyo ? { kind: "stored", reason: "expired-link" } : { kind: "ready", url },
 			);
+			Date.now = () => instant;
+			expect(suffixlessReceipt(zonedFractional)).toEqual({
+				kind: "ready",
+				url,
+				expiresAt: instant + 1,
+			});
+			Date.now = () => instant + 1;
+			expect(suffixlessReceipt(zonedFractional)).toEqual({
+				kind: "stored",
+				reason: "expired-link",
+			});
 		} finally {
 			Date.now = originalNow;
 		}

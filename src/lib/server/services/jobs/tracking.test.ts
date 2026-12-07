@@ -1754,8 +1754,7 @@ const editTarget = () => {
 	return { provider: "toapis", body: input.body, business: editBusiness } as const;
 };
 // Queue stores the edit operation's Save limit with the job.
-async function insertEdit(id = "edit") {
-	const saveSeconds = seedanceEditOperation.save?.seconds ?? null;
+async function insertEdit(id = "edit", saveSeconds = seedanceEditOperation.save?.seconds ?? null) {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job (id,binding,provider,revision,quote,state,created_at,model,operation,poll_deadline,business_id,video_terms,save_seconds)
 			VALUES (${id},'binding','toapis',1,${JSON.stringify(quote)},'submitting',${now},'seedance-2-5',
@@ -1779,7 +1778,10 @@ const completedEdit = (expiresAt = Math.floor(now / 1000) + 86_400) => ({
 });
 
 /** One queued edit, with its POSTs, status reads and a saver over `transfer`. */
-async function trackEdit(transfer: (path: string) => Promise<Buffer | null>) {
+async function trackEdit(
+	transfer: (path: string) => Promise<Buffer | null>,
+	saveSeconds = seedanceEditOperation.save?.seconds ?? null,
+) {
 	const posts: unknown[] = [];
 	const reads: string[] = [];
 	const transfers: string[] = [];
@@ -1796,7 +1798,7 @@ async function trackEdit(transfer: (path: string) => Promise<Buffer | null>) {
 		},
 		(id, delivery) => saver?.deliver(id, delivery),
 	);
-	await insertEdit();
+	await insertEdit("edit", saveSeconds);
 	await jobs.dispatchVideo("edit", credential, editTarget());
 	saver = createAutoSave(installation, {
 		readForSave: jobs.readForSave,
@@ -1898,7 +1900,7 @@ test("edit asset review outlasts automatic tracking; Refresh saves it and Retry 
 	await editRows();
 });
 
-test("a 15-second edit saves within the edit's 30-second limit with no new POST", async () => {
+test("a 15-second edit saves within the new 15-second limit with no new POST", async () => {
 	const sample = retimeClip(h264Aac(), 15, 2);
 	const edit = await trackEdit(async () => sample);
 	try {
@@ -1919,8 +1921,8 @@ test("a 15-second edit saves within the edit's 30-second limit with no new POST"
 	await editRows();
 });
 
-test("a 31.1-second edit is held outside the Gallery profile with no retry, Gallery entry or new POST", async () => {
-	const edit = await trackEdit(async () => retimeClip(h264Aac(), 311, 20));
+test("a 16.1-second edit is held outside the new Gallery profile with no retry, Gallery entry or new POST", async () => {
+	const edit = await trackEdit(async () => retimeClip(h264Aac(), 161, 20));
 	try {
 		edit.saver.start();
 		await edit.complete(completedEdit());
@@ -1937,6 +1939,27 @@ test("a 31.1-second edit is held outside the Gallery profile with no retry, Gall
 	expect(edit.transfers).toEqual([signedUrl]);
 	expect(edit.posts).toHaveLength(1);
 	expect(await createGallery(installation).openVideo("edit")).toBeFalsy();
+	await editRows();
+});
+
+test("an already-claimed edit keeps its stored 30-second limit after the policy revision", async () => {
+	const sample = retimeClip(h264Aac(), 10);
+	const edit = await trackEdit(async () => sample, 30);
+	try {
+		edit.saver.start();
+		await edit.complete(completedEdit());
+		expect(await latest("edit")).toMatchObject({ state: "completed", library: "saved" });
+	} finally {
+		await edit.saver.close();
+	}
+	expect(edit.transfers).toEqual([signedUrl]);
+	expect(edit.posts).toHaveLength(1);
+	const video = await createGallery(installation).openVideo("edit");
+	try {
+		expect(await video?.handle.readFile()).toEqual(sample);
+	} finally {
+		await video?.handle.close();
+	}
 	await editRows();
 });
 
@@ -1979,7 +2002,7 @@ test("a confirmed invalid_private_assets refusal names the source clip and sends
 	expect(await latest("edit")).toMatchObject({
 		state: "rejected",
 		message:
-			"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable video within 100 MiB and has no credentials.",
+			"ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials.",
 	});
 	expect(posts).toBe(1);
 	await editRows();

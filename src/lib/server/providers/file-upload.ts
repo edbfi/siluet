@@ -30,7 +30,7 @@ function expiry(value: unknown, suffixlessUtc: boolean) {
 	)
 		return undefined;
 	// Date.parse truncates sub-millisecond digits, so round up and never refuse before true expiry.
-	return !zone && /[1-9]/.test(fraction.slice(3)) ? time + 1 : time;
+	return /[1-9]/.test(fraction.slice(3)) ? time + 1 : time;
 }
 export function storedUpload(
 	id: unknown,
