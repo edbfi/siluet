@@ -1,5 +1,5 @@
 import { rm } from "node:fs/promises";
-import { expect, type Page } from "@playwright/test";
+import { request as apiRequest, expect, type Page } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startStudio } from "./built-studio";
 import { claimOwner, ownerRequest } from "./owner-session";
@@ -17,33 +17,32 @@ function watch(page: Page) {
 }
 
 for (const client of ["Jobs", "ownerRequest"]) {
-	test(`${client} retries a lost resume challenge after restart and signs once`, async ({
-		page,
-	}) => {
+	test(`${client} retries a lost resume challenge and signs once`, async ({ context, page }) => {
 		const directory = await createOwnerDirectory();
-		let server = await startStudio(directory);
+		const server = await startStudio(directory);
 		try {
 			await claimOwner(page, server, crypto.randomUUID());
-			const { origin, port } = server.origin;
-			await server.stop();
-			server = await startStudio(directory, port);
+			// A fresh Jobs tab must bind the stored key. Keep the listener running so the test
+			// controls when the challenge fails.
+			const target = client === "Jobs" ? await context.newPage() : page;
+			const { origin } = server.origin;
 
 			const requests: string[] = [];
-			await page.route("**/owner/challenge", (route) => {
+			await target.route("**/owner/challenge", (route) => {
 				if (route.request().postDataJSON().purpose !== "resume") return route.fallback();
 				requests.push("/owner/challenge");
 				return requests.length === 1 ? route.abort() : route.continue();
 			});
-			page.on("request", (request) => {
+			target.on("request", (request) => {
 				if (new URL(request.url()).pathname === "/owner/resume") requests.push("/owner/resume");
 			});
 			const expected = ["/owner/challenge", "/owner/challenge", "/owner/resume"];
 			if (client === "Jobs") {
-				await page.goto(`${origin}/jobs`);
+				await target.goto(`${origin}/jobs`);
 				await expect.poll(() => requests).toEqual(expected);
-				await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
+				await expect(target.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
 			} else {
-				const response = await ownerRequest(page).get(`${origin}/jobs/__data.json`);
+				const response = await ownerRequest(target).get(`${origin}/jobs/__data.json`);
 				expect(response.status()).toBe(200);
 			}
 			expect(requests).toEqual(expected);
@@ -77,16 +76,41 @@ test("restarts between challenge, resume and resend recover as the session table
 		// Between challenge and resume: the resume's nonce is gone (403); the tab takes a fresh
 		// challenge and resumes once.
 		let first = true;
+		let expiredNonce: string | undefined;
+		let expiredNonceRequests = 0;
+		let expiredNonceReply = "";
+		await page.route("**/owner/resume", async (route) => {
+			if (!expiredNonce || route.request().postDataJSON()?.nonce !== expiredNonce)
+				return route.fallback();
+
+			// Give the deliberately expired nonce a fresh connection to the restarted server.
+			expiredNonceRequests++;
+			const connection = await apiRequest.newContext();
+			try {
+				const response = await connection.fetch(route.request(), {
+					maxRedirects: 0,
+					maxRetries: 0,
+				});
+				expiredNonceReply = await response.text();
+				await route.fulfill({ response });
+			} finally {
+				await connection.dispose();
+			}
+		});
 		await page.route("**/owner/challenge", async (route) => {
 			if (!first) return route.fallback();
 			first = false;
 			const response = await route.fetch();
+			expiredNonce = (await response.json()).nonce;
 			await restart();
 			await route.fulfill({ response });
 		});
 		await page.goto(`${origin}/jobs`);
 		await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible(restarted);
 		await page.unroute("**/owner/challenge");
+		await page.unroute("**/owner/resume");
+		expect(expiredNonceRequests).toBe(1);
+		expect(JSON.parse(expiredNonceReply)).toMatchObject({ reason: "invalid-signature" });
 		expect(seen.filter((entry) => entry.startsWith("/owner/resume"))).toEqual([
 			"/owner/resume 403",
 			"/owner/resume 200",
