@@ -208,6 +208,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 			await expect(review.getByText(/\[hosted upload URL\]/)).toBeVisible();
 			await review.getByRole("tab", { name: "Review", exact: true }).press("Enter");
 			if (provider === "toapis") await consent.press("Space");
+			await expect(queue).toBeEnabled();
 			await queue.press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);
 			await expect.poll(() => fixtures.submissions.length, { timeout: 20_000 }).toBe(1);
