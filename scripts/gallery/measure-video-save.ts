@@ -10,6 +10,9 @@ import {
 } from "../../tests/fixtures/video/h3-max-widescreen";
 
 const MiB = 1024 * 1024;
+// D6, PR #134 run 47816653188 (Bun 1.4.5). Linux arm64 peaked at 67 MiB and
+// macOS arm64 at 30 MiB. Round 1.5 times the higher peak up to a 32 MiB increment.
+const budgetMiB = 128;
 const prefix = "GALLERY-VIDEO-BUDGET ";
 const peak = () => process.resourceUsage().maxRSS;
 
@@ -88,11 +91,17 @@ async function measure(path: string, unit: 1 | 1024) {
 			video.tracks[1].samples !== 705
 		)
 			throw new Error("Unexpected verified video dimensions, duration or sample counts.");
+		const peakMiB = Math.ceil(after / MiB);
+		if (peakMiB > budgetMiB)
+			throw new Error(
+				`H3 Max widescreen Save reached ${peakMiB} MiB RSS, above the ${budgetMiB} MiB ceiling.`,
+			);
 		return {
 			runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
 			fixture: { ...transfer, moovBytes, video },
 			maxRSS: { unit, before, downloadPeak, after },
-			peakMiB: Math.ceil(after / MiB),
+			peakMiB,
+			budgetMiB,
 			stagesMs: {
 				download: Math.round(downloadEnd - start),
 				verify: Math.round(verifyEnd - downloadEnd),

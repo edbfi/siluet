@@ -658,7 +658,10 @@ export async function createFileQueue(
 			replay,
 			termsNow: () => null,
 			key: live.key,
-			contract: videoJobContract(row.key, row.contract, roles, sharedFrames(live)),
+			contract: videoJobContract(row.key, row.contract, {
+				frames: roles,
+				shared: sharedFrames(live),
+			}),
 			send: frameSend(live, row, resolved.schemas, body),
 			claimed: live.handles,
 			uploads: live.uploads.map(({ position }) => position),

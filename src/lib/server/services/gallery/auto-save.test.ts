@@ -1340,10 +1340,7 @@ test.each([
 		let contract: string | null = videoJobContract(
 			variant === "wrong-key" ? { ...key, model: "h3-max-turbo" } : key,
 			null,
-			undefined,
-			undefined,
-			undefined,
-			allowance,
+			{ frameAllowance: allowance },
 		);
 		if (variant === "absent") contract = null;
 		if (variant === "malformed")

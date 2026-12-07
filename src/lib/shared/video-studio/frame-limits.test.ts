@@ -2,9 +2,20 @@ import { describe, expect, test } from "bun:test";
 import {
 	areaLimit,
 	edgeLimit,
+	h3MaxWidescreenAllowance,
+	pictureFits,
 	videoByteLimit as serverVideoByteLimit,
 } from "../../server/services/video-media/limits";
 import { fitsLabelFrame, labelFrameLimits, videoByteLimit } from "./frame-limits";
+
+import { cellVerdict } from "./frames";
+
+test("Gallery accepts the widescreen frame offered by H3 Max text Review", () => {
+	const cell = cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: "21:9" });
+	if (cell.state !== "offered") throw new Error("Missing H3 Max widescreen frame");
+	expect(pictureFits(cell.frame.width, cell.frame.height, h3MaxWidescreenAllowance)).toBe(true);
+	expect(pictureFits(cell.frame.width, cell.frame.height, undefined)).toBe(false);
+});
 
 describe("frame caps stay at D6 until G14", () => {
 	test("one constant holds 1,920 px per edge and 2,073,600 px, inclusive", () => {

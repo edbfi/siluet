@@ -257,14 +257,7 @@ export async function createVideoQueue(
 						// No blocker means the operation has a valid Save limit; the job keeps it.
 						const save = input.operation.save?.seconds ?? null;
 						const contract = termsNow.allowance
-							? videoJobContract(
-									input.operation.key,
-									null,
-									undefined,
-									undefined,
-									undefined,
-									termsNow.allowance,
-								)
+							? videoJobContract(input.operation.key, null, { frameAllowance: termsNow.allowance })
 							: null;
 						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
 					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);

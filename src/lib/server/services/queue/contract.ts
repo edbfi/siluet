@@ -107,10 +107,17 @@ export function contractSources(contract: string | null, total: number | null) {
 export function videoJobContract(
 	operationKey: OperationKey,
 	rowDigest: string | null,
-	frames?: readonly FrameRole[],
-	shared?: Readonly<Record<string, number>>,
-	references?: number,
-	frameAllowance?: FrameAllowance,
+	{
+		frames,
+		shared,
+		references,
+		frameAllowance,
+	}: {
+		frames?: readonly FrameRole[];
+		shared?: Readonly<Record<string, number>>;
+		references?: number;
+		frameAllowance?: FrameAllowance;
+	} = {},
 ) {
 	return JSON.stringify({
 		v: 1,
