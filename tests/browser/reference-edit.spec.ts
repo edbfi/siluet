@@ -648,6 +648,8 @@ for (const [provider, outcome, state, message] of [
 				await expect(page.getByText(/No saved media yet/)).toBeVisible();
 				await assertPrivate();
 				await restart();
+				await page.goto(`${origin}/sign-in`);
+				ownerRequest(page).reset();
 				const replay = await post("/image/queue", click);
 				expect(replay.status()).toBe(200);
 				expect(await replay.json()).toEqual(accepted);
