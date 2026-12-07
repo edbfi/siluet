@@ -9,6 +9,12 @@
 		"support": "inventory"
 	},
 	"supportProfiles": {
+		"toapis-mini-text-scalars": {
+			"addedSinceBaseline": true,
+			"review": "optional integer seed and boolean watermark, a no-video-input token rate and Gallery limits",
+			"queue": "one signed text-to-video generation under its business ID, with unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-image-references": {
 			"addedSinceBaseline": true,
 			"review": "one to nine HTTPS image links, their order caveat, token rate and Gallery limits",
@@ -3675,6 +3681,7 @@
 						"multimodal-reference-to-video"
 					],
 					"support": {
+						"text-to-video": "toapis-mini-text-scalars",
 						"image-reference-to-video": "toapis-mini-image-references",
 						"video-reference-to-video": "toapis-mini-video-reference"
 					},

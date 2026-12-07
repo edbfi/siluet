@@ -550,6 +550,7 @@ type DerivedWording = {
 	access: string;
 	framing: string | null;
 	references: string[] | null;
+	scalarOptions?: string[];
 	price: string | null;
 	acceptance?: string;
 	evidence?: { url: string; date: string };
@@ -575,6 +576,7 @@ function shown(
 		access,
 		framing,
 		references,
+		scalarOptions,
 		price,
 		acceptance,
 		evidence,
@@ -599,6 +601,7 @@ function shown(
 			...rest,
 			framing,
 			...(references ?? []),
+			...(scalarOptions ?? []),
 			...uploads,
 			save,
 			output,

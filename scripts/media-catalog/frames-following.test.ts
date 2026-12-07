@@ -168,13 +168,14 @@ describe("T5: the input-following rows without a ratio", () => {
 		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
-		// removes one pending item.
+		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
+		// duration, with Auto held (−2 net).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2);
+		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
 	});
 });
 
@@ -326,13 +327,14 @@ describe("T6: the input-following rows with a ratio", () => {
 		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
-		// removes one pending item.
+		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
+		// duration, with Auto held (−2 net).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2);
+		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
 	});
 });
 
@@ -462,12 +464,13 @@ describe("T7: the explicit-ratio rows", () => {
 		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
-		// removes one pending item.
+		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
+		// duration, with Auto held (−2 net).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2);
+		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
 	});
 });

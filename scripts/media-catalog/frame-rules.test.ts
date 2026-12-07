@@ -588,10 +588,11 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// operation (−1) and records seven uncovered items (+7). G11b adds 12 for two frame keys.
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
-		// removes one pending item.
+		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
+		// duration, with Auto held (−2 net).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
-		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2);
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

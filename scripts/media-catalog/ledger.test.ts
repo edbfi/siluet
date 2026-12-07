@@ -272,10 +272,10 @@ test.each(providers)(
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
 			// verified for image references.
-			review: provider === "poyo" ? 14 : 10,
-			queue: provider === "poyo" ? 14 : 10,
-			partialOptions: provider === "poyo" ? 14 : 10,
-			addedSinceBaseline: provider === "poyo" ? 12 : 8,
+			review: provider === "poyo" ? 14 : 11,
+			queue: provider === "poyo" ? 14 : 11,
+			partialOptions: provider === "poyo" ? 14 : 11,
+			addedSinceBaseline: provider === "poyo" ? 12 : 9,
 		});
 	},
 );

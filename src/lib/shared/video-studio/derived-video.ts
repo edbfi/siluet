@@ -6,7 +6,12 @@
 import { fieldLabel } from "../image-studio/derived";
 import { combinationApplies, refusedBy } from "../media-catalog/combination";
 import { nearestTier, tierField, verifiedRatio } from "../media-catalog/largest-output";
-import type { QueueField, VideoQueueOperation } from "../media-catalog/queue-row";
+import {
+	type QueueField,
+	type QueueKey,
+	sameQueueKey,
+	type VideoQueueOperation,
+} from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
@@ -26,6 +31,15 @@ import {
 	seedanceReferenceProblem,
 	seedanceVideoReferenceCountError,
 } from "./seedance-references";
+
+const miniTextKey = {
+	provider: "toapis",
+	model: "seedance-2-mini",
+	route: "POST /v1/videos/generations",
+	operation: "text-to-video",
+} as const;
+
+export const isMiniTextVideo = (key: QueueKey) => sameQueueKey(key, miniTextKey);
 
 type Value = string | number | boolean;
 
@@ -94,6 +108,12 @@ export function createDerivedVideoDraft(
 /** The error key of one frame slot's value, as the composer shows it beside the field. */
 export const frameErrorKey = (role: string) => `frame-${role}`;
 
+/** Entry guidance for a seed with a documented range. */
+export function boundedSeedHint(field: QueueField): string | undefined {
+	if (field.wire !== "seed" || field.min === undefined || field.max === undefined) return;
+	return `Use a whole number seed from ${field.min.toLocaleString("en-US")} to ${field.max.toLocaleString("en-US")}, or leave it empty.`;
+}
+
 /** Why one field's value is refused, or null. */
 function fieldError(field: QueueField, value: unknown) {
 	const label = fieldLabel(field.wire);
@@ -116,7 +136,7 @@ function fieldError(field: QueueField, value: unknown) {
 		(field.max === undefined || value <= field.max);
 	if (whole) return null;
 	return field.wire === "seed"
-		? "Use a whole number seed, or leave it empty."
+		? (boundedSeedHint(field) ?? "Use a whole number seed, or leave it empty.")
 		: `Use a whole number from ${field.min ?? "any"} to ${field.max ?? "any"} for ${label}.`;
 }
 
@@ -153,8 +173,11 @@ export function validateDerivedVideoDraft(
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
 		const given = options[field.wire];
-		// An optional field left out or left empty is not sent.
-		if (!Object.hasOwn(options, field.wire) || (field.optional && given === "")) {
+		// Older rows accept an empty optional field as an omission. Mini's scalar API requires omission.
+		if (
+			!Object.hasOwn(options, field.wire) ||
+			(field.optional && given === "" && !isMiniTextVideo(row.key))
+		) {
 			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
 			continue;
 		}

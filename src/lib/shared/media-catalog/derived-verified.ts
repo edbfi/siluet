@@ -15,6 +15,18 @@ export type DerivedVerifiedOperation = {
 
 export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
+		// Optional seed and watermark on standard Mini text-to-video (G11a).
+		key: {
+			provider: "toapis",
+			model: "seedance-2-mini",
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+		classes: ["integer", "boolean"],
+		profile: "toapis-mini-text-scalars",
+		evidence: { d4: "declared" },
+	},
+	{
 		key: {
 			provider: "toapis",
 			model: "seedance-2-mini",

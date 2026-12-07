@@ -4,7 +4,7 @@ import {
 	toapisSeedreamResolutions,
 } from "../image-studio/seedream-options";
 import { customSizeError } from "../media-catalog/custom-size";
-import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
+import { miniSeedLimits, miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
 import { creditUnits, formatCredits } from "./decimal";
 import type { PriceEstimate, PriceInput } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
@@ -67,10 +67,23 @@ function standardImageOptions(options: Record<string, unknown>): boolean {
 	});
 }
 
-function standardVideoOptions(options: Record<string, unknown>, operation: string): boolean {
+function standardVideoOptions(
+	options: Record<string, unknown>,
+	operation: string,
+	allowMiniTextScalars: boolean,
+): boolean {
 	return Object.entries(options).every(([key, setting]) => {
 		if (key === "return_last_frame") return setting === false;
 		if (key === "video_operation") return setting === operation;
+		if (key === "seed")
+			return (
+				allowMiniTextScalars &&
+				typeof setting === "number" &&
+				Number.isInteger(setting) &&
+				setting >= miniSeedLimits.min &&
+				setting <= miniSeedLimits.max
+			);
+		if (key === "watermark") return allowMiniTextScalars && typeof setting === "boolean";
 		// Media lives outside the option object and is classified separately.
 		return [
 			"disable_nsfw",
@@ -264,7 +277,11 @@ export function estimateToapis(
 	const wireOperation =
 		operation === "animate" || operation === "interpolate" ? "generate" : operation;
 	const videoInput = seedanceVideoInput(input);
-	if (videoInput === undefined || !standardVideoOptions(options, wireOperation))
+	const allowMiniTextScalars = isMini && operation === "generate" && sourceCount === 0;
+	if (
+		videoInput === undefined ||
+		!standardVideoOptions(options, wireOperation, allowMiniTextScalars)
+	)
 		return unknown("unsupported-input");
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (!feed) return unknown("missing-feed");
