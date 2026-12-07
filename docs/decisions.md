@@ -127,7 +127,7 @@ Approved by the owner on 2026-11-21. The first approved feature that needs persi
 
 ### Layer storage
 
-Agreed with the council on 2026-11-22; lands with layer decomposition. Gallery stores the base image and each layer as private files, and the database keeps a manifest of order, placement, identity and each file's digest. The layer spec chooses file naming. Siluet stages the whole item before publishing it and reconciles orphaned files on restart, so Gallery never shows a partial decomposition.
+The [Kling ordered image set](SPEC-kling-ordered-image-set.md#result-and-gallery) introduces private member files, their names and atomic manifest publication. Layer decomposition extends that manifest with placement and identity, as agreed on 2026-11-22. Gallery stores the base image and each layer as private files, and the database keeps a manifest of order, placement, identity and each file's digest. The layer spec defines any additional names for the base and layers. Siluet stages the whole item before publishing it and reconciles orphaned files on restart, so Gallery never shows a partial decomposition.
 
 ### Delivery and migrations
 
