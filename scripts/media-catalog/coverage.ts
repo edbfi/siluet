@@ -2,6 +2,7 @@
 // the derived Poyo.ai rows, gives each exactly one state, and counts the tag-blocking operations,
 // classes and kinds on top of those states (docs-first rule).
 // `--write` regenerates the generated sections of docs/catalog-engine-inventory.md.
+
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import {
@@ -10,7 +11,9 @@ import {
 	klingEvidenceSetProblems,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { isKlingSet, klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
+import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
 	imageOperations,
 	manyReferencesClass,
@@ -319,7 +322,10 @@ export function optionObligations(
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
-	const documented = narrowedDomain(row, option, key.operation);
+	const documented =
+		isKlingSet(key) && option.field === "enable_sequential"
+			? { values: [true] }
+			: narrowedDomain(row, option, key.operation);
 	// Values held back until a later slice are one envelope item, in every key state, and leave
 	// the domain the rest of the option is judged on (G10a D2).
 	const { held } = option;
@@ -371,10 +377,21 @@ export function optionObligations(
 		const numbers = domain.values?.filter((value): value is number => typeof value === "number");
 		const max = numbers ? Math.max(1, ...numbers) : domain.maximum;
 		if (max !== undefined && max <= 1) return disputed;
-		const values = `2–${max ?? "…"}`;
+		const orderedSet = isKlingSet(key) && covered;
+		const values = `${orderedSet ? klingSetSave.count + 1 : 2}–${max ?? "…"}`;
 		const first = blocked(values);
 		if (first) return [first, ...disputed];
 		return [
+			...(orderedSet
+				? [
+						{
+							...base,
+							values: String(klingSetSave.count),
+							state: orderedSet,
+							reason: "two ordered PNGs verified at 2K square",
+						},
+					]
+				: []),
 			max === undefined
 				? {
 						...base,
@@ -658,6 +675,14 @@ export function inputObligations(
 	)
 		items.push(...referenceObligations(key, row, slice, covered));
 	const { references } = row;
+	if (isKlingSet(key) && references)
+		items.push({
+			...key,
+			slice,
+			option: references.wire,
+			state: "pending",
+			reason: "reference-driven series await qualification",
+		});
 	if (references && key.operation === "reference-image-edit") {
 		const base = { ...key, slice, option: references.wire };
 		const { min, max, documentedMax } = references;
@@ -867,7 +892,7 @@ const toapisVideoClasses = [
  * registry, the list of classes is closed.
  */
 export const untestedClasses = {
-	outputs: "more than one output",
+	outputs: multipleOutputsClass,
 	referenceVideo: "reference video",
 	referenceAudio: "reference audio",
 	sourceVideo: "source video",

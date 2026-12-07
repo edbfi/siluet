@@ -2,6 +2,7 @@
 // admission", "Gallery size limits" and condition 5). Review shows each part, and the Review
 // terms bind them, so a change to any of them makes an unclaimed Review stale.
 
+import { isKlingSet } from "../gallery/kling-image-set";
 import {
 	galleryMegapixels,
 	largeStatedPixels,
@@ -10,7 +11,7 @@ import {
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { combinationApplies } from "../media-catalog/combination";
-import { derivedVerifiedOperations } from "../media-catalog/derived-verified";
+import { derivedVerifiedOperations, multipleOutputsClass } from "../media-catalog/derived-verified";
 import {
 	manyReferencesClass,
 	poyoAccessNote,
@@ -59,7 +60,12 @@ function verifiedSentence(row: ReviewedRow) {
 	);
 	if (!verified) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
-	const inputs = new Set<string>([manyReferencesClass, secondRoleClass, localWebpClass]);
+	const inputs = new Set<string>([
+		manyReferencesClass,
+		secondRoleClass,
+		localWebpClass,
+		multipleOutputsClass,
+	]);
 	const classes = verified.classes.join(" and ");
 	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
 	if (row.key.provider === "toapis")
@@ -79,6 +85,8 @@ const formatStatement = (profile: StatedPixels) =>
 export const largeGalleryStatement = formatStatement(largeStatedPixels);
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: ReviewedRow) => {
+	if (isKlingSet(row.key))
+		return "Poyo.ai returns two ordered 2K PNG panels at 2048 × 2048. Gallery saves them together, within 20 megapixels, 80 MiB and 16,384 pixels per edge per image.";
 	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
@@ -215,6 +223,7 @@ export function derivedWording(
 	);
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
+	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&

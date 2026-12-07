@@ -2,6 +2,7 @@
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import { createHash } from "node:crypto";
+import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
 import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
 import {
 	referenceCap,
@@ -78,6 +79,7 @@ export function imageJobContract(
 			expected: expectedImageType(sentFormat, operationKey)?.type ?? null,
 		},
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
+		...(isKlingSet(operationKey) && { save: klingSetSave }),
 	});
 }
 
@@ -273,8 +275,23 @@ type StoredContract = {
 	frames?: unknown;
 	references?: unknown;
 	frameAllowance?: unknown;
+	save?: Partial<typeof klingSetSave>;
 };
 type JobOperation = { model: string; operation: string | null };
+
+function matchesKlingSet(contract: StoredContract) {
+	const key = contract.operationKey;
+	return Boolean(
+		key?.route &&
+			isKlingSet(key) &&
+			contract.statusRoute === statusRoute &&
+			contract.result?.envelope === poyoImageAdapter &&
+			contract.result.responseModel === "none" &&
+			Object.entries(klingSetSave).every(
+				([name, value]) => contract.save?.[name as keyof typeof klingSetSave] === value,
+			),
+	);
+}
 
 function matchesToapisFrames(operation: string, stored: unknown) {
 	if (!isFrameOperation(operation)) return stored === undefined;
@@ -335,13 +352,18 @@ export function contractReader(
 	provider = "poyo",
 	job?: JobOperation,
 ): "shipped" | "current" | "held" {
-	if (contract === null) return "shipped";
+	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
+	if (contract === null) return orderedSet ? "held" : "shipped";
 	try {
 		const parsed = JSON.parse(contract) as StoredContract;
 		if (parsed.v !== 1) return "held";
 		if (provider === "toapis" && media === "video")
 			return matchesToapisVideo(parsed, job) ? "current" : "held";
 		const adapter = provider === "toapis" ? toapisImageAdapter : adapters[media];
+		if (orderedSet || parsed.save !== undefined)
+			return orderedSet && parsed.adapter === adapter && matchesKlingSet(parsed)
+				? "current"
+				: "held";
 		return parsed.adapter === adapter ? "current" : "held";
 	} catch {
 		return "held";

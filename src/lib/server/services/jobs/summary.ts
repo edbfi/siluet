@@ -63,7 +63,7 @@ export type LibraryState =
 	| "waiting"
 	| "none";
 /** The job's Gallery row, if any. */
-export type GalleryState = "saved" | "unavailable" | "deleting" | null;
+export type GalleryState = "saved" | "unavailable" | "unavailable-set" | "deleting" | null;
 
 export type JobSummary = {
 	batchId: string | null;
@@ -230,6 +230,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider returned an unsupported video result. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
+	"unsupported-image-set":
+		"The provider returned an unexpected set of panels. Gallery could not save the series.",
 	"result-unavailable":
 		"The provider has no usable image link. Try again or check provider history.",
 };
@@ -296,6 +298,7 @@ function libraryState(
 	if (gallery === "saved") return "saved";
 	if (gallery === "unavailable") return "unavailable";
 	if (job.save_hold) return job.save_hold;
+	if (gallery === "unavailable-set" && job.save_due === null) return "unavailable";
 	if (expired) return "expired";
 	if (job.save_due === null) return "none";
 	if (!readable) return "needs-key";

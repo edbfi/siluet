@@ -47,12 +47,13 @@ const unavailable = $state<Record<string, boolean>>({});
 						</div>
 						<div class={caption}>
 							<strong
-								>{image.mime === "video/mp4" ? "Video" : "Image"} {image.jobId.slice(0, 8)}</strong
+								>{image.members ? "Image series" : image.mime === "video/mp4" ? "Video" : "Image"}
+								{image.jobId.slice(0, 8)}</strong
 							>
 							<SavedImageDetails {...image} />
 						</div>
 					</a>
-					{#if image.available}
+					{#if image.available && !image.members}
 						<!-- A sibling of the card link: a download of the authenticated original file. -->
 						<PrivateDownload
 							src={`${href}/media`}

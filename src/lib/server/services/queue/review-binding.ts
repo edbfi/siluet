@@ -1,3 +1,4 @@
+import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
 import { derivedPricedInput } from "../../../shared/image-studio/derived";
 import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import type { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
@@ -152,7 +153,14 @@ export function reviewBinding(
 			quote,
 			requiresConsent,
 			wording,
-			terms: digest("derived-terms-v1", ...priceTerms, request.body, live.row.contract, wording),
+			terms: digest(
+				"derived-terms-v1",
+				...priceTerms,
+				request.body,
+				live.row.contract,
+				wording,
+				...(isKlingSet(live.key) ? [klingSetSave] : []),
+			),
 		};
 	}
 	return { digest, signature, reviewTerms, derivedSignature, derivedTerms };

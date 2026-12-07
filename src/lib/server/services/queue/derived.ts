@@ -4,6 +4,12 @@
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
 import {
+	isKlingSet,
+	klingSetKey,
+	klingSetOptions,
+	klingSetSave,
+} from "../../../shared/gallery/kling-image-set";
+import {
 	buildDerivedFor,
 	type DerivedDraft,
 	validateDerivedDraft,
@@ -74,7 +80,12 @@ const requestKeys = [
 	"token",
 ];
 const draftKeys = ["model", "operation", "prompt", "options"];
-const operations = ["text-to-image", "reference-image-edit", "image-background-removal"];
+const operations = [
+	"text-to-image",
+	"reference-image-edit",
+	"image-background-removal",
+	klingSetKey.operation,
+];
 const keyKeys = ["provider", "model", "route", "operation"];
 // Far above any documented prompt limit; the row's own limit is checked once it resolves.
 const promptCeiling = 200_000;
@@ -151,7 +162,9 @@ export function derivedShape(
 		resolveOperationKey(key) !== undefined
 	)
 		return null;
-	const edit = key.operation !== "text-to-image";
+	const orderedSet = key.operation === klingSetKey.operation;
+	if (orderedSet && !isKlingSet(key)) return null;
+	const edit = !orderedSet && key.operation !== "text-to-image";
 	// An edit may carry a guides list beside its references; only its row decides whether it may.
 	const keys = edit ? [...draftKeys, "references"] : draftKeys;
 	const guided = edit && plain(draft) && Object.hasOwn(draft, "guides");
@@ -215,6 +228,21 @@ export function resolveDerived(
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const request = buildDerivedFor(row, validated.draft);
+	if (isKlingSet(live.key)) {
+		if (
+			request.url !== "https://api.poyo.ai/api/generate/submit" ||
+			request.body.model !== klingSetKey.model
+		)
+			return null;
+		const { input } = request.body;
+		if (
+			Object.keys(input).length !== 5 ||
+			input.prompt !== validated.draft.prompt ||
+			input.n !== klingSetSave.count ||
+			!Object.entries(klingSetOptions).every(([key, value]) => input[key] === value)
+		)
+			return null;
+	}
 	return validDerivedBody(live.key, schemas, request) ? { row, request } : null;
 }
 

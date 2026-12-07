@@ -60,7 +60,8 @@ export function createPoyoImage(read: CheckFetch = fetch) {
 			const reason = rejection(status, body);
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
-		status: (key: string, taskId: string) => readPoyoStatus(read, key, taskId, "image"),
+		status: (key: string, taskId: string, result?: "ordered-png-pair") =>
+			readPoyoStatus(read, key, taskId, result ?? "image"),
 		// https://docs.poyo.ai/api-manual/account-management/user-balance
 		async balance(key: string): Promise<string | null> {
 			const { ok, body } = await requestImageJson(read, balanceUrl, key);

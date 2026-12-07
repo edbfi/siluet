@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onDestroy } from "svelte";
 import {
 	downloadPrivate,
 	type MediaKind,
@@ -17,6 +18,8 @@ let {
 	name,
 	label,
 	size,
+	fresh = false,
+	onunavailable,
 }: {
 	src: string;
 	mime: string;
@@ -24,7 +27,15 @@ let {
 	name: string;
 	label: string;
 	size?: number;
+	fresh?: boolean;
+	onunavailable?: () => void;
 } = $props();
+// The detail page can switch series while a private read is pending.
+let mounted = true;
+onDestroy(() => {
+	mounted = false;
+});
+const downloadUrl = $derived(`${src}?download=1`);
 let phase = $state<"idle" | "pending" | "failed" | "unavailable">("idle");
 // The link itself offers the retry, so focus stays where the owner pressed.
 const text = $derived(
@@ -36,10 +47,13 @@ async function start(event: MouseEvent) {
 	if (phase === "pending") return;
 	phase = "pending";
 	try {
-		await downloadPrivate(src, mime, kind, name, size);
+		// Panels share a manifest. Read it again even while the preview is still displayed.
+		await downloadPrivate(fresh ? downloadUrl : src, mime, kind, name, size);
 		phase = "idle";
 	} catch (error) {
+		if (!mounted) return;
 		phase = error instanceof MediaUnavailable ? "unavailable" : "failed";
+		if (phase === "unavailable") onunavailable?.();
 	}
 }
 </script>
@@ -47,7 +61,7 @@ async function start(event: MouseEvent) {
 <div class={styles.group}>
 	<a
 		class={[link, styles.pending]}
-		href={`${src}?download=1`}
+		href={downloadUrl}
 		download={name}
 		aria-busy={phase === "pending" ? "true" : undefined}
 		onclick={start}

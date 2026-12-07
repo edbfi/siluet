@@ -41,6 +41,7 @@ const operations = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
+	"sequential-image-set",
 	...videoQueueOperations,
 ] as const;
 const video = (row: { key: { operation: string } }) => isVideoQueueOperation(row.key.operation);

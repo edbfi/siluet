@@ -5,7 +5,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=1)
+	version INTEGER NOT NULL CHECK (version=2)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -38,7 +38,20 @@ const schema = [
 	saved_at INTEGER NOT NULL,
 	duration REAL,
 	file_identity TEXT,
+	set_attempt TEXT,
+	CHECK (set_attempt IS NULL OR mime='image/png'),
 	CHECK (mime<>'video/mp4' OR (duration IS NOT NULL AND duration>0 AND duration<=61 AND file_identity IS NOT NULL))
+)`,
+	`CREATE TABLE gallery_member (
+	job_id TEXT NOT NULL REFERENCES gallery_image (job_id),
+	attempt TEXT NOT NULL,
+	position INTEGER NOT NULL CHECK (position IN (1,2)),
+	mime TEXT NOT NULL CHECK (mime='image/png'),
+	width INTEGER NOT NULL CHECK (width=2048),
+	height INTEGER NOT NULL CHECK (height=2048),
+	size INTEGER NOT NULL CHECK (size BETWEEN 1 AND 83886080),
+	digest TEXT NOT NULL CHECK (length(digest)=64 AND digest NOT GLOB '*[^0-9a-f]*'),
+	PRIMARY KEY (job_id, position)
 )`,
 	`CREATE TABLE image_batch (
 	id TEXT PRIMARY KEY,
@@ -243,7 +256,7 @@ const schema = [
 	`CREATE UNIQUE INDEX image_attempt ON image_job (batch_id, slot, attempt)`,
 	`CREATE INDEX provider_start_window ON provider_start (provider, kind, started)`,
 	`CREATE UNIQUE INDEX video_business_id ON image_job (business_id)`,
-	`INSERT INTO installation_schema VALUES (1,1)`,
+	`INSERT INTO installation_schema VALUES (1,2)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

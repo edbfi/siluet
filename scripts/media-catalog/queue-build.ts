@@ -2,6 +2,11 @@
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
 // the deriver's own imports stay acyclic.
 
+import {
+	klingSetKey,
+	klingSetOptions,
+	klingSetSave,
+} from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
@@ -58,6 +63,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 /** Siluet's prompt envelope where neither schema nor page states a limit (spec). */
 export const imagePromptEnvelope = 5000;
 const route = "POST /api/generate/submit";
+// The two pinned Kling input schemas in SPEC-kling-ordered-image-set.md.
+const klingSetSchema = "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c";
 const isSchema = (value: unknown): value is Schema =>
 	!!value && typeof value === "object" && !Array.isArray(value);
 const entries = new Map(catalog.entries.map((entry) => [entry.model_id, entry]));
@@ -449,6 +456,16 @@ export function queueRow(
 	largest = true,
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
+	const orderedSet = operation === klingSetKey.operation;
+	if (
+		orderedSet &&
+		(row.model !== klingSetKey.model ||
+			row.route !== klingSetKey.route ||
+			row.catalog !== klingSetSchema ||
+			row.rest !== klingSetSchema ||
+			row.d4.d4 !== "closed-absent")
+	)
+		return "no evidence of the qualified PNG pair";
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
@@ -457,7 +474,7 @@ export function queueRow(
 	if (hold) return hold;
 	const output = row.outputPending?.[operation];
 	if (output) return output;
-	const count = row.counts?.[operation];
+	const count = orderedSet ? klingSetSave.count : row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
 	const frame =
 		frameRefusal(row, operation, classes, records) ??
@@ -465,7 +482,7 @@ export function queueRow(
 	if (frame) return frame;
 	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
 	// slots instead; any other operation sends its own references.
-	const text = operation === "text-to-image" || operation === "text-to-video";
+	const text = orderedSet || operation === "text-to-image" || operation === "text-to-video";
 	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
 	const references = text || slots ? undefined : row.references;
 	if (!text && !slots && !references) return "no reference input";
@@ -486,13 +503,15 @@ export function queueRow(
 	// envelope, once its class is qualified.
 	const enveloped = (option: DerivedOption) =>
 		row.media === "video" && option.kind === "free-text" && option.gap?.question === 10;
-	const sent = row.options.filter(
-		(option) =>
-			option.field !== "prompt" &&
-			option.kind !== "count" &&
-			(!option.gap || enveloped(option)) &&
-			!excluded.has(option.field),
-	);
+	const sent = orderedSet
+		? []
+		: row.options.filter(
+				(option) =>
+					option.field !== "prompt" &&
+					option.kind !== "count" &&
+					(!option.gap || enveloped(option)) &&
+					!excluded.has(option.field),
+			);
 	const video = row.media === "video";
 	const unqualified = sent
 		.map((option) =>
@@ -503,7 +522,7 @@ export function queueRow(
 		.find((name) => !(video ? classes : qualifiedClasses()).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
-	const fixed: Record<string, Json> = {};
+	const fixed: Record<string, Json> = orderedSet ? { ...klingSetOptions } : {};
 	for (const option of sent) {
 		const made = field(row, option, operation);
 		if (typeof made === "string") return made;
@@ -562,7 +581,7 @@ export function queueRow(
 								slots,
 								slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
 							)),
-						...(count === 1 && { n: 1 }),
+						...(count !== null && { n: count }),
 						// A closed-absent row omits the field (spec, D4); every other row sends `false`.
 						...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 					};
@@ -594,7 +613,7 @@ export function queueRow(
 	if (error) return `the preselected request does not validate: ${error}`;
 	const formatField = fields.find((item) => item.wire === "output_format");
 	const key: QueueKey = { provider: "poyo", model: row.model, route, operation };
-	const expected = row.expected?.[operation];
+	const expected = orderedSet ? "png" : row.expected?.[operation];
 	// A size field states the tier its operation's form bills it at (decision 4).
 	const tiered = priceFormFor(row.model, operation)?.tier;
 	const sized = fields.find((item) => item.wire === "size");

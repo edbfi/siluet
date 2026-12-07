@@ -163,3 +163,23 @@ test("startup recovers an interrupted sentinel transaction without replacing the
 		await rm(directory, { recursive: true, force: true });
 	}
 }, 30000);
+
+test("startup reports a busy v2 initializer and leaves interrupted storage untouched", async () => {
+	const { writeFile } = await import("node:fs/promises");
+	const { acquireRecoveryLock } = await import("./recovery-lock");
+	const directory = await createOwnerDirectory();
+	try {
+		const initializing = await acquireRecoveryLock(directory, false, true);
+		try {
+			await writeFile(join(directory, "studio.db"), "", { mode: 0o600 });
+			await expect(openInstallation(directory)).rejects.toThrow("Studio installation is in use.");
+			await expect(openInstallation(directory, "recovery")).rejects.toThrow("storage");
+		} finally {
+			initializing.close();
+		}
+		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
+		expect(await Bun.file(join(directory, "installation.id")).exists()).toBe(false);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});

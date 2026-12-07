@@ -6,20 +6,26 @@ import { enhance } from "$app/forms";
 import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
+const kind = $derived(
+	data.image.members ? "Image series" : data.image.mime === "video/mp4" ? "Video" : "Image",
+);
 </script>
 
 <svelte:head><title>Remove from Gallery · Siluet</title></svelte:head>
 <section class={page} aria-labelledby="confirm-title">
 	<h1 id="confirm-title">Remove from Gallery?</h1>
 	<div>
-		<strong
-			>{data.image.mime === "video/mp4" ? "Video" : "Image"} {data.image.jobId.slice(0, 8)}</strong
-		>
+		<strong>{kind} {data.image.jobId.slice(0, 8)}</strong>
 		<SavedImageDetails {...data.image} />
 	</div>
 	<p>
-		This deletes the {data.image.mime === "video/mp4" ? "video" : "image"} from this device. You can
-		still find the job in Jobs.
+		This deletes
+		{data.image.members
+			? "both panels"
+			: data.image.mime === "video/mp4"
+				? "the video"
+				: "the image"}
+		from this device. You can still find the job in Jobs.
 	</p>
 	{#if form?.message}
 		<p role="alert">{form.message}</p>

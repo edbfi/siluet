@@ -1,6 +1,12 @@
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
+import {
+	isKlingSet,
+	klingSetOptions,
+	klingSetRate,
+	klingSetSave,
+} from "../gallery/kling-image-set";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
@@ -284,9 +290,21 @@ export function estimateCatalogPrice(
 		!Object.hasOwn(feed.rates, rateKey)
 	)
 		return unknown("rate-unavailable");
-	const priced = requestCredits(feed.rates[rateKey], row, input);
+	const rate = feed.rates[rateKey];
+	let count = 1;
+	if (isKlingSet(row.key)) {
+		if (rateKey !== klingSetRate || rate.kind !== "per-image-by-resolution")
+			return unknown("rate-unavailable");
+		if (
+			input.n !== klingSetSave.count ||
+			!Object.entries(klingSetOptions).every(([key, value]) => input[key] === value)
+		)
+			return unknown("unsupported-input");
+		count = input.n;
+	}
+	const priced = requestCredits(rate, row, input);
 	if (typeof priced === "string") return unknown(priced);
-	const perRequest = formatCredits(priced.credits);
+	const perRequest = formatCredits(priced.credits * BigInt(count));
 	return {
 		status: priced.maximum ? "maximum" : "known",
 		unit: "poyo_credit",

@@ -500,8 +500,13 @@ describe("the Poyo.ai price basis", () => {
 							),
 						}
 					: {};
-			return estimateDerivedPrice(studio, row, { ...options, ...references, ...row.fixed }, at)
-				.status;
+			const input = {
+				...options,
+				...references,
+				...row.fixed,
+				...(row.count !== null && { n: row.count }),
+			};
+			return estimateDerivedPrice(studio, row, input, at).status;
 		};
 		// A row whose preselect is billed at most a published amount (Flare's reserve, Ideogram's auto) quotes a maximum; the rest are known.
 		const maximum = bound

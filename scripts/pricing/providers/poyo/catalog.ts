@@ -484,7 +484,12 @@ export function formRate(
 	if (form.kind === "per-image-by-resolution") {
 		if (Object.values(projected).some((cell) => typeof cell !== "string"))
 			throw new ModelDrift(unfit);
-		return { kind: form.kind, resolutions: projected as Record<string, string> };
+		const resolutions = projected as Record<string, string>;
+		return {
+			kind: form.kind,
+			resolutions:
+				form.operation === "sequential-image-set" ? { "2K": resolutions["2K"] } : resolutions,
+		};
 	}
 	if (form.kind === "per-request-reference-table") {
 		if (!form.references) throw new ModelDrift(unfit);

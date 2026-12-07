@@ -373,7 +373,7 @@ export function buildDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
 				...row.fixed,
 				...(references && { image_urls: references }),
 				...(guides?.length && { reference_image_urls: guides }),
-				...(row.count === 1 && { n: 1 }),
+				...(row.count !== null && { n: row.count }),
 				// A closed-absent row omits the field after its acknowledgement (spec, D4).
 				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 			} as DerivedInput,

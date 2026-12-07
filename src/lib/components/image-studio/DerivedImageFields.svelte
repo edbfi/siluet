@@ -106,6 +106,7 @@ const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
 	"image-background-removal": "Remove background",
+	"sequential-image-set": "Create two-panel series",
 };
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));

@@ -25,7 +25,7 @@ test("the picker projection states each repeated reason and operation list once"
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
-	expect(file.tables?.reason).toHaveLength(23);
+	expect(file.tables?.reason).toHaveLength(22);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -90,8 +90,12 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 		"image-background-removal",
 	]);
 	expect(reason("bria-rmbg-3.0")).toBe("closed-schema Poyo.ai images are not verified yet (G6)");
-	// The reason starts from the first operation outside the queue.
-	expect(reason("kling-4.0-image")).toBe("planned for Phase 3: multi-output and image sets");
+	// Kling offers the exact series cell alongside its ordinary image modes.
+	expect(picker.find((row) => row.model === "kling-4.0-image")?.queue).toEqual([
+		"text-to-image",
+		"reference-image-edit",
+		"sequential-image-set",
+	]);
 	for (const model of ["gpt-image-2.5-flare", "gpt-image-2.6-sunburst"])
 		expect(reason(model)).toBe("Poyo.ai does not document that it returns one image");
 	expect(reason("ideogram-v4.6-edit")).toBe(

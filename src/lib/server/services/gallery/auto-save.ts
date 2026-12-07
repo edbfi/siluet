@@ -1,6 +1,7 @@
 import { rm } from "node:fs/promises";
 import { basename } from "node:path";
-import { galleryProfile } from "../../../shared/gallery/limits";
+import { isKlingSet, klingSetSave, setPositions } from "../../../shared/gallery/kling-image-set";
+import { galleryProfile, standardProfile } from "../../../shared/gallery/limits";
 import {
 	type ImageJob,
 	imageJobStore,
@@ -10,9 +11,9 @@ import {
 } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
-import type { SaveRead } from "../jobs/tracking";
-import { contractFrameAllowance } from "../queue/contract";
-import { downloadVideo, type VideoDelivery } from "../video-media/download";
+import type { ResultDelivery, SaveRead } from "../jobs/tracking";
+import { contractFrameAllowance, contractReader } from "../queue/contract";
+import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import { saveBounds } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
@@ -81,7 +82,7 @@ export function createAutoSave(
 	const saves = saveIntentStore(installation);
 	const jobs = imageJobStore(installation);
 	const storage = galleryStorage(installation);
-	const deliveries = new Map<string, VideoDelivery>();
+	const deliveries = new Map<string, ResultDelivery>();
 	const active = new Map<string, { video: boolean; token: string; done: Promise<void> }>();
 	const shutdown = new AbortController();
 	const verification = createSlots(1);
@@ -99,8 +100,35 @@ export function createAutoSave(
 	const running = (video: boolean) =>
 		[...active.values()].filter((attempt) => attempt.video === video).length;
 
-	async function publish(job: ImageJob, token: string, delivery: VideoDelivery) {
+	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
 		const { signal } = shutdown;
+		if (isKlingSet(job)) {
+			if (
+				!("urls" in delivery) ||
+				contractReader(job.contract, "image", job.provider, job) !== "current"
+			)
+				throw new UnsupportedGalleryImage();
+			const save = storage.imageSetAttempt(job.id, token);
+			try {
+				for (const position of setPositions) {
+					const bytes = await transferImage(
+						delivery.urls[position - 1],
+						transport,
+						signal,
+						standardProfile,
+						klingSetSave.mime,
+					);
+					const info = await verification.run(signal, () => verify(bytes));
+					signal.throwIfAborted();
+					await save.stage(position, bytes, info);
+				}
+				signal.throwIfAborted();
+				return await save.publish();
+			} finally {
+				await save.cleanup();
+			}
+		}
+		if ("urls" in delivery) throw new UnsupportedGalleryImage();
 		if (!isVideoJob(job)) {
 			// Poyo.ai kling-4.0-image's 8K profile, or the standard one (G13b).
 			const profile = galleryProfile(job.provider, job.model, job.operation);
@@ -131,7 +159,7 @@ export function createAutoSave(
 		const taken = deliveries.get(id);
 		let delivery = taken;
 		// The link a try deferred under this claim keeps for the next one.
-		let keep: VideoDelivery | undefined;
+		let keep: ResultDelivery | undefined;
 		try {
 			if (expired(job)) {
 				await settling(saves.expire(id, token, now()));
@@ -160,7 +188,7 @@ export function createAutoSave(
 			else {
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
-				if (hold) await saves.hold(id, token, hold);
+				if (hold) await saves.hold(id, token, hold, isKlingSet(job) ? tries : undefined);
 				else if (tries >= saveTryLimit) await saves.hold(id, token, "failed", saveTryLimit);
 				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
 					keep = delivery;
@@ -259,7 +287,7 @@ export function createAutoSave(
 			wake();
 		},
 		/** The tracking handoff after a status read committed (never awaited by it). */
-		deliver(id: string, delivery: VideoDelivery | null) {
+		deliver(id: string, delivery: ResultDelivery | null) {
 			if (shutdown.signal.aborted) return;
 			if (delivery) deliveries.set(id, delivery);
 			wake();

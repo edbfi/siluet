@@ -2,6 +2,7 @@
 // admission"): each passed the seven D2 fixtures and a built-app journey for the classes it
 // qualifies. Unlike released operations, they keep no hand-written descriptor; their composer
 // and request come from their queue row.
+import { klingSetKey } from "../gallery/kling-image-set";
 import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
@@ -16,6 +17,8 @@ export type DerivedVerifiedOperation = {
 	readonly evidence: FilteringEvidence;
 };
 
+export const multipleOutputsClass = "more than one output";
+
 export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 	{
 		key: briaWebpKey,
@@ -23,6 +26,13 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		profile: "bria-local-webp",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	},
+	{
+		key: klingSetKey,
+		classes: [multipleOutputsClass],
+		profile: "poyo-kling-ordered-image-set",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+
 	{
 		// Optional seed and watermark on standard Mini text-to-video (G11a).
 		key: miniTextKey,

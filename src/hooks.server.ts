@@ -41,7 +41,7 @@ const admit: Handle = async ({ event, resolve }) => {
 	studio.watchServer(event.platform?.server);
 	const headers: Record<string, string> = {
 		"cache-control":
-			route.id === "/gallery/[jobId]/media" || route.id === "/image/files/[draft]/[handle]"
+			route.id?.startsWith("/gallery/[jobId]/media") || route.id === "/image/files/[draft]/[handle]"
 				? "private, no-store"
 				: "no-store",
 	};

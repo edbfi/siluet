@@ -1,6 +1,6 @@
 # Kling Image 4.0 ordered image set
 
-**Implementation pending.** The creator queues a two-panel series from one prompt and reopens both original PNGs in provider order after restarting Siluet. This is the first multiple-output representative under [D2](decisions.md#verification-by-contract-family) and [Phase 3](SPEC-catalog-engine.md#slice-plan). It establishes atomic Save for one ordered set. The layer-specific placement contract in [D3](decisions.md#layer-storage) is a follow-up.
+The creator queues a two-panel series from one prompt and reopens both original PNGs in provider order after restarting Siluet. This is the first multiple-output representative under [D2](decisions.md#verification-by-contract-family) and [Phase 3](SPEC-catalog-engine.md#slice-plan). It establishes atomic Save for one ordered set. The layer-specific placement contract in [D3](decisions.md#layer-storage) is a follow-up.
 
 ## Review and Queue
 

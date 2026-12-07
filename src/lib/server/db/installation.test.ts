@@ -49,7 +49,7 @@ test.each(["studio.db", "installation.id"])(
 test("a database and marker from different installations are rejected", async () => {
 	const initial = await openInstallation(directory);
 	await initial.close();
-	await writeFile(join(directory, "installation.id"), `v1\n${crypto.randomUUID()}`);
+	await writeFile(join(directory, "installation.id"), `v2\n${crypto.randomUUID()}`);
 	await expect(openInstallation(directory)).rejects.toThrow("storage");
 });
 
@@ -141,8 +141,8 @@ test("a claimed marker in the database requires its owner row", async () => {
 	await expect(openInstallation(directory)).rejects.toThrow("storage");
 });
 test("an interrupted first initialization gives recovery guidance and stays closed", async () => {
-	const marker = `v1\n${crypto.randomUUID()}`;
-	await writeFile(join(directory, "installation.id"), marker);
+	const marker = `v2\n${crypto.randomUUID()}`;
+	await writeFile(join(directory, "installation.id"), marker, { mode: 0o600 });
 	await writeFile(join(directory, "studio.db"), "");
 	await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
 	expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(marker);

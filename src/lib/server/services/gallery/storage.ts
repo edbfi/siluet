@@ -3,8 +3,11 @@ import { constants } from "node:fs";
 import { type FileHandle, lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type SQL, sql } from "drizzle-orm";
+import { type SetPosition, setPositions } from "../../../shared/gallery/kling-image-set";
+import { deleteSetMembers, gallerySetStore, setMembers } from "../../db/gallery-set";
 import { currentCredential } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import { checkMember, imageSetAttempt, memberName, memberPaths, setFilename } from "./image-set";
 import type { verifyImage } from "./verify-image";
 
 /** A publication either saved the result or lost its claim to Remove, a new key or restart. */
@@ -16,6 +19,7 @@ type Row = Omit<ImageInfo, "mime"> & {
 	mime: ImageInfo["mime"] | "video/mp4";
 	duration: number | null;
 	file_identity: string | null;
+	set_attempt: string | null;
 	job_id: string;
 	state: "saved" | "deleting" | "unavailable";
 	size: number;
@@ -73,7 +77,9 @@ async function fence(tx: Write, id: string, token: string) {
 	);
 }
 
-export function galleryStorage({ directory, use }: Installation) {
+export function galleryStorage(installation: Installation) {
+	const { directory, use } = installation;
+	const sets = gallerySetStore(installation);
 	const pathFor = (id: string) => join(directory, filename(id));
 	const locked = <T>(work: (tx: Write) => Promise<T>) =>
 		use((db) => db.transaction(work, { behavior: "immediate" }));
@@ -148,12 +154,74 @@ export function galleryStorage({ directory, use }: Installation) {
 		await markUnavailable(liveUpdate, row);
 		return null;
 	}
+	async function checkedSet(
+		row: Row,
+		position: SetPosition,
+		retain: boolean,
+		signal?: AbortSignal,
+	) {
+		const attempt = row.set_attempt;
+		if (!attempt) return null;
+		const members = await sets.members(row.job_id, attempt);
+		let selected: { mime: "image/png"; size: number; bytes: Buffer | null } | undefined;
+		const unchanged: (() => Promise<boolean>)[] = [];
+		// Check the non-selected file first so hashing it never retains two image buffers.
+		const order = position === 1 ? ([2, 1] as const) : setPositions;
+		for (const index of order) {
+			const member = members[index - 1];
+			if (member?.position !== index) break;
+			const file = await checkMember(
+				join(directory, memberName(row.job_id, attempt, index)),
+				member,
+				retain && index === position,
+				signal,
+			);
+			if (!file) break;
+			unchanged.push(file.unchanged);
+			if (index === position)
+				selected = { mime: member.mime, size: member.size, bytes: file.bytes };
+		}
+		if (selected) {
+			for (const check of unchanged) {
+				if (await check()) continue;
+				selected = undefined;
+				break;
+			}
+		}
+		signal?.throwIfAborted();
+		if (!selected) await sets.unavailable(row.job_id, attempt);
+		// Remove or replacement may have committed while file I/O was outside the connection.
+		return selected && (await sets.available(row.job_id, attempt)) ? selected : null;
+	}
+	async function filesPresent(paths: readonly string[], sizes: readonly number[]) {
+		for (const [index, path] of paths.entries()) {
+			try {
+				const stat = await lstat(path, { bigint: true });
+				if (!stat.isFile() || stat.size !== BigInt(sizes[index])) return false;
+			} catch (error) {
+				if (!absent(error)) throw error;
+				return false;
+			}
+		}
+		return true;
+	}
 	async function entry(update: Update, row: Row) {
 		let available = row.state === "saved";
+		const members = row.set_attempt ? await sets.members(row.job_id, row.set_attempt) : undefined;
 		if (available && row.mime === "video/mp4") {
 			const video = await checkedVideo(update, row);
 			available = Boolean(video);
 			await video?.handle.close();
+		} else if (available && row.set_attempt) {
+			available =
+				members?.length === 2 &&
+				(await filesPresent(
+					memberPaths(directory, row.job_id, row.set_attempt),
+					members.map(({ size }) => size),
+				));
+			if (!available)
+				await update(sql`UPDATE gallery_image SET state='unavailable'
+				WHERE job_id=${row.job_id} AND set_attempt=${row.set_attempt} AND state='saved'`);
 		} else if (available) {
 			try {
 				const stat = await lstat(pathFor(row.job_id), { bigint: true });
@@ -173,6 +241,15 @@ export function galleryStorage({ directory, use }: Installation) {
 			height: row.height,
 			/** The saved file's bytes, which an image download reserves in the tab. */
 			size: row.size,
+			...(members && {
+				members: members.map(({ position, mime, width, height, size }) => ({
+					position,
+					mime,
+					width,
+					height,
+					size,
+				})),
+			}),
 			available,
 		};
 	}
@@ -181,6 +258,7 @@ export function galleryStorage({ directory, use }: Installation) {
 	async function existingPublication(tx: Write, row: Row | undefined) {
 		if (row?.state === "deleting") return false;
 		if (row?.state !== "saved") return;
+		if (row.set_attempt) return true;
 		const update: Update = (statement) => tx.get(statement);
 		if (row.mime === "video/mp4") {
 			const video = await checkedVideo(update, row, true);
@@ -189,8 +267,15 @@ export function galleryStorage({ directory, use }: Installation) {
 		}
 		if ((await entry(update, row)).available) return true;
 	}
-	async function finishRemoval(tx: Write, id: string) {
-		await rm(pathFor(id), { force: true });
+	async function finishRemoval(tx: Write, row: Row) {
+		const id = row.job_id;
+		if (row.set_attempt) {
+			for (const path of memberPaths(directory, id, row.set_attempt))
+				await rm(path, { force: true });
+			await deleteSetMembers(tx, id);
+		} else {
+			await rm(pathFor(id), { force: true });
+		}
 		await syncDirectory(directory);
 		await tx.run(sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='deleting'`);
 	}
@@ -201,14 +286,17 @@ export function galleryStorage({ directory, use }: Installation) {
 				const rows = await tx.all<Row>(sql`SELECT * FROM gallery_image`);
 				const published = new Set<string>();
 				for (const row of rows) {
-					if (row.state === "deleting") await finishRemoval(tx, row.job_id);
-					else if ((await entry((statement) => tx.get(statement), row)).available)
+					if (row.state === "deleting") await finishRemoval(tx, row);
+					else if (row.set_attempt) {
+						for (const { position } of await setMembers(tx, row.job_id, row.set_attempt))
+							published.add(memberName(row.job_id, row.set_attempt, position));
+					} else if ((await entry((statement) => tx.get(statement), row)).available)
 						published.add(filename(row.job_id));
 				}
 				for (const file of await readdir(directory, { withFileTypes: true })) {
 					if (
 						(file.isFile() || file.isSymbolicLink()) &&
-						/^gallery-[a-f0-9]{64}$/.test(file.name) &&
+						(/^gallery-[a-f0-9]{64}$/.test(file.name) || setFilename.test(file.name)) &&
 						!published.has(file.name)
 					)
 						await rm(join(directory, file.name), { force: true });
@@ -218,6 +306,7 @@ export function galleryStorage({ directory, use }: Installation) {
 							unremovedScratch(file.name),
 						);
 				}
+				await syncDirectory(directory);
 			});
 		},
 		/** The private scratch path of a claimed video attempt. */
@@ -235,6 +324,35 @@ export function galleryStorage({ directory, use }: Installation) {
 		async get(id: string) {
 			const row = await use((db) => db.get<Row>(rowQuery(id)));
 			return row && row.state !== "deleting" ? entry(liveUpdate, row) : null;
+		},
+		imageSetAttempt(id: string, token: string) {
+			return imageSetAttempt(
+				installation,
+				id,
+				token,
+				async (write) => {
+					let retired: string | null = null;
+					const result = await locked<Publication>(async (tx) => {
+						if (!(await fence(tx, id, token))) return "fenced";
+						const previous = await tx.get<Row>(rowQuery(id));
+						if (previous?.state === "deleting") return "fenced";
+						if (previous?.state === "saved") return "saved";
+						retired = previous?.set_attempt ?? null;
+						await write(tx);
+						return "saved";
+					}).catch(async (error): Promise<Publication> => {
+						// A lost commit reply can still publish the exact replacement and retire its predecessor.
+						if (await sets.published(id, token).catch(() => false)) return "saved";
+						throw error;
+					});
+					if (retired && retired !== token) {
+						for (const path of memberPaths(directory, id, retired))
+							await rm(path, { force: true }).catch(() => {});
+					}
+					return result;
+				},
+				() => syncDirectory(directory),
+			);
 		},
 		publish(id: string, token: string, bytes: Buffer, info: ImageInfo) {
 			return locked(async (tx): Promise<Publication> => {
@@ -299,15 +417,30 @@ export function galleryStorage({ directory, use }: Installation) {
 		 * A saved image's bytes after its digest check, or null once it is unavailable. An abort of
 		 * `signal` stops the file read and rejects; the image stays available.
 		 */
-		async read(id: string, signal?: AbortSignal) {
+		async read(id: string, signal?: AbortSignal, position?: SetPosition) {
 			const row = await imageRow(id);
+			if (row?.set_attempt) {
+				const result = await checkedSet(row, position ?? 1, true, signal);
+				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
+			}
+			if (position !== undefined) return null;
 			const bytes = row && (await checkedImage(row, signal));
 			return row && bytes ? { mime: row.mime as ImageInfo["mime"], bytes } : null;
 		},
-		/** A saved image's type and size from its row and file metadata, never its bytes. */
-		async headImage(id: string) {
+		/** A saved image's type and size. For an image set, verify both members without retaining bytes. */
+		async headImage(
+			id: string,
+			withReadSlot: (work: () => ReturnType<typeof checkedSet>) => ReturnType<typeof checkedSet>,
+			signal?: AbortSignal,
+			position?: SetPosition,
+		) {
 			const row = await imageRow(id);
 			if (!row) return null;
+			if (row.set_attempt) {
+				const result = await withReadSlot(() => checkedSet(row, position ?? 1, false, signal));
+				return result && { mime: result.mime, size: result.size };
+			}
+			if (position !== undefined) return null;
 			try {
 				const stat = await lstat(pathFor(id), { bigint: true });
 				if (stat.isFile() && stat.size === BigInt(row.size))
@@ -329,7 +462,7 @@ export function galleryStorage({ directory, use }: Installation) {
 			return locked(async (tx) => {
 				const row = await tx.get<Row>(rowQuery(id));
 				if (row?.state !== "deleting") return false;
-				await finishRemoval(tx, id);
+				await finishRemoval(tx, row);
 				return true;
 			});
 		},

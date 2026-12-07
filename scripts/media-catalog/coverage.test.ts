@@ -154,7 +154,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
 	// derived path, from G8 h3-max's two frame operations, and from G8b its reference mode.
-	expect(shipped).toHaveLength(26);
+	expect(shipped).toHaveLength(27);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -535,7 +535,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // Scope Seedance's video-reference obligation to Poyo.ai.
 			2 - // The Kling correction removes four pending keys and records two Phase 3 keys.
 			1 - // Mini offers the full one-to-three-video range.
-			3, // Seed, watermark and fixed duration leave pending.
+			3 - // Seed, watermark and fixed duration leave pending.
+			2, // The Kling pair is verified, leaving its wider series inputs and cells pending.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -574,7 +575,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 -
 			1 -
 			2 - // The scalar slice removes three pending items and records the Auto hold.
-			1, // G14a qualifies one H3 Max text envelope item.
+			1 - // G14a qualifies one H3 Max text envelope item.
+			2, // The Kling pair is verified, leaving its wider series inputs and cells pending.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -617,7 +619,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			"P3 · multi-output and image sets",
 			'"2K", "4K", "8K"',
 			"pending",
-			"P3 · multi-output and image sets",
+			'composer omits "4K", "8K"',
 			undefined,
 		],
 	]);
@@ -775,7 +777,9 @@ test("D4's fixed false, a pinned n: 1 and a fixed sentinel never block", () => {
 	).toEqual([]);
 	// A count whose only documented value is the pinned 1 adds no obligation, and a shared
 	// count above 1 is the Phase 3 multi-output obligation, never `n: 1` itself.
-	for (const item of options.filter((option) => option.option === "n"))
+	for (const item of options.filter(
+		(option) => option.option === "n" && option.state !== "verified",
+	))
 		expect(item.values).toMatch(/^\d+–(\d+|…)$/);
 	expect(
 		options.filter((item) => item.option === "n").every((item) => !item.values?.startsWith("1")),
@@ -914,7 +918,7 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 			"subject-and-motion-reference-to-video",
 		].map((operation) => [operation, "pending"]),
 	);
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(339);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(338);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1850,7 +1854,7 @@ test("a boolean narrowed to one value and an excluded option add no obligation o
 	const kling = result.items.filter(
 		(item) => item.model === "kling-4.0-image" && item.option === "enable_sequential",
 	);
-	expect(kling.map(({ operation }) => operation)).toEqual(["sequential-image-set"]);
+	expect(kling).toEqual([]);
 	const excluded = (model: string, option: string) =>
 		result.items.filter(
 			(item) =>
@@ -1900,7 +1904,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 537, and without each G6b registration its class returns", () => {
+test("the measured figure, 566, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -1918,16 +1922,18 @@ test("the measured figure, 537, and without each G6b registration its class retu
 	// acknowledgement (pending −12, without a path −4): 1834.
 	// The full Mini video-reference range moves one more option out of pending. Its text scalar
 	// slice verifies seed, watermark and fixed duration (pending −3, without a path +1).
-	// G14a removes the qualified H3 Max text envelope item.
+	// G14a removes the qualified H3 Max text envelope item. Kling removes two pending items.
 	expect(uncovered(result.items)).toEqual({
-		pending: 1296,
+		pending: 1294,
 		envelope: 44,
 		withoutPath: 641,
-		total: 1981,
+		total: 1979,
 	});
-	// Of 669 keys, 213 can queue, six are provider-unsupported and 46 are listed gaps.
-	expect(result.tagBlocking).toBe(537);
-	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 7, C: 55, D: 57, E: 0 });
+	// Of 669 keys, 214 can queue, six are provider-unsupported and 46 are listed gaps.
+	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
+	// now count separately under C for options that previously shared the one B item.
+	expect(result.tagBlocking).toBe(566);
+	expect(result.blocking).toEqual({ A: 403, B: 13, "B-local": 7, C: 86, D: 57, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -1985,9 +1991,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 44,
-		pending: 1300,
+		pending: 1298,
 		withoutPath: 641,
-		total: 1985,
+		total: 1983,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2425,8 +2431,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("A: a Blocking operation is one item, and its options add none", () => {
-		// kling-4.0-image's image set is Phase 3, with its own resolution option.
-		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual(["A"]);
+		// The Kling series can queue one cell, so its remaining options count once under C.
+		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual(["C"]);
 		// Every operation that cannot queue is A, provider-unsupported or a listed gap.
 		const blocked = result.items.filter(
 			(item) =>
@@ -2486,7 +2492,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			[
 				"Poyo.ai image: anyOf",
 				"Poyo.ai image: elements",
-				"Poyo.ai image: more than one output",
 				"Poyo.ai image: nested object",
 				"Poyo.ai image: oneOf",
 				"Poyo.ai video: elements",
@@ -2776,15 +2781,15 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 	expect(tag.find(({ kind }) => kind === "B")).toMatchObject({ class: "nested object" });
 });
 
-test("Mini text scalar promotion and G14a recount the full checked-in projection", () => {
+test("Mini text scalar promotion, G14a and Kling recount the full checked-in projection", () => {
 	const report = summary(result);
 	expect(report).toContain(
-		"Keys: verified 26, contract-covered 187, pending 339, unsupported 6, unknown 111.",
+		"Keys: verified 27, contract-covered 187, pending 338, unsupported 6, unknown 111.",
 	);
 	expect(report).toContain(
-		"2391 (Poyo.ai 1860, ToAPIs 531); verified 104, contract-covered 760, pending 997, unsupported 0, unknown 530.",
+		"2392 (Poyo.ai 1861, ToAPIs 531); verified 106, contract-covered 760, pending 996, unsupported 0, unknown 530.",
 	);
-	expect(result.tagBlocking).toBe(537);
+	expect(result.tagBlocking).toBe(566);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -2887,4 +2892,22 @@ test("G11c qualifies Mini reference counts and keeps other IDs and local files o
 				item.class === "local reference video (MP4)",
 		),
 	).toBe(true);
+});
+
+test("Kling verifies the two-panel cell and still counts reference series, larger sets, and other sizes", () => {
+	const items = result.items.filter(
+		({ provider, model, operation }) =>
+			provider === "poyo" && model === "kling-4.0-image" && operation === "sequential-image-set",
+	);
+	expect(items.filter(({ option }) => option === "n")).toMatchObject([
+		{ values: "2", state: "verified", reason: "two ordered PNGs verified at 2K square" },
+		{ values: "3–10", state: "pending" },
+	]);
+	expect(items.filter(({ state }) => state === "pending").map(({ option }) => option)).toEqual([
+		"n",
+		"resolution",
+		"size",
+		"image_urls",
+		"kling_elements",
+	]);
 });

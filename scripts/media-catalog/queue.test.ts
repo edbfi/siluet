@@ -237,6 +237,7 @@ test("thirty-five text-to-image rows queue: G4's firm set, gpt-image-2 and G6's 
 		"image-background-removal",
 		"text-to-image",
 		edit,
+		"sequential-image-set",
 	]);
 });
 
@@ -325,7 +326,7 @@ test("each image row's contract digest stays on the server, in image-contracts.j
 	);
 	for (const built of projection.rows)
 		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
-	expect(projection.rows).toHaveLength(62);
+	expect(projection.rows).toHaveLength(63);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {

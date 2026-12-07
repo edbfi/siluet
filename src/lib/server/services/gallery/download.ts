@@ -17,11 +17,19 @@ export const direct: Transport = {
 	request: (url, init) => fetch(url, init),
 };
 
-async function readImage(response: Response, limit: number) {
+async function readImage(response: Response, limit: number, mime?: string) {
 	const length = response.headers.get("content-length");
 	const encoding = response.headers.get("content-encoding");
+	// A delivery host may omit the type or label a file as binary. Gallery verifies the
+	// encoded format and dimensions before publishing either member of a set.
+	const declaredMime = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+	const genericMime =
+		!declaredMime ||
+		declaredMime === "application/octet-stream" ||
+		declaredMime === "binary/octet-stream";
 	if (
 		response.status !== 200 ||
+		(mime !== undefined && !genericMime && declaredMime !== mime) ||
 		(encoding && encoding.toLowerCase() !== "identity") ||
 		(length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) ||
 		!response.body
@@ -142,6 +150,7 @@ export async function downloadImage(
 	transport = direct,
 	signal?: AbortSignal,
 	profile: Pick<GalleryProfile, "bytes" | "headersMs" | "totalMs"> = standardProfile,
+	mime?: string,
 ) {
 	const controller = new AbortController();
 	const deadline = Promise.withResolvers<never>();
@@ -158,7 +167,7 @@ export async function downloadImage(
 		return await Promise.race([
 			mediaResponse(source, transport, controller.signal).then((response) => {
 				clearTimeout(headers);
-				return readImage(response, profile.bytes);
+				return readImage(response, profile.bytes, mime);
 			}),
 			deadline.promise,
 		]);

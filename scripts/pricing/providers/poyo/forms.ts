@@ -1241,6 +1241,13 @@ const textAndEditForms: readonly PriceForm[] = [
 	},
 	{
 		model: "kling-4.0-image",
+		operation: "sequential-image-set",
+		kind: "per-image-by-resolution",
+		rule: klingImageRule,
+		prices: klingImagePrices,
+	},
+	{
+		model: "kling-4.0-image",
 		operation: "reference-image-edit",
 		kind: "per-request-reference-table",
 		rule: klingImageRule,

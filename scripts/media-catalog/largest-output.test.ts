@@ -83,6 +83,7 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 
 /** The 20 image rows G16 leaves, with the reason (plan §1). */
 const unchangedImage: Record<string, string> = {
+	"kling-4.0-image sequential-image-set": "one fixed tier, at 2K square",
 	"bria-rmbg-3.0 image-background-removal": "no tier",
 	"flux-dev text-to-image": "no tier",
 	"flux-dev reference-image-edit": "no tier",
@@ -198,10 +199,10 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 42 listed image rows change, each as listed; the 20 others keep their start", () => {
-		expect(image).toHaveLength(62);
+	test("exactly the 42 listed image rows change, each as listed; the 21 others keep their start", () => {
+		expect(image).toHaveLength(63);
 		expect(Object.keys(changedImage)).toHaveLength(42);
-		expect(Object.keys(unchangedImage)).toHaveLength(20);
+		expect(Object.keys(unchangedImage)).toHaveLength(21);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);
@@ -284,7 +285,9 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 			rows: { fields: object[] }[];
 		};
 		expect(server.rows.some((row) => row.fields.some((item) => "verified" in item))).toBe(false);
-		for (const row of shipped.filter((row) => row.key.model === "kling-4.0-image")) {
+		for (const row of shipped.filter(
+			(row) => row.key.model === "kling-4.0-image" && row.key.operation !== "sequential-image-set",
+		)) {
 			// The ranking and the shipped row read the same map: the default is a cell it accepts,
 			// and 8K at auto is not one.
 			expect(verifiedCell(row, preselects(row.fields))).toBe(true);
@@ -297,7 +300,9 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 			string,
 			string
 		>;
-		for (const row of image.filter((row) => row.key.model === "kling-4.0-image")) {
+		for (const row of image.filter(
+			(row) => row.key.model === "kling-4.0-image" && row.key.operation !== "sequential-image-set",
+		)) {
 			const shipped = shippedRow(row);
 			expect(shipped.fields.find((item) => item.wire === "resolution")?.verified).toBeDefined();
 			expect(row.fields.some((item) => "verified" in item)).toBe(false);

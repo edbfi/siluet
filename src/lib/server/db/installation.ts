@@ -1,4 +1,5 @@
-import { chmod, lstat, readdir, readFile, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chmod, lstat, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
@@ -7,7 +8,12 @@ import { requireSupportedPlatform } from "../platform";
 import { initializeSchema } from "./installation-schema";
 
 import { DirectoryPolicyError, preparePrivateDirectory } from "./private-directory";
-import { acquireRecoveryLock, lockFilename } from "./recovery-lock";
+import {
+	acquireRecoveryLock,
+	initializationInProgress,
+	installationInUse as inUse,
+	lockFilename,
+} from "./recovery-lock";
 import { verifyInstallationSchema, verifyRecoverySchema } from "./recovery-schema";
 
 const storageError = () =>
@@ -17,6 +23,77 @@ const storageError = () =>
 
 const oldSchemaMessage =
 	"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.";
+const markerModeMessage =
+	"The installation marker must be private. In the data directory, run chmod 600 installation.id, then try again.";
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const inspect = (path: string) =>
+	lstat(path).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== "ENOENT") throw error;
+		return null;
+	});
+
+async function markerText(path: string) {
+	const info = await inspect(path);
+	if (!info) return null;
+	if (
+		!info.isFile() ||
+		info.uid !== process.getuid?.() ||
+		info.nlink !== 1 ||
+		(info.size !== 36 && info.size !== 39)
+	)
+		throw storageError();
+	if (info.mode & 0o077) throw new DirectoryPolicyError(markerModeMessage);
+	const file = await open(
+		path,
+		constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK | (constants.O_NOATIME ?? 0),
+	);
+	try {
+		const stat = await file.stat();
+		if (!stat.isFile() || stat.dev !== info.dev || stat.ino !== info.ino || stat.size !== info.size)
+			throw storageError();
+		const bytes = Buffer.alloc(40);
+		const { bytesRead } = await file.read(bytes);
+		if (bytesRead !== info.size) throw storageError();
+		return bytes.toString("utf8", 0, bytesRead);
+	} finally {
+		await file.close();
+	}
+}
+
+async function inspectLayout(directory: string, recovery: boolean) {
+	const marker = await markerText(join(directory, "installation.id"));
+	const file = await inspect(join(directory, "studio.db"));
+	const database = file?.isFile() && file.size > 0;
+	if (marker !== null) {
+		const id = marker.slice(3);
+		if (database && (uuid.test(marker) || (marker.startsWith("v1\n") && uuid.test(id))))
+			throw new DirectoryPolicyError(oldSchemaMessage);
+		if (!marker.startsWith("v2\n") || !uuid.test(id)) throw storageError();
+		if (database) return id;
+	} else if (
+		!recovery &&
+		!file &&
+		(await readdir(directory)).every(
+			(name) => name === lockFilename || name === `${lockFilename}-journal`,
+		)
+	) {
+		return null;
+	}
+	if (!recovery && (await initializationInProgress(directory))) throw inUse();
+	throw storageError();
+}
+
+/** Publish the complete marker while the initializer still holds the exclusive lock. */
+async function publishMarker(marker: string, id: string) {
+	const temporary = `${marker}.${id}.tmp`;
+	try {
+		await writeFile(temporary, `v2\n${id}`, { flag: "wx", mode: 0o600, flush: true });
+		if (await inspect(marker)) throw storageError();
+		await rename(temporary, marker);
+	} finally {
+		await rm(temporary, { force: true }).catch(() => {});
+	}
+}
 
 export async function openInstallation(
 	directory: string,
@@ -30,39 +107,22 @@ export async function openInstallation(
 		directory = await preparePrivateDirectory(directory, recovery);
 		const marker = join(directory, "installation.id");
 		const database = join(directory, "studio.db");
-		// Old installations have a bare UUID in installation.id. This check uses only
-		// metadata: even a read-only database open can touch access times or WAL files.
-		const existingMarker = await lstat(marker).catch((error: NodeJS.ErrnoException) => {
-			if (error.code !== "ENOENT") throw error;
-			return null;
-		});
-		if (existingMarker?.isFile() && existingMarker.size === 36) {
-			const file = await lstat(database);
-			if (file.isFile() && file.size > 0) throw new DirectoryPolicyError(oldSchemaMessage);
-			throw storageError();
-		}
-		const contents = await readdir(directory);
-		if (
-			!recovery &&
-			contents.some((name) => name !== lockFilename && name !== `${lockFilename}-journal`) &&
-			!contents.includes("installation.id")
-		)
-			throw storageError();
-		lock = await acquireRecoveryLock(directory, recovery);
-		const fresh = !recovery && (await readdir(directory)).every((name) => name === lockFilename);
-		if (fresh) await writeFile(marker, `v1\n${crypto.randomUUID()}`, { flag: "wx", mode: 0o600 });
-		if (!(await lstat(marker)).isFile() || (!fresh && !(await lstat(database)).isFile()))
-			throw storageError();
-		const text = await readFile(marker, "utf8");
-		if (text.length !== 39 || !text.startsWith("v1\n")) throw storageError();
-		const id = text.slice(3);
-		if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))
-			throw storageError();
+		// Check the marker before opening either database, then recheck under the lock.
+		const inspected = await inspectLayout(directory, recovery);
+		const fresh = inspected === null;
+		lock = await acquireRecoveryLock(directory, recovery, fresh);
+		if ((await inspectLayout(directory, recovery)) !== inspected) throw inUse();
+		const id = inspected ?? crypto.randomUUID();
 		// The embedded Turso driver waits for a competing writer for at most 500 ms.
 		client = await connect(database, { fileMustExist: !fresh, timeout: 500 });
 		const db = drizzle({ client });
-		if (fresh) await initializeSchema(db, id);
-		else if (recovery) await verifyRecoverySchema(db);
+		if (fresh) {
+			await initializeSchema(db, id);
+			await publishMarker(marker, id);
+			// Admit other readers of the recovery sentinel only after initialization.
+			lock.exec("COMMIT; BEGIN");
+			lock.query("SELECT version FROM recovery_lock").get();
+		} else if (recovery) await verifyRecoverySchema(db);
 		else await verifyInstallationSchema(db);
 		async function hasOwner() {
 			const row = await db.get<{ installation_id: string; claimed: number; owners: number }>(
@@ -116,7 +176,7 @@ export async function openInstallation(
 			error instanceof Error &&
 			/Locking error: Failed locking file|locked by another process/i.test(error.message)
 		)
-			throw new DirectoryPolicyError("Studio installation is in use.");
+			throw inUse();
 		if (error instanceof DirectoryPolicyError) throw error;
 		throw storageError();
 	}

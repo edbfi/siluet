@@ -47,6 +47,12 @@ const frozenRows = <Row>(file: string) =>
 		expandRows<Row>(JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8")) as Tabulated),
 	);
 
+test("video projections expand the other tables when no row has a cell", () => {
+	const { cells: _cells, ...row } = videoQueueRows[0];
+	const projection = { rows: [{ ...row, prompt: 0 }], tables: { prompt: [row.prompt] } };
+	expect(expandVideoComposerRows(projection)).toEqual([row]);
+});
+
 test("the video composer's helpers never write to a row", () => {
 	const rows = deepFreeze(
 		expandVideoComposerRows(
@@ -82,7 +88,7 @@ test("the video composer's helpers never write to a row", () => {
 test("the image composer's and Review's helpers never write to a row", () => {
 	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
 	expect(rows).toStrictEqual([...queueRows]);
-	expect(rows).toHaveLength(62);
+	expect(rows).toHaveLength(63);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,

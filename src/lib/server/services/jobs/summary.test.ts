@@ -278,11 +278,30 @@ test("no timer, no promise: a hold to or past the end is manual with what ends i
 test("library shows one Save state in precedence order with a separate retry flag", () => {
 	const pending = { ...h3, save_due: now };
 	type Case = [string, Partial<ImageJob>, Gallery, boolean, string, boolean];
-	type Gallery = "saved" | "unavailable" | null;
+	type Gallery = "saved" | "unavailable" | "unavailable-set" | null;
 	const cases: Case[] = [
 		["saved beats a stale hold", { save_hold: "failed" }, "saved", true, "saved", false],
 		["unavailable", {}, "unavailable", true, "unavailable", true],
 		["unavailable after expiry", { expires_at: now }, "unavailable", true, "unavailable", false],
+		["ordinary missing file with a due time", pending, "unavailable", true, "unavailable", true],
+		["idle missing pair", {}, "unavailable-set", true, "unavailable", true],
+		["replacement backoff", pending, "unavailable-set", true, "waiting", false],
+		[
+			"replacement in progress",
+			{ ...pending, save_attempt: "a" },
+			"unavailable-set",
+			true,
+			"saving",
+			false,
+		],
+		[
+			"unsupported replacement",
+			{ save_hold: "unsupported" },
+			"unavailable-set",
+			true,
+			"unsupported",
+			false,
+		],
 		["removed", { save_hold: "removed" }, null, true, "removed", true],
 		["unsupported", { save_hold: "unsupported" }, null, true, "unsupported", false],
 		["webm", { save_hold: "webm" }, null, true, "webm", false],
