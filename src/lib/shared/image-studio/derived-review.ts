@@ -58,7 +58,7 @@ function verifiedSentence(row: ReviewedRow) {
 	);
 	if (!verified) return null;
 	// An input class names what it qualifies itself; an option class reads "… options".
-	const inputs = new Set<string>([manyReferencesClass, secondRoleClass]);
+	const inputs = new Set<string>([manyReferencesClass, secondRoleClass, "local WebP"]);
 	const classes = verified.classes.join(" and ");
 	const named = verified.classes.every((name) => inputs.has(name)) ? classes : `${classes} options`;
 	if (row.key.provider === "toapis")

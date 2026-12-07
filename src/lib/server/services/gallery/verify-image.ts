@@ -2,7 +2,7 @@ import { crc32 } from "node:zlib";
 import sharp from "sharp";
 import { type GalleryProfile, standardProfile } from "../../../shared/gallery/limits";
 import { hasCompleteGifStream } from "../../../shared/image-studio/gif";
-import { walkWebp } from "./webp";
+import { walkWebp } from "../image-media/webp-container";
 
 // libvips' operation cache would keep decoded results between downloads. The setting is
 // process-wide, as in media-cleanup/preparation.ts; this keeps it off even when Gallery loads first.

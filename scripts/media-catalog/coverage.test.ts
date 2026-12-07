@@ -152,7 +152,7 @@ test("the tag-blocking count matches the ledger", () => {
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
 	// derived path, from G8 h3-max's two frame operations, and from G8b its reference mode.
-	expect(shipped).toHaveLength(25);
+	expect(shipped).toHaveLength(26);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1004,7 +1004,7 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(6);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(7);
 });
 
 test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
@@ -1797,7 +1797,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 539, and without each G6b registration its class returns", () => {
+test("the measured figure, 538, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -1822,8 +1822,8 @@ test("the measured figure, 539, and without each G6b registration its class retu
 		total: 1982,
 	});
 	// Of 669 keys, 213 can queue, six are provider-unsupported and 46 are listed gaps.
-	expect(result.tagBlocking).toBe(539);
-	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 9, C: 55, D: 57, E: 0 });
+	expect(result.tagBlocking).toBe(538);
+	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 8, C: 55, D: 57, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2483,7 +2483,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	test("B-local: each required local-file kind its family has not qualified", () => {
 		// G8c qualified local frames on Poyo.ai video; Blocking operations don't excuse the others.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
-			"Poyo.ai image: local WebP",
 			"Poyo.ai image: local GIF",
 			"Poyo.ai video: local reference images",
 			"ToAPIs image: local WebP",
@@ -2677,12 +2676,12 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 test("Mini text scalar promotion recounts the full checked-in projection", () => {
 	const report = summary(result);
 	expect(report).toContain(
-		"Keys: verified 25, contract-covered 188, pending 339, unsupported 6, unknown 111.",
+		"Keys: verified 26, contract-covered 187, pending 339, unsupported 6, unknown 111.",
 	);
 	expect(report).toContain(
-		"2392 (Poyo.ai 1861, ToAPIs 531); verified 103, contract-covered 761, pending 998, unsupported 0, unknown 530.",
+		"2392 (Poyo.ai 1861, ToAPIs 531); verified 104, contract-covered 760, pending 998, unsupported 0, unknown 530.",
 	);
-	expect(result.tagBlocking).toBe(539);
+	expect(result.tagBlocking).toBe(538);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&

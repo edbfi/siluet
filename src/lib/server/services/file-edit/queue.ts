@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { sql } from "drizzle-orm";
+import { isBriaWebpKey } from "../../../shared/image-studio/bria-webp";
 import {
 	buildDerivedFor,
 	derivedPricedInput,
@@ -59,6 +60,7 @@ import { submitCooldown } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
 import { cleanupRules } from "../media-cleanup/rules";
+import { withinWebpDimensions } from "../media-cleanup/webp";
 import {
 	type FileStages,
 	type OwnerScope,
@@ -209,6 +211,11 @@ const roleCounts = (row: ReadQueueRow, live: DerivedFileRequest) =>
  * no longer accepts the draft: the shared validation, then both pinned schemas, no defaults.
  */
 function resolveFile(live: DerivedFileRequest, rows: DerivedRows, contracts: ImageContracts) {
+	if (
+		live.files.some(({ stage }) => stage.mime === "image/webp") &&
+		(!isBriaWebpKey(live.key) || live.slots.length !== 1)
+	)
+		return null;
 	const found = rows.row(live.key);
 	const schemas = rows.schemas(live.key);
 	const contract = contracts(live.key);
@@ -282,7 +289,11 @@ function shapeRefusal(
 	modes: readonly StageMode[],
 	references?: QueueReferences,
 ) {
-	const index = modes.findIndex((mode) => referenceFileShapeError(references, mode));
+	const index = modes.findIndex(
+		(mode, index) =>
+			referenceFileShapeError(references, mode) ||
+			(live.files[index].stage.mime === "image/webp" && !withinWebpDimensions(mode)),
+	);
 	return index === -1 ? null : { error: "invalid" as const, position: live.files[index].position };
 }
 
@@ -441,10 +452,13 @@ export async function createFileQueue(
 				typedSlots(live),
 				resolved.row.contract,
 				bound,
-				live.files.map(({ position, stage }) => [
+				live.files.map(({ position, stage }, index) => [
 					position,
 					stage.transform === "original" ? cleanupRules.original : cleanupRules.cleaned,
 					neutralFilename(stage.mime),
+					...(stage.mime === "image/webp"
+						? ["still-webp-v1", modes[index].width, modes[index].height]
+						: []),
 				]),
 				{ enabled: setting.enabled, revision: setting.revision },
 				revision,

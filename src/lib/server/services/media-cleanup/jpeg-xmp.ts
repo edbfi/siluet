@@ -42,6 +42,7 @@ const recognized = {
 	XResolution: [tiff, "aspect"],
 	YResolution: [tiff, "aspect"],
 	ResolutionUnit: [tiff, "aspect"],
+	PixelAspectRatio: [photoshop, "aspect"],
 	HasExtendedXMP: [note, "metadata"],
 } as const;
 
@@ -70,7 +71,6 @@ function propertyFor(uri: string, name: string): Property | undefined {
 	) {
 		refuseJpeg("color");
 	}
-	if (/^PixelAspectRatio$/i.test(name)) refuseJpeg("aspect");
 
 	const property = propertiesByName.get(name.toLowerCase());
 	if (!property) return;
@@ -92,7 +92,7 @@ export function mergeXmp(target: XmpProperties, packet: XmpProperties | undefine
 // Read only simple XMP property elements and compact attributes. No DTD,
 // external entities or processing instructions other than the XMP wrapper.
 // https://developer.adobe.com/xmp/docs/xmp-specifications/
-export function inspectXmp(data: Buffer): XmpProperties {
+export function inspectXmp(data: Buffer, { pixelAspect = false } = {}): XmpProperties {
 	const properties: XmpProperties = new Map();
 	const parser = new SaxesParser({ xmlns: true, defaultXMLVersion: "1.0", forceXMLVersion: true });
 	let element: { name: Property; value: string } | undefined;
@@ -147,6 +147,7 @@ export function inspectXmp(data: Buffer): XmpProperties {
 		return invalid();
 	}
 	parser.write(packet).close();
+	if (!pixelAspect && properties.has("PixelAspectRatio")) refuseJpeg("aspect");
 	return properties;
 }
 

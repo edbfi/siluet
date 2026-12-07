@@ -12,9 +12,10 @@
 //   verification slot. Each verification's time is recorded as verify1, verify2… in order.
 // - reads <file>: four concurrent Gallery reads of one saved file through the route's two read
 //   permits and its streamed response.
-// - combined <file> <file> <saved file> <cleanup JPEG>: two reads finish and leave their buffers
+// - prepare <file>: one local preparation, in isolation.
+// - combined <file> <file> <saved file> <cleanup image>: two reads finish and leave their buffers
 //   to the collector, then the two saves run while two more reads hold their buffers and the D7
-//   cleanup slot prepares the JPEG during a verification. Nothing forces a collection between.
+//   cleanup slot prepares the image during a verification. Nothing forces a collection between.
 import { createHash } from "node:crypto";
 import { appendFile, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ type Modules = Awaited<ReturnType<typeof load>>;
 
 const MiB = 1024 * 1024;
 export const calibrationBytes = 64 * MiB;
-export const scenarios = ["save", "saves", "reads", "combined"] as const;
+export const scenarios = ["save", "saves", "reads", "combined", "prepare"] as const;
 export type Scenario = (typeof scenarios)[number];
 /** The job each profile's saves run as: the standard profile's Seedream, or Kling's 8K (G13b). */
 export const profileJobs = {
@@ -317,6 +318,14 @@ async function run(
 	setup: () => Promise<void>,
 ): Promise<Run> {
 	const concurrency: Concurrency = {};
+	if (scenario === "prepare") {
+		const [path] = paths;
+		if (!path || paths.length !== 1) throw new Error("Preparation takes one file.");
+		await setup();
+		return {
+			outcomes: [await timed(stages, "cleanup", () => prepare(modules, installation, path))],
+		};
+	}
 	if (scenario === "save") {
 		const [path] = paths;
 		if (!path || paths.length !== 1) throw new Error("The save scenario takes one file.");
@@ -353,7 +362,7 @@ async function run(
 	}
 	const [first, second, readPath, cleanupPath] = paths;
 	if (!first || !second || !readPath || !cleanupPath || paths.length !== 4)
-		throw new Error("The combined scenario takes two saves, a saved file and a cleanup JPEG.");
+		throw new Error("The combined scenario takes two saves, a saved file and a cleanup image.");
 	const saved = await seedSaved(modules, installation, readPath);
 	await setup();
 	const reads = counter(concurrency, "reads");

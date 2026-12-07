@@ -9,6 +9,12 @@
 		"support": "inventory"
 	},
 	"supportProfiles": {
+		"bria-local-webp": {
+			"addedSinceBaseline": true,
+			"review": "derived Bria background removal with one verified still WebP, closed-absent D4 acknowledgement, and separate acceptance for unknown quotes",
+			"queue": "one staged upload and one reviewed edit with a balance-verified Poyo key, zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-text-scalars": {
 			"addedSinceBaseline": true,
 			"review": "optional integer seed and boolean watermark, a no-video-input token rate and Gallery limits",
@@ -399,6 +405,7 @@
 					"operations": ["image-background-removal"],
 					"contract": "documented",
 					"sources": ["bria-rmbg-3-0"],
+					"support": { "image-background-removal": "bria-local-webp" },
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},

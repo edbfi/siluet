@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { riffWebp, webpChunks, webpFixtures } from "../../../../../tests/fixtures/webp";
 import { openRuntimeInstallation, runtimeEntry } from "../../db/runtime-installation";
 import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
@@ -49,6 +50,24 @@ test("returns the verified copy and its SHA-256 using the actual image format", 
 		);
 	}
 	expect(held()).toBeUndefined();
+});
+
+test("prepares still WebP without re-encoding its image or its SDR profile", async () => {
+	const { saves } = await webpFixtures();
+	const source = riffWebp(
+		webpChunks(saves["ICC, EXIF then XMP"]).map((chunk) =>
+			chunk.type === "EXIF"
+				? {
+						type: "EXIF",
+						data: Buffer.from("49492a0008000000010012010300010000000100000000000000", "hex"),
+					}
+				: chunk,
+		),
+	);
+	const staged = await prepare(source);
+	expect(staged).toMatchObject({ mime: "image/webp", transform: "none", width: 3, height: 2 });
+	const kept = webpChunks(Buffer.from(staged.bytes)).slice(1);
+	expect(kept).toEqual(webpChunks(source).filter(({ type }) => type === "ICCP" || type === "VP8 "));
 });
 
 test("a rotated JPEG reports its re-encode", async () => {

@@ -169,6 +169,8 @@ jobs:
       - name: Measure Gallery's peak memory at its bounds
         if: matrix.runner == 'ubuntu-24.04-arm'
         run: bun test --timeout 60000 ./src/lib/server/services/gallery/budget.test.ts
+      - name: Measure Bria WebP preparation and Gallery contention
+        run: bun scripts/gallery/measure-bria-webp.ts
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
