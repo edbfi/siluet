@@ -29,6 +29,7 @@ export type StatusNote =
 	| "temporary"
 	| "result-unavailable"
 	| "unsupported-video-result"
+	| "unsupported-image-set"
 	| "multiple-image-result";
 
 export type SaveHold = "removed" | "unsupported" | "webm" | "failed";
@@ -206,8 +207,9 @@ export const currentCredential = sql`EXISTS (
 			AND c.revision=image_job.revision AND c.ciphertext IS NOT NULL AND (${credentialPermitsImage(sql`image_job.model`)} OR ${videoJobSql})
 	)`;
 
-/** No Gallery item, saved or not, belongs to this job. */
-export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id)`;
+/** An unavailable set keeps its manifest until an eligible retry replaces it. */
+export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id
+	AND (g.state!='unavailable' OR g.set_attempt IS NULL))`;
 /** A completed result the creator may retry: its link has not expired and reads are not paused. */
 export const retryableSql = (now: number) =>
 	sql`image_job.state='completed' AND (image_job.expires_at IS NULL OR image_job.expires_at>${now}) AND ${unpausedSql}`;
@@ -494,7 +496,9 @@ export function imageJobStore({ use }: Installation) {
 							saved.state === "completed" &&
 							saved.save_due !== null &&
 							saved.save_hold === null &&
-							!(await tx.get(sql`SELECT 1 FROM gallery_image WHERE job_id=${id}`));
+							Boolean(
+								await tx.get(sql`SELECT 1 FROM image_job WHERE id=${id} AND ${noGalleryItemSql}`),
+							);
 						const resumed =
 							pending && isReadPaused(previous.pause_reason) && !isReadPaused(saved.pause_reason);
 						return { job: saved, armed, pending, resumed };

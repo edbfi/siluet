@@ -22,7 +22,8 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type ImageQueueOperation =
 	| "text-to-image"
 	| "reference-image-edit"
-	| "image-background-removal";
+	| "image-background-removal"
+	| "sequential-image-set";
 
 /**
  * The operations a derived Poyo.ai video row can be built for: text, frames (G8) and image
@@ -237,8 +238,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 		/** On a video row, the UTF-8 byte limit: 4 bytes per documented code point, else 4,000. */
 		readonly maxBytes?: number;
 	};
-	/** `1`: Siluet sends `n: 1`. `null`: the mode returns one output without a count field. */
-	readonly count: 1 | null;
+	/** The count sent as `n`, or null for a one-output mode without a count field. */
+	readonly count: 1 | 2 | null;
 	readonly fields: readonly QueueField[];
 	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
 	readonly fixed?: Readonly<Record<string, Json>>;

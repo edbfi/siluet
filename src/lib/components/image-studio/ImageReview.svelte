@@ -1001,6 +1001,9 @@ $effect(() => {
 						{/if}
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
+							{#if entry?.key.operation === "sequential-image-set"}
+								<p>Estimated ${(Number(quote.perRequest) / 200).toFixed(2)} USD for both panels.</p>
+							{/if}
 							{#if quote.unit === "toapis_credit"}
 								<p>
 									{catalogRow ? "Estimated" : "Standard-route estimate"} ${quote.usd.perRequest}

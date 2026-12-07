@@ -1,3 +1,4 @@
+import type { SetPosition } from "../../../shared/gallery/kling-image-set";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import type { OpenedImage } from "./image-response";
 import { createSlots } from "./slots";
@@ -16,17 +17,23 @@ export function createGallery(installation: RuntimeInstallation) {
 		openVideo: storage.openVideo,
 		get: storage.get,
 		list: storage.list,
-		headImage: storage.headImage,
+		headImage(id: string, signal = new AbortController().signal, position?: SetPosition) {
+			return storage.headImage(id, (work) => reads.run(signal, work), signal, position);
+		},
 		/**
 		 * Read a saved image under one of the route's permits, waiting for one unless `signal`
 		 * aborts; a request that aborts before or during the read releases its permit. The caller
 		 * releases it once the response is done with the bytes.
 		 */
-		async openImage(id: string, signal: AbortSignal): Promise<OpenedImage | null> {
+		async openImage(
+			id: string,
+			signal: AbortSignal,
+			position?: SetPosition,
+		): Promise<OpenedImage | null> {
 			const release = await reads.take(signal);
 			try {
 				signal.throwIfAborted();
-				const image = await storage.read(id, signal);
+				const image = await storage.read(id, signal, position);
 				signal.throwIfAborted();
 				if (image)
 					return { mime: image.mime, size: image.bytes.length, bytes: image.bytes, release };

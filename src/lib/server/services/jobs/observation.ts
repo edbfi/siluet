@@ -79,6 +79,7 @@ export function statusUpdate(
 	let billing = storedBilling(job);
 	let expiresAt = job.expires_at;
 	let resultUrl: string | null = null;
+	let resultUrls: readonly [string, string] | undefined;
 	let saveHold: SaveHold | null = null;
 
 	if (observation.kind === "paused") note = observation.reason;
@@ -108,15 +109,22 @@ export function statusUpdate(
 			if (state === "completed") {
 				const expired = expiresAt !== null && expiresAt <= now;
 				resultUrl = expired ? null : observation.resultUrl;
-				const unsupported = observation.unsupportedVideoResult || observation.multipleImageResult;
-				if (!resultUrl)
+				resultUrls = expired ? undefined : observation.resultUrls;
+				const unsupported =
+					observation.unsupportedVideoResult ||
+					observation.multipleImageResult ||
+					observation.unsupportedImageSet;
+				if (!resultUrl && !resultUrls)
 					note = observation.unsupportedVideoResult
 						? "unsupported-video-result"
 						: observation.multipleImageResult
 							? "multiple-image-result"
-							: "result-unavailable";
+							: observation.unsupportedImageSet
+								? "unsupported-image-set"
+								: "result-unavailable";
 				// A link-less first completion shows its final state at once; the worker clears an expired one.
-				if (!resultUrl && !expired) saveHold = unsupported ? "unsupported" : "failed";
+				if (!resultUrl && !resultUrls && !expired)
+					saveHold = unsupported ? "unsupported" : "failed";
 			}
 		} else {
 			note = "unknown-status";
@@ -146,5 +154,6 @@ export function statusUpdate(
 			saveHold,
 		},
 		resultUrl,
+		...(resultUrls && { resultUrls }),
 	};
 }

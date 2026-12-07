@@ -592,7 +592,7 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// duration, with Auto held (−2 net). G14a qualifies H3 Max text at 1080p 21:9 (−1).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
-		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

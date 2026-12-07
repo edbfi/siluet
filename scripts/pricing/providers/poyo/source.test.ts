@@ -19,6 +19,14 @@ import h3Contract from "./h3-max-contract.json";
 import { collectPoyoPricing } from "./source.ts";
 import { unpricedFor } from "./unpriced.ts";
 
+// Kling's pricing page lists 13 credits per 2K panel, including sequential delivery.
+// https://poyo.ai/hub/kling-4-0-image-api-pricing
+const klingSetRate = {
+	"kling-4.0-image:sequential-image-set": {
+		kind: "per-image-by-resolution",
+		resolutions: { "2K": "13" },
+	},
+};
 const revision = "1234567890abcdef1234567890abcdef12345678";
 const sourceDate = "2026-11-18T14:43:22Z";
 // One pinned clock dates the history check, floored to the second.
@@ -721,6 +729,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 	expect(Object.keys(formed).length).toBeGreaterThan(0);
 	expect(derived).toEqual({
 		...formed,
+		...klingSetRate,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
 			resolutions: { "1K": "1.8", "2K": "2.8", "4K": "7.2" },
@@ -893,10 +902,10 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 99 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 100 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each.
-		expect(formOperations).toHaveLength(99);
-		expect(new Set(formKeys).size).toBe(99);
+		expect(formOperations).toHaveLength(100);
+		expect(new Set(formKeys).size).toBe(100);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -904,6 +913,7 @@ describe("reviewed price forms", () => {
 		expect(Object.keys(g7cForms)).toHaveLength(15);
 		expect(derivedRates(feed.rates)).toEqual({
 			...derivedRates(fixtureRates),
+			...klingSetRate,
 			...g7cForms,
 			...g8Rates,
 		});
@@ -939,11 +949,11 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 122 published rates and 119 digests stay byte-identical", async () => {
+	test("the 123 bundled rates and 120 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(122);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(119);
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(123);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(120);
 		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);

@@ -27,7 +27,25 @@ export function poyoAmount(value: unknown) {
 		: null;
 }
 
-export type PoyoMedia = "image" | "video";
+export type PoyoMedia = "image" | "video" | "ordered-png-pair";
+
+// Kling's series guide documents PNGs in provider order. The shared status
+// envelope supplies the original file URLs and gives no exact expiration.
+function orderedPair(files: unknown) {
+	if (files == null || (Array.isArray(files) && files.length === 0)) return {};
+	if (!Array.isArray(files) || files.length !== 2) return { unsupportedImageSet: true } as const;
+	const [first, second] = files as unknown[];
+	if (
+		!isRecord(first) ||
+		first.file_type !== "image" ||
+		!isRecord(second) ||
+		second.file_type !== "image"
+	)
+		return { unsupportedImageSet: true } as const;
+	const a = imageResultUrl(first.file_url);
+	const b = imageResultUrl(second.file_url);
+	return a && b ? { resultUrls: [a, b] as const } : {};
+}
 
 // An image result is the one image among the files. A video result is the only file.
 function resultUrl(files: unknown, media: PoyoMedia) {
@@ -92,7 +110,8 @@ export async function readPoyoStatus(
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),
 		billing: credits === null ? null : { status: "reported", credits },
-		resultUrl: completed ? resultUrl(data.files, media) : null,
+		...(media === "ordered-png-pair" && completed && orderedPair(data.files)),
+		resultUrl: completed && media !== "ordered-png-pair" ? resultUrl(data.files, media) : null,
 		expiresAt: null,
 		retryAfter,
 	};

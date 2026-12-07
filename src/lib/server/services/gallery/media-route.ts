@@ -1,0 +1,39 @@
+import { error } from "@sveltejs/kit";
+import { mediaFileName } from "../../../shared/gallery/file-name";
+import type { SetPosition } from "../../../shared/gallery/kling-image-set";
+import type { createGallery } from "./gallery";
+import { imageHead, imageResponse } from "./image-response";
+import { videoResponse } from "./video-response";
+
+export async function savedMedia(
+	{ gallery, origin }: { gallery: ReturnType<typeof createGallery>; origin: URL },
+	jobId: string,
+	url: URL,
+	request: Request,
+	position?: SetPosition,
+) {
+	const from = request.headers.get("origin");
+	const site = request.headers.get("sec-fetch-site");
+	if (
+		(from !== null && from !== origin.origin) ||
+		(site !== null && !["same-origin", "none"].includes(site))
+	)
+		error(403, "Open the saved media from Gallery.");
+	const head = request.method === "HEAD";
+	if (position === undefined) {
+		const video = await gallery.openVideo(jobId, head);
+		if (video) return videoResponse(request, url, video, mediaFileName(jobId, "video/mp4"));
+	}
+	const abort = (cause: unknown): never => {
+		if (request.signal.aborted) error(503, "The request ended before the file was read.");
+		throw cause;
+	};
+	if (head) {
+		const image = await gallery.headImage(jobId, request.signal, position).catch(abort);
+		if (!image) error(404, "The saved file is unavailable.");
+		return imageHead(image, url, mediaFileName(jobId, image.mime, position));
+	}
+	const image = await gallery.openImage(jobId, request.signal, position).catch(abort);
+	if (!image) error(404, "The saved file is unavailable.");
+	return imageResponse(image, url, mediaFileName(jobId, image.mime, position));
+}

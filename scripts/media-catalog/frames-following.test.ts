@@ -155,10 +155,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		// G16 T0 then moved its contract digests to the server's `image-contracts.json`, and T3
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
 		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
-		// client trim then wrote the file in the compact format; its rows still hash to `acc1dce4…`
+		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
 		// (projection-snapshot.test.ts).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"5a7c7bde6b4c54acc30b5ea48a4a494c47c3aa9de81407df8da716dffc38172b",
+			"42aa7babbe3b51d8ea9d49c5277505d3b23bb37266da7d19ae2c929bf3a8a51e",
 		);
 	});
 
@@ -175,7 +175,7 @@ describe("T5: the input-following rows without a ratio", () => {
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
+		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2);
 	});
 });
 
@@ -334,7 +334,7 @@ describe("T6: the input-following rows with a ratio", () => {
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
+		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2);
 	});
 });
 
@@ -471,6 +471,6 @@ describe("T7: the explicit-ratio rows", () => {
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
+		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2);
 	});
 });

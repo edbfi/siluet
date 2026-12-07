@@ -1,0 +1,150 @@
+import { readdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect } from "@playwright/test";
+import {
+	panelDelivery,
+	seriesAck,
+	seriesPanels,
+	seriesPaths,
+	seriesPrompt,
+	seriesStatus,
+	seriesSubmit,
+	seriesTask,
+} from "../../src/lib/server/providers/poyo/kling-set.fixture";
+import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { startStudio } from "./built-studio";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { test } from "./studio-test";
+
+test("Kling saves an ordered 2K PNG pair and serves both originals privately after restart", async ({
+	page,
+}) => {
+	test.setTimeout(75_000);
+	const directory = await createOwnerDirectory();
+	const cacheHome = await bundledPricingHome();
+	const panels = await seriesPanels();
+	const posts: unknown[] = [];
+	let offline = false;
+	const provider = startProviderFixtures(async (request, path) => {
+		if (offline) return new Response(null, { status: 503 });
+		if (path === "/poyo/submit" && request.method === "POST") {
+			posts.push(await request.json());
+			return seriesAck();
+		}
+		if (path === `/poyo/status/${seriesTask}`) return seriesStatus();
+		const panel = seriesPaths.indexOf(path as (typeof seriesPaths)[number]);
+		if (panel !== -1)
+			return request.headers.has("authorization") || request.headers.has("cookie")
+				? new Response(null, { status: 403 })
+				: panelDelivery(panels[panel]);
+		return null;
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	const env = { ...provider.env, XDG_CACHE_HOME: cacheHome };
+	try {
+		studio = await startStudio(directory, "0", false, env);
+		const { origin, port } = studio.origin;
+		await claimOwner(page, studio, crypto.randomUUID());
+		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+		await page.goto(`${origin}/image`);
+		await page.setViewportSize({ width: 360, height: 760 });
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:kling-4.0-image");
+		await page.getByLabel("Operation", { exact: true }).selectOption("sequential-image-set");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(seriesPrompt);
+		await page.getByRole("button", { name: "Review request" }).click();
+		await expect(page.getByText(/two ordered 2K PNG panels at 2048 × 2048/)).toBeVisible();
+		await expect(page.getByText("Estimated 26 Poyo.ai credits per request")).toBeVisible();
+		await expect(page.getByText("Estimated $0.13 USD for both panels.")).toBeVisible();
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeDisabled();
+		await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+		await queue.click();
+		const saved = page.getByRole("link", { name: "Open saved image" });
+		await expect(saved).toBeVisible({ timeout: 20_000 });
+		const path = await saved.getAttribute("href");
+		if (!path) throw new Error("Missing Gallery link.");
+		expect(posts).toEqual([seriesSubmit]);
+		expect(
+			provider.requests.filter(({ method }) => method === "POST").map(({ path }) => path),
+		).toEqual(["/poyo/submit"]);
+		expect(
+			provider.requests.filter(({ path }) => path.startsWith("/result/")).map(({ path }) => path),
+		).toEqual([...seriesPaths]);
+		const traffic = provider.requests.length;
+		await studio.stop();
+		studio = undefined;
+		offline = true;
+		studio = await startStudio(directory, port, false, env);
+		ownerRequest(page).reset();
+		await page.goto(`${origin}/gallery`);
+		await expect(page.getByRole("list", { name: "Saved media" }).getByRole("listitem")).toHaveCount(
+			1,
+		);
+		await page.getByRole("link", { name: /Image series/ }).click();
+		await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Panel 1", "Panel 2"]);
+		await expect(page.getByRole("img", { name: "Saved panel 1" })).toHaveJSProperty(
+			"naturalWidth",
+			2048,
+		);
+		await expect(page.getByRole("img", { name: "Saved panel 2" })).toHaveJSProperty(
+			"naturalHeight",
+			2048,
+		);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			360,
+		);
+		const media = `${origin}${path}/media`;
+		for (const [index, panel] of panels.entries()) {
+			const position = index + 1;
+			const member = `${media}/${position}`;
+			expect((await page.request.get(member)).status()).toBe(401);
+			const head = await ownerRequest(page).head(member);
+			expect(head.status()).toBe(200);
+			expect(head.headers()["content-length"]).toBe(String(panel.length));
+			const response = await ownerRequest(page).get(`${member}?download=1`);
+			expect(response.headers()["cache-control"]).toBe("private, no-store");
+			expect(response.headers()["x-siluet-length"]).toBe(String(panel.length));
+			expect(response.headers()["content-type"]).toBe("image/png");
+			expect(response.headers()["content-disposition"]).toMatch(
+				new RegExp(`panel-${position}\\.png`),
+			);
+			expect(await response.body()).toEqual(panel);
+			const downloaded = page.waitForEvent("download");
+			await page.getByRole("link", { name: `Download panel ${position}` }).click();
+			const file = await downloaded;
+			expect(file.suggestedFilename()).toMatch(new RegExp(`panel-${position}\\.png`));
+			const savedPath = await file.path();
+			expect(Buffer.from(await Bun.file(savedPath).arrayBuffer())).toEqual(panel);
+		}
+		expect(await (await ownerRequest(page).get(media)).body()).toEqual(panels[0]);
+		expect((await ownerRequest(page).get(`${media}/3`)).status()).toBe(404);
+		const file = (await readdir(directory)).find(
+			(name) => name.startsWith("gallery-set-") && name.endsWith("-2"),
+		);
+		if (!file) throw new Error("Missing saved second panel.");
+		await writeFile(join(directory, file), Buffer.alloc(panels[1].length));
+		// The panel 1 preview still holds a blob, but a download must check the complete manifest.
+		const staleDownloads: string[] = [];
+		page.on("download", (download) => staleDownloads.push(download.suggestedFilename()));
+		const checked = page.waitForResponse((response) => response.url() === `${media}/1?download=1`, {
+			timeout: 5000,
+		});
+		await page.getByRole("link", { name: "Download panel 1" }).click();
+		expect((await checked).status()).toBe(404);
+		await expect(page.getByRole("alert")).toHaveText("This file is no longer available.");
+		expect(staleDownloads).toEqual([]);
+		for (const route of [`${media}/1`, media, `${media}/2`])
+			expect((await ownerRequest(page).get(route)).status()).toBe(404);
+		await page.reload();
+		await expect(page.getByText("The saved image series file is unavailable.")).toBeVisible();
+		expect(provider.requests).toHaveLength(traffic);
+	} finally {
+		await studio?.stop();
+		await provider.stop();
+		await rm(cacheHome, { recursive: true, force: true });
+		await rm(directory, { recursive: true, force: true });
+	}
+});

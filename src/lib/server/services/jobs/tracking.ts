@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
@@ -40,9 +41,11 @@ import { type GalleryState, isActive, summarizeJob } from "./summary";
 
 export type { JobSummary } from "./summary";
 
+export type ResultDelivery = VideoDelivery | { urls: readonly [string, string] };
+
 /** What a status read for automatic Save found (D9). `failed` ends in Download failed. */
 export type SaveRead =
-	| { kind: "delivered"; delivery: VideoDelivery }
+	| { kind: "delivered"; delivery: ResultDelivery }
 	| { kind: "cooldown"; until: number }
 	| { kind: "paused"; note: StatusNote }
 	| { kind: "expired" }
@@ -52,7 +55,7 @@ export type SaveRead =
  * Hands a completed result to automatic Save: a first completion's intent with its link, or a
  * pending intent that resumes with any link. A link-less first completion already holds Download failed.
  */
-export type DeliveryHandoff = (id: string, delivery: VideoDelivery | null) => unknown;
+export type DeliveryHandoff = (id: string, delivery: ResultDelivery | null) => unknown;
 
 /** Jobs and their file slots from one read. */
 type Snapshot = { jobs: ImageJob[]; slots: FileSlotRow[] };
@@ -66,7 +69,7 @@ type TrackingDependencies = {
 	onDelivery?: DeliveryHandoff;
 };
 /** A status read that ran, with any usable result link, or none when it was not allowed. */
-type Observed = { delivery: VideoDelivery | null } | null;
+type Observed = { delivery: ResultDelivery | null } | null;
 
 // setTimeout's longest delay; a later read wakes early, reads nothing and re-arms.
 const maxTimerMs = 2_147_483_647;
@@ -178,7 +181,7 @@ export function createJobTracking(
 	}
 
 	// Signed links stay in memory: the handoff never waits for Save and never persists them.
-	function handOff(id: string, delivery: VideoDelivery | null) {
+	function handOff(id: string, delivery: ResultDelivery | null) {
 		if (closed || !onDelivery) return;
 		queueMicrotask(() => {
 			try {
@@ -247,11 +250,13 @@ export function createJobTracking(
 				: null;
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
-			: (videoRead ??
-				(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
-					key,
-					reserved.task_id ?? "",
-				)));
+			: isKlingSet(reserved)
+				? await poyo.status(key, reserved.task_id ?? "", klingSetSave.kind)
+				: (videoRead ??
+					(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
+						key,
+						reserved.task_id ?? "",
+					)));
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.kind === "temporary" && observation.limited === true;
@@ -261,7 +266,13 @@ export function createJobTracking(
 		const limitedUntil = limited
 			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
 			: 0;
-		const { update, resultUrl } = statusUpdate(reserved, observation, finished, interval, closesAt);
+		const { update, resultUrl, resultUrls } = statusUpdate(
+			reserved,
+			observation,
+			finished,
+			interval,
+			closesAt,
+		);
 		const retry =
 			automatic && reserved.retry_state
 				? retryEvidence(reserved, observation, update.billing, finished, random)
@@ -284,7 +295,11 @@ export function createJobTracking(
 			return null;
 		}
 		const { job: saved, armed, pending, resumed } = recorded;
-		const delivery = resultUrl ? { url: resultUrl, fallback: videoRead?.fallback ?? null } : null;
+		const delivery = resultUrls
+			? { urls: resultUrls }
+			: resultUrl
+				? { url: resultUrl, fallback: videoRead?.fallback ?? null }
+				: null;
 		// Commit first, then hand over: a first completion always, a waiting intent when this
 		// read brought a link or ended a read pause. Refresh on any other completed job does nothing.
 		if (handoff && (armed || (pending && (delivery || resumed)))) handOff(id, delivery);

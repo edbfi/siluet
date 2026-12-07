@@ -144,6 +144,7 @@ const derivedOperations: readonly ImageQueueOperation[] = [
 	"text-to-image",
 	"reference-image-edit",
 	"image-background-removal",
+	"sequential-image-set",
 ];
 // The picker's value: a released model's ID, or a derived row's `provider:model` token.
 const composerModel = $derived(
@@ -154,7 +155,8 @@ const composerModel = $derived(
 /** Whether the composer is editing with references, whatever its model. */
 const editing = $derived(
 	composer.model === "derived"
-		? composer.request.operation !== "text-to-image"
+		? composer.request.operation !== "text-to-image" &&
+				composer.request.operation !== "sequential-image-set"
 		: composer.request.operation === "edit",
 );
 /** A derived row's draft for one operation, keeping the prompt and starting fresh references. */

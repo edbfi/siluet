@@ -2,6 +2,7 @@
 // deriver checks the static conditions when it writes the queue projection; the server's derived
 // Review and Queue (services/queue/submission.ts) and the browser's Review (ImageReview.svelte)
 // check D4, the price consent and the key.
+import { isKlingSet } from "../gallery/kling-image-set";
 import { type DerivedVerifiedOperation, derivedVerifiedOperations } from "./derived-verified";
 import { isVideoQueueOperation } from "./queue-row";
 
@@ -30,7 +31,10 @@ export function qualifiedClasses(
 	provider: "poyo" | "toapis" = "poyo",
 ): readonly string[] {
 	const registered = operations
-		.filter(({ key }) => key.provider === provider && imageOperations.has(key.operation))
+		.filter(
+			({ key }) =>
+				key.provider === provider && (imageOperations.has(key.operation) || isKlingSet(key)),
+		)
 		.flatMap(({ classes }) => classes);
 	if (provider === "toapis") return [...new Set(["prompt", "output_format", ...registered])];
 	return [

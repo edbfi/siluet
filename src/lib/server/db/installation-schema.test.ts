@@ -1,6 +1,9 @@
-import { expect, test } from "bun:test";
-import { chmod, lstat, readdir, readFile, rm, utimes } from "node:fs/promises";
+import { expect, spyOn, test } from "bun:test";
+import { constants } from "node:fs";
+import * as fs from "node:fs/promises";
+import { chmod, lstat, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import * as turso from "@tursodatabase/database";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
@@ -8,6 +11,8 @@ import { createDevelopmentInstallation } from "../../../../tests/fixtures/db/dev
 import { createOwnerDirectory } from "../../../../tests/fixtures/owner-directory";
 import { openInstallation } from "./installation";
 import { initializeSchema } from "./installation-schema";
+import * as recoveryLock from "./recovery-lock";
+import { currentSchema, schemaFingerprint } from "./recovery-schema";
 
 const guidance =
 	"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.";
@@ -32,7 +37,12 @@ for (const mode of ["startup", "recovery"] as const) {
 				Promise.all(
 					paths.map(async (path) => {
 						const { mode, atimeNs, mtimeNs, ctimeNs } = await lstat(path, { bigint: true });
-						return { mode, atimeNs, mtimeNs, ctimeNs };
+						return {
+							mode,
+							atimeNs: path.endsWith("installation.id") && !constants.O_NOATIME ? 0n : atimeNs,
+							mtimeNs,
+							ctimeNs,
+						};
 					}),
 				);
 			const beforeHashes = await hashes();
@@ -56,7 +66,7 @@ test("fresh storage has a single schema, without the development history and sup
 		try {
 			await installation.use(async (db) => {
 				expect(await db.all(sql`SELECT singleton, version FROM installation_schema`)).toEqual([
-					{ singleton: 1, version: 1 },
+					{ singleton: 1, version: 2 },
 				]);
 				expect(
 					await db.all(
@@ -94,7 +104,7 @@ test("an initialization failure rolls back every new table and leaves existing d
 });
 
 const corruptions = [
-	["wrong schema version", "UPDATE installation_schema SET version=2"],
+	["wrong schema version", "UPDATE installation_schema SET version=1"],
 	["missing schema version", "DELETE FROM installation_schema"],
 	["missing signing key", "DELETE FROM image_review_key"],
 	["short secret", "UPDATE image_review_key SET secret=hex(zeroblob(31))"],
@@ -151,9 +161,9 @@ for (const [label, ...damage] of corruptions) {
 }
 
 for (const [label, marker] of [
-	["wrong version", `v2\n${crypto.randomUUID()}`],
-	["trailing newline", `v1\n${crypto.randomUUID()}\n`],
-	["non-v4 UUID", "v1\n00000000-0000-0000-0000-000000000000"],
+	["wrong version", `v3\n${crypto.randomUUID()}`],
+	["trailing newline", `v2\n${crypto.randomUUID()}\n`],
+	["non-v4 UUID", "v2\n00000000-0000-0000-0000-000000000000"],
 ] as const) {
 	test(`startup refuses a marker with ${label}`, async () => {
 		const directory = await createOwnerDirectory();
@@ -238,5 +248,139 @@ test("job rows enforce operation identifiers, failure reasons, file ownership an
 	} finally {
 		await installation.close();
 		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("a fresh installation has the private v2 marker and fresh schema fingerprint", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		await expect(openInstallation(directory, "recovery")).rejects.toThrow();
+		expect(await readdir(directory)).toEqual([]);
+		const first = await openInstallation(directory);
+		try {
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v2\n${first.id}`);
+			expect(await first.use(schemaFingerprint)).toBe(currentSchema);
+			await first.use(async (db) => {
+				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
+				await db.run(sql`UPDATE installation SET claimed=1`);
+			});
+		} finally {
+			await first.close();
+		}
+		const recovery = await openInstallation(directory, "recovery");
+		await recovery.close();
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("a concurrent startup sees a busy initializer before the complete v2 marker becomes visible", async () => {
+	const directory = await createOwnerDirectory();
+	const ready = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const write = fs.writeFile;
+	const pause = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
+		if (typeof data !== "string" || !data.startsWith("v2\n")) return write(path, data, options);
+		const file = await fs.open(path as string, "wx", 0o600);
+		try {
+			ready.resolve();
+			await finish.promise;
+			await file.writeFile(data);
+		} finally {
+			await file.close();
+		}
+	});
+	const startup = openInstallation(directory);
+	try {
+		await Promise.race([
+			ready.promise,
+			startup.then(() => {
+				throw new Error("Startup skipped the marker write.");
+			}),
+		]);
+		await expect(openInstallation(directory)).rejects.toThrow("Studio installation is in use.");
+		expect(await Bun.file(join(directory, "installation.id")).exists()).toBe(false);
+	} finally {
+		finish.resolve();
+		await startup.then(
+			(installation) => installation.close(),
+			() => {},
+		);
+		pause.mockRestore();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("startup recognizes a held initialization lock after the v2 marker is published", async () => {
+	const directory = await createOwnerDirectory();
+	try {
+		const first = await openInstallation(directory);
+		await first.close();
+		const stillPublishing = await recoveryLock.acquireRecoveryLock(directory, false, true);
+		try {
+			await expect(openInstallation(directory)).rejects.toThrow("Studio installation is in use.");
+		} finally {
+			stillPublishing.close();
+		}
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("startup and recovery refuse the v1 predecessor before taking the recovery lock or opening Turso", async () => {
+	const current = await createOwnerDirectory();
+	const predecessor = await createOwnerDirectory();
+	try {
+		const source = await openInstallation(current);
+		const ddl = await source.use((db) =>
+			db.all<{ name: string; sql: string }>(sql`SELECT name,sql FROM sqlite_schema
+			WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY CASE type WHEN 'table' THEN 0 ELSE 1 END,name`),
+		);
+		await source.close();
+		const client = await connect(join(predecessor, "studio.db"));
+		try {
+			const db = drizzle({ client });
+			for (const entry of ddl) {
+				if (entry.name === "gallery_member") continue;
+				const original =
+					entry.name === "installation_schema"
+						? entry.sql.replace("version=2", "version=1")
+						: entry.sql.replace(
+								"set_attempt TEXT, CHECK (set_attempt IS NULL OR mime='image/png'), ",
+								"",
+							);
+				await db.run(sql.raw(original));
+			}
+			expect(await schemaFingerprint(db)).toBe(
+				"54ad5b7293372ab2cc1b4158002e8665dd21a2787701a208359bfcb4a4242414",
+			);
+			await db.run(sql`INSERT INTO installation_schema VALUES (1,1)`);
+		} finally {
+			await client.close();
+		}
+		const id = crypto.randomUUID();
+		const marker = join(predecessor, "installation.id");
+		const lock = spyOn(recoveryLock, "acquireRecoveryLock");
+		const open = spyOn(turso, "connect");
+		try {
+			for (const text of [`v1\n${id}`, id]) {
+				await writeFile(marker, text, { mode: 0o600 });
+				for (const mode of ["startup", "recovery"] as const)
+					await expect(openInstallation(predecessor, mode)).rejects.toThrow(guidance);
+			}
+			for (const text of [`v3\n${id}`, `v2\n${id}\n`, "x".repeat(36)]) {
+				await writeFile(marker, text);
+				for (const mode of ["startup", "recovery"] as const)
+					await expect(openInstallation(predecessor, mode)).rejects.toThrow("storage");
+			}
+			expect(lock).toHaveBeenCalledTimes(0);
+			expect(open).toHaveBeenCalledTimes(0);
+		} finally {
+			lock.mockRestore();
+			open.mockRestore();
+		}
+	} finally {
+		await rm(current, { recursive: true, force: true });
+		await rm(predecessor, { recursive: true, force: true });
 	}
 });

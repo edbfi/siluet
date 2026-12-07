@@ -37,12 +37,12 @@ const queued = [
 
 test("the image projection and its contract digests are byte-identical", () => {
 	// The client trim wrote the file in the compact format, so its bytes changed on purpose; its
-	// rows still hash to `acc1dce4…` (projection-snapshot.test.ts).
+	// rows with the Kling series hash to `d02ebc16…` (projection-snapshot.test.ts).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"5a7c7bde6b4c54acc30b5ea48a4a494c47c3aa9de81407df8da716dffc38172b",
+		"42aa7babbe3b51d8ea9d49c5277505d3b23bb37266da7d19ae2c929bf3a8a51e",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"7fa0cc65e181000149c0e01916b0b941fc25948abb9c97ad33acaf20d2b8f0f3",
+		"084a17ce38776ab73785c4921e43628a412a0b2c6e500bb126478e4f34b92760",
 	);
 });
 

@@ -152,7 +152,7 @@ export function saveIntentStore({ use }: Installation) {
 							)`);
 						if (missing)
 							await tx.run(
-								sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='unavailable'`,
+								sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='unavailable' AND set_attempt IS NULL`,
 							);
 						const armed = await tx.get(sql`UPDATE image_job SET save_hold=NULL, save_tries=0,
 							save_due=MAX(${now},COALESCE(next_read_at,0))

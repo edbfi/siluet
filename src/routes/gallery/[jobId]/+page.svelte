@@ -10,7 +10,7 @@ import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 const video = $derived(data.image.mime === "video/mp4");
-const kind = $derived(video ? "video" : "image");
+const kind = $derived(data.image.members ? "image series" : video ? "video" : "image");
 const href = $derived(`/gallery/${encodeURIComponent(data.image.jobId)}`);
 // The job whose clip this browser cannot play; another item starts without the note.
 let failed = $state<string | null>(null);
@@ -36,10 +36,14 @@ let missing = $state<string | null>(null);
 <!-- The tab's read cap, which browser journeys read from the built page (D5). -->
 <section class={page} aria-labelledby="image-title" data-read-cap={readCap}>
 	<a class={link} href="/gallery">Back to Gallery</a>
-	<h1 id="image-title">{video ? "Video" : "Image"} {data.image.jobId.slice(0, 8)}</h1>
-	{#if data.image.available && missing === data.image.jobId}
+	<h1 id="image-title">
+		{data.image.members ? "Image series" : video ? "Video" : "Image"} {data.image.jobId.slice(0, 8)}
+	</h1>
+	{#if !data.image.available || (data.image.members && missing === data.image.jobId)}
+		<p role="status">The saved {kind} file is unavailable.</p>
+	{:else if missing === data.image.jobId}
 		<p role="status">The saved {kind} could not be opened here. Download it, or reload to retry.</p>
-	{:else if data.image.available && video}
+	{:else if video}
 		<!-- Each job gets its own player: its playback watch and timers end with the job. -->
 		{#key data.image.jobId}
 			<!-- svelte-ignore a11y_media_has_caption (Creator-generated media has no caption source.) -->
@@ -61,27 +65,47 @@ let missing = $state<string | null>(null);
 				This browser can't play this video. Download it to open it in another player.
 			{/if}
 		</p>
-	{:else if data.image.available}
-		<img
-			{@attach privateSource(`${href}/media`, data.image.mime, "image", {
-				failed: () => (missing = data.image.jobId),
-			})}
-			alt={`Saved image from job ${data.image.jobId.slice(0, 8)}`}
-			class={viewer}
-			width={data.image.width}
-			height={data.image.height}
-		>
 	{:else}
-		<p>The saved {kind} file is unavailable.</p>
+		{#each data.image.members ?? [
+			{ ...data.image, position: undefined },
+		] as member (member.position)}
+			{@const position = member.position}
+			{@const src = position ? `${href}/media/${position}` : `${href}/media`}
+			{#if position}
+				<h2>Panel {position}</h2>
+			{/if}
+			<img
+				{@attach privateSource(src, member.mime, "image", {
+					failed: () => (missing = data.image.jobId),
+				})}
+				alt={position
+					? `Saved panel ${position}`
+					: `Saved image from job ${data.image.jobId.slice(0, 8)}`}
+				class={viewer}
+				width={member.width}
+				height={member.height}
+			>
+			{#if position}
+				<PrivateDownload
+					{src}
+					mime={member.mime}
+					kind="image"
+					size={member.size}
+					name={mediaFileName(data.image.jobId, member.mime, position)}
+					label={`Download panel ${position}`}
+					fresh
+				/>
+			{/if}
+		{/each}
 	{/if}
 	<SavedImageDetails {...data.image} />
 	<div class={viewerActions}>
-		{#if data.image.available}
+		{#if data.image.available && !data.image.members}
 			{#key data.image.jobId}
 				<PrivateDownload
 					src={`${href}/media`}
 					mime={data.image.mime}
-					{kind}
+					kind={video ? "video" : "image"}
 					size={kind === "image" ? data.image.size : undefined}
 					name={mediaFileName(data.image.jobId, data.image.mime)}
 					label={`Download ${kind}`}

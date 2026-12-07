@@ -230,6 +230,8 @@ const statusNotes: Record<StatusNote, string> = {
 		"The provider returned an unsupported video result. Check provider history.",
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
+	"unsupported-image-set":
+		"The provider returned an unexpected set of panels. Gallery could not save the series.",
 	"result-unavailable":
 		"The provider has no usable image link. Try again or check provider history.",
 };

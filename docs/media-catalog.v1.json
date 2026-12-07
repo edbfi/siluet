@@ -99,6 +99,12 @@
 			"queue": "one reviewed request with a balance-checked Poyo key, zero retries",
 			"optionCoverage": "partial"
 		},
+		"poyo-kling-ordered-image-set": {
+			"addedSinceBaseline": true,
+			"review": "two ordered PNG panels at 2K square from one prompt, with the D4 acknowledgement and an operation-specific estimate or unknown-cost consent",
+			"queue": "one reviewed request with a balance-checked Poyo key, zero uploads, zero retries, and atomic Gallery Save",
+			"optionCoverage": "partial"
+		},
 		"minimax-h3-image-edit": {
 			"addedSinceBaseline": true,
 			"review": "derived closed-absent reference edit after the D4 acknowledgement: 1–16 ordered references, public image URLs or at most 10 local JPEG and PNG files, prompt, output format, resolution and size, unknown price",
@@ -780,6 +786,7 @@
 					"sources": ["kling-4-0-image"],
 					"catalogCategory": "image",
 					"d4": "closed-absent",
+					"support": { "sequential-image-set": "poyo-kling-ordered-image-set" },
 					"variant": "enable_sequential: true selects a coherent ordered image series."
 				},
 				{

@@ -39,6 +39,8 @@ export type TaskObservation = { retryAfter: string | null; queryAfter?: number }
 			settlementPending?: boolean;
 			billing: TaskBilling | null;
 			resultUrl: string | null;
+			resultUrls?: readonly [string, string];
+			unsupportedImageSet?: true;
 			unsupportedVideoResult?: true;
 			/** A completed image task returned more than one image: held, never saved. */
 			multipleImageResult?: true;

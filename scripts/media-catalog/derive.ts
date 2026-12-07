@@ -250,7 +250,7 @@ export type DerivedRow = {
 	 * How each evaluated operation sends one output: `1` where a documented count field accepts
 	 * 1, `null` where a reviewed note shows that mode returns one output. Absent when none is.
 	 */
-	counts?: Record<string, 1 | null>;
+	counts?: Record<string, 1 | 2 | null>;
 	/** Why an evaluated operation has no evidence of one output, by operation. */
 	outputPending?: Record<string, string>;
 	/**
