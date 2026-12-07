@@ -1,6 +1,6 @@
-// G8b: queueing a reference key changes no other projection. The image rows, their contract
-// digests, and the 25 text and 36 frame video rows stay byte-identical; the browser's composer rows
-// carry no unknown-price reason and no quote.
+// G8b: queueing a reference key changes no other projection. Pin the image rows and their
+// contract digests, and the 25 text and 36 frame video rows with the G14b Seedance text cells.
+// The browser's composer rows carry no unknown-price reason and no quote.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -46,13 +46,13 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("the 25 text and 36 frame video rows are byte-identical, on the server and in the composer", () => {
+test("pin the 25 text and 36 frame video rows on the server and in the composer", () => {
 	expect(others(server.rows)).toHaveLength(61);
 	expect(digest(others(server.rows))).toBe(
-		"47b2dd59e690ba0dff5306ed31b51efefc580d593db0d5dd54c303251f3b2ef8",
+		"a4c0122b3d5d082be3fa14ff1ae2e2c8925a8af224c8935dea90304e0f2aa139",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"572530de20ce3179ea168e2cf9a9fbdf15cf32374b450ef5f1fc5ddde8b33134",
+		"0393ca3482c8edf20d9d7509c367644e649e0f582decc3efb20b666371266001",
 	);
 });
 

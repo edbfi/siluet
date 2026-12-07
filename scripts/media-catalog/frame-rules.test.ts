@@ -590,9 +590,12 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
 		// duration, with Auto held (−2 net). G14a qualifies H3 Max text at 1080p 21:9 (−1).
+		// Kling removes two pending items. G14b qualifies Seedance 2 text at 1080p 4:3 and 3:4 (−2).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
-		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2);
+		).toHaveLength(
+			1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2,
+		);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

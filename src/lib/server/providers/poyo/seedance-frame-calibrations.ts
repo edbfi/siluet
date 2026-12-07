@@ -7,7 +7,14 @@ export type SeedanceFrameCalibration = {
 
 // Append reviewed hosted measurements here. Preserve prior digests for existing jobs.
 // Until a candidate has a reviewed calibration, both cells remain held.
-export const seedanceFrameCalibrations: readonly SeedanceFrameCalibration[] = [];
+// Hosted arm64 readings on 2026-12-07 with Bun 1.4.5. D6 records the jobs and fixture hashes.
+export const seedanceFrameCalibrations: readonly SeedanceFrameCalibration[] = [
+	{
+		digest: "66a0ba450fd29c0ba459b4060ae9bfb44717d5c567ba1a81eefe1a355fe05c14",
+		linuxArm64: [69, 67],
+		macOSArm64: [34, 33],
+	},
+];
 
 export function seedanceFrameBudget(calibration: SeedanceFrameCalibration) {
 	const peaks = [...calibration.linuxArm64, ...calibration.macOSArm64];

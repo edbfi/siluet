@@ -669,7 +669,20 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 		expect(envelope("flux-3/text-to-video")).toEqual(
 			["1080p 16:9", "1080p 21:9", "1080p 2:1", "1080p 9:16"].sort(),
 		);
-		expect(envelope("seedance-2")).toEqual(["1080p 21:9", "1080p 3:4", "1080p 4:3"].sort());
+		expect(envelope("seedance-2")).toEqual(["1080p 21:9"]);
+		const seedance = entry("seedance-2");
+		expect(seedance.cells?.offered).toHaveLength(17);
+		expect(seedance.cells?.held).toHaveLength(11);
+		for (const aspect_ratio of ["4:3", "3:4"])
+			expect(seedance.cells?.offered).toContainEqual({ resolution: "1080p", aspect_ratio });
+		expect(held("seedance-2").filter(({ state }) => state === "unknown")).toEqual(
+			["480p", "720p", "1080p"].map((resolution) => ({
+				cell: `${resolution} auto`,
+				state: "unknown",
+				envelope: false,
+				question: 11,
+			})),
+		);
 		// LTX text auto is offered at 720p and 1080p, read as 16:9.
 		for (const resolution of ["720p", "1080p"])
 			expect(
