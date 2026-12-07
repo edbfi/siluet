@@ -7,6 +7,11 @@ import {
 } from "../../../shared/media-catalog/queue-row";
 import { toapisVideoRows } from "../../../shared/media-catalog/toapis-video-rows";
 import { rectangular } from "../../../shared/video-studio/cells";
+import {
+	seedanceMediaWires,
+	seedanceReferenceKind,
+	seedanceSlotMedium,
+} from "../../../shared/video-studio/seedance-references";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
 const page = {
@@ -40,6 +45,17 @@ const miniFrameCells = rectangular({
 	aspect_ratio: miniFields[2].values,
 	resolution: miniFields[1].values,
 });
+function referenceWire(key: Readonly<Record<string, unknown>>) {
+	const medium = seedanceSlotMedium(seedanceReferenceKind(key) ?? "image", 1);
+	const { wire, documentedMax } = seedanceMediaWires[medium === "video" ? "video" : "image"];
+	return { wire, documentedMax } as const;
+}
+// A reference row offers its own tiers and ratios; image-and-audio narrows them to one cell.
+const cellsOf = (fields: readonly { wire: string; values?: readonly unknown[] }[]) => {
+	const values = (wire: string) =>
+		(fields.find((field) => field.wire === wire)?.values ?? []) as readonly string[];
+	return rectangular({ aspect_ratio: values("aspect_ratio"), resolution: values("resolution") });
+};
 
 const rows: readonly VideoQueueRow[] = toapisVideoRows.map((option) => {
 	// Local admission has separate signed terms. Keep the existing public-link digest.
@@ -62,14 +78,11 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.map((option) => {
 				? {
 						...composer,
 						...miniContract,
-						cells: miniFrameCells,
+						cells: cellsOf(composer.fields),
 						references: {
 							...composer.references,
-							wire:
-								composer.key.operation === "image-reference-to-video"
-									? "image_with_roles"
-									: "video_with_roles",
-							documentedMax: composer.key.operation === "image-reference-to-video" ? 9 : 3,
+							// A mixed row names its first medium's wire; each medium keeps its own array.
+							...referenceWire(composer.key),
 							order: { caveat: true },
 						},
 					}

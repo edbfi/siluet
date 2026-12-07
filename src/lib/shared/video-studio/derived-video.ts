@@ -28,6 +28,8 @@ import {
 } from "./prompt-limit";
 
 import {
+	seedanceCrossMediaRepeat,
+	seedanceImageAudioCountError,
 	seedanceReferenceKind,
 	seedanceReferenceProblem,
 	seedanceVideoReferenceCountError,
@@ -240,15 +242,25 @@ export function validateDerivedVideoDraft(
 			errors.references =
 				kind === "video"
 					? seedanceVideoReferenceCountError
-					: min === max
-						? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
-						: `Add ${min} to ${max} reference images.`;
+					: kind === "image-audio"
+						? seedanceImageAudioCountError
+						: min === max
+							? `Add exactly ${max} reference image${max === 1 ? "" : "s"}.`
+							: `Add ${min} to ${max} reference images.`;
 		for (const [index, link] of references.entries()) {
 			const problem = kind
 				? seedanceReferenceProblem(kind, index + 1, link)
 				: poyoReferenceProblem(index + 1, link);
 			if (problem) errors[referenceErrorKey(index + 1)] = problem;
 		}
+		// ToAPIs refuses one link across media types; the audio slot names the repeat.
+		if (
+			kind === "image-audio" &&
+			references.length === 2 &&
+			references[0] === references[1] &&
+			!errors[referenceErrorKey(2)]
+		)
+			errors[referenceErrorKey(2)] = seedanceCrossMediaRepeat;
 	}
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
@@ -318,6 +330,11 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 		}),
 		...(kind === "video" && {
 			video_with_roles: references.map((url) => ({ url, role: "reference_video" as const })),
+		}),
+		// One reference image, then one audio reference, each on its own role array (G11c).
+		...(kind === "image-audio" && {
+			image_with_roles: [{ url: references[0], role: "reference_image" as const }],
+			audio_with_roles: [{ url: references[1], role: "reference_audio" as const }],
 		}),
 	};
 }

@@ -335,6 +335,99 @@ test("Mini video-reference quotes the fresh video-input rate and leaves total un
 	}
 });
 
+test("Mini image-and-audio quotes the no-video rate for exactly one image and one audio clip", () => {
+	const model = "seedance-2-mini";
+	const row: PricedRow = {
+		key: {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "multimodal-reference-to-video",
+		},
+		rateKey: model,
+		basis: "fixture-basis",
+		price: undefined,
+		fields: [],
+	};
+	const raw = toapisFeed({
+		...toapisSnapshot,
+		models: {
+			...toapisSnapshot.models,
+			[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+		},
+		rates: [
+			...toapisSnapshot.rates,
+			{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.88806" },
+			{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "3.14159" },
+		],
+	});
+	const feed = { toapis: decodeToapisPricingFeed(raw) };
+	if (!feed.toapis) throw new Error("Invalid Mini pricing fixture.");
+	const image = { url: "https://images.example/guide.png", role: "reference_image" };
+	const audio = { url: "http://audio.example/guide.wav", role: "reference_audio" };
+	const video = { url: "https://video.example/clip.mp4", role: "reference_video" };
+	const body = { model, resolution: "720p", aspect_ratio: "16:9", generate_audio: true };
+	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
+	const quote = estimateDerivedPrice(
+		feed,
+		row,
+		{ ...body, image_with_roles: [image], audio_with_roles: [audio] },
+		now,
+	);
+	expect(quote).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: {
+			usd: "1.88806",
+			unit: "million-total-tokens",
+			expiresAt: new Date(toapisRateExpiryMs(feed.toapis, model)).toISOString(),
+		},
+	});
+	for (const media of [
+		{ audio_with_roles: [audio] },
+		{ image_with_roles: [image] },
+		{ image_with_roles: [image], audio_with_roles: [audio, audio] },
+		{ image_with_roles: [image, image], audio_with_roles: [audio] },
+		{ image_with_roles: [image], audio_with_roles: [audio], video_with_roles: [video] },
+		{ image_with_roles: [audio], audio_with_roles: [image] },
+	])
+		expect(estimateDerivedPrice(feed, row, { ...body, ...media }, now)).toEqual(unsupported);
+	// Audio on any other Mini key has no rate.
+	for (const operation of [
+		"text-to-video",
+		"image-reference-to-video",
+		"video-reference-to-video",
+	] as const)
+		expect(
+			estimateDerivedPrice(
+				feed,
+				{ ...row, key: { ...row.key, operation } },
+				{ ...body, image_with_roles: [image], audio_with_roles: [audio] },
+				now,
+			),
+		).toEqual(unsupported);
+	const input = {
+		provider: "toapis",
+		model,
+		operation: "generate",
+		options: { resolution: "720p" },
+		count: 1,
+		retryLimit: 0,
+	} as const;
+	expect(
+		estimatePrice(raw, { ...input, sourceCount: 2, sourceKinds: ["image", "audio"] }, now),
+	).toMatchObject({ advertisedUnitRate: { usd: "1.88806" } });
+	for (const sourceKinds of [
+		["audio"],
+		["image", "audio", "audio"],
+		["image", "image", "audio"],
+		["image", "audio", "video"],
+	] as const)
+		expect(
+			estimatePrice(raw, { ...input, sourceCount: sourceKinds.length, sourceKinds }, now),
+		).toEqual(unsupported);
+});
+
 const image: PriceInput = {
 	provider: "toapis",
 	model: "doubao-seedream-5-5",

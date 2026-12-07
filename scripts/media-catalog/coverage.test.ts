@@ -154,7 +154,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
 	// derived path, from G8 h3-max's two frame operations, and from G8b its reference mode.
-	expect(shipped).toHaveLength(27);
+	// G11c adds standard Mini's image-and-audio key.
+	expect(shipped).toHaveLength(28);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -281,7 +282,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// frame reads its stated frames as text, three of them over the caps (+3).
 	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
 	// G14a qualifies it on the text operation (−1). G14b qualifies both Seedance 2 text orientations (−2).
-	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2);
+	// G11c: Mini's image-and-audio key holds its returned last frame (+1).
+	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
@@ -306,6 +308,7 @@ test("the tag-blocking count matches the ledger", () => {
 		["seedance-2-mini", "first-and-last-frame-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "image-reference-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "video-reference-to-video", "return_last_frame", "true", "G11a"],
+		["seedance-2-mini", "multimodal-reference-to-video", "return_last_frame", "true", "G11a"],
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
@@ -408,8 +411,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
 	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
 	// G14a qualifies the separate text cell (−1). G14b qualifies two Seedance 2 text cells (−2).
+	// G11c's Mini image-and-audio key keeps its returned last frame in the envelope (+1).
 	expect(uncovered(result.items).envelope).toBe(
-		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2,
+		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -437,6 +441,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// (−4 net).
 	// G11a records Mini seed and watermark as pending omitted options (pending +2, withoutPath −2).
 	// The scalar slice verifies them and fixed duration, with one held Auto item (withoutPath +1).
+	// G11c: Mini's image-and-audio key holds its prompt limit, adaptive ratio and Auto durations (+3).
 	expect(uncovered(result.items).withoutPath).toBe(
 		144 +
 			12 +
@@ -468,7 +473,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 +
 			4 +
 			4 +
-			1,
+			1 +
+			3,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -536,7 +542,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // The Kling correction removes four pending keys and records two Phase 3 keys.
 			1 - // Mini offers the full one-to-three-video range.
 			3 - // Seed, watermark and fixed duration leave pending.
-			2, // The Kling pair is verified, leaving its wider series inputs and cells pending.
+			2 + // The Kling pair is verified, leaving its wider series inputs and cells pending.
+			7, // G11c lists the image-and-audio key's pending options in place of its key.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -577,7 +584,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // The scalar slice removes three pending items and records the Auto hold.
 			1 - // G14a qualifies one H3 Max text envelope item.
 			2 - // The Kling pair is verified, leaving its wider series inputs and cells pending.
-			2, // G14b qualifies two Seedance 2 text envelope items.
+			2 + // G14b qualifies two Seedance 2 text envelope items.
+			11, // G11c verifies the image-and-audio key and lists its 12 uncovered options.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -919,7 +927,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 			"subject-and-motion-reference-to-video",
 		].map((operation) => [operation, "pending"]),
 	);
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(338);
+	// G11c verifies standard Mini's image-and-audio key.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(337);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1924,17 +1933,21 @@ test("the measured figure, 566, and without each G6b registration its class retu
 	// The full Mini video-reference range moves one more option out of pending. Its text scalar
 	// slice verifies seed, watermark and fixed duration (pending −3, without a path +1).
 	// G14a and G14b remove one H3 Max and two Seedance 2 envelope items. Kling removes two pending items.
+	// G11c verifies Mini's image-and-audio key and lists its options: the key leaves pending, and
+	// its held cells, counts, combinations and omitted fields arrive (pending +7, envelope +1,
+	// without a path +3 for its prompt limit, adaptive ratio and Auto durations).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1294,
-		envelope: 42,
-		withoutPath: 641,
-		total: 1977,
+		pending: 1301,
+		envelope: 43,
+		withoutPath: 644,
+		total: 1988,
 	});
-	// Of 669 keys, 214 can queue, six are provider-unsupported and 46 are listed gaps.
+	// Of 669 keys, 215 can queue, six are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
-	expect(result.tagBlocking).toBe(566);
-	expect(result.blocking).toEqual({ A: 403, B: 13, "B-local": 7, C: 86, D: 57, E: 0 });
+	// G11c moves the image-and-audio key from A to one C and one D.
+	expect(result.tagBlocking).toBe(567);
+	expect(result.blocking).toEqual({ A: 402, B: 13, "B-local": 7, C: 87, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -1991,10 +2004,10 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 42,
-		pending: 1298,
-		withoutPath: 641,
-		total: 1981,
+		envelope: 43,
+		pending: 1305,
+		withoutPath: 644,
+		total: 1992,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2608,7 +2621,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(27);
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(28);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -2744,7 +2757,7 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 		expect.objectContaining({
 			operation: "multimodal-reference-to-video",
 			slice: "G11c",
-			state: "pending",
+			state: "verified",
 		}),
 	]);
 	expect(mini).toEqual(
@@ -2787,15 +2800,68 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 	expect(tag.find(({ kind }) => kind === "B")).toMatchObject({ class: "nested object" });
 });
 
-test("Mini text scalar promotion, G14a–b and Kling recount the full checked-in projection", () => {
+test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D visible", () => {
+	const isKey = (item: Pick<CoverageItem, "provider" | "model" | "operation">) =>
+		item.provider === "toapis" &&
+		item.model === "seedance-2-mini" &&
+		item.operation === "multimodal-reference-to-video";
+	const items = result.items.filter(isKey);
+	expect(items[0]).not.toHaveProperty("option");
+	expect(items[0]).toMatchObject({ state: "verified", slice: "G11c" });
+	const states = Object.fromEntries(
+		items
+			.filter((item) => item.option !== undefined)
+			.map((item) => [`${item.option} ${item.values}`, `${item.state}: ${item.reason}`]),
+	);
+	expect(states).toMatchObject({
+		'resolution "480p", "720p"': 'pending: composer omits "480p"',
+		'aspect_ratio "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"':
+			'pending: composer omits "21:9", "4:3", "1:1", "3:4", "9:16"',
+		"duration 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15": "verified: offered in full",
+		"generate_audio false, true": "verified: offered in full",
+		"image_with_roles 1–9": "pending: composer offers 1–1 of 1–9",
+		"audio_with_roles 1–3": "pending: composer offers 1–1 of 1–3",
+		"video_with_roles 1–3": "pending: not offered by the composer",
+		"seed -1–4294967295": "pending: not offered by the composer",
+		"watermark false, true": "pending: not offered by the composer",
+		"real_avatar_group_id …–…": "pending: not offered by the composer",
+		"return_last_frame true": "pending: Gallery cannot save the separate last-frame image",
+	});
+	expect(
+		items.find((item) => item.option === "aspect_ratio" && item.state === "unknown"),
+	).toMatchObject({ values: '"adaptive"', question: 11 });
+	// Both Auto durations stay held under question 11.
+	expect(
+		items.find((item) => item.option === "duration" && item.state === "unknown"),
+	).toMatchObject({ values: "-1, 0", question: 11 });
+	const tag = result.tag.filter(({ key }) => key && isKey(key));
+	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
+	// The family now qualifies reference audio; local WAV and Poyo.ai's reference audio stay open.
+	const classes = result.tag.map((item) => `${item.kind} ${item.family}: ${item.class}`);
+	expect(classes).not.toContain("B ToAPIs video: reference audio");
+	expect(classes).toContain("B-local ToAPIs video: local audio (WAV)");
+	expect(classes).toContain("B Poyo.ai video: reference audio");
+	// The other multimodal keys still wait in Phase 3.
+	expect(
+		result.items.filter(
+			(item) =>
+				!item.option &&
+				item.operation === "multimodal-reference-to-video" &&
+				item.state === "verified",
+		),
+	).toHaveLength(1);
+});
+
+test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full checked-in projection", () => {
 	const report = summary(result);
 	expect(report).toContain(
-		"Keys: verified 27, contract-covered 187, pending 338, unsupported 6, unknown 111.",
+		"Keys: verified 28, contract-covered 187, pending 337, unsupported 6, unknown 111.",
 	);
+	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	expect(report).toContain(
-		"2390 (Poyo.ai 1859, ToAPIs 531); verified 106, contract-covered 760, pending 994, unsupported 0, unknown 530.",
+		"2405 (Poyo.ai 1859, ToAPIs 546); verified 109, contract-covered 760, pending 1003, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(566);
+	expect(result.tagBlocking).toBe(567);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&

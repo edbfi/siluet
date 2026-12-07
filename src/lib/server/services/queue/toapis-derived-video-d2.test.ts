@@ -88,9 +88,12 @@ let reads: string[];
 let requests: string[];
 let resolutions: string[];
 let transfers: number;
+// The audio switch every POST in a test carries.
+let audioSetting: boolean;
 let submit: () => Response;
 let status: () => Response;
-let media: () => Response;
+let media: (path: string) => Response;
+const fallbackPath = "/fallback.mp4?sig=mini-fallback-fixture";
 const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
 const finished = (expired = false) =>
 	Response.json({
@@ -108,6 +111,7 @@ beforeEach(async () => {
 	requests = [];
 	resolutions = [];
 	transfers = 0;
+	audioSetting = false;
 	submit = () => Response.json({ ...envelope, status: "queued" });
 	status = () => Response.json({ ...envelope, status: "queued" });
 	media = clip;
@@ -140,7 +144,7 @@ async function open() {
 				const json = String(init.body);
 				posts.push(json);
 				const body = JSON.parse(json);
-				expect(body).toMatchObject({ model, generate_audio: false });
+				expect(body).toMatchObject({ model, generate_audio: audioSetting });
 				sent.push(body.client_business_id);
 				return submit();
 			}
@@ -161,8 +165,9 @@ async function open() {
 			request: async (url, init) => {
 				transfers++;
 				expect(new Headers(init.headers).get("host")).toBe(cdnHost);
-				expect(url.pathname + url.search).toBe("/mini.mp4?sig=mini-result-fixture");
-				return media();
+				const path = url.pathname + url.search;
+				expect(["/mini.mp4?sig=mini-result-fixture", fallbackPath]).toContain(path);
+				return media(path);
 			},
 		},
 	});
@@ -189,12 +194,22 @@ async function open() {
 }
 
 async function reviewOnce(api: Awaited<ReturnType<typeof open>>, draftRequest = request) {
+	// Its POST carries the reviewed audio switch.
+	audioSetting = draftRequest.draft.options.generate_audio;
 	const input = parseDerivedVideoRequest(draftRequest, "review");
 	if (!input) throw new Error("Missing draft.");
 	const review = await api.queue.review("owner", input);
 	if (!("token" in review)) throw new Error("Missing Mini Review.");
 	const click = parseDerivedVideoRequest(
-		{ ...draftRequest, token: review.token, acceptUnknown: true },
+		{
+			...draftRequest,
+			token: review.token,
+			acceptUnknown: true,
+			// The image-and-audio key also claims with its transfer acknowledgement (G11c).
+			...(draftRequest.operationKey.operation === imageAudioKey.operation && {
+				acceptTerms: true,
+			}),
+		},
 		"submit",
 	);
 	if (!click) throw new Error("Missing Mini claim request.");
@@ -290,6 +305,42 @@ function expectReferenceLinksPrivate(value: unknown, links: readonly string[]) {
 
 function submittedLinks(draft: { references?: readonly string[]; frames?: readonly string[] }) {
 	return (draft.references ?? draft.frames ?? []).map((link) => link.trim());
+}
+
+// G11c: one public reference image and one public WAV reference on Mini's multimodal key.
+const imageAudioKey = { ...key, operation: "multimodal-reference-to-video" };
+const imageAudioUrls = [
+	"https://images.example.com/guide.png?sig=img-fixture#image-fragment",
+	"https://audio.example.net/guide.wav?sig=wav-fixture#audio-fragment",
+] as const;
+const imageAudioLabels = ["Reference image", "Audio reference"];
+const imageAudioRejection =
+	"ToAPIs refused the reference image or audio reference before creating a task. Check that both URLs are publicly reachable without credentials, that the image is a JPEG, PNG or WebP within 30 MB, and that the audio is a WAV or MP3 that is 2–15 seconds long and within 15 MB.";
+// The exact fixture of the approved spec, with the claim's reserved job ID substituted.
+const imageAudioFixture =
+	'{"duration":10,"resolution":"720p","aspect_ratio":"16:9","generate_audio":true,"disable_nsfw":false,"return_last_frame":false,"model":"seedance-2-mini","prompt":"Use image 1 and follow the rhythm of audio 1.","image_with_roles":[{"url":"https://images.example.com/guide.png?sig=img-fixture#image-fragment","role":"reference_image"}],"audio_with_roles":[{"url":"https://audio.example.net/guide.wav?sig=wav-fixture#audio-fragment","role":"reference_audio"}],"client_business_id":"siluet-fixture-job-id"}';
+
+function imageAudioRequest(
+	links: readonly string[] = imageAudioUrls.map((url) => `  ${url}  `),
+	options: Record<string, unknown> = {},
+) {
+	return {
+		...request,
+		operationKey: imageAudioKey,
+		draft: {
+			model,
+			operation: imageAudioKey.operation,
+			prompt: "  Use image 1 and follow the rhythm of audio 1.  ",
+			options: {
+				duration: 10,
+				resolution: "720p",
+				aspect_ratio: "16:9",
+				generate_audio: true,
+				...options,
+			},
+			references: links,
+		},
+	};
 }
 
 test.each(referenceRequests)(
@@ -539,7 +590,7 @@ test("Mini sends three ordered video links, saves and replays once", async () =>
 	expect(transfers).toBe(1);
 });
 
-test.each([multiClipRequest, scalarRequest])(
+test.each([multiClipRequest, scalarRequest, imageAudioRequest()])(
 	"Mini $operationKey.operation Save refuses a 16.1-second clip",
 	async (draftRequest) => {
 		const api = await queueOnce(draftRequest);
@@ -964,7 +1015,11 @@ test("Mini frame Review refuses invalid links, roles, keys and ratios without pr
 	expect(await runtime.jobs.list()).toEqual([]);
 });
 
-const mediaRejectionRequests = [twoFrames, ...referenceRequests.map(referenceRequest)];
+const mediaRejectionRequests = [
+	twoFrames,
+	...referenceRequests.map(referenceRequest),
+	imageAudioRequest(),
+];
 
 test.each([...mediaRejectionRequests, multiClipRequest])(
 	"Mini $operationKey.operation rejection without task attributes is final and safe to replay",
@@ -990,6 +1045,9 @@ test.each([...mediaRejectionRequests, multiClipRequest])(
 					? "ToAPIs refused the video reference before creating a task. Check that the URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials."
 					: "ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
 			);
+		} else if (draftRequest.operationKey.operation === imageAudioKey.operation) {
+			expect(job.message).toBe(imageAudioRejection);
+			expect(job.references).toEqual(imageAudioLabels);
 		} else {
 			const media =
 				draftRequest.operationKey.operation === "image-reference-to-video"
@@ -1627,3 +1685,407 @@ test.each(miniRequests)(
 		expect(sent).toHaveLength(1);
 	},
 );
+
+function expectImageAudioPrivate(value: unknown, hosts = true) {
+	const text = typeof value === "string" ? value : JSON.stringify(value);
+	for (const url of imageAudioUrls.map((link) => new URL(link))) {
+		if (hosts) expect(text).not.toContain(url.hostname);
+		expect(text).not.toContain(url.pathname.slice(1));
+		expect(text).not.toContain(url.search.slice("?sig=".length));
+		expect(text).not.toContain(url.hash.slice(1));
+	}
+}
+
+const imageAudioPost = (jobId: string, audio = true) =>
+	imageAudioFixture
+		.replace("siluet-fixture-job-id", `siluet-${jobId}`)
+		.replace('"generate_audio":true', `"generate_audio":${audio}`);
+
+test.each([true, false])(
+	"Mini sends the exact image-and-audio request bytes with Generate audio %p",
+	async (audio) => {
+		const { id } = await queueOnce(imageAudioRequest(undefined, { generate_audio: audio }));
+		expect(posts).toEqual([imageAudioPost(id, audio)]);
+		expect(resolutions).toEqual([]);
+		expect(transfers).toBe(0);
+	},
+);
+
+test("Mini image-and-audio Review binds both links, both acceptances and the no-video rate, then saves and replays", async () => {
+	using errors = spyOn(console, "error");
+	using warnings = spyOn(console, "warn");
+	using logs = spyOn(console, "log");
+	const draftRequest = imageAudioRequest();
+	const api = await open();
+	runtime = api;
+	const { review, click } = await reviewOnce(api, draftRequest);
+	expect(review.references).toEqual([
+		"Reference image · images.example.com",
+		"Audio reference · audio.example.net",
+	]);
+	expect(review.preview).toMatchObject({
+		image_with_roles: [{ role: "reference_image", url: "[Reference image URL hidden]" }],
+		audio_with_roles: [{ role: "reference_audio", url: "[Audio reference URL hidden]" }],
+		resolution: "720p",
+		aspect_ratio: "16:9",
+		generate_audio: true,
+		disable_nsfw: false,
+		return_last_frame: false,
+	});
+	expect(review.frames).toEqual([]);
+	expectImageAudioPrivate(review.preview);
+	const { references: _hosts, ...rest } = review;
+	expectImageAudioPrivate(rest);
+	expect(review.quote).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: {
+			usd: "1.88806",
+			unit: "million-total-tokens",
+			sourceDate: "2026-12-05T12:00:00Z",
+			expiresAt: "2027-01-04T12:00:00.000Z",
+		},
+	});
+	expect(review).toMatchObject({
+		requiresConsent: true,
+		acceptUnknown: false,
+		requiresTerms: true,
+		acceptTerms: false,
+		blockers: [],
+	});
+	const { wording } = review;
+	expect(wording.samePath).toContain("verified ToAPIs representative for one public reference");
+	expect(wording.terms).toBe(
+		"I agree to send both complete reference links, including signed queries, to ToAPIs and accept Gallery's Save limits.",
+	);
+	expect(wording.acceptance).toBe("I accept the unknown total charge.");
+	expect(wording.d4).toContain(
+		"ToAPIs says disable_nsfw: false takes effect only for eligible accounts and regions. Siluet cannot check whether this key is eligible.",
+	);
+	expect(wording.framing).toContain("Siluet expects a 1,280 × 720 clip");
+	expect(wording.framing).toContain("an image-plus-audio result");
+	expect(wording.references?.join(" ")).toContain(
+		"ToAPIs retrieves the reference image and the audio reference from their links.",
+	);
+	expect(wording.references).toContain(
+		"Audio reference: ToAPIs lists WAV or MP3, 2–15 seconds and up to 15 MB, with a separate 100 MiB platform preparation limit.",
+	);
+	expect(wording.references).toContain(
+		"The ToAPIs guide suggests ‘image 1’ and ‘audio 1’ in prompts. Siluet adds nothing to your prompt.",
+	);
+	expect(wording.price).toContain("pre-authorizes an estimated token deposit at submission");
+	expect(wording.routing).toContain("likeness and voiceprint groups");
+	expect(wording.save).toContain("15 seconds");
+
+	// Both acceptances are required as boolean true; anything else creates no job.
+	const raw = { ...draftRequest, token: review.token, acceptUnknown: true, acceptTerms: true };
+	const { acceptTerms: _terms, ...withoutTerms } = raw;
+	for (const refusal of [
+		{ ...raw, acceptTerms: false },
+		{ ...raw, acceptUnknown: false },
+		{ ...raw, acceptTerms: false, acceptUnknown: false },
+		withoutTerms,
+	]) {
+		const refused = parseDerivedVideoRequest(refusal, "submit");
+		if (!refused) throw new Error("Missing structurally valid acceptance refusal.");
+		expect(await api.queue.submit("owner", refused)).toEqual({ error: "invalid" });
+	}
+	for (const malformed of ["true", 1, null, {}])
+		expect(parseDerivedVideoRequest({ ...raw, acceptTerms: malformed }, "submit")).toBeNull();
+	for (const malformed of ["true", 1, null])
+		expect(parseDerivedVideoRequest({ ...raw, acceptUnknown: malformed }, "submit")).toBeNull();
+	expect(parseDerivedVideoRequest({ ...draftRequest, acceptTerms: true }, "review")).toBeNull();
+	expect(parseDerivedVideoRequest({ ...draftRequest, acceptTerms: false }, "review")).toBeNull();
+	expect(requests).toEqual([]);
+	expect(await api.jobs.list()).toEqual([]);
+
+	const claim = await api.queue.submit("owner", click);
+	if (!("jobId" in claim)) throw new Error("Missing Mini image-and-audio claim.");
+	const { jobId } = claim;
+	expect(posts).toEqual([imageAudioPost(jobId)]);
+	expect(resolutions).toEqual([]);
+	expect(transfers).toBe(0);
+	// A replay with a different acceptance is a mismatched claim.
+	expect(await api.queue.submit("owner", { ...click, acceptTerms: false })).toEqual({
+		error: "invalid",
+	});
+	const { acceptTerms: _accepted, ...claimWithoutTerms } = click;
+	expect(await api.queue.submit("owner", claimWithoutTerms)).toEqual({ error: "invalid" });
+
+	status = () => finished();
+	now += 10_000;
+	await api.jobs.refresh(jobId);
+	await settle(api);
+	await providerStore(db).remove("toapis");
+	const reopened = await restart();
+	const withoutRows = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, providerStore(db)),
+		reopened.jobs.dispatchVideo,
+		{ rows: { row: () => undefined, schemas: () => undefined } },
+	);
+	expect(await withoutRows.submit("owner", click)).toEqual({ jobId });
+	const jobs = await reopened.jobs.list();
+	expect(jobs).toHaveLength(1);
+	expect(jobs[0]).toMatchObject({
+		id: jobId,
+		state: "completed",
+		library: "saved",
+		references: imageAudioLabels,
+	});
+	const row = await db.use((c) =>
+		c.get<{
+			contract: string;
+			save_seconds: number;
+			video_terms: string;
+			accepted_unknown: number;
+		}>(sql`SELECT * FROM image_job WHERE id=${jobId}`),
+	);
+	if (!row) throw new Error("Missing durable image-and-audio claim.");
+	expect(row.save_seconds).toBe(15);
+	expect(row.accepted_unknown).toBe(1);
+	expect(JSON.parse(row.video_terms)).toContain(wording.terms);
+	const contract = JSON.parse(row.contract);
+	expect(contract).toMatchObject({
+		v: 1,
+		operationKey: imageAudioKey,
+		mediaCounts: { image: 1, audio: 1 },
+	});
+	expect(contract).not.toHaveProperty("references");
+	expectImageAudioPrivate({ row, jobs });
+	expectImageAudioPrivate(inspect([errors, warnings, logs].flatMap((log) => log.mock.calls)));
+	const saved = await createGallery(db).openVideo(jobId);
+	if (!saved) throw new Error("Missing saved Mini image-and-audio video after restart.");
+	try {
+		expect(await saved.handle.readFile()).toEqual(h264Aac());
+	} finally {
+		await saved.handle.close();
+	}
+	expect(requests).toEqual([`POST ${endpoint}`, `GET ${endpoint}/${taskId}`]);
+	expect(resolutions).toEqual([cdnHost]);
+	expect(transfers).toBe(1);
+});
+
+test("Mini image-and-audio accepts HTTP or HTTPS audio, HTTPS images and both 2,048-byte links", async () => {
+	const at = (bytes: number, prefix: string) => prefix + "a".repeat(bytes - prefix.length);
+	const cases = [
+		[imageAudioUrls[0], imageAudioUrls[1].replace("https:", "http:")],
+		[at(2048, "https://images.example.com/"), at(2048, "http://audio.example.net/")],
+		[at(2048, "https://images.example.com/"), at(2048, "https://audio.example.net/")],
+	];
+	runtime = await open();
+	for (const links of cases) {
+		const { click } = await reviewOnce(runtime, imageAudioRequest(links));
+		const claim = await runtime.queue.submit("owner", click);
+		if (!("jobId" in claim)) throw new Error("Missing boundary claim.");
+		const body = JSON.parse(posts.at(-1) ?? "{}");
+		expect(body.image_with_roles).toEqual([{ url: links[0], role: "reference_image" }]);
+		expect(body.audio_with_roles).toEqual([{ url: links[1], role: "reference_audio" }]);
+	}
+	expect(posts).toHaveLength(cases.length);
+	expect(resolutions).toEqual([]);
+});
+
+test("Mini image-and-audio refuses invalid, forged and omitted inputs without provider traffic", async () => {
+	runtime = await open();
+	const original = imageAudioRequest();
+	const { review } = await reviewOnce(runtime, original);
+	const [image, audio] = imageAudioUrls;
+	const withLinks = (references: unknown[]) => ({ draft: { ...original.draft, references } });
+	const withOptions = (options: Record<string, unknown>) => ({
+		draft: { ...original.draft, options: { ...original.draft.options, ...options } },
+	});
+	const { aspect_ratio: _ratio, ...withoutRatio } = original.draft.options;
+	const { duration: _duration, ...withoutDuration } = original.draft.options;
+	const over = (prefix: string) => prefix + "a".repeat(2049 - prefix.length);
+	const invalid = [
+		withLinks([]),
+		withLinks([image]),
+		withLinks([image, audio, audio.replace("guide", "extra")]),
+		withLinks([image, ""]),
+		withLinks(["", audio]),
+		withLinks([image.replace("https:", "http:"), audio]),
+		withLinks([image, "ftp://audio.example.net/guide.wav"]),
+		withLinks([image, "https://user:secret@audio.example.net/guide.wav"]),
+		withLinks([image, "https://192.168.1.1/guide.wav"]),
+		withLinks(["https://localhost/guide.png", audio]),
+		withLinks([over("https://images.example.com/"), audio]),
+		withLinks([image, over("http://audio.example.net/")]),
+		withLinks([image, image]),
+		withLinks([
+			{ url: image, role: "reference_image" },
+			{ url: audio, role: "reference_audio" },
+		]),
+		{ draft: { ...original.draft, frames: [image] } },
+		{ draft: { ...original.draft, options: withoutRatio } },
+		{ draft: { ...original.draft, options: withoutDuration } },
+		withOptions({ aspect_ratio: "adaptive" }),
+		withOptions({ aspect_ratio: "9:16" }),
+		withOptions({ resolution: "480p" }),
+		withOptions({ duration: 0 }),
+		withOptions({ duration: -1 }),
+		withOptions({ duration: 16 }),
+		withOptions({ generate_audio: "true" }),
+		...[
+			"image_with_roles",
+			"audio_with_roles",
+			"video_with_roles",
+			"image_urls",
+			"images",
+			"reference_images",
+			"video_operation",
+			"output_format",
+			"tools",
+			"count",
+			"n",
+			"seed",
+			"watermark",
+			"callback_url",
+			"trace_id",
+			"client_business_id",
+			"real_avatar_group_id",
+			"return_last_frame",
+			"disable_nsfw",
+		].map((field) => withOptions({ [field]: field === "return_last_frame" ? true : "forged" })),
+		// This draft belongs to this exact key alone.
+		...[
+			key,
+			{ ...key, operation: "first-frame-to-video" },
+			{ ...imageAudioKey, model: "seedance-2-mini-global" },
+			seedanceEditOperation.key,
+		].map((operationKey) => ({
+			operationKey,
+			draft: { ...original.draft, model: operationKey.model, operation: operationKey.operation },
+		})),
+	];
+	for (const change of invalid) {
+		const raw = { ...original, ...change };
+		const input = parseDerivedVideoRequest(raw);
+		if (input) expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+		const claim = parseDerivedVideoRequest(
+			{ ...raw, token: review.token, acceptUnknown: true, acceptTerms: true },
+			"submit",
+		);
+		if (claim) expect(await runtime.queue.submit("owner", claim)).toEqual({ error: "invalid" });
+	}
+	// A changed signed link, swapped roles, a changed setting or prompt, each after Review.
+	for (const draft of [
+		{ ...original.draft, references: [image.replace("sig=", "sig=changed-"), audio] },
+		{ ...original.draft, references: [image, audio.replace("sig=", "sig=changed-")] },
+		{ ...original.draft, references: [image, audio.replace("#audio-fragment", "#other")] },
+		{ ...original.draft, references: [audio, image] },
+		{ ...original.draft, options: { ...original.draft.options, generate_audio: false } },
+		{ ...original.draft, options: { ...original.draft.options, duration: 11 } },
+		{ ...original.draft, prompt: "Use audio 1 only." },
+	]) {
+		const changed = parseDerivedVideoRequest(
+			{ ...original, draft, token: review.token, acceptUnknown: true, acceptTerms: true },
+			"submit",
+		);
+		if (!changed) throw new Error("Missing structurally valid but changed claim.");
+		expect(await runtime.queue.submit("owner", changed)).toEqual({ error: "invalid" });
+	}
+	// Audio belongs to this key alone: every other Mini draft refuses an audio reference.
+	for (const other of [
+		scalarRequest,
+		twoFrames,
+		...referenceRequests.map(referenceRequest),
+		multiClipRequest,
+	]) {
+		const forged = {
+			...other,
+			draft: {
+				...other.draft,
+				options: {
+					...other.draft.options,
+					audio_with_roles: [{ url: audio, role: "reference_audio" }],
+				},
+			},
+		};
+		const input = parseDerivedVideoRequest(forged);
+		if (input) expect(await runtime.queue.review("owner", input)).toEqual({ error: "invalid" });
+	}
+	// The other keys refuse a transfer acknowledgement they do not offer.
+	const text = await reviewOnce(runtime, scalarRequest);
+	expect(
+		parseDerivedVideoRequest(
+			{ ...scalarRequest, token: text.review.token, acceptUnknown: true, acceptTerms: true },
+			"submit",
+		),
+	).toBeNull();
+	expect(await runtime.queue.submit("owner", { ...text.click, acceptTerms: true })).toEqual({
+		error: "invalid",
+	});
+	expect(requests).toEqual([]);
+	expect(resolutions).toEqual([]);
+	expect(await runtime.jobs.list()).toEqual([]);
+});
+
+test("Mini image-and-audio stales changed signed terms and keeps consent after the rate expires", async () => {
+	runtime = await open();
+	const { click, review } = await reviewOnce(runtime, imageAudioRequest());
+	const revised = await createDerivedVideoQueue(
+		db,
+		createVideoAccess(db, providerStore(db)),
+		runtime.jobs.dispatchVideo,
+		{
+			now: () => now,
+			feeds: async () => price,
+			wording: (row, body) => ({
+				...derivedVideoWording(row, body),
+				terms: "Fixture revised transfer terms.",
+			}),
+		},
+	);
+	const stale = await revised.submit("owner", click);
+	expect(stale).toMatchObject({
+		error: "stale",
+		review: { acceptTerms: false, acceptUnknown: false, requiresTerms: true },
+	});
+	expect(requests).toEqual([]);
+	expect(await runtime.jobs.list()).toEqual([]);
+
+	// After the quoted rate expires, Review shows no rate and still asks for both acceptances.
+	now = Date.parse("2027-01-05T00:00:00Z");
+	const expired = await reviewOnce(runtime, imageAudioRequest());
+	expect(expired.review.quote).toEqual({
+		status: "unknown",
+		reason: "expired-feed",
+		maxAttempts: 1,
+	});
+	expect(expired.review).toMatchObject({ requiresConsent: true, requiresTerms: true });
+	expect(await runtime.queue.submit("owner", { ...expired.click, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	// The earlier Review's rate expired, so its claim is stale.
+	expect(await runtime.queue.submit("owner", click)).toMatchObject({ error: "stale" });
+	expect(requests).toEqual([]);
+	expect(review.quote).not.toEqual(expired.review.quote);
+});
+
+test("Mini image-and-audio uses its fallback only after the primary is inaccessible", async () => {
+	const fallbackUrl = `https://${cdnHost}${fallbackPath}`;
+	const api = await queueOnce(imageAudioRequest());
+	const downloads: string[] = [];
+	media = (path) => {
+		downloads.push(path);
+		return path === fallbackPath ? clip() : new Response(null, { status: 404 });
+	};
+	status = () =>
+		Response.json({
+			...envelope,
+			status: "completed",
+			expires_at: Math.floor(now / 1000) + 1000,
+			result: {
+				type: "video",
+				data: [{ url: resultUrl, fallback_url: fallbackUrl, format: "mp4" }],
+			},
+		});
+	now += 10_000;
+	await api.jobs.refresh(api.id);
+	await settle(api);
+	expect((await api.jobs.list())[0]).toMatchObject({ library: "saved" });
+	expect(downloads).toEqual(["/mini.mp4?sig=mini-result-fixture", fallbackPath]);
+	expect(posts).toHaveLength(1);
+	expect(reads).toEqual([taskId]);
+});

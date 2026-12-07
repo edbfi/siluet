@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
 	contractFrameAllowance,
 	contractFrames,
+	contractMediaCounts,
 	contractReader,
 	contractReferences,
 	contractShared,
@@ -192,16 +193,60 @@ test("stores and validates ToAPIs reference slot count in video contracts", () =
 	const read = (contract: string) =>
 		contractReader(contract, "video", "toapis", { model: key.model, operation: key.operation });
 	for (const count of [1, 2, 3]) {
-		const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, count);
+		const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, {
+			references: count,
+		});
 		expect(contractReferences(contract)).toBe(count);
 		expect(read(contract)).toBe("current");
 	}
-	const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, 1);
+	const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, {
+		references: 1,
+	});
 	for (const references of [undefined, 0, 4, 2.5, "2", ["https://private.example.com/a"]]) {
 		const invalid = JSON.stringify({ ...JSON.parse(contract), references });
 		expect(read(invalid)).toBe("held");
 		expect(contractReferences(invalid)).toBeUndefined();
 	}
+	// Per-medium counts belong to the image-and-audio key alone.
+	expect(
+		read(JSON.stringify({ ...JSON.parse(contract), mediaCounts: { image: 1, audio: 1 } })),
+	).toBe("held");
+});
+
+test("stores and validates Mini's image-and-audio counts in its video contract", () => {
+	const key = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "multimodal-reference-to-video",
+	} as const;
+	const read = (contract: string) =>
+		contractReader(contract, "video", "toapis", { model: key.model, operation: key.operation });
+	const contract = toapisVideoJobContract(key, "a".repeat(64), "rev", undefined, {
+		mediaCounts: { image: 1, audio: 1 },
+	});
+	expect(JSON.parse(contract)).toMatchObject({ v: 1, mediaCounts: { image: 1, audio: 1 } });
+	expect(JSON.parse(contract)).not.toHaveProperty("references");
+	expect(read(contract)).toBe("current");
+	expect(contractMediaCounts(contract)).toEqual({ image: 1, audio: 1 });
+	expect(contractReferences(contract)).toBeUndefined();
+	for (const change of [
+		{ mediaCounts: undefined },
+		{ mediaCounts: { image: 1 } },
+		{ mediaCounts: { image: 2, audio: 1 } },
+		{ mediaCounts: { image: 1, audio: 1, video: 1 } },
+		{ mediaCounts: { image: 1, audio: 1 }, references: 2 },
+	]) {
+		const invalid = JSON.stringify({ ...JSON.parse(contract), ...change });
+		expect(read(invalid)).toBe("held");
+		expect(contractMediaCounts(invalid)).toBeUndefined();
+	}
+	// Counts on another key are not image-and-audio counts.
+	const other = JSON.stringify({
+		...JSON.parse(contract),
+		operationKey: { ...key, operation: "image-reference-to-video" },
+	});
+	expect(contractMediaCounts(other)).toBeUndefined();
 });
 
 test("stores the H3 Max widescreen allowance only when requested", () => {

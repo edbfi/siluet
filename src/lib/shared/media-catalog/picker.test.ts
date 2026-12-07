@@ -158,5 +158,6 @@ test("standard ToAPIs Mini has one model choice for text, frame and reference ge
 		"first-and-last-frame-to-video",
 		"image-reference-to-video",
 		"video-reference-to-video",
+		"multimodal-reference-to-video",
 	]);
 });

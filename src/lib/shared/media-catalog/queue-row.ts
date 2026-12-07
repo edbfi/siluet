@@ -37,7 +37,8 @@ export const videoQueueOperations = [
 export type VideoQueueOperation =
 	| (typeof videoQueueOperations)[number]
 	| "image-reference-to-video"
-	| "video-reference-to-video";
+	| "video-reference-to-video"
+	| "multimodal-reference-to-video";
 
 /** A derived video row as the server's Queue path reads it. */
 export type VideoQueueRow = QueueRow<VideoQueueOperation>;
@@ -57,7 +58,7 @@ export type VideoComposerRow = Pick<
 	readonly frames?: readonly Pick<FrameSlot, "role">[];
 	/** The offered count, order and hint. The wire and documented maximum stay on the server. */
 	readonly references?: Pick<QueueReferences, "min" | "max" | "hint"> &
-		Partial<Pick<QueueReferences, "order">>;
+		Partial<Pick<QueueReferences, "order" | "media">>;
 };
 
 /** Whether an operation is one a derived Poyo.ai video row can be built for. */
@@ -121,6 +122,11 @@ export type QueueReferences = {
 	readonly order: { readonly promised: true } | { readonly caveat: true };
 	/** How the prompt names each reference, as a bound quote gives it (G8b). */
 	readonly hint?: ReferenceHint;
+	/**
+	 * One medium per fixed slot, in slot order, on a row whose references mix media (G11c). Each
+	 * slot is sent on its own medium's role array.
+	 */
+	readonly media?: readonly ("image" | "audio")[];
 };
 
 /**

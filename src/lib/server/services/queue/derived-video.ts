@@ -42,6 +42,8 @@ import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import {
 	hiddenSeedanceReference,
+	seedanceImageAudioCounts,
+	seedanceImageAudioSlots,
 	seedanceReferenceKind,
 	seedanceReferenceLabelsFor,
 } from "../../../shared/video-studio/seedance-references";
@@ -84,6 +86,11 @@ export type DerivedVideoRequest = {
 	readonly key: QueueKey<VideoQueueOperation>;
 	readonly draft: DerivedVideoDraft;
 	readonly acceptUnknown: boolean;
+	/**
+	 * The transfer acknowledgement of a row that requires one (G11c), present only on a submit and
+	 * claimed only as `true`.
+	 */
+	readonly acceptTerms?: boolean;
 	/** The closed-absent acknowledgement (D4), present only as `true` on a submit. */
 	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
@@ -105,6 +112,7 @@ const requestKeys = [
 	"count",
 	"retryLimit",
 	"acceptUnknown",
+	"acceptTerms",
 	"acknowledgeD4",
 	"token",
 ];
@@ -158,12 +166,22 @@ export function parseDerivedVideoRequest(
 	const referenceKind = plain(key) ? seedanceReferenceKind(key) : null;
 	const poyoReferences = plain(key) && key.operation === "reference-to-video";
 	const referenced = poyoReferences || referenceKind !== null;
+	// Only the image-and-audio key takes a transfer acknowledgement: a submit's boolean (G11c).
+	if (
+		Object.hasOwn(value, "acceptTerms") &&
+		(action !== "submit" ||
+			referenceKind !== "image-audio" ||
+			typeof value.acceptTerms !== "boolean")
+	)
+		return null;
 	const maxReferences =
 		referenceKind === "video"
 			? miniVideoReferenceLimits.max
 			: referenceKind === "image"
 				? 9
-				: referenceLimit;
+				: referenceKind === "image-audio"
+					? seedanceImageAudioSlots.length
+					: referenceLimit;
 	if (
 		acknowledgeD4 === null ||
 		!plain(key) ||
@@ -210,6 +228,7 @@ export function parseDerivedVideoRequest(
 		key: key as QueueKey<VideoQueueOperation>,
 		draft: structuredClone(draft) as DerivedVideoDraft,
 		acceptUnknown: value.acceptUnknown,
+		...(typeof value.acceptTerms === "boolean" && { acceptTerms: value.acceptTerms }),
 		acknowledgeD4,
 		token: value.token,
 	};
@@ -312,6 +331,8 @@ export const statements = (bound: DerivedVideoWording) =>
 		...(bound.references ?? []),
 		...(bound.scalarOptions ?? []),
 		bound.price,
+		// The accepted transfer acknowledgement, which the claim's binding also covers (G11c).
+		bound.terms,
 	].filter((statement): statement is string => !!statement);
 
 export type DerivedVideoOptions = {
@@ -480,6 +501,8 @@ export async function createDerivedVideoQueue(
 			requiresConsent,
 			acceptUnknown: false,
 			requiresAcknowledgement: requiresAcknowledgement(row.d4),
+			// A transfer acknowledgement starts unchecked beside the unknown-total consent (G11c).
+			...(bound.terms && { requiresTerms: true, acceptTerms: false }),
 			wording: bound,
 			blockers,
 			...(line && { access: { state: line.state, text: line.text } }),
@@ -493,9 +516,15 @@ export async function createDerivedVideoQueue(
 								image_with_roles: body.image_with_roles.map(({ role }, i) => ({
 									role,
 									url:
-										referenceKind === "image"
-											? hiddenSeedanceReference("image", i + 1)
+										referenceKind === "image" || referenceKind === "image-audio"
+											? hiddenSeedanceReference(referenceKind, i + 1)
 											: frameLabels[i],
+								})),
+							}),
+							...(body.audio_with_roles && {
+								audio_with_roles: body.audio_with_roles.map(({ role }) => ({
+									role,
+									url: hiddenSeedanceReference("image-audio", 2),
 								})),
 							}),
 							...(body.video_with_roles && {
@@ -522,7 +551,12 @@ export async function createDerivedVideoQueue(
 		const [, id, reviewed, signed] = match;
 		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(signature(id, reviewed, owner, live))))
 			return invalid;
-		const binding = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
+		const accepted = acceptedBinding(sign, signed, live.acceptUnknown, live.acknowledgeD4);
+		// A transfer acknowledgement binds its own claim, so claims without one replay unchanged.
+		const binding =
+			live.acceptTerms === undefined
+				? accepted
+				: sign("accepted-terms-v1", accepted, live.acceptTerms);
 		const existing = sql`SELECT binding FROM image_job WHERE id=${id}`;
 		const replay = (row: { binding: string }) =>
 			row.binding === binding ? { jobId: id } : invalid;
@@ -531,9 +565,17 @@ export async function createDerivedVideoQueue(
 		const resolved = resolveQueueVideo(live, rows);
 		if (!resolved) return stale;
 		const { row, body, references, provider } = resolved;
-		if (d4Blocked(row.d4, wording(row, resolved.input).d4, provider)) return invalid;
+		const written = wording(row, resolved.input);
+		if (d4Blocked(row.d4, written.d4, provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
+		// A row with transfer terms claims only with both acceptances; another row takes neither.
+		if (
+			written.terms
+				? live.acceptTerms !== true || !live.acceptUnknown
+				: live.acceptTerms !== undefined
+		)
+			return invalid;
 		const context = await access.current(provider);
 		const business = provider === "toapis" ? `siluet-${id}` : null;
 		const claim = await installation.use((db) =>
@@ -566,7 +608,9 @@ export async function createDerivedVideoQueue(
 									row.contract,
 									row.basis,
 									undefined,
-									references.length || undefined,
+									seedanceReferenceKind(row.key) === "image-audio"
+										? { mediaCounts: seedanceImageAudioCounts }
+										: { references: references.length || undefined },
 								)
 							: videoJobContract(row.key, row.contract, {
 									frames: row.frames?.map(({ role }) => role),
