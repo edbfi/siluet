@@ -954,12 +954,9 @@ export async function createFileQueue(
 															{ origin: inventoryOrigin, scope: "image", key: plan.key },
 															time,
 														);
-											const acceptedUnknown = plan.video
-												? termsNow.requiresConsent
-												: live.acceptUnknown;
 											const inserted =
 												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds)
-								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(acceptedUnknown)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null}
+								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
 									AND ${permits})
 								AND ${authenticated(scope, time)} RETURNING id`);

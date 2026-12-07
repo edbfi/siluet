@@ -203,20 +203,26 @@ test("a MiniMax edit with 10 files and 6 URLs at 4K quotes 19.2 offline, at Revi
 	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "known", perRequest: "19.2" });
 });
 
-test("a local-file Ideogram 4.6 edit at auto quotes at most its 4K price, discloses the estimate without upload consent", async () => {
-	// The row preselects size auto and quality medium: at most the 4K medium cell.
-	const { reviewed, click } = await review("ideogram-v4.6-edit", 1, [1]);
-	expect(reviewed.quote).toMatchObject({ status: "maximum", perRequest: "40" });
-	expect(reviewed.editDisclosure.at(-1)).toBe(
-		"To start over, prepare the file and review a new request. The new edit can incur a charge.",
-	);
-	expect(reviewed.requiresConsent).toBe(false);
-	const claimed = await files?.submit(scope, parse(click({ acknowledgeD4: true }), "submit"));
-	if (!claimed || !("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
-	const job = await imageJobStore(installation).get(claimed.jobId);
-	expect(job).toMatchObject({ accepted_unknown: 0 });
-	expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "maximum", perRequest: "40" });
-});
+test.each([false, true])(
+	"a maximum-price Ideogram edit records no unknown-price acceptance when the client sends %s",
+	async (acceptUnknown) => {
+		// The row preselects size auto and quality medium: at most the 4K medium cell.
+		const { reviewed, click } = await review("ideogram-v4.6-edit", 1, [1]);
+		expect(reviewed.quote).toMatchObject({ status: "maximum", perRequest: "40" });
+		expect(reviewed.editDisclosure.at(-1)).toBe(
+			"To start over, prepare the file and review a new request. The new edit can incur a charge.",
+		);
+		expect(reviewed.requiresConsent).toBe(false);
+		const claimed = await files?.submit(
+			scope,
+			parse(click({ acknowledgeD4: true, acceptUnknown }), "submit"),
+		);
+		if (!claimed || !("jobId" in claimed)) throw new Error(`No claim: ${JSON.stringify(claimed)}`);
+		const job = await imageJobStore(installation).get(claimed.jobId);
+		expect(job).toMatchObject({ accepted_unknown: 0 });
+		expect(JSON.parse(job?.quote ?? "")).toMatchObject({ status: "maximum", perRequest: "40" });
+	},
+);
 
 test("a local-file flux-dev edit, whose price stays unknown, requires consent to the unknown edit price", async () => {
 	const { reviewed, click } = await review("flux-dev", 1, [1]);

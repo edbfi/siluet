@@ -1,5 +1,7 @@
 # Seedance 2.5 source-video edit
 
+The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes this spec’s earlier provider-policy wording in Review, consent and acceptance tests. The README links to each provider’s policies.
+
 **Approved 2026-11-24; duration and Save limit revised 2026-12-06** under the owner's decision and [per-mode Save limits](SPEC-video-save-limits.md). [Roadmap](SPEC.md) · [Decisions](decisions.md) · [First saved video](SPEC-first-saved-video.md) · [Keyframes](SPEC-seedance-keyframes.md)
 
 In Video Studio, Seedance 2.5 · ToAPIs offers **Edit video** beside Create video, Animate a still and First and last frame. The creator pastes one public URL into **Source clip**, describes the change and queues one edit. This release accepts public URLs on ToAPIs only. Siluet does not clean a linked clip.
