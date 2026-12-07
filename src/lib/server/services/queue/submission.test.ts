@@ -309,15 +309,8 @@ test.each(["poyo", "toapis"] as const)(
 		const disclosure = "editDisclosure" in review ? review.editDisclosure : undefined;
 		expect(disclosure).toBeArray();
 		const text = Array.isArray(disclosure) ? disclosure.join(" ") : "";
-		expect(text).toMatch(/every full reference URL/i);
-		expect(text).toMatch(/path.*query.*fragment/i);
-		expect(text).toMatch(/upstream/i);
-		expect(text).toMatch(/signed link.*expir/i);
-		expect(text).toMatch(/keep a copy/i);
-		expect(text).toMatch(/reference image.*retention|retention.*reference image/i);
-		expect(text).toMatch(
-			provider === "poyo" ? /task history.*three months/i : /fallback.*90 days/i,
-		);
+		expect(text).toMatch(/reachable.*during processing without cookies or extra headers/i);
+		expect(text).not.toMatch(/retention|upstream|signed link/i);
 		expect(JSON.stringify(review)).not.toContain(referenceUrl);
 		expect(delivered).toBeEmpty();
 
@@ -471,7 +464,7 @@ test.each(["poyo", "toapis"] as const)(
 		expect(await db.use((conn) => conn.all(sql`SELECT id FROM image_job`))).toHaveLength(1);
 		if (!("review" in unused)) throw new Error("Expected updated Review.");
 		expect(unused.review).toMatchObject({
-			editDisclosure: expect.arrayContaining([expect.stringMatching(/every full reference URL/i)]),
+			editDisclosure: expect.arrayContaining([expect.stringMatching(/image links reachable/i)]),
 		});
 		expect(
 			await upgraded.submit("owner", { ...acceptedClick, token: unused.review.token }),

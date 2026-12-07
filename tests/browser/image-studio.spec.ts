@@ -311,13 +311,11 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			const firstUrl = "https://images.example.org/photos/a%2Fb.png?sig=first&sig=2#fragment";
 			const updatedUrl = firstUrl.replace("sig=first", "sig=updated");
 			const originalDisclosure = [
-				"Queue sends the prompt and full URL to Poyo.ai, including the path, query and fragment.",
-				"Poyo.ai and its upstream model services may process the inputs and fetch the image.",
-				"A recipient can keep a copy after the signed link expires.",
+				"Keep any image links reachable by Poyo.ai during processing without cookies or extra headers.",
 			];
 			const updatedDisclosure = [
-				...originalDisclosure,
-				"The task history retains inputs for three months.",
+				"Keep any image links reachable by Poyo.ai until processing finishes.",
+				"Use image links that work without cookies or extra headers.",
 			];
 			const terms = {
 				quote: { status: "unknown", reason: "missing-feed", maxAttempts: 1 },
@@ -467,7 +465,7 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 						token: "multi-reference-review",
 						quote: { status: "unknown", reason: "missing-feed", maxAttempts: 1 },
 						requiresConsent: true,
-						editDisclosure: ["Queue sends every full URL to Poyo.ai."],
+						editDisclosure: ["Keep all image links reachable during processing."],
 					},
 				});
 			});

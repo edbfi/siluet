@@ -15,10 +15,14 @@ import { isMiniTextVideo } from "./derived-video";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict } from "./frames";
-import { keyframeDisclosures } from "./keyframes";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
 import { seedanceReferenceKind } from "./seedance-references";
+import {
+	assetReviewDisclosure,
+	fallbackPriceDisclosure,
+	unknownVideoPriceAcceptance,
+} from "./seedance-review";
 
 const schemaSentence = `Options from Poyo.ai's schema dated ${videoQueueRevisionDate} (${videoQueueRevision.slice(0, 7)}).`;
 
@@ -31,7 +35,7 @@ export const videoOutputSentence =
 
 export type DerivedVideoWording = {
 	readonly samePath: string;
-	/** Provider routing, access and retention terms bound by Review. */
+	/** Model-specific operation and billing details bound by Review. */
 	readonly routing?: string;
 	/**
 	 * The D4 wording the row binds: an open-absent row's disclosure, a closed-absent row's
@@ -55,8 +59,8 @@ export type DerivedVideoWording = {
 	readonly references: readonly string[] | null;
 	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
 	readonly price: string | null;
-	readonly scalarOptions?: readonly string[];
 	readonly acceptance?: string;
+	readonly scalarOptions?: readonly string[];
 	readonly evidence?: { readonly url: string; readonly date: string };
 };
 
@@ -87,13 +91,10 @@ export function framingStatement(
 	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
 }
 
-// The Mini API reference lists the same image limits for both roles. See the page and digest
-// bound by providers/toapis/video-rows.ts.
-const miniFrameRouting = [
-	keyframeDisclosures[0],
-	keyframeDisclosures[1],
-	"ToAPIs offers an optional verified likeness group for frames depicting real people. Siluet omits it, and portrait acceptance without it is unknown.",
-	"ToAPIs keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
+const miniMediaNotes = [
+	assetReviewDisclosure,
+	"ToAPIs offers an optional verified likeness group for media depicting real people. Siluet omits it, and portrait acceptance without it is unknown.",
+	fallbackPriceDisclosure,
 ].join(" ");
 
 function miniFrameStatement(input?: Readonly<Record<string, unknown>>) {
@@ -102,9 +103,6 @@ function miniFrameStatement(input?: Readonly<Record<string, unknown>>) {
 }
 
 const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
-const miniRetention =
-	"ToAPIs keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.";
-
 function miniReferenceFraming(input?: Readonly<Record<string, unknown>>) {
 	const tier = input?.resolution;
 	const ratio = input?.aspect_ratio;
@@ -149,26 +147,10 @@ function miniReferenceWording(
 	const video = kind === "video";
 	const links = input?.video_with_roles;
 	const multipleVideos = video && Array.isArray(links) && links.length > 1;
-	const sharing = video
-		? [
-				multipleVideos
-					? "Queue sends your prompt and each complete video reference URL, including signed queries, to ToAPIs. ToAPIs and its upstream processors can access those complete URLs and retrieve the full clips, including their soundtracks and metadata."
-					: "Queue sends your prompt and the complete video reference URL, including its signed query, to ToAPIs. ToAPIs and its upstream processors can retrieve the full clip, including its soundtrack and metadata.",
-				"Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when the clip changes.",
-			].join(" ")
-		: "Queue sends your prompt and each complete image reference URL, including signed queries, to ToAPIs and possibly its upstream processors. Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when an image changes.";
-	const likeness =
-		"ToAPIs offers an optional verified likeness group for media depicting real people. Siluet omits it, and portrait acceptance without it is unknown.";
 	return {
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for ${video ? "one to three public video references" : "public image references"} in generation.`,
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
-		routing: [
-			sharing,
-			keyframeDisclosures[1],
-			likeness,
-			miniRetention,
-			keyframeDisclosures[3],
-		].join(" "),
+		routing: miniMediaNotes,
 		framing: miniReferenceFraming(input),
 		references: video
 			? [
@@ -188,9 +170,7 @@ function miniReferenceWording(
 		price: video
 			? "ToAPIs does not document how it counts reference-video tokens, so the reference contribution and total charge are unknown."
 			: null,
-		acceptance: video
-			? `I accept the unknown charge, sharing the complete video reference URL${multipleVideos ? "s" : ""} with ToAPIs and its upstream processors, and Gallery’s Save limits.`
-			: "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
+		acceptance: unknownVideoPriceAcceptance,
 	};
 }
 
@@ -265,9 +245,7 @@ export function derivedVideoWording(
 		const referenceKind = seedanceReferenceKind(row.key);
 		return {
 			samePath: `Same request path as verified Seedance 2.5 on ToAPIs. Options from ToAPIs' API reference read ${row.page?.accessed} (${row.page?.sha256.slice(0, 7)}). This model was not tested individually.`,
-			routing: row.frames
-				? miniFrameRouting
-				: "The prompt is sent to ToAPIs for one potentially billable submission. ToAPIs may send it to upstream processors and keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
+			routing: row.frames ? miniMediaNotes : fallbackPriceDisclosure,
 			d4: [
 				...(d4Wording("toapis", row.d4) ?? []),
 				...(row.accountRegion ? [seedreamEligibilityNote] : []),

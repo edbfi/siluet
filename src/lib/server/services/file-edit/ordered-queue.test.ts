@@ -504,6 +504,56 @@ test("a busy buffer refuses before claim and the same Review queues once it free
 	expect(await h.queue.submit(owner, second.click)).toHaveProperty("jobId");
 });
 
+test("a previous file3 claim replays and unused signed terms need a fresh Review", async () => {
+	const h = await harness("poyo");
+	const live = h.request([await h.stage(2, 5), url]);
+	const { click: reviewed } = await h.review(live);
+	const secret = await h.db.use((db) =>
+		db.get<{ secret: string }>(sql`SELECT secret FROM image_review_key`),
+	);
+	if (!secret) throw new Error("Missing file Review signing key.");
+	const mac = (...parts: unknown[]) =>
+		createHmac("sha256", Buffer.from(secret.secret, "hex"))
+			.update(JSON.stringify(parts))
+			.digest("hex");
+	// The prior wording is represented by its opaque terms digest. The signature and durable
+	// accepted binding are the previous file3 format over the exact request and its consent.
+	const oldTerms = "c".repeat(64);
+	const olderClick = (id: string) => {
+		const signed = mac(
+			"file-review-v3",
+			id,
+			oldTerms,
+			owner.owner,
+			owner.session,
+			signedSlots(reviewed.slots),
+			reviewed.draft,
+			reviewed.request,
+			1,
+			0,
+		);
+		return { ...reviewed, token: `file3.${id}.${oldTerms}.${signed}`, acceptUnknown: true };
+	};
+	const claimed = crypto.randomUUID();
+	const claim = olderClick(claimed);
+	const binding = acceptedFileBinding(mac, owner.owner, claim.token, claim);
+	await h.db.use((db) =>
+		db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,model,created_at,poll_deadline,file_owner,file_phase,file_references,task_id,submission_recorded_at)
+			VALUES(${claimed},${binding},'poyo',1,'{}',1,'waiting','seedream-5.5',1,120003,'previous','edit-recorded',2,'task',3)`),
+	);
+	const reopened = await h.reopen();
+	expect(await reopened.submit(owner, claim)).toEqual({ jobId: claimed });
+	expect(await reopened.submit(owner, { ...claim, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	expect(await reopened.submit(owner, olderClick(crypto.randomUUID()))).toEqual({
+		error: "stale",
+	});
+	expect(await jobs(h)).toHaveLength(1);
+	expect(h.uploads).toEqual([]);
+	expect(h.edits).toEqual([]);
+});
+
 test("R1b bodies: Review is invalid, an unused Queue is stale, a claimed one replays with its guards", async () => {
 	const h = await harness("poyo");
 	const stage = await h.stage(9);

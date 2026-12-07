@@ -1,5 +1,7 @@
 # Seedance 2.5 keyframe video
 
+The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes this spec’s earlier provider-policy wording in Review, consent and acceptance tests. The README links to each provider’s policies.
+
 **Approved 2026-11-24.** [Roadmap](SPEC.md) · [Decisions](decisions.md) · [First saved video](SPEC-first-saved-video.md)
 
 In Video Studio, Seedance 2.5 · ToAPIs offers two operations beside **Create video**: **Animate a still** starts a clip from one image, and **First and last frame** guides a clip between two images. The creator pastes public URLs into **Starting frame** and **Ending frame**. This release accepts public URLs on ToAPIs only.
@@ -23,17 +25,16 @@ Each role takes one public HTTP(S) URL under the [public URL rules](SPEC-seedrea
 
 ## Review and consent
 
-Review shows the operation label, "one clip, zero retries, zero uploads" beside "1 potentially billable submission", and `Starting frame · <host>` / `Ending frame · <host>`. The outgoing-request preview shows those labels in place of URLs and redacts the prompt. Disclosures:
+Review shows the operation label, "one clip, zero retries, zero uploads" beside "1 potentially billable submission", and `Starting frame · <host>` / `Ending frame · <host>`. The outgoing-request preview shows those labels in place of URLs and redacts the prompt. Queue sends your prompt and each complete frame URL, including signed queries, to ToAPIs. Review disclosures:
 
-1. Queue sends your prompt and each complete frame URL, including signed queries, to ToAPIs and possibly its upstream processors. Their access, retention and fetch timing are unknown. Signed links can expire while fetched copies persist. Use a new URL when an image changes.
-2. Asset review can keep the task queued for up to 20 minutes per round by default. Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause, until ToAPIs' 30-day retention ends. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait. ToAPIs documents no video generation fee for a failed asset review; Jobs shows a refund only when billing confirms it.
-3. Use still images within ToAPIs' 30 MB limit. Upstream, BytePlus lists JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC and HEIF, 300–6,000 px per edge, a width-to-height ratio of 0.4–2.5, and refuses direct images that contain real human faces. Whether this route enforces those limits is unverified; Siluet does not check them.
-4. Actual usage and account charges are unknown. Eligible accounts or regions may use fallback with unknown availability and price.
-5. The mode's [Save limit](SPEC-video-save-limits.md): "Gallery saves complete H.264/AAC MP4 files up to 30 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider."
+1. Asset review can keep the task queued for up to 20 minutes per round by default. Siluet checks for the first 10 minutes, then for 5 minutes after each 5-minute pause. Refresh status in Jobs can check sooner unless ToAPIs asks Siluet to wait. ToAPIs documents no video generation fee for a failed asset review. Jobs shows a refund only when billing confirms it.
+2. Use still images within ToAPIs' 30 MB limit. Upstream, BytePlus lists JPEG, PNG, WebP, BMP, TIFF, GIF, HEIC and HEIF, 300–6,000 px per edge, a width-to-height ratio of 0.4–2.5, and refuses direct images that contain real human faces. Whether this route enforces those limits is unverified; Siluet does not check them.
+3. Fallback may be available on eligible accounts and regions. Its availability and price are unknown.
+4. The mode's [Save limit](SPEC-video-save-limits.md): "Gallery saves complete H.264/AAC MP4 files up to 30 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider."
 
-Both operations use ToAPIs' advertised rate for generation without video input ($10 per million total tokens, observed 2026-11-21); Review says the total depends on token usage. A price never unlocks Queue; the 30-day cutoff applies.
+Both operations use ToAPIs' advertised rate for generation without video input ($10 per million total tokens, observed 2026-11-21); Review says actual usage and account charges are unknown. A price never unlocks Queue; the 30-day cutoff applies.
 
-The acceptance reads: "I accept the unknown charge, sending the complete frame URLs to ToAPIs and its processors under their access and retention terms, and Gallery Save limitations." The existing video Review signature binds the owner, exact operation key and ordered body including `image_with_roles`; the terms digest binds credential revision, access state, quote and disclosures. Changing model, operation or a frame, or a new Review, clears acceptance. Queue requires the current key revision's successful video access check. An identical replay returns the same job, also after restart; a mismatched replay is refused. Frame URLs, frame hosts, prompts and keys stay out of durable job data, logs and browser storage.
+The acceptance reads: "I accept the unknown price and Gallery Save limitations." The existing video Review signature binds the owner, exact operation key and ordered body including `image_with_roles`; the terms digest binds credential revision, access state, quote and disclosures. Changing model, operation or a frame, or a new Review, clears acceptance. Queue requires the current key revision's successful video access check. An identical replay returns the same job, also after restart; a mismatched replay is refused. Frame URLs, frame hosts, prompts and keys stay out of durable job data, logs and browser storage.
 
 ## Jobs and Save
 

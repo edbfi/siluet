@@ -38,6 +38,13 @@ Open the setup URL printed in the terminal, paste the claim token, and choose a 
 - Locked out? Stop Siluet and run `bun run owner:recover`.
 - Refresh price estimates with `bun run pricing:refresh` (add `--provider toapis` for ToAPIs) before the expiry Review shows.
 
+## API providers
+
+When you click **Queue**, Siluet sends your prompt and the media or links you selected to your API provider. Each provider publishes its own terms of service and privacy policy.
+
+- Poyo.ai · [Terms of service](https://poyo.ai/terms) · [Privacy policy](https://poyo.ai/privacy)
+- ToAPIs · [Terms of service](https://toapis.com/terms) · [Privacy policy](https://toapis.com/privacy)
+
 ## Tech stack
 
 | Concern | Choice |

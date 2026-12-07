@@ -78,16 +78,12 @@ export type JobSummary = {
 	operation: ImageJob["operation"];
 	/** A local-file edit's upload and edit boundary. */
 	filePhase?: NonNullable<ImageJob["file_phase"]>;
-	/**
-	 * A file edit's references, each file slot's upload by its lowercase name, and whether a copy
-	 * may be hosted. A second-role edit's role counts name its slots by role.
-	 */
+	/** A file edit's references and each file slot's upload outcome by its lowercase name. */
 	file?: {
 		references: number;
 		/** Role counts, or a local-frame video's frames by role (G8c). */
 		sources?: SlotSources | FrameSources;
 		slots: (FileSlotSummary & { label: string })[];
-		hosted: boolean;
 	};
 	state: JobState | "unsent";
 	createdAt: number;
@@ -379,7 +375,12 @@ export function summarizeJob(
 		message = "Task identity or status could not be verified. Check provider history.";
 	if (video && note === "result-unavailable")
 		message = "No usable video result was available. Check provider history or Retry download.";
-	if (job.state === "unknown") {
+	// A Poyo.ai upload with no outcome has not reached model submission, so do not imply a
+	// model charge for that phase.
+	if (
+		job.state === "unknown" &&
+		!(job.provider === "poyo" && job.file_phase === "upload-unknown")
+	) {
 		if (note === "missing-task") message = "The provider could not find this task.";
 		if (lookupPending && note === "unknown-status")
 			message = "Task identity or status could not be verified.";
@@ -456,7 +457,6 @@ export function summarizeJob(
 				references: job.file_references ?? slots.length,
 				...(sources && { sources }),
 				slots: slots.map((slot) => ({ ...slot, label: uploadLabel(slot.position) })),
-				hosted: slots.some(({ outcome }) => outcome !== "unsent" && outcome !== "rejected"),
 			},
 		}),
 		operation: job.operation,

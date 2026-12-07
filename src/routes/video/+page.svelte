@@ -18,7 +18,7 @@ import PoyoFrameFields from "#lib/components/video-studio/PoyoFrameFields.svelte
 import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
-import { slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
+import { fileUploadRoutes, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
 import { labelList } from "#lib/shared/image-studio/references.ts";
 import {
 	reviewPriceExpiry,
@@ -56,7 +56,6 @@ import {
 	type FrameRole,
 	frameLabels,
 	frameUrlProblem,
-	keyframeAcceptance,
 	roleHints,
 } from "#lib/shared/video-studio/keyframes.ts";
 import {
@@ -77,6 +76,7 @@ import {
 	videoRatios,
 } from "#lib/shared/video-studio/seedance.ts";
 import { seedanceReferenceKind } from "#lib/shared/video-studio/seedance-references.ts";
+import { unknownVideoPriceAcceptance } from "#lib/shared/video-studio/seedance-review.ts";
 import { editAcceptance } from "#lib/shared/video-studio/source-edit.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton } from "#styled-system/recipes";
@@ -292,7 +292,6 @@ let reviewed = $state<{
 	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
 	uploads?: number;
 	files?: { position: number; stage: Record<string, unknown> }[];
-	requiresConsent?: boolean;
 	/** The ToAPIs access line for this exact model; Poyo.ai has none. */
 	access: { state: string; text: string } | null;
 	/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
@@ -717,12 +716,8 @@ async function act(queue: boolean, replay?: string) {
 						operationKey: derivedRow.key,
 						count: 1,
 						retryLimit: 0,
-						// Consent to an unknown price when the quote is unknown, and to the uploads'
-						// unknown cost whenever a local frame needs it.
-						acceptUnknown:
-							queue &&
-							acceptTerms &&
-							(reviewed?.quote.status === "unknown" || !!reviewed?.requiresConsent),
+						acceptUnknown: queue && acceptTerms && reviewed?.quote.status === "unknown",
+						...(queue && usesFiles && acceptTerms && { acceptTerms: true }),
 						...(queue && { token: reviewed?.token }),
 						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
 					}
@@ -1097,7 +1092,10 @@ const frame = css({
 			<h2 class={style.heading} id="video-review">Review</h2>
 			<p role="status">{notice}</p>
 			{#if attempt}
-				<p id="queue-retry">The retry sends the interrupted request unchanged.</p>
+				<p id="queue-retry">
+					Retry sends the same Queue request. If it was already accepted, Retry opens the original
+					job.
+				</p>
 				<button
 					type="button"
 					class={studioButton()}
@@ -1115,9 +1113,8 @@ const frame = css({
 						: `${operation.label} · ${title}${poyo ? "" : " · MP4"}`}
 				</p>
 				{#if reviewed.uploads}
-					<p>
-						Up to {reviewed.uploads + 1} potentially billable requests:
-						{uploadsWord(reviewed.uploads)} and 1 video
+					<p id="video-uploads">
+						{uploadsWord(reviewed.uploads)}, then 1 potentially billable video generation
 					</p>
 				{:else}
 					<p>1 potentially billable submission</p>
@@ -1150,9 +1147,10 @@ const frame = css({
 						{/each}
 					</ul>
 				{/if}
-				{#if reviewed.quote.status === "known" && reviewed.quote.unit === "poyo_credit"}
+				{#if reviewed.quote.status !== "unknown" && reviewed.quote.unit === "poyo_credit"}
+					{@const priceLabel = reviewed.quote.status === "maximum" ? "At most" : "Estimated"}
 					<p>
-						Estimated {reviewed.quote.perRequest} Poyo.ai credits ·
+						{priceLabel} {reviewed.quote.perRequest} Poyo.ai credits ·
 						<a
 							href={`https://github.com/PoyoAPI/poyo-devtools/blob/${reviewed.quote.revision}/artifacts/capability-catalog.json`}
 							rel="noreferrer"
@@ -1188,6 +1186,13 @@ const frame = css({
 				{/if}
 				<details>
 					<summary>Outgoing request</summary>
+					{#if reviewed.uploads}
+						<p>
+							{uploadsWord(reviewed.uploads)} · POST {fileUploadRoutes.poyo}
+							{reviewed.uploads > 1 ? " · starting frame first" : ""}
+						</p>
+						<p>Video generation</p>
+					{/if}
 					<p>{(derivedRow ?? operation).key.route}</p>
 					<pre class={cx(style.json, style.wire)}>{JSON.stringify(reviewed.preview, null, 2)}</pre>
 				</details>
@@ -1243,22 +1248,12 @@ const frame = css({
 					{/if}
 					<label
 						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-						{reviewed.acceptance ??
-							(reviewed.uploads
-								? reviewed.uploads === 1
-									? "I accept the unknown total cost of the upload and video, the provider access and retention terms above, that the uploaded copy may stay accessible even if the video never runs, and Gallery Save limitations."
-									: "I accept the unknown total cost of the uploads and video, the provider access and retention terms above, that uploaded copies may stay accessible even if the video never runs, and Gallery Save limitations."
-								: poyo
-									? reviewed.quote.status === "known"
-										? "I accept the estimate and Gallery Save limitations."
-										: "I accept the unknown price and Gallery Save limitations."
-									: reviewed.quote.status === "known"
-										? "I accept the estimate, routing terms and Gallery Save limitations."
-										: editing
-											? editAcceptance
-											: roles.length || derivedToapisFrames
-												? keyframeAcceptance
-												: "I accept the unknown charge, routing terms and Gallery Save limitations.")}</label
+						{reviewed.quote.status === "known"
+							? "I accept the estimate and Gallery Save limitations."
+							: reviewed.quote.status === "maximum"
+								? "I accept the maximum and Gallery Save limitations."
+								: (reviewed.acceptance ??
+									(editing ? editAcceptance : unknownVideoPriceAcceptance))}</label
 					>
 				</div>
 				<button
@@ -1268,7 +1263,13 @@ const frame = css({
 						!acceptTerms ||
 						!!reviewed.blockers.length ||
 						(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
-					aria-describedby={reviewed.access ? "video-access queue-terms" : "queue-terms"}
+					aria-describedby={[
+						reviewed.access ? "video-access" : null,
+						reviewed.uploads ? "video-uploads" : null,
+						"queue-terms",
+					]
+						.filter(Boolean)
+						.join(" ")}
 					onclick={() => act(true)}
 				>
 					Queue 1 request

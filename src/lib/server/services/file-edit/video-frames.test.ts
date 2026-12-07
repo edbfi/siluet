@@ -3,13 +3,19 @@
 // live call is made. Until H3 Max registers `local frames`, these tests inject the class on the
 // rows they read, as G8's tests injected `frames`.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
+import poyoFeed from "../../../../../pricing/v1/poyo.json";
+import poyoBasis from "../../../../../pricing/v1/poyo-basis.json";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
+import { pricingMaxAgeMs } from "../../../shared/pricing/feed";
+import type { PricingFeeds } from "../../../shared/pricing/feeds";
+import { decodePoyoBasis } from "../../../shared/pricing/poyo-basis";
+import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { mediaCleaning } from "../../db/media-cleaning";
 import { claimOwner } from "../../db/owner-session.fixture";
@@ -20,6 +26,7 @@ import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { createPoyoVideo } from "../../providers/poyo/video";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { derivedVideoRows } from "../queue/derived-video";
+import { signedSlots } from "./accepted-binding";
 import { fileDispatcher } from "./dispatch";
 import { createFileQueue } from "./queue";
 import { parseFileRequest } from "./request";
@@ -81,7 +88,13 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open({ cacheKey = false } = {}) {
+async function open({
+	cacheKey = false,
+	feeds = {},
+}: {
+	cacheKey?: boolean;
+	feeds?: PricingFeeds;
+} = {}) {
 	const store = providerStore(installation);
 	const stages = await openTestStages(installation);
 	// A cached read keeps the saved key readable after a test edits its row's metadata in place.
@@ -115,7 +128,7 @@ async function open({ cacheKey = false } = {}) {
 				return submitVideo(request.body);
 			},
 		}),
-		{ loadFeeds: async () => ({}), now: () => now, videoRows: rows },
+		{ loadFeeds: async () => feeds, now: () => now, videoRows: rows },
 	);
 	return {
 		stages,
@@ -216,8 +229,11 @@ describe("Review", () => {
 		expect(answer.uploadDisclosure).toContain(
 			"The starting and ending frames are the same file; Siluet uploads it once.",
 		);
-		expect((answer.uploadDisclosure as string[])[0]).toContain(
-			"up to 2 potentially billable requests",
+		const disclosures = (answer.uploadDisclosure as string[]).join(" ");
+		expect(disclosures).toMatch(/upload.*then submits one potentially billable video/i);
+		expect(disclosures).toContain("Cleaning removed recognized EXIF");
+		expect(disclosures).not.toMatch(
+			/retention|72 hours|anyone with|upload prices?|upload settlement|potentially billable requests/i,
 		);
 		expect((answer.wording as { framing: string }).framing).toContain(
 			"Siluet checked this starting frame: 3000 × 2000.",
@@ -370,6 +386,28 @@ describe("Review", () => {
 });
 
 describe("claim and dispatch", () => {
+	async function reviewClick(
+		model: string,
+		frames: readonly Frame[],
+		options?: Record<string, string | number | boolean>,
+	) {
+		const reviewed = await review(body(model, frames, options));
+		if (!("token" in reviewed)) throw new Error(`No Review: ${JSON.stringify(reviewed)}`);
+		const stages = new Map(
+			(reviewed.files as { position: number; stage: StageDescriptor }[]).map(
+				({ position, stage }) => [position, stage],
+			),
+		);
+		return body(
+			model,
+			frames.map((frame, index) =>
+				typeof frame === "string" ? frame : (stages.get(index + 1) ?? frame),
+			),
+			options,
+			{ token: reviewed.token, acceptUnknown: reviewed.requiresConsent === true },
+		);
+	}
+
 	/** Review, accept the terms and Queue; returns the claim's answer and the click. */
 	async function queueFrames(
 		model: string,
@@ -378,21 +416,7 @@ describe("claim and dispatch", () => {
 		between: () => unknown = () => {},
 	) {
 		if (!runtime) throw new Error("No runtime.");
-		const reviewed = await review(body(model, frames, options));
-		if (!("token" in reviewed)) throw new Error(`No Review: ${JSON.stringify(reviewed)}`);
-		const stages = new Map(
-			(reviewed.files as { position: number; stage: StageDescriptor }[]).map(
-				({ position, stage }) => [position, stage],
-			),
-		);
-		const click = body(
-			model,
-			frames.map((frame, index) =>
-				typeof frame === "string" ? frame : (stages.get(index + 1) ?? frame),
-			),
-			options,
-			{ token: reviewed.token, acceptUnknown: true },
-		);
+		const click = { ...(await reviewClick(model, frames, options)), acceptTerms: true };
 		await between();
 		const answer = (await runtime.files.frames.submit(scope, parsed(click, "submit"))) as Record<
 			string,
@@ -431,6 +455,156 @@ describe("claim and dispatch", () => {
 			await Bun.sleep(5);
 		}
 	}
+
+	test.each([false, true])(
+		"a priced H3 Max file Review requires Gallery Save acceptance and only the claim replays after expiry (unknown-price flag %s)",
+		async (acceptUnknown) => {
+			const observed = new Date(now - pricingMaxAgeMs + 60_000)
+				.toISOString()
+				.replace(/\.\d{3}Z$/, "Z");
+			const poyo = decodePoyoPricingFeed({
+				...poyoFeed,
+				sourceDate: observed,
+				confirmedAt: observed,
+			});
+			const basis = decodePoyoBasis(poyoBasis);
+			if (!poyo || !basis) throw new Error("Missing bundled Poyo.ai prices.");
+			runtime = await open({ feeds: { poyo, poyoBasis: basis } });
+			const start = await staged(3000, 2000);
+			const reviewed = await reviewClick("h3-max", [start, link]);
+			expect(reviewed.acceptUnknown).toBe(false);
+			for (const click of [reviewed, { ...reviewed, acceptUnknown: true }]) {
+				expect(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual({
+					error: "invalid",
+				});
+			}
+			expect([uploads, posts]).toEqual([0, 0]);
+			const click = { ...reviewed, acceptTerms: true, acceptUnknown };
+			const answer = await runtime.files.frames.submit(scope, parsed(click, "submit"));
+			if (!("jobId" in answer)) throw new Error(JSON.stringify(answer));
+			await dispatched(answer.jobId);
+			expect([uploads, posts]).toEqual([1, 1]);
+			const stored = await installation.use((db) =>
+				db.get<{ accepted_unknown: number; quote: string }>(
+					sql`SELECT accepted_unknown,quote FROM image_job WHERE id=${answer.jobId}`,
+				),
+			);
+			expect(stored?.accepted_unknown).toBe(0);
+			const expiry = Date.parse(observed) + pricingMaxAgeMs;
+			expect(JSON.parse(stored?.quote ?? "")).toMatchObject({
+				status: "known",
+				perRequest: "80",
+				expiresAt: new Date(expiry).toISOString(),
+			});
+			const unused = await queueFrames(
+				"h3-max",
+				[await staged(3000, 2000, 2), link],
+				undefined,
+				() => {
+					now = expiry;
+				},
+			);
+			expect(unused.answer).toEqual({ error: "stale" });
+			expect(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual({
+				jobId: answer.jobId,
+			});
+			expect(
+				await runtime.files.frames.submit(scope, parsed({ ...reviewed, acceptUnknown }, "submit")),
+			).toEqual({ error: "invalid" });
+			expect([uploads, posts]).toEqual([1, 1]);
+		},
+	);
+
+	test("an unknown video price requires price consent as well as Gallery Save acceptance", async () => {
+		runtime = await open();
+		const start = await staged(2000, 2000);
+		const click = await reviewClick("h3-max", [start, link]);
+		expect(click.acceptUnknown).toBe(true);
+		for (const payload of [click, { ...click, acceptUnknown: false, acceptTerms: true }]) {
+			expect(await runtime.files.frames.submit(scope, parsed(payload, "submit"))).toEqual({
+				error: "invalid",
+			});
+		}
+		expect([uploads, posts]).toEqual([0, 0]);
+		const claimed = await runtime.files.frames.submit(
+			scope,
+			parsed({ ...click, acceptTerms: true }, "submit"),
+		);
+		if (!("jobId" in claimed)) throw new Error(JSON.stringify(claimed));
+		expect(await job(claimed.jobId)).toMatchObject({ accepted_unknown: 1 });
+		await dispatched(claimed.jobId);
+		expect([uploads, posts]).toEqual([1, 1]);
+	});
+
+	test("an untouched pre-amendment local video Queue request replays after restart", async () => {
+		runtime = await open();
+		const start = await staged(2000, 2000);
+		const reviewed = await reviewClick("h3-max", [start, link]);
+		const live = parsed(reviewed, "submit");
+		const saved = await installation.use((db) =>
+			db.get<{ secret: string }>(sql`SELECT secret FROM image_review_key WHERE singleton=1`),
+		);
+		if (!saved) throw new Error("Missing file Review signing key.");
+		const mac = (...parts: unknown[]) =>
+			createHmac("sha256", Buffer.from(saved.secret, "hex"))
+				.update(JSON.stringify(parts))
+				.digest("hex");
+		// Previous terms are opaque. The token and binding use the pre-amendment inputs.
+		const terms = "c".repeat(64);
+		const oldClick = (id: string) => {
+			const signature = mac(
+				"derived-video-file-review-v1",
+				id,
+				terms,
+				scope.owner,
+				scope.session,
+				signedSlots(live.slots),
+				live.key,
+				live.draft,
+				1,
+				0,
+			);
+			return { ...reviewed, token: `derived-video-file1.${id}.${terms}.${signature}` };
+		};
+		const id = crypto.randomUUID();
+		const click = oldClick(id);
+		const binding = mac(
+			"derived-file-accepted-v1",
+			scope.owner,
+			click.token,
+			signedSlots(live.slots),
+			live.key,
+			live.draft,
+			1,
+			0,
+			true,
+		);
+		await installation.use((db) =>
+			db.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,model,operation,created_at,poll_deadline,file_owner,file_phase,file_references,task_id,submission_recorded_at)
+				VALUES(${id},${binding},'poyo',1,'{}',1,'waiting','h3-max',${flf},${now},${now + 300_000},'previous','edit-recorded',2,'task',${now})`),
+		);
+		expect(
+			await runtime.files.frames.submit(scope, parsed(oldClick(crypto.randomUUID()), "submit")),
+		).toEqual({ error: "stale" });
+		await runtime.close();
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		await providerStore(installation).remove("poyo");
+		override = () => undefined;
+		runtime = await open();
+		expect(await runtime.files.frames.submit(scope, parsed(click, "submit"))).toEqual({
+			jobId: id,
+		});
+		for (const changed of [
+			{ ...click, acceptTerms: true },
+			{ ...click, acceptUnknown: false },
+		]) {
+			expect(await runtime.files.frames.submit(scope, parsed(changed, "submit"))).toEqual({
+				error: "invalid",
+			});
+		}
+		expect([uploads, posts]).toEqual([0, 0]);
+	});
 
 	test("the claim stores a video job: terms, Save limit, contract with frames and shares, and a slot per upload", async () => {
 		runtime = await open();

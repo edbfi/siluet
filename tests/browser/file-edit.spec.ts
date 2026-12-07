@@ -48,9 +48,14 @@ for (const provider of ["poyo", "toapis"] as const) {
 						localCopy.getByRole("img", { name: cleaning ? "Cleaned local copy" : "Attached file" }),
 					).toBeVisible();
 					await expect(localCopy.getByText("What survives cleanup")).toHaveCount(cleaning ? 1 : 0);
+					if (!cleaning)
+						await expect(
+							localCopy.getByRole("link", { name: "Change metadata removal" }),
+						).toHaveAttribute("href", "/settings/files");
 					await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 					const disclosure = review.getByRole("list", { name: "Provider disclosure" });
-					await expect(disclosure).toContainText("Anyone with that link");
+					await expect(disclosure).toContainText("Queue first uploads the file");
+					await expect(disclosure).not.toContainText(/anyone with|retention/i);
 					await expect(disclosure.getByText(/^Not cleaned\./)).toHaveCount(cleaning ? 0 : 1);
 					await review.getByRole("tab", { name: "Outgoing request" }).press("Enter");
 					await expect(review.getByText(/Multipart file/)).toContainText(
@@ -58,20 +63,33 @@ for (const provider of ["poyo", "toapis"] as const) {
 					);
 					await expect(review.getByText(/\[hosted upload URL\]/)).toBeVisible();
 					await review.getByRole("tab", { name: "Review", exact: true }).press("Enter");
-					const consent = review.getByRole("checkbox", { name: /unknown total cost/ });
-					await expect(consent).toHaveAccessibleName(
-						"I accept the unknown total cost of the upload and edit, the provider access and retention terms above, and that the uploaded copy may stay accessible even if the edit never runs.",
-					);
-					await consent.press("Space");
+					const consent = review.getByRole("checkbox", { name: /unknown cost/ });
+					const queue = review.getByRole("button", { name: "Queue 1 request" });
+					if (provider === "toapis") {
+						await expect(consent).toHaveAccessibleName(
+							"I accept the unknown cost of the upload and any unknown fallback edit charge.",
+						);
+						await expect(queue).toBeDisabled();
+						await consent.press("Space");
+					} else {
+						await expect(consent).toHaveCount(0);
+						await expect(review).not.toContainText(/upload cost unknown|upload settlement/i);
+						await expect(queue).toHaveAccessibleDescription(
+							/1 upload, then one potentially billable edit/,
+						);
+					}
+					await expect(queue).toBeEnabled();
 					// Preparation and Review make no provider calls.
 					expect(fixtures.requests.length).toBe(before);
-					await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+					await queue.press("Enter");
 					await expect(page).toHaveURL(/\/jobs/);
 					const job = page.getByRole("article");
 					await expect(job.getByRole("link", { name: "Open saved image" })).toBeVisible({
 						timeout: 30_000,
 					});
-					await expect(job.getByText(/Upload cost unknown/)).toBeVisible();
+					await expect(job.getByText(/Upload cost unknown/)).toHaveCount(
+						provider === "toapis" ? 1 : 0,
+					);
 
 					expect(fixtures.uploads).toHaveLength(1);
 					const [upload] = fixtures.uploads;
@@ -150,8 +168,11 @@ for (const provider of ["poyo", "toapis"] as const) {
 			const { width, height } = await sharp(previewed).metadata();
 			expect([width, height]).toEqual([32, 48]);
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
-			await review.getByRole("checkbox", { name: /unknown total cost/ }).press("Space");
-			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+			if (provider === "toapis")
+				await review.getByRole("checkbox", { name: /unknown cost of the upload/ }).press("Space");
+			const queue = review.getByRole("button", { name: "Queue 1 request" });
+			await expect(queue).toBeEnabled();
+			await queue.press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);
 			await expect.poll(() => fixtures.uploads.length, { timeout: 20_000 }).toBe(1);
 			const sent = Buffer.from(await fixtures.uploads[0].file.arrayBuffer());
@@ -161,16 +182,16 @@ for (const provider of ["poyo", "toapis"] as const) {
 	});
 }
 
-test("Jobs reports each file slot, its stop and the hosted-copy warning", async ({ page }) => {
+test("Jobs reports each file slot, its stop and the cost of a new request", async ({ page }) => {
 	await withEditStudio(page, "poyo", "completed", async ({ origin, restart, fixtures }) => {
 		// Single-slot rows as the R2 migration leaves R1b jobs, then a three-file job.
 		const rows = [
-			["unsent", "rejected", "unsent", false],
-			["upload-rejected", "rejected", "rejected", false],
-			["upload-unknown", "unknown", "unknown", true],
-			["stored", "rejected", "stored", true],
-			["edit-unknown", "unknown", "stored", true],
-			["edit-recorded", "rejected", "stored", true],
+			["unsent", "rejected", "unsent", "No upload or edit sent"],
+			["upload-rejected", "rejected", "rejected", "Upload rejected · edit not sent"],
+			["upload-unknown", "unknown", "unknown", "Upload outcome unknown · edit not sent"],
+			["stored", "rejected", "stored", "File uploaded · edit not sent"],
+			["edit-unknown", "unknown", "stored", "May have been submitted"],
+			["edit-recorded", "rejected", "stored", "Submission rejected"],
 		] as const;
 		const requests = fixtures.requests.length;
 		await restart(async (directory) => {
@@ -208,13 +229,21 @@ test("Jobs reports each file slot, its stop and the hosted-copy warning", async 
 			}
 		});
 		await page.goto(`${origin}/jobs`);
-		for (const [phase, , , warn] of rows) {
+		for (const [phase, , , label] of rows) {
 			const row = page.locator(`#job-${phase}`);
-			await expect(row).toBeVisible();
-			await expect(row.getByText(/An uploaded file may remain accessible/)).toHaveCount(
-				Number(warn),
+			await expect(row.getByText(label, { exact: true })).toBeVisible();
+			await expect(row).toContainText(
+				"To try again, attach the file and review a new request. Queue will upload it and can incur edit charges.",
 			);
 		}
+		await expect(page.getByText(/An uploaded file may remain accessible/)).toHaveCount(0);
+		await expect(page.getByText(/Upload cost unknown/)).toHaveCount(0);
+		await expect(page.locator("#job-upload-unknown")).not.toContainText(
+			"This attempt may still cost credits.",
+		);
+		await expect(page.locator("#job-edit-unknown")).toContainText(
+			"Check provider history before authorizing another request.",
+		);
 		const ordered = page.locator("#job-ordered");
 		await expect(ordered.getByText("4 references · 3 files")).toBeVisible();
 		await expect(
@@ -229,17 +258,17 @@ test("Jobs reports each file slot, its stop and the hosted-copy warning", async 
 				"The upload for reference 3 returned the same link as reference 2, so the edit was not sent.",
 			),
 		).toBeVisible();
-		await expect(ordered.getByText(/An uploaded file may remain accessible/)).toBeVisible();
+		await expect(ordered).toContainText(
+			"To try again, attach the files and review a new request. Queue will upload them and can incur edit charges.",
+		);
 		const cooldown = page.locator("#job-cooldown");
 		await expect(
 			cooldown.getByText(
 				"Provider cooldown until 2026-11-24T10:00:00.000Z. Review again before queuing.",
 			),
 		).toBeVisible();
-		await expect(cooldown.getByText(/An uploaded file may remain accessible/)).toHaveCount(0);
 		const acknowledged = page.locator("#job-acknowledged");
 		await expect(acknowledged.getByText(/Task task-acknowledged/)).toBeVisible();
-		await expect(acknowledged.getByText(/An uploaded file may remain accessible/)).toBeVisible();
 		expect(fixtures.requests.length).toBe(requests);
 	});
 });

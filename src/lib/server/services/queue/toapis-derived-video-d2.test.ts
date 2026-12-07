@@ -479,9 +479,7 @@ test("Mini sends three ordered video links, saves and replays once", async () =>
 	});
 	expect(review.blockers).toEqual([]);
 	expect(review.requiresConsent).toBe(true);
-	expect(review.wording.acceptance).toBe(
-		"I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
-	);
+	expect(review.wording.price).toContain("reference contribution and total charge are unknown");
 	expect(await api.queue.submit("owner", { ...click, acceptUnknown: false })).toEqual({
 		error: "invalid",
 	});
@@ -792,8 +790,6 @@ test.each(frameOperations)(
 			advertisedUnitRate: { usd: "1.88806", unit: "million-total-tokens" },
 		});
 		const { routing, framing, save, d4 } = review.wording;
-		expect(routing).toContain("including signed queries");
-		expect(routing).toContain("Signed links can expire while fetched copies persist");
 		expect(routing).toContain("refund only when billing confirms it");
 		expect(framing).toContain("2,073,600 total pixels");
 		expect(save).toContain("up to 15 seconds");

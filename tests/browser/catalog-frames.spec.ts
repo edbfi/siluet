@@ -4,7 +4,9 @@
 // Local JPEG or PNG frames (G8c) are cleaned, shape-checked, uploaded and then sent the same way.
 import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
+import { openInstallation } from "../../src/lib/server/db/installation";
 import { exifOrientation } from "../fixtures/local-image";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
@@ -422,10 +424,7 @@ async function chooseFrame(
 	await page.getByLabel(`${role} file`).setInputFiles(file);
 }
 
-const uploadConsent =
-	"I accept the unknown total cost of the uploads and video, the provider access and retention terms above, that uploaded copies may stay accessible even if the video never runs, and Gallery Save limitations.";
-const singleUploadConsent =
-	"I accept the unknown total cost of the upload and video, the provider access and retention terms above, that the uploaded copy may stay accessible even if the video never runs, and Gallery Save limitations.";
+const videoEstimateConsent = "I accept the estimate and Gallery Save limitations.";
 const limitSentence =
 	"Frames upload to Poyo.ai's file service, up to 10,000,000 bytes (10 MB) each. This is Siluet's upload limit; the service states none for images. Siluet first prepares files up to 16 MiB. H3 Max's page accepts frames up to 30 MB (read 2026-11-30).";
 
@@ -487,7 +486,7 @@ async function localFrameJourney(
 				{ headers: { origin } },
 			);
 			expect(discarded.status()).toBe(204);
-			await review.getByRole("checkbox", { name: uploadConsent }).check();
+			await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
 			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 			await expect(
 				review.getByText(
@@ -504,7 +503,7 @@ async function localFrameJourney(
 		const files = both ? 2 : 1;
 		await expect(
 			review.getByText(
-				`Up to ${files + 1} potentially billable requests: ${files} upload${files === 1 ? "" : "s"} and 1 video`,
+				`${files} upload${files === 1 ? "" : "s"}, then 1 potentially billable video generation`,
 			),
 		).toBeVisible();
 		await expect(
@@ -516,9 +515,17 @@ async function localFrameJourney(
 				: ["Starting frame · local file"],
 		);
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
-		await review
-			.getByRole("checkbox", { name: both ? uploadConsent : singleUploadConsent })
-			.check();
+		await expect(queue).toHaveAccessibleDescription(/potentially billable video generation/);
+		await expect(review).not.toContainText(
+			/provider access and retention|upload prices?|upload settlement|anyone with/i,
+		);
+		await review.getByText("Outgoing request", { exact: true }).click();
+		await expect(
+			review.getByText(/POST https:\/\/api\.poyo\.ai\/api\/common\/upload\/stream/),
+		).toContainText(both ? "2 uploads" : "1 upload");
+		await expect(review.getByText("POST /api/generate/submit", { exact: true })).toBeVisible();
+		await expect(review.getByText(/\[Starting frame upload\]/)).toBeVisible();
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
 		await queue.press("Enter");
 		await expect(page).toHaveURL(/\/jobs#job-/);
 		const article = page.getByRole("article");
@@ -535,6 +542,17 @@ async function localFrameJourney(
 		await expect(page).toHaveURL(/\/gallery\/[0-9a-f-]+$/);
 		const path = new URL(page.url()).pathname;
 		await server.stop();
+		const db = await openInstallation(directory);
+		try {
+			const job = await db.use((tx) =>
+				tx.get<{ accepted_unknown: number }>(
+					sql`SELECT accepted_unknown FROM image_job WHERE id=${path.slice("/gallery/".length)}`,
+				),
+			);
+			expect(job?.accepted_unknown).toBe(0);
+		} finally {
+			await db.close();
+		}
 		server = await startStudio(directory, port, false, fixture.env);
 		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
 			headers: { origin, accept: "text/html" },
@@ -614,13 +632,13 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await expect(
-			review.getByText("Up to 2 potentially billable requests: 1 upload and 1 video"),
+			review.getByText("1 upload, then 1 potentially billable video generation"),
 		).toBeVisible();
 		await expect(review.getByText("One clip, zero retries, 1 upload")).toBeVisible();
 		await expect(
 			review.getByText("The starting and ending frames are the same file; Siluet uploads it once."),
 		).toBeVisible();
-		const consent = review.getByRole("checkbox", { name: singleUploadConsent });
+		const consent = review.getByRole("checkbox", { name: videoEstimateConsent });
 		await consent.check();
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
 		// A busy upload slot, then a full upload window: nothing was claimed, so the Review and its
@@ -659,6 +677,7 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await queue.press("Enter");
 		await expect(page.getByText(/Queue response was interrupted/)).toBeVisible();
 		const retry = page.getByRole("button", { name: "Retry the interrupted request" });
+		await expect(retry).toHaveAccessibleDescription(/Retry sends the same Queue request/);
 		await retry.press("Enter");
 		await expect(
 			page.getByText(
@@ -724,7 +743,7 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 		await expect(
 			review.getByText("Connect a balance-verified Poyo.ai key in Settings."),
 		).toBeVisible();
-		await review.getByRole("checkbox", { name: singleUploadConsent }).check();
+		await review.getByRole("checkbox", { name: videoEstimateConsent }).check();
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
 		// Over Siluet's 10 MB upload limit: noise that stays large once cleaned, with the link advice.
 		const noise = Buffer.alloc(1900 * 1900 * 3);
@@ -744,7 +763,7 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 				/^Siluet uploads frames up to 10,000,000 bytes \(10 MB\) to Poyo\.ai's file service; the starting frame is [\d,]+ bytes \([\d.]+ MB\)\. Export a smaller image or use a public link\. H3 Max's page accepts frames up to 30 MB \(read 2026-11-30\)\.$/,
 			),
 		).toBeVisible();
-		// A closed-absent row asks for its acknowledgement beside the upload consent.
+		// A closed-absent row asks for its acknowledgement beside the video price and Save checkbox.
 		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo", key: providerFixtureKeys.poyo },
@@ -757,7 +776,11 @@ test("local frame refusals: over 16 MiB, over the 10 MB upload limit, a missing 
 		await chooseFrame(page, "Starting frame", await frameJpeg("kling.jpg", 300, 200));
 		await expect(page.getByText("Cleaned copy ready.")).toBeVisible();
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
-		await review.getByRole("checkbox", { name: singleUploadConsent }).check();
+		await review
+			.getByRole("checkbox", {
+				name: /^I accept the (estimate|maximum|unknown price) and Gallery Save limitations\.$/,
+			})
+			.check();
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
 		await review.getByRole("checkbox", { name: /no enable_safety_checker field/ }).check();
 		await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();

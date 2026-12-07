@@ -44,15 +44,14 @@ test("wan-2.7-image edits with a URL and a local PNG in order: one upload, one P
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 			const disclosure = review.getByRole("list", { name: "Provider disclosure" });
 			await expect(disclosure).toContainText(d4Disclosure("poyo"));
-			await expect(disclosure).toContainText(
-				"The edit and upload prices are unknown. Settlement time is unknown.",
-			);
+			await expect(disclosure).toContainText("then submits one potentially billable edit");
+			await expect(disclosure).not.toContainText(/upload price|retention/i);
 			await expect(review.getByText("The estimate below covers the edit.")).toHaveCount(0);
 			const queue = review.getByRole("button", { name: "Queue 1 request" });
 			await expect(queue).toBeDisabled();
-			// A file edit names the upload in its consent.
+			// The missing model rate requires consent to the edit price.
 			await review
-				.getByRole("checkbox", { name: /unknown total cost of the upload and edit/ })
+				.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
 				.check();
 			await queue.press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);

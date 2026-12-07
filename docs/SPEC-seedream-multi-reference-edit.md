@@ -1,5 +1,7 @@
 # Seedream 5.5 multi-reference edit
 
+The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes this spec’s earlier provider-policy wording in Review, consent and acceptance tests. The README links to each provider’s policies.
+
 **Milestone 3, third slice · Approved by the owner.** The owner can queue one Seedream 5.5 edit with up to ten ordered public image URLs on either connected provider and save one ordinary output to Gallery. This extends the [single-reference edit](SPEC-seedream-reference-edit.md) and inherits its access, validation, credential, submission, billing, tracking and Gallery rules. Files and mixed references, batches and requests with retries remain available for [offline Review](SPEC-image-studio.md). Layer decomposition stays deferred.
 
 ## Compose and review
@@ -17,7 +19,7 @@ Use dated local evidence and the inherited 30-day expiry. Require explicit accep
 
 ## Authorize and recover
 
-Review says Queue sends the prompt and **every full URL**, including paths, queries with any signatures and fragments, to the selected provider. Apply the inherited upstream and fallback disclosures, retention details and warning that a recipient can retain a fetched copy after a signed link expires. Bind authorization to the exact ordered payload, owner, provider, credential revision, quote, sole attempt and version of the disclosures shown. Adding, removing, replacing or moving a reference invalidates prior Review and clears unknown-price acceptance. Changes Siluet can observe in the disclosed recipients or possible routes, disclosure text, quote or credential also require updated Review and a fresh Queue click before provider traffic. Apply this on first claim of an unused one-reference Review issued under the previous disclosure too.
+Queue sends the prompt and every full URL, including paths, queries with any signatures and fragments, to the selected provider. Apply the inherited reachability, fallback and pricing disclosures. Bind authorization to the exact ordered payload, owner, provider, credential revision, quote, sole attempt and version of the disclosures shown. Adding, removing, replacing or moving a reference invalidates prior Review and clears unknown-price acceptance. Changes to signed disclosure text, quote or credential also require updated Review and a fresh Queue click before provider traffic. Apply this on first claim of an unused one-reference Review issued under the previous disclosure too.
 
 Preserve the one-reference payload and the existing atomic claim. Identical replay of a claimed Review, including one from the previous slice, returns its original job across restart and terms changes. A changed payload or acceptance flag fails replay. Only the first valid claim can dispatch one complete edit POST. Preserve the existing distinction between confirmed rejection, acknowledged task failure and uncertain submission.
 

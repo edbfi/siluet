@@ -1,5 +1,7 @@
 # Media catalog
 
+The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes earlier provider-policy wording in Review and its acceptance tests. The README links to each provider’s policies.
+
 **V1 · Approved by council under the owner’s delegation on 2026-11-22.** Defines the coverage ledger for [D2](decisions.md#d2--full-image-and-video-model-coverage). The creator can find the image and video operations Siluet supports, see which connected route can run a request, and understand why another route is unavailable. Contributors can reconcile Siluet support against a finite, dated set of public provider evidence.
 
 ## Inventory and identity

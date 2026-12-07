@@ -2,7 +2,7 @@ import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
-import { duplicateFrames, keyframeAcceptance } from "../../src/lib/shared/video-studio/keyframes";
+import { duplicateFrames } from "../../src/lib/shared/video-studio/keyframes";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { seedanceProvider } from "../fixtures/seedance-provider";
@@ -63,7 +63,9 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 		await expect(page.getByText(/ToAPIs listed seedance-2-5 for this key/)).toBeVisible();
 
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
-		const acceptance = page.getByRole("checkbox", { name: keyframeAcceptance });
+		const acceptance = page.getByRole("checkbox", {
+			name: "I accept the unknown price and Gallery Save limitations.",
+		});
 		const startField = page.getByRole("textbox", { name: "Starting frame" });
 		const endField = page.getByRole("textbox", { name: "Ending frame" });
 		const frameList = page.getByRole("list", { name: "Frames" });

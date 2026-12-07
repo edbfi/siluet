@@ -107,7 +107,7 @@ async function remove() {
 		<legend class={requestLegend}>Reference image</legend>
 		<p class={requestHelp} id={`${id}-help`}>
 			Poyo.ai checks the format, size and reachability of one public JPEG, PNG or WebP image up to
-			10 MB. Its fetch timing is unknown.
+			10 MB.
 		</p>
 		{#if draft.references[0]}
 			<p class={css({ overflowWrap: "anywhere" })}>{draft.references[0].hostname} (URL hidden)</p>

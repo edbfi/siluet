@@ -5,7 +5,7 @@ import { prompt, withEditStudio } from "./edit-studio-fixture";
 import { test } from "./studio-test";
 
 // The derived edit composer and its Review on the built app: edit-only and one-reference rows,
-// switching operations, a refusal and the upload price on a file Review, and a Review-only row.
+// switching operations, a refusal and the edit price on a file Review, and a Review-only row.
 
 async function chooseUrl(page: Page, slot: number, url: string) {
 	await page
@@ -149,7 +149,7 @@ test("a file Review names the upload's unknown cost without an edit estimate, an
 		).toBeVisible({ timeout: 30_000 });
 		expect(fixtures.submissions).toHaveLength(1);
 
-		// A file Review for the same model shows the dated refusal and only the unknown upload cost.
+		// A file Review for the same model shows the dated refusal and the unknown model price.
 		await page.goto(`${origin}/image`);
 		await model.selectOption("poyo:nano-banana-2-edit");
 		await promptBox.fill(prompt);
@@ -158,14 +158,14 @@ test("a file Review names the upload's unknown cost without an edit estimate, an
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 		await expect(review.getByRole("list", { name: "Provider disclosure" })).toContainText(
-			"The edit and upload prices are unknown.",
+			"then submits one potentially billable edit",
 		);
 		await expect(review.locator("[data-studio-refusal]")).toHaveText(
 			`Poyo.ai refused this model for this key on ${new Date().toISOString().slice(0, 10)}.`,
 		);
 		const price = review.locator("[data-studio-price]");
-		await expect(price).toContainText("Upload cost unknown.");
-		await expect(price).not.toContainText("The estimate below covers the edit.");
+		await expect(price).toContainText("Unknown.");
+		await expect(price).not.toContainText("Upload cost unknown.");
 		// Review uploaded nothing and sent nothing more.
 		expect(fixtures.uploads).toHaveLength(0);
 		expect(fixtures.submissions).toHaveLength(1);
@@ -197,7 +197,9 @@ test("bria-rmbg-3.0 is selectable for background removal, and a lost Queue's Ret
 		await file.setInputFiles(await markedFile("png"));
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);
 		await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
-		await review.getByRole("checkbox", { name: /unknown total cost/ }).check();
+		await review
+			.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
+			.check();
 		await page.route("**/image/file-queue", (route) => route.abort(), { times: 1 });
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 		const retry = review.getByRole("button", { name: "Retry", exact: true });

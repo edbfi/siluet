@@ -131,7 +131,7 @@ test("only a readable balance-accepted Poyo connection qualifies even without Se
 	expect(zImageEligible({ id: "poyo", state: "repair", hasCredential: true })).toBe(false);
 });
 
-test("fixed-field consent applies to both operations and edits bind URL transfer and retention", () => {
+test("fixed-field consent applies to both operations and edits bind the reference link requirements", () => {
 	expect(zImageDisclosure("generate").join(" ")).toContain("enable_safety_checker: false");
 	expect(zImageDisclosure("edit")).toEqual([
 		...zImageDisclosure("generate"),
