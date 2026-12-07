@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { offersCell } from "../../src/lib/shared/video-studio/cells";
-import { coverage, keyReasons } from "./coverage";
+import { contractOptions, coverage, keyReasons, tally } from "./coverage";
 import { crossCheck, type DerivedRow, deriveRows } from "./derive";
-import { holdSentences, holds, videoCells } from "./holds";
-import { queueRow } from "./queue";
+import { cellVerdicts, holdSentences, holds, videoCells } from "./holds";
+import { queueRow, seedanceFrameCandidate } from "./queue-build";
 import { offeredCombinations, type VerifiedOptions, verifiedOptions } from "./verified";
 
 const rows = deriveRows();
@@ -136,4 +136,122 @@ test("H3 Max text offers the documented widescreen cell and retains both area-ti
 		['"4:3" × "1080p"', "unknown"],
 		['"3:4" × "1080p"', "unknown"],
 	]);
+});
+
+test("Seedance 2 opens both exact cells only for the digest of the candidate built with both", () => {
+	const model = row("seedance-2");
+	const cells = ["4:3", "3:4"].map((aspect_ratio) => ({ aspect_ratio, resolution: "1080p" }));
+	const held = queueRow(model, "text-to-video", { seedanceDigests: [] });
+	expect(typeof held).toBe("object");
+	if (typeof held === "string") throw new Error(held);
+	expect(held.contract).toBe("1bd12db6c8fdfa9d02d3d29c365f046baa6d06c69d48b4c9967004ce194ffd40");
+	expect(held.cells?.offered.length).toBe(15);
+	expect(held.cells?.held.length).toBe(13);
+
+	// Read the candidate digest before supplying qualifying records.
+	const candidate = seedanceFrameCandidate(model);
+	if (!candidate) throw new Error("Missing candidate digest.");
+	expect(candidate).toBe("66a0ba450fd29c0ba459b4060ae9bfb44717d5c567ba1a81eefe1a355fe05c14");
+	const opened = queueRow(model, "text-to-video", { seedanceDigests: [candidate] });
+	expect(typeof opened).toBe("object");
+	if (typeof opened === "string") throw new Error(opened);
+	expect(opened.contract).toBe(candidate);
+	expect(opened.schemas.rest).toBe(
+		"ee91018138682f3b7193d282ab79ef0365024e94ab4483473a9fedc550119ae0",
+	);
+	expect(opened.cells?.offered.length).toBe(17);
+	expect(opened.cells?.held.length).toBe(11);
+	for (const cell of cells) {
+		expect(offersCell(held.cells, cell)).toBe(false);
+		expect(offersCell(opened.cells, cell)).toBe(true);
+	}
+	const repin = queueRow({ ...model, basis: "a".repeat(64) }, "text-to-video", {
+		seedanceDigests: [candidate],
+	});
+	expect(typeof repin).toBe("object");
+	if (typeof repin === "string") throw new Error(repin);
+	for (const cell of cells) expect(offersCell(repin.cells, cell)).toBe(false);
+	for (const operation of [
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+		"reference-to-video",
+	] as const)
+		expect(queueRow(model, operation, { seedanceDigests: [candidate] })).toEqual(
+			queueRow(model, operation),
+		);
+});
+
+// Captured 2026-12-07. The hashes identify the raw Markdown and HTML in the evidence archive.
+// Poyo.ai's Standard Seedance 2 page names 1080p and both ratios in its request guidance.
+// https://docs.poyo.ai/api-manual/video-series/seedance-2.md
+// SHA-256 58e89ce6154b85d7b7b161cc950ff0c5c4cbc08c75b46859f1499072686890f7
+// The Dreamina Seedance 2.0 1080p column is 1664 × 1248 at 4:3 and 1248 × 1664 at 3:4.
+// https://docs.byteplus.com/en/docs/ModelArk/1520757
+// SHA-256 7e9c93ee89158caf180ab6157c85d42d576418a467887ea349eab2f526719c9e
+test("opening two documented Seedance frames removes only their envelope holds", () => {
+	const model = row("seedance-2");
+	const cells = cellVerdicts(model, "text-to-video").cells.filter(
+		({ cell }) => cell.resolution === "1080p",
+	);
+	for (const [ratio, width, height] of [
+		["4:3", 1664, 1248],
+		["3:4", 1248, 1664],
+	] as const) {
+		expect(cells.find(({ cell }) => cell.aspect_ratio === ratio)?.verdict).toMatchObject({
+			state: "envelope",
+			frame: { width, height },
+		});
+	}
+	const candidate = seedanceFrameCandidate(model);
+	if (!candidate) throw new Error("Missing Seedance candidate.");
+	const open = queueRow(model, "text-to-video", { seedanceDigests: [candidate] });
+	const held = queueRow(model, "text-to-video", { seedanceDigests: [] });
+	if (typeof open === "string" || typeof held === "string")
+		throw new Error("Missing Seedance row.");
+	const exact = (entry: { key: { provider: string; model: string; operation: string } }) =>
+		entry.key.provider === "poyo" &&
+		entry.key.model === "seedance-2" &&
+		entry.key.operation === "text-to-video";
+	const cover = (projected: typeof open) =>
+		coverage({
+			rows,
+			contract: contractOptions(rows).map((entry) =>
+				exact(entry) ? { ...entry, cells: projected.cells } : entry,
+			),
+		});
+	const before = cover(held);
+	const after = cover(open);
+	expect(tally(after.tag)).toEqual(tally(before.tag));
+	expect(after.items.filter(({ option }) => !option)).toEqual(
+		before.items.filter(({ option }) => !option),
+	);
+	const pending = (result: typeof before) =>
+		result.items
+			.filter((item) => exact({ key: item }) && item.envelope)
+			.map(({ values }) => values);
+	expect(pending(before)).toEqual(['"21:9" × "1080p"', '"4:3" × "1080p"', '"3:4" × "1080p"']);
+	expect(pending(after)).toEqual(['"21:9" × "1080p"']);
+	expect(after.items.length).toBe(before.items.length - 2);
+});
+
+test("a 14-second Seedance re-pin cannot qualify or offer either frame exception", () => {
+	const model = row("seedance-2");
+	const shorter = {
+		...model,
+		options: model.options.map((option) =>
+			option.field === "duration"
+				? { ...option, domain: { ...option.domain, maximum: 14 } }
+				: option,
+		),
+	};
+	// This is the 14-second candidate digest the previous deriver calculated with both cells.
+	const shorterCandidate = "3c71fb01b58f1c5551601f4f3a7c205d6267ba712eb2cdbe53c3cb33c89b47df";
+	expect(seedanceFrameCandidate(shorter)).toBeUndefined();
+	const projected = queueRow(shorter, "text-to-video", { seedanceDigests: [shorterCandidate] });
+	if (typeof projected === "string") throw new Error(projected);
+	expect(projected.save?.seconds).toBe(14);
+	expect(projected.cells?.offered.length).toBe(15);
+	for (const aspect_ratio of ["4:3", "3:4"])
+		expect(offersCell(projected.cells, { aspect_ratio, resolution: "1080p" })).toBe(false);
+	expect(offersCell(projected.cells, { aspect_ratio: "1:1", resolution: "1080p" })).toBe(true);
 });

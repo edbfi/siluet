@@ -35,6 +35,8 @@ jobs:
       - run: bun ci
       - name: Measure Gallery video Save peak memory
         run: bun scripts/gallery/measure-video-save.ts
+      - name: Measure both Seedance frame Save scenarios
+        run: bun scripts/gallery/measure-video-save.ts --seedance
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         with: { extra-args: "--all-files --hook-stage manual" }
   smoke:
@@ -78,6 +80,21 @@ jobs:
       - name: Run Gallery limits
         if: matrix.lane == 'gallery'
         run: bun run --bun smoke tests/browser/gallery-limits.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-${LANE}"
+      - name: Check Seedance frame qualification
+        if: matrix.lane == 'gallery'
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          bun tests/browser/prepare-seedance-fixture-build.ts "$scratch"
+          mode="$(cat "$scratch/seedance-qualification-mode")"
+          fixture_build=
+          case "$mode" in
+            fixture) fixture_build="$scratch"; pattern="Seedance (held|fixture)" ;;
+            production) pattern="Seedance fixture" ;;
+            held) pattern="Seedance held" ;;
+            *) echo "::error::Unexpected Seedance qualification mode: $mode"; exit 1 ;;
+          esac
+          SILUET_SEEDANCE_QUALIFICATION="$mode" SILUET_SEEDANCE_FIXTURE_BUILD="$fixture_build" bun run --bun smoke tests/browser/catalog-text-to-video.spec.ts --project="$BROWSER" --grep "$pattern" --workers=1 --reporter=list --output="test-results/${BROWSER}-seedance-qualification"
       - name: Export shared workspace assets before Chromium workers start
         if: matrix.browser == 'chromium' && matrix.lane != 'gallery'
         run: |
@@ -165,6 +182,9 @@ jobs:
       - name: Measure Gallery video Save peak memory
         if: matrix.runner != 'ubuntu-24.04'
         run: bun scripts/gallery/measure-video-save.ts
+      - name: Measure both Seedance frame Save scenarios
+        if: matrix.runner != 'ubuntu-24.04'
+        run: bun scripts/gallery/measure-video-save.ts --seedance
       - name: Provision the pinned ExifTool for independent inspection
         run: bun scripts/media-cleanup/exiftool.ts >> "$GITHUB_ENV"
       - run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/db/runtime-installation.test.ts ./src/lib/server/db/recovery-lock.test.ts ./src/lib/server/db/media-cleaning.test.ts ./src/lib/server/db/file-attempt.test.ts ./src/lib/server/db/poyo-upload-window.test.ts ./src/lib/server/services/file-edit

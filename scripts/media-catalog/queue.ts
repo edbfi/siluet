@@ -74,7 +74,7 @@ export function queueProjection(rows: DerivedRow[] = deriveRows(), largest = tru
 		for (const operation of operations) {
 			if (!row.operations.includes(operation) || released.has(`${row.model} ${operation}`))
 				continue;
-			const made = queueRow(row, operation, undefined, undefined, largest);
+			const made = queueRow(row, operation, { largest });
 			if (typeof made === "string") pending.push({ model: row.model, operation, reason: made });
 			else eligible.push(made);
 		}

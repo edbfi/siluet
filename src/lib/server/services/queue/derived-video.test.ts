@@ -4,6 +4,10 @@ import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import derivedFixture from "../../../../../tests/fixtures/poyo-derived-rates.json";
 import {
+	heldSeedance2FixtureRow,
+	qualifiedSeedance2FixtureRow,
+} from "../../../../../tests/fixtures/video/seedance-2-queue";
+import {
 	catalogOnlyNote,
 	d4Acknowledgement,
 	d4Disclosure,
@@ -568,4 +572,130 @@ describe("a derived video's published price", () => {
 		expect((await imageJobStore(db).list())[0]).toMatchObject({ accepted_unknown: 1 });
 		expect(seen.posts).toBe(1);
 	});
+});
+
+test("Seedance 2 holds the other orientations in Review without storing that note on new jobs", async () => {
+	const seen = calls();
+	const held = heldSeedance2FixtureRow();
+	const hold = "The 4:3 and 3:4 options at 1080p await Gallery qualification.";
+	let routing = "Routing for the selected clip.";
+	const { queue } = await connected(seen, {
+		rows: withRow("seedance-2", () => held),
+		wording: (row, input) => ({ ...derivedVideoWording(row, input), routing }),
+	});
+	const review = await reviewOf(queue, "seedance-2");
+	expect(review.wording.routing).toBe(`${routing} ${hold}`);
+	const first = click("seedance-2", review.token);
+	const result = await queue.submit("owner", first);
+	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+	const job = (await imageJobStore(db).list())[0];
+	const terms = JSON.parse(job.video_terms ?? "[]");
+	expect(terms).toContain(routing);
+	expect(terms.join(" ")).not.toContain(hold);
+
+	const unused = await reviewOf(queue, "seedance-2");
+	routing = "Changed routing for the selected clip.";
+	expect(await queue.submit("owner", click("seedance-2", unused.token))).toMatchObject({
+		error: "stale",
+		review: { wording: { routing: `${routing} ${hold}` } },
+	});
+
+	// A job recorded with the original terms retains them through an exact replay.
+	const originalTerms = JSON.stringify([hold, review.wording.save]);
+	await db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET video_terms=${originalTerms} WHERE id=${result.jobId}`),
+	);
+	const reopened = await studio(seen, { rows: withRow("seedance-2", () => undefined) });
+	expect(await reopened.queue.submit("owner", first)).toEqual(result);
+	expect((await imageJobStore(db).list())[0].video_terms).toBe(originalTerms);
+	expect(seen.posts).toBe(1);
+});
+
+test("Seedance 2 Review binds the qualifying orientation and refuses an unqualified re-pin", async () => {
+	const seen = calls();
+	const qualified = qualifiedSeedance2FixtureRow();
+	let current: VideoQueueRow | undefined = heldSeedance2FixtureRow();
+	const { queue, store } = await connected(seen, {
+		rows: withRow("seedance-2", () => current),
+		seedanceFrameDigests: [qualified.contract],
+	});
+	const ratio = (value: string) => {
+		const live = reviewed("seedance-2");
+		return {
+			...live,
+			draft: { ...live.draft, options: { ...live.draft.options, aspect_ratio: value } },
+		};
+	};
+	const ordinary = ratio("1:1");
+	const old = await queue.review("owner", ordinary);
+	if (!("token" in old)) throw new Error("Missing prior Review.");
+	expect(old.wording.routing).toContain("await Gallery qualification");
+	expect(await queue.review("owner", ratio("4:3"))).toEqual({ error: "invalid" });
+	current = qualified;
+	expect(
+		await queue.submit("owner", { ...ordinary, token: old.token, acceptUnknown: true }),
+	).toHaveProperty("error", "stale");
+	const landscape = ratio("4:3");
+	const filed = await queue.review("owner", landscape);
+	const unused = await queue.review("owner", ratio("3:4"));
+	if (!("token" in filed) || !("token" in unused)) throw new Error("Missing qualified Review.");
+	expect(filed.wording.routing).toContain("1,664 × 1,248");
+	expect(unused.wording.routing).toContain("1,248 × 1,664");
+	expect(filed.requiresConsent).toBe(true);
+	const first = { ...landscape, token: filed.token, acceptUnknown: true };
+	expect(await queue.submit("owner", { ...first, acceptUnknown: false })).toEqual({
+		error: "invalid",
+	});
+	const result = await queue.submit("owner", first);
+	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+	const job = (await imageJobStore(db).list()).find(({ id }) => id === result.jobId);
+	expect(job?.save_seconds).toBe(15);
+	expect(JSON.parse(job?.video_terms ?? "[]")).toContain(filed.wording.routing);
+	expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+		adapter: "poyo-video-v1",
+		frameAllowance: "seedance-2-1080p-4x3-v1",
+		rowDigest: qualified.contract,
+	});
+	// Even a forged or obsolete published row offering the values cannot issue allowances.
+	current = { ...qualified, contract: "a".repeat(64) };
+	const portrait = { ...ratio("3:4"), token: unused.token, acceptUnknown: true };
+	expect(await queue.submit("owner", portrait)).toHaveProperty("error", "stale");
+	expect(await queue.review("owner", ratio("3:4"))).toHaveProperty("blockers", [
+		"This 1080p frame awaits Gallery qualification.",
+	]);
+	await store.remove("poyo");
+	current = undefined;
+	expect(await queue.submit("owner", first)).toEqual(result);
+	expect(seen.posts).toBe(1);
+});
+
+test("Seedance 2 refuses a current 14-second frame exception before any claim or POST", async () => {
+	const seen = calls();
+	const qualified = qualifiedSeedance2FixtureRow();
+	let current = qualified;
+	const { queue } = await connected(seen, {
+		rows: withRow("seedance-2", () => current),
+		seedanceFrameDigests: [qualified.contract],
+	});
+	const live = reviewed("seedance-2");
+	const portrait = {
+		...live,
+		draft: { ...live.draft, options: { ...live.draft.options, aspect_ratio: "3:4" } },
+	};
+	const old = await queue.review("owner", portrait);
+	if (!("token" in old)) throw new Error("Missing qualified Review.");
+	// Simulate a malformed published row that retains the digest despite a changed Save limit.
+	current = { ...qualified, save: { seconds: 14, basis: "provider", quote: "14 s" } };
+	expect(
+		await queue.submit("owner", { ...portrait, token: old.token, acceptUnknown: true }),
+	).toHaveProperty("error", "stale");
+
+	const fresh = await queue.review("owner", portrait);
+	if (!("token" in fresh)) throw new Error("Missing blocked Review.");
+	expect(
+		await queue.submit("owner", { ...portrait, token: fresh.token, acceptUnknown: true }),
+	).toHaveProperty("error", "stale");
+	expect(fresh.blockers).toContain("This 1080p frame awaits Gallery qualification.");
+	expect(await imageJobStore(db).list()).toHaveLength(0);
+	expect(seen.posts).toBe(0);
 });

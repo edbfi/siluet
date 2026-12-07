@@ -60,10 +60,10 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 		expect(frameKeys).toHaveLength(90);
 		for (const [candidate, operation] of frameKeys)
-			expect(typeof queueRow(candidate, operation, undefined, videoQualifiedClasses(without))).toBe(
-				"string",
-			);
-		expect(queueRow(row("h3-max"), ff, undefined, videoQualifiedClasses(without))).toBe(
+			expect(
+				typeof queueRow(candidate, operation, { classes: videoQualifiedClasses(without) }),
+			).toBe("string");
+		expect(queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) })).toBe(
 			"class not yet qualified: frames",
 		);
 	});
@@ -85,24 +85,25 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(framed).toHaveLength(36);
 		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(36);
 		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(36);
-		const built = queueRow(row("h3-max"), ff, undefined, videoQualifiedClasses(without));
+		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 25 text-to-video projections are byte-identical after cellVerdict takes the operation", () => {
+	test("the 25 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
 		expect(text).toHaveLength(25);
 		// The contract digests of the 25 rows, joined in order: main's at 7ab9d54a, then G16 T4's,
-		// which starts 18 of them on their largest tier (largest-output.test.ts lists them).
+		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
+		// and G14b, which qualifies two Seedance 2 text cells on a single row.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("dbe92424962d5032c326c3cae045098b9eec1acc911a21dc4c6e8534beaf02ca");
+		).toBe("09898f71aee84245c6b206272b5bcf0a37ae3c7b4a0f327fbf95a5b558433b7b");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

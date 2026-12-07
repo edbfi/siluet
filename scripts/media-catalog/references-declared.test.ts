@@ -136,7 +136,9 @@ describe("T6: the declared and open-absent reference rows", () => {
 		const without = explicitRatios.filter(
 			(record) => !(record.model === "seedance-2-fast" && record.operations.includes(r2v)),
 		);
-		expect(typeof queueRow(row("seedance-2-fast"), r2v, { explicit: without })).toBe("string");
+		expect(typeof queueRow(row("seedance-2-fast"), r2v, { records: { explicit: without } })).toBe(
+			"string",
+		);
 		expect(typeof queueRow(row("seedance-2-fast"), r2v)).toBe("object");
 	});
 });

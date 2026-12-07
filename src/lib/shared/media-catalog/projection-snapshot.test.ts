@@ -1,7 +1,7 @@
 // The rows each browser projection's reader exports, pinned before the compact format: the
 // canonical pin equals the file's SHA-256 as `catalog:derive` wrote it before the trim, and the
-// order pin is `JSON.stringify` of the rows as the reader exports them. Only the read path may
-// change; these digests may not. Each pin hashes named fields, never the whole projection.
+// order pin is `JSON.stringify` of the rows as the reader exports them. Update the pins for
+// intentional row changes. Each pin hashes named fields, never the whole projection.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { canonicalJson } from "./canonical";
@@ -25,10 +25,10 @@ test("the video composer states each cell field once for its positional values",
 test("the video composer rows keep today's values and property order", () => {
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"c5a0b82c260f20bb6f0a3d3d6c16c13db53f25174443d5ab205f9d3eababa010",
+		"29169fa426d6bd64490290a9f5fa35114e9a1e6316f6bc9cd959fbed40efab1b",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"a3ad28ed99b99fd4115918b8b5e5b8dd2936ca5a6586674fd258db0422ec48b2",
+		"cae2afdd0edd0fb286a34ba60aa2ef3d94320998f61b160467a42a8cbb260c92",
 	);
 });
 

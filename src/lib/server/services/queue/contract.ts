@@ -19,6 +19,12 @@ import { queueRevision, toapisProjection } from "../../../shared/media-catalog/i
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
+import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
+import {
+	isSeedance2Text,
+	seedanceFrameForAllowance,
+	seedanceFrameSaveSeconds,
+} from "../../providers/poyo/seedance-frame-qualification";
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
 
 const toapisRevision = createHash("sha256")
@@ -177,30 +183,40 @@ export function isH3MaxText(key: Partial<OperationKey> | undefined) {
 	);
 }
 
-/** The allowance attached to this job's exact current Poyo video contract. */
-export function contractFrameAllowance(job: {
-	contract: string | null;
-	provider: string;
-	model: string;
-	operation: string | null;
-}): FrameAllowance | undefined {
-	if (
-		job.contract === null ||
-		job.provider !== "poyo" ||
-		job.model !== "h3-max" ||
-		job.operation !== "text-to-video"
-	)
+/** The frame allowance this exact stored job can exercise, including historical derivations. */
+export function contractFrameAllowance(
+	job: {
+		contract: string | null;
+		provider: string;
+		model: string;
+		operation: string | null;
+		save_seconds?: number | null;
+	},
+	seedanceDigests: readonly string[] = seedanceFrameIssuanceDigests,
+): FrameAllowance | undefined {
+	if (job.contract === null || job.provider !== "poyo" || job.operation !== "text-to-video")
 		return undefined;
+	if (job.model !== "h3-max" && job.model !== "seedance-2") return undefined;
 	try {
 		const stored = JSON.parse(job.contract) as StoredContract | null;
+		if (stored?.v !== 1 || stored.adapter !== poyoVideoAdapter) return undefined;
+		if (job.model === "h3-max") {
+			return stored.rowDigest === null &&
+				isH3MaxText(stored.operationKey) &&
+				stored.frameAllowance === h3MaxWidescreenAllowance
+				? h3MaxWidescreenAllowance
+				: undefined;
+		}
 		if (
-			stored?.v === 1 &&
-			stored.adapter === poyoVideoAdapter &&
-			stored.rowDigest === null &&
-			isH3MaxText(stored.operationKey) &&
-			stored.frameAllowance === h3MaxWidescreenAllowance
+			job.save_seconds === seedanceFrameSaveSeconds &&
+			isSeedance2Text(stored.operationKey) &&
+			stored.statusRoute === statusRoute &&
+			stored.result?.envelope === poyoVideoAdapter &&
+			stored.result.responseModel === "none" &&
+			typeof stored.rowDigest === "string" &&
+			seedanceDigests.includes(stored.rowDigest)
 		)
-			return h3MaxWidescreenAllowance;
+			return seedanceFrameForAllowance(stored.frameAllowance)?.id;
 	} catch {
 		// An unreadable contract grants only the ordinary frame bounds.
 	}

@@ -50,6 +50,12 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
+import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
+import {
+	isSeedance2Text,
+	seedanceFrameCell,
+	seedanceFrameSaveSeconds,
+} from "../../providers/poyo/seedance-frame-qualification";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
@@ -310,6 +316,7 @@ export const statements = (bound: DerivedVideoWording) =>
 
 export type DerivedVideoOptions = {
 	readonly rows?: DerivedVideoRows;
+	readonly seedanceFrameDigests?: readonly string[];
 	readonly wording?: (
 		row: VideoQueueRow,
 		input?: Readonly<Record<string, unknown>>,
@@ -326,6 +333,7 @@ export async function createDerivedVideoQueue(
 	dispatch: (id: string, key: string, target: VideoTarget) => Promise<void>,
 	{
 		rows = derivedVideoRows,
+		seedanceFrameDigests = seedanceFrameIssuanceDigests,
 		wording = derivedVideoWording,
 		now = Date.now,
 		feeds = loadStudioPricingFeeds,
@@ -346,18 +354,47 @@ export async function createDerivedVideoQueue(
 	 * changes or expires before the claim makes the Review stale.
 	 */
 	function terms(
-		{ row, body, input }: ResolvedVideo,
+		resolved: ResolvedVideo,
 		evidence: AccessEvidence,
 		pricing: PricingFeeds,
 		time: number,
 	) {
+		const { row, body, input } = resolved;
 		const quote = estimateDerivedPrice(pricing, row, input, time);
 		const requiresConsent = quote.status === "unknown";
 		const record = evidence.provider === "poyo" ? evidence.record : null;
 		const line = evidence.provider === "toapis" ? accessLine(evidence.access, row.key.model) : null;
+		const seedanceInput =
+			resolved.provider === "poyo" && isSeedance2Text(row.key) ? resolved.input : undefined;
+		const frame = seedanceInput && seedanceFrameCell(seedanceInput);
+		const qualifiedFrames =
+			row.save?.seconds === seedanceFrameSaveSeconds && seedanceFrameDigests.includes(row.contract);
+		const allowance = qualifiedFrames ? frame?.id : undefined;
 		const written = wording(row, input);
-		const bound = line ? { ...written, access: line.text } : written;
+		const seedanceRouting =
+			allowance && frame
+				? `BytePlus lists an expected ${frame.width.toLocaleString("en-US")} × ${frame.height.toLocaleString("en-US")} frame for Seedance 2 at 1080p and ${seedanceInput?.aspect_ratio}. Gallery can save that exact frame. A different oversized or unsupported result can still incur a charge and stays with Poyo.ai.`
+				: undefined;
+		const jobWording = line
+			? { ...written, access: line.text }
+			: seedanceRouting
+				? { ...written, routing: seedanceRouting }
+				: written;
+		// Review signs the hold notice, while Jobs records the selected clip's terms.
+		const bound =
+			seedanceInput?.resolution === "1080p" && !qualifiedFrames
+				? {
+						...jobWording,
+						routing: [
+							jobWording.routing,
+							"The 4:3 and 3:4 options at 1080p await Gallery qualification.",
+						]
+							.filter(Boolean)
+							.join(" "),
+					}
+				: jobWording;
 		const blockers = [
+			frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null,
 			saveLimitProblem({ save: row.save ?? null }),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
@@ -378,6 +415,7 @@ export async function createDerivedVideoQueue(
 						row.save ?? null,
 						bound,
 						blockers,
+						...(allowance ? [allowance] : []),
 					)
 				: sign(
 						"derived-video-terms-v1",
@@ -390,7 +428,7 @@ export async function createDerivedVideoQueue(
 						bound,
 						blockers,
 					);
-		return { blockers, bound, digest, quote, requiresConsent };
+		return { blockers, bound, jobWording, digest, quote, requiresConsent, allowance };
 	}
 
 	async function readEvidence(
@@ -533,9 +571,10 @@ export async function createDerivedVideoQueue(
 							: videoJobContract(row.key, row.contract, {
 									frames: row.frames?.map(({ role }) => role),
 									references: row.references ? references.length : undefined,
+									frameAllowance: current.allowance,
 								});
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
-						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.bound))},${business},${save},${contract})`);
+						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);
 					return { key: context.saved.key };
 				},
 				{ behavior: "immediate" },

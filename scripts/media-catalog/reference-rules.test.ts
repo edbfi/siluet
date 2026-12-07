@@ -502,15 +502,18 @@ describe("G8b: the per-row rules of reference mode", () => {
 			rule: "prose",
 			source: { kind: "ratio", source: "catalog", field: "aspect_ratio", sha256: "0".repeat(64) },
 		};
-		const built = queueRow(row("kling-4.0-flash"), r2v, { explicit: [klingRecord] }, [
-			"prompt",
-			"enum",
-			"integer",
-			"boolean",
-			"optional seed",
-			"free text",
-			"image references",
-		]);
+		const built = queueRow(row("kling-4.0-flash"), r2v, {
+			records: { explicit: [klingRecord] },
+			classes: [
+				"prompt",
+				"enum",
+				"integer",
+				"boolean",
+				"optional seed",
+				"free text",
+				"image references",
+			],
+		});
 		if (typeof built === "string") throw new Error(built);
 		expect(built.fixed).toMatchObject({ resolution: "720p" });
 		expect(built.fields.map(({ wire }) => wire)).not.toContain("resolution");

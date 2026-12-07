@@ -3,17 +3,29 @@
 import { appendFile, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import {
+	seedanceFrameBudget,
+	seedanceFrameCalibrations,
+} from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
+import { seedanceFrameAllowances } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import type { Transport } from "../../src/lib/server/services/gallery/download";
 import {
 	widescreenTransferBytes,
 	withWidescreenTransferFixture,
 } from "../../tests/fixtures/video/h3-max-widescreen";
 
+import {
+	type SeedanceFixtureRatio,
+	seedanceTransferBytes,
+	withSeedanceTransferFixture,
+} from "../../tests/fixtures/video/seedance-2-frames";
+
 const MiB = 1024 * 1024;
 // D6, PR #134 run 47816653188 (Bun 1.4.5). Linux arm64 peaked at 67 MiB and
 // macOS arm64 at 30 MiB. Round 1.5 times the higher peak up to a 32 MiB increment.
-const budgetMiB = 128;
+const h3BudgetMiB = 128;
 const prefix = "GALLERY-VIDEO-BUDGET ";
+const seedancePrefix = "GALLERY-SEEDANCE-VIDEO-BUDGET ";
 const peak = () => process.resourceUsage().maxRSS;
 
 function calibrate() {
@@ -47,7 +59,7 @@ async function movieBytes(path: string) {
 	}
 }
 
-async function measure(path: string, unit: 1 | 1024) {
+async function measure(path: string, unit: 1 | 1024, ratio?: SeedanceFixtureRatio) {
 	const { downloadVideo } = await import("../../src/lib/server/services/video-media/download");
 	const { verifyVideoFile } = await import(
 		"../../src/lib/server/services/video-media/verify-video"
@@ -59,7 +71,8 @@ async function measure(path: string, unit: 1 | 1024) {
 	const downloaded = join(directory, "download.mp4");
 	try {
 		const fixture = Bun.file(path);
-		if (fixture.size !== widescreenTransferBytes) throw new Error("Expected an exact 64 MiB MP4.");
+		const fixtureSize = ratio ? seedanceTransferBytes : widescreenTransferBytes;
+		if (fixture.size !== fixtureSize) throw new Error("Expected an exact 64 MiB MP4.");
 		const moovBytes = await movieBytes(path);
 		if (moovBytes <= 8 || moovBytes > 4 * MiB) throw new Error("Invalid fixture movie box.");
 		const transport: Transport = {
@@ -70,19 +83,26 @@ async function measure(path: string, unit: 1 | 1024) {
 		const before = peak() * unit;
 		const start = performance.now();
 		const transfer = await downloadVideo(
-			{ url: "https://images.example.org/g14a.mp4", fallback: null },
+			{ url: "https://images.example.org/video.mp4", fallback: null },
 			downloaded,
 			transport,
 		);
 		const downloadEnd = performance.now();
 		const downloadPeak = peak() * unit;
 		if (transfer.size !== fixture.size) throw new Error("The complete fixture was not downloaded.");
-		const video = await verifyVideoFile(downloaded, 15, h3MaxWidescreenAllowance);
+		const frame = ratio
+			? seedanceFrameAllowances[ratio]
+			: ({
+					id: h3MaxWidescreenAllowance,
+					width: 2200,
+					height: 942,
+				} as const);
+		const video = await verifyVideoFile(downloaded, 15, frame.id);
 		const verifyEnd = performance.now();
 		const after = peak() * unit;
 		if (
-			video.width !== 2200 ||
-			video.height !== 942 ||
+			video.width !== frame.width ||
+			video.height !== frame.height ||
 			video.duration !== 15 ||
 			video.tracks.length !== 2 ||
 			video.tracks[0]?.type !== "video" ||
@@ -92,16 +112,22 @@ async function measure(path: string, unit: 1 | 1024) {
 		)
 			throw new Error("Unexpected verified video dimensions, duration or sample counts.");
 		const peakMiB = Math.ceil(after / MiB);
-		if (peakMiB > budgetMiB)
-			throw new Error(
-				`H3 Max widescreen Save reached ${peakMiB} MiB RSS, above the ${budgetMiB} MiB ceiling.`,
-			);
 		return {
 			runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
-			fixture: { ...transfer, moovBytes, video },
+			fixture: {
+				...transfer,
+				moovBytes,
+				video,
+				...(ratio && {
+					encoding: {
+						video: "AVC Constrained Baseline Level 4.0, 24 fps, 8-bit 4:2:0",
+						audio: "AAC-LC, 48 kHz",
+						colour: "Limited range, BT.709 matrix, unspecified primaries and transfer in SPS",
+					},
+				}),
+			},
 			maxRSS: { unit, before, downloadPeak, after },
 			peakMiB,
-			budgetMiB,
 			stagesMs: {
 				download: Math.round(downloadEnd - start),
 				verify: Math.round(verifyEnd - downloadEnd),
@@ -130,22 +156,77 @@ async function isolated(...args: string[]) {
 	return stdout.trim();
 }
 
+async function report(line: string) {
+	console.log(line);
+	const summary = process.env.GITHUB_STEP_SUMMARY;
+	if (summary)
+		await appendFile(
+			summary,
+			`
+\`\`\`
+${line}
+\`\`\`
+`,
+		);
+}
+
+/** Identify the candidate being measured and the issued ceiling protecting stored jobs. */
+export function seedanceMeasurementTerms(
+	digest: string | null,
+	calibrations = seedanceFrameCalibrations,
+) {
+	const calibration = calibrations.at(-1);
+	return {
+		digest,
+		budgetDigest: calibration?.digest ?? null,
+		budgetMiB: calibration ? seedanceFrameBudget(calibration) : null,
+	};
+}
+
+async function measureSeedance() {
+	const [{ deriveRows }, { seedanceFrameCandidate }] = await Promise.all([
+		import("../media-catalog/derive"),
+		import("../media-catalog/queue-build"),
+	]);
+	const row = deriveRows().find(({ model }) => model === "seedance-2");
+	const terms = seedanceMeasurementTerms((row && seedanceFrameCandidate(row)) ?? null);
+	const { budgetMiB } = terms;
+	const unit = await isolated("--calibrate");
+	for (const ratio of ["4:3", "3:4"] as const) {
+		const result = await withSeedanceTransferFixture(ratio, (path) =>
+			isolated("--measure", path, unit, ratio),
+		);
+		const observed: Awaited<ReturnType<typeof measure>> = JSON.parse(result);
+		await report(seedancePrefix + JSON.stringify({ ratio, ...terms, ...observed }));
+		if (budgetMiB !== null && observed.peakMiB > budgetMiB)
+			throw new Error(
+				`Seedance ${ratio} transfer and verification exceeded its ${budgetMiB} MiB budget.`,
+			);
+	}
+}
+
 if (import.meta.main) {
-	const [mode, path, unit] = Bun.argv.slice(2);
+	const [mode, path, unit, ratio] = Bun.argv.slice(2);
 	if (mode === "--calibrate") {
 		console.log(calibrate());
 	} else if (mode === "--measure" && path && (unit === "1" || unit === "1024")) {
-		console.log(JSON.stringify(await measure(path, unit === "1" ? 1 : 1024)));
+		if (ratio !== undefined && ratio !== "4:3" && ratio !== "3:4")
+			throw new Error("Unknown Seedance frame orientation.");
+		console.log(JSON.stringify(await measure(path, unit === "1" ? 1 : 1024, ratio)));
+	} else if (mode === "--seedance") {
+		await measureSeedance();
 	} else if (mode === undefined) {
 		const unit = await isolated("--calibrate");
 		const result = await withWidescreenTransferFixture(({ path }) =>
 			isolated("--measure", path, unit),
 		);
-		const line = prefix + result;
-		console.log(line);
-		const summary = process.env.GITHUB_STEP_SUMMARY;
-		if (summary) await appendFile(summary, `\n\`\`\`\n${line}\n\`\`\`\n`);
+		const observed: Awaited<ReturnType<typeof measure>> = JSON.parse(result);
+		if (observed.peakMiB > h3BudgetMiB)
+			throw new Error(
+				`H3 Max widescreen Save reached ${observed.peakMiB} MiB RSS, above the ${h3BudgetMiB} MiB ceiling.`,
+			);
+		await report(prefix + JSON.stringify({ ...observed, budgetMiB: h3BudgetMiB }));
 	} else {
-		throw new Error("Run measure-video-save.ts without arguments.");
+		throw new Error("Run measure-video-save.ts with no arguments or --seedance.");
 	}
 }
