@@ -149,6 +149,7 @@ export function saveIntentStore({ use }: Installation) {
 						const missing = await tx.get(sql`SELECT 1 FROM image_job WHERE ${eligible}
 							AND save_hold IS NULL AND EXISTS (
 								SELECT 1 FROM gallery_image WHERE job_id=${id} AND state='unavailable'
+								AND (set_attempt IS NULL OR image_job.save_due IS NULL)
 							)`);
 						if (missing)
 							await tx.run(

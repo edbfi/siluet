@@ -68,8 +68,9 @@ let missing = $state<string | null>(null);
 	{:else}
 		{#each data.image.members ?? [
 			{ ...data.image, position: undefined },
-		] as member (member.position)}
+		] as member (`${data.image.jobId}/${member.position ?? "cover"}`)}
 			{@const position = member.position}
+			{@const jobId = data.image.jobId}
 			{@const src = position ? `${href}/media/${position}` : `${href}/media`}
 			{#if position}
 				<h2>Panel {position}</h2>
@@ -93,6 +94,7 @@ let missing = $state<string | null>(null);
 					size={member.size}
 					name={mediaFileName(data.image.jobId, member.mime, position)}
 					label={`Download panel ${position}`}
+					onunavailable={() => (missing = jobId)}
 					fresh
 				/>
 			{/if}

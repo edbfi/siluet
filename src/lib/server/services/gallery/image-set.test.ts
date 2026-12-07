@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readdir, rename, rm, writeFile } from "node:fs/promises";
+import { open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -97,10 +97,10 @@ test("Remove fences a staged attempt and leaves no partial files", async () => {
 	expect(await gallery.list()).toEqual([]);
 });
 
-async function stashedPair(storage: RuntimeInstallation = install) {
+async function stashedPair(storage: RuntimeInstallation = install, now = 0) {
 	const id = crypto.randomUUID();
 	const saves = saveIntentStore(install);
-	expect(await saves.claim(jobId, id, 0)).toBeDefined();
+	expect(await saves.claim(jobId, id, now)).toBeDefined();
 	const save = galleryStorage(storage).imageSetAttempt(jobId, id);
 	await save.stage(1, first, klingSetSave);
 	await save.stage(2, second, klingSetSave);
@@ -248,6 +248,42 @@ test("startup sweeps a crashed staged and renamed member, counts one try, then s
 	await expectPanel(2, second);
 });
 
+test("a temporary filesystem read failure leaves the saved pair available", async () => {
+	const { id, save } = await stashedPair();
+	expect(await save.publish()).toBe("saved");
+	await save.cleanup();
+	const probe = await open(join(directory, memberName(jobId, id, 1)));
+	const prototype = Object.getPrototypeOf(probe);
+	await probe.close();
+	const failure = Object.assign(new Error("Temporary filesystem error"), { code: "EIO" });
+	const read = spyOn(prototype, "read").mockRejectedValueOnce(failure);
+	try {
+		await expect(gallery.openImage(jobId, signal)).rejects.toThrow("Temporary filesystem error");
+	} finally {
+		read.mockRestore();
+	}
+	await expectPanel(1, first);
+	await expectPanel(2, second);
+});
+
+test("a socket replacing a saved panel invalidates the pair on the first private read", async () => {
+	const { id, save } = await stashedPair();
+	expect(await save.publish()).toBe("saved");
+	await save.cleanup();
+	// Bind under a short name because the final member name exceeds the Unix socket path limit.
+	const path = join(directory, "s");
+	const socket = Bun.listen({ unix: path, socket: { data() {} } });
+	try {
+		await rename(path, join(directory, memberName(jobId, id, 2)));
+		expect(await gallery.openImage(jobId, signal, 1)).toBeNull();
+		expect(
+			await install.use((db) => db.get(sql`SELECT state FROM gallery_image WHERE job_id=${jobId}`)),
+		).toEqual({ state: "unavailable" });
+	} finally {
+		socket.stop(true);
+	}
+});
+
 test("a missing member makes both routes unavailable, and startup completes an interrupted Remove", async () => {
 	const { save, id } = await stashedPair();
 	expect(await save.publish()).toBe("saved");
@@ -275,7 +311,15 @@ test("a manual retry replaces an unavailable manifest and retires its whole atte
 	await rm(join(directory, memberName(jobId, original.id, 2)));
 	expect(await gallery.openImage(jobId, signal)).toBeNull();
 	expect(await original.saves.retry(jobId, 0)).toBe(true);
-	const winner = await stashedPair();
+	const token = crypto.randomUUID();
+	expect(await original.saves.claim(jobId, token, 0)).toBeDefined();
+	expect(await original.saves.defer(jobId, token, 30_000, 1)).toBe("done");
+	expect(await original.saves.retry(jobId, 1)).toBe(false);
+	expect(await original.saves.pendingSaves(1)).toEqual([]);
+	expect(await original.saves.pendingSaves(30_000)).toMatchObject([
+		{ id: jobId, save_tries: 1, save_due: 30_000 },
+	]);
+	const winner = await stashedPair(install, 30_000);
 	expect(await winner.save.publish()).toBe("saved");
 	await winner.save.cleanup();
 	expect((await files()).sort()).toEqual(

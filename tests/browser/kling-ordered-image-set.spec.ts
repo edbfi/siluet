@@ -1,6 +1,8 @@
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
+import { insertSet } from "../../src/lib/server/db/gallery-set";
+import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
 import {
 	panelDelivery,
 	seriesAck,
@@ -11,6 +13,8 @@ import {
 	seriesSubmit,
 	seriesTask,
 } from "../../src/lib/server/providers/poyo/kling-set.fixture";
+import { memberName } from "../../src/lib/server/services/gallery/image-set";
+import { klingSetSave, setPositions } from "../../src/lib/shared/gallery/kling-image-set";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -96,6 +100,11 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 			360,
 		);
+		await page.getByRole("link", { name: "Remove from Gallery" }).click();
+		await expect(
+			page.getByText("This deletes both panels from this device.", { exact: false }),
+		).toBeVisible();
+		await page.getByRole("link", { name: "Cancel" }).click();
 		const media = `${origin}${path}/media`;
 		for (const [index, panel] of panels.entries()) {
 			const position = index + 1;
@@ -134,7 +143,8 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 		});
 		await page.getByRole("link", { name: "Download panel 1" }).click();
 		expect((await checked).status()).toBe(404);
-		await expect(page.getByRole("alert")).toHaveText("This file is no longer available.");
+		await expect(page.getByText("The saved image series file is unavailable.")).toBeVisible();
+		await expect(page.getByRole("link", { name: /Download panel/ })).toHaveCount(0);
 		expect(staleDownloads).toEqual([]);
 		for (const route of [`${media}/1`, media, `${media}/2`])
 			expect((await ownerRequest(page).get(route)).status()).toBe(404);
@@ -145,6 +155,76 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 		await studio?.stop();
 		await provider.stop();
 		await rm(cacheHome, { recursive: true, force: true });
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("a late panel refusal leaves the next series open and downloadable", async ({ page }) => {
+	const directory = await createOwnerDirectory();
+	const first = crypto.randomUUID();
+	const next = crypto.randomUUID();
+	const release = Promise.withResolvers<void>();
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	try {
+		const panels = await seriesPanels();
+		const installation = await openRuntimeInstallation(directory);
+		try {
+			for (const job of [first, next]) {
+				const attempt = crypto.randomUUID();
+				const members = await Promise.all(
+					setPositions.map(async (position) => {
+						const bytes = panels[position - 1];
+						await writeFile(join(directory, memberName(job, attempt, position)), bytes);
+						return {
+							...klingSetSave,
+							position,
+							size: bytes.length,
+							digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+						};
+					}),
+				);
+				await installation.use((db) =>
+					db.transaction((tx) => insertSet(tx, job, attempt, members[0], members[1])),
+				);
+			}
+		} finally {
+			await installation.close();
+		}
+		studio = await startStudio(directory);
+		await claimOwner(page, studio, crypto.randomUUID());
+		await page.goto(`${studio.origin.origin}/gallery/${first}`);
+		const received = Promise.withResolvers<void>();
+		const path = `/gallery/${first}/media/1?download=1`;
+		await page.route(
+			(url) => url.pathname + url.search === path,
+			async (route) => {
+				received.resolve();
+				await release.promise;
+				await route.fulfill({ status: 404 });
+			},
+		);
+		const panel = page.getByRole("link", { name: "Download panel 1" });
+		await panel.click();
+		await received.promise;
+		// Follow a same-route link so SvelteKit keeps the detail page mounted.
+		await page.evaluate((href) => {
+			const link = document.createElement("a");
+			link.href = href;
+			document.body.append(link);
+			link.click();
+			link.remove();
+		}, `/gallery/${next}`);
+		await expect(
+			page.getByRole("heading", { name: `Image series ${next.slice(0, 8)}` }),
+		).toBeVisible();
+		const reply = page.waitForResponse((response) => response.url().endsWith(path));
+		release.resolve();
+		await reply;
+		const [downloaded] = await Promise.all([page.waitForEvent("download"), panel.click()]);
+		expect(downloaded.suggestedFilename()).toContain(next.slice(0, 8));
+	} finally {
+		release.resolve();
+		await studio?.stop();
 		await rm(directory, { recursive: true, force: true });
 	}
 });

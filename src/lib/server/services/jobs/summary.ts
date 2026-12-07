@@ -63,7 +63,7 @@ export type LibraryState =
 	| "waiting"
 	| "none";
 /** The job's Gallery row, if any. */
-export type GalleryState = "saved" | "unavailable" | "deleting" | null;
+export type GalleryState = "saved" | "unavailable" | "unavailable-set" | "deleting" | null;
 
 export type JobSummary = {
 	batchId: string | null;
@@ -298,6 +298,7 @@ function libraryState(
 	if (gallery === "saved") return "saved";
 	if (gallery === "unavailable") return "unavailable";
 	if (job.save_hold) return job.save_hold;
+	if (gallery === "unavailable-set" && job.save_due === null) return "unavailable";
 	if (expired) return "expired";
 	if (job.save_due === null) return "none";
 	if (!readable) return "needs-key";

@@ -90,6 +90,26 @@ export function imageSetAttempt(
 	};
 }
 
+function unavailableMember(error: unknown) {
+	return (
+		error instanceof Error &&
+		"code" in error &&
+		(error.code === "ENOENT" ||
+			error.code === "ELOOP" ||
+			error.code === "EACCES" ||
+			error.code === "EISDIR")
+	);
+}
+
+async function memberStat(path: string) {
+	try {
+		return await lstat(path, { bigint: true });
+	} catch (error) {
+		if (unavailableMember(error)) return null;
+		throw error;
+	}
+}
+
 /** Hash with fixed reads. Only the member being served is retained in memory. */
 export async function checkMember(
 	path: string,
@@ -129,7 +149,7 @@ export async function checkMember(
 			return {
 				bytes: retain ? bytes : null,
 				unchanged: async () => {
-					const current = await lstat(path, { bigint: true }).catch(() => null);
+					const current = await memberStat(path);
 					if (!current?.isFile()) return false;
 					return (
 						current.dev === after.dev &&
@@ -145,7 +165,10 @@ export async function checkMember(
 	} catch (error) {
 		// A missing file, symlink or unreadable local replacement makes the manifest unavailable.
 		signal?.throwIfAborted();
-		if (error instanceof Error && "code" in error) return null;
+		if (unavailableMember(error)) return null;
+		// Some special files, including sockets, refuse open before the descriptor can be checked.
+		if (error instanceof Error && "code" in error && !(await memberStat(path))?.isFile())
+			return null;
 		throw error;
 	}
 }

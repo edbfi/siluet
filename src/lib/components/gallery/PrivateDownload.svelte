@@ -1,4 +1,5 @@
 <script lang="ts">
+import { onDestroy } from "svelte";
 import {
 	downloadPrivate,
 	type MediaKind,
@@ -18,6 +19,7 @@ let {
 	label,
 	size,
 	fresh = false,
+	onunavailable,
 }: {
 	src: string;
 	mime: string;
@@ -26,7 +28,13 @@ let {
 	label: string;
 	size?: number;
 	fresh?: boolean;
+	onunavailable?: () => void;
 } = $props();
+// The detail page can switch series while a private read is pending.
+let mounted = true;
+onDestroy(() => {
+	mounted = false;
+});
 const downloadUrl = $derived(`${src}?download=1`);
 let phase = $state<"idle" | "pending" | "failed" | "unavailable">("idle");
 // The link itself offers the retry, so focus stays where the owner pressed.
@@ -43,7 +51,9 @@ async function start(event: MouseEvent) {
 		await downloadPrivate(fresh ? downloadUrl : src, mime, kind, name, size);
 		phase = "idle";
 	} catch (error) {
+		if (!mounted) return;
 		phase = error instanceof MediaUnavailable ? "unavailable" : "failed";
+		if (phase === "unavailable") onunavailable?.();
 	}
 }
 </script>

@@ -412,7 +412,8 @@ export function createJobTracking(
 			(
 				await installation.use((db) =>
 					db.all<{ job_id: string; state: Exclude<GalleryState, null> }>(
-						sql`SELECT job_id, state FROM gallery_image`,
+						sql`SELECT job_id, CASE WHEN state='unavailable' AND set_attempt IS NOT NULL
+							THEN 'unavailable-set' ELSE state END AS state FROM gallery_image`,
 					),
 				)
 			).map((row) => [row.job_id, row.state]),

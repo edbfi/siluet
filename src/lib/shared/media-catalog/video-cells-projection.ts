@@ -18,9 +18,10 @@ export function compactVideoCells({ fields, offered }: ComposerCells): CompactCe
 export function expandVideoComposerRows(projection: Tabulated): VideoComposerRow[] {
 	const tables = projection.tables;
 	const cells = tables?.cells as readonly CompactCells[] | undefined;
+	if (!cells) return expandRows<VideoComposerRow>(projection);
 	return expandRows<VideoComposerRow>({
 		...projection,
-		tables: cells && {
+		tables: {
 			...tables,
 			cells: cells.map(({ fields, offered }) => ({
 				fields,
