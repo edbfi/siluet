@@ -30,7 +30,8 @@ const key: BrowserKey = {
 
 type Answer = { status: number; body?: unknown };
 function harness() {
-	const resumes: (Answer | Promise<Answer>)[] = [];
+	const challenges: (Answer | Error)[] = [];
+	const resumes: (Answer | Error | Promise<Answer>)[] = [];
 	/** Answers to `GET /owner/session`; without one it finds no session ID. */
 	const checks: Promise<Answer>[] = [];
 	const navigations: string[] = [];
@@ -41,12 +42,13 @@ function harness() {
 		const path = new URL(String(input), origin).pathname;
 		requests.push(path);
 		const answer = await (path === "/owner/challenge"
-			? { status: 200, body: { nonce: "n" } }
+			? (challenges.shift() ?? { status: 200, body: { nonce: "n" } })
 			: path === "/owner/resume"
 				? (resumes.shift() ?? { status: 500 })
 				: path === "/owner/session"
 					? (checks.shift() ?? { status: 200, body: {} })
 					: { status: 200, body: {} });
+		if (answer instanceof Error) throw answer;
 		const response = new Response(JSON.stringify(answer.body ?? null), { status: answer.status });
 		const json = response.json.bind(response);
 		response.json = async () => {
@@ -77,7 +79,7 @@ function harness() {
 		status: 200,
 		body: { bearer: `bearer-${sessionId}`, sessionId, loginId },
 	});
-	return { client, resumes, checks, navigations, requests, answered, states, session };
+	return { client, challenges, resumes, checks, navigations, requests, answered, states, session };
 }
 const count = (paths: string[], path: string) => paths.filter((p) => p === path).length;
 /** Wait for observable state; a timer drains every promise step the client queued first. */
@@ -90,6 +92,35 @@ async function bound(h: ReturnType<typeof harness>, sessionId = "s1") {
 	h.resumes.push(h.session(sessionId));
 	await h.client.classify(await h.client.renew());
 }
+
+test("renewal recovers a reset challenge before sending one signed resume", async () => {
+	const h = harness();
+	h.challenges.push(new TypeError("Network connection reset"));
+	h.resumes.push(h.session("s1"));
+	const [first, second] = await Promise.all([h.client.renew(), h.client.renew()]);
+	expect(first).toMatchObject({ kind: "session", sessionId: "s1" });
+	expect(second).toEqual(first);
+	expect(h.requests).toEqual(["/owner/challenge", "/owner/challenge", "/owner/resume"]);
+});
+
+test("renewal stops after a second transport failure or an HTTP refusal", async () => {
+	const h = harness();
+	h.challenges.push(new TypeError("Network connection reset"), new TypeError("Still offline"));
+	expect(await h.client.renew()).toMatchObject({ kind: "failure" });
+	expect(h.requests).toEqual(["/owner/challenge", "/owner/challenge"]);
+
+	h.requests.length = 0;
+	h.challenges.push({ status: 429 });
+	expect(await h.client.renew()).toMatchObject({ kind: "failure" });
+	expect(h.requests).toEqual(["/owner/challenge"]);
+});
+
+test("a lost signed resume response ends the renewal", async () => {
+	const h = harness();
+	h.resumes.push(new TypeError("Network connection reset"));
+	expect(await h.client.renew()).toMatchObject({ kind: "failure" });
+	expect(h.requests).toEqual(["/owner/challenge", "/owner/resume"]);
+});
 
 test("a lone Security change adopts, keeps the codes until Done, then continues the offer", async () => {
 	const h = harness();

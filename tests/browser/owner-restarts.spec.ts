@@ -2,7 +2,7 @@ import { rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { startStudio } from "./built-studio";
-import { claimOwner } from "./owner-session";
+import { claimOwner, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
 /** Statuses of this page's session renewals and data loads, in order. */
@@ -14,6 +14,44 @@ function watch(page: Page) {
 			seen.push(`${path} ${response.status()}`);
 	});
 	return seen;
+}
+
+for (const client of ["Jobs", "ownerRequest"]) {
+	test(`${client} retries a lost resume challenge after restart and signs once`, async ({
+		page,
+	}) => {
+		const directory = await createOwnerDirectory();
+		let server = await startStudio(directory);
+		try {
+			await claimOwner(page, server, crypto.randomUUID());
+			const { origin, port } = server.origin;
+			await server.stop();
+			server = await startStudio(directory, port);
+
+			const requests: string[] = [];
+			await page.route("**/owner/challenge", (route) => {
+				if (route.request().postDataJSON().purpose !== "resume") return route.fallback();
+				requests.push("/owner/challenge");
+				return requests.length === 1 ? route.abort() : route.continue();
+			});
+			page.on("request", (request) => {
+				if (new URL(request.url()).pathname === "/owner/resume") requests.push("/owner/resume");
+			});
+			const expected = ["/owner/challenge", "/owner/challenge", "/owner/resume"];
+			if (client === "Jobs") {
+				await page.goto(`${origin}/jobs`);
+				await expect.poll(() => requests).toEqual(expected);
+				await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
+			} else {
+				const response = await ownerRequest(page).get(`${origin}/jobs/__data.json`);
+				expect(response.status()).toBe(200);
+			}
+			expect(requests).toEqual(expected);
+		} finally {
+			await server.stop();
+			await rm(directory, { recursive: true, force: true });
+		}
+	});
 }
 
 test("restarts between challenge, resume and resend recover as the session table says", async ({

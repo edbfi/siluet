@@ -74,7 +74,12 @@ export async function signedInPage(
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify(body),
 				});
-			const { nonce } = await (await post("/owner/challenge", { purpose })).json();
+			const requestChallenge = () => post("/owner/challenge", { purpose });
+			const challenge = await requestChallenge().catch((error: unknown) => {
+				if (purpose === "resume" && error instanceof TypeError) return requestChallenge();
+				throw error;
+			});
+			const { nonce } = await challenge.json();
 			const bound =
 				binding === ""
 					? ""
