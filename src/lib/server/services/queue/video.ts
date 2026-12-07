@@ -25,6 +25,8 @@ import {
 	poyoAccessMessage,
 	poyoAccessQuery,
 } from "../providers/video-access";
+import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
+import { isH3MaxText, videoJobContract } from "./contract";
 import { reviewSigner, tokenFormat } from "./review-signature";
 
 /** The provider request of one claimed video job. Only ToAPIs has a correlation ID. */
@@ -36,6 +38,20 @@ function target(input: VideoRequest, business: string | null): VideoTarget | nul
 	if ("input" in input.body)
 		return business === null ? { provider: "poyo", body: input.body } : null;
 	return business === null ? null : { provider: "toapis", body: input.body, business };
+}
+
+const h3WidescreenDisclosure =
+	"Poyo.ai reports a 2,200 × 942 widescreen clip at 1080p. Gallery can save that size. A different clip above Gallery’s ordinary frame limits can still incur a charge and stays with Poyo.ai.";
+function frameAllowance({ operation, body }: VideoRequest): FrameAllowance | undefined {
+	if (
+		isH3MaxText(operation.key) &&
+		"input" in body &&
+		body.model === "h3-max" &&
+		body.input.resolution === "1080p" &&
+		body.input.aspect_ratio === "21:9"
+	)
+		return h3MaxWidescreenAllowance;
+	return undefined;
 }
 
 export const closedAbsentSendsField =
@@ -85,6 +101,10 @@ export async function createVideoQueue(
 		time: number,
 	) {
 		const { provider } = input.operation.key;
+		const allowance = frameAllowance(input);
+		const disclosures = allowance
+			? [...input.disclosures, h3WidescreenDisclosure]
+			: input.disclosures;
 		const quote = estimateReviewPrice(
 			pricing,
 			{
@@ -124,9 +144,10 @@ export async function createVideoQueue(
 						record?.state ?? "disconnected",
 						record?.checked_at,
 						quote,
-						input.disclosures,
+						disclosures,
 						blockers,
 						input.operation.save,
+						...(allowance ? [allowance] : []),
 					)
 				: sign(
 						"video-terms-v1",
@@ -134,12 +155,12 @@ export async function createVideoQueue(
 						evidence.access.state,
 						evidence.access.checkedAt,
 						quote,
-						input.disclosures,
+						disclosures,
 						blockers,
 						input.operation.save,
 						evidence.access.basis,
 					);
-		return { quote, blockers, digest, line };
+		return { quote, blockers, digest, line, allowance, disclosures };
 	}
 	/** The access evidence read in a claim's transaction, against the key the claim decrypted. */
 	async function claimEvidence(
@@ -175,14 +196,19 @@ export async function createVideoQueue(
 				claimEvidence(db, input, saved?.revision ?? null, time),
 			);
 		}
-		const { quote, blockers, digest, line } = terms(input, evidence, await feeds(now()), now());
+		const { quote, blockers, digest, line, disclosures } = terms(
+			input,
+			evidence,
+			await feeds(now()),
+			now(),
+		);
 		const id = crypto.randomUUID();
 		return {
 			token: [id, digest, signature(id, digest, owner, input)].join("."),
 			quote,
 			blockers,
 			access: line && { state: line.state, text: line.text },
-			disclosures: input.disclosures,
+			disclosures,
 			frames: frameReviewLabels(input.frames),
 			preview: previewVideo(input),
 		};
@@ -230,8 +256,18 @@ export async function createVideoQueue(
 						if (!send) return invalid;
 						// No blocker means the operation has a valid Save limit; the job keeps it.
 						const save = input.operation.save?.seconds ?? null;
-						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds)
-					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(input.disclosures)},${save})`);
+						const contract = termsNow.allowance
+							? videoJobContract(
+									input.operation.key,
+									null,
+									undefined,
+									undefined,
+									undefined,
+									termsNow.allowance,
+								)
+							: null;
+						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,business_id,video_terms,save_seconds,contract)
+					VALUES(${id},${binding},${provider},${context.saved.revision},${input.body.model},${operation},${JSON.stringify(termsNow.quote)},${Number(termsNow.quote.status === "unknown")},'submitting',${time},${time + videoClaimWindowMs},${business},${JSON.stringify(termsNow.disclosures)},${save},${contract})`);
 						return { send, key: context.saved.key };
 					},
 					{ behavior: "immediate" },

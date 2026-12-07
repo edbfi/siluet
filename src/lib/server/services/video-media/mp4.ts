@@ -1,7 +1,7 @@
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, checkTransfer } from "./avc";
 import { check } from "./errors";
-import { areaLimit, edgeLimit, type SaveBounds, saveBounds } from "./limits";
+import { type FrameAllowance, pictureFits, type SaveBounds, saveBounds } from "./limits";
 import { type Box, boxWalker, fields, movieRules, only } from "./mp4-boxes";
 
 // Checks a buffered `moov` against the file's `mdat` spans (D6). Sample tables must
@@ -36,7 +36,7 @@ function table(box: Box, width: number, max: number) {
 	return { read, count, row: (i: number) => 8 + i * width };
 }
 
-function sampleEntry(walk: Walker, stbl: Box[], video: boolean) {
+function sampleEntry(walk: Walker, stbl: Box[], video: boolean, frameAllowance?: FrameAllowance) {
 	const description = only(stbl, "stsd");
 	check(fields(description).u32(4) === 1, "one sample description");
 	const entries = walk.children(description);
@@ -55,14 +55,7 @@ function sampleEntry(walk: Walker, stbl: Box[], video: boolean) {
 	}
 	const width = read.u16(24);
 	const height = read.u16(26);
-	check(
-		width > 0 &&
-			height > 0 &&
-			width <= edgeLimit &&
-			height <= edgeLimit &&
-			width * height <= areaLimit,
-		"picture size",
-	);
+	check(pictureFits(width, height, frameAllowance), "picture size");
 	checkAvcConfig(only(extensions, "avcC").data, width, height);
 	for (const color of extensions.filter((b) => b.type === "colr")) {
 		const value = fields(color);
@@ -254,6 +247,7 @@ function track(
 	occupied: Span[],
 	movieScale: number,
 	bounds: SaveBounds,
+	frameAllowance?: FrameAllowance,
 ) {
 	const parts = walk.children(trak);
 	only(parts, "tkhd");
@@ -273,7 +267,7 @@ function track(
 	const stbl = walk.children(only(minf, "stbl"));
 	for (const group of stbl.filter((b) => b.type === "sgpd" || b.type === "sbgp"))
 		check(["roll", "prol"].includes(fields(group).latin1(4, 4)), "sample group");
-	const { picture, audio } = sampleEntry(walk, stbl, video);
+	const { picture, audio } = sampleEntry(walk, stbl, video, frameAllowance);
 	// The audio bound follows the frame length `esds` declares.
 	const limit = audio ? bounds.audio(audio.frameLength) : bounds.video;
 	const samples = placement(stbl, media, occupied, limit);
@@ -302,7 +296,13 @@ function track(
  * Check `ftyp` and `moov` (complete boxes) against the file's `mdat` spans, under the job's
  * Save limit in seconds (null for a job queued before limits existed).
  */
-export function inspectMovie(ftyp: Buffer, moov: Buffer, media: Span[], seconds: number | null) {
+export function inspectMovie(
+	ftyp: Buffer,
+	moov: Buffer,
+	media: Span[],
+	seconds: number | null,
+	frameAllowance?: FrameAllowance,
+) {
 	const bounds = saveBounds(seconds);
 	const walk = boxWalker(movieRules);
 	const type = fields(walk.root(ftyp).data);
@@ -317,7 +317,7 @@ export function inspectMovie(ftyp: Buffer, moov: Buffer, media: Span[], seconds:
 	const traks = parts.filter((b) => b.type === "trak");
 	check(traks.length >= 1 && traks.length <= 2, "track count");
 	const occupied: Span[] = [];
-	const tracks = traks.map((t) => track(walk, t, media, occupied, scale, bounds));
+	const tracks = traks.map((t) => track(walk, t, media, occupied, scale, bounds, frameAllowance));
 	const picture = tracks.find((t) => t.type === "video")?.picture;
 	check(picture && tracks.filter((t) => t.type === "video").length === 1, "one video track");
 	occupied.sort((a, b) => a.start - b.start);

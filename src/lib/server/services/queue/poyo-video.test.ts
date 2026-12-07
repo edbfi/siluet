@@ -12,7 +12,13 @@ import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createJobTracking } from "../jobs/tracking";
-import { createVideoAccess } from "../providers/video-access";
+import {
+	createVideoAccess,
+	type PoyoVideoAccess,
+	poyoAccessQuery,
+} from "../providers/video-access";
+import { contractReader } from "./contract";
+import { reviewSigner } from "./review-signature";
 import { createVideoQueue } from "./video";
 
 let directory: string;
@@ -562,4 +568,72 @@ test("after the quote expires a claimed Review replays its job and an unclaimed 
 	});
 	expect(seen.posts).toBe(1);
 	expect(await imageJobStore(db).list()).toHaveLength(1);
+});
+
+const wideDisclosure =
+	"Poyo.ai reports a 2,200 × 942 widescreen clip at 1080p. Gallery can save that size. A different clip above Gallery’s ordinary frame limits can still incur a charge and stays with Poyo.ai.";
+
+test.each([
+	["1080p", "16:9"],
+	["768p", "21:9"],
+	["1080p", "21:9"],
+])("H3 Max %s %s binds the expected Review terms and claim", async (tier, ratio) => {
+	const wide = tier === "1080p" && ratio === "21:9";
+	const seen = calls();
+	const { store, queue, jobs: tracker } = await studio(poyo(seen, accepted));
+	await store.save("poyo", "balance-only", now, false, 0);
+	const input = request(5, tier, ratio);
+	const { review, click } = await reviewAndClick(queue, input);
+	const disclosures = wide ? [...input.disclosures, wideDisclosure] : input.disclosures;
+	expect(review.disclosures).toEqual(disclosures);
+	expect(review.preview).toMatchObject({ input: { resolution: tier, aspect_ratio: ratio } });
+	expect(review.blockers).toEqual([]);
+	const record = await db.use((database) => database.get<PoyoVideoAccess>(poyoAccessQuery));
+	if (!record) throw new Error("Missing Poyo.ai access fixture.");
+	const sign = await reviewSigner(db);
+	const [id] = review.token.split(".");
+	const digest = sign(
+		"video-terms-v1",
+		record.revision,
+		record.state,
+		record.checked_at,
+		review.quote,
+		disclosures,
+		[],
+		input.operation.save,
+		...(wide ? ["h3-max-1080p-21x9-v1"] : []),
+	);
+	expect(review.token).toBe(
+		[
+			id,
+			digest,
+			sign("video-review-v1", id, digest, "owner", input.operation.key, input.body, 1, 0),
+		].join("."),
+	);
+	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(await queue.submit("owner", click)).toEqual({ jobId: id });
+	expect(seen.posts).toBe(1);
+
+	const [job] = await imageJobStore(db).list();
+	expect(job.save_seconds).toBe(15);
+	expect(job.video_terms).toBe(JSON.stringify(disclosures));
+	expect(contractReader(job.contract, "video", job.provider, job)).toBe(
+		wide ? "current" : "shipped",
+	);
+	if (wide) {
+		expect(JSON.parse(job.contract ?? "")).toMatchObject({
+			v: 1,
+			operationKey: h3MaxOperation.key,
+			rowDigest: null,
+			adapter: "poyo-video-v1",
+			statusRoute: "GET /api/generate/status/{task_id}",
+			result: { envelope: "poyo-video-v1", responseModel: "none" },
+			frameAllowance: "h3-max-1080p-21x9-v1",
+		});
+	} else expect(job.contract).toBeNull();
+
+	now += 2_000;
+	await tracker.refresh(id);
+	expect(seen.urls.some((url) => url.endsWith(`/api/generate/status/${task}`))).toBe(true);
+	expect(await tracker.list()).toMatchObject([{ state: "completed", operation: "text-to-video" }]);
 });

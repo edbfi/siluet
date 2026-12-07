@@ -50,10 +50,24 @@ describe("stated frames win over labels", () => {
 			cellVerdict("flux-3/text-to-video", { resolution: "1080p", aspect_ratio: "16:9" }),
 		).toMatchObject({ state: "envelope", frame: { width: 1920, height: 1088 } });
 	});
-	test("h3-max 1080p 21:9 is 2200 × 942, held with the envelope", () => {
-		expect(cellVerdict("h3-max", { resolution: "1080p", aspect_ratio: "21:9" })).toMatchObject({
+	test("H3 Max 1080p 21:9 is offered for text and held for references", () => {
+		const cell = { resolution: "1080p", aspect_ratio: "21:9" };
+		const frame = { width: 2200, height: 942 };
+		expect(cellVerdict("h3-max", cell)).toMatchObject({
+			state: "offered",
+			frame,
+			basis: { kind: "stated" },
+		});
+		expect(cellVerdict("h3-max", cell, {}, "reference-to-video")).toMatchObject({
 			state: "envelope",
-			frame: { width: 2200, height: 942 },
+			frame,
+		});
+		expect(cellVerdict("h3-max", cell, { stated: [] }).state).toBe("unknown");
+		const record = statedFrames.find((entry) => entry.models.includes("h3-max"));
+		if (!record) throw new Error("Missing documented H3 Max frame");
+		expect(cellVerdict("h3-max", cell, { stated: [{ ...record, width: 2196 }] })).toMatchObject({
+			state: "envelope",
+			frame: { width: 2196, height: 942 },
 		});
 	});
 	test("h3-max 1080p is an area tier: 1:1, 16:9 and 9:16 offered, 4:3 and 3:4 unknown", () => {

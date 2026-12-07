@@ -7,7 +7,7 @@ import {
 	contentCredentialsPrefix,
 } from "./content-credentials";
 import { check, TruncatedVideoError } from "./errors";
-import { movieByteLimit, saveBounds, videoByteLimit } from "./limits";
+import { type FrameAllowance, movieByteLimit, saveBounds, videoByteLimit } from "./limits";
 import { inspectMovie, type Span } from "./mp4";
 import { boxHeader } from "./mp4-boxes";
 
@@ -34,7 +34,11 @@ async function readAt(file: FileHandle, position: number, length: number) {
  * and `UnsupportedVideoError` for anything outside the profile under the job's Save limit in
  * seconds (null for a job queued before limits existed).
  */
-export async function verifyVideoFile(path: string, seconds: number | null) {
+export async function verifyVideoFile(
+	path: string,
+	seconds: number | null,
+	frameAllowance?: FrameAllowance,
+) {
 	saveBounds(seconds);
 	const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
 	try {
@@ -76,7 +80,7 @@ export async function verifyVideoFile(path: string, seconds: number | null) {
 		check(ftyp, "file type box");
 		// A download cut exactly at a box boundary ends before the movie or its media.
 		if (!moov || !media.length) throw truncated();
-		return inspectMovie(ftyp, moov, media, seconds);
+		return inspectMovie(ftyp, moov, media, seconds, frameAllowance);
 	} finally {
 		await file.close();
 	}

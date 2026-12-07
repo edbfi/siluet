@@ -11,11 +11,11 @@ export async function videoResponse(
 		"Content-Type": "video/mp4",
 		...mediaHeaders("video"),
 		"Accept-Ranges": "bytes",
-		"Content-Length": String(size),
 		"Content-Disposition":
 			url.searchParams.get("download") === "1" ? `attachment; filename="${filename}"` : "inline",
 	});
 	if (request.method === "HEAD") {
+		headers.set("Content-Length", String(size));
 		await handle.close();
 		return new Response(null, { headers });
 	}
@@ -29,9 +29,10 @@ export async function videoResponse(
 		return new Response(null, { status: 416, headers });
 	}
 	const [start, end] = range ?? [0, size - 1];
+	// Like image GET, declare the body size for the tab even when Bun sends it chunked.
+	headers.set("X-Siluet-Length", String(end - start + 1));
 	if (range) {
 		headers.set("Content-Range", `bytes ${start}-${end}/${size}`);
-		headers.set("Content-Length", String(end - start + 1));
 	}
 	let offset = start;
 	const stream = new ReadableStream<Uint8Array>({

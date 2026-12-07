@@ -589,10 +589,10 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
-		// duration, with Auto held (−2 net).
+		// duration, with Auto held (−2 net). G14a qualifies H3 Max text at 1080p 21:9 (−1).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
-		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
+		).toHaveLength(1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
 		const elements = result.items.filter(
 			(item) =>
 				item.option === "kling_elements" &&

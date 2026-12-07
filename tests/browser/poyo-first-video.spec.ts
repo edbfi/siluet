@@ -1,4 +1,5 @@
-import { rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { h3MaxOperation } from "../../src/lib/shared/media-catalog/registry";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -13,8 +14,16 @@ import {
 } from "../fixtures/video/poyo-h3";
 import { h3MaxShape } from "../fixtures/video/real-clips";
 import { startStudio } from "./built-studio";
+import { checkVideoReservation, seedReservationImages } from "./gallery-video-reservation";
 import { claimOwner, ownerRequest } from "./owner-session";
-import { seekThenPlay } from "./saved-video-playback";
+import {
+	framesShown,
+	noteShown,
+	playerState,
+	seekThenPlay,
+	startPlayback,
+	watchNote,
+} from "./saved-video-playback";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
@@ -23,6 +32,10 @@ const reviewStatus = (page: Page) =>
 	page.getByRole("region", { name: "Review", exact: true }).getByRole("status");
 const prompt = "Waves move past a painted pier.";
 const h3Draft = { prompt, duration: 5, resolution: "768p", aspect_ratio: "16:9" };
+const h3WidescreenDraft = { prompt, duration: 5, resolution: "1080p", aspect_ratio: "21:9" };
+const h3WidescreenDisclosure =
+	"Poyo.ai reports a 2,200 × 942 widescreen clip at 1080p. Gallery can save that size. A different clip above Gallery’s ordinary frame limits can still incur a charge and stays with Poyo.ai.";
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const h3Input = {
 	draft: h3Draft,
 	operationKey: h3MaxOperation.key,
@@ -43,14 +56,15 @@ async function signInWithPoyo(page: Page, server: Studio, password = crypto.rand
 	return password;
 }
 
-function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, counts: { posts: number }) {
+function poyoFixtures(bytes: Uint8Array<ArrayBuffer>, counts: { posts: number }, draft = h3Draft) {
 	return startProviderFixtures(async (request, path) => {
 		if (path === "/poyo/submit") {
 			counts.posts++;
+			expect(request.method).toBe("POST");
 			expect(request.headers.get("authorization")).toBe(`Bearer ${providerFixtureKeys.poyo}`);
 			expect(await request.json()).toEqual({
 				model: "h3-max",
-				input: { ...h3Draft, enable_safety_checker: false },
+				input: { ...draft, enable_safety_checker: false },
 			});
 			return h3Acknowledgement();
 		}
@@ -218,6 +232,146 @@ test("model switch keeps prompt, clears consent, and a Poyo-only owner saves one
 	} finally {
 		await server?.stop();
 		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+		await rm(cache, { recursive: true, force: true });
+	}
+});
+
+test("H3 Max 1080p 21:9 saves a widescreen clip, reopens offline and downloads identical bytes", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	page.setDefaultTimeout(30_000);
+	const bytes = new Uint8Array(await readFile("tests/fixtures/video/h3-max-widescreen.mp4"));
+	const directory = await createOwnerDirectory();
+	const cache = await createOwnerDirectory();
+	const counts = { posts: 0 };
+	const fixture = poyoFixtures(bytes, counts, h3WidescreenDraft);
+	let server: Studio | undefined;
+	let providerStopped = false;
+	try {
+		await writeReviewPricing(cache, 0);
+		const env = { ...fixture.env, XDG_CACHE_HOME: cache };
+		server = await startStudio(directory, "0", false, env);
+		const { origin, port } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video?model=h3-max`);
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+		await page.getByRole("radio", { name: "21:9", exact: true }).check();
+		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
+		const reviewed = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === "/video/review",
+		);
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = await (await reviewed).json();
+		expect(review.preview).toEqual({
+			model: "h3-max",
+			input: { ...h3WidescreenDraft, enable_safety_checker: false },
+		});
+		expect(review.disclosures).toContain(h3WidescreenDisclosure);
+		await expect(page.getByText(h3WidescreenDisclosure, { exact: true })).toBeVisible();
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeDisabled();
+		await page
+			.getByRole("checkbox", { name: "I accept the unknown price and Gallery Save limitations." })
+			.check();
+		await queue.press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		const article = page.getByRole("article");
+		await expect(article).toHaveCount(1);
+		await expect(article.getByText(/^Create video · Created/)).toBeVisible();
+		await expect(article.getByText("Completed", { exact: true })).toBeVisible({ timeout: 25_000 });
+		expect(counts.posts).toBe(1);
+		expect(fixture.requests.filter(({ path }) => path.startsWith("/poyo/status/"))).toContainEqual({
+			path: `/poyo/status/${h3Task}`,
+			method: "GET",
+			key: providerFixtureKeys.poyo,
+		});
+		const open = article.getByRole("link", { name: "Open saved video" });
+		await expect(open).toBeVisible({ timeout: 20_000 });
+		const galleryPath = await open.getAttribute("href");
+		if (!galleryPath) throw new Error("Jobs did not link to the saved video.");
+		await expect(article.locator("[data-library]")).toHaveText("Saved");
+		expect(fixture.requests.filter(({ path }) => path === "/media/video")).toHaveLength(1);
+
+		await server.stop();
+		await fixture.stop();
+		providerStopped = true;
+		const images = await seedReservationImages(directory);
+		server = await startStudio(directory, port, false, env);
+		const mediaResponse = page.waitForResponse(
+			(response) => new URL(response.url()).pathname === `${galleryPath}/media`,
+		);
+		await page.goto(origin + galleryPath);
+		const media = await mediaResponse;
+		expect(media.status()).toBe(200);
+		expect(media.headers()["x-siluet-length"]).toBe(String(bytes.length));
+		expect(await media.body()).toEqual(Buffer.from(bytes));
+		const details = page.locator("p").filter({ has: page.locator("time") });
+		await expect(details).toContainText("MP4 · 5.00 seconds · 2200 × 942");
+		const video = page.getByLabel("Saved video playback");
+		await expect(video).toHaveAttribute("src", /^blob:/);
+		// Probe the fixture’s High Profile, level 4.0 AVC stream.
+		const decodes = await video.evaluate(
+			(element: HTMLVideoElement) => element.canPlayType('video/mp4; codecs="avc1.640028"') !== "",
+		);
+		const fallback = page.getByText("This browser can't play this video.", { exact: false });
+		if (decodes) {
+			await expect
+				.poll(() =>
+					video.evaluate((element: HTMLVideoElement) => [element.videoWidth, element.videoHeight]),
+				)
+				.toEqual([2200, 942]);
+			await watchNote(video);
+			await startPlayback(video);
+			await expect
+				.poll(() => video.evaluate((element: HTMLVideoElement) => element.ended), {
+					timeout: 15_000,
+				})
+				.toBe(true);
+			await page.evaluate(
+				() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+			);
+			const state = await playerState(video);
+			expect(await framesShown(video), state).toBeGreaterThan(0);
+			expect(await noteShown(video), state).toBe(false);
+			await expect(fallback).toBeHidden();
+		} else {
+			await startPlayback(video);
+			await expect(fallback).toBeVisible();
+		}
+		const download = page.waitForEvent("download");
+		await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
+		const downloaded = await readFile(await (await download).path());
+		expect(downloaded.length).toBe(bytes.length);
+		expect(sha256(downloaded)).toBe(sha256(bytes));
+
+		const endpoint = `${origin}${galleryPath}/media`;
+		const client = ownerRequest(page);
+		const range = await client.get(endpoint, { headers: { range: "bytes=32-257" } });
+		expect(range.status()).toBe(206);
+		expect(range.headers()["content-range"]).toBe(`bytes 32-257/${bytes.length}`);
+		expect(range.headers()["x-siluet-length"]).toBe("226");
+		expect(await range.body()).toEqual(Buffer.from(bytes.subarray(32, 258)));
+		const head = await client.head(endpoint);
+		expect(head.status()).toBe(200);
+		expect(head.headers()["content-length"]).toBe(String(bytes.length));
+		expect(head.headers()["x-siluet-length"]).toBeUndefined();
+		expect(await head.body()).toHaveLength(0);
+		const unsatisfiable = await client.get(endpoint, {
+			headers: { range: `bytes=${bytes.length}-` },
+		});
+		expect(unsatisfiable.status()).toBe(416);
+		expect(unsatisfiable.headers()["content-range"]).toBe(`bytes */${bytes.length}`);
+		expect(unsatisfiable.headers()["content-length"]).toBe("0");
+		expect(unsatisfiable.headers()["x-siluet-length"]).toBeUndefined();
+		expect(await unsatisfiable.body()).toHaveLength(0);
+
+		await checkVideoReservation(page, origin, galleryPath, images, bytes.length);
+		expect(counts.posts).toBe(1);
+	} finally {
+		await server?.stop();
+		if (!providerStopped) await fixture.stop();
 		await rm(directory, { recursive: true, force: true });
 		await rm(cache, { recursive: true, force: true });
 	}
@@ -466,7 +620,8 @@ test("H3 Max opens at 1080p and 16:9, its unknown 1080p price needs consent, and
 		await page.goto(`${origin}/video?model=h3-max`);
 		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
 		await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
-		for (const ratio of ["21:9", "4:3", "3:4"])
+		await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeEnabled();
+		for (const ratio of ["4:3", "3:4"])
 			await expect(page.getByRole("radio", { name: ratio, exact: true })).toBeDisabled();
 		await page.getByRole("textbox", { name: "Prompt" }).fill(prompt);
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
@@ -489,7 +644,7 @@ test("H3 Max opens at 1080p and 16:9, its unknown 1080p price needs consent, and
 });
 
 for (const ratio of ["3:4", "4:3", "21:9"])
-	test(`ToAPIs Seedance at 720p and ${ratio}, switched to H3 Max, opens at 1080p and 16:9 and says why`, async ({
+	test(`ToAPIs Seedance at 720p and ${ratio}, switched to H3 Max, opens at 1080p and 21:9`, async ({
 		page,
 	}) => {
 		test.setTimeout(60_000);
@@ -504,12 +659,16 @@ for (const ratio of ["3:4", "4:3", "21:9"])
 			await page.getByRole("radio", { name: ratio, exact: true }).check();
 			await page.getByLabel("Video model and provider").selectOption("h3-max");
 			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
-			await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
-			await expect(
-				page.getByText(
-					`Aspect ratio changed from ${ratio} to 16:9, which this model offers with 1080p.`,
-				),
-			).toBeVisible();
+			await expect(page.getByRole("radio", { name: "21:9", exact: true })).toBeChecked();
+			if (ratio === "21:9") {
+				await expect(page.getByText(/^Aspect ratio changed from/)).toHaveCount(0);
+			} else {
+				await expect(
+					page.getByText(
+						`Aspect ratio changed from ${ratio} to 21:9, which this model offers with 1080p.`,
+					),
+				).toBeVisible();
+			}
 		} finally {
 			await server?.stop();
 			fixture.stop();

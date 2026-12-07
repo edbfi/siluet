@@ -336,3 +336,12 @@ export function retimeClip(bytes: Buffer, num: number, den = 1) {
 	}
 	return out;
 }
+
+/** Change the declared picture size while leaving the coded SPS and samples untouched. */
+export function declareAvcSize(bytes: Buffer, width: number, height: number) {
+	const copy = Buffer.from(bytes);
+	const [entry] = locate(copy, "moov/trak/mdia/minf/stbl/stsd/avc1").slice(-1);
+	copy.writeUInt16BE(width, entry.start + entry.header + 24);
+	copy.writeUInt16BE(height, entry.start + entry.header + 26);
+	return copy;
+}

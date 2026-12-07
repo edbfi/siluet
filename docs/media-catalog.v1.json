@@ -1384,7 +1384,8 @@
 						"reference-to-video": "h3-max-references"
 					},
 					"catalogCategory": "video",
-					"d4": "declared"
+					"d4": "declared",
+					"variant": "G14a qualifies the observed 2200 × 942 output for 1080p 21:9 text-to-video. The same reference cell remains over Gallery’s frame limits. Both operations hold 1080p 4:3 and 3:4 under question 11."
 				},
 				{
 					"ids": ["h3-max-turbo"],

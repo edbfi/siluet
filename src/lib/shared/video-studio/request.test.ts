@@ -122,8 +122,8 @@ describe("H3 input boundaries", () => {
 		[{ resolution: "480p" }, true],
 		[{ resolution: "1080p" }, true],
 		[{ resolution: "1080p", aspect_ratio: "1:1" }, true],
-		// Held cells: 21:9 over the frame caps, 4:3 and 3:4 an area tier.
-		[{ resolution: "1080p", aspect_ratio: "21:9" }, false],
+		[{ resolution: "1080p", aspect_ratio: "21:9" }, true],
+		// The two area-tier holds remain.
 		[{ resolution: "1080p", aspect_ratio: "4:3" }, false],
 		[{ resolution: "1080p", aspect_ratio: "3:4" }, false],
 		[{ aspect_ratio: "21:9" }, true],

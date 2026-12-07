@@ -11,6 +11,7 @@ import {
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
 import type { SaveRead } from "../jobs/tracking";
+import { contractFrameAllowance } from "../queue/contract";
 import { downloadVideo, type VideoDelivery } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import { saveBounds } from "../video-media/limits";
@@ -115,7 +116,7 @@ export function createAutoSave(
 		try {
 			const bytes = await transferVideo(delivery, path, transport, signal);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
-			const info = await verifyVideoFile(path, job.save_seconds);
+			const info = await verifyVideoFile(path, job.save_seconds, contractFrameAllowance(job));
 			return await storage.publishVideo(job.id, path, token, { ...bytes, ...info });
 		} finally {
 			// Publication renames the scratch away; any other outcome discards only this attempt's file.

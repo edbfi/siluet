@@ -198,3 +198,17 @@ test("stores and validates ToAPIs reference slot count in video contracts", () =
 		expect(contractReferences(invalid)).toBeUndefined();
 	}
 });
+
+test("stores the H3 Max widescreen allowance only when requested", () => {
+	const plain = videoJobContract(key("text-to-video"), "b".repeat(64));
+	const wide = videoJobContract(
+		key("text-to-video"),
+		null,
+		undefined,
+		undefined,
+		undefined,
+		"h3-max-1080p-21x9-v1",
+	);
+	expect(JSON.parse(plain).frameAllowance).toBeUndefined();
+	expect(JSON.parse(wide).frameAllowance).toBe("h3-max-1080p-21x9-v1");
+});

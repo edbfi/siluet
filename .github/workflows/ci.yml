@@ -33,6 +33,8 @@ jobs:
           done
           echo "$RUNNER_TEMP/bun-only" >> "$GITHUB_PATH"
       - run: bun ci
+      - name: Measure Gallery video Save peak memory
+        run: bun scripts/gallery/measure-video-save.ts
       - uses: j178/prek-action@ffc18817213fd6a7359ef0c4a8f3bcbc1590bee2 # v3.1.2
         with: { extra-args: "--all-files --hook-stage manual" }
   smoke:
@@ -160,6 +162,9 @@ jobs:
         with: { bun-version-file: package.json }
       - id: dependencies
         run: bun ci
+      - name: Measure Gallery video Save peak memory
+        if: matrix.runner != 'ubuntu-24.04'
+        run: bun scripts/gallery/measure-video-save.ts
       - name: Provision the pinned ExifTool for independent inspection
         run: bun scripts/media-cleanup/exiftool.ts >> "$GITHUB_ENV"
       - run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/db/runtime-installation.test.ts ./src/lib/server/db/recovery-lock.test.ts ./src/lib/server/db/media-cleaning.test.ts ./src/lib/server/db/file-attempt.test.ts ./src/lib/server/db/poyo-upload-window.test.ts ./src/lib/server/services/file-edit

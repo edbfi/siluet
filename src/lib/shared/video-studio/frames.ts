@@ -885,12 +885,21 @@ export function cellVerdict(
 		(entry) =>
 			entry.models.includes(model) && lower(entry.tier) === lower(tier) && entry.ratio === ratio,
 	);
-	if (frame)
-		return sized(
-			{ width: frame.width, height: frame.height },
-			{ kind: "stated", sources: frame.sources },
-			label,
-		);
+	if (frame) {
+		const dimensions = { width: frame.width, height: frame.height };
+		const basis = { kind: "stated", sources: frame.sources } as const;
+		// G14a qualifies the stated widescreen size on H3 Max's exact text cell.
+		if (
+			model === "h3-max" &&
+			operation === "text-to-video" &&
+			tier === "1080p" &&
+			ratio === "21:9" &&
+			frame.width === 2200 &&
+			frame.height === 942
+		)
+			return { state: "offered", frame: dimensions, basis };
+		return sized(dimensions, basis, label);
+	}
 	const area = areas.find(
 		(entry) =>
 			entry.model === model && lower(entry.tier) === lower(tier) && entry.ratios.includes(ratio),

@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
-import { mkdtemp, open, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdtemp, open, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,10 +8,12 @@ import {
 	box,
 	type ContentCredentialsShape,
 	c2paBox,
+	declareAvcSize,
 	h264Aac,
 	locate,
 	payload,
 	retimeClip,
+	rewrite,
 	setAudioConfig,
 	topLevelBox,
 	undecodableH264Aac,
@@ -315,4 +317,45 @@ test("a clip at its limit plus one second verifies from its file", async () => {
 	expect(await refusal(await file(retimeClip(h3MaxShape(), 311, 20)), 30)).toBeInstanceOf(
 		UnsupportedVideoError,
 	);
+});
+
+test("the documented H3 Max widescreen picture requires its allowance", async () => {
+	const path = "tests/fixtures/video/h3-max-widescreen.mp4";
+	expect((await refusal(path, 15)).message).toContain("picture size");
+	expect(await verifyVideoFile(path, 15, "h3-max-1080p-21x9-v1")).toMatchObject({
+		width: 2200,
+		height: 942,
+	});
+});
+
+test("the widescreen allowance keeps the exact dimensions and matching SPS", async () => {
+	const source = await readFile("tests/fixtures/video/h3-max-widescreen.mp4");
+	const allowance = "h3-max-1080p-21x9-v1";
+	for (const [width, height] of [
+		[2196, 942],
+		[942, 2200],
+	]) {
+		const path = await file(declareAvcSize(source, width, height));
+		await expect(verifyVideoFile(path, 15, allowance)).rejects.toThrow("picture size");
+	}
+	const wrongSps = await file(declareAvcSize(h264Aac(), 2200, 942));
+	await expect(verifyVideoFile(wrongSps, 15, allowance)).rejects.toThrow(
+		"SPS size differs from the track",
+	);
+	// AVC configuration from a synthetic 1920 × 1080 color clip, attached to the existing
+	// fixture's sample tables. The verifier qualifies the declared frame and SPS together.
+	const config = Buffer.from(
+		"01640028ffe1001b67640028acd940780227e5c044000003000400000300c03c60c65801000668ebe3cb22c0fdf8f800",
+		"hex",
+	);
+	const ordinary = await file(
+		rewrite(
+			declareAvcSize(h264Aac(), 1920, 1080),
+			"moov/trak/mdia/minf/stbl/stsd/avc1/avcC",
+			() => config,
+		),
+	);
+	const expected = await verifyVideoFile(ordinary, 15);
+	expect(expected).toMatchObject({ width: 1920, height: 1080 });
+	expect(await verifyVideoFile(ordinary, 15, allowance)).toEqual(expected);
 });
