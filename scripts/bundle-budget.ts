@@ -167,8 +167,8 @@ import type { Plugin } from "vite";
  * emitted JS/CSS assets totalled 665,986 bytes (224,012 after gzip). Offline image quotes
  * exclude the video claim's role parser, and Mini's full tier/ratio cells stay on the server.
  * The client keeps the role fields, validation, hints and consent. The budget rose to 653 KiB.
- * With optional seed and watermark on Mini text-to-video, the build measured 666,534 bytes on
- * 2026-12-07, leaving 2,138 bytes under the existing budget.
+ * With optional seed and watermark on Mini text-to-video, the build measured 666,364 bytes on
+ * 2026-12-07, leaving 2,308 bytes under the existing budget.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

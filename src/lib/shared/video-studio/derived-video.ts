@@ -13,6 +13,7 @@ import {
 	type VideoQueueOperation,
 } from "../media-catalog/queue-row";
 import { closestValue, knownRatio, type Shape } from "../media-catalog/ratio-match";
+import { miniTextKey } from "../media-catalog/toapis-video-rows";
 import type { VideoComposerRow, VideoQueueRow } from "../media-catalog/video-queue";
 import { offersCell } from "./cells";
 import { duplicateFrames, frameUrlProblem } from "./keyframes";
@@ -31,13 +32,6 @@ import {
 	seedanceReferenceProblem,
 	seedanceVideoReferenceCountError,
 } from "./seedance-references";
-
-const miniTextKey = {
-	provider: "toapis",
-	model: "seedance-2-mini",
-	route: "POST /v1/videos/generations",
-	operation: "text-to-video",
-} as const;
 
 export const isMiniTextVideo = (key: QueueKey) => sameQueueKey(key, miniTextKey);
 
@@ -173,7 +167,7 @@ export function validateDerivedVideoDraft(
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
 		const given = options[field.wire];
-		// Older rows accept an empty optional field as an omission. Mini's scalar API requires omission.
+		// Clearing a Mini scalar removes its key. Reject an explicitly supplied empty string on that row.
 		if (
 			!Object.hasOwn(options, field.wire) ||
 			(field.optional && given === "" && !isMiniTextVideo(row.key))

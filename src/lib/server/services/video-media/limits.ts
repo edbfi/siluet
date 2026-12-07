@@ -4,7 +4,7 @@ import {
 } from "../../../shared/video-studio/save-profile";
 
 // Gallery's video acceptance limits (D6).
-export const videoByteLimit = 64 * 1024 * 1024;
+export { videoByteLimit } from "../../../shared/video-studio/frame-limits";
 export const movieByteLimit = 4 * 1024 * 1024;
 /** The largest C2PA manifest box kept, about 50 times the largest one observed. */
 export const contentCredentialsByteLimit = 1024 * 1024;

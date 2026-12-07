@@ -12,7 +12,7 @@ import {
 	videoQueueRevisionDate,
 } from "../media-catalog/video-queue";
 import { isMiniTextVideo } from "./derived-video";
-import { labelFrameLimits } from "./frame-limits";
+import { labelFrameLimits, videoByteLimit } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict } from "./frames";
 import { keyframeDisclosures } from "./keyframes";
@@ -129,12 +129,11 @@ function miniTextScalarWording(row: VideoQueueRow, input?: Readonly<Record<strin
 		scalar.push("Watermark is on. ToAPIs does not document the watermark style.");
 	else scalar.push("Watermark is off.");
 	const save = saveDisclosure({ save: row.save ?? null });
+	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
 	return {
 		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for optional seed and watermark on text-to-video. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256}).`,
 		scalarOptions: scalar,
-		save: save
-			? `${save} Gallery limits the video to 64 MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`
-			: `Gallery limits the video to 64 MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`,
+		save: [save, limits].filter(Boolean).join(" "),
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
 	};
 }

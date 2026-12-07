@@ -28,6 +28,8 @@ const mini = {
 export const miniSeedLimits = { min: -1, max: 4_294_967_295 } as const;
 export const miniVideoReferenceLimits = { min: 1, max: 3 } as const;
 
+export const miniTextKey = mini.key;
+
 const miniReferences = [
 	{
 		...mini,
