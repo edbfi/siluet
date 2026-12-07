@@ -280,7 +280,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// Seedance 2's first frame (3) are held with the envelope (+19). T7: Seedance 2's first and last
 	// frame reads its stated frames as text, three of them over the caps (+3).
 	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
-	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2);
+	// G14a qualifies it on the text operation (−1).
+	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
@@ -338,7 +339,6 @@ test("the tag-blocking count matches the ledger", () => {
 			'"16:9" × "1080p"',
 			'"9:16" × "1080p"',
 		],
-		"h3-max": ['"21:9" × "1080p"'],
 		"ltx-2.5-fast": [
 			'"auto" × "1440p"',
 			'"auto" × "4k"',
@@ -407,8 +407,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G13b: both 8K splits leave the envelope (−2) for the documented 1:1 cell and question 11.
 	// G8 T6: the stated text-mode frames over the caps on the frame keys that queue (+19).
 	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
+	// G14a qualifies the separate text cell (−1).
 	expect(uncovered(result.items).envelope).toBe(
-		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2,
+		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -572,7 +573,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 -
 			2 -
 			1 -
-			2, // The scalar slice removes three pending items and records the Auto hold.
+			2 - // The scalar slice removes three pending items and records the Auto hold.
+			1, // G14a qualifies one H3 Max text envelope item.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1451,6 +1453,81 @@ test("verified composer facts: Z-Image edit offers size, and H3 Max text mode ex
 	).toBe("not offered by the composer");
 });
 
+test("G14a removes only the H3 Max text envelope item and leaves every tag count", () => {
+	const operation = "text-to-video";
+	const key = {
+		provider: "poyo",
+		model: "h3-max",
+		route: "POST /api/generate/submit",
+		operation,
+		verified: true,
+	} as const;
+	const entry = verifiedOptions.find(
+		({ key: item }) =>
+			item.provider === key.provider &&
+			item.model === key.model &&
+			item.route === key.route &&
+			item.operation === key.operation,
+	);
+	const cell = { resolution: "1080p", aspect_ratio: "21:9" };
+	const sameCell = ({ resolution, aspect_ratio }: Readonly<Record<string, unknown>>) =>
+		resolution === cell.resolution && aspect_ratio === cell.aspect_ratio;
+	if (!entry?.cells) throw new Error("Missing H3 Max text cells");
+	const current = entry.cells;
+	expect(current.offered.filter(sameCell)).toEqual([cell]);
+	expect(current.held.some(({ cell }) => sameCell(cell))).toBe(false);
+	const reason = "1080p × 21:9: over Gallery's video frame limits";
+	const prior = coverage({
+		rows,
+		offered: verifiedOptions.map((item) =>
+			item === entry
+				? {
+						...entry,
+						cells: {
+							...current,
+							offered: current.offered.filter((cell) => !sameCell(cell)),
+							held: [{ cell, state: "pending", reason, envelope: true }, ...current.held],
+						},
+					}
+				: item,
+		),
+	});
+	const keys = new Set(result.items.map(keyOf));
+	expect(prior.items.filter((item) => !keys.has(keyOf(item)))).toEqual([
+		{
+			...key,
+			slice: "G7",
+			option: "aspect_ratio × resolution",
+			values: '"21:9" × "1080p"',
+			state: "pending",
+			reason,
+			envelope: true,
+		},
+	]);
+	expect(result.items).toHaveLength(prior.items.length - 1);
+	expect(result.blocking).toEqual(prior.blocking);
+	expect(result.tagBlocking).toBe(prior.tagBlocking);
+	expect(
+		result.tag
+			.filter(({ kind, key }) => kind === "D" && key?.provider === "poyo" && key.model === "h3-max")
+			.map(({ key, reason }) => [key?.operation, reason]),
+	).toEqual([
+		[
+			operation,
+			"1080p × 4:3: 1080p is an area tier: this ratio may come out at 1664×1248, over the area cap",
+		],
+		[
+			"first-frame-to-video",
+			"1080p × no ratio: no starting-frame shape fits Gallery's limits at this tier",
+		],
+		[
+			"first-and-last-frame-to-video",
+			"1080p × no ratio: no starting-frame shape fits Gallery's limits at this tier",
+		],
+		["reference-to-video", reason],
+	]);
+});
+
 test("the summary reports ToAPIs placeholders apart from Poyo.ai option obligations", () => {
 	// G10a T4 types released Seedream 5.5's text-to-image page, so its placeholder leaves.
 	const placeholders = result.items.filter((item) => item.option === "*");
@@ -1841,11 +1918,12 @@ test("the measured figure, 537, and without each G6b registration its class retu
 	// acknowledgement (pending −12, without a path −4): 1834.
 	// The full Mini video-reference range moves one more option out of pending. Its text scalar
 	// slice verifies seed, watermark and fixed duration (pending −3, without a path +1).
+	// G14a removes the qualified H3 Max text envelope item.
 	expect(uncovered(result.items)).toEqual({
 		pending: 1296,
-		envelope: 45,
+		envelope: 44,
 		withoutPath: 641,
-		total: 1982,
+		total: 1981,
 	});
 	// Of 669 keys, 213 can queue, six are provider-unsupported and 46 are listed gaps.
 	expect(result.tagBlocking).toBe(537);
@@ -1906,10 +1984,10 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 45,
+		envelope: 44,
 		pending: 1300,
 		withoutPath: 641,
-		total: 1986,
+		total: 1985,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2065,7 +2143,7 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		expect(
 			text("h3-max-turbo").find((item) => item.values?.startsWith('"21:9" × "1080p"'))?.values,
 		).toBe('"21:9" × "1080p", "1080P"');
-		expect(cells("h3-max", [["21:9", "1080p"]])).toEqual(["E"]);
+		expect(cells("h3-max", [["21:9", "1080p"]])).toEqual(["none"]);
 		expect(cells("h3-max", every(["4:3", "3:4"], ["1080p"]))).toEqual(["W", "W"]);
 		expect(cells("happy-horse-1.1", every(["21:9", "9:21"], ["1080p"]))).toEqual(["W", "W"]);
 		expect(cells("pixverse-v6-max", [["21:9", "1080p"]])).toEqual(["W"]);
@@ -2698,13 +2776,13 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 	expect(tag.find(({ kind }) => kind === "B")).toMatchObject({ class: "nested object" });
 });
 
-test("Mini text scalar promotion recounts the full checked-in projection", () => {
+test("Mini text scalar promotion and G14a recount the full checked-in projection", () => {
 	const report = summary(result);
 	expect(report).toContain(
 		"Keys: verified 26, contract-covered 187, pending 339, unsupported 6, unknown 111.",
 	);
 	expect(report).toContain(
-		"2392 (Poyo.ai 1861, ToAPIs 531); verified 104, contract-covered 760, pending 998, unsupported 0, unknown 530.",
+		"2391 (Poyo.ai 1860, ToAPIs 531); verified 104, contract-covered 760, pending 997, unsupported 0, unknown 530.",
 	);
 	expect(result.tagBlocking).toBe(537);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>

@@ -169,13 +169,13 @@ describe("T5: the input-following rows without a ratio", () => {
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
-		// duration, with Auto held (−2 net).
+		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
+		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
 	});
 });
 
@@ -328,13 +328,13 @@ describe("T6: the input-following rows with a ratio", () => {
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
-		// duration, with Auto held (−2 net).
+		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
+		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
 	});
 });
 
@@ -465,12 +465,12 @@ describe("T7: the explicit-ratio rows", () => {
 		// G11c adds four held keys, fourteen pending options and two held outputs (+20). Provider
 		// scoping removes one leaked ToAPIs image-reference obligation. Mini’s full video range
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
-		// duration, with Auto held (−2 net).
+		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2);
+		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1);
 	});
 });

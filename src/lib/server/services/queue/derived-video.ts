@@ -530,13 +530,10 @@ export async function createDerivedVideoQueue(
 									undefined,
 									references.length || undefined,
 								)
-							: videoJobContract(
-									row.key,
-									row.contract,
-									row.frames?.map(({ role }) => role),
-									undefined,
-									row.references ? references.length : undefined,
-								);
+							: videoJobContract(row.key, row.contract, {
+									frames: row.frames?.map(({ role }) => role),
+									references: row.references ? references.length : undefined,
+								});
 					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.bound))},${business},${save},${contract})`);
 					return { key: context.saved.key };

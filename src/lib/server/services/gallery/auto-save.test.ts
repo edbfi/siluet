@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { readdir, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
-import { h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
+import { declareAvcSize, h264Aac, retimeClip } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { webpFixtures } from "../../../../../tests/fixtures/webp";
 import { largeProfile, standardProfile } from "../../../shared/gallery/limits";
 import { providerKeyFilename } from "../../db/provider-key";
@@ -13,6 +13,7 @@ import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runt
 import { saveIntentStore } from "../../db/save-intent";
 import type { CheckFetch } from "../../providers/connection-check";
 import { createJobTracking } from "../jobs/tracking";
+import { videoJobContract } from "../queue/contract";
 import { downloadVideo } from "../video-media/download";
 import { createAutoSave } from "./auto-save";
 import { downloadImage, type Transport } from "./download";
@@ -1315,3 +1316,65 @@ test("Retry download refuses a job whose key no longer decrypts", async () => {
 	expect(await runtime.autoSave.retry("image")).toBe(false);
 	expect(await job("image")).toMatchObject({ save_hold: "failed" });
 });
+
+test.each([
+	["exact", 2200, 942, "valid"],
+	["adjacent", 2196, 942, "valid"],
+	["transposed", 942, 2200, "valid"],
+	["legacy", 2200, 942, "absent"],
+	["malformed", 2200, 942, "malformed"],
+	["job mismatch", 2200, 942, "mismatch"],
+	["contract mismatch", 2200, 942, "wrong-key"],
+] as const)(
+	"automatic Save applies the H3 Max frame allowance for %s",
+	async (label, width, height, variant) => {
+		const wide = await readFile("tests/fixtures/video/h3-max-widescreen.mp4");
+		const bytes = declareAvcSize(wide, width, height);
+		const key = {
+			provider: "poyo",
+			model: "h3-max",
+			route: "POST /api/generate/submit",
+			operation: "text-to-video",
+		};
+		const allowance = "h3-max-1080p-21x9-v1";
+		let contract: string | null = videoJobContract(
+			variant === "wrong-key" ? { ...key, model: "h3-max-turbo" } : key,
+			null,
+			{ frameAllowance: allowance },
+		);
+		if (variant === "absent") contract = null;
+		if (variant === "malformed")
+			contract = JSON.stringify({ ...JSON.parse(contract ?? ""), frameAllowance: [allowance] });
+		const id = "video";
+		media = () => new Response(bytes);
+		runtime = open();
+		await runtime.start();
+		await insertVideo(id, "h3-max", 15);
+		const operation = variant === "mismatch" ? "reference-to-video" : key.operation;
+		await installation.use((db) =>
+			db.run(sql`UPDATE image_job SET contract=${contract},operation=${operation} WHERE id=${id}`),
+		);
+		await runtime.jobs.refresh(id);
+		await settle();
+		const restarted = await reopen();
+		if (label === "exact") {
+			const saved = await restarted.gallery.openVideo(id);
+			try {
+				expect(await saved?.handle.readFile()).toEqual(wide);
+			} finally {
+				await saved?.handle.close();
+			}
+		} else {
+			expect(await restarted.gallery.list()).toEqual([]);
+			expect(await job(id)).toMatchObject({
+				save_hold: "unsupported",
+				save_due: null,
+				save_tries: 0,
+			});
+			expect(await summary(id)).toMatchObject({ library: "unsupported", retryable: false });
+		}
+		expect(reads).toEqual([id]);
+		expect(transfers).toEqual([id]);
+		expect(posts).toBe(0);
+	},
+);

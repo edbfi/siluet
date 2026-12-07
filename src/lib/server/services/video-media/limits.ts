@@ -10,6 +10,18 @@ export const movieByteLimit = 4 * 1024 * 1024;
 export const contentCredentialsByteLimit = 1024 * 1024;
 export const edgeLimit = 1920;
 export const areaLimit = 2_073_600;
+export const h3MaxWidescreenAllowance = "h3-max-1080p-21x9-v1";
+export type FrameAllowance = typeof h3MaxWidescreenAllowance;
+
+export function pictureFits(width: number, height: number, allowance: FrameAllowance | undefined) {
+	return (
+		width > 0 &&
+		height > 0 &&
+		width * height <= areaLimit &&
+		((width <= edgeLimit && height <= edgeLimit) ||
+			(allowance === h3MaxWidescreenAllowance && width === 2200 && height === 942))
+	);
+}
 /** A video job queued before any Save limit existed keeps ≤ 12 s with no allowance. */
 const legacySaveSeconds = 12;
 

@@ -4,9 +4,10 @@
 // the deriver took before this one was stripped. The deriver never imports it. H3 Max keeps its
 // registry descriptor.
 import projection from "./poyo-video-queue.json";
-import { expandRows, type Tabulated } from "./projection-tables";
+import type { Tabulated } from "./projection-tables";
 import { type QueueKey, sameQueueKey, type VideoComposerRow } from "./queue-row";
 import { toapisVideoRows } from "./toapis-video-rows";
+import { expandVideoComposerRows } from "./video-cells-projection";
 
 export type { ComposerCells, VideoComposerRow, VideoQueueRow } from "./queue-row";
 
@@ -24,7 +25,7 @@ export const videoQueueRevision = queue.revision;
 /** The date Poyo.ai published that revision. */
 export const videoQueueRevisionDate = queue.publishedAt.slice(0, 10);
 /** The composer rows, expanded once from the compact projection. */
-export const videoQueueRows: readonly VideoComposerRow[] = expandRows<VideoComposerRow>(queue);
+export const videoQueueRows: readonly VideoComposerRow[] = expandVideoComposerRows(queue);
 
 export const videoComposerRows: readonly VideoComposerRow[] = [
 	...videoQueueRows,

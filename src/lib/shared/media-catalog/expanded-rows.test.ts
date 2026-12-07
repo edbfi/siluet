@@ -30,7 +30,8 @@ import {
 } from "./picker";
 import { expandRows, type Tabulated } from "./projection-tables";
 import type { ImageQueueRow } from "./queue-row";
-import { type VideoComposerRow, videoQueueRows } from "./video-queue";
+import { expandVideoComposerRows } from "./video-cells-projection";
+import { videoQueueRows } from "./video-queue";
 
 function deepFreeze<Value>(value: Value): Value {
 	if (value && typeof value === "object" && !Object.isFrozen(value)) {
@@ -47,7 +48,13 @@ const frozenRows = <Row>(file: string) =>
 	);
 
 test("the video composer's helpers never write to a row", () => {
-	const rows = frozenRows<VideoComposerRow>("./poyo-video-queue.json");
+	const rows = deepFreeze(
+		expandVideoComposerRows(
+			JSON.parse(
+				readFileSync(new URL("./poyo-video-queue.json", import.meta.url), "utf8"),
+			) as Tabulated,
+		),
+	);
 	expect(rows).toStrictEqual([...videoQueueRows]);
 	expect(rows).toHaveLength(71);
 	const link = (name: string) => `https://media.example.com/${name}.png`;

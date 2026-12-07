@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
-import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
+import type { Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
+import { expandVideoComposerRows } from "../../src/lib/shared/media-catalog/video-cells-projection";
 import type {
-	VideoComposerRow,
 	VideoProjection,
 	VideoQueueRow,
 } from "../../src/lib/shared/media-catalog/video-queue";
@@ -377,9 +377,9 @@ describe("the video queue projection", () => {
 			combinations: [],
 			key: { provider: "poyo", route: "POST /api/generate/submit" },
 		});
-		for (const entry of expandRows<VideoComposerRow>({ ...client, shared: {} }))
+		for (const entry of expandVideoComposerRows({ ...client, shared: {} }))
 			expect(Object.keys(entry.key)).toEqual(["model", "operation"]);
-		const composerRows = expandRows<VideoComposerRow>(client);
+		const composerRows = expandVideoComposerRows(client);
 		expect(composerRows).toStrictEqual(server.rows.map(composerRow));
 		// `toStrictEqual` ignores property order; the expanded rows keep the file's canonical order.
 		expect(JSON.stringify(composerRows)).toBe(canonicalJson(server.rows.map(composerRow)));

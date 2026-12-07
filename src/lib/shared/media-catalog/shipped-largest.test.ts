@@ -34,7 +34,7 @@ test("ToAPIs Seedance starts on its largest tier", () => {
 	expect(resolution).toBe("720p");
 });
 
-test("H3 Max text-to-video starts on 1080p at 16:9, where 21:9, 4:3 and 3:4 are not offered", () => {
+test("H3 Max text-to-video keeps the 1080p 16:9 default and also offers widescreen", () => {
 	const row = {
 		fields: [
 			enumField("resolution", h3Max.fields.resolution.values),
@@ -45,6 +45,7 @@ test("H3 Max text-to-video starts on 1080p at 16:9, where 21:9, 4:3 and 3:4 are 
 	const defaults = { ...h3Max.defaults };
 	expect(defaults).toEqual({ duration: 5, resolution: "1080p", aspect_ratio: "16:9" });
 	expect(largestOffered(row, defaults)[0]).toEqual(defaults);
-	for (const ratio of ["21:9", "4:3", "3:4"])
+	expect(offersCell(h3Max.cells, { resolution: "1080p", aspect_ratio: "21:9" })).toBe(true);
+	for (const ratio of ["4:3", "3:4"])
 		expect(offersCell(h3Max.cells, { resolution: "1080p", aspect_ratio: ratio })).toBe(false);
 });

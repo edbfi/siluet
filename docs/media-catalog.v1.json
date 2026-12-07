@@ -65,7 +65,7 @@
 		},
 		"h3-max-generate": {
 			"addedSinceBaseline": true,
-			"review": "Poyo video family representative: one prompt up to 50,000 code points and 200,000 UTF-8 bytes, six fixed ratios, 5–15 seconds at 480p, 768p or 1080p, with three 1080p cells held",
+			"review": "Poyo video family representative: one prompt up to 50,000 code points and 200,000 UTF-8 bytes, six fixed ratios, 5–15 seconds at 480p, 768p or 1080p, with 4:3 and 3:4 held at 1080p",
 			"queue": "one reviewed request with a balance-checked Poyo key",
 			"optionCoverage": "partial"
 		},
@@ -1384,7 +1384,8 @@
 						"reference-to-video": "h3-max-references"
 					},
 					"catalogCategory": "video",
-					"d4": "declared"
+					"d4": "declared",
+					"variant": "G14a qualifies the observed 2200 × 942 output for 1080p 21:9 text-to-video. The same reference cell remains over Gallery’s frame limits. Both operations hold 1080p 4:3 and 3:4 under question 11."
 				},
 				{
 					"ids": ["h3-max-turbo"],

@@ -86,14 +86,18 @@ test("a local-frame contract stores its share map last, and only when a file fil
 		route: "POST /api/generate/submit",
 		operation: "first-and-last-frame-to-video",
 	};
-	const shared = JSON.parse(videoJobContract(key, "d".repeat(64), ["start", "end"], { "2": 1 }));
+	const shared = JSON.parse(
+		videoJobContract(key, "d".repeat(64), { frames: ["start", "end"], shared: { "2": 1 } }),
+	);
 	expect(Object.keys(shared).at(-1)).toBe("shared");
 	expect(shared.shared).toEqual({ "2": 1 });
 	expect(
-		JSON.parse(videoJobContract(key, "d".repeat(64), ["start", "end"], {})),
+		JSON.parse(videoJobContract(key, "d".repeat(64), { frames: ["start", "end"], shared: {} })),
 	).not.toHaveProperty("shared");
 	expect(
-		contractShared(videoJobContract(key, "d".repeat(64), ["start", "end"], { "2": 1 })),
+		contractShared(
+			videoJobContract(key, "d".repeat(64), { frames: ["start", "end"], shared: { "2": 1 } }),
+		),
 	).toEqual({ "2": 1 });
 	for (const malformed of [
 		null,
@@ -197,4 +201,13 @@ test("stores and validates ToAPIs reference slot count in video contracts", () =
 		expect(read(invalid)).toBe("held");
 		expect(contractReferences(invalid)).toBeUndefined();
 	}
+});
+
+test("stores the H3 Max widescreen allowance only when requested", () => {
+	const plain = videoJobContract(key("text-to-video"), "b".repeat(64));
+	const wide = videoJobContract(key("text-to-video"), null, {
+		frameAllowance: "h3-max-1080p-21x9-v1",
+	});
+	expect(JSON.parse(plain).frameAllowance).toBeUndefined();
+	expect(JSON.parse(wide).frameAllowance).toBe("h3-max-1080p-21x9-v1");
 });

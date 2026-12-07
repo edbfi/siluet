@@ -18,6 +18,7 @@ import { queueRevision, toapisProjection } from "../../../shared/media-catalog/i
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
+import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
 
 const toapisRevision = createHash("sha256")
 	.update(`${JSON.stringify(toapisProjection)}\n`)
@@ -96,7 +97,8 @@ export function contractSources(contract: string | null, total: number | null) {
 }
 
 /**
- * The contract JSON for one derived video claim, bound to its queue row's contract digest. A frame
+ * The contract JSON for one Poyo video claim. A built-in claim with a frame allowance
+ * has no projection row; a derived claim is bound to its queue row’s contract digest. A frame
  * claim also stores its frames' roles (G8), and a local-frame claim whose file fills more than one
  * frame stores the share map last (G8c), `{"2": 1}`, so Jobs names each frame after a restart; a
  * reference claim stores how many references it sent after the frames (G8b). Older contracts read
@@ -104,10 +106,18 @@ export function contractSources(contract: string | null, total: number | null) {
  */
 export function videoJobContract(
 	operationKey: OperationKey,
-	rowDigest: string,
-	frames?: readonly FrameRole[],
-	shared?: Readonly<Record<string, number>>,
-	references?: number,
+	rowDigest: string | null,
+	{
+		frames,
+		shared,
+		references,
+		frameAllowance,
+	}: {
+		frames?: readonly FrameRole[];
+		shared?: Readonly<Record<string, number>>;
+		references?: number;
+		frameAllowance?: FrameAllowance;
+	} = {},
 ) {
 	return JSON.stringify({
 		v: 1,
@@ -120,6 +130,7 @@ export function videoJobContract(
 		...(frames?.length && { frames }),
 		...(references && { references }),
 		...(shared && Object.keys(shared).length && { shared }),
+		...(frameAllowance && { frameAllowance }),
 	});
 }
 
@@ -152,6 +163,46 @@ export function toapisVideoJobContract(
 		...(frames && { frames }),
 		...(references && { references }),
 	});
+}
+
+/** Whether the exact key is the built-in H3 Max text operation, independent of the catalog. */
+export function isH3MaxText(key: Partial<OperationKey> | undefined) {
+	return (
+		key?.provider === "poyo" &&
+		key.model === "h3-max" &&
+		key.route === "POST /api/generate/submit" &&
+		key.operation === "text-to-video"
+	);
+}
+
+/** The allowance attached to this job's exact current Poyo video contract. */
+export function contractFrameAllowance(job: {
+	contract: string | null;
+	provider: string;
+	model: string;
+	operation: string | null;
+}): FrameAllowance | undefined {
+	if (
+		job.contract === null ||
+		job.provider !== "poyo" ||
+		job.model !== "h3-max" ||
+		job.operation !== "text-to-video"
+	)
+		return undefined;
+	try {
+		const stored = JSON.parse(job.contract) as StoredContract | null;
+		if (
+			stored?.v === 1 &&
+			stored.adapter === poyoVideoAdapter &&
+			stored.rowDigest === null &&
+			isH3MaxText(stored.operationKey) &&
+			stored.frameAllowance === h3MaxWidescreenAllowance
+		)
+			return h3MaxWidescreenAllowance;
+	} catch {
+		// An unreadable contract grants only the ordinary frame bounds.
+	}
+	return undefined;
 }
 
 function isReferenceCount(count: unknown, max: number): count is number {
@@ -221,6 +272,7 @@ type StoredContract = {
 	formats?: { sent?: unknown; expected?: unknown };
 	frames?: unknown;
 	references?: unknown;
+	frameAllowance?: unknown;
 };
 type JobOperation = { model: string; operation: string | null };
 
