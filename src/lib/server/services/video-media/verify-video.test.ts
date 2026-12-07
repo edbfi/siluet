@@ -12,6 +12,7 @@ import {
 	h264Aac,
 	locate,
 	payload,
+	replaceBox,
 	retimeClip,
 	rewrite,
 	setAudioConfig,
@@ -24,7 +25,7 @@ import {
 	seedanceShape,
 } from "../../../../../tests/fixtures/video/real-clips";
 import { TruncatedVideoError, UnsupportedVideoError } from "./errors";
-import { contentCredentialsByteLimit, movieByteLimit } from "./limits";
+import { contentCredentialsByteLimit, movieByteLimit, videoByteLimit } from "./limits";
 import { verifyVideoFile } from "./verify-video";
 
 const directory = await mkdtemp(join(tmpdir(), "siluet-verify-video-"));
@@ -358,4 +359,65 @@ test("the widescreen allowance keeps the exact dimensions and matching SPS", asy
 	const expected = await verifyVideoFile(ordinary, 15);
 	expect(expected).toMatchObject({ width: 1920, height: 1080 });
 	expect(await verifyVideoFile(ordinary, 15, allowance)).toEqual(expected);
+});
+
+test("the two Seedance 2 allowances admit only their exact orientation beyond the ordinary area limit", async () => {
+	for (const [ratio, other, width, height] of [
+		["4x3", "3x4", 1664, 1248],
+		["3x4", "4x3", 1248, 1664],
+	] as const) {
+		const source = new URL(
+			`../../../../../tests/fixtures/video/seedance-2-${ratio}.mp4`,
+			import.meta.url,
+		);
+		const path = source.pathname;
+		const allowance = `seedance-2-1080p-${ratio}-v1` as const;
+		await expect(verifyVideoFile(path, 15, allowance)).resolves.toMatchObject({
+			width,
+			height,
+			duration: 15,
+		});
+		await expect(verifyVideoFile(path, 15)).rejects.toThrow("picture size");
+		await expect(verifyVideoFile(path, 15, `seedance-2-1080p-${other}-v1`)).rejects.toThrow(
+			"picture size",
+		);
+		await expect(verifyVideoFile(path, 15, "h3-max-1080p-21x9-v1")).rejects.toThrow("picture size");
+		const valid = await readFile(source);
+		const adjacent = await file(declareAvcSize(valid, width + 2, height));
+		await expect(verifyVideoFile(adjacent, 15, allowance)).rejects.toThrow("picture size");
+		const wrongSps = await file(declareAvcSize(h264Aac(), width, height));
+		await expect(verifyVideoFile(wrongSps, 15, allowance)).rejects.toThrow(
+			"SPS size differs from the track",
+		);
+		const ordinary = await file(h264Aac());
+		expect(await verifyVideoFile(ordinary, 15, allowance)).toEqual(
+			await verifyVideoFile(ordinary, 15),
+		);
+		await expect(verifyVideoFile(path, 13, allowance)).rejects.toThrow();
+
+		const sampleDescription = "moov/trak/mdia/minf/stbl/stsd/avc1";
+		const unsupportedCodec = replaceBox(
+			valid,
+			sampleDescription,
+			box("hvc1", payload(valid, sampleDescription)),
+		);
+		await expect(verifyVideoFile(await file(unsupportedCodec), 15, allowance)).rejects.toThrow(
+			"hvc1",
+		);
+		const hdr = box("colr", Buffer.from("6e636c7800090010000900", "hex"));
+		await expect(
+			verifyVideoFile(await file(appendChild(valid, sampleDescription, hdr)), 15, allowance),
+		).rejects.toThrow("transfer");
+
+		const tooManySamples = rewrite(valid, "moov/trak/mdia/minf/stbl/stsz", (sizes) => {
+			sizes.writeUInt32BE(16 * 60 + 1, 8);
+			return sizes;
+		});
+		await expect(verifyVideoFile(await file(tooManySamples), 15, allowance)).rejects.toThrow(
+			"sample count",
+		);
+		const tooLarge = await file(valid);
+		await truncate(tooLarge, videoByteLimit + 1);
+		await expect(verifyVideoFile(tooLarge, 15, allowance)).rejects.toThrow("file size");
+	}
 });

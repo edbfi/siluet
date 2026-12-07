@@ -190,6 +190,7 @@ type Output =
 const serverOnly = [
 	"src/lib/server/providers/poyo/image-contracts.json",
 	"src/lib/server/providers/poyo/queue-schemas.json",
+	"src/lib/server/providers/poyo/seedance-frame-qualification.ts",
 	"src/lib/server/providers/poyo/video-queue.json",
 	"src/lib/server/providers/toapis/image-contracts.json",
 	"src/lib/server/providers/toapis/queue-schemas.json",

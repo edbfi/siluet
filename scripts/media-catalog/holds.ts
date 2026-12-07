@@ -2,6 +2,7 @@
 // output Gallery cannot save. Coverage, the queue rows and the picker read this one resolver, so
 // they cannot disagree on which reason a person reads first. A held cell on a key that offers
 // other cells is a cell item, not a hold.
+import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { Cell, HeldCell, OfferedCells } from "../../src/lib/shared/video-studio/cells";
@@ -110,37 +111,46 @@ export function videoCells(
 	row: DerivedRow,
 	operation: string,
 	records?: FrameRecords,
+	includeSeedanceCandidate = false,
 ): OfferedCells {
 	const { fields, cells } = cellVerdicts(row, operation, records);
+	const offered = ({ cell, verdict }: (typeof cells)[number]) => {
+		if (verdict.state === "offered") return true;
+		if (!includeSeedanceCandidate || verdict.state !== "envelope") return false;
+		const frame = seedanceFrameCell(cell);
+		return frame?.width === verdict.frame.width && frame?.height === verdict.frame.height;
+	};
 	const alias = (aliases: Cell) => (Object.keys(aliases).length ? { aliases } : {});
 	return {
 		fields,
-		offered: cells.filter(({ verdict }) => verdict.state === "offered").map(({ cell }) => cell),
-		held: cells.flatMap(({ cell, aliases, verdict }): HeldCell[] =>
-			verdict.state === "offered"
-				? []
-				: verdict.state === "unknown"
-					? [
-							{
-								cell,
-								state: "unknown",
-								reason: verdict.reason,
-								question: verdict.question,
-								...alias(aliases),
-							},
-						]
-					: verdict.state === "codec"
-						? [{ cell, state: "pending", reason: verdict.reason, ...alias(aliases) }]
-						: [
+		offered: cells.filter(offered).map(({ cell }) => cell),
+		held: cells
+			.filter((entry) => !offered(entry))
+			.flatMap(({ cell, aliases, verdict }): HeldCell[] =>
+				verdict.state === "offered"
+					? []
+					: verdict.state === "unknown"
+						? [
 								{
 									cell,
-									state: "pending",
+									state: "unknown",
 									reason: verdict.reason,
-									envelope: true,
+									question: verdict.question,
 									...alias(aliases),
 								},
-							],
-		),
+							]
+						: verdict.state === "codec"
+							? [{ cell, state: "pending", reason: verdict.reason, ...alias(aliases) }]
+							: [
+									{
+										cell,
+										state: "pending",
+										reason: verdict.reason,
+										envelope: true,
+										...alias(aliases),
+									},
+								],
+			),
 	};
 }
 

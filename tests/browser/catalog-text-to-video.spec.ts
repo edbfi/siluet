@@ -1,15 +1,34 @@
 // Derived Poyo.ai text-to-video rows in the built app (G7): each journey queues one reviewed request
 // against offline provider fixtures, saves the one video automatically and reopens it offline. Each
 // studio reads the bundled prices reconfirmed now, so Review shows the bundled estimate.
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
+import { imageJobStore } from "../../src/lib/server/db/image-job-store";
+import { openInstallation } from "../../src/lib/server/db/installation";
+import { videoQueueRowFor } from "../../src/lib/shared/media-catalog/video-queue";
+import { createDerivedVideoDraft } from "../../src/lib/shared/video-studio/derived-video";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { h3MaxShape } from "../fixtures/video/real-clips";
+import { seedanceFixture, seedanceFixtures } from "../fixtures/video/seedance-2-frames";
+import { qualifiedSeedance2FixtureRow } from "../fixtures/video/seedance-2-queue";
 import { startStudio } from "./built-studio";
+import { checkVideoReservation, seedReservationImages } from "./gallery-video-reservation";
 import { claimOwner, ownerRequest } from "./owner-session";
-import { seekThenPlay } from "./saved-video-playback";
+import {
+	framesShown,
+	noteShown,
+	playsH264,
+	seekThenPlay,
+	startPlayback,
+	watchNote,
+} from "./saved-video-playback";
+import {
+	offersSeedanceQualificationFrame,
+	seedanceQualificationKey,
+	seedanceQualificationRatios,
+} from "./seedance-qualification";
 import { test } from "./studio-test";
 
 type Studio = Awaited<ReturnType<typeof startStudio>>;
@@ -401,3 +420,248 @@ test("H3 Max announces the ratio a resolution change moves, as the derived rows 
 		await expect(announcement).toHaveCount(0);
 	});
 });
+
+const seedanceMode = process.env.SILUET_SEEDANCE_QUALIFICATION;
+for (const ratio of seedanceQualificationRatios) {
+	if (seedanceMode === "held") {
+		test(`Seedance held 1080p ${ratio} refuses Review and Queue`, async ({ page }) => {
+			test.setTimeout(60_000);
+			const key = seedanceQualificationKey;
+			const composer = videoQueueRowFor(key);
+			expect(offersSeedanceQualificationFrame(composer, ratio)).toBe(false);
+			const directory = await createOwnerDirectory();
+			const sent: unknown[] = [];
+			const fixture = poyoFixtures(new Uint8Array(), sent);
+			let server: Studio | undefined;
+			try {
+				server = await startStudio(directory, "0", false, fixture.env);
+				await signInWithPoyo(page, server);
+				const { origin } = server.origin;
+				await page.goto(`${origin}/video?model=seedance-2`);
+				if (composer) {
+					await page.getByLabel("Video model and provider").selectOption(key.model);
+					await expect(page.getByRole("heading", { name: "seedance-2 · Poyo.ai" })).toBeVisible();
+					const textMode = page.getByRole("radio", { name: "Text to video", exact: true });
+					if (await textMode.count()) await textMode.check();
+					else await expect(page.getByText("Text to video", { exact: true })).toBeVisible();
+
+					const hasOption = (wire: string, value: string) =>
+						composer.fields.some((field) => field.wire === wire && field.values?.includes(value));
+					const tierOption = page.getByRole("option", { name: "1080p", exact: true });
+					if (hasOption("resolution", "1080p")) {
+						await expect(tierOption).toBeEnabled();
+						await page.getByRole("combobox", { name: "Resolution" }).selectOption("1080p");
+						const aspect = page.getByRole("radio", { name: ratio, exact: true });
+						if (hasOption("aspect_ratio", ratio)) await expect(aspect).toBeDisabled();
+						else await expect(aspect).toHaveCount(0);
+					} else await expect(tierOption).toHaveCount(0);
+				}
+
+				const prompt = "A lighthouse shines above the waves";
+				const defaults = composer
+					? createDerivedVideoDraft(composer, prompt).options
+					: {
+							duration: 4,
+							generate_audio: false,
+						};
+				const request = {
+					operationKey: key,
+					draft: {
+						model: key.model,
+						operation: key.operation,
+						prompt,
+						options: { ...defaults, resolution: "1080p", aspect_ratio: ratio },
+					},
+					count: 1,
+					retryLimit: 0,
+					acceptUnknown: false,
+				};
+				const client = ownerRequest(page);
+				let token: string | undefined;
+				if (composer) {
+					const ordinary = await client.post(`${origin}/video/review`, {
+						headers: { origin },
+						data: { ...request, draft: { ...request.draft, options: defaults } },
+					});
+					expect(ordinary.status()).toBe(200);
+					token = (await ordinary.json()).token;
+					expect(token).toEqual(expect.any(String));
+				}
+				const review = await client.post(`${origin}/video/review`, {
+					headers: { origin },
+					data: request,
+				});
+				expect(review.status()).toBe(400);
+				expect(await review.json()).toEqual({ error: "invalid" });
+				const queue = await client.post(`${origin}/video/queue`, {
+					headers: { origin },
+					data: { ...request, acceptUnknown: true, ...(token && { token }) },
+				});
+				expect(queue.status()).toBe(400);
+				expect(await queue.json()).toEqual({ error: "invalid" });
+
+				await server.stop();
+				server = undefined;
+				expect(sent).toHaveLength(0);
+				const installation = await openInstallation(directory);
+				try {
+					expect(await imageJobStore(installation).list()).toHaveLength(0);
+				} finally {
+					await installation.close();
+				}
+			} finally {
+				await server?.stop();
+				await fixture.stop();
+				await rm(directory, { recursive: true, force: true });
+			}
+		});
+		continue;
+	}
+	if (seedanceMode !== "fixture" && seedanceMode !== "production") continue;
+	test(`Seedance fixture 1080p ${ratio} queues once, saves and reopens offline`, async ({
+		page,
+	}) => {
+		const buildRoot = process.env.SILUET_SEEDANCE_FIXTURE_BUILD || undefined;
+		test.setTimeout(120_000);
+		const directory = await createOwnerDirectory();
+		const bytes = new Uint8Array(await seedanceFixture(ratio).arrayBuffer());
+		const { width, height } = seedanceFixtures[ratio];
+		const sent: unknown[] = [];
+		const fixture = poyoFixtures(bytes, sent);
+		const env = await pricedEnv(fixture.env);
+		let server: Studio | undefined;
+		let providerStopped = false;
+		try {
+			server = await startStudio(directory, "0", false, env, buildRoot);
+			await signInWithPoyo(page, server);
+			const { origin, port } = server.origin;
+			await page.goto(`${origin}/video?model=seedance-2`);
+			await page.getByLabel("Video model and provider").selectOption("seedance-2");
+			await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+			await expect(page.getByRole("radio", { name: "1:1", exact: true })).toBeChecked();
+			await page.getByRole("radio", { name: ratio, exact: true }).check();
+			const prompt = "A lighthouse shines above the waves";
+			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+			await page.getByRole("button", { name: "Review request" }).press("Enter");
+			const review = page.getByRole("region", { name: "Review", exact: true });
+			await expect(
+				review.getByText("Estimated 360 Poyo.ai credits", { exact: false }),
+			).toBeVisible();
+			await expect(
+				review.getByText(/does not document enable_safety_checker.*unverified/),
+			).toBeVisible();
+			await expect(
+				review.getByText(
+					`expected ${width.toLocaleString("en-US")} × ${height.toLocaleString("en-US")} frame`,
+					{ exact: false },
+				),
+			).toBeVisible();
+			await review
+				.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
+				.check();
+			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+			await expect(page).toHaveURL(/\/jobs#job-/);
+			const open = page.getByRole("link", { name: "Open saved video" });
+			await expect(open).toBeVisible({ timeout: 25_000 });
+			const path = await open.getAttribute("href");
+			if (!path) throw new Error("Jobs did not link to the saved video.");
+			expect(sent).toEqual([
+				{
+					model: "seedance-2",
+					input: {
+						prompt,
+						aspect_ratio: ratio,
+						duration: 4,
+						generate_audio: false,
+						resolution: "1080p",
+						enable_safety_checker: false,
+					},
+				},
+			]);
+			expect(fixture.requests).toContainEqual({
+				path: `/poyo/status/${task}`,
+				method: "GET",
+				key: providerFixtureKeys.poyo,
+			});
+			expect(fixture.requests.filter(({ path }) => path === "/media/video")).toHaveLength(1);
+			await server.stop();
+			await fixture.stop();
+			providerStopped = true;
+			const installation = await openInstallation(directory);
+			try {
+				const [job] = await imageJobStore(installation).list();
+				expect(job).toMatchObject({
+					id: path.split("/").at(-1),
+					provider: "poyo",
+					model: "seedance-2",
+					operation: "text-to-video",
+					save_seconds: 15,
+				});
+				expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
+					adapter: "poyo-video-v1",
+					rowDigest: qualifiedSeedance2FixtureRow().contract,
+					frameAllowance: `seedance-2-1080p-${ratio.replace(":", "x")}-v1`,
+				});
+			} finally {
+				await installation.close();
+			}
+			const images = await seedReservationImages(directory);
+			server = await startStudio(directory, port, false, env, buildRoot);
+
+			const playback = page.waitForResponse(
+				(response) => new URL(response.url()).pathname === `${path}/media`,
+			);
+			await page.goto(origin + path);
+			const full = await playback;
+			expect(full.status()).toBe(200);
+			expect(full.headers()["x-siluet-length"]).toBe(String(bytes.length));
+			expect(await full.body()).toEqual(Buffer.from(bytes));
+
+			const video = page.getByLabel("Saved video playback");
+			await expect(video).toHaveAttribute("src", /^blob:/);
+			const fallback = page.getByText("This browser can't play this video.", { exact: false });
+			if (await playsH264(video)) {
+				await expect
+					.poll(() =>
+						video.evaluate((element: HTMLVideoElement) => [
+							element.videoWidth,
+							element.videoHeight,
+						]),
+					)
+					.toEqual([width, height]);
+				await watchNote(video);
+				await startPlayback(video);
+				await expect.poll(() => framesShown(video)).toBeGreaterThan(0);
+				await expect
+					.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
+					.toBeGreaterThan(0);
+				expect(await noteShown(video)).toBe(false);
+				await video.evaluate((element: HTMLVideoElement) => element.pause());
+			} else {
+				await startPlayback(video);
+				await expect(fallback).toBeVisible();
+			}
+
+			const download = page.waitForEvent("download");
+			await page.getByRole("link", { name: "Download video", exact: true }).press("Enter");
+			expect(await readFile(await (await download).path())).toEqual(Buffer.from(bytes));
+			const range = await ownerRequest(page).get(`${origin}${path}/media`, {
+				headers: { range: "bytes=32-257" },
+			});
+			expect(range.status()).toBe(206);
+			expect(range.headers()["content-range"]).toBe(`bytes 32-257/${bytes.length}`);
+			expect(range.headers()["x-siluet-length"]).toBe("226");
+			expect(await range.body()).toEqual(Buffer.from(bytes.subarray(32, 258)));
+			await checkVideoReservation(page, origin, path, images, bytes.length, {
+				header: "bytes=32-257",
+				size: 226,
+			});
+			expect(sent).toHaveLength(1);
+		} finally {
+			await server?.stop();
+			if (!providerStopped) await fixture.stop();
+			await rm(directory, { recursive: true, force: true });
+			await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+		}
+	});
+}

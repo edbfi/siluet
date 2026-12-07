@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	contractFrameAllowance,
 	contractFrames,
 	contractReader,
 	contractReferences,
@@ -210,4 +211,44 @@ test("stores the H3 Max widescreen allowance only when requested", () => {
 	});
 	expect(JSON.parse(plain).frameAllowance).toBeUndefined();
 	expect(JSON.parse(wide).frameAllowance).toBe("h3-max-1080p-21x9-v1");
+});
+
+test("Seedance Save uses historical issuance digests and keeps the orientations distinct", () => {
+	const operationKey = { ...key("text-to-video"), model: "seedance-2" };
+	const current = "a".repeat(64);
+	const later = "b".repeat(64);
+	const pending = "c".repeat(64);
+	for (const frameAllowance of ["seedance-2-1080p-4x3-v1", "seedance-2-1080p-3x4-v1"] as const) {
+		const job = {
+			provider: "poyo",
+			model: "seedance-2",
+			operation: "text-to-video",
+			save_seconds: 15,
+			contract: videoJobContract(operationKey, current, { frameAllowance }),
+		};
+		expect(contractFrameAllowance(job, [current])).toBe(frameAllowance);
+		expect(contractFrameAllowance(job, [current, later])).toBe(frameAllowance);
+		expect(contractFrameAllowance(job, [later])).toBeUndefined();
+		for (const change of [
+			{ rowDigest: null },
+			{ rowDigest: pending },
+			{ v: 2 },
+			{ adapter: "toapis-video-v1" },
+			{ frameAllowance: "h3-max-1080p-21x9-v1" },
+			{ operationKey: { ...operationKey, route: "POST /v1/videos/generations" } },
+			{ operationKey: { ...operationKey, operation: "first-frame-to-video" } },
+			{ operationKey: { ...operationKey, operation: "first-and-last-frame-to-video" } },
+			{ operationKey: { ...operationKey, operation: "reference-to-video" } },
+			{ operationKey: { ...operationKey, model: "seedance-2.5" } },
+		]) {
+			expect(
+				contractFrameAllowance(
+					{ ...job, contract: JSON.stringify({ ...JSON.parse(job.contract), ...change }) },
+					[current, later],
+				),
+			).toBeUndefined();
+		}
+		expect(contractFrameAllowance({ ...job, model: "h3-max" }, [current])).toBeUndefined();
+		expect(contractFrameAllowance({ ...job, save_seconds: 16 }, [current])).toBeUndefined();
+	}
 });

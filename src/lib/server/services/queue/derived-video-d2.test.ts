@@ -9,8 +9,14 @@ import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { h264Aac } from "../../../../../tests/fixtures/video/mp4-boxes";
+import {
+	type SeedanceFixtureRatio,
+	seedanceFixture,
+} from "../../../../../tests/fixtures/video/seedance-2-frames";
+import { qualifiedSeedance2FixtureRow } from "../../../../../tests/fixtures/video/seedance-2-queue";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
 import { catalogOnlyNote, d4Acknowledgement } from "../../../shared/media-catalog/filtering";
+import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
@@ -27,7 +33,12 @@ import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { createVideoAccess } from "../providers/video-access";
-import { createDerivedVideoQueue, parseDerivedVideoRequest } from "./derived-video";
+import { contractFrameAllowance } from "./contract";
+import {
+	createDerivedVideoQueue,
+	derivedVideoRows,
+	parseDerivedVideoRequest,
+} from "./derived-video";
 
 const start = 1_800_000_000_000;
 const credential = "fixture-wan-key";
@@ -42,8 +53,10 @@ const keyOf = (model: string) =>
 		operation: "text-to-video",
 	}) as const;
 let key = keyOf("wan3.0-text-to-video");
+let seedanceRatio: SeedanceFixtureRatio | undefined;
+const seedanceQualified = qualifiedSeedance2FixtureRow();
 const row = () => {
-	const found = videoQueueRowFor(key);
+	const found = seedanceRatio ? seedanceQualified : videoQueueRowFor(key);
 	if (!found) throw new Error(`${key.model} does not queue.`);
 	return found;
 };
@@ -63,13 +76,14 @@ let submit: () => Response;
 let status: () => Response;
 let media: () => Response;
 
-const finished = () =>
+const finished = (credits?: number) =>
 	Response.json({
 		code: 200,
 		data: {
 			task_id: taskId,
 			status: "finished",
 			files: [{ file_type: "video", file_url: resultUrl }],
+			...(credits !== undefined && { credits_amount: credits }),
 		},
 	});
 const fetch: CheckFetch = async (url, init) => {
@@ -89,10 +103,14 @@ const transport: Transport = {
 		return media();
 	},
 };
-const clip = () => new Response(h264Aac(), { headers: { "content-type": "video/mp4" } });
+const clip = () =>
+	new Response(seedanceRatio ? seedanceFixture(seedanceRatio) : h264Aac(), {
+		headers: { "content-type": "video/mp4" },
+	});
 
 beforeEach(async () => {
 	key = keyOf("wan3.0-text-to-video");
+	seedanceRatio = undefined;
 	now = start;
 	posts = [];
 	reads = 0;
@@ -111,7 +129,13 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function open() {
+async function open({
+	projectedSeedance = seedanceQualified,
+	seedanceDigests = [seedanceQualified.contract],
+}: {
+	projectedSeedance?: VideoQueueRow | null;
+	seedanceDigests?: readonly string[];
+} = {}) {
 	const store = providerStore(installation);
 	const jobs = createJobTracking(installation, store, {
 		fetch,
@@ -125,13 +149,29 @@ async function open() {
 		readability: store.jobReadability,
 		now: () => now,
 		transport,
+		...(seedanceRatio && {
+			frameAllowanceFor: (job) => contractFrameAllowance(job, seedanceDigests),
+		}),
 	});
 	const gallery = createGallery(installation);
 	const queue = await createDerivedVideoQueue(
 		installation,
 		createVideoAccess(installation, store),
 		jobs.dispatchVideo,
-		{ now: () => now, feeds: async () => ({}) },
+		{
+			now: () => now,
+			feeds: async () => ({}),
+			...(seedanceRatio && {
+				rows: {
+					...derivedVideoRows,
+					row: (key) =>
+						key.model === "seedance-2" && key.operation === "text-to-video"
+							? (projectedSeedance ?? undefined)
+							: derivedVideoRows.row(key),
+				},
+				seedanceFrameDigests: seedanceDigests,
+			}),
+		},
 	);
 	await gallery.recover();
 	await saveIntentStore(installation).recoverCrashed(now);
@@ -231,15 +271,39 @@ describe.each([
 	["wan3.0, seed set", "wan3.0-text-to-video", withSeed],
 	["wan3.0, seed empty", "wan3.0-text-to-video", withoutSeed],
 	["wan2.5, negative prompt", "wan2.5-text-to-video", negative],
+	[
+		"Seedance 2 1080p 4:3",
+		"seedance-2",
+		{ aspect_ratio: "4:3", duration: 4, generate_audio: false, resolution: "1080p" },
+	],
+	[
+		"Seedance 2 1080p 3:4",
+		"seedance-2",
+		{ aspect_ratio: "3:4", duration: 4, generate_audio: false, resolution: "1080p" },
+	],
 ] as const)("the seven D2 cases, %s", (_, model, options) => {
 	beforeEach(() => {
 		key = keyOf(model);
+		if (
+			model === "seedance-2" &&
+			(options.aspect_ratio === "4:3" || options.aspect_ratio === "3:4")
+		)
+			seedanceRatio = options.aspect_ratio;
 	});
 	test("acceptance: one POST, then the completed video saves to Gallery", async () => {
 		runtime = await open();
 		const { id } = await queueOnce(options);
 		expect(posts).toEqual([body(options)]);
 		expect(await summary(id)).toMatchObject({ state: "waiting", taskId });
+		if (seedanceRatio) {
+			await runtime.close();
+			await installation.close();
+			installation = await openRuntimeInstallation(directory);
+			runtime = await open({
+				projectedSeedance: null,
+				seedanceDigests: [seedanceQualified.contract, "a".repeat(64)],
+			});
+		}
 		status = finished;
 		now += 10_000;
 		await runtime.jobs.refresh(id);
@@ -248,6 +312,27 @@ describe.each([
 		expect(transfers).toBe(1);
 		expect(posts).toHaveLength(1);
 	});
+
+	if (model === "seedance-2")
+		test("the transposed over-area result is held once with its reported charge", async () => {
+			const opposite = seedanceRatio === "4:3" ? "3:4" : "4:3";
+			media = () => new Response(seedanceFixture(opposite));
+			runtime = await open();
+			const { id } = await queueOnce(options);
+			status = () => finished(360);
+			now += 10_000;
+			await runtime.jobs.refresh(id);
+			await settle();
+			expect(await summary(id)).toMatchObject({
+				state: "completed",
+				library: "unsupported",
+				retryable: false,
+				billing: { status: "reported", credits: "360" },
+			});
+			expect(await runtime.autoSave.retry(id)).toBe(false);
+			expect(transfers).toBe(1);
+			expect(posts).toHaveLength(1);
+		});
 
 	test("confirmed rejection: one POST, the job is rejected and nothing is resent", async () => {
 		submit = () => Response.json({ code: 400, error: { type: "validation_error" } });
@@ -344,6 +429,7 @@ describe.each([
 		await installation.close();
 		installation = await openRuntimeInstallation(directory);
 		runtime = await open();
+		if (seedanceRatio) await providerStore(installation).remove("poyo");
 		expect(await runtime.queue.submit("owner", click)).toEqual({ jobId: id });
 		expect(await runtime.queue.submit("other", click)).toEqual({ error: "invalid" });
 		expect(posts).toEqual([body(options)]);

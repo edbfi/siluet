@@ -31,6 +31,7 @@ type AutoSaveDependencies = {
 	transport?: Transport;
 	transferImage?: typeof downloadImage;
 	transferVideo?: typeof downloadVideo;
+	frameAllowanceFor?: typeof contractFrameAllowance;
 	verify?: typeof verifyImage;
 	/** Delays before the second and third try of a failed download. */
 	backoff?: readonly [number, number];
@@ -74,6 +75,7 @@ export function createAutoSave(
 		transport = direct,
 		transferImage = downloadImage,
 		transferVideo = downloadVideo,
+		frameAllowanceFor = contractFrameAllowance,
 		verify = verifyImage,
 		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
@@ -144,7 +146,7 @@ export function createAutoSave(
 		try {
 			const bytes = await transferVideo(delivery, path, transport, signal);
 			// The limit the job was reviewed and claimed with (D6); null keeps the legacy rule.
-			const info = await verifyVideoFile(path, job.save_seconds, contractFrameAllowance(job));
+			const info = await verifyVideoFile(path, job.save_seconds, frameAllowanceFor(job));
 			return await storage.publishVideo(job.id, path, token, { ...bytes, ...info });
 		} finally {
 			// Publication renames the scratch away; any other outcome discards only this attempt's file.

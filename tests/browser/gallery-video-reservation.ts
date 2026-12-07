@@ -45,6 +45,7 @@ export async function checkVideoReservation(
 	galleryPath: string,
 	ids: Awaited<ReturnType<typeof seedReservationImages>>,
 	videoBytes: number,
+	range?: { header: string; size: number },
 ) {
 	const videoPath = `${galleryPath}/media`;
 	const imagePaths = ids.map((id) => `/gallery/${id}/media`);
@@ -53,8 +54,9 @@ export async function checkVideoReservation(
 	await page.setViewportSize({ width: 1200, height: 1050 });
 	await page.clock.install();
 	await page.addInitScript(
-		({ imagePaths, videoPath, largestImageBytes }) => {
+		({ imagePaths, videoPath, largestImageBytes, range }) => {
 			const browser: Window = window;
+			const ranged = range && new URLSearchParams(location.search).has("range-fixture");
 			const native = browser.fetch.bind(browser);
 			const videoGate = Promise.withResolvers<void>();
 			const probeGate = Promise.withResolvers<number>();
@@ -84,8 +86,16 @@ export async function checkVideoReservation(
 					);
 					return new Response(body, { headers: { "x-siluet-length": String(length) } });
 				}
+				if (path !== videoPath) return native(input, init);
+				if (ranged) {
+					const headers = new Headers(
+						init?.headers ?? (input instanceof Request ? input.headers : undefined),
+					);
+					headers.set("range", range.header);
+					init = { ...init, headers };
+				}
 				const response = await native(input, init);
-				if (path !== videoPath || !response.ok || !response.body) return response;
+				if (!response.ok || !response.body) return response;
 				const reader = response.body.getReader();
 				const body = new ReadableStream<Uint8Array>(
 					{
@@ -103,12 +113,17 @@ export async function checkVideoReservation(
 				return new Response(body, { headers: response.headers, status: response.status });
 			};
 		},
-		{ imagePaths, videoPath, largestImageBytes },
+		{ imagePaths, videoPath, largestImageBytes, range },
 	);
 
 	const reading = () => page.evaluate(() => (window as TestWindow).galleryPressure.reading);
-	for (const extraByte of [0, 1]) {
-		await page.goto(`${origin}/gallery`);
+	for (const { extraByte, bytes, search } of [
+		...[0, 1].map((extraByte) => ({ extraByte, bytes: videoBytes, search: "" })),
+		...(range
+			? [0, 1].map((extraByte) => ({ extraByte, bytes: range.size, search: "?range-fixture" }))
+			: []),
+	]) {
+		await page.goto(`${origin}/gallery${search}`);
 		const cap = Number(await page.locator("[data-read-cap]").getAttribute("data-read-cap"));
 		expect(cap).toBe(594 * 1024 * 1024);
 		await expect.poll(reading).toEqual(expect.arrayContaining(imagePaths.slice(0, 2)));
@@ -125,7 +140,7 @@ export async function checkVideoReservation(
 				// Give the scheduler a task turn to handle the probe's headers.
 				await new Promise<void>((done) => setTimeout(done, 0));
 			},
-			cap - 2 * largestImageBytes - videoBytes + extraByte,
+			cap - 2 * largestImageBytes - bytes + extraByte,
 		);
 		if (extraByte) expect(await reading()).not.toContain(probePath);
 		else await expect.poll(reading).toContain(probePath);

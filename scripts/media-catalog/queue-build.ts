@@ -3,6 +3,10 @@
 // the deriver's own imports stay acyclic.
 
 import {
+	seedanceFrameIssuanceDigests,
+	seedanceFrameSaveSeconds,
+} from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
+import {
 	klingSetKey,
 	klingSetOptions,
 	klingSetSave,
@@ -454,6 +458,52 @@ export function queueRow(
 	records?: FrameRecords,
 	classes: readonly string[] = videoQualifiedClasses(),
 	largest = true,
+	seedanceDigests = seedanceFrameIssuanceDigests,
+): BuiltQueueRow | string {
+	if (row.model === "seedance-2" && operation === "text-to-video" && seedanceDigests.length) {
+		const candidate = buildQueueRow(row, operation, records, classes, largest, true);
+		if (
+			typeof candidate !== "string" &&
+			seedanceDigests.includes(candidate.contract) &&
+			hasSeedanceFrameSaveContract(candidate)
+		)
+			return candidate;
+	}
+	return buildQueueRow(row, operation, records, classes, largest);
+}
+
+function hasSeedanceFrameSaveContract(row: BuiltQueueRow) {
+	return (
+		row.save?.seconds === seedanceFrameSaveSeconds &&
+		["4:3", "3:4"].every((ratio) =>
+			row.cells?.offered.some((cell) => cell.resolution === "1080p" && cell.aspect_ratio === ratio),
+		)
+	);
+}
+
+/** The exact projection digest to bind after qualifying both Seedance frame fixtures. */
+export function seedanceFrameCandidate(row: DerivedRow) {
+	if (row.model !== "seedance-2") return undefined;
+	const candidate = buildQueueRow(
+		row,
+		"text-to-video",
+		undefined,
+		videoQualifiedClasses(),
+		true,
+		true,
+	);
+	return typeof candidate !== "string" && hasSeedanceFrameSaveContract(candidate)
+		? candidate.contract
+		: undefined;
+}
+
+function buildQueueRow(
+	row: DerivedRow,
+	operation: QueueOperation,
+	records: FrameRecords | undefined,
+	classes: readonly string[],
+	largest: boolean,
+	includeSeedanceCandidate = false,
 ): BuiltQueueRow | string {
 	if (!row.operations.includes(operation)) return `no ${operation} operation`;
 	const orderedSet = operation === klingSetKey.operation;
@@ -532,7 +582,7 @@ export function queueRow(
 	// A video row offers only its offered frame cells, and starts on one: a held default is never
 	// preselected, so its frame fields are sent explicitly (decision 12). A row with a tier field
 	// then starts on its largest offered tier (G16) below; this cell is the fallback.
-	const cells = video ? videoCells(row, operation, records) : undefined;
+	const cells = video ? videoCells(row, operation, records, includeSeedanceCandidate) : undefined;
 	if (cells?.fields.length) {
 		if (!cells.offered.length) return "no offered cell";
 		const start = startingCell(cells, fields);
