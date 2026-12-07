@@ -818,8 +818,8 @@ test("disputed values are their own unknown obligations", () => {
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
 	expect(keys).toHaveLength(669);
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(419);
-	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(155);
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(420);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(154);
 	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(95);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
@@ -2628,7 +2628,11 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 		}),
 		expect.objectContaining({ operation: "image-reference-to-video", state: "verified" }),
 		expect.objectContaining({ operation: "video-reference-to-video", state: "verified" }),
-		expect.objectContaining({ operation: "multimodal-reference-to-video", state: "pending" }),
+		expect.objectContaining({
+			operation: "multimodal-reference-to-video",
+			slice: "G11c",
+			state: "pending",
+		}),
 	]);
 	expect(mini).toEqual(
 		expect.arrayContaining([

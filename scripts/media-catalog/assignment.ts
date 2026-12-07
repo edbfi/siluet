@@ -94,7 +94,7 @@ const assignments: Record<Provider, Record<string, string>> = {
  * The slice, Phase 3 family or evidence question that holds one key. A closed-absent Poyo.ai
  * image row queues only after the acknowledgement, which lands with G6.
  */
-export function assignment({ provider, route, operation }: Key, d4?: D4State) {
+export function assignment({ provider, model, route, operation }: Key, d4?: D4State) {
 	if (provider === "toapis" && route.startsWith("POST /v1/midjourney/"))
 		return p3("Midjourney actions");
 	if (
@@ -103,6 +103,13 @@ export function assignment({ provider, route, operation }: Key, d4?: D4State) {
 		!route.startsWith("POST /v1/videos/generations")
 	)
 		return p3("ToAPIs /v1/videos envelope, remix and extend");
+	if (
+		provider === "toapis" &&
+		model === "seedance-2-mini" &&
+		route === "POST /v1/videos/generations" &&
+		operation === "multimodal-reference-to-video"
+	)
+		return "G11c";
 	const label = assignments[provider][operation];
 	if (!label) throw new Error(`No assignment for ${provider} ${operation}.`);
 	return provider === "poyo" && d4 === "closed-absent" && /^G[45]$/.test(label) ? "G6" : label;
