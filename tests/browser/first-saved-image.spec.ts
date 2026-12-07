@@ -410,6 +410,9 @@ for (const point of ["before-dispatch", "after-acceptance"] as const) {
 			server = undefined;
 			server = await startStudio(dir, port, false, fixture.env);
 			const count = fixture.requests.length;
+			// Load a fresh document before renewing the session on the restarted server.
+			await page.goto(`${origin}/sign-in`);
+			ownerRequest(page).reset();
 			const replay = await post("/image/queue", click);
 			expect(replay.status()).toBe(200);
 			expect(await replay.json()).toHaveProperty("jobId");

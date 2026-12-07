@@ -304,6 +304,7 @@ export const statements = (bound: DerivedVideoWording) =>
 		bound.access,
 		bound.framing,
 		...(bound.references ?? []),
+		...(bound.scalarOptions ?? []),
 		bound.price,
 	].filter((statement): statement is string => !!statement);
 

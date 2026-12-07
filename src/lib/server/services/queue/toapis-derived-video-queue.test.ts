@@ -83,7 +83,9 @@ test("a claimed Mini Review replays after restart and key removal without a seco
 	if (!("token" in review)) throw new Error("Missing Mini Review.");
 	expect(review.blockers).toEqual([]);
 	expect(review.requiresConsent).toBe(true);
-	expect(review.wording.samePath).toContain("This model was not tested individually.");
+	expect(review.wording.samePath).toContain(
+		"Standard Seedance 2 Mini is the verified ToAPIs representative for optional seed and watermark on text-to-video.",
+	);
 	expect(review.wording.routing).toContain(
 		"The prompt is sent to ToAPIs for one potentially billable submission.",
 	);

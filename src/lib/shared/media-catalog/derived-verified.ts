@@ -5,6 +5,8 @@
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
+import { miniTextKey } from "./toapis-video-rows";
+
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
 	/** The option classes this representative is verified for, as its Review names them. */
@@ -14,6 +16,13 @@ export type DerivedVerifiedOperation = {
 };
 
 export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
+	{
+		// Optional seed and watermark on standard Mini text-to-video (G11a).
+		key: miniTextKey,
+		classes: ["integer", "boolean"],
+		profile: "toapis-mini-text-scalars",
+		evidence: { d4: "declared" },
+	},
 	{
 		key: {
 			provider: "toapis",

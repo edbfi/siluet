@@ -123,3 +123,16 @@ test.each([1, 2, 3])("Mini Review binds video terms for %i submitted references"
 	expect(JSON.stringify(wording)).not.toContain("signature=secret");
 	expect(JSON.stringify(wording)).not.toContain("#marker");
 });
+
+test("Mini text scalar Review binds exact representative evidence and conditional disclosures", () => {
+	const mini = toapisVideoQueueRowFor({ ...key, operation: "text-to-video" });
+	assert.ok(mini);
+	const unset = derivedVideoWording(mini, {});
+	expect(unset.samePath).toContain("optional seed and watermark on text-to-video");
+	expect(unset.scalarOptions?.join(" ")).toContain("Seed unset");
+	expect(unset.scalarOptions?.join(" ")).toContain("Watermark unset");
+	const chosen = derivedVideoWording(mini, { seed: -1, watermark: false });
+	expect(chosen.scalarOptions?.join(" ")).toContain("Seed -1 selected");
+	expect(chosen.scalarOptions?.join(" ")).toContain("no special meaning");
+	expect(chosen.scalarOptions?.join(" ")).not.toContain("watermark style");
+});

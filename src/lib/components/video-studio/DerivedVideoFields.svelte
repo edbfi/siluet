@@ -21,6 +21,7 @@ import {
 } from "#lib/shared/media-catalog/ratio-match.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
 import {
+	boundedSeedHint,
 	chooseVideoOption,
 	frameValueLabel,
 	selectableValue,
@@ -211,6 +212,33 @@ const choice = css({
 						<p class={requestError} role="status">{errors[field.wire]}</p>
 					{/if}
 				</div>
+			{:else if field.kind === "boolean" && field.optional}
+				<div class={[requestField, requestLabel]}>
+					<label for={`${id}-${field.wire}`}>{sentence(fieldLabel(field.wire))}</label>
+					<select
+						class={requestControl}
+						id={`${id}-${field.wire}`}
+						value={Object.hasOwn(options, field.wire) ? String(options[field.wire]) : "unset"}
+						aria-invalid={!!errors[field.wire]}
+						aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
+						onchange={(event) => {
+							const value = event.currentTarget.value;
+							if (value === "unset") {
+								const { [field.wire]: _removed, ...rest } = options;
+								options = rest;
+							} else options = { ...options, [field.wire]: value === "true" };
+						}}
+					>
+						<option value="unset">Leave unset</option>
+						<option value="true">On</option>
+						<option value="false">Off</option>
+					</select>
+					{#if errors[field.wire]}
+						<p class={requestError} id={`${id}-${field.wire}-error`} role="status">
+							{errors[field.wire]}
+						</p>
+					{/if}
+				</div>
 			{:else if field.kind === "boolean"}
 				<label class={[requestLabel, choice]}
 					><input
@@ -235,23 +263,29 @@ const choice = css({
 							autocomplete="off"
 							value={String(options[field.wire] ?? "")}
 							aria-invalid={!!errors[field.wire]}
+							aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						></textarea>
 					{:else}
 						<input
 							class={requestControl}
 							id={`${id}-${field.wire}`}
-							inputmode="numeric"
+							inputmode={field.min !== undefined && field.min < 0 ? "text" : "numeric"}
 							autocomplete="off"
 							value={String(options[field.wire] ?? "")}
 							aria-invalid={!!errors[field.wire]}
+							aria-describedby={errors[field.wire] ? `${id}-${field.wire}-error` : undefined}
 							oninput={(event) => enter(field, event.currentTarget.value)}
 						>
 					{/if}
 					{#if errors[field.wire]}
-						<p class={requestError} role="status">{errors[field.wire]}</p>
+						<p class={requestError} id={`${id}-${field.wire}-error`} role="status">
+							{errors[field.wire]}
+						</p>
 					{:else if field.optional}
-						<p class={requestHelp}>Leave empty to let Poyo.ai choose.</p>
+						<p class={requestHelp}>
+							{boundedSeedHint(field) ?? "Leave empty to let Poyo.ai choose."}
+						</p>
 					{/if}
 				</div>
 			{/if}

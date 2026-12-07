@@ -25,7 +25,10 @@ const mini = {
 	combinations: [],
 } as const satisfies VideoComposerRow;
 
+export const miniSeedLimits = { min: -1, max: 4_294_967_295 } as const;
 export const miniVideoReferenceLimits = { min: 1, max: 3 } as const;
+
+export const miniTextKey = mini.key;
 
 const miniReferences = [
 	{
@@ -54,4 +57,15 @@ const miniFrames = frameOperations.map(
 		}) satisfies VideoComposerRow,
 );
 
-export const toapisVideoRows = [mini, ...miniFrames, ...miniReferences] as const;
+export const toapisVideoRows = [
+	{
+		...mini,
+		fields: [
+			...miniFields,
+			{ wire: "seed", kind: "integer", optional: true, ...miniSeedLimits },
+			{ wire: "watermark", kind: "boolean", optional: true },
+		],
+	},
+	...miniFrames,
+	...miniReferences,
+] as const satisfies readonly VideoComposerRow[];

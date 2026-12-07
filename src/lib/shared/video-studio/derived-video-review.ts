@@ -11,7 +11,8 @@ import {
 	videoQueueRevision,
 	videoQueueRevisionDate,
 } from "../media-catalog/video-queue";
-import { labelFrameLimits } from "./frame-limits";
+import { isMiniTextVideo } from "./derived-video";
+import { labelFrameLimits, videoByteLimit } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict } from "./frames";
 import { keyframeDisclosures } from "./keyframes";
@@ -54,6 +55,7 @@ export type DerivedVideoWording = {
 	readonly references: readonly string[] | null;
 	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
 	readonly price: string | null;
+	readonly scalarOptions?: readonly string[];
 	readonly acceptance?: string;
 	readonly evidence?: { readonly url: string; readonly date: string };
 };
@@ -110,6 +112,30 @@ function miniReferenceFraming(input?: Readonly<Record<string, unknown>>) {
 	const [width, height] = ratio.split(":").map(Number);
 	const frame = frameAt(tier, width / height);
 	return `At ${tier} and ${ratio}, Siluet expects a ${count(frame.width)} × ${count(frame.height)} clip. ToAPIs does not state exact pixel sizes for reference generation. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
+}
+
+function miniTextScalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+	const seed = input?.seed;
+	const watermark = input?.watermark;
+	const scalar: string[] = [];
+	if (seed === undefined) scalar.push("Seed unset.");
+	else {
+		scalar.push(`Seed ${String(seed)} selected. ToAPIs gives no repeatability guarantee.`);
+		if (seed === -1) scalar.push("ToAPIs documents no special meaning for seed -1 on Mini.");
+	}
+	if (watermark === undefined)
+		scalar.push("Watermark unset. ToAPIs leaves Mini's watermark default unspecified.");
+	else if (watermark === true)
+		scalar.push("Watermark is on. ToAPIs does not document the watermark style.");
+	else scalar.push("Watermark is off.");
+	const save = saveDisclosure({ save: row.save ?? null });
+	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
+	return {
+		samePath: `Standard Seedance 2 Mini is the verified ToAPIs representative for optional seed and watermark on text-to-video. Options from ToAPIs’ API reference read ${row.page?.accessed} (${row.page?.sha256}).`,
+		scalarOptions: scalar,
+		save: [save, limits].filter(Boolean).join(" "),
+		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+	};
 }
 
 function miniReferenceWording(
@@ -253,6 +279,7 @@ export function derivedVideoWording(
 			references: null,
 			price: row.unpriced ?? null,
 			...(referenceKind && miniReferenceWording(row, referenceKind, input)),
+			...(isMiniTextVideo(row.key) && miniTextScalarWording(row, input)),
 		};
 	}
 	return {
