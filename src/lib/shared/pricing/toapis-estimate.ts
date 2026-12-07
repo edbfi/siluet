@@ -112,8 +112,10 @@ function seedanceVideoInput(input: PriceInput): boolean | undefined {
 		case "edit":
 			return videos > 0 ? true : undefined;
 		case "generate":
-			// Mini's admitted generation inputs are text, image-only references or video-only references.
+			// Mini's admitted generation inputs are text, image-only references, video-only references,
+			// or one reference image beside one audio reference, all without video input.
 			if (input.model === "seedance-2-mini") {
+				if (audio > 0) return audio === 1 && images === 1 && sourceCount === 2 ? false : undefined;
 				if (videos > 0)
 					return videos === sourceCount && videos <= miniVideoReferenceLimits.max
 						? true

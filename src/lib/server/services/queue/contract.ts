@@ -18,7 +18,11 @@ import {
 import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
-import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
+import {
+	isSeedanceImageAudioCounts,
+	type SeedanceMediaCounts,
+	seedanceReferenceKind,
+} from "../../../shared/video-studio/seedance-references";
 import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
 import {
 	isSeedance2Text,
@@ -144,7 +148,8 @@ export function videoJobContract(
 
 /**
  * A reviewed ToAPIs video claim retains the contract facts required after a catalog re-pin.
- * The operation supplies the roles without retaining frame URLs. Save's duration remains in
+ * The operation supplies the roles without retaining frame URLs. A reference claim stores its
+ * count, and the image-and-audio key its per-medium counts (G11c). Save's duration remains in
  * the job's save_seconds column.
  */
 export function toapisVideoJobContract(
@@ -155,7 +160,7 @@ export function toapisVideoJobContract(
 	rowDigest: string,
 	revision: string,
 	sentFormat?: "mp4",
-	references?: number,
+	{ references, mediaCounts }: { references?: number; mediaCounts?: SeedanceMediaCounts } = {},
 ) {
 	const { provider, model, route, operation } = operationKey;
 	const frames = isFrameOperation(operation) ? operationRoles[operation] : undefined;
@@ -170,6 +175,7 @@ export function toapisVideoJobContract(
 		formats: { sent: sentFormat ?? null, expected: "video/mp4" },
 		...(frames && { frames }),
 		...(references && { references }),
+		...(mediaCounts && { mediaCounts }),
 	});
 }
 
@@ -290,6 +296,7 @@ type StoredContract = {
 	formats?: { sent?: unknown; expected?: unknown };
 	frames?: unknown;
 	references?: unknown;
+	mediaCounts?: unknown;
 	frameAllowance?: unknown;
 	save?: Partial<typeof klingSetSave>;
 };
@@ -319,11 +326,33 @@ function matchesToapisFrames(operation: string, stored: unknown) {
 	);
 }
 
-function matchesToapisReferences(key: Partial<OperationKey>, count: unknown) {
+function matchesToapisReferences(key: Partial<OperationKey>, contract: StoredContract) {
+	const { references: count, mediaCounts } = contract;
 	const kind = seedanceReferenceKind(key);
+	if (kind === "image-audio") return count === undefined && isSeedanceImageAudioCounts(mediaCounts);
+	if (mediaCounts !== undefined) return false;
 	if (kind === "video") return isReferenceCount(count, miniVideoReferenceLimits.max);
 	if (kind === "image") return isReferenceCount(count, 9);
 	return count === undefined;
+}
+
+/**
+ * The per-medium counts a stored image-and-audio contract holds (G11c), validated against its
+ * exact key, or undefined, never throwing.
+ */
+export function contractMediaCounts(contract: string | null): SeedanceMediaCounts | undefined {
+	if (contract === null) return undefined;
+	try {
+		const stored = JSON.parse(contract) as StoredContract | null;
+		const key = stored?.operationKey;
+		return key &&
+			matchesToapisReferences(key, stored) &&
+			isSeedanceImageAudioCounts(stored.mediaCounts)
+			? stored.mediaCounts
+			: undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** The exact operation on a stored Mini reference contract, independent of the catalog. */
@@ -347,7 +376,7 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 		typeof key.operation === "string" &&
 		key.operation === job.operation &&
 		matchesToapisFrames(key.operation, contract.frames) &&
-		matchesToapisReferences(key, contract.references) &&
+		matchesToapisReferences(key, contract) &&
 		typeof contract.revision === "string" &&
 		contract.revision.trim().length > 0 &&
 		typeof contract.rowDigest === "string" &&

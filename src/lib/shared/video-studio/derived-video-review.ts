@@ -17,7 +17,7 @@ import { frameAt, statedShape } from "./frame-shape";
 import { cellVerdict } from "./frames";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
-import { seedanceReferenceKind } from "./seedance-references";
+import { seedanceImageAudioPromptHint, seedanceReferenceKind } from "./seedance-references";
 import {
 	assetReviewDisclosure,
 	fallbackPriceDisclosure,
@@ -60,6 +60,11 @@ export type DerivedVideoWording = {
 	/** Why the price is unknown, where `unpriced.ts` names it (G8b), shown beside the consent. */
 	readonly price: string | null;
 	readonly acceptance?: string;
+	/**
+	 * The transfer acknowledgement a row requires beside the price consent (G11c), unchecked until
+	 * the creator checks it.
+	 */
+	readonly terms?: string;
 	readonly scalarOptions?: readonly string[];
 	readonly evidence?: { readonly url: string; readonly date: string };
 };
@@ -106,13 +111,16 @@ function miniFrameStatement(input?: Readonly<Record<string, unknown>>, frame?: C
 }
 
 const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
-function miniReferenceFraming(input?: Readonly<Record<string, unknown>>) {
+function miniReferenceFraming(
+	input?: Readonly<Record<string, unknown>>,
+	result = "reference generation",
+) {
 	const tier = input?.resolution;
 	const ratio = input?.aspect_ratio;
 	if (typeof tier !== "string" || typeof ratio !== "string") return null;
 	const [width, height] = ratio.split(":").map(Number);
 	const frame = frameAt(tier, width / height);
-	return `At ${tier} and ${ratio}, Siluet expects a ${count(frame.width)} × ${count(frame.height)} clip. ToAPIs does not state exact pixel sizes for reference generation. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
+	return `At ${tier} and ${ratio}, Siluet expects a ${count(frame.width)} × ${count(frame.height)} clip. ToAPIs does not state exact pixel sizes for ${result}. Gallery checks the completed MP4 against its limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. A larger billable clip stays with ToAPIs.`;
 }
 
 function miniTextScalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
@@ -139,14 +147,51 @@ function miniTextScalarWording(row: VideoQueueRow, input?: Readonly<Record<strin
 	};
 }
 
+type MiniReferenceWording = Pick<
+	DerivedVideoWording,
+	"samePath" | "framing" | "routing" | "references" | "price" | "acceptance" | "evidence" | "terms"
+>;
+
+export const imageAudioTransferTerms =
+	"I agree to send both complete reference links, including signed queries, to ToAPIs and accept Gallery's Save limits.";
+export const unknownTotalAcceptance = "I accept the unknown total charge.";
+
+// G11c: one public reference image and one public audio reference on Mini's multimodal key.
+function miniImageAudioWording(
+	row: VideoQueueRow,
+	input?: Readonly<Record<string, unknown>>,
+): MiniReferenceWording {
+	return {
+		samePath:
+			"Standard Seedance 2 Mini is the verified ToAPIs representative for one public reference image with one public audio reference in generation.",
+		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+		routing: [
+			assetReviewDisclosure,
+			"ToAPIs offers optional likeness and voiceprint groups for media depicting real people. Siluet omits both, and acceptance of real-person media without them is unverified.",
+			fallbackPriceDisclosure,
+		].join(" "),
+		framing: miniReferenceFraming(input, "an image-plus-audio result"),
+		references: [
+			"ToAPIs retrieves the reference image and the audio reference from their links. Siluet never opens either link and cannot check format, dimensions, duration or size.",
+			"Reference image: ToAPIs lists JPEG, PNG or WebP up to 30 MB, with an aspect ratio from 2:5 to 5:2 and recommended dimensions of 300–6,000 px.",
+			"Audio reference: ToAPIs lists WAV or MP3, 2–15 seconds and up to 15 MB, with a separate 100 MiB platform preparation limit.",
+			"ToAPIs starts the task before reviewing both assets and reuses an earlier review of the same URL on the same account. Use a new URL when a file changes.",
+			seedanceImageAudioPromptHint,
+			"Generate audio requests synced output audio. ToAPIs does not guarantee that the reference audio is heard in the result.",
+		],
+		price:
+			"ToAPIs pre-authorizes an estimated token deposit at submission and adjusts it at completion against the actual total tokens. The rate gives no audio-token quantity, charge ceiling or total. Account region can change the applicable rate. Provider billing shows the actual charge and any refund.",
+		acceptance: unknownTotalAcceptance,
+		terms: imageAudioTransferTerms,
+	};
+}
+
 function miniReferenceWording(
 	row: VideoQueueRow,
 	kind: NonNullable<ReturnType<typeof seedanceReferenceKind>>,
 	input?: Readonly<Record<string, unknown>>,
-): Pick<
-	DerivedVideoWording,
-	"samePath" | "framing" | "routing" | "references" | "price" | "acceptance" | "evidence"
-> {
+): MiniReferenceWording {
+	if (kind === "image-audio") return miniImageAudioWording(row, input);
 	const video = kind === "video";
 	const links = input?.video_with_roles;
 	const multipleVideos = video && Array.isArray(links) && links.length > 1;

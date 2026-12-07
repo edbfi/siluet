@@ -216,7 +216,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	expect(keys.size).toBe(provider === "poyo" ? 333 : 336);
 });
 
-test("G11c assigns only standard Mini's exact multimodal key without promoting it", () => {
+test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
 	const key = {
 		provider: "toapis",
 		model: "seedance-2-mini",
@@ -225,8 +225,9 @@ test("G11c assigns only standard Mini's exact multimodal key without promoting i
 	} as const;
 	const multimodal = expandKeys().filter((entry) => entry.operation === key.operation);
 	expect(multimodal.filter((entry) => assignment(entry) === "G11c")).toEqual([
-		{ ...key, verified: false },
+		{ ...key, verified: true },
 	]);
+	expect(multimodal.filter((entry) => entry.verified)).toEqual([{ ...key, verified: true }]);
 	expect(
 		multimodal.filter((entry) => assignment(entry) === p3("video or audio references")),
 	).toHaveLength(multimodal.length - 1);
@@ -298,11 +299,11 @@ test.each(providers)(
 			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
-			// verified for image references.
-			review: provider === "poyo" ? 16 : 11,
-			queue: provider === "poyo" ? 16 : 11,
-			partialOptions: provider === "poyo" ? 16 : 11,
-			addedSinceBaseline: provider === "poyo" ? 14 : 9,
+			// verified for image references. G11c adds standard Mini's image-and-audio key on ToAPIs.
+			review: provider === "poyo" ? 16 : 12,
+			queue: provider === "poyo" ? 16 : 12,
+			partialOptions: provider === "poyo" ? 16 : 12,
+			addedSinceBaseline: provider === "poyo" ? 14 : 10,
 		});
 	},
 );

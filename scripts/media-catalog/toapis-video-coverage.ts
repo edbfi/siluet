@@ -1,5 +1,10 @@
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
-import { toapisVideoRows } from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
+import {
+	miniDocumentedFields,
+	toapisVideoRows,
+} from "../../src/lib/shared/media-catalog/toapis-video-rows";
+import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedOption, DerivedRow } from "./derive";
 import { offeredToapisVideo, type VerifiedOptions } from "./verified";
 
@@ -75,11 +80,39 @@ const likenessGroup: DerivedOption = {
 	default: { state: "unresolved", reason: "optional likeness group may be omitted" },
 };
 
+/** A role array's documented count, one obligation per array. */
+const roleCount = (wire: string, documentedMax: number | null): DerivedOption => ({
+	field: wire,
+	kind: "integer",
+	domain: { minimum: 1, maximum: documentedMax ?? undefined },
+	default: { state: "unresolved", reason: "a reference is required" },
+});
+
+/**
+ * The reference arrays a row's coverage counts. A mixed row (G11c) keeps each documented array
+ * visible: the image and audio counts past one, and the video combinations it does not send.
+ */
+function referenceCounts(row: (typeof rows)[number]): DerivedOption[] {
+	const { references } = row;
+	if (!references) return [];
+	if (!references.media) return [roleCount(references.wire, references.documentedMax)];
+	return (["image", "audio", "video"] as const).map((medium) =>
+		roleCount(seedanceMediaWires[medium].wire, seedanceMediaWires[medium].documentedMax),
+	);
+}
+
 export function toapisVideoCoverageRows(): DerivedRow[] {
 	return rows.map((row) => {
 		const text = row.key.operation === "text-to-video";
+		// Text and the image-and-audio key (G11c) hold both Auto durations under question 11.
+		const autoHeld = text || row.references?.media !== undefined;
 		const options = row.fields
 			.filter(({ wire }) => !sharedOptions.some(({ field }) => field === wire))
+			// A row narrowed to one cell keeps Mini's documented domain in view.
+			.map(
+				(field): QueueField =>
+					miniDocumentedFields.find(({ wire }) => wire === field.wire) ?? field,
+			)
 			.map(
 				(field): DerivedOption => ({
 					field: field.wire,
@@ -88,7 +121,7 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 						field.wire === "duration" && field.min !== undefined && field.max !== undefined
 							? {
 									values: [
-										...(text ? [] : [-1, 0]),
+										...(autoHeld ? [] : [-1, 0]),
 										...Array.from(
 											{ length: field.max - field.min + 1 },
 											(_, index) => Number(field.min) + index,
@@ -101,7 +134,7 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 						value: field.wire === "aspect_ratio" ? "adaptive" : (field.preselect ?? null),
 					},
 					...(field.wire === "aspect_ratio" && { unlisted: adaptive }),
-					...(field.wire === "duration" && text && { unlisted: autoDuration }),
+					...(field.wire === "duration" && autoHeld && { unlisted: autoDuration }),
 				}),
 			);
 		return {
@@ -134,19 +167,7 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 				...options,
 				...sharedOptions,
 				text ? textTools : likenessGroup,
-				...(row.references
-					? [
-							{
-								field: row.references.wire,
-								kind: "integer",
-								domain: {
-									minimum: 1,
-									maximum: row.references.documentedMax ?? undefined,
-								},
-								default: { state: "unresolved", reason: "a reference is required" },
-							} satisfies DerivedOption,
-						]
-					: []),
+				...referenceCounts(row),
 			],
 		};
 	});

@@ -171,12 +171,13 @@ describe("T5: the input-following rows without a ratio", () => {
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
 		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
+		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2);
+		).toHaveLength(1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11);
 	});
 });
 
@@ -331,12 +332,13 @@ describe("T6: the input-following rows with a ratio", () => {
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
 		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
+		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2);
+		).toHaveLength(1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11);
 	});
 });
 
@@ -469,11 +471,12 @@ describe("T7: the explicit-ratio rows", () => {
 		// removes one pending item. Its text scalar slice verifies seed, watermark and fixed
 		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
+		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
-		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2);
+		).toHaveLength(1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11);
 	});
 });

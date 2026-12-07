@@ -7,7 +7,7 @@ import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
-import { miniTextKey } from "./toapis-video-rows";
+import { miniImageAudioKey, miniTextKey } from "./toapis-video-rows";
 
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
@@ -38,6 +38,13 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		key: miniTextKey,
 		classes: ["integer", "boolean"],
 		profile: "toapis-mini-text-scalars",
+		evidence: { d4: "declared" },
+	},
+	{
+		// One public reference image beside one public audio reference (G11c).
+		key: miniImageAudioKey,
+		classes: ["reference audio"],
+		profile: "toapis-mini-image-audio-reference",
 		evidence: { d4: "declared" },
 	},
 	{

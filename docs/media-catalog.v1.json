@@ -33,6 +33,12 @@
 			"queue": "one signed generation request under its business ID, with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-mini-image-audio-reference": {
+			"addedSinceBaseline": true,
+			"review": "one public HTTPS reference image and one public HTTP or HTTPS audio reference at 720p and 16:9, their unchecked limits, transfer acknowledgement, no-video-input token rate and Gallery limits",
+			"queue": "one signed generation request under its business ID, with the transfer acknowledgement, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-minimax-h3-image-generate": {
 			"addedSinceBaseline": true,
 			"review": "typed ToAPIs text-to-image options, a prompt up to 32,000 code points, a resolution and ratio or custom pixel size, and filtering disclosure",
@@ -3698,7 +3704,8 @@
 					"support": {
 						"text-to-video": "toapis-mini-text-scalars",
 						"image-reference-to-video": "toapis-mini-image-references",
-						"video-reference-to-video": "toapis-mini-video-reference"
+						"video-reference-to-video": "toapis-mini-video-reference",
+						"multimodal-reference-to-video": "toapis-mini-image-audio-reference"
 					},
 					"contract": "documented",
 					"sources": ["seedance-2"],

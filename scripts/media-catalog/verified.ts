@@ -20,6 +20,7 @@ import type { QueueKey, QueueRow } from "../../src/lib/shared/media-catalog/queu
 import { h3MaxOperation, releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { seedream55Page } from "../../src/lib/shared/media-catalog/toapis/seedream-5.5";
 import { type OfferedCells, rectangular } from "../../src/lib/shared/video-studio/cells";
+import { seedanceMediaWires } from "../../src/lib/shared/video-studio/seedance-references";
 import type { DerivedRow } from "./derive";
 import { formatEvidence } from "./format-evidence";
 import { queueRow } from "./queue-build";
@@ -190,14 +191,22 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	};
 }
 
-/** Counts are for the role array on the selected operation. */
+/**
+ * Counts are for the role array on the selected operation. A mixed row offers one entry on each
+ * of its media's arrays (G11c).
+ */
 export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVideoQueueRowFor>>) {
+	const media = row.references?.media;
 	return {
 		...queueRowOffered(row),
 		return_last_frame: { values: [row.fixed?.return_last_frame] },
-		...(row.references && {
-			[row.references.wire]: { minimum: row.references.min, maximum: row.references.max },
-		}),
+		...(row.references &&
+			!media && {
+				[row.references.wire]: { minimum: row.references.min, maximum: row.references.max },
+			}),
+		...Object.fromEntries(
+			(media ?? []).map((medium) => [seedanceMediaWires[medium].wire, { minimum: 1, maximum: 1 }]),
+		),
 	};
 }
 

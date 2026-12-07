@@ -30,6 +30,8 @@ import {
 	referenceErrorKey,
 } from "#lib/shared/video-studio/poyo-references.ts";
 import {
+	type SeedanceReferenceKind,
+	seedanceImageAudioPromptHint,
 	seedanceReferenceHint,
 	seedanceReferenceLabel,
 	seedanceVideoReferencePromptHint,
@@ -47,7 +49,7 @@ let {
 	onchange,
 }: {
 	references: NonNullable<VideoComposerRow["references"]>;
-	kind: "image" | "video" | null;
+	kind: SeedanceReferenceKind | null;
 	values: string[];
 	errors: Partial<Record<string, string>>;
 	/** Called after a change that is not typing, so the page sets its Review aside. */
@@ -60,7 +62,10 @@ const shown = $derived(kind === null ? hintDisplay(references, values.length) : 
 const labelFor = (index: number) =>
 	kind ? seedanceReferenceLabel(kind, index + 1, values.length) : poyoReferenceLabel(index + 1);
 const media = $derived(kind === "video" ? "video" : "image");
-const urlHint = $derived(kind ? seedanceReferenceHint(kind) : poyoReferenceHint);
+// The image-and-audio slots are fixed: one image, then one audio clip, each with its own hint.
+const fixed = $derived(kind === "image-audio");
+const urlHint = (index: number) =>
+	kind ? seedanceReferenceHint(kind, index + 1) : poyoReferenceHint;
 const tokens = $derived(shown && "slots" in shown ? shown.slots : null);
 const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
@@ -111,12 +116,16 @@ async function move(index: number, by: -1 | 1) {
 			? values.length > 1
 				? "Video references"
 				: "Reference video"
-			: "Reference images"}
+			: fixed
+				? "Reference image and audio"
+				: "Reference images"}
 	</legend>
 	<p class={style.note} id={`${id}-count`}>
-		{references.min === references.max
-			? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
-			: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
+		{fixed
+			? "Add one public HTTPS image link and one public HTTP or HTTPS audio link."
+			: references.min === references.max
+				? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
+				: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
 		{errors.references ?? ""}
 	</p>
 	{#each values as _, index (index)}
@@ -139,12 +148,12 @@ async function move(index: number, by: -1 | 1) {
 				></label
 			>
 			<p class={style.note} id={`${inputId(index)}-help`}>
-				{kind === "video" ? urlHint : (values[index] && error) || urlHint}
+				{kind === "video" ? urlHint(index) : (values[index] && error) || urlHint(index)}
 				{#if kind === "video" && error}
 					<br><span>{error}</span>
 				{/if}
 			</p>
-			{#if kind !== "video" || values.length > 1}
+			{#if !fixed && (kind !== "video" || values.length > 1)}
 				<div class={actions}>
 					<button
 						class={referenceAction}
@@ -179,13 +188,15 @@ async function move(index: number, by: -1 | 1) {
 			{/if}
 		</div>
 	{/each}
-	{#if values.length < references.max}
+	{#if !fixed && values.length < references.max}
 		<button class={referenceAction} type="button" bind:this={add} onclick={append}>
 			Add a reference {media}
 		</button>
 	{/if}
 	{#if kind === "video"}
 		<p class={style.note}>{seedanceVideoReferencePromptHint(values.length)}</p>
+	{:else if fixed}
+		<p class={style.note}>{seedanceImageAudioPromptHint}</p>
 	{:else if kind === "image"}
 		<p class={style.note}>Refer to images as image 1, image 2 and so on in your prompt.</p>
 	{:else if shown && "once" in shown}

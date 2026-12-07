@@ -15,7 +15,10 @@ import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import { poyoReferenceLabel } from "../../../shared/video-studio/poyo-references";
-import { seedanceReferenceLabel } from "../../../shared/video-studio/seedance-references";
+import {
+	seedanceImageAudioSlots,
+	seedanceReferenceLabel,
+} from "../../../shared/video-studio/seedance-references";
 import type { SlotOutcome } from "../../db/file-attempt";
 import {
 	cycleSpan,
@@ -31,6 +34,7 @@ import { type CycleEnd, cycleAt, endOf, nextCheckAt } from "../../db/status-cycl
 import type { Rejection, TaskBilling } from "../../providers/image-job";
 import {
 	contractFrames,
+	contractMediaCounts,
 	contractReferences,
 	contractSeedanceReferenceKind,
 	contractShared,
@@ -166,7 +170,14 @@ const rejections: Record<Exclude<Rejection, "media-input">, string> = {
 
 // Media wording names what the job sent: frames, a source clip, reference images (every image
 // job, including legacy rows without an operation) or, for other video, nothing specific.
-type MediaKind = "frame" | "source" | "reference" | "mini-image" | "mini-video" | "other";
+type MediaKind =
+	| "frame"
+	| "source"
+	| "reference"
+	| "mini-image"
+	| "mini-video"
+	| "mini-image-audio"
+	| "other";
 const keyframeOperations: readonly (string | null)[] = seedanceKeyframeOperations.map(
 	(entry) => entry.key.operation,
 );
@@ -183,6 +194,7 @@ function mediaKind(job: ImageJob, video: boolean): MediaKind {
 	const referenceKind = contractSeedanceReferenceKind(job.contract);
 	if (referenceKind === "image") return "mini-image";
 	if (referenceKind === "video") return "mini-video";
+	if (referenceKind === "image-audio") return "mini-image-audio";
 	if (job.operation === seedanceEditOperation.key.operation) return "source";
 	return keyframeOperations.includes(job.operation) ? "frame" : "other";
 }
@@ -197,6 +209,9 @@ const mediaRejections: Record<MediaKind, string> = {
 		"ToAPIs refused a reference image before creating a task. Check that each URL is publicly reachable, points to a readable JPEG, PNG or WebP within 30 MB, and has no credentials.",
 	"mini-video":
 		"ToAPIs refused the video reference before creating a task. Check that the URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
+	// ToAPIs does not say which link it refused, so both slots are named.
+	"mini-image-audio":
+		"ToAPIs refused the reference image or audio reference before creating a task. Check that both URLs are publicly reachable without credentials, that the image is a JPEG, PNG or WebP within 30 MB, and that the audio is a WAV or MP3 that is 2–15 seconds long and within 15 MB.",
 	other: "The provider rejected the request's media input.",
 };
 /**
@@ -211,6 +226,7 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	reference: "The provider could not read one or more reference images.",
 	"mini-image": null,
 	"mini-video": null,
+	"mini-image-audio": null,
 	other: null,
 };
 
@@ -434,6 +450,8 @@ export function summarizeJob(
 		message = `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
 	const cycle = trackingCycle(job, note, now);
 	const referenceKind = video && contractSeedanceReferenceKind(job.contract);
+	// The image-and-audio key names its slots from its stored per-medium counts (G11c).
+	const mediaCounts = video ? contractMediaCounts(job.contract) : undefined;
 	return {
 		id: job.id,
 		batchId: job.batch_id,
@@ -458,6 +476,11 @@ export function summarizeJob(
 				referenceKind
 					? seedanceReferenceLabel(referenceKind, index + 1, referenceCount)
 					: poyoReferenceLabel(index + 1),
+			),
+		}),
+		...(mediaCounts && {
+			references: seedanceImageAudioSlots.map((_, index) =>
+				seedanceReferenceLabel("image-audio", index + 1),
 			),
 		}),
 		...(job.file_phase && {

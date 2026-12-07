@@ -200,6 +200,14 @@ const miniFrameRoles = {
 	"first-and-last-frame-to-video": ["first_frame", "last_frame"],
 } as const satisfies Record<string, readonly FrameRole[]>;
 
+/** Exactly one `{url, role}` entry with this role. */
+const oneSlot = (slots: unknown, role: string) =>
+	Array.isArray(slots) &&
+	slots.length === 1 &&
+	isPricingRecord(slots[0]) &&
+	slots[0].role === role &&
+	typeof slots[0].url === "string";
+
 /**
  * The estimate for a derived row's built request body (`body.input`, with the row's fixed values
  * and `n: 1`), so the quote prices what is sent. The server pairs the basis with the feed's body
@@ -215,10 +223,28 @@ export function estimateDerivedPrice(
 		return estimateCatalogPrice(feeds, row, input, nowMs);
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	const { operation } = row.key;
-	const { model, prompt: _prompt, image_with_roles, video_with_roles, ...options } = input;
+	const {
+		model,
+		prompt: _prompt,
+		image_with_roles,
+		video_with_roles,
+		audio_with_roles,
+		...options
+	} = input;
 	let priceMode = "generate";
-	let sourceKinds: Array<"image" | "video"> = [];
-	if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
+	let sourceKinds: Array<"image" | "video" | "audio"> = [];
+	// Only the image-and-audio key sends audio, and it sends exactly one image and one audio clip.
+	if (operation === "multimodal-reference-to-video") {
+		if (
+			model !== "seedance-2-mini" ||
+			video_with_roles !== undefined ||
+			!oneSlot(image_with_roles, "reference_image") ||
+			!oneSlot(audio_with_roles, "reference_audio")
+		)
+			return unknown("unsupported-input");
+		sourceKinds = ["image", "audio"];
+	} else if (audio_with_roles !== undefined) return unknown("unsupported-input");
+	else if (operation === "first-frame-to-video" || operation === "first-and-last-frame-to-video") {
 		const parsed = readFrames(miniFrameRoles[operation], image_with_roles);
 		if (model !== "seedance-2-mini" || "error" in parsed || video_with_roles !== undefined)
 			return unknown("unsupported-input");

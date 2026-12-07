@@ -216,6 +216,7 @@ const operationNames: Record<VideoQueueOperation, string> = {
 	"reference-to-video": "Guide with reference images",
 	"image-reference-to-video": "Guide with reference images",
 	"video-reference-to-video": "Guide with reference videos",
+	"multimodal-reference-to-video": "Guide with an image and audio",
 };
 
 // A model with a shipped operation keeps its picker entry; its frame operations derive (G8).
@@ -310,6 +311,8 @@ let reviewed = $state<{
 	/** Why a derived row's price is unknown, beside the consent (G8b). */
 	price?: string | null;
 	acceptance?: string;
+	/** A transfer acknowledgement Queue needs beside the price consent (G11c). */
+	terms?: string;
 	evidence?: { url: string; date: string };
 } | null>(null);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
@@ -351,6 +354,8 @@ async function checkAgain() {
 	}
 }
 let acceptTerms = $state(false);
+// The reviewed transfer acknowledgement, which starts unchecked on each Review (G11c).
+let acceptTransfer = $state(false);
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
@@ -410,6 +415,7 @@ $effect(() => {
 function edit() {
 	reviewed = null;
 	acceptTerms = false;
+	acceptTransfer = false;
 	acknowledgedToken = null;
 	notice = "";
 }
@@ -536,6 +542,7 @@ $effect(() => {
 		if (time < expiresAt) return;
 		reviewed = null;
 		acceptTerms = false;
+		acceptTransfer = false;
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
 		notice = attempt
 			? "The reviewed rates expired. Retry the interrupted request or check Jobs before reviewing again."
@@ -561,6 +568,7 @@ type DerivedWording = {
 	scalarOptions?: string[];
 	price: string | null;
 	acceptance?: string;
+	terms?: string;
 	evidence?: { url: string; date: string };
 };
 /**
@@ -587,6 +595,7 @@ function shown(
 		scalarOptions,
 		price,
 		acceptance,
+		terms,
 		evidence,
 	} = result.wording;
 	// A local-frame Review (G8c) adds its upload disclosure after the frame statement.
@@ -602,6 +611,7 @@ function shown(
 		// and its unknown-price reason beside the consent (G8b).
 		price,
 		acceptance,
+		terms,
 		evidence,
 		disclosures: [
 			samePath,
@@ -700,6 +710,7 @@ async function act(queue: boolean, replay?: string) {
 			frameError ||
 			(derivedRow && derivedError) ||
 			(queue && (!reviewed || !acceptTerms || !acknowledged)) ||
+			(queue && !!reviewed?.terms && !acceptTransfer) ||
 			(usesFiles && !framesReady))
 	)
 		return;
@@ -732,6 +743,7 @@ async function act(queue: boolean, replay?: string) {
 						retryLimit: 0,
 						acceptUnknown: queue && acceptTerms && reviewed?.quote.status === "unknown",
 						...(queue && usesFiles && acceptTerms && { acceptTerms: true }),
+						...(queue && reviewed?.terms && acceptTransfer && { acceptTerms: true }),
 						...(queue && { token: reviewed?.token }),
 						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
 					}
@@ -773,6 +785,7 @@ async function act(queue: boolean, replay?: string) {
 				if (body === attempt) attempt = null;
 				reviewed = null;
 				acceptTerms = false;
+				acceptTransfer = false;
 				notice = message;
 				return;
 			}
@@ -812,6 +825,7 @@ async function act(queue: boolean, replay?: string) {
 			if (refusal?.error === "stale" && refusal.review?.token) {
 				reviewed = shown(refusal.review);
 				acceptTerms = false;
+				acceptTransfer = false;
 				acknowledgedToken = null;
 				notice = "The terms changed. Check the updated Review before queuing.";
 				return;
@@ -824,6 +838,7 @@ async function act(queue: boolean, replay?: string) {
 		if (queue) await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
 		else {
 			reviewed = shown(result);
+			acceptTransfer = false;
 			// Review moved each reviewed copy's idle deadline on the server.
 			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
 			for (const { position, stage } of result.files ?? [])
@@ -1156,7 +1171,9 @@ const frame = css({
 							? reviewed.references.length === 1
 								? "Video reference"
 								: "Video references"
-							: "Reference images"}
+							: seedanceReferences === "image-audio"
+								? "Reference image and audio"
+								: "Reference images"}
 					>
 						{#each reviewed.references as reference (reference)}
 							<li>{reference}</li>
@@ -1264,6 +1281,12 @@ const frame = css({
 					{#if reviewed.price}
 						<p>{reviewed.price}</p>
 					{/if}
+					{#if reviewed.terms}
+						<label
+							><input type="checkbox" disabled={pending} bind:checked={acceptTransfer}>
+							{reviewed.terms}</label
+						>
+					{/if}
 					<label
 						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
 						{reviewed.quote.status === "known"
@@ -1279,6 +1302,7 @@ const frame = css({
 					class={cx(studioButton(), style.queue)}
 					disabled={pending ||
 						!acceptTerms ||
+						(!!reviewed.terms && !acceptTransfer) ||
 						!!reviewed.blockers.length ||
 						(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}
 					aria-describedby={[
