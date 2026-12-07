@@ -1,10 +1,10 @@
 # Multi-output image sets
 
-**Proposed; pending council review** (2026-12-07; round 1 addressed 2026-12-08). [Roadmap](SPEC.md) · [Catalog engine](SPEC-catalog-engine.md#coverage-and-the-tag) · [Kling ordered image set](SPEC-kling-ordered-image-set.md) · [D5](decisions.md#d5--verify-gallery-images-before-saving) · [D9](decisions.md#d9--save-automatically) · [D11](decisions.md#d11--v010-waits-for-full-d2-coverage)
+**Proposed; pending council review** (2026-12-07; rounds 1 and 2 addressed 2026-12-08). [Roadmap](SPEC.md) · [Catalog engine](SPEC-catalog-engine.md#coverage-and-the-tag) · [Kling ordered image set](SPEC-kling-ordered-image-set.md) · [D5](decisions.md#d5--verify-gallery-images-before-saving) · [D9](decisions.md#d9--save-automatically) · [D11](decisions.md#d11--v010-waits-for-full-d2-coverage)
 
 The creator asks one image request for N images, follows it in Jobs, and reopens every saved image by position after restarting Siluet. This spec turns the [two-panel Kling series](SPEC-kling-ordered-image-set.md) into a general ordered set of 2–15 members. It then opens the `n` counts and the ToAPIs Seedream sequential sets that the Phase 3 family "multi-output and image sets" holds. Unless this spec changes it, keep everything the Kling spec established: the claim, replay, attempt-unique member files, the fenced manifest commit, startup reconciliation, private reads and whole-set Remove.
 
-**Superseded in the Kling spec.** In [Result and Gallery](SPEC-kling-ordered-image-set.md#result-and-gallery): "A partial … result cannot publish" (extra and non-image results still cannot); "The next eligible retry starts a whole attempt from position 1"; and "Before returning either panel, verify the size and SHA-256 of both files". In [Acceptance](SPEC-kling-ordered-image-set.md#acceptance) item 2, "zero partial reads" after a handled second-member failure now holds only before D9's last try. In [Review and Queue](SPEC-kling-ordered-image-set.md#review-and-queue), slice S9 replaces the refusal of other sizes, counts and tiers.
+**Superseded in the Kling spec.** In [Result and Gallery](SPEC-kling-ordered-image-set.md#result-and-gallery): "A partial … result cannot publish" (extra and non-image results still cannot); "The next eligible retry starts a whole attempt from position 1"; and "Before returning either panel, verify the size and SHA-256 of both files". In [Acceptance](SPEC-kling-ordered-image-set.md#acceptance) item 2, "zero partial reads" after a handled second-member failure now holds only before D9's last try, and "Replace panel 2 with different same-size bytes, request panel 1 first, and verify that the cover and both member routes refuse the entire set" (`image-set.test.ts:500–501`) holds only with a warmed [read cache](#result-save-and-gallery): after a restart, a corrupt unselected member is caught on its own first serve or by the background check. In [Review and Queue](SPEC-kling-ordered-image-set.md#review-and-queue), slice S9 replaces the refusal of other sizes, counts and tiers.
 
 ## Baseline
 
@@ -25,7 +25,7 @@ On 2026-12-07 the Markdown pages were read anonymously and hashed with SHA-256; 
 | Poyo.ai rows (`image-series/<page>.md`) | `n` domain and source | Billing for N | Page SHA-256 |
 | --- | --- | --- | --- |
 | `flux-3-klein`, `-edit` | 1–4, default 1 (`flux-3-klein.md:45`) | Per image: `n * resolution_credits`, collected as the shipped `per-image-by-resolution` kind, not a reviewed form | `5bfab0667f87fdf5…` |
-| `flux-dev`; `flux-schnell` | Integer, default 1, **no maximum** in the page, catalog or OpenAPI (`flux-dev.md:157–161`, `flux-schnell.md:129–133`) | `output_megapixels * number_of_images * rate` (4 and 0.48). The presets' pixel sizes are undocumented, so the price is unknown | `113218b643e24480…`; `f8924bf365a16d3b…` |
+| `flux-dev`; `flux-schnell` | Integer, default 1, **no maximum** in the page, catalog or OpenAPI (`flux-dev.md:157–161`, `flux-schnell.md:129–133`) | `output_megapixels * number_of_images * rate` (4 and 0.48). The presets' pixel sizes are undocumented, so their price is unknown; the catalog's explicit `WIDTHxHEIGHT` sizes fix it | `113218b643e24480…`; `f8924bf365a16d3b…` |
 | `gpt-4o-image`, `-edit` | enum 1–4 (`gpt-4o-image.md:143–151`) | Catalog: fixed 4 per request. Model page: "per generation". **Unit for N undocumented.** | `f41d964d20faf8aa…` |
 | `gpt-image-1.5`, `-edit` | enum 1–4 (`gpt-image-1.5.md:148–156`) | Fixed 2 per request, "per generation". **Unit for N undocumented.** | `b396f8d1194fe514…` |
 | `grok-imagine-image-2.0` | 1–4 (`grok-imagine-image-2-0.md:18, 153`) | Per image: `number_of_images * price_table + reference_image_count * input_image_credits` | `edf706d7bc0b2d96…` |
@@ -52,7 +52,7 @@ Model pages (`poyo.ai/models/<slug>/llms.txt`) are the source of the "per image"
 ## Request and composer
 
 - **One control.** Add **Images**, an Ark UI number input over the operation's offered domain. Independent counts default to 1. The Kling series defaults to 2, a reviewed spending-safety exception to [G16](SPEC-catalog-engine.md#largest-output-by-default-g16)'s rule that counts keep their schema default (Kling documents 4; [open question 2](#open-questions)). Review repeats the value. Refuse values outside the domain on the server before provider contact.
-- **One image stays one image.** Images = 1 keeps today's single-image Save contract and Gallery tile. `ordered-image-set` applies to N ≥ 2, with 1 ≤ k ≤ N delivered.
+- **One image stays one image.** Images = 1 keeps today's single-image Save contract and Gallery tile. `ordered-image-set` applies to N ≥ 2, with at most N delivered.
 - **Combined rules.** Add these as reviewed rules with negative fixtures:
   - On Seedream 4, `n` ≤ 15 − `len(image_urls)`. Seedream 4.5 and 5.0 Lite state no combined rule; a fixture at 10 references and `n` = 15 on 5.0 Lite covers both a confirmed rejection and a short delivery.
   - On ToAPIs Seedream `sequential-image-set`, N is 2–15 and references 0–13, with references + N ≤ 15.
@@ -84,9 +84,9 @@ Review shows these items before Queue:
 
 ## Result, Save and Gallery
 
-**Delivered set.** For N ≥ 2, a finished result must hold 1 ≤ k ≤ N image entries. A Poyo.ai entry needs `file_type: "image"`; a ToAPIs entry is a `result.data[]` element. Only structural problems hold the whole result: more than N entries, a non-image entry, or on H3 an `image_index` that is duplicated or outside 0…N−1 across `result.data[]` and `result.failed_images`. An entry whose link is unusable makes only its position `unavailable`. Siluet never saves more than N images. An ordinary N = 1 job that returns several images stays held as today.
+**Delivered set.** For N ≥ 2, a finished result holds k ≤ N image entries. A Poyo.ai entry needs `file_type: "image"`; a ToAPIs entry is a `result.data[]` element. Only structural problems hold the whole result: more than N entries, a non-image entry, neither an entry nor an H3 failure, or on H3 an `image_index` that is duplicated or outside 0…N−1 across `result.data[]` and `result.failed_images`. Siluet never saves more than N images. An ordinary N = 1 job that returns several images stays held as today.
 
-**Positions.** H3 places each image at `image_index` + 1 and records each `failed_images` entry as `failed` at its position. Every other row keeps array order as delivery order. Accept k < N on every row: the creator has paid for each delivered image.
+**Positions.** H3 places each image at `image_index` + 1 and records each `failed_images` entry as `failed` at its position. Every other row keeps array order as delivery order. Accept k < N on every row: the creator has paid for each delivered image. A position with neither an entry nor a failure is `undelivered`: k+1…N in delivery order, or an H3 index absent from both arrays. Requested (N), delivered (k) and saved counts stay distinct.
 
 **Save contract v2, `ordered-image-set`.** The claim binds `{version, count N, accepted MIME set, profile}`. The profile is the job's existing G13 or G13b profile, and slice S9 extends G13b to `kling-4.0-image:sequential-image-set`. Members may be PNG, JPEG or still WebP per [D5](decisions.md#still-webp-and-per-model-output-formats), with dimensions decoded within the profile; the fixed 2048² PNG constraint goes away. The Kling pair becomes a v2 contract with N = 2 and PNG only.
 
@@ -97,21 +97,27 @@ Review shows these items before Queue:
 | `saved` | Passed D5 | Published in the manifest |
 | `refused` | A deterministic D5 refusal: decode warning, over the profile, or a MIME outside the contract | Final. Recorded by position with its reason; the attempt continues. |
 | `failed` | A provider-reported failure (H3 `failed_images`) | Final. Recorded apart from Save refusals; never fetched. |
-| `unavailable` | (i) That entry's link is unusable. (ii) The stored ToAPIs `expires_at` ≤ now before the member's turn: that member and every later one, with zero further requests. (iii) A transfer still failing after D9's last try. | Recorded by position with its reason; the rest publish. |
-| Transient (not final) | `download.ts` maps every non-200 (403, 404, 429, 5xx) to one error, so there is no per-member classifier. Transport errors, stalls, timeouts, ENOSPC and a crash count too. Never terminal on a first try. | One D9 try for the set. Verified members stay staged under their attempt and the next try fetches only missing positions. A crash loses the staging to startup reconciliation, so the next try fetches every position again. |
+| `undelivered` | No entry and no failure at that position | Final. Never fetched or retried. |
+| `unavailable` | (i) The entry's link fails `mediaResponse`'s URL and address policy before any request: not HTTPS, or not a public host or address (`download.ts:91, 100`). Any later failure is transient. (ii) The stored ToAPIs `expires_at` ≤ now before the member's turn, including before a try or during D9's backoff: that member and every later unresolved one, with zero further requests. (iii) A transfer still failing after D9's last try. | Recorded by position with its reason; the rest publish. |
+| Transient (not final) | `download.ts` maps every non-200 (403, 404, 429, 5xx) to one error, so there is no per-member classifier. Transport errors, stalls, timeouts, ENOSPC and a crash count too. Never terminal on a first try. | One D9 try for the set. The next try fetches only positions without a retained member (see Between tries). |
 
-A lost fence and a clean shutdown release the claim outside the retry budget (`auto-save.ts:182`). The set publishes one fenced manifest once every position has a final outcome and at least one member is `saved`. If none is, Jobs shows Download failed and Gallery gets no tile.
+A lost fence and a clean shutdown release the claim outside the retry budget (`auto-save.ts:182`). The set publishes one fenced manifest once every position has a final outcome and at least one member is `saved`. If none is, Jobs shows Download failed and Gallery gets no tile. An H3 result with an empty `result.data[]` and N `failed_images` ends this way, and Jobs lists N `failed` positions.
 
-**Recovery.** While the links may still work (Poyo.ai's 3 days, ToAPIs' `expires_at`), Jobs offers **Retry missing positions** for `unavailable` members. It reads the recorded task again, fetches only those positions and publishes a new manifest revision under a new fence, keeping the saved members. `refused` and `failed` positions are final. Once the links have expired, Jobs warns before Remove that Download again cannot recover the set.
+**Expiry.** Today the pre-attempt expiry path clears the intent without publishing (`auto-save.ts:166–168`). For a set, expiry before or during a try instead makes every unresolved delivered position `unavailable`, keeps the verified members and the retained ones that pass their re-check, and publishes under the claim's fence with zero provider requests and no transfer slot. With no saved member, the intent expires as today.
 
-**Concurrency and bounds (D9).** A set takes one of the two image Save transfer slots for its whole attempt, so a single image can still use the other. A single image may wait behind one long set; that delay is accepted. Members download serially, each verified through the shared verification slot, and each buffer is released before the next fetch. Transfer time is at most N × the profile's deadline: 15 × 75 s standard, or 10 × 241 s at 8K. Verification adds up to N × `verifySeconds` (5 s, or 13 s at 8K). Slot waits and publication fall outside both. Staged disk per attempt reaches N × the profile byte limit: 1,200 MiB standard (15 × 80 MiB) or 2,570 MiB at 8K (10 × 257 MiB for the S9 series), so two concurrent 8K sets stage 5,140 MiB. An ENOSPC is a handled failure. `budget.test.ts` runs two concurrent maximum-size sets against the memory and disk budget.
+**Between tries.** Today each try has a fresh token and deletes its staged files when it ends (`auto-save.ts:130, 209`). After a failed try, the worker instead retains the set's verified members for the next one. Their files keep the name of the try that wrote them, and an in-memory per-job map, beside the signed links in `deliveries`, holds each one's path, MIME, dimensions, size and SHA-256. Retention admits members in position order while the bytes retained by all sets not running stay within 1,200 MiB; it unlinks the rest, and the next try fetches them again. Before a manifest includes a retained member, the try re-checks its size and SHA-256 under the verification slot; a mismatch unlinks it and fetches that position again, or makes it `unavailable` after expiry. Remove, key replacement, a hold and clean shutdown drop the entry and unlink its files at once, and publication renames them into the manifest. A crash leaves them to startup reconciliation, so the next try fetches every position.
+
+**Recovery.** While the links may still work (Poyo.ai's 3 days, ToAPIs' `expires_at`), Jobs offers **Retry missing positions** for `unavailable` members. It reads the recorded task again and fetches only those positions under a new fence. It publishes a new manifest revision only if the committed `set_attempt` still equals the revision it read, so this path, unlike automatic Save (`storage.ts:339`), replaces a saved set. The revision carries the saved members forward with their files and `writing_attempt` unchanged. When an earlier position becomes saved, the parent's cover, MIME, dimensions, size and digest follow it. A retry that turns `unavailable` into a deterministic `refused` publishes that final state. A failed, expired or fence-lost retry leaves the published revision untouched and deletes only the files it wrote. `refused`, `failed` and `undelivered` positions are final. Once the links have expired, Jobs warns before Remove that Download again cannot recover the set.
+
+**Concurrency and bounds (D9).** A set takes one of the two image Save transfer slots for its whole attempt, so a single image can still use the other. A single image may wait behind one long set; that delay is accepted. Members download serially, each verified through the shared verification slot, and each buffer is released before the next fetch. Transfer time is at most N × the profile's deadline: 15 × 75 s standard, or 10 × 241 s at 8K. Verification adds up to N × `verifySeconds` (5 s, or 13 s at 8K). Slot waits and publication fall outside both. Staged disk per attempt reaches N × the profile byte limit: 1,200 MiB standard (15 × 80 MiB) or 2,570 MiB at 8K (10 × 257 MiB for the S9 series), so two concurrent 8K sets stage 5,140 MiB. Sets waiting between tries retain at most 1,200 MiB more, so the Save disk budget is 6,340 MiB. An ENOSPC is a handled failure. `budget.test.ts` runs two concurrent maximum-size sets with three more in backoff against the memory and disk budget.
 
 **Schema.** The canonical DDL changes in these ways:
 
-- `gallery_image`: a set parent's MIME may be PNG, JPEG or WebP (today `set_attempt IS NULL OR mime='image/png'`). The parent records `requested` (2–15), `delivered` (1 ≤ delivered ≤ requested) and its profile, which Save and reads enforce.
-- `gallery_member`: `position` 1–15. `state` is `saved`, `refused`, `failed` or `unavailable`, with a reason code. MIME, width, height, size, digest and the writing attempt are required for `saved` and NULL otherwise. MIME is PNG, JPEG or WebP. Width and height vary within the 16,384-pixel edge. Size is 1–269,484,032 bytes, the 8K profile's bound.
+- `gallery_image`: `set_attempt` names the committed manifest revision. A set parent's MIME may be PNG, JPEG or WebP (today `set_attempt IS NULL OR mime='image/png'`). `requested` (2–15), `delivered` (1 ≤ delivered ≤ requested) and `profile` are NOT NULL exactly when `set_attempt` is, and Save and reads enforce the profile.
+- `gallery_member`: today's `attempt` becomes `set_attempt`, the manifest revision that lists the member, and a new `writing_attempt` names the try that wrote its file. `position` 1–15. `state` is `saved`, `refused`, `failed`, `unavailable` or `undelivered`; `reason` is NULL exactly when `state='saved'`. `writing_attempt`, MIME, width, height, size and digest are NOT NULL exactly when `state='saved'`. MIME is PNG, JPEG or WebP. Width and height vary within the 16,384-pixel edge. Size is 1–269,484,032 bytes, the 8K profile's bound.
 - `checkMember` and `image-set.ts` read the set's stored profile instead of `standardProfile`.
-- The member filename pattern accepts positions 1–15.
+- The member filename pattern accepts positions 1–15. Every member path, in `checkedSet`, `entry`, `finishRemoval`, `recover` and retirement (`storage.ts:174, 219, 273, 292, 349`), derives from the member's `writing_attempt`, never the parent's `set_attempt`.
+- Retiring a revision unlinks only files that no saved member of the committed revision references. A mixed-attempt revision survives replacement cleanup, startup reconciliation and whole-set Remove, with a test for each.
 
 Under [D3](decisions.md#delivery-and-migrations) this is a new canonical schema with a `v3` marker. It carries the final limits for the largest profile from S1 onward, so no `v4` follows within this family. Startup and recovery refuse `v2`, `v1` and bare-UUID directories before taking the lock or opening the database, leave them intact, and give backup-and-new-directory guidance. The `v3` marker includes [layer storage](decisions.md#layer-storage)'s placement fields only if that spec is approved before S1 merges; S1 does not wait for it. The bump needs owner sign-off before rollout ([open question 1](#open-questions)).
 
@@ -119,10 +125,10 @@ Under [D3](decisions.md#delivery-and-migrations) this is a new canonical schema 
 
 Hashing every member on every read does not scale, since 15 × 80 MiB is 1.2 GB. Integrity instead uses a per-process verified-state cache:
 
-- Entries bind the exact committed `(job_id, manifest revision)` and each member's (dev, inode, size, ctimeNs).
+- Entries bind the exact committed `(job_id, set_attempt)` and each member's (dev, inode, size, ctimeNs). Publication seeds them with each newly saved member's identity after its rename.
 - A tile verifies only the cover. A member is fully verified the first time it is served. Full-set checks may run in the background under a read permit.
+- A GET or HEAD of any member lstat-checks every cached saved member of that revision and fully re-verifies, under a read permit, each one whose identity changed, as `storage.ts:440` does today. Any failure marks the whole set unavailable.
 - After the file I/O and before serving, the identity and the committed manifest are checked again, as today.
-- A stat mismatch on GET or HEAD fully re-verifies that member under a read permit, as `storage.ts:440` does today. Any failure marks the whole set unavailable.
 - `remove()` evicts the set's entries, and a restart clears the cache.
 
 **Jobs and replay.** Each job lists its members by position and state, with requested, delivered and saved counts and "Saving k of N" while it runs. Refresh, Retry download, Retry missing positions and replay read the recorded task ID only. Every path, including restart, lost acknowledgement and failed or expired downloads, sends zero additional generation POSTs.
@@ -133,7 +139,7 @@ Admitting `sequential-image-set` on Seedream 4.0, 4.5 and 5.0 needs these:
 
 1. A typed page descriptor binding the Seedream wire mapping above, N 2–15.
 2. References 0–13, with references + N ≤ 15, through G10b exactly as the model's `reference-image-edit` admits them: public URLs and local JPEG or PNG.
-3. The 1 ≤ k ≤ N delivered rule.
+3. The k ≤ N delivered rule, with `undelivered` positions.
 4. Fixtures for `result.data[]` and `expires_at`, including expiry mid-set.
 5. The unknown-price rule for `"auto"`, with a regression test that G10c's per-request quote is not reused.
 
@@ -153,22 +159,28 @@ Every slice runs the D2 fixtures, which are listed in the Kling spec. Each slice
 | **S5** | `seedream-4`(+edit) with the combined rule; `seedream-4.5`(+edit) at 1–6; `seedream-5.0-lite`(+edit) at 1–15 with the 10 + 15 fixture | −2 C (4.5 and 5.0 Lite keep their custom-size C) |
 | **S6** | `kling-o1-image-edit`, `kling-o3-image`(+edit) | −3 C |
 | **S7** | `wan-2.7-image` and `-pro`, text and edit | −4 C |
-| **S8** | No-maximum rows: `flux-dev` (text, edit), `flux-schnell`, `grok-imagine-image-quality` (text, edit), after the [paid checks](#paid-checks). `coverage.ts` learns to list a queued operation's count tail as listed gap 2 when a recorded check left it unsettled; today it lists only operations that cannot queue (`coverage.ts:1264–1305`). | −5 C once every row has a recorded check, otherwise 0 |
+| **S8** | No-maximum rows: `flux-dev` (text, edit), `flux-schnell`, `grok-imagine-image-quality` (text, edit), after the [paid checks](#paid-checks). `coverage.ts` learns to list a queued operation's count tail as listed gap 2 when a recorded check left it unsettled or, for the two edits, no bound is documented; today it lists only operations that cannot queue (`coverage.ts:1264–1305`). | −1 C per operation settled or recorded: −2 for the edits, and up to −3 as the text probes are recorded (−5 in all) |
 | **S9** | Kling series completion: n 2–10, every size, 4K and 8K with G13b extended to the series, and reference-driven series from 1–10 URLs or local files. G16 preselects 8K at 1:1 for new drafts, and G15 matches a local reference 1 as on the `kling-4.0-image` edit. Both quote unknown under the series rate rule. Elements stay with their own family. | −1 C |
 | **T2** | ToAPIs "more than one output", with D2 fixtures on `minimax-h3-image` text-to-image: H3 Image n 1–10 with positions and `failed_images`, and Flare/Sunburst official 2.6 n 1–4 (text and edit each). The six Seedream text and edit `n` obligations turn from B to C, and a test asserts that coverage counts them while held. | −1 B, +6 C (net +5) |
 | **T3** | ToAPIs Seedream 4.0, 4.5 and 5.0 `sequential-image-set`; pins `n` to 1 on their text and edit, which clears the six T2 obligations | −3 A, −6 C (net −9) |
 
-S1 comes first. S2–S9 and T2 depend only on S1, and T3 depends on T2; land T3 straight after T2 so the +5 is short-lived. T1 is independent. The total is −36 if S8's checks are recorded and −31 if they are not run. The count peaks 5 above its pre-T2 value between T2 and T3.
+S1 comes first. S2–S9 and T2 depend only on S1, and T3 depends on T2; land T3 straight after T2 so the +5 is short-lived. T1 is independent. The total is −36 if S8's three probes are recorded and −33 if none is run. The count peaks 5 above its pre-T2 value between T2 and T3.
 
-**Paid checks.** Recorded Poyo.ai spend at `03059d5` is 50 credits (the D11 H3 Max clip, counted conservatively), which leaves 450 of the [docs-first](decisions.md#docs-first) cap. Before each call, total the recorded spend again and give the owner a heads-up. Probe `flux-schnell` alone first, at n = 5 and `1:1`. At 0.48 credits per output megapixel it costs about 2.4 credits if `1:1` is about 1 MP; the preset's size is undocumented. Its response shows whether Poyo.ai's validation states a maximum. Then probe `flux-dev` text-to-image (4 per megapixel, about 20 credits on the same assumption) and `grok-imagine-image-quality` at 1K (5 × 8 = 40 credits). That is about 62 credits in all, with the Flux amounts read from `credits_amount`.
+**Paid checks.** Recorded Poyo.ai spend is at least 100 credits: two 50-credit H3 Max generations (`tasks/todo.md:51`, 2026-11-24; [release clips](decisions.md#release-clips), 2026-12-06). That leaves at most 400 of the [docs-first](decisions.md#docs-first) cap. Before each call, total the recorded spend again and give the owner a heads-up. Each probe asks for n = 5 on a text-to-image operation, and the Flux probes use the explicit `1024x1024` size the pinned catalog documents for both rows ("Custom WIDTHxHEIGHT values are supported"), so the published formula fixes the charge:
 
-Each response has one disposition:
+1. `flux-schnell` text-to-image first: 1.048576 MP × 5 × 0.48 ≈ 2.52 credits.
+2. `flux-dev` text-to-image: 1.048576 × 5 × 4 ≈ 20.97 credits.
+3. `grok-imagine-image-quality` text-to-image at 1K: 5 × 8 = 40 credits.
 
-- A rejection that states a maximum settles the row: offer 1 to that maximum.
-- An acceptance offers 1–5 and records the tail above 5 as listed gap 2.
-- A generic 400 that states no maximum settles nothing: offer n = 1, record 2 and above as listed gap 2, and send no second probe.
+That is at most about 63.5 credits, each checked against `credits_amount`. A text-to-image probe does not settle an edit operation's `n`, so Siluet buys no edit probes: `flux-dev` and `grok-imagine-image-quality` edit offer n = 1 and record 2 and above as listed gap 2, the value left out because no bound is documented (D11).
 
-Stop probing a row once it has a recorded disposition. Until then the row offers only n = 1 and stays C.
+Each probe has one disposition:
+
+- Only a rejection can show a maximum. One that states it settles the operation: offer 1 to that maximum, capped at the Save contract's 15, with any remainder a listed gap.
+- An acknowledgement only proves the task queued. Offer 1–5 only once the task finishes with 5 images or the provider states the count, and record the tail above 5 as listed gap 2.
+- Anything else, including a generic 400, short delivery or a failed task, settles nothing: offer n = 1, record 2 and above as listed gap 2, and send no second probe.
+
+Stop probing an operation once it has a recorded disposition. Until then it offers only n = 1 and stays C.
 
 **Checks.** For each slice, run:
 
@@ -182,15 +194,17 @@ Then confirm the delta against the regenerated count.
 **Acceptance per slice:**
 
 - exact bodies at the minimum and maximum of N, and N = 1 on the single-image contract
-- short delivery k < N, with positions labelled by request index or delivery order
+- short delivery: 2 of 3 publishes with position 3 `undelivered` and distinct requested, delivered and saved counts
 - more than N entries, a non-image entry, and on H3 a duplicate or out-of-range `image_index`
-- on H3, a failure between two successes: the badge counts saved members and the failure stays apart from refusals
-- one refused and one unavailable member beside saved ones
-- `expires_at` passing mid-set, with zero further requests
-- a transient failure at position N: the next try fetches only the missing position, and after the last try the rest publish
-- Retry missing positions, and the expired-link warning before Remove
+- on H3, a failure between two successes: the badge counts saved members and the failure stays apart from refusals; an empty `result.data[]` with N failures records N `failed` positions, shows Download failed and creates no tile
+- one refused member, and one whose link fails the URL policy, beside saved ones
+- `expires_at` passing mid-set, and during D9's backoff after one member verified: that member publishes and the rest become `unavailable`, with zero further requests
+- a transient failure at position N: the next try re-checks the retained members, fetches only the missing position, and after the last try the rest publish
+- retained members: Remove during the wait unlinks them; with more than two sets in backoff, retention stays within its cap and the next try fetches the rest
+- Retry missing positions, a retry that fails or loses its fence, and the expired-link warning before Remove
+- a mixed-attempt revision through replacement cleanup, restart reconciliation and whole-set Remove
 - crash, ambiguous commit and lost-fence cleanup for N > 2
-- the read cache: a same-size rewrite of an unselected member after the cache is warmed, and Remove concurrent with a read
+- the read cache: a same-size rewrite of an unselected member after the cache is warmed, the same rewrite after a restart caught on that member's first serve, and Remove concurrent with a read
 - the `v2`, `v1` and bare-UUID refusals with zero lock acquisitions and database opens
 - the price rule at n = 1 and n > 1, with and without a rate that reads `n`, with references, and on ToAPIs with `"auto"`
 - replay across restart with zero POSTs
