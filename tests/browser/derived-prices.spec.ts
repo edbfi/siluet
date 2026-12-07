@@ -216,7 +216,7 @@ test("Flare's published reserve quotes as at most its cell, needs no consent, an
 	}
 });
 
-test("a MiniMax edit with a local file quotes its references at Review, and its upload stays unknown with consent", async ({
+test("a MiniMax edit with a local file quotes all its references without upload consent", async ({
 	page,
 }) => {
 	test.setTimeout(120_000);
@@ -252,23 +252,15 @@ test("a MiniMax edit with a local file quotes its references at Review, and its 
 		await expect(
 			review.getByText(`Estimated ${minimaxEdit} Poyo.ai credits per request`),
 		).toBeVisible();
-		await expect(
-			review.getByText("Upload cost unknown. The estimate below covers the edit."),
-		).toBeVisible();
+		await expect(review.locator("[data-studio-price]")).not.toContainText(/upload cost/i);
 		await expect(review.locator("[data-studio-billed-tier]")).toHaveText(
 			"Poyo.ai bills this size at the 4K tier.",
 		);
-		await expect(
-			review.getByText(
-				"The edit estimate excludes the upload. Upload price and settlement time are unknown. Starting again can create another copy and incur charges.",
-			),
-		).toBeVisible();
-		// The upload's price stays unknown, so its consent stays.
-		await expect(
-			review.getByLabel(
-				"I accept the unknown total cost of the upload and edit, the provider access and retention terms above, and that the uploaded copy may stay accessible even if the edit never runs.",
-			),
-		).toBeVisible();
+		await expect(review.getByRole("checkbox", { name: /unknown cost/ })).toHaveCount(0);
+		const queue = review.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toHaveAccessibleDescription(/1 upload, then one potentially billable edit/);
+		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
+		await expect(queue).toBeEnabled();
 		expect(studio.submitted).toEqual([]);
 	} finally {
 		await studio.stop();

@@ -213,6 +213,10 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 				server = await startStudio(dir, port, false, fixtures.env);
 				await page.reload();
 				await expect(library).toHaveText("Download failed");
+				if (provider === "poyo")
+					await expect(article).toContainText(
+						"Poyo.ai documents a 3-day result window after creation. Retry download while the result is available.",
+					);
 				const retry = article.getByRole("button", { name: "Retry download" });
 				await retry.focus();
 				await retry.press("Enter");
@@ -410,6 +414,9 @@ for (const point of ["before-dispatch", "after-acceptance"] as const) {
 			server = undefined;
 			server = await startStudio(dir, port, false, fixture.env);
 			const count = fixture.requests.length;
+			// Load a fresh document before renewing the session on the restarted server.
+			await page.goto(`${origin}/sign-in`);
+			ownerRequest(page).reset();
 			const replay = await post("/image/queue", click);
 			expect(replay.status()).toBe(200);
 			expect(await replay.json()).toHaveProperty("jobId");
@@ -542,7 +549,7 @@ test("a 429 that arrives after the reviewed rates expire keeps the expiry notice
 
 // Status-check cycles (G13e). Rows are seeded relative to the real clock, so the built server
 // sees each one where the case needs it: in a pause, held by a provider, or past retention.
-test("Jobs shows a pause, a provider hold, a held lookup and the retention end, and Refresh reads once in a pause", async ({
+test("Jobs shows a pause, a provider hold, a held lookup and manual tracking, and Refresh reads once in a pause", async ({
 	page,
 }) => {
 	test.setTimeout(60_000);
@@ -609,7 +616,7 @@ test("Jobs shows a pause, a provider hold, a held lookup and the retention end, 
 		await expect(lookup.getByRole("button", { name: "Check submission" })).toBeDisabled();
 
 		await expect(page.locator("#job-retained")).toContainText(
-			"Automatic checks stopped after ToAPIs' 30-day result retention. Refresh status to check the same task.",
+			"Automatic checks stopped because the provider’s result window ended. Refresh status to check the same task.",
 		);
 
 		const reads = () =>

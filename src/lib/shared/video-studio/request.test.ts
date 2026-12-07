@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	h3MaxOperation,
+	releasedVideoOperations,
 	seedanceEditOperation,
 	seedanceKeyframeOperations,
 	seedanceOperation,
@@ -87,6 +88,16 @@ test("Review picks an operation's disclosures by its mode, not its role count", 
 	]);
 	expect(videoReviewDisclosures(animate)).toEqual([...keyframeDisclosures, savesUpTo(30)]);
 	expect(videoReviewDisclosures(seedanceOperation).slice(0, -1)).toEqual([...videoDisclosures]);
+});
+
+test("released video Review keeps Save limits without provider privacy terms", () => {
+	for (const operation of releasedVideoOperations) {
+		const disclosures = videoReviewDisclosures(operation).join(" ");
+		expect(disclosures).not.toMatch(
+			/retention|upstream processors|fetched copies|API call logs|file link can expire|three days/,
+		);
+		expect(disclosures).toContain("Gallery saves");
+	}
 });
 
 test("an upstream basis says unverified on this route, and no limit states none", () => {

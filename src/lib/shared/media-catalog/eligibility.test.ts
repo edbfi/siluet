@@ -36,9 +36,9 @@ test("booleans and integers join once qwen-image-2.1 qualifies them; a listed-se
 	expect(optionClass({ field: "web", kind: "boolean", domain: {} })).toBe("boolean");
 });
 
-// The image representatives registered before G6b, whose classes are all fixed ones.
+// Isolate the two representatives behind the baseline image option classes.
 const fixed = derivedVerifiedOperations.filter(
-	({ classes }) => !classes.includes(manyReferencesClass) && !classes.includes(secondRoleClass),
+	({ profile }) => profile === "qwen-image-2.1-generate" || profile === "mai-image-2.7-generate",
 );
 
 test("a registered image representative adds its input class; video representatives add none", () => {
@@ -54,14 +54,19 @@ test("a registered image representative adds its input class; video representati
 		profile: "fixture",
 		evidence: { d4: "closed-absent", closedBy: "both" },
 	} as const;
+	const video = {
+		...registered,
+		key: { ...edit, operation: "text-to-video" },
+		classes: ["optional seed"],
+	} as const;
 	expect(qualifiedClasses(fixed)).toHaveLength(6);
 	expect(qualifiedClasses([...fixed, registered])).toEqual([
 		...qualifiedClasses(fixed),
 		manyReferencesClass,
 	]);
-	// Deduplicated, and a text-to-video representative's free text never qualifies an image row.
-	expect(qualifiedClasses([...fixed, registered, registered])).toHaveLength(7);
-	expect(qualifiedClasses(fixed)).not.toContain("optional seed");
+	expect(qualifiedClasses([...fixed, registered, registered, video])).toEqual(
+		qualifiedClasses([...fixed, registered]),
+	);
 	expect(manyReferencesClass).toBe("more than 10 references");
 	expect(secondRoleClass).toBe("second-role reference");
 });

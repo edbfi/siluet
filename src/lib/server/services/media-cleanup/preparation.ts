@@ -10,6 +10,8 @@ import { type VerifiedOriginal, verifyOriginal } from "./original";
 import { cleanPng, PngCleanupError } from "./png";
 import { failure, maxPreparationBytes, mediaMime, PreparationError } from "./preparation-bytes";
 
+import { prepareWebp } from "./webp";
+
 // libvips' operation cache would retain decoded pixels between requests. Disable it
 // for the whole server process, which also covers Gallery verification.
 // https://sharp.pixelplumbing.com/api-utility/#cache
@@ -176,20 +178,26 @@ export function createMediaPreparation(
 				throw stopped.aborted ? error : failure("failed");
 			});
 			noted?.(cleaning);
-			const cleaned = !cleaning.enabled
-				? await race(cleaners.original(input, { signal: stopped }))
-				: mime === "image/jpeg"
-					? { ...(await race(cleaners.jpeg(input, { signal: stopped }))), rotated: false }
-					: {
-							bytes: await race(cleaners.png(input, { signal: stopped })),
-							transform: "none" as const,
-							rotated: false,
-						};
+			const webp =
+				mime === "image/webp"
+					? await race(prepareWebp(input, { clean: cleaning.enabled, signal: stopped }))
+					: null;
+			const cleaned =
+				webp ??
+				(!cleaning.enabled
+					? await race(cleaners.original(input, { signal: stopped }))
+					: mime === "image/jpeg"
+						? { ...(await race(cleaners.jpeg(input, { signal: stopped }))), rotated: false }
+						: {
+								bytes: await race(cleaners.png(input, { signal: stopped })),
+								transform: "none" as const,
+								rotated: false,
+							});
 			check();
 			const bytes = exact(cleaned.bytes);
 			if (mediaMime(bytes) !== mime) throw failure("failed");
 			const digest = createHash("sha256").update(bytes).digest("hex");
-			const { width, height } = await race(orientedSize(bytes));
+			const { width, height } = webp ?? (await race(orientedSize(bytes)));
 			check();
 			const common = {
 				bytes,

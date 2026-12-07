@@ -301,9 +301,7 @@ test("a local source and a rotated local guide: role names in preview, disclosur
 		await expect(body).toContainText("[remote URL hidden]");
 		await review.getByRole("tab", { name: "Review" }).click();
 		await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
-		await review
-			.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
-			.check();
+		await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
 		// A lost Queue answer keeps the body for Retry, whose 413 names the slot's role.
 		await page.route("**/image/file-queue", (route) => route.abort(), { times: 1 });
 		const queue = review.getByRole("button", { name: "Queue 1 request" });
@@ -438,9 +436,7 @@ test("minimax queues 16 references with files at 11 and 16, saves, reopens offli
 			const review = page.getByRole("region", { name: "Review request", exact: true });
 			await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
-			await review
-				.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
-				.check();
+			await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
 			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);
 			const open = page.getByRole("article").getByRole("link", { name: "Open saved image" });
@@ -510,12 +506,12 @@ test("ToAPIs H3 uploads eleven local images among sixteen references, saves and 
 			}
 			const review = page.getByRole("region", { name: "Review request", exact: true });
 			await review.getByRole("button", { name: "Review request", exact: true }).click();
-			await expect(review.getByRole("list", { name: "Provider disclosure" })).toContainText(
-				"up to 12 potentially billable requests",
+			await expect(
+				review.getByRole("button", { name: "Queue 1 request" }),
+			).toHaveAccessibleDescription(
+				/Up to 12 potentially billable requests: 11 uploads and one edit/,
 			);
-			await review
-				.getByRole("checkbox", { name: /unknown total cost of the uploads and edit/ })
-				.check();
+			await review.getByRole("checkbox", { name: /unknown cost of the uploads/ }).check();
 			await review.getByRole("button", { name: "Queue 1 request" }).click();
 			await expect(page).toHaveURL(/\/jobs/);
 			const saved = page.getByRole("link", { name: "Open saved image" });
@@ -560,9 +556,11 @@ test("ToAPIs Gemini uploads one local reference and saves the edit", async ({ pa
 			await expect(input).toHaveAccessibleDescription(/Cleaned copy ready/);
 			const review = page.getByRole("region", { name: "Review request", exact: true });
 			await review.getByRole("button", { name: "Review request", exact: true }).click();
-			await review
-				.getByRole("checkbox", { name: /unknown total cost of the upload and edit/ })
-				.check();
+			const consent = review.getByRole("checkbox", { name: /unknown cost of the upload/ });
+			await expect(consent).toHaveAccessibleName(
+				"I accept the unknown cost of the upload and edit.",
+			);
+			await consent.check();
 			await review.getByRole("button", { name: "Queue 1 request" }).click();
 			await expect(page.getByRole("link", { name: "Open saved image" })).toBeVisible({
 				timeout: 30000,
@@ -628,9 +626,7 @@ test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs 
 				review.getByText(/ideogram-v4\.6-edit is verified on Poyo\.ai for second-role reference\./),
 			).toBeVisible();
 			await review.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
-			await review
-				.getByRole("checkbox", { name: /unknown total cost of the upload and edit/ })
-				.check();
+			await review.getByRole("checkbox", { name: /unknown cost of this request/ }).check();
 			await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
 			await expect(page).toHaveURL(/\/jobs/);
 			const job = page.getByRole("article").first();

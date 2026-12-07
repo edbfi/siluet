@@ -84,6 +84,133 @@ test("standard Mini text-to-video uses exact token rates and always requires unk
 	});
 });
 
+test("Mini text scalar options retain the selected no-video tier and its expiry", () => {
+	const model = "seedance-2-mini";
+	const row: PricedRow = {
+		key: {
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		},
+		rateKey: model,
+		basis: "fixture-basis",
+		price: undefined,
+		fields: [],
+	};
+	const feed = decodeToapisPricingFeed(
+		toapisFeed({
+			...toapisSnapshot,
+			models: {
+				...toapisSnapshot.models,
+				[model]: { ...toapisSnapshot.models["seedance-2-5"], source: model },
+			},
+			rates: [
+				...toapisSnapshot.rates,
+				{ model, tier: { resolution: "480p", has_video_input: "false" }, usd: "1.25" },
+				{ model, tier: { resolution: "720p", has_video_input: "false" }, usd: "1.75" },
+				{ model, tier: { resolution: "720p", has_video_input: "true" }, usd: "2.5" },
+			],
+		}),
+	);
+	if (!feed) throw new Error("Invalid Mini pricing fixture.");
+	const expiry = toapisRateExpiryMs(feed, model);
+	for (const [resolution, usd] of [
+		["480p", "1.25"],
+		["720p", "1.75"],
+	]) {
+		const body = { model, resolution, prompt: "A copper compass", duration: 12 };
+		for (const options of [
+			{},
+			{ seed: -1 },
+			{ seed: 0, watermark: false },
+			{ seed: 4294967295, watermark: true },
+		]) {
+			expect(
+				estimateDerivedPrice({ toapis: feed }, row, { ...body, ...options }, expiry - 1),
+			).toMatchObject({
+				status: "unknown",
+				reason: "token-usage-unknown",
+				maxAttempts: 1,
+				advertisedUnitRate: {
+					unit: "million-total-tokens",
+					usd,
+					sourceDate: feed.observedAt,
+					source: {
+						url: "https://toapis.com/model-guide/seedance-2-mini",
+						scope: "public-advertised",
+						region: "global-site",
+					},
+					expiresAt: new Date(expiry).toISOString(),
+				},
+			});
+		}
+		const scalars = { ...body, seed: 0, watermark: false };
+		expect(estimateDerivedPrice({ toapis: feed }, row, scalars, expiry)).toEqual({
+			status: "unknown",
+			reason: "expired-feed",
+			maxAttempts: 1,
+		});
+		expect(estimateDerivedPrice({}, row, scalars, expiry - 1)).toEqual({
+			status: "unknown",
+			reason: "missing-feed",
+			maxAttempts: 1,
+		});
+	}
+});
+
+test("scalar pricing requires typed values and the exact Mini generation without media", () => {
+	const model = "seedance-2-mini";
+	const input: PriceInput = {
+		provider: "toapis",
+		model,
+		operation: "generate",
+		sourceCount: 0,
+		sourceKinds: [],
+		options: { resolution: "720p", seed: 0, watermark: false },
+		count: 1,
+		retryLimit: 0,
+	};
+	const time = Date.parse(bundled.observedAt) + 1000;
+	const unsupported = { status: "unknown", reason: "unsupported-input", maxAttempts: 1 } as const;
+	for (const overrides of [
+		{ seed: -2 },
+		{ seed: 4294967296 },
+		{ seed: 1.5 },
+		{ seed: "0" },
+		{ seed: "" },
+		{ seed: null },
+		{ watermark: "false" },
+		{ watermark: 0 },
+		{ watermark: "" },
+		{ watermark: null },
+		{ tools: [{ type: "web_search" }] },
+	]) {
+		expect(
+			estimatePrice(bundled, { ...input, options: { ...input.options, ...overrides } }, time),
+		).toEqual(unsupported);
+	}
+	for (const media of [
+		{ operation: "animate", sourceCount: 1, sourceKinds: ["image"] },
+		{ operation: "interpolate", sourceCount: 2, sourceKinds: ["image", "image"] },
+		{ sourceCount: 1, sourceKinds: ["image"] },
+		{ sourceCount: 1, sourceKinds: ["video"] },
+	] as const) {
+		expect(estimatePrice(bundled, { ...input, ...media }, time)).toEqual(unsupported);
+	}
+	expect(estimatePrice(bundled, { ...input, model: "seedance-2-5" }, time)).toEqual(unsupported);
+	expect(estimatePrice(bundled, { ...input, model: "seedance-2-mini-global" }, time)).toMatchObject(
+		{
+			reason: "unsupported-model",
+		},
+	);
+	expect(estimatePrice(bundled, input, time)).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+		advertisedUnitRate: { usd: "1.88806" },
+	});
+});
+
 test("Mini frame quotes use the no-video rate only for their exact image roles", () => {
 	const model = "seedance-2-mini";
 	const row: PricedRow = {

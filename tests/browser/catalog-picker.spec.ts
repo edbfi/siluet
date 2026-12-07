@@ -280,7 +280,7 @@ async function openEdit(page: Page, origin: string) {
 		review,
 		inspect: review.getByRole("button", { name: "Review request", exact: true }),
 		queue: review.getByRole("button", { name: "Queue 1 request" }),
-		consent: review.getByRole("checkbox", { name: /unknown total cost/ }),
+		consent: review.getByRole("checkbox", { name: /unknown cost of the upload/ }),
 	};
 }
 

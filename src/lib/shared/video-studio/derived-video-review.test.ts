@@ -9,14 +9,28 @@ const key = {
 	route: "POST /v1/videos/generations",
 } as const;
 
+test.each([
+	"text-to-video",
+	"first-frame-to-video",
+	"first-and-last-frame-to-video",
+	"image-reference-to-video",
+	"video-reference-to-video",
+] as const)("Mini %s Review omits provider privacy terms", (operation) => {
+	const row = toapisVideoQueueRowFor({ ...key, operation });
+	assert.ok(row);
+	const wording = derivedVideoWording(row, { resolution: "720p", aspect_ratio: "16:9" });
+	expect(JSON.stringify(wording)).not.toMatch(
+		/retention|upstream processors|fetched copies|API call logs|sharing the complete/,
+	);
+	expect(wording.save).toContain("Gallery saves");
+});
+
 test.each(["480p", "720p"])(
 	"Mini frame Review binds provider and Gallery limits at %s",
 	(resolution) => {
 		const frame = toapisVideoQueueRowFor({ ...key, operation: "first-frame-to-video" });
 		assert.ok(frame);
 		const wording = derivedVideoWording(frame, { resolution, aspect_ratio: "16:9" });
-		expect(wording.routing).toContain("each complete frame URL, including signed queries");
-		expect(wording.routing).toContain("Signed links can expire while fetched copies persist");
 		expect(wording.routing).toContain("20 minutes per round");
 		expect(wording.routing).toContain("no video generation fee");
 		expect(wording.routing).toContain("refund only when billing confirms it");
@@ -39,7 +53,7 @@ test("Mini text Review keeps the text-only routing and Save disclosures", () => 
 	assert.ok(mini);
 	const wording = derivedVideoWording(mini);
 	expect(wording.routing).toBe(
-		"The prompt is sent to ToAPIs for one potentially billable submission. ToAPIs may send it to upstream processors and keeps API call logs for 90 days by default. Generated video results are documented for 30 days, but original links may fail sooner. Fallback availability and price are unknown.",
+		"Fallback may be available on eligible accounts and regions. Its availability and price are unknown.",
 	);
 	expect(wording.framing).toBeNull();
 	expect(wording.save).toContain("up to 15 seconds");
@@ -72,12 +86,10 @@ test.each([
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
 		date: "2026-12-06",
 	});
-	expect(wording.routing).toContain("signed");
 	expect(wording.routing).toContain("refund only when billing confirms it");
 	expect(wording.references?.join(" ")).toContain(formats);
 	expect(wording.framing).toContain("1,280 × 720");
 	expect(wording.framing).toContain("1,920 px per edge and 2,073,600 total pixels");
-	expect(wording.acceptance).toContain("I accept the unknown charge");
 	expect(wording.save).toContain("plus 1 second for container rounding");
 });
 
@@ -98,19 +110,7 @@ test.each([1, 2, 3])("Mini Review binds video terms for %i submitted references"
 	expect(disclosures).toContain("at most 15 seconds of combined reference duration");
 	expect(disclosures).toContain("does not enforce this recommendation");
 	expect(disclosures).toContain("Generate audio requests synced output audio.");
-	expect(wording.routing).toContain(
-		total === 1
-			? "the complete video reference URL, including its signed query"
-			: "each complete video reference URL, including signed queries",
-	);
-	expect(wording.routing).toContain(
-		total === 1 ? "its soundtrack and metadata" : "their soundtracks and metadata",
-	);
-	expect(wording.acceptance).toBe(
-		total === 1
-			? "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
-			: "I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.",
-	);
+	expect(wording.price).toContain("reference contribution and total charge are unknown");
 	const order =
 		"Siluet sends the links in the displayed order. ToAPIs does not specify how the model numbers them.";
 	if (total === 1) expect(disclosures).not.toContain(order);
@@ -122,4 +122,17 @@ test.each([1, 2, 3])("Mini Review binds video terms for %i submitted references"
 	expect(JSON.stringify(wording)).not.toContain("private.mov");
 	expect(JSON.stringify(wording)).not.toContain("signature=secret");
 	expect(JSON.stringify(wording)).not.toContain("#marker");
+});
+
+test("Mini text scalar Review binds exact representative evidence and conditional disclosures", () => {
+	const mini = toapisVideoQueueRowFor({ ...key, operation: "text-to-video" });
+	assert.ok(mini);
+	const unset = derivedVideoWording(mini, {});
+	expect(unset.samePath).toContain("optional seed and watermark on text-to-video");
+	expect(unset.scalarOptions?.join(" ")).toContain("Seed unset");
+	expect(unset.scalarOptions?.join(" ")).toContain("Watermark unset");
+	const chosen = derivedVideoWording(mini, { seed: -1, watermark: false });
+	expect(chosen.scalarOptions?.join(" ")).toContain("Seed -1 selected");
+	expect(chosen.scalarOptions?.join(" ")).toContain("no special meaning");
+	expect(chosen.scalarOptions?.join(" ")).not.toContain("watermark style");
 });

@@ -2,8 +2,11 @@
 // admission"): each passed the seven D2 fixtures and a built-app journey for the classes it
 // qualifies. Unlike released operations, they keep no hand-written descriptor; their composer
 // and request come from their queue row.
+import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
+
+import { miniTextKey } from "./toapis-video-rows";
 
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
@@ -14,6 +17,19 @@ export type DerivedVerifiedOperation = {
 };
 
 export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
+	{
+		key: briaWebpKey,
+		classes: [localWebpClass],
+		profile: "bria-local-webp",
+		evidence: { d4: "closed-absent", closedBy: "both" },
+	},
+	{
+		// Optional seed and watermark on standard Mini text-to-video (G11a).
+		key: miniTextKey,
+		classes: ["integer", "boolean"],
+		profile: "toapis-mini-text-scalars",
+		evidence: { d4: "declared" },
+	},
 	{
 		key: {
 			provider: "toapis",

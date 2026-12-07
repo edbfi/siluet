@@ -163,6 +163,42 @@ test("every video job uses the video window, retry gate and expiry wording", () 
 	);
 });
 
+test("legacy video terms identify the job without exposing their wording or changing its quote", () => {
+	const legacyNotice = "Anyone with the uploaded link may access the image.";
+	const quote = {
+		status: "known",
+		unit: "poyo_credit",
+		perRequest: "17",
+		batch: "17",
+		maxAttempts: 1,
+		sourceDate: "2026-10-01",
+		revision: "historic",
+		expiresAt: "2026-10-31",
+	};
+	const billing = { status: "reported", credits: "13" };
+	const job = summarizeJob(
+		{
+			...h3,
+			video_terms: JSON.stringify([legacyNotice]),
+			quote: JSON.stringify(quote),
+			billing: JSON.stringify(billing),
+			expires_at: now + 60_000,
+			save_hold: "failed",
+		},
+		true,
+		now,
+	);
+	expect(job).toMatchObject({
+		video: true,
+		quote,
+		billing,
+		expiresAt: now + 60_000,
+		library: "failed",
+		retryable: true,
+	});
+	expect(JSON.stringify(job)).not.toContain(legacyNotice);
+});
+
 const image = {
 	...h3,
 	id: "image",
@@ -315,7 +351,7 @@ const fileJob = (overrides: Partial<ImageJob>): ImageJob => ({
 	...overrides,
 });
 
-test("a file job reports each file slot, its stop and the hosted-copy warning", () => {
+test("a file job reports each file slot and its stop", () => {
 	const job = summarizeJob(
 		fileJob({ file_stop: "duplicate", file_stop_slot: 1, file_other_slot: 2 }),
 		false,
@@ -332,7 +368,6 @@ test("a file job reports each file slot, its stop and the hosted-copy warning", 
 			{ position: 1, outcome: "stored", label: "reference 1" },
 			{ position: 3, outcome: "unsent", label: "reference 3" },
 		],
-		hosted: true,
 	});
 	expect(job.message).toBe(
 		"The upload for reference 1 returned the same link as reference 2, so the edit was not sent.",
@@ -344,7 +379,7 @@ test("a file job reports each file slot, its stop and the hosted-copy warning", 
 		null,
 		[{ position: 1, outcome: "unsent" }],
 	);
-	expect(unsent.file?.hosted).toBeFalse();
+	expect(unsent.file?.slots).toEqual([{ position: 1, outcome: "unsent", label: "reference 1" }]);
 	expect(unsent.message).toBe(
 		"Reference 1 changed on this computer after Review, so nothing more was sent.",
 	);
@@ -358,7 +393,24 @@ test("a file job reports each file slot, its stop and the hosted-copy warning", 
 			{ position: 2, outcome: "unknown" },
 		],
 	);
-	expect(unknown.file?.hosted).toBeTrue();
+	expect(unknown.file?.slots).toEqual([
+		{ position: 1, outcome: "stored", label: "reference 1" },
+		{ position: 2, outcome: "unknown", label: "reference 2" },
+	]);
+	expect(unknown.message).toBeNull();
+	expect(unknown.wallet).toEqual({ status: "unavailable", reason: "uncertain" });
+});
+
+test("an uncertain model submission still warns about credits and provider history", () => {
+	const summary = summarizeJob(
+		fileJob({ file_phase: "edit-unknown", state: "unknown" }),
+		true,
+		now,
+	);
+	expect(summary.message).toBe(
+		"This attempt may still cost credits. Check provider history before authorizing another request.",
+	);
+	expect(summary.wallet).toEqual({ status: "unavailable", reason: "uncertain" });
 });
 
 test("a second-role job names each slot by role, and a contract it cannot read names positions", () => {
@@ -390,7 +442,6 @@ test("a second-role job names each slot by role, and a contract it cannot read n
 			{ position: 1, outcome: "stored", label: "source image" },
 			{ position: 3, outcome: "unsent", label: "reference image 2" },
 		],
-		hosted: true,
 	});
 	expect(roles.message).toBe(
 		"The upload for reference image 2 returned the same link as the source image, so the edit was not sent.",
@@ -630,7 +681,6 @@ test("a local-frame video job names its frames by role and says video (G8c)", ()
 			{ position: 1, outcome: "stored", label: "starting frame" },
 			{ position: 2, outcome: "unusable", label: "ending frame" },
 		],
-		hosted: true,
 	});
 	expect(two.message).toBe("The upload for the ending frame returned a link the video cannot use.");
 	expect(

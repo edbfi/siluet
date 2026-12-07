@@ -329,8 +329,7 @@ const reserve = $derived(reviewReserve(quote, catalogRow?.price));
 const wording = $derived(bound && (current?.wording ?? bound));
 const disclosure = $derived.by(() => {
 	if (wording) {
-		// A derived edit adds what Queue sends and who fetches it: a file Review's own upload
-		// disclosure once it is bound, otherwise the edit disclosure.
+		// A derived edit shows its signed upload instructions for files and link requirements for URLs.
 		const edit = current?.editDisclosure ?? wording.edit?.disclosure ?? [];
 		const lines = [...wording.d4, ...edit];
 		return lines.length ? lines : undefined;
@@ -375,8 +374,26 @@ async function checkAgain() {
 	}
 }
 const fileWord = $derived(localCopies?.cleaned === false ? "file" : "cleaned copy");
-// One upload per file and one edit, each potentially billable.
-const fileRequests = $derived(request?.files ? request.files.length + 1 : 0);
+const uploadCount = $derived(request?.files?.length ?? 0);
+const uploadLabel = $derived(uploadCount === 1 ? "upload" : "uploads");
+const costAcceptance = $derived.by(() => {
+	if (!current) return "";
+	if (current.files?.length && selectedProvider === "toapis") {
+		const uploadCost = `I accept the unknown cost of the ${uploadLabel}`;
+		if (catalogRow)
+			return current.quote.status === "unknown" ? `${uploadCost} and edit.` : `${uploadCost}.`;
+		return current.quote.status === "unknown"
+			? `${uploadCost} and the unknown edit charge on the standard route or a fallback.`
+			: `${uploadCost} and any unknown fallback edit charge.`;
+	}
+	if (count > 1 || retryLimit > 0)
+		return "I accept unknown costs for this batch, including authorized retries and any applicable fallback.";
+	if (catalogRow || selectedProvider !== "toapis")
+		return "I accept the unknown cost of this request.";
+	return current.quote.status === "known"
+		? "I accept the unknown cost if ToAPIs uses a fallback."
+		: "I accept the unknown cost on the standard route or a fallback.";
+});
 // The redacted preview body, with each file position naming its hosted upload instead.
 const outgoingBody = $derived(
 	hostedPreview(
@@ -971,13 +988,12 @@ $effect(() => {
 						{#if wording?.tier}
 							<p data-studio-billed-tier>{wording.tier}</p>
 						{/if}
-						{#if request?.files && catalogRow && (!quote || quote.status === "unknown")}
-							<!-- A derived edit without a quote has no estimate to cover it. -->
-							<p>{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown.</p>
-						{:else if request?.files}
+						{#if uploadCount && selectedProvider === "toapis"}
 							<p>
-								{fileCount === 1 ? "Upload cost" : "Upload costs"} unknown. The estimate below
-								covers the edit.
+								{uploadCount === 1 ? "Upload cost" : "Upload costs"} unknown.
+								{#if quote && quote.status !== "unknown"}
+									The estimate below covers the edit.
+								{/if}
 							</p>
 						{/if}
 						{#if !catalogRow && selectedProvider === "toapis"}
@@ -1118,7 +1134,6 @@ $effect(() => {
 								Multipart file · {neutralFilename(stage.mime)} · {stage.mime} ·
 								{stage.size.toLocaleString("en-US")} bytes (limit
 								{referenceFileByteLimit(provider, catalogRow?.references).toLocaleString("en-US")})
-								· default storage path and purpose
 							</p>
 						{/each}
 						<p>Edit</p>
@@ -1168,17 +1183,7 @@ $effect(() => {
 				onchange={(event) =>
 					(acceptedToken = event.currentTarget.checked ? (current?.token ?? null) : null)}
 			>
-			{current.files?.length
-				? current.files.length === 1
-					? "I accept the unknown total cost of the upload and edit, the provider access and retention terms above, and that the uploaded copy may stay accessible even if the edit never runs."
-					: "I accept the unknown total cost of the uploads and edit, the provider access and retention terms above, and that uploaded copies may stay accessible even if the edit never runs."
-				: count > 1 || retryLimit > 0
-					? "I accept unknown costs for this batch, including authorized retries and any applicable fallback."
-					: catalogRow || selectedProvider !== "toapis"
-						? "I accept the unknown cost of this request."
-						: current.quote.status === "known"
-							? "I accept the unknown cost if ToAPIs uses a fallback."
-							: "I accept the unknown cost on the standard route or a fallback."}
+			{costAcceptance}
 		</label>
 	{/if}
 	<div class={styles.actions}>
@@ -1220,15 +1225,20 @@ $effect(() => {
 					Retry
 				</button>
 				<p id={`${headingId}-retry`} class={styles.exposure}>
-					Retry resends the earlier reviewed request unchanged, whatever this form now shows.
+					Retry sends the same Queue request. If it was already accepted, Retry opens the original
+					job.
 				</p>
 			{/if}
 			<p class={styles.exposure} aria-live="polite">{retryMessage ?? ""}</p>
 		{/if}
 		<p id={`${headingId}-exposure`} class={styles.exposure} aria-live="polite">
-			{#if fileRequests}
-				Up to {fileRequests} potentially billable requests: {fileCount}
-				{fileCount === 1 ? "upload" : "uploads"} and one edit.
+			{#if uploadCount}
+				{#if selectedProvider === "toapis"}
+					Up to {uploadCount + 1} potentially billable requests: {uploadCount}
+					{uploadLabel} and one edit.
+				{:else}
+					{uploadCount} {uploadLabel}, then one potentially billable edit.
+				{/if}
 			{:else}
 				Up to {maxAttempts} potentially billable {maxAttempts === 1 ? "submission" : "submissions"}.
 			{/if}

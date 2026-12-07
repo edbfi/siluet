@@ -57,8 +57,8 @@ export const h3Max = {
 	},
 	d4Field: "enable_safety_checker",
 	disclosures: [
-		"One potentially billable submission sends your prompt to Poyo.ai. Your balance check confirms account access. H3 Max access for this key is unverified.",
-		"Poyo may charge a different amount from the public estimate. Save promptly. Content is available for three days after creation and a file link can expire after 24 hours.",
+		"Your balance check confirms account access. H3 Max access for this key is unverified.",
+		"Poyo may charge a different amount from the public estimate.",
 	],
 	save,
 	rateKey: "h3-max",

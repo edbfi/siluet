@@ -531,6 +531,10 @@ describe("derived file edits", () => {
 				if (!("token" in review)) throw new Error("Expected a file Review");
 				if (model === "doubao-seedream-5-0-pro") expect(review.quote.status).toBe("known");
 				expect(review.requiresConsent).toBe(true);
+				expect(review.editDisclosure.join(" ")).toMatch(
+					/Upload (price and )?settlement time (?:is|are) unknown/,
+				);
+				expect(review.editDisclosure.join(" ")).not.toMatch(/retention|anyone with/i);
 				const submit = {
 					...request,
 					draft: { ...draft, references: [{ kind: "file", stage: review.files[0].stage }] },
@@ -663,7 +667,7 @@ describe("derived file edits", () => {
 		}
 	});
 
-	test("Review binds the order, limit and unknown upload price, and refuses a slot past the maximum", async () => {
+	test("Review binds the order, limit and unknown edit price, and refuses a slot past the maximum", async () => {
 		const h = await harness();
 		try {
 			const stage = await h.staged(1);
@@ -673,10 +677,7 @@ describe("derived file edits", () => {
 			expect(review.requiresConsent).toBe(true);
 			expect(review.quote).toMatchObject({ status: "unknown" });
 			expect("wording" in review && review.wording).toEqual(derivedWording(wan));
-			expect(review.editDisclosure.at(-1)).toBe(
-				"The edit and upload prices are unknown. Settlement time is unknown. Starting again can create another copy and incur charges.",
-			);
-			expect(review.editDisclosure.join(" ")).not.toContain("edit estimate");
+			expect(review.editDisclosure.join(" ")).not.toMatch(/upload price|retention/i);
 			const five = [stage, remote, `${remote}?2`, `${remote}?3`, `${remote}?4`];
 			expect(await h.api.review(h.scope, parse(body(wan, five)))).toEqual({ error: "invalid" });
 			expect(h.uploads).toEqual([]);

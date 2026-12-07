@@ -179,9 +179,13 @@ export const repeatMessage = (
 export const publicReferenceUrlError =
 	"Enter a public HTTP or HTTPS URL without a username or password.";
 
-const isStageable = ({ type, name }: File) => {
+const isStageable = ({ type, name }: File, webp: boolean) => {
 	const generic = !type || type === "application/octet-stream";
-	return /^image\/(jpeg|png)$/i.test(type) || (generic && /\.(jpe?g|png)$/i.test(name));
+	return (
+		/^image\/(jpeg|png)$/i.test(type) ||
+		(generic && /\.(jpe?g|png)$/i.test(name)) ||
+		(webp && (/^image\/webp$/i.test(type) || (generic && /\.webp$/i.test(name))))
+	);
 };
 
 /**
@@ -191,11 +195,12 @@ const isStageable = ({ type, name }: File) => {
  */
 export function stageableReferences(
 	references: readonly SeedreamReference[],
+	webp = false,
 ): { position: number; file: File }[] | null {
 	const files = references.flatMap((reference, index) =>
 		reference.kind === "file" ? [{ position: index + 1, file: reference.file }] : [],
 	);
-	return files.length && files.every(({ file }) => isStageable(file)) ? files : null;
+	return files.length && files.every(({ file }) => isStageable(file, webp)) ? files : null;
 }
 
 /**

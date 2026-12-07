@@ -5,7 +5,7 @@
 export type ImageTransform = "none" | "reencoded-rotation" | "original";
 export type StageProfile =
 	| { mime: "image/jpeg"; transform: ImageTransform }
-	| { mime: "image/png"; transform: "none" | "original" };
+	| { mime: "image/png" | "image/webp"; transform: "none" | "original" };
 export type MediaDescriptor<P extends StageProfile = StageProfile> = P & {
 	draft: string;
 	handle: string;
@@ -39,7 +39,8 @@ export function parseStageDescriptor(value: unknown): MediaDescriptor | null {
 		mime === "image/jpeg" &&
 		(transform === "none" || transform === "reencoded-rotation" || transform === "original")
 			? { mime, transform }
-			: mime === "image/png" && (transform === "none" || transform === "original")
+			: (mime === "image/png" || mime === "image/webp") &&
+					(transform === "none" || transform === "original")
 				? { mime, transform }
 				: null;
 	if (

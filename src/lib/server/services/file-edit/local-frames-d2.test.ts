@@ -211,7 +211,7 @@ async function queueOnce() {
 	const click = parsed(
 		request(
 			reviewed.files.map(({ stage }) => stage),
-			{ token: reviewed.token, acceptUnknown: true },
+			{ token: reviewed.token, acceptUnknown: true, acceptTerms: true },
 		),
 		"submit",
 	);
@@ -333,7 +333,7 @@ describe.each(["first-frame-to-video", "first-and-last-frame-to-video"] as const
 			const click = parsed(
 				request(
 					reviewed.files.map(({ stage }) => stage),
-					{ token: reviewed.token, acceptUnknown: true },
+					{ token: reviewed.token, acceptUnknown: true, acceptTerms: true },
 				),
 				"submit",
 			);
@@ -444,7 +444,7 @@ async function queueOnceWithoutWaiting() {
 	const click = parsed(
 		request(
 			reviewed.files.map(({ stage }) => stage),
-			{ token: reviewed.token, acceptUnknown: true },
+			{ token: reviewed.token, acceptUnknown: true, acceptTerms: true },
 		),
 		"submit",
 	);

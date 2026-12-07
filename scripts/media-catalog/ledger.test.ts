@@ -19,6 +19,7 @@ import {
 	seedanceOperation,
 	seedanceOperations,
 } from "../../src/lib/shared/media-catalog/registry";
+import { assignment, p3 } from "./assignment";
 import { catalogCoverage, expandKeys, primaryRoute } from "./coverage";
 
 const { poyo, toapis } = ledger.providers;
@@ -215,6 +216,28 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	expect(keys.size).toBe(provider === "poyo" ? 333 : 336);
 });
 
+test("G11c assigns only standard Mini's exact multimodal key without promoting it", () => {
+	const key = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "multimodal-reference-to-video",
+	} as const;
+	const multimodal = expandKeys().filter((entry) => entry.operation === key.operation);
+	expect(multimodal.filter((entry) => assignment(entry) === "G11c")).toEqual([
+		{ ...key, verified: false },
+	]);
+	expect(
+		multimodal.filter((entry) => assignment(entry) === p3("video or audio references")),
+	).toHaveLength(multimodal.length - 1);
+	expect(assignment({ ...key, model: "seedance-2-mini-global" })).toBe(
+		p3("video or audio references"),
+	);
+	expect(assignment({ ...key, route: "POST /v1/videos" })).toBe(
+		p3("ToAPIs /v1/videos envelope, remix and extend"),
+	);
+});
+
 test.each(providers)(
 	"%s reconciles its shipped media operations and partial option coverage",
 	(provider) => {
@@ -227,8 +250,8 @@ test.each(providers)(
 				// disclosure (G7).
 				expect(row.d4).toBe(
 					provider === "poyo" &&
-						["mai-image-2.7", "minimax-h3-image", "ideogram-v4.6-edit"].some((id) =>
-							row.ids.includes(id),
+						["mai-image-2.7", "minimax-h3-image", "ideogram-v4.6-edit", "bria-rmbg-3.0"].some(
+							(id) => row.ids.includes(id),
 						)
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video") ||
@@ -272,10 +295,10 @@ test.each(providers)(
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
 			// verified for image references.
-			review: provider === "poyo" ? 14 : 10,
-			queue: provider === "poyo" ? 14 : 10,
-			partialOptions: provider === "poyo" ? 14 : 10,
-			addedSinceBaseline: provider === "poyo" ? 12 : 8,
+			review: provider === "poyo" ? 15 : 11,
+			queue: provider === "poyo" ? 15 : 11,
+			partialOptions: provider === "poyo" ? 15 : 11,
+			addedSinceBaseline: provider === "poyo" ? 13 : 9,
 		});
 	},
 );

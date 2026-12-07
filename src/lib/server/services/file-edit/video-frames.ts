@@ -68,6 +68,8 @@ export type DerivedVideoFileRequest = {
 	readonly uploads: FrameUpload[];
 	readonly input: { readonly provider: "poyo"; readonly model: string };
 	readonly acceptUnknown: boolean;
+	/** Gallery Save acceptance. A pre-amendment Queue body omits it. */
+	readonly acceptTerms?: true;
 	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
 };
@@ -115,6 +117,9 @@ export function parseVideoFrameFiles(
 	value: Record<string, unknown>,
 	action: "review" | "submit",
 ): DerivedVideoFileRequest | null {
+	const { acceptTerms, ...request } = value;
+	const hasAcceptance = Object.hasOwn(value, "acceptTerms");
+	if (hasAcceptance && (action !== "submit" || acceptTerms !== true)) return null;
 	const key = value.operationKey;
 	const draft = value.draft;
 	if (!isRecord(key) || typeof key.operation !== "string" || !isFrameOperation(key.operation))
@@ -130,8 +135,8 @@ export function parseVideoFrameFiles(
 			frame.kind === "file" &&
 			Object.keys(frame).sort().join() === "kind,stage"
 		) {
-			const stage = parseStageDescriptor(frame.stage) as StageDescriptor | null;
-			if (!stage) return null;
+			const stage = parseStageDescriptor(frame.stage);
+			if (!stage || stage.mime === "image/webp") return null;
 			slots.push({ kind: "file", stage });
 		} else return null;
 	}
@@ -142,7 +147,7 @@ export function parseVideoFrameFiles(
 	// G8's shape check reads every slot as a string: a file stands as its numbered placeholder.
 	const shaped = parseDerivedVideoRequest(
 		{
-			...value,
+			...request,
 			draft: {
 				...draft,
 				frames: slots.map((slot, index) =>
@@ -169,6 +174,7 @@ export function parseVideoFrameFiles(
 		uploads: frameUploads(files, handles),
 		input: { provider: "poyo", model: shaped.key.model },
 		acceptUnknown: shaped.acceptUnknown,
+		...(hasAcceptance && { acceptTerms: true as const }),
 		acknowledgeD4: shaped.acknowledgeD4,
 		token: shaped.token,
 	};

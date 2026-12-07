@@ -5,6 +5,9 @@
 
 export const labelFrameLimits = { edge: 1920, area: 2_073_600 } as const;
 
+/** Total MP4 bytes accepted by Gallery and stated in Review. */
+export const videoByteLimit = 64 * 1024 * 1024;
+
 export type Frame = { readonly width: number; readonly height: number };
 
 /** Whether a frame fits `labelFrameLimits`, inclusive. */

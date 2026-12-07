@@ -4,7 +4,6 @@ export const videoRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as cons
 /** The tiers ToAPIs Seedance offers; the default is the largest (G16). */
 export const seedanceResolutions = ["480p", "720p"] as const;
 export const videoDisclosures = [
-	"The prompt is sent to ToAPIs for one potentially billable submission.",
 	"The total charge is unknown. Fallback may be available on eligible accounts and regions. Its route and price are unknown.",
 ];
 export const videoDefaults = {

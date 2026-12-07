@@ -14,8 +14,7 @@ export const toapisVideoOptions: readonly VerifiedOptions[] = rows.map((row) => 
 }));
 
 /**
- * The options documented for standard Seedance 2 Mini text-to-video which the first composer
- * withholds. Keep these beside the options generated from the exact server descriptor.
+ * Standard Seedance 2 Mini's documented options and held values, beside the exact Queue rows.
  * https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
  */
 const adaptive = {
@@ -25,7 +24,15 @@ const adaptive = {
 	question: 11,
 } as const;
 
-const sharedOmissions: DerivedOption[] = [
+const autoDuration = {
+	values: "-1, 0",
+	state: "unknown",
+	reason: "the sources disagree on Mini Auto support and give no actual output duration bound",
+	question: 11,
+} as const;
+
+// Keep these obligations independent of the composer so a missing control stays visible.
+const sharedOptions: DerivedOption[] = [
 	{
 		field: "return_last_frame",
 		kind: "enum",
@@ -70,30 +77,33 @@ const likenessGroup: DerivedOption = {
 
 export function toapisVideoCoverageRows(): DerivedRow[] {
 	return rows.map((row) => {
-		const options = row.fields.map(
-			(field): DerivedOption => ({
-				field: field.wire,
-				kind: field.kind,
-				domain:
-					field.wire === "duration" && field.min !== undefined && field.max !== undefined
-						? {
-								values: [
-									-1,
-									0,
-									...Array.from(
-										{ length: field.max - field.min + 1 },
-										(_, index) => Number(field.min) + index,
-									),
-								],
-							}
-						: { values: [...(field.values ?? [false, true])] },
-				default: {
-					state: "resolved",
-					value: field.wire === "aspect_ratio" ? "adaptive" : (field.preselect ?? null),
-				},
-				...(field.wire === "aspect_ratio" && { unlisted: adaptive }),
-			}),
-		);
+		const text = row.key.operation === "text-to-video";
+		const options = row.fields
+			.filter(({ wire }) => !sharedOptions.some(({ field }) => field === wire))
+			.map(
+				(field): DerivedOption => ({
+					field: field.wire,
+					kind: field.kind,
+					domain:
+						field.wire === "duration" && field.min !== undefined && field.max !== undefined
+							? {
+									values: [
+										...(text ? [] : [-1, 0]),
+										...Array.from(
+											{ length: field.max - field.min + 1 },
+											(_, index) => Number(field.min) + index,
+										),
+									],
+								}
+							: { values: [...(field.values ?? [false, true])] },
+					default: {
+						state: "resolved",
+						value: field.wire === "aspect_ratio" ? "adaptive" : (field.preselect ?? null),
+					},
+					...(field.wire === "aspect_ratio" && { unlisted: adaptive }),
+					...(field.wire === "duration" && text && { unlisted: autoDuration }),
+				}),
+			);
 		return {
 			model: row.key.model,
 			media: "video",
@@ -122,8 +132,8 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 					},
 				},
 				...options,
-				...sharedOmissions,
-				row.key.operation === "text-to-video" ? textTools : likenessGroup,
+				...sharedOptions,
+				text ? textTools : likenessGroup,
 				...(row.references
 					? [
 							{

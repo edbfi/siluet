@@ -2,7 +2,6 @@ import { readFile, rm } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
 import { openInstallation } from "../../src/lib/server/db/installation";
-import { keyframeAcceptance } from "../../src/lib/shared/video-studio/keyframes";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
 import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
 import { writeReviewPricing } from "../fixtures/review-pricing";
@@ -43,8 +42,7 @@ const threeVideoReferences = [
 ] as const;
 const singleVideoHint = "Refer to the video as video 1 in your prompt.";
 const multipleVideoHint = "The ToAPIs guide gives ‘video 1’ as a prompt example.";
-const multipleVideoAcceptance =
-	"I accept the unknown charge, sharing the complete video reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits.";
+const priceAcceptance = "I accept the unknown price and Gallery Save limitations.";
 const videoUrlError =
 	"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.";
 const modes = [
@@ -68,7 +66,8 @@ const modes = [
 ] as const;
 
 const multiVideoMode = { ...modes[4], references: threeVideoReferences } as const;
-type Mode = (typeof modes)[number] | typeof multiVideoMode;
+const scalarTextMode = { ...modes[0], scalars: { seed: 0, watermark: false } } as const;
+type Mode = (typeof modes)[number] | typeof multiVideoMode | typeof scalarTextMode;
 
 async function reviewRequest(page: Page) {
 	const reviewing = page.waitForResponse(
@@ -78,6 +77,70 @@ async function reviewRequest(page: Page) {
 	const review = await reviewing;
 	expect(review.ok()).toBe(true);
 	return review;
+}
+
+async function enterTextScalars(page: Page) {
+	const seed = page.getByRole("textbox", { name: "Seed (optional)", exact: true });
+	const watermark = page.getByRole("combobox", { name: "Watermark", exact: true });
+	const reviewButton = page.getByRole("button", { name: "Review request" });
+	const reviewPanel = page.getByRole("region", { name: "Review", exact: true });
+	const queue = page.getByRole("button", { name: "Queue 1 request" });
+	const consent = reviewPanel.getByRole("checkbox", {
+		name: priceAcceptance,
+		exact: true,
+	});
+	await expect(seed).toHaveAttribute("inputmode", "text");
+	await expect(seed).toHaveValue("");
+	await expect(watermark).toHaveValue("unset");
+	await expect(watermark.getByRole("option")).toHaveText(["Leave unset", "On", "Off"]);
+	await expect(page.getByLabel("Duration (seconds)")).toHaveValue("10");
+	await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+	await expect(page.getByRole("radio", { name: "16:9", exact: true })).toBeChecked();
+	await expect(page.getByRole("checkbox", { name: "Generate audio" })).toBeChecked();
+	for (const text of ["-2", "4294967296", "0.5"]) {
+		await seed.fill(text);
+		await expect(seed).toHaveAttribute("aria-invalid", "true");
+		await expect(seed).toHaveAccessibleDescription(/whole number seed from -1 to 4,294,967,295/);
+		await expect(reviewButton).toBeDisabled();
+	}
+	await seed.fill("-1");
+	await watermark.selectOption({ label: "On" });
+	const on = await reviewRequest(page);
+	expect(on.request().postDataJSON().draft.options).toMatchObject({ seed: -1, watermark: true });
+	expect((await on.json()).preview).toMatchObject({ seed: -1, watermark: true });
+	await expect(reviewPanel.getByText(/no repeatability guarantee/)).toBeVisible();
+	await expect(reviewPanel.getByText(/no special meaning for seed -1/)).toBeVisible();
+	await expect(reviewPanel.getByText(/does not document the watermark style/)).toBeVisible();
+	await expect(consent).not.toBeChecked();
+	await consent.check();
+	await expect(queue).toBeEnabled();
+
+	await watermark.selectOption({ label: "Off" });
+	await expect(queue).toHaveCount(0);
+	const off = await reviewRequest(page);
+	expect((await off.json()).preview).toMatchObject({ seed: -1, watermark: false });
+	await expect(reviewPanel.getByText(/does not document the watermark style/)).toHaveCount(0);
+	await expect(consent).not.toBeChecked();
+	await consent.check();
+	await expect(queue).toBeEnabled();
+
+	await watermark.selectOption({ label: "Leave unset" });
+	await expect(queue).toHaveCount(0);
+	await seed.fill("");
+	const cleared = await reviewRequest(page);
+	const clearedOptions = cleared.request().postDataJSON().draft.options;
+	const { preview } = await cleared.json();
+	for (const value of [clearedOptions, preview]) {
+		expect(value).not.toHaveProperty("seed");
+		expect(value).not.toHaveProperty("watermark");
+	}
+	await expect(reviewPanel.getByText("Seed unset.", { exact: true })).toBeVisible();
+	await expect(reviewPanel.getByText(/watermark default unspecified/)).toBeVisible();
+	await expect(consent).not.toBeChecked();
+	await consent.check();
+	await seed.fill(String(scalarTextMode.scalars.seed));
+	await expect(queue).toHaveCount(0);
+	await watermark.selectOption(String(scalarTextMode.scalars.watermark));
 }
 
 async function enterThreeVideoReferences(page: Page) {
@@ -112,7 +175,7 @@ async function enterThreeVideoReferences(page: Page) {
 	await expect(page.getByText(singleVideoHint, { exact: true })).toHaveCount(0);
 
 	await reviewRequest(page);
-	const acceptance = page.getByRole("checkbox", { name: multipleVideoAcceptance, exact: true });
+	const acceptance = page.getByRole("checkbox", { name: priceAcceptance, exact: true });
 	await acceptance.check();
 	const queue = page.getByRole("button", { name: "Queue 1 request" });
 	await expect(queue).toBeEnabled();
@@ -137,6 +200,7 @@ function expectPrivate(markers: readonly string[], ...surfaces: string[]) {
 
 async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" = "saved") {
 	const enteredReferences = "references" in mode ? mode.references : [];
+	const scalars = "scalars" in mode ? mode.scalars : undefined;
 	const videoReference = mode.operation === "video-reference-to-video";
 	const multipleVideos = videoReference && enteredReferences.length > 1;
 	const references = multipleVideos
@@ -211,6 +275,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				return_last_frame: false,
 				...(mode.frames.length && { image_with_roles: mode.frames }),
 				...("wire" in mode && { [mode.wire]: references }),
+				...scalars,
 			});
 			return body.client_business_id;
 		},
@@ -357,6 +422,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 				await expect(page.getByText(/Refer to images as image 1/)).toHaveCount(1);
 			}
 		}
+		if (scalars) await enterTextScalars(page);
 		await page.getByLabel("Duration (seconds)").selectOption(String(draft.duration));
 		await page.getByRole("combobox", { name: "Resolution" }).selectOption(draft.resolution);
 		await page.getByRole("radio", { name: draft.aspect_ratio, exact: true }).check();
@@ -365,6 +431,14 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		const review = await reviewRequest(page);
 		const reply = await review.json();
 		const { token, blockers, quote } = reply;
+		if (scalars) {
+			expect(reply.preview).toMatchObject(scalars);
+			await expect(page.getByText(/Seed 0 selected.*no repeatability guarantee/)).toBeVisible();
+			await expect(
+				page.getByText(/no special meaning|watermark default unspecified|watermark style/),
+			).toHaveCount(0);
+			await expect(page.getByText(/H\.264\/AAC MP4.*15 seconds.*1 second/)).toBeVisible();
+		}
 		if (mode.frames.length) {
 			expect(reply.frames).toEqual([
 				`Starting frame · ${frameHost}`,
@@ -423,13 +497,37 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		await expect(page.locator("pre").filter({ hasText: model })).toBeVisible();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeDisabled();
+		if (scalars) {
+			const preview = page.locator("pre").filter({ hasText: model });
+			expect(JSON.parse((await preview.textContent()) ?? "{}")).toMatchObject(scalars);
+			const request = review.request().postDataJSON();
+			const refusals = [
+				{ ...request, acceptUnknown: false },
+				{
+					...request,
+					acceptUnknown: true,
+					draft: {
+						...request.draft,
+						options: { ...request.draft.options, watermark: true },
+					},
+				},
+			];
+			for (const refusal of refusals) {
+				const response = await ownerRequest(page).post(`${origin}/video/queue`, {
+					headers: { origin },
+					data: { ...refusal, token },
+				});
+				expect(response.status()).toBe(400);
+				expect(await response.json()).toEqual({ error: "invalid" });
+			}
+		}
 		expect(submissions()).toHaveLength(0);
 		if (mode.frames.length) {
 			const preview = page.locator("pre").filter({ hasText: model });
 			await expect(preview).toContainText(frameHost);
 			await expect(preview).not.toContainText("private-");
 			await expect(page.getByText("One clip, zero retries, zero uploads")).toBeVisible();
-			await expect(page.getByText(/complete frame URL, including signed queries/)).toBeVisible();
+			await expect(page.getByText(/Asset review can keep the task queued/)).toBeVisible();
 			await expect(page.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 			await expect(page.getByText(/15 seconds.+1 second for container rounding/)).toBeVisible();
 		} else if (references.length) {
@@ -492,20 +590,15 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			expect(submissions()).toHaveLength(0);
 		} else {
 			await expect(
-				page.getByText("The prompt is sent to ToAPIs for one potentially billable submission."),
+				page.getByText("1 potentially billable submission", { exact: true }),
 			).toBeVisible();
 		}
+		await expect(page.getByRole("region", { name: "Review", exact: true })).not.toContainText(
+			/api call logs|retention|upstream processors|fetched copies|sharing the complete/i,
+		);
 		await page
 			.getByRole("checkbox", {
-				name: mode.frames.length
-					? keyframeAcceptance
-					: videoReference
-						? multipleVideos
-							? multipleVideoAcceptance
-							: "I accept the unknown charge, sharing the complete video reference URL with ToAPIs and its upstream processors, and Gallery’s Save limits."
-						: references.length
-							? "I accept the unknown charge, sharing the complete image reference URLs with ToAPIs and its upstream processors, and Gallery’s Save limits."
-							: "I accept the unknown charge, routing terms and Gallery Save limitations.",
+				name: priceAcceptance,
 				exact: true,
 			})
 			.check();
@@ -605,7 +698,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			}
 		}
 		expect(fixture.requests).toHaveLength(providerRequests);
-		if (multipleVideos) await fixture.stop();
+		if (multipleVideos || scalars) await fixture.stop();
 		await page.goto(gallery);
 		await expect(page.getByLabel("Saved video playback")).toBeVisible();
 		const downloading = page.waitForEvent("download");
@@ -633,6 +726,13 @@ for (const mode of modes) {
 		await miniJourney(page, mode);
 	});
 }
+
+test("ToAPIs Seedance 2 Mini queues its reviewed seed and watermark and downloads the saved clip offline", async ({
+	page,
+}) => {
+	test.setTimeout(60_000);
+	await miniJourney(page, scalarTextMode);
+});
 
 test("ToAPIs Seedance 2 Mini queues three reordered video references and reopens its saved clip offline", async ({
 	page,

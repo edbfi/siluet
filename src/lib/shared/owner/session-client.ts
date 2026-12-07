@@ -162,7 +162,12 @@ export function createSessionClient(
 		});
 	async function sign(purpose: KeyPurpose, key: BrowserKey, binding: string) {
 		if (!installation) throw new TypeError("Siluet could not identify this installation.");
-		const challenge = await post("/owner/challenge", { purpose });
+		const requestChallenge = () => post("/owner/challenge", { purpose });
+		const challenge = await requestChallenge().catch((error: unknown) => {
+			// A reset after restart can lose the unsigned nonce request before this tab signs.
+			if (purpose === "resume" && error instanceof TypeError) return requestChallenge();
+			throw error;
+		});
 		if (!challenge.ok) return { challenge };
 		const { nonce } = await challenge.json();
 		const signature = await signWith(key, {

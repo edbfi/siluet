@@ -1,0 +1,32 @@
+import { expect, test } from "bun:test";
+import { renderInventory } from "./coverage";
+
+test("the format inventory separates local and public references with exact operation evidence", () => {
+	const inventory = renderInventory(
+		"<!-- catalog:coverage reference-formats -->\n\n<!-- /catalog:coverage -->",
+	);
+	const lines = inventory.split("\n");
+	const bria = lines.filter((line) => line.includes("`bria-rmbg-3.0`"));
+	expect(bria).toHaveLength(4);
+	expect(bria).toContainEqual(expect.stringMatching(/WebP \| Public URL \| Offered unchecked/));
+	expect(bria).toContainEqual(expect.stringMatching(/GIF \| Local file \| Held/));
+	expect(bria).toContainEqual(
+		expect.stringMatching(/WebP \| Local file \| Offered for still SDR WebP/),
+	);
+	expect(
+		lines.some(
+			(line) => line.includes("`mai-image-2.7`") && line.includes("WebP | Local file | Held"),
+		),
+	).toBe(true);
+	expect(lines.some((line) => line.includes("`text-to-image`"))).toBe(false);
+	expect(
+		lines.some(
+			(line) =>
+				line.includes("`seedance-2`") && line.includes("`reference-to-video` | `image_urls`"),
+		),
+	).toBe(false);
+	expect(
+		lines.some((line) => line.includes("`wan2.6-video-to-video`") && line.includes("`image_urls`")),
+	).toBe(false);
+	expect(renderInventory(inventory)).toBe(inventory);
+});

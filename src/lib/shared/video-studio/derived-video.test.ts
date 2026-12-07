@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { videoQueueRowFor as serverRowFor } from "../../server/providers/poyo/video-queue";
+import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows";
 import type { QueueKey } from "../media-catalog/queue-row";
 import {
 	type VideoComposerRow,
@@ -9,6 +10,7 @@ import {
 import { offersCell } from "./cells";
 import {
 	buildDerivedVideoBody,
+	buildToapisDerivedVideoBody,
 	chooseVideoOption,
 	createDerivedVideoDraft,
 	frameValueLabel,
@@ -190,4 +192,58 @@ test("G16: seedance-2 at 1080p choosing 21:9 moves to the nearest offered tier, 
 	const wide = chooseVideoOption(seedance, start, "aspect_ratio", "21:9");
 	expect(wide.options.resolution).toBe("720p");
 	expect(wide.changes).toEqual([{ wire: "resolution", from: "1080p", to: "720p" }]);
+});
+
+test("Mini text scalars require exact types and preserve omitted request bytes", () => {
+	const row = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!row) throw new Error("Missing Mini row");
+	const base = {
+		...row,
+		fields: row.fields.filter(({ wire }) => wire !== "seed" && wire !== "watermark"),
+	};
+	const selected = {
+		...base,
+		fields: [
+			...base.fields,
+			{ wire: "seed", kind: "integer", min: -1, max: 4_294_967_295, optional: true },
+			{ wire: "watermark", kind: "boolean", optional: true },
+		],
+	} as const;
+	const draft = createDerivedVideoDraft(selected, "A blue clock rotates.");
+	const omitted = validateDerivedVideoDraft(selected, draft);
+	if (!omitted.ok) throw new Error("An omitted seed and watermark must validate");
+	expect(JSON.stringify(buildToapisDerivedVideoBody(selected, omitted.draft))).toBe(
+		JSON.stringify(buildToapisDerivedVideoBody(base, createDerivedVideoDraft(base, draft.prompt))),
+	);
+	for (const seed of [-1, 0, 4_294_967_295]) {
+		for (const watermark of [false, true]) {
+			const checked = validateDerivedVideoDraft(selected, {
+				...draft,
+				options: { ...draft.options, seed, watermark },
+			});
+			if (!checked.ok) throw new Error("Documented scalars must validate");
+			expect(buildToapisDerivedVideoBody(selected, checked.draft)).toMatchObject({
+				seed,
+				watermark,
+			});
+		}
+	}
+	for (const [wire, invalid] of [
+		["seed", ["", "0", null, -2, 4_294_967_296, 1.5, Number.MAX_SAFE_INTEGER + 1]],
+		["watermark", ["", "false", null, 0]],
+		["duration", [-1, 0, null]],
+	] as const) {
+		for (const value of invalid) {
+			const checked = validateDerivedVideoDraft(selected, {
+				...draft,
+				options: { ...draft.options, [wire]: value },
+			});
+			expect(checked).toMatchObject({ ok: false, errors: { [wire]: expect.any(String) } });
+		}
+	}
 });

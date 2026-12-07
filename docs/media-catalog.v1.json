@@ -9,6 +9,18 @@
 		"support": "inventory"
 	},
 	"supportProfiles": {
+		"bria-local-webp": {
+			"addedSinceBaseline": true,
+			"review": "derived Bria background removal with one verified still WebP, closed-absent D4 acknowledgement, and separate acceptance for unknown quotes",
+			"queue": "one staged upload and one reviewed edit with a balance-verified Poyo key, zero retries",
+			"optionCoverage": "partial"
+		},
+		"toapis-mini-text-scalars": {
+			"addedSinceBaseline": true,
+			"review": "optional integer seed and boolean watermark, a no-video-input token rate and Gallery limits",
+			"queue": "one signed text-to-video generation under its business ID, with unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-image-references": {
 			"addedSinceBaseline": true,
 			"review": "one to nine HTTPS image links, their order caveat, token rate and Gallery limits",
@@ -393,6 +405,7 @@
 					"operations": ["image-background-removal"],
 					"contract": "documented",
 					"sources": ["bria-rmbg-3-0"],
+					"support": { "image-background-removal": "bria-local-webp" },
 					"catalogCategory": "image",
 					"d4": "closed-absent"
 				},
@@ -3675,6 +3688,7 @@
 						"multimodal-reference-to-video"
 					],
 					"support": {
+						"text-to-video": "toapis-mini-text-scalars",
 						"image-reference-to-video": "toapis-mini-image-references",
 						"video-reference-to-video": "toapis-mini-video-reference"
 					},

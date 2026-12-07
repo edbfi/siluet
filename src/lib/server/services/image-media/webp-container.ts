@@ -1,5 +1,5 @@
 /**
- * The RIFF walk Gallery runs on a WebP before decoding it (D5, docs/SPEC-catalog-engine.md
+ * The shared RIFF walk for Gallery Save and local WebP preparation (D5, docs/SPEC-catalog-engine.md
  * "Images and still WebP"). Container layout and bitstream headers:
  * https://developers.google.com/speed/webp/docs/riff_container (RFC 9649).
  *
@@ -12,9 +12,9 @@
 export type WebpContainer =
 	| { kind: "incomplete" }
 	| { kind: "refused" }
-	| { kind: "still"; width: number; height: number };
+	| { kind: "still"; width: number; height: number; chunks: Chunk[] };
 
-type Chunk = { type: string; start: number; size: number };
+export type Chunk = { type: string; start: number; size: number };
 
 const flag = { icc: 0x20, alpha: 0x10, exif: 0x08, xmp: 0x04, animation: 0x02 };
 const knownFlags = flag.icc | flag.alpha | flag.exif | flag.xmp;
@@ -44,18 +44,18 @@ function imageHeader(bytes: Buffer, { type, start, size }: Chunk) {
 }
 
 /**
- * One pass over the chunks that keeps only their types in order: at most six, since a still
- * WebP holds no more. Once the declared RIFF body is present, animation chunks, the animation
- * flag and a seventh chunk refuse at once, before any later chunk that overruns; a transfer cut
- * short of its declared size is incomplete before the walk starts.
+ * Walk chunk descriptors in order. Gallery allows up to six chunks, and preparation
+ * allows up to seven to inspect a terminal C2PA chunk. An animation chunk, the animation
+ * flag or any chunk beyond the active limit is refused before checking later boundaries.
+ * A transfer cut before the declared RIFF size stays incomplete.
  */
-function walkChunks(bytes: Buffer) {
+function walkChunks(bytes: Buffer, maxChunks: number) {
 	if (bytes.length < 12) return incomplete;
 	const riffSize = bytes.readUInt32LE(4);
 	if (riffSize < 4) return refused;
 	const end = riffSize + 8;
 	if (end > bytes.length) return incomplete;
-	const types: string[] = [];
+	const chunks: Chunk[] = [];
 	let image: Chunk | undefined;
 	let vp8x: Chunk | undefined;
 	let padded = true;
@@ -64,44 +64,52 @@ function walkChunks(bytes: Buffer) {
 		if (offset + 8 > end) return refused;
 		const type = bytes.toString("latin1", offset, offset + 4);
 		const size = bytes.readUInt32LE(offset + 4);
-		if (type === "ANIM" || type === "ANMF" || types.length === stillChunks) return refused;
+		if (type === "ANIM" || type === "ANMF" || chunks.length === maxChunks) return refused;
 		const start = offset + 8;
 		if (start + size > end) return incomplete;
-		types.push(type);
+		const chunk = { type, start, size };
+		chunks.push(chunk);
 		if (type === "VP8X" && !vp8x) {
-			vp8x = { type, start, size };
+			vp8x = chunk;
 			if (size > 0 && bytes[start] & flag.animation) return refused;
 		}
-		if ((type === "VP8 " || type === "VP8L") && !image) image = { type, start, size };
+		if ((type === "VP8 " || type === "VP8L") && !image) image = chunk;
 		offset = start + size;
 		if (size & 1) {
 			if (offset === end || bytes[offset] !== 0) padded = false;
 			offset++;
 		}
 	}
-	return { types, image, vp8x, padded, trailing: end !== bytes.length };
+	return { chunks, image, vp8x, padded, trailing: end !== bytes.length };
 }
 
-export function walkWebp(bytes: Buffer): WebpContainer {
-	const walked = walkChunks(bytes);
+export function walkWebp(bytes: Buffer, { terminalC2pa = false } = {}): WebpContainer {
+	if (
+		bytes.length >= 12 &&
+		(bytes.toString("latin1", 0, 4) !== "RIFF" || bytes.toString("latin1", 8, 12) !== "WEBP")
+	)
+		return refused;
+	const walked = walkChunks(bytes, stillChunks + Number(terminalC2pa));
 	if ("kind" in walked) return walked;
-	const { types, image: imageChunk, vp8x } = walked;
+	const { chunks, image: imageChunk, vp8x } = walked;
+	const types = chunks.map(({ type }) => type);
 	const header = imageChunk && imageHeader(bytes, imageChunk);
 	if (imageChunk && !header) return incomplete;
 	if (!header || !walked.padded || walked.trailing) return refused;
-	const still = { kind: "still", width: header.width, height: header.height } as const;
+	const still = { kind: "still", width: header.width, height: header.height, chunks } as const;
 
 	// Simple format: the image chunk alone.
 	if (types[0] !== "VP8X") return types.length === 1 ? still : refused;
 
 	// Extended format: VP8X, optional ICCP, optional ALPH before VP8, the image, then at most
-	// one EXIF and one XMP in either order.
+	// one EXIF and one XMP in either order. The preparation profile also allows one final C2PA.
 	if (vp8x?.size !== 10) return refused;
 	const flags = bytes[vp8x.start];
 	if (flags & ~knownFlags || bytes.readUIntLE(vp8x.start + 1, 3) !== 0) return refused;
 	const imageAt = types.indexOf(imageChunk.type);
 	const before = types.slice(1, imageAt);
 	const after = types.slice(imageAt + 1);
+	if (terminalC2pa && after.at(-1) === "C2PA") after.pop();
 	const lossy = imageChunk.type === "VP8 ";
 	const leading = [[], ["ICCP"], ...(lossy ? [["ALPH"], ["ICCP", "ALPH"]] : [])];
 	if (!leading.some((order) => order.join() === before.join())) return refused;
