@@ -3,7 +3,7 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 669, of which Poyo.ai 333 (14 verified) and ToAPIs 336 (11 verified). Engine slices hold 419, Phase 3 155 and evidence questions 95. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 669, of which Poyo.ai 333 (14 verified) and ToAPIs 336 (11 verified). Engine slices hold 420, Phase 3 154 and evidence questions 95. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
 Keys: verified 25, contract-covered 188, pending 339, unsupported 6, unknown 111. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2392 (Poyo.ai 1861, ToAPIs 531); verified 103, contract-covered 761, pending 998, unsupported 0, unknown 530. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
@@ -46,6 +46,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G11c | ToAPIs | `image-reference-to-video` | 22 | 1 |
 | G11c | ToAPIs | `video-reference-to-video` | 9 | 1 |
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
+| G11c | ToAPIs | `multimodal-reference-to-video` | 1 |  |
 | G11d | ToAPIs | `video-edit` | 9 | 1 |
 | Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 4 |  |
 | Q · documented MP4 output | Poyo.ai | `reference-to-video` | 4 |  |
@@ -124,7 +125,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · subjects and non-URL characters | ToAPIs | `subjects-to-video` | 1 |  |
 | P3 · video extension | Poyo.ai | `video-extension` | 1 |  |
 | P3 · video extension | ToAPIs | `video-extension` | 6 |  |
-| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 14 |  |
+| P3 · video or audio references | ToAPIs | `multimodal-reference-to-video` | 13 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-media-reference-to-video` | 3 |  |
 | P3 · video or audio references | ToAPIs | `image-and-video-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |

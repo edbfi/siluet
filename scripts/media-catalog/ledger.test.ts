@@ -19,6 +19,7 @@ import {
 	seedanceOperation,
 	seedanceOperations,
 } from "../../src/lib/shared/media-catalog/registry";
+import { assignment, p3 } from "./assignment";
 import { catalogCoverage, expandKeys, primaryRoute } from "./coverage";
 
 const { poyo, toapis } = ledger.providers;
@@ -213,6 +214,28 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	const expanded = expandKeys().filter((key) => key.provider === provider);
 	expect(expanded).toHaveLength(keys.size);
 	expect(keys.size).toBe(provider === "poyo" ? 333 : 336);
+});
+
+test("G11c assigns only standard Mini's exact multimodal key without promoting it", () => {
+	const key = {
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "multimodal-reference-to-video",
+	} as const;
+	const multimodal = expandKeys().filter((entry) => entry.operation === key.operation);
+	expect(multimodal.filter((entry) => assignment(entry) === "G11c")).toEqual([
+		{ ...key, verified: false },
+	]);
+	expect(
+		multimodal.filter((entry) => assignment(entry) === p3("video or audio references")),
+	).toHaveLength(multimodal.length - 1);
+	expect(assignment({ ...key, model: "seedance-2-mini-global" })).toBe(
+		p3("video or audio references"),
+	);
+	expect(assignment({ ...key, route: "POST /v1/videos" })).toBe(
+		p3("ToAPIs /v1/videos envelope, remix and extend"),
+	);
 });
 
 test.each(providers)(
