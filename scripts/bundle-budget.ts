@@ -169,6 +169,9 @@ import type { Plugin } from "vite";
  * The client keeps the role fields, validation, hints and consent. The budget rose to 653 KiB.
  * With optional seed and watermark on Mini text-to-video, the build measured 666,364 bytes on
  * 2026-12-07, leaving 2,308 bytes under the existing budget.
+ * The H3 Max widescreen integration measured 667,222 bytes of emitted JS/CSS on 2026-12-07.
+ * Writing offered Poyo video cells as ordered values under shared field names brought that to
+ * 659,478 bytes, leaving 9,194 bytes at 653 KiB. Expanded rows and server contracts are unchanged.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

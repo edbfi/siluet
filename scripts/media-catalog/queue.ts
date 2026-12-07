@@ -10,6 +10,7 @@
 // and src/lib/server/providers/poyo/queue-schemas.json, the schemas the server re-validates each
 // request against. A row joins only when every static Queue condition holds; any other row is
 // pending with the first condition it fails.
+
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { queueingD4 } from "../../src/lib/shared/media-catalog/eligibility";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
@@ -24,6 +25,7 @@ import {
 } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import type { Schema } from "../../src/lib/shared/media-catalog/schema";
+import { compactVideoCells } from "../../src/lib/shared/media-catalog/video-cells-projection";
 import type { VideoComposerRow } from "../../src/lib/shared/media-catalog/video-queue";
 import { type DerivedRow, deriveRows } from "./derive";
 import { type BuiltQueueRow, queueRow, rowSchemas, shippedRow } from "./queue-build";
@@ -209,7 +211,11 @@ export function composerRow({
  */
 export function renderVideoComposer(rows?: DerivedRow[]) {
 	const { revision, publishedAt, rows: queued } = videoProjection(rows);
-	const tabulated = tabulate(queued.map(composerRow), {
+	const composer = queued.map((row) => {
+		const { cells, ...rest } = composerRow(row);
+		return cells ? { ...rest, cells: compactVideoCells(cells) } : rest;
+	});
+	const tabulated = tabulate(composer, {
 		shared: { combinations: [], key: sharedKey },
 		tables: ["cells", "fields", "frames", "prompt", "references"],
 	});
