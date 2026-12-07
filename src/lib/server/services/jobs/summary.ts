@@ -364,6 +364,7 @@ export function summarizeJob(
 		const kind = mediaKind(job, video);
 		if (job.provider === "poyo" && kind === "frame") message = poyoFrameRejection(job);
 		else if (
+			job.provider === "toapis" &&
 			kind === "frame" &&
 			roles?.length === 1 &&
 			roles[0] === "start" &&

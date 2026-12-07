@@ -1054,7 +1054,8 @@ export async function createFileQueue(
 				if (preclaim > now()) return refuse({ error: "cooldown", until: preclaim });
 				let refused: Answer = stale();
 				try {
-					const feeds = miniFrame ? null : await loadFeeds(now());
+					// Mini rechecks its signed rate when the claim consumes the staged frame.
+					const feeds = miniFrame ? {} : await loadFeeds(now());
 					const claim = await stages.claimAll(
 						scope,
 						plan.claimed.map(({ stage }) => stage),
@@ -1118,14 +1119,14 @@ export async function createFileQueue(
 												poyoVideo && checked
 													? poyoVideo.termsNow(
 															saved.revision,
-															feeds ?? {},
+															feeds,
 															setting,
 															modes,
 															checked.record,
 														)
 													: plan.termsNow(
 															saved.revision,
-															feeds ?? (await loadFeeds(time)),
+															miniFrame ? await loadFeeds(time) : feeds,
 															setting,
 															modes,
 															access,

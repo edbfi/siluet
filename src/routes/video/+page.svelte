@@ -42,6 +42,7 @@ import {
 	videoComposerRows,
 	videoQueueRowFor,
 } from "#lib/shared/media-catalog/video-queue.ts";
+import { localImageLimit } from "#lib/shared/media-staging/limits.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
 import { utcTime } from "#lib/shared/providers/inventory.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
@@ -159,7 +160,7 @@ const frameFiles = $derived(
 const usesFiles = $derived(frameFiles.some(Boolean));
 const localFrameLimit = $derived(
 	derivedRow?.key.provider === "toapis"
-		? "Choose a JPEG or PNG up to 16 MiB. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range."
+		? `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`
 		: derivedRow
 			? frameLimitNote(derivedRow.key.model)
 			: "",
