@@ -14,12 +14,14 @@ import { buildSeedreamRequest } from "../../../shared/image-studio/seedream";
 import { isFrameOperation } from "../../../shared/media-catalog/frame-roles";
 import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
+import { isH3LocalReference } from "../../../shared/video-studio/h3-local-references";
 import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
 import type { ToapisFileVideoRequest, VideoFileRequest } from "./transfer";
-import { type DerivedVideoFileRequest, parseVideoFrameFiles } from "./video-frames";
+import { parseVideoFrameFiles, type StagedVideoRequest } from "./video-frames";
+import { parseVideoReferenceFiles } from "./video-references";
 
 /**
  * What a file request sends once its uploads return: the edit with every slot's URL, in slot
@@ -53,6 +55,9 @@ export type FileDispatch = {
 	| {
 			/** A frame job submits one video through Poyo.ai's video adapter (G8c). */
 			readonly video: true;
+			readonly referenceFiles?: true;
+			readonly validateTemplate?: () => boolean;
+			readonly positionOfHandle?: (handle: number) => number | undefined;
 			readonly build: (urls: readonly string[]) => VideoFileRequest | null;
 			readonly accepts?: (position: number, url: string) => boolean;
 	  }
@@ -286,8 +291,15 @@ function parseDerivedFile(
 export function parseFileRequest(
 	value: unknown,
 	action: "review" | "submit" = "review",
-): FileRequest | DerivedFileRequest | DerivedVideoFileRequest | Duplicate | null {
+):
+	| FileRequest
+	| DerivedFileRequest
+	| StagedVideoRequest
+	| Duplicate
+	| ReturnType<typeof parseVideoReferenceFiles> {
 	if (!isRecord(value)) return null;
+	const key = value.operationKey;
+	if (isRecord(key) && isH3LocalReference(key)) return parseVideoReferenceFiles(value, action);
 	// A Seedream body carries its released key too; only a derived draft names its model.
 	if ("operationKey" in value && isRecord(value.draft) && "model" in value.draft)
 		return isRecord(value.operationKey) &&

@@ -2,7 +2,7 @@
 // 15 stay Review-only, each with the reason the plan gives it.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { coverage, inventoryPath, renderInventory } from "./coverage";
+import { coverage, inventoryPath, poyoLinkOnlyVideoReferences, renderInventory } from "./coverage";
 import { deriveRows } from "./derive";
 
 const result = coverage({ rows: deriveRows() });
@@ -92,4 +92,35 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	expect(spec.indexOf("| G8b Poyo.ai image references")).toBeLessThan(
 		spec.indexOf("| G8d Poyo.ai local reference images"),
 	);
+});
+
+test("G8d leaves nine URL-only admissions and closes one family-level local item", () => {
+	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
+		"gemini-omni-1.1-flash",
+		"gemini-omni-1.2-flash",
+		"grok-imagine-video-1.5",
+		"happy-horse",
+		"happy-horse-1.1",
+		"kling-4.0-flash",
+		"seedance-2-fast",
+		"seedance-2.5-flash",
+		"wan2.7-reference-to-video",
+	]);
+	expect(
+		result.tag.some(
+			({ family, kind, class: name }) =>
+				family === "Poyo.ai video" && kind === "B-local" && name === "local reference images",
+		),
+	).toBe(false);
+});
+
+test("G8d enablement: the README links both providers' terms and privacy policies", () => {
+	const readme = readFileSync(new URL("../../README.md", import.meta.url), "utf8");
+	for (const link of [
+		"[Terms of service](https://poyo.ai/terms)",
+		"[Privacy policy](https://poyo.ai/privacy)",
+		"[Terms of service](https://toapis.com/terms)",
+		"[Privacy policy](https://toapis.com/privacy)",
+	])
+		expect(readme).toContain(link);
 });

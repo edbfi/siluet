@@ -172,12 +172,16 @@ import type { Plugin } from "vite";
  * The H3 Max widescreen integration measured 667,222 bytes of emitted JS/CSS on 2026-12-07.
  * Writing offered Poyo video cells as ordered values under shared field names brought that to
  * 659,478 bytes, leaving 9,194 bytes at 653 KiB. Expanded rows and server contracts are unchanged.
+ * Rebased on G11c's Mini image-and-audio composer (664,316 bytes), G8d's H3 Max local reference
+ * slots, file preparation, Match and the two acceptances measured 668,601 bytes on 2026-12-07,
+ * 71 bytes under 653 KiB. Its client holds no server-only text to trim, so the budget rose to
+ * 655 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 653 * 1024;
+export const clientBudgetBytes = 655 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

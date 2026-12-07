@@ -198,7 +198,8 @@ const request = (frames: readonly StageDescriptor[], extra: Record<string, unkno
 });
 const parsed = (value: unknown, action: "review" | "submit") => {
 	const live = parseFileRequest(value, action);
-	if (!live || !("derivedVideoFile" in live)) throw new Error(`Unparsed: ${JSON.stringify(live)}`);
+	if (!live || !("derivedVideoFile" in live) || live.referenceFiles)
+		throw new Error(`Unparsed: ${JSON.stringify(live)}`);
 	return live;
 };
 /** Review two frames (one for first frame), accept the terms, Queue, and wait for the dispatch. */

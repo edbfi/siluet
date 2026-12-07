@@ -19,6 +19,10 @@ import { queueRevision, toapisProjection } from "../../../shared/media-catalog/i
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import {
+	h3ReferenceLimit,
+	isH3LocalReference,
+} from "../../../shared/video-studio/h3-local-references";
+import {
 	isSeedanceImageAudioCounts,
 	type SeedanceMediaCounts,
 	seedanceReferenceKind,
@@ -278,6 +282,54 @@ export function contractShared(contract: string | null): Record<string, number> 
 		return entries.length > 0 && entries.every(([target, from]) => target === "2" && from === 1)
 			? (shared as Record<string, number>)
 			: undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Validate G8d's durable position map against the first positions in the upload ledger. */
+export function contractReferenceUploads(
+	contract: string | null,
+	total: number | null,
+	positions: readonly number[],
+) {
+	if (contract === null || !isReferenceCount(total, h3ReferenceLimit)) return undefined;
+	try {
+		const stored = JSON.parse(contract) as (StoredContract & { shared?: unknown }) | null;
+		if (
+			stored?.v !== 1 ||
+			stored.adapter !== poyoVideoAdapter ||
+			!stored.operationKey ||
+			!isH3LocalReference(stored.operationKey) ||
+			stored.references !== total ||
+			JSON.stringify(stored) !== contract
+		)
+			return undefined;
+		const first = new Set(positions);
+		if (
+			first.size === 0 ||
+			first.size !== positions.length ||
+			positions.some((position) => !isReferenceCount(position, total))
+		)
+			return undefined;
+		const shared = stored.shared ?? {};
+		if (typeof shared !== "object" || Array.isArray(shared)) return undefined;
+		const entries = Object.entries(shared);
+		for (const [key, from] of entries) {
+			const target = Number(key);
+			if (
+				String(target) !== key ||
+				!isReferenceCount(target, total) ||
+				!isReferenceCount(from, target - 1) ||
+				!first.has(from) ||
+				first.has(target)
+			)
+				return undefined;
+		}
+		return {
+			shared: shared as Readonly<Record<string, number>>,
+			allLocal: first.size + entries.length === total,
+		};
 	} catch {
 		return undefined;
 	}

@@ -1022,7 +1022,7 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(8);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(9);
 });
 
 test("Mini's local Starting frame admission keeps public links and other slots independent", () => {
@@ -1946,8 +1946,9 @@ test("the measured figure, 566, and without each G6b registration its class retu
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
-	expect(result.tagBlocking).toBe(567);
-	expect(result.blocking).toEqual({ A: 402, B: 13, "B-local": 7, C: 87, D: 58, E: 0 });
+	// G8d qualifies local reference images on H3 Max, so its family-level B-local item leaves.
+	expect(result.tagBlocking).toBe(566);
+	expect(result.blocking).toEqual({ A: 402, B: 13, "B-local": 6, C: 87, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2611,7 +2612,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
 			"Poyo.ai image: local GIF",
-			"Poyo.ai video: local reference images",
 			"ToAPIs image: local WebP",
 			"ToAPIs image: local GIF",
 			"ToAPIs video: local audio (WAV)",
@@ -2861,7 +2861,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	expect(report).toContain(
 		"2405 (Poyo.ai 1859, ToAPIs 546); verified 109, contract-covered 760, pending 1003, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(567);
+	expect(result.tagBlocking).toBe(566);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&

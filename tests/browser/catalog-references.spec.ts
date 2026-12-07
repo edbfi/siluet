@@ -112,7 +112,7 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		await expect(references.getByRole("textbox")).toHaveCount(2);
 		// Each link and the Review button name the link rule and the count line, which carries the
 		// list's own error.
-		const count = "Add 1 to 9 public image links, in the order to send them.";
+		const count = "Add 1 to 9 public image links or local files, in the order to send them.";
 		const rule = "Public HTTP or HTTPS image URL. Siluet sends it to Poyo.ai exactly as entered";
 		for (const field of [first, second]) {
 			await expect(field).toHaveAccessibleDescription(new RegExp(rule));

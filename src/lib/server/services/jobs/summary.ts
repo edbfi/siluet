@@ -13,6 +13,7 @@ import {
 } from "../../../shared/media-catalog/registry";
 import type { PriceEstimate } from "../../../shared/pricing/estimate";
 import type { ProviderId } from "../../../shared/providers/connections";
+import { h3LocalReferenceKey } from "../../../shared/video-studio/h3-local-references";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import { poyoReferenceLabel } from "../../../shared/video-studio/poyo-references";
 import {
@@ -36,6 +37,7 @@ import {
 	contractFrames,
 	contractMediaCounts,
 	contractReferences,
+	contractReferenceUploads,
 	contractSeedanceReferenceKind,
 	contractShared,
 	contractSources,
@@ -129,14 +131,23 @@ export type FileSlotSummary = { position: number; outcome: SlotOutcome };
  * Why a file job stopped before its edit, naming the slots it concerns, by role where it has them.
  * A local-frame video's (G8c) names its frames and says "video" for "edit".
  */
-function fileStopMessage(job: ImageJob, sources?: SlotSources | FrameSources) {
+function fileStopMessage(
+	job: ImageJob,
+	sources?: SlotSources | FrameSources,
+	references = false,
+	uploadLabel?: (position: number) => string,
+) {
 	const slot = job.file_stop_slot;
-	const what = sources && "frames" in sources ? "video" : "edit";
+	const what = references || (sources && "frames" in sources) ? "video" : "edit";
 	const slotName = (position: number | null) =>
-		position === null ? `reference ${position}` : labelInSentence(position, sources);
+		position === null
+			? "the file"
+			: references
+				? (uploadLabel?.(position) ?? labelInSentence(position, sources, "reference image"))
+				: labelInSentence(position, sources);
 	switch (job.file_stop) {
 		case "stage-changed":
-			return `${capitalised(slot === null ? `reference ${slot}` : slotLabel(slot, sources))} changed on this computer after Review, so nothing more was sent.`;
+			return `${capitalised(slot === null ? "The staged file" : slotLabel(slot, sources, references ? "reference image" : "reference"))} changed on this computer after Review, so nothing more was sent.`;
 		case "duplicate":
 			return `The upload for ${slotName(slot)} returned the same link as ${slotName(job.file_other_slot)}, so the ${what} was not sent.`;
 		case "expired-link":
@@ -356,6 +367,19 @@ export function summarizeJob(
 	// A second-role edit's role counts, or a local-frame video's frames (G8c), read defensively:
 	// anything else names positions.
 	const video = isVideoJob(job);
+	const localReferences =
+		video &&
+		!!job.file_phase &&
+		job.provider === h3LocalReferenceKey.provider &&
+		job.model === h3LocalReferenceKey.model &&
+		job.operation === h3LocalReferenceKey.operation;
+	const referenceUploads = localReferences
+		? contractReferenceUploads(
+				job.contract,
+				job.file_references,
+				slots.map(({ position }) => position),
+			)
+		: undefined;
 	const roles = video && job.file_phase ? contractFrames(job.contract) : undefined;
 	const sources: SlotSources | FrameSources | undefined = roles
 		? { frames: roles }
@@ -363,14 +387,17 @@ export function summarizeJob(
 			? contractSources(job.contract, job.file_references)
 			: undefined;
 	// One upload fills every frame its file fills, so its slot names them all.
-	const shared = roles ? (contractShared(job.contract) ?? {}) : {};
+	const shared =
+		referenceUploads?.shared ?? (roles ? contractShared(job.contract) : undefined) ?? {};
+	const max = localReferences ? (job.file_references ?? 0) : (roles?.length ?? 0);
+	const slotWord = localReferences ? "reference image" : "reference";
 	const uploadLabel = (position: number) => {
 		const targets = Object.keys(shared).flatMap((target) =>
-			shared[target] === position && Number(target) <= (roles?.length ?? 0) ? [Number(target)] : [],
+			shared[target] === position && Number(target) <= max ? [Number(target)] : [],
 		);
 		return targets.length
-			? labelList([position, ...targets], sources)
-			: slotLabel(position, sources);
+			? labelList([position, ...targets], sources, slotWord)
+			: slotLabel(position, sources, slotWord);
 	};
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
@@ -381,7 +408,10 @@ export function summarizeJob(
 	const referenceCount = video ? contractReferences(job.contract) : undefined;
 	if (job.rejection === "media-input") {
 		const kind = mediaKind(job, video);
-		if (job.provider === "poyo" && kind === "frame") message = poyoFrameRejection(job);
+		if (localReferences && job.file_phase === "edit-recorded") {
+			const fileAdvice = "Use still JPEG or PNG files.";
+			message = `Poyo.ai could not use a reference image and created no task. ${referenceUploads?.allLocal ? fileAdvice : `Check that each public link points to a readable still image. ${fileAdvice}`}`;
+		} else if (job.provider === "poyo" && kind === "frame") message = poyoFrameRejection(job);
 		else if (
 			job.provider === "toapis" &&
 			kind === "frame" &&
@@ -400,6 +430,11 @@ export function summarizeJob(
 			job.provider === "toapis" && video && job.rejection === "authorization"
 				? "ToAPIs denied this submission."
 				: rejections[job.rejection];
+	if (localReferences && job.rejection === "quota")
+		message =
+			job.file_phase === "upload-rejected"
+				? "Poyo.ai refused the upload because the account has insufficient credits."
+				: "Poyo.ai reported insufficient credits for this generation.";
 	if (video && note === "unknown-status")
 		message = "Task identity or status could not be verified. Check provider history.";
 	if (video && note === "result-unavailable")
@@ -415,7 +450,8 @@ export function summarizeJob(
 	}
 	if (job.file_stop === "cooldown" && job.retry_at !== null)
 		message = `Provider cooldown until ${new Date(job.retry_at).toISOString()}. Review again before queuing.`;
-	else if (job.file_stop) message = fileStopMessage(job, sources) ?? message;
+	else if (job.file_stop)
+		message = fileStopMessage(job, sources, localReferences, uploadLabel) ?? message;
 	else if (job.skipped === "retry-evidence")
 		message = "Not submitted. New task evidence ruled out this retry.";
 	else if (job.skipped)
@@ -445,6 +481,22 @@ export function summarizeJob(
 				? `${guidance} ${message}`
 				: `The provider reported that the job failed. ${guidance}`;
 		} else message ??= "The provider reported that the job failed.";
+	}
+	// These terminal phases end a job before its video request, whether the dispatcher stopped it
+	// or a restart recovered it.
+	const stoppedBeforeGeneration =
+		localReferences &&
+		(job.file_phase === "unsent" ||
+			job.file_phase === "stored" ||
+			job.file_phase === "upload-rejected" ||
+			job.file_phase === "upload-unknown");
+	if (stoppedBeforeGeneration) {
+		const acknowledged = slots.filter(
+			({ outcome }) => outcome === "stored" || outcome === "unusable",
+		).length;
+		const unknown = slots.filter(({ outcome }) => outcome === "unknown").length;
+		const counts = `${acknowledged} acknowledged ${acknowledged === 1 ? "upload" : "uploads"}${unknown ? ` and ${unknown} unconfirmed` : ""}.`;
+		message = `${job.state === "unknown" ? "" : message ? `${message} ` : ""}${counts} No video request was sent.`;
 	}
 	if ((!message || video) && job.expires_at !== null && job.expires_at <= now)
 		message = `The provider's last reported ${video ? "video" : "image"} expiry has passed.`;
@@ -509,7 +561,9 @@ export function summarizeJob(
 			storedBilling(job) ??
 			(job.task_id && job.provider === "toapis" ? { status: "unknown" } : null),
 		wallet:
-			job.skipped || (job.batch_id && (job.slot !== 1 || job.attempt !== 1))
+			job.skipped ||
+			(stoppedBeforeGeneration && job.state !== "unknown") ||
+			(job.batch_id && (job.slot !== 1 || job.attempt !== 1))
 				? null
 				: walletSummary(job),
 		expiresAt: job.expires_at,

@@ -175,7 +175,7 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 			route: "POST /api/generate/submit",
 			operation: "reference-to-video",
 		},
-		classes: ["image references"],
+		classes: ["image references", "local reference images"],
 		profile: "h3-max-references",
 		evidence: { d4: "declared" },
 	},

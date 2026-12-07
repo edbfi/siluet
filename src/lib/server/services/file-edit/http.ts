@@ -107,6 +107,7 @@ const statusFor = {
 	duplicate: 400,
 	uploads: 400,
 	"frame-shape": 400,
+	"combined-media": 400,
 } as const;
 
 /**
@@ -133,7 +134,9 @@ export async function fileAction(
 	const { files } = event.locals.studio;
 	const result =
 		"derivedVideoFile" in parsed
-			? await files.frames[operation](scope, parsed)
+			? parsed.referenceFiles
+				? await files.references[operation](scope, parsed)
+				: await files.frames[operation](scope, parsed)
 			: await files[operation](scope, parsed);
 	return json(result, { status: "error" in result ? statusFor[result.error] : 200 });
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-import { tick } from "svelte";
+import { tick, untrack } from "svelte";
 import {
 	referenceAction,
 	requestControl,
@@ -17,6 +17,7 @@ import type { QueueField } from "#lib/shared/media-catalog/queue-row.ts";
 import {
 	linkShapeLine,
 	type RatioInput,
+	type RatioRole,
 	type RatioSource,
 } from "#lib/shared/media-catalog/ratio-match.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
@@ -35,6 +36,7 @@ let {
 	options = $bindable(),
 	ratioSource = $bindable("default"),
 	input,
+	role = "the starting frame",
 	errors = {},
 }: {
 	row: VideoComposerRow;
@@ -44,16 +46,22 @@ let {
 	ratioSource?: RatioSource;
 	/** A frame row's starting frame, which its aspect ratio follows (G15). */
 	input?: RatioInput;
+	role?: RatioRole;
 	errors?: Partial<Record<string, string>>;
 } = $props();
 const id = $props.id();
-/** Match removes its own button, so focus moves to the ratio it checked (WCAG 2.4.3). */
+/**
+ * Match removes its own button, so focus moves to the ratio it checked (WCAG 2.4.3). The ratio
+ * changed without a typed input, so it announces one, which sets any current Review aside.
+ */
 async function useMatch() {
 	ratio.match();
 	await tick();
-	document
-		.querySelector<HTMLInputElement>(`input[name="${CSS.escape(`${id}-${ratioWire}`)}"]:checked`)
-		?.focus();
+	const checked = document.querySelector<HTMLInputElement>(
+		`input[name="${CSS.escape(`${id}-${ratioWire}`)}"]:checked`,
+	);
+	checked?.dispatchEvent(new Event("input", { bubbles: true }));
+	checked?.focus();
 }
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const range = (min: number, max: number) =>
@@ -75,7 +83,7 @@ const ratioField = $derived(
 /** An offered auto or adaptive: a frame row offers one only where it follows the input. */
 const follows = (value: unknown) => value === "auto" || value === "adaptive";
 const ratio = new RatioFollower({
-	role: "the starting frame",
+	role: untrack(() => role),
 	label: () => fieldLabel(ratioWire),
 	input: () => (ratioField ? input : undefined),
 	source: () => ratioSource,
@@ -108,7 +116,7 @@ const linkLine = $derived(
 		!ratioField.values?.some(
 			(value) => follows(value) && selectableValue(row, options, ratioWire, value as Value),
 		)
-		? linkShapeLine("the starting frame", fieldLabel(ratioWire))
+		? linkShapeLine(role, fieldLabel(ratioWire))
 		: "",
 );
 
