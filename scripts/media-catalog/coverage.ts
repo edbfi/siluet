@@ -20,11 +20,15 @@ import {
 	unqualifiedClass,
 	videoQualifiedClasses,
 } from "../../src/lib/shared/media-catalog/eligibility";
-import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import { isFrameOperation, operationRoles } from "../../src/lib/shared/media-catalog/frame-roles";
 import type { QueueOperation } from "../../src/lib/shared/media-catalog/queue-row";
 import { undocumentedTiers } from "../../src/lib/shared/media-catalog/rules";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import {
+	miniLocalFrameKey,
+	toapisVideoRows,
+} from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import {
 	type HeldCell,
 	type OfferedCells,
@@ -854,6 +858,8 @@ const toapisVideoClasses = [
 	"source video",
 	"image references",
 	"reference video",
+	// G11b Mini Starting frame. The D2 and built-app mini-local-frame tests exercise both formats.
+	"local frames",
 ];
 
 /**
@@ -1393,6 +1399,44 @@ function operationsTable(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** G11b frame slots are reported separately from the family-level B-local qualification. */
+export function toapisFrameAdmissions(items: readonly CoverageItem[]) {
+	return items.flatMap((item) => {
+		if (
+			item.option !== undefined ||
+			item.provider !== "toapis" ||
+			!isFrameOperation(item.operation)
+		)
+			return [];
+		const { provider, model, route, operation, state } = item;
+		const key = { provider, model, route, operation };
+		const row = toapisVideoRows.find((candidate) => sameKey(candidate.key, key));
+		const local = row && "localFrames" in row && row.localFrames;
+		const followOn = sameKey(key, {
+			...miniLocalFrameKey,
+			operation: "first-and-last-frame-to-video",
+		});
+		const links = state === "verified" || state === "contract-covered" ? "Queue" : state;
+		return operationRoles[operation].map((slot) => ({
+			...key,
+			slot,
+			links,
+			files: local ? "Queue (JPEG or PNG)" : followOn ? "Held (follow-on)" : "Held",
+		}));
+	});
+}
+
+function toapisFrameAdmissionsTable(items: readonly CoverageItem[]) {
+	return [
+		"| Model | Route | Operation | Slot | Public link | Local file |",
+		"| --- | --- | --- | --- | --- | --- |",
+		...toapisFrameAdmissions(items).map(
+			({ model, route, operation, slot, links, files }) =>
+				`| \`${model}\` | \`${route}\` | \`${operation}\` | ${slot === "start" ? "Starting frame" : "Ending frame"} | ${links} | ${files} |`,
+		),
+	].join("\n");
+}
+
 /** Each row's option gaps, one line per provider and ID: both providers may list one ID. */
 function optionGaps(items: readonly CoverageItem[]) {
 	const byModel = new Map<string, Map<string, Set<string>>>();
@@ -1506,6 +1550,7 @@ export function renderInventory(current: string, result = coverage()) {
 		summary: summary(result),
 		operations: operationsTable(items),
 		"reference-formats": referenceFormats(items),
+		"toapis-frame-admissions": toapisFrameAdmissionsTable(items),
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),

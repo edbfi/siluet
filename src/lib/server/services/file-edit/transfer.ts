@@ -14,6 +14,11 @@ import { interpretPoyoUpload } from "../../providers/poyo/upload";
 import { createPoyoVideo, poyoVideoSubmitUrl } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
 import { interpretToapisUpload } from "../../providers/toapis/upload";
+import {
+	createToapisVideo,
+	type ToapisVideoBody,
+	type toapisVideoSubmitUrl,
+} from "../../providers/toapis/video";
 
 // Bytes copied out of the shared dispatch buffer per pull.
 const chunkBytes = 65_536;
@@ -116,4 +121,18 @@ export function sendFileVideo(
 	read: CheckFetch = filePost(poyoVideoSubmitUrl, 30_000),
 ) {
 	return createPoyoVideo(read).submit(key, request.body);
+}
+
+export type ToapisFileVideoRequest = {
+	readonly url: typeof toapisVideoSubmitUrl;
+	readonly body: ToapisVideoBody;
+	readonly business: string;
+};
+
+export function sendToapisFileVideo(
+	key: string,
+	request: ToapisFileVideoRequest,
+	read: CheckFetch,
+) {
+	return createToapisVideo(read).submit(key, request.body, request.business);
 }

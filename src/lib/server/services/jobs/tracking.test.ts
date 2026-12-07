@@ -21,7 +21,12 @@ import {
 } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import { parseVideo } from "../../../shared/video-studio/request";
-import { claimFileSlots, startFileUpload, undoFileUpload } from "../../db/file-attempt";
+import {
+	claimFileSlots,
+	fileAttemptStore,
+	startFileUpload,
+	undoFileUpload,
+} from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import {
@@ -1475,6 +1480,67 @@ test("Jobs reads a file job's phase and slots from one snapshot", async () => {
 	advance = true;
 	expect((await tracker.history()).jobs.find(({ id }) => id === "file")).toMatchObject(before);
 });
+
+test.each([
+	["claimed", "unsent", "unsent", false],
+	["uploading", "uploading", "upload-unknown", false],
+	["uploaded", "stored", "stored", false],
+	["editing", "stored", "edit-unknown", true],
+] as const)(
+	"Mini file restart from %s only needs the original key after generation handoff",
+	async (id, slot, filePhase, needsKey) => {
+		const operationKey = {
+			provider: "toapis",
+			model: "seedance-2-mini",
+			route: "POST /v1/videos/generations",
+			operation: "first-frame-to-video",
+		} as const;
+		const business = `siluet-${id}`;
+		const contract = toapisVideoJobContract(
+			operationKey,
+			"e".repeat(64),
+			"reviewed-video-revision",
+		);
+		await installation.use((db) =>
+			db.transaction(async (tx) => {
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,business_id,video_terms,contract,created_at,poll_deadline,file_owner,file_phase)
+					VALUES(${id},${id},'toapis',1,${JSON.stringify(quote)},'submitting',${operationKey.model},${operationKey.operation},
+						${business},'["terms"]',${contract},${now},${now + videoClaimWindowMs},'prior-runtime',${id})`);
+				await claimFileSlots(tx, id, [1], 1);
+				await tx.run(sql`UPDATE file_slot SET outcome=${slot} WHERE job_id=${id}`);
+			}),
+		);
+		expect(await imageJobStore(installation).needsCredential("toapis", now)).toBe(true);
+		await installation.close();
+		installation = await openRuntimeInstallation(directory);
+		await fileAttemptStore(installation, "new-runtime").recover(now);
+		now += 5000;
+		const requests: { method: string | undefined; url: string }[] = [];
+		const jobs = makeTracking(async (url, init) => {
+			requests.push({ method: init.method, url });
+			return Response.json({
+				id: "mini-task",
+				object: "generation.task",
+				model: operationKey.model,
+				client_business_id: business,
+				status: "in_progress",
+			});
+		});
+		await jobs.resume();
+		expect(await latest(id)).toMatchObject({ filePhase, canLookup: needsKey });
+		expect(await jobs.needsCredential("toapis")).toBe(needsKey);
+		await jobs.lookup(id);
+		if (needsKey) {
+			expect(requests).toEqual([
+				{ method: "GET", url: `https://toapis.com/v1/videos/generations/${business}` },
+			]);
+			expect(await latest(id)).toMatchObject({ filePhase: "edit-recorded", state: "running" });
+		} else {
+			await jobs.refresh(id);
+			expect(requests).toEqual([]);
+		}
+	},
+);
 
 test("stored ToAPIs video recovery uses the exact model and holds unusable contracts before a read", async () => {
 	const operationKey = {

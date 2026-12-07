@@ -20,6 +20,7 @@ import type { SlotOutcome } from "../../db/file-attempt";
 import {
 	cycleSpan,
 	hasCorrelation,
+	hasModelHandoff,
 	type ImageJob,
 	isReadPaused,
 	isVideoJob,
@@ -354,7 +355,7 @@ export function summarizeJob(
 	};
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
-	const lookupPending = hasCorrelation(job) && job.state === "unknown";
+	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
 	const note =
 		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
 	let message = note ? statusNotes[note] : null;
@@ -362,6 +363,15 @@ export function summarizeJob(
 	if (job.rejection === "media-input") {
 		const kind = mediaKind(job, video);
 		if (job.provider === "poyo" && kind === "frame") message = poyoFrameRejection(job);
+		else if (
+			job.provider === "toapis" &&
+			kind === "frame" &&
+			roles?.length === 1 &&
+			roles[0] === "start" &&
+			job.file_phase === "edit-recorded"
+		)
+			message =
+				"The Starting frame uploaded successfully. ToAPIs refused it before creating a video task.";
 		else if (kind === "mini-video" && (referenceCount ?? 0) > 1)
 			message =
 				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.";
@@ -375,12 +385,8 @@ export function summarizeJob(
 		message = "Task identity or status could not be verified. Check provider history.";
 	if (video && note === "result-unavailable")
 		message = "No usable video result was available. Check provider history or Retry download.";
-	// A Poyo.ai upload with no outcome has not reached model submission, so do not imply a
-	// model charge for that phase.
-	if (
-		job.state === "unknown" &&
-		!(job.provider === "poyo" && job.file_phase === "upload-unknown")
-	) {
+	// Upload-only attempts have no model charge to check.
+	if (job.state === "unknown" && hasModelHandoff(job)) {
 		if (note === "missing-task") message = "The provider could not find this task.";
 		if (lookupPending && note === "unknown-status")
 			message = "Task identity or status could not be verified.";

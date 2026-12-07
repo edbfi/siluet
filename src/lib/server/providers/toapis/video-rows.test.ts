@@ -87,8 +87,9 @@ test.each([
 	const key = { ...toapisVideoRows[0].key, operation };
 	const row = toapisVideoQueueRowFor(key);
 	if (!row) throw new Error("Missing standard Mini frame descriptor.");
-	const { contract, ...descriptor } = row;
+	const { contract, localFrames, ...descriptor } = row;
 	expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+	expect(localFrames).toBe(operation === "first-frame-to-video" ? true : undefined);
 	expect(row.save?.seconds).toBe(15);
 	expect(toapisVideoQueueRowFor({ ...key, model: "seedance-2-mini-global" })).toBeUndefined();
 	const options = { duration: 10, resolution: "720p", aspect_ratio: "4:3", generate_audio: false };

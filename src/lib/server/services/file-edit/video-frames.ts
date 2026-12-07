@@ -15,24 +15,33 @@ import {
 	type FrameRole,
 	isFrameOperation,
 } from "../../../shared/media-catalog/frame-roles";
-import type { QueueKey } from "../../../shared/media-catalog/queue-row";
+import { type QueueKey, sameQueueKey } from "../../../shared/media-catalog/queue-row";
 import { reviewedRules } from "../../../shared/media-catalog/rules";
 import { type RowSchemas, validateBody } from "../../../shared/media-catalog/schema";
+import { miniLocalFrameKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import { videoDispositions } from "../../../shared/media-catalog/video-rules";
 import { parseStageDescriptor } from "../../../shared/media-staging/descriptor";
+import {
+	buildToapisDerivedVideoBody,
+	validateDerivedVideoDraft,
+} from "../../../shared/video-studio/derived-video";
 import { frameShapeFits, frameTier } from "../../../shared/video-studio/frame-shape";
 import { poyoFrameLabels } from "../../../shared/video-studio/poyo-frames";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { isRecord } from "../../providers/connection-check";
 import { poyoVideoSubmitUrl } from "../../providers/poyo/video";
+import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
 import type { StageMode } from "../media-staging/stages";
 import {
 	type DerivedVideoRequest,
+	type DerivedVideoRows,
 	parseDerivedVideoRequest,
 	redacted,
+	resolveQueueVideo,
 } from "../queue/derived-video";
 import type { FileDispatch, OrderedReference } from "./request";
+import type { ToapisFileVideoRequest } from "./transfer";
 
 /** A frame slot as the signed draft records it: its URL, or `{kind: "file"}` with its stage beside. */
 export type SignedFrame = string | { readonly kind: "file" };
@@ -66,7 +75,7 @@ export type DerivedVideoFileRequest = {
 	readonly files: { position: number; stage: StageDescriptor }[];
 	readonly handles: FrameHandle[];
 	readonly uploads: FrameUpload[];
-	readonly input: { readonly provider: "poyo"; readonly model: string };
+	readonly input: { readonly provider: "poyo" | "toapis"; readonly model: string };
 	readonly acceptUnknown: boolean;
 	/** Gallery Save acceptance. A pre-amendment Queue body omits it. */
 	readonly acceptTerms?: true;
@@ -158,6 +167,11 @@ export function parseVideoFrameFiles(
 		action,
 	);
 	if (!shaped || !isFrameOperation(shaped.key.operation)) return null;
+	if (
+		shaped.key.provider === "toapis" &&
+		(!sameQueueKey(shaped.key, miniLocalFrameKey) || slots.length !== 1 || files.length !== 1)
+	)
+		return null;
 	const handles = frameHandles(files);
 	if (!handles) return null;
 	return {
@@ -172,7 +186,7 @@ export function parseVideoFrameFiles(
 		files,
 		handles,
 		uploads: frameUploads(files, handles),
-		input: { provider: "poyo", model: shaped.key.model },
+		input: { provider: shaped.key.provider, model: shaped.key.model },
 		acceptUnknown: shaped.acceptUnknown,
 		...(hasAcceptance && { acceptTerms: true as const }),
 		acknowledgeD4: shaped.acknowledgeD4,
@@ -299,6 +313,13 @@ export function frameShapeAnswer(tier: string, frame: { width: number; height: n
 			} as const);
 }
 
+/** ToAPIs' inclusive aspect ratio limit is independent of the selected output tier. */
+export function miniFrameShapeAnswer({ width, height }: Pick<StageMode, "width" | "height">) {
+	return width > 0 && height > 0 && Math.max(width, height) * 2 <= Math.min(width, height) * 5
+		? null
+		: ({ error: "frame-shape", position: 1, width, height, tier: "2:5–5:2" } as const);
+}
+
 /**
  * The upload disclosure of a frame request: one entry per upload, the frames by role, whether one
  * file fills both frames and whether a second identical copy is released unread.
@@ -318,7 +339,7 @@ export function frameDisclosure(
 		};
 	});
 	return fileDisclosure(
-		"poyo",
+		live.input.provider,
 		files,
 		price,
 		{ frames: roles },
@@ -328,6 +349,48 @@ export function frameDisclosure(
 			unread: live.handles.length > live.uploads.length,
 		},
 	);
+}
+
+/** Resolve the same exact provider request as a link frame, with its one file placeholder. */
+export function resolveMiniFrame(live: DerivedVideoFileRequest, rows: DerivedVideoRows) {
+	if (!sameQueueKey(live.key, miniLocalFrameKey)) return null;
+	const resolved = resolveQueueVideo(placeholderRequest(live), rows);
+	return resolved?.provider === "toapis" && resolved.row.localFrames ? resolved : null;
+}
+
+export function miniFrameSend(
+	live: DerivedVideoFileRequest,
+	row: VideoQueueRow,
+	business: string,
+): FileDispatch {
+	const draft = placeholderRequest(live);
+	const build = ([url]: readonly string[]): ToapisFileVideoRequest | null => {
+		const parsed = url ? URL.parse(url) : null;
+		if (
+			!parsed ||
+			url !== url.trim() ||
+			parsed.port ||
+			parsed.hostname.replace(/\.$/, "") === placeholderHost
+		)
+			return null;
+		const validated = validateDerivedVideoDraft(row, { ...draft.draft, frames: [url] });
+		return validated.ok
+			? {
+					url: toapisVideoSubmitUrl,
+					body: buildToapisDerivedVideoBody(row, validated.draft),
+					business,
+				}
+			: null;
+	};
+	return {
+		input: live.input,
+		slots: live.slots,
+		files: live.files,
+		uploads: live.uploads,
+		video: "toapis",
+		build,
+		accepts: (position, url) => position === 1 && build([url]) !== null,
+	};
 }
 
 /**

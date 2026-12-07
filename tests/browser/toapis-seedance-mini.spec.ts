@@ -377,7 +377,9 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			const ending = page.getByRole("textbox", { name: "Ending frame" });
 			await expect(starting).toHaveValue("");
 			await expect(ending).toHaveCount(mode.frames.length - 1);
-			await expect(page.locator('input[type="file"]')).toHaveCount(0);
+			await expect(page.locator('input[type="file"]')).toHaveCount(
+				mode.frames.length === 1 ? 1 : 0,
+			);
 			if (mode.frames.length === 2) {
 				await expect(ending).toHaveValue("");
 				const second = mode.frames[1];
@@ -484,6 +486,10 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			},
 		});
 		expect(Date.parse(quote.advertisedUnitRate.expiresAt)).toBe(nearExpiry.toapisExpiry);
+		const expiry = quote.advertisedUnitRate.expiresAt;
+		await expect(page.locator(`time[datetime="${expiry}"]`)).toHaveText(
+			`${expiry.slice(0, 19).replace("T", " ")} UTC`,
+		);
 		await expect(
 			page.getByText(`ToAPIs listed ${model} for this key`, { exact: false }),
 		).toBeVisible();
