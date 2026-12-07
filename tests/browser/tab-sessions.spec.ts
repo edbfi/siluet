@@ -646,40 +646,49 @@ test("a tab restored from the cache after leaving for another session loads afre
 }) => {
 	const { origin, password } = studio;
 	await page.goto(`${origin}/jobs`);
-	await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
-	// Another tab signs this browser in again; this tab's next check finds another session ID.
-	await signInOwner(await context.newPage(), origin, password, "owner");
-	// The reload that check starts is held, so the old document is still there to restore.
-	const reloads: string[] = [];
-	const held = Promise.withResolvers<void>();
+	const jobs = page.getByRole("heading", { name: "No jobs yet" });
+	await expect(jobs).toBeVisible();
+	// A 204 cancels the first reload without replacing the document. Wait for that navigation
+	// to end so the browser cannot coalesce the reload started by the simulated cache return.
 	await page.route(
 		(url) => url.pathname === "/jobs",
-		async (route) => {
-			if (!route.request().isNavigationRequest()) return route.fallback();
-			reloads.push(route.request().url());
-			if (reloads.length === 1) await held.promise;
-			await route.fallback().catch(() => {});
-		},
+		(route) => route.fulfill({ status: 204 }),
+		{ times: 1 },
 	);
-	// Chromium answers no evaluation while that load is pending, so the page arms the restore:
-	// once the load starts, it leaves into the cache and comes back.
-	await page.evaluate(() => {
-		addEventListener(
-			"beforeunload",
-			() =>
-				setTimeout(() => {
-					dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-					dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
-				}, 200),
-			{ once: true },
-		);
-		dispatchEvent(new Event("focus"));
+	const cancelled = page.waitForEvent(
+		"requestfailed",
+		(request) => request.url() === `${origin}/jobs` && request.isNavigationRequest(),
+	);
+	// Another tab signs this browser in again; this tab's next check finds another session ID.
+	const fresh = await signInOwner(await context.newPage(), origin, password, "owner");
+	if (!("bearer" in fresh)) throw new Error("Expected a session.");
+	await page.evaluate(() => dispatchEvent(new Event("focus")));
+	await cancelled;
+
+	const seen: string[] = [];
+	page.on("request", (request) => {
+		const path = new URL(request.url()).pathname;
+		if (request.isNavigationRequest()) seen.push(`document ${path}`);
+		else if (path === "/owner/session" || path === "/owner/resume") seen.push(path);
 	});
-	// The tab is on a session it left, so it loads again.
-	await expect.poll(() => reloads.length).toBe(2);
-	held.resolve();
-	await expect(page.getByRole("heading", { name: "No jobs yet" })).toBeVisible();
-	expect(await sessionOf(page, origin)).toBeTruthy();
+	const loaded = page.waitForEvent("load");
+	const resumed = page.waitForResponse((response) => response.url() === `${origin}/owner/resume`);
+	await page.evaluate(() => {
+		dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+		dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+	});
+	await loaded;
+	const renewal = await resumed;
+	expect(renewal.status()).toBe(200);
+	expect((await renewal.json()).sessionId).toBe(fresh.sessionId);
+	await expect(jobs).toBeVisible();
+	// The restored document reloads immediately; only the new document resumes the session.
+	expect(seen.slice(0, 2)).toEqual(["document /jobs", "/owner/resume"]);
+	const session = await page.evaluate(async () => {
+		const response = await fetch("/owner/session");
+		return { status: response.status, sessionId: (await response.json()).sessionId };
+	});
+	expect(session).toEqual({ status: 200, sessionId: fresh.sessionId });
 });
 
 test("a hidden tab keeps its bearer, so a request from it goes out without renewing", async ({
