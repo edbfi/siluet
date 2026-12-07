@@ -384,3 +384,35 @@ describe("derived video frame requests with local files (G8c)", () => {
 		expect(parseFileRequest(frameBody([{ ...file(), extra: 1 }]))).toBeNull();
 	});
 });
+
+test("only the exact Bria background-removal key accepts a staged WebP", () => {
+	const webp = { kind: "file", stage: { ...stage(), mime: "image/webp" } };
+	const key = {
+		provider: "poyo",
+		model: "bria-rmbg-3.0",
+		route: "POST /api/generate/submit",
+		operation: "image-background-removal",
+	};
+	const make = (operationKey = key) => ({
+		operationKey,
+		draft: {
+			model: operationKey.model,
+			operation: operationKey.operation,
+			prompt: "",
+			options: {},
+			references: [webp],
+		},
+		count: 1,
+		retryLimit: 0,
+		acceptUnknown: false,
+	});
+	expect(parseFileRequest(make())).toMatchObject({
+		derived: true,
+		files: [{ stage: { mime: "image/webp" } }],
+	});
+	expect(parseFileRequest(make({ ...key, operation: "reference-image-edit" }))).toBeNull();
+	expect(
+		parseFileRequest(make({ ...key, provider: "toapis", route: "POST /v1/images/generations" })),
+	).toBeNull();
+	expect(parseFileRequest(body([webp]))).toBeNull();
+});

@@ -1,4 +1,4 @@
-import type { ImageTransform, MediaDescriptor, StageProfile } from "../media-staging/descriptor";
+import type { ImageTransform, MediaDescriptor } from "../media-staging/descriptor";
 import { editDisclosure } from "./edit-disclosure";
 import {
 	capitalised,
@@ -13,9 +13,7 @@ import {
 } from "./references";
 import { type SeedreamProvider, seedreamProviderNames } from "./seedream-options";
 
-export type StageDescriptor = MediaDescriptor<
-	Extract<StageProfile, { mime: "image/png" | "image/jpeg" }>
->;
+export type StageDescriptor = MediaDescriptor;
 
 export const filePlaceholder = "https://upload-placeholder.example.org/reference";
 
@@ -26,8 +24,13 @@ export const fileUploadRoutes = {
 	toapis: "https://toapis.com/v1/uploads/images",
 };
 export const fileByteLimit = { poyo: 10_000_000, toapis: 30_000_000 };
+export const imageFileExtension = {
+	"image/jpeg": "jpg",
+	"image/png": "png",
+	"image/webp": "webp",
+} as const;
 export const neutralFilename = (mime: StageDescriptor["mime"]) =>
-	mime === "image/png" ? "reference.png" : "reference.jpg";
+	`reference.${imageFileExtension[mime]}`;
 
 const megabytes = (size: number) => `${(size / 1_000_000).toFixed(1)} MB`;
 

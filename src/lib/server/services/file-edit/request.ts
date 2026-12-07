@@ -1,3 +1,4 @@
+import { isBriaWebpKey } from "../../../shared/image-studio/bria-webp";
 import type { DerivedDraft, DerivedReference } from "../../../shared/image-studio/derived";
 import {
 	filePlaceholder,
@@ -118,9 +119,15 @@ function duplicatePositions(slots: OrderedReference[]) {
  */
 function parseR1bBody(value: Record<string, unknown>, action: "review" | "submit") {
 	const { stage, ...request } = value;
-	const parsed = parseStageDescriptor(stage) as StageDescriptor | null;
+	const parsed = parseStageDescriptor(stage);
 	const draft = request.draft;
-	if (!parsed || !isRecord(draft) || !Array.isArray(draft.references)) return null;
+	if (
+		!parsed ||
+		parsed.mime === "image/webp" ||
+		!isRecord(draft) ||
+		!Array.isArray(draft.references)
+	)
+		return null;
 	const [ref] = draft.references;
 	if (
 		draft.references.length !== 1 ||
@@ -179,7 +186,7 @@ function orderedSlots(references: unknown[], urlKeys: readonly string[]) {
 			if (reference.hostname !== undefined && typeof reference.hostname !== "string") return null;
 			slots.push({ kind: "url", url: reference.url.trim() });
 		} else if (reference.kind === "file" && keys === "kind,stage") {
-			const stage = parseStageDescriptor(reference.stage) as StageDescriptor | null;
+			const stage = parseStageDescriptor(reference.stage);
 			if (!stage) return null;
 			slots.push({ kind: "file", stage });
 		} else return null;
@@ -236,6 +243,11 @@ function parseDerivedFile(
 			return null;
 	const checked = checkedSlots(slots);
 	if (!checked || "error" in checked) return checked;
+	if (
+		checked.files.some(({ stage }) => stage.mime === "image/webp") &&
+		(!isBriaWebpKey(shape.key) || slots.length !== 1 || own.length !== 1)
+	)
+		return null;
 	const signed = slots.map(
 		(slot): DerivedReference =>
 			slot.kind === "url" ? { kind: "url", url: slot.url } : { kind: "file" },
@@ -287,6 +299,7 @@ export function parseFileRequest(
 	if (!slots) return null;
 	const checked = checkedSlots(slots);
 	if (!checked || "error" in checked) return checked;
+	if (checked.files.some(({ stage }) => stage.mime === "image/webp")) return null;
 	return orderedRequest(value, draft, slots, checked.files, action);
 }
 

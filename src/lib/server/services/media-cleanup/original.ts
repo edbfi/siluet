@@ -34,7 +34,7 @@ export async function verifyOriginal(
 		if (signal.aborted) fail("cancelled");
 	};
 	active();
-	if (!mime) return fail("invalid");
+	if (!mime || mime === "image/webp") return fail("invalid");
 	const header = png ? await verifyOriginalPng(source, signal) : verifyOriginalJpeg(source);
 	active();
 	let warned = false;

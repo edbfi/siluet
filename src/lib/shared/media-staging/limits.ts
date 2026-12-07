@@ -8,3 +8,5 @@ export const localImageLimitRefusal = [
 	"The image exceeds the 16 MiB local preparation limit.",
 	"Choose a smaller SDR JPEG or PNG.",
 ] as const;
+
+export const maxLocalWebpBytes = 10_000_000;

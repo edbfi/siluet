@@ -16,6 +16,10 @@ test("seven-key descriptors parse and anything else is refused", () => {
 	expect(parseStageDescriptor({ ...valid, mime: "image/png", transform: "none" })).toMatchObject({
 		mime: "image/png",
 	});
+	for (const transform of ["none", "original"] as const) {
+		const webp = { ...valid, mime: "image/webp", transform } as const;
+		expect(parseStageDescriptor(webp)).toEqual(webp);
+	}
 	for (const mime of ["image/png", "image/jpeg"])
 		expect(parseStageDescriptor({ ...valid, mime, transform: "original" })).toMatchObject({
 			mime,
@@ -23,6 +27,7 @@ test("seven-key descriptors parse and anything else is refused", () => {
 		});
 	for (const bad of [
 		{ ...valid, mime: "image/png" },
+		{ ...valid, mime: "image/webp", transform: "reencoded-rotation" },
 		{ ...valid, revision: 1 },
 		{ ...valid, width: 3000, height: 2000 },
 		{ ...valid, transform: "rotated" },

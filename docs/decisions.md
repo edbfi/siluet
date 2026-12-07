@@ -254,7 +254,9 @@ Amended on 2026-11-30 by the orchestrator under the owner's delegation. The orch
 
 ## D10 · Cleaning is a standing opt-out
 
-Siluet cleans every attached file automatically (owner decision 2026-11-22). The owner can turn this off in Settings or during setup. The choice is a revisioned setting that Review binds like spending consent. It is never a fallback. A preparation failure blocks Queue, and a declined file is never sent. An original must still be one complete still SDR JPEG or PNG and pass one bounded decode, so Siluet never submits a file it cannot decode. A change retires staged copies and unconsumed file Reviews. Claimed jobs keep what they reviewed.
+Siluet cleans every attached file automatically (owner decision 2026-11-22). The owner can turn this off in Settings or during setup. The choice is a revisioned setting that Review binds like spending consent. It is never a fallback. A preparation failure blocks Queue, and a declined file is never sent. An original image must meet its [qualified still SDR profile](SPEC-provider-media-cleanup.md#supported-media) and pass a bounded full decode. A change retires staged copies and unconsumed file Reviews. Claimed jobs keep what they reviewed.
+
+The [Bria still WebP slice](SPEC-catalog-engine.md#local-webp-on-poyoai-bria-rmbg-30), proposed on 2026-12-07 and approved for implementation by the council, applies the same standing setting and first-claim rules to one exact operation. Both cleaning settings passed D2 fixture qualification. Hosted Linux and macOS runs verified the preparation and memory limits of the [still WebP profile](SPEC-provider-media-cleanup.md#still-webp-preparation).
 
 `@woss/exiftool` was considered for cleaning on 2026-11-22 and not adopted. It edits tags rather than sanitizing: its JPEG writer copies everything after the first scan verbatim, so hidden trailing bytes, fill runs and unused tables pass through. Siluet's cleaner keeps an allowlist and walks the entropy data. The package was also young and had no MP4 support. ExifTool remains the test-only oracle.
 

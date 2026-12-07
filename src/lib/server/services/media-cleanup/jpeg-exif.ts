@@ -16,7 +16,7 @@ const sizes = [0, 1, 1, 2, 4, 8, 1, 1, 2, 4, 8, 4, 8];
 // CIPA Exif IFD0 controls the primary image. Inspect Exif and Interoperability
 // subdirectories for color declarations and discard IFD1 only as a thumbnail.
 // https://www.cipa.jp/std/documents/e/DC-X008-Translation-2019-E.pdf
-export function inspectExif(tiff: Buffer, { components }: JpegFrame): ExifMetadata {
+export function inspectExif(tiff: Buffer, frame?: Pick<JpegFrame, "components">): ExifMetadata {
 	const order = tiff.toString("latin1", 0, 2);
 	if (tiff.length < 8 || (order !== "II" && order !== "MM")) refuseJpeg("orientation");
 	const little = order === "II";
@@ -132,9 +132,10 @@ export function inspectExif(tiff: Buffer, { components }: JpegFrame): ExifMetada
 	const positioning = primary.entries.get(0x0213);
 	if (positioning) {
 		const value = scalar(positioning, 3, "color");
-		const [{ h, v }] = components;
+		if (!frame) refuseJpeg("color");
+		const [{ h, v }] = frame.components;
 		// Chroma placement only affects the image when components are subsampled.
-		if (value !== 1 && (value !== 2 || components.some((c) => c.h !== h || c.v !== v))) {
+		if (value !== 1 && (value !== 2 || frame.components.some((c) => c.h !== h || c.v !== v))) {
 			refuseJpeg("color");
 		}
 	}
@@ -145,7 +146,7 @@ export function inspectExif(tiff: Buffer, { components }: JpegFrame): ExifMetada
 	const unit = resolutionUnit && scalar(resolutionUnit, 3, "aspect");
 	if (unit !== undefined && ![1, 2, 3].includes(unit)) refuseJpeg("aspect");
 	const metadata = { orientation, srgb, uncalibrated: color === 0xffff };
-	if (!x && !y) return metadata;
+	if (!x && !y && (frame || unit === undefined)) return metadata;
 	if (!x || !y) refuseJpeg("aspect");
 	return { ...metadata, density: { x: rational(x), y: rational(y), unit } };
 }

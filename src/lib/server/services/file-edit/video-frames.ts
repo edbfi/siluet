@@ -135,8 +135,8 @@ export function parseVideoFrameFiles(
 			frame.kind === "file" &&
 			Object.keys(frame).sort().join() === "kind,stage"
 		) {
-			const stage = parseStageDescriptor(frame.stage) as StageDescriptor | null;
-			if (!stage) return null;
+			const stage = parseStageDescriptor(frame.stage);
+			if (!stage || stage.mime === "image/webp") return null;
 			slots.push({ kind: "file", stage });
 		} else return null;
 	}

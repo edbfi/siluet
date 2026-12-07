@@ -16,6 +16,7 @@ import { setAside } from "#lib/components/image-studio/request-styles.ts";
 import SeedreamFields from "#lib/components/image-studio/SeedreamFields.svelte";
 import ZImageFields from "#lib/components/image-studio/ZImageFields.svelte";
 import ReviewOnlyPanel from "#lib/components/media-catalog/ReviewOnlyPanel.svelte";
+import { briaWebpKey } from "#lib/shared/image-studio/bria-webp.ts";
 import {
 	buildDerivedFor,
 	createDerivedDraft,
@@ -106,7 +107,13 @@ const roleCounts = $derived(
 const localCopies = new LocalCopies(
 	() => {
 		const sources = editSources();
-		if (composer.model === "z-image" || !sources || !stageableReferences(sources)) return null;
+		if (composer.model === "z-image" || !sources) return null;
+		const bria =
+			composer.model === "derived" &&
+			composer.provider === briaWebpKey.provider &&
+			composer.request.model === briaWebpKey.model &&
+			composer.request.operation === briaWebpKey.operation;
+		if (!stageableReferences(sources, bria)) return null;
 		const slots = editSlots();
 		return sources.map((reference, index) =>
 			reference.kind === "file" ? { key: slots[index].key, file: reference.file } : null,

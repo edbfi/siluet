@@ -59,6 +59,7 @@ export { assignment };
 
 import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
+import { referenceFormats } from "./reference-formats";
 import { toapisQueueRows, toapisRows } from "./toapis-derive";
 import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
@@ -1504,6 +1505,7 @@ export function renderInventory(current: string, result = coverage()) {
 	const sections: Record<string, string> = {
 		summary: summary(result),
 		operations: operationsTable(items),
+		"reference-formats": referenceFormats(items),
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),

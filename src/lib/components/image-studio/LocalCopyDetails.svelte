@@ -21,7 +21,7 @@ const caption = $derived.by(() => {
 	const { mime, size } = copy.stage;
 	const rounded =
 		size < 1_000_000 ? `${(size / 1000).toFixed(1)} KB` : `${(size / 1_000_000).toFixed(2)} MB`;
-	return `${mime === "image/png" ? "PNG" : "JPEG"} · ${rounded} (${size.toLocaleString("en-US")} bytes)`;
+	return `${mime === "image/webp" ? "WebP" : mime === "image/png" ? "PNG" : "JPEG"} · ${rounded} (${size.toLocaleString("en-US")} bytes)`;
 });
 </script>
 

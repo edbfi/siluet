@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import { isBriaWebpKey } from "#lib/shared/image-studio/bria-webp.ts";
 import {
 	chooseOption,
 	type DerivedDraft,
@@ -343,8 +344,11 @@ function enter(field: QueueField, text: string) {
 		<p class={requestHelp} id={`${id}-reference-help`}>
 			Queue supports
 			{references.min === references.max ? references.max : `${references.min}–${references.max}`}
-			{references.max === 1 ? "reference" : "references in order"}: public image URLs or local JPEG
-			and PNG files that Siluet {preparation} before upload.
+			{references.max === 1 ? "reference" : "references in order"}: public image URLs or
+			{isBriaWebpKey(row.key)
+				? "local JPEG, PNG or still WebP files (WebP up to 10 MB)"
+				: "local JPEG and PNG files"}
+			that Siluet {preparation} before upload.
 			{referenceLimitSentence(references, row.key.provider)}
 			{orderSentence(references, row.key.provider)}
 		</p>
