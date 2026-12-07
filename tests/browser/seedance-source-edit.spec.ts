@@ -106,13 +106,11 @@ test("a source-video edit reviews by keyboard, queues once, saves automatically 
 			await expect(page.getByText("1 potentially billable submission")).toBeVisible();
 			await expect(sourceList.getByText(label)).toBeVisible();
 			await expect(page.getByText(/\$6 per million total tokens/)).toBeVisible();
-			// The edit's own disclosures, then its upstream Save limit.
+			// The edit's own disclosures, then its provider Save limit.
 			for (const disclosure of videoReviewDisclosures(seedanceEditOperation))
 				await expect(page.getByText(disclosure, { exact: true })).toBeVisible();
 			await expect(
-				page.getByText(
-					/up to 30 seconds, the upstream model's documented maximum for this mode, unverified on this route/,
-				),
+				page.getByText(/up to 15 seconds, the provider's documented maximum for this mode/),
 			).toBeVisible();
 			await acceptance.press("Space");
 			await expect(queue).toBeEnabled();

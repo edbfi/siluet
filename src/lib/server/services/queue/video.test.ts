@@ -1053,7 +1053,7 @@ describe("Seedance source-video edit", () => {
 		expect(review.frames).toEqual(["Source clip · clips.example.com"]);
 		expect(review.disclosures).toEqual([
 			...editDisclosures,
-			"Gallery saves complete H.264/AAC MP4 files up to 30 seconds, the upstream model's documented maximum for this mode, unverified on this route, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
+			"Gallery saves complete H.264/AAC MP4 files up to 15 seconds, the provider's documented maximum for this mode, plus 1 second for container rounding, within its size and dimension limits. A completed billable clip outside them stays with the provider.",
 		]);
 		expect(review.blockers).toEqual([]);
 		const serialized = JSON.stringify(review);
@@ -1128,7 +1128,7 @@ describe("Seedance source-video edit", () => {
 		expect(await imageJobStore(db).get(result.jobId)).toMatchObject({
 			operation: "video-edit",
 			video_terms: JSON.stringify(videoReviewDisclosures(seedanceEditOperation)),
-			save_seconds: 30,
+			save_seconds: 15,
 		});
 		const rows = await durable();
 		for (const secret of ["X-Amz-Signature", "clips.example.com", "take-3", "Make it dusk"])

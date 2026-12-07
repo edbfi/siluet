@@ -1158,39 +1158,47 @@ describe("derived file edits", () => {
 	});
 
 	test.each([
-		["no file_url", undefined],
-		["a non-URI file_url", "not a link"],
-		["an http:// file_url", "http://files.poyo.ai/upload-1.png"],
-	])("a Poyo.ai upload receipt with %s halts unusable at its slot with no POST", async (_, url) => {
-		// The real upload and its receipt reading, over an offline answer.
-		const answer = (stage: { mime: string; size: number }) =>
-			Response.json({
-				code: 200,
-				success: true,
-				data: {
-					file_id: "file-1",
-					...(url !== undefined && { file_url: url }),
-					mime_type: stage.mime,
-					file_size: stage.size,
-				},
+		["no file_url", {}, "unusable"],
+		["a non-URI file_url", { file_url: "not a link" }, "unusable"],
+		["an http:// file_url", { file_url: "http://files.poyo.ai/upload-1.png" }, "unusable"],
+		[
+			"an expired suffixless timestamp",
+			{ file_url: "https://files.poyo.ai/upload-1.png", expires_at: "2000-01-01T04:05:06.731057" },
+			"expired-link",
+		],
+	] as const)(
+		"a Poyo.ai upload receipt with %s halts at its slot with no POST",
+		async (_, fields, stop) => {
+			// The real upload and its receipt reading, over an offline answer.
+			const answer = (stage: { mime: string; size: number }) =>
+				Response.json({
+					code: 200,
+					success: true,
+					data: {
+						file_id: "file-1",
+						...fields,
+						mime_type: stage.mime,
+						file_size: stage.size,
+					},
+				});
+			const h = await harness({}, false, {
+				upload: (provider, key, stage, bytes) =>
+					uploadFile(provider, key, stage, bytes, async (_url, init) => {
+						await new Response(init.body).arrayBuffer();
+						return answer(stage);
+					}),
 			});
-		const h = await harness({}, false, {
-			upload: (provider, key, stage, bytes) =>
-				uploadFile(provider, key, stage, bytes, async (_url, init) => {
-					await new Response(init.body).arrayBuffer();
-					return answer(stage);
-				}),
-		});
-		try {
-			const { job, slots } = await claimOne(h);
-			expect(job).toMatchObject({ file_stop: "unusable", file_stop_slot: 1, task_id: null });
-			expect(slots.map(({ outcome }) => outcome)).toEqual(["unusable"]);
-			expect(h.uploads).toEqual([1]);
-			expect(h.posts).toEqual([]);
-		} finally {
-			await h.close();
-		}
-	});
+			try {
+				const { job, slots } = await claimOne(h);
+				expect(job).toMatchObject({ file_stop: stop, file_stop_slot: 1, task_id: null });
+				expect(slots.map(({ outcome }) => outcome)).toEqual(["unusable"]);
+				expect(h.uploads).toEqual([1]);
+				expect(h.posts).toEqual([]);
+			} finally {
+				await h.close();
+			}
+		},
+	);
 
 	test("a filled body that fails the schemas after its uploads sends no POST and names no slot", async () => {
 		// The slot check is turned off, so only the send's own check of the filled body remains.
