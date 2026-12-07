@@ -31,6 +31,8 @@ type Commit = (
 ) => Promise<boolean>;
 /** Claimed stages, detached from the store: only their dispatcher reads or removes them. */
 export type ClaimHandle = {
+	/** The first position of a missing or changed claimed copy, before any transfer. */
+	check?: () => Promise<number | null>;
 	/** The verified bytes of the stage at `index`, valid until the next call or release. */
 	next(index: number): Promise<Uint8Array<ArrayBuffer>>;
 	/** Free the buffer, any reservation, and every stage not yet read. */
@@ -421,6 +423,35 @@ export function createStages(
 		await drop(0);
 		return {
 			held: {
+				async check() {
+					for (const [index, stage] of claimed.entries()) {
+						const descriptor = descriptors[index];
+						if (
+							released ||
+							!same(stage.scope, scoped(scope, descriptor)) ||
+							stage.descriptor.digest !== descriptor.digest
+						)
+							return index;
+						if (index === 0) {
+							if (
+								createHash("sha256").update(bytes.subarray(0, descriptor.size)).digest("hex") !==
+								descriptor.digest
+							)
+								return index;
+							continue;
+						}
+						const readers = stageReaders(stage.path, stage.identity, () => {});
+						try {
+							const file = await readers.open();
+							await file.close();
+						} catch {
+							return index;
+						} finally {
+							await readers.retire();
+						}
+					}
+					return null;
+				},
 				async next(index) {
 					const d = descriptors[index];
 					if (released || !d) throw new StageError("Claim released.");

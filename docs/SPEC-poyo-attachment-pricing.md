@@ -2,7 +2,7 @@
 
 **Approved 2026-12-06.**
 
-**Scope.** Covers Poyo.ai Image Studio edits with staged JPEG or PNG references (Seedream 5.5 and derived rows, including mixed links and files) and G8c local still-frame Video Studio requests. Local reference-to-video (G8d) has its own proposal.
+**Scope.** Covers Poyo.ai Image Studio edits with staged JPEG or PNG references (Seedream 5.5 and derived rows, including mixed links and files) and G8c local still-frame Video Studio requests. G8d's local reference-to-video on H3 Max follows the same transfer wording and adds its own [charge-risk acceptance](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d).
 
 This amendment supersedes the Poyo.ai requirements that count uploads as potentially billable, display upload cost or settlement as unknown, and require unknown-total consent because a request includes local files. It applies to the single and ordered file-edit specs and their reuse by derived edits and G8c. The original provider observations, billing evidence and dispatch contracts remain the historical record. The [README](../README.md#api-providers) links to the provider policies. [Decision](decisions.md#poyoai-attachment-pricing) · [Single-file edits](SPEC-seedream-file-edit.md#outcomes-and-acceptance) · [Ordered edits](SPEC-seedream-ordered-file-edit.md#what-leaves-the-installation) · [Derived claims](SPEC-catalog-engine.md#claims-and-replay)
 

@@ -9,9 +9,9 @@ Keys: verified 28, contract-covered 187, pending 337, unsupported 6, unknown 111
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 567.** It counts operations, not options: Blocking operations (A) 402; untested classes (B) 13; local-file kinds (B-local) 7; operations that can queue with an incomplete composer (C) 87; operations that can queue with output Gallery cannot save yet (D) 58; items a guard catches (E) 0.
+**Tag-blocking count: 566.** It counts operations, not options: Blocking operations (A) 402; untested classes (B) 13; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 87; operations that can queue with output Gallery cannot save yet (D) 58; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local GIF; Poyo.ai video: local reference images; ToAPIs image: local WebP, local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
+Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local GIF; ToAPIs image: local WebP, local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
 Listed gaps, which never block: image operations whose docs don't state their output count 38; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 0.
 <!-- /catalog:coverage -->
@@ -242,6 +242,22 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+<!-- /catalog:coverage -->
+
+## Poyo.ai link-only video references
+
+These Poyo.ai `reference-to-video` keys take public links. H3 Max is the local JPEG and PNG representative.
+
+<!-- catalog:coverage link-only-video-references -->
+- `gemini-omni-1.1-flash`
+- `gemini-omni-1.2-flash`
+- `grok-imagine-video-1.5`
+- `happy-horse`
+- `happy-horse-1.1`
+- `kling-4.0-flash`
+- `seedance-2-fast`
+- `seedance-2.5-flash`
+- `wan2.7-reference-to-video`
 <!-- /catalog:coverage -->
 
 ## Discovery-only IDs

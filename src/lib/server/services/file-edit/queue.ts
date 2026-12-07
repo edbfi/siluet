@@ -48,6 +48,10 @@ import {
 	type DerivedVideoWording,
 	derivedVideoWording,
 } from "../../../shared/video-studio/derived-video-review";
+import {
+	h3LocalReferenceRisk,
+	isH3LocalReference,
+} from "../../../shared/video-studio/h3-local-references";
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import { saveLimitProblem } from "../../../shared/video-studio/save-profile";
 import { idleMs, lifetimeMs } from "../../db/access-store";
@@ -123,12 +127,21 @@ import {
 	miniFrameShapeAnswer,
 	placeholderRequest,
 	resolveMiniFrame,
+	type StagedVideoRequest,
 	shapeTier,
 	sharedFrames,
 	startSize,
 	unqualifiedLocalFrames,
+	type VideoReferenceFileRequest,
 	withStages,
 } from "./video-frames";
+import {
+	referenceFileDisclosure,
+	referenceFileLabels,
+	referenceFilePreview,
+	referenceFileSend,
+	referencePlaceholderRequest,
+} from "./video-references";
 
 const invalid = { error: "invalid" } as const;
 const busy = { error: "busy" } as const;
@@ -490,7 +503,7 @@ export async function createFileQueue(
 	 * the upload disclosure, the quote with its feed and price basis, and the upload wire.
 	 */
 	function videoTermsFor(
-		live: DerivedVideoFileRequest,
+		live: StagedVideoRequest,
 		resolved: ResolvedVideoFile,
 		bound: DerivedVideoWording,
 		blockers: readonly string[],
@@ -503,20 +516,22 @@ export async function createFileQueue(
 		if (!agrees(setting, live)) return null;
 		const quote = estimateDerivedPrice(feeds, resolved.row, resolved.body.input, now());
 		const requiresConsent = quote.status === "unknown";
-		const disclosure = frameDisclosure(
-			live,
-			modes,
-			requiresConsent ? "unknown" : "estimate",
-			(resolved.row.frames ?? []).map(({ role }) => role),
-		);
+		const disclosure = live.referenceFiles
+			? referenceFileDisclosure(live, modes)
+			: frameDisclosure(
+					live,
+					modes,
+					requiresConsent ? "unknown" : "estimate",
+					(resolved.row.frames ?? []).map(({ role }) => role),
+				);
 		return {
 			quote,
 			disclosure,
 			requiresConsent,
 			terms: mac(
-				"derived-video-file-terms-v2",
+				live.referenceFiles ? "h3-reference-file-terms-v1" : "derived-video-file-terms-v2",
 				resolved.body,
-				frameTypedSlots(live, resolved.row),
+				live.referenceFiles ? signedSlots(live.slots) : frameTypedSlots(live, resolved.row),
 				resolved.row.contract,
 				resolved.row.save ?? null,
 				bound,
@@ -537,6 +552,7 @@ export async function createFileQueue(
 				fileByteLimit.poyo,
 				["POST", fileUploadRoutes.poyo, "Bearer", "multipart/form-data", "file", "default"],
 				requiresConsent,
+				...(live.referenceFiles ? [h3LocalReferenceRisk] : []),
 			),
 		};
 	}
@@ -544,14 +560,9 @@ export async function createFileQueue(
 	 * derived-video-file-review-v1 signs what a frame submit carries, so a claimed Review replays
 	 * without its row: the ordered slots, the operation key and the draft as submitted.
 	 */
-	const videoSignature = (
-		id: string,
-		terms: string,
-		scope: OwnerScope,
-		live: DerivedVideoFileRequest,
-	) =>
+	const videoSignature = (id: string, terms: string, scope: OwnerScope, live: StagedVideoRequest) =>
 		mac(
-			"derived-video-file-review-v1",
+			live.referenceFiles ? "h3-reference-file-review-v1" : "derived-video-file-review-v1",
 			id,
 			terms,
 			scope.owner,
@@ -564,10 +575,43 @@ export async function createFileQueue(
 		);
 	type ResolvedVideoFile = NonNullable<ReturnType<typeof resolveVideoFile>>;
 	/** A frame file request's current row, exact body with placeholders, and both schemas. */
-	function resolveVideoFile(live: DerivedVideoFileRequest) {
-		const resolved = resolveDerivedVideo(placeholderRequest(live), videoRows);
+	function resolveVideoFile(live: StagedVideoRequest) {
+		const request = live.referenceFiles
+			? referencePlaceholderRequest(live)
+			: placeholderRequest(live);
+		const resolved = resolveDerivedVideo(request, videoRows);
 		const schemas = videoRows.schemas(live.key);
-		return resolved && schemas ? { row: resolved.row, body: resolved.body, schemas } : null;
+		if (!resolved || !schemas) return null;
+		if (
+			live.referenceFiles &&
+			(!isH3LocalReference(resolved.row.key) ||
+				resolved.row.references?.wire !== "reference_image_urls" ||
+				typeof resolved.body.input.aspect_ratio !== "string" ||
+				!/^\d+:\d+$/.test(resolved.body.input.aspect_ratio) ||
+				resolved.row.frames?.length ||
+				resolved.row.following)
+		)
+			return null;
+		return { row: resolved.row, body: resolved.body, schemas };
+	}
+	const videoFilePrefix = (live: StagedVideoRequest) =>
+		live.referenceFiles ? "h3-reference-file1" : "derived-video-file1";
+
+	function localVideoWording(
+		live: StagedVideoRequest,
+		row: VideoQueueRow,
+		body: PoyoVideoBody,
+		frame?: { width: number; height: number },
+	): DerivedVideoWording {
+		const bound = videoWording(row, body.input, frame);
+		if (!live.referenceFiles) return bound;
+		return {
+			...bound,
+			references: [
+				...(bound.references ?? []),
+				"Poyo.ai does not guarantee that the video follows a reference image's shape.",
+			],
+		};
 	}
 	/** The blockers a frame Review binds, as a link frame Review does (G8). */
 	const videoBlockers = (row: VideoQueueRow, body: PoyoVideoBody, record: PoyoVideoAccess | null) =>
@@ -588,16 +632,14 @@ export async function createFileQueue(
 	 * claims verify the signature, then check access, blockers, frame shape, terms and consent
 	 * before any upload.
 	 */
-	async function submitVideoFile(
-		scope: OwnerScope,
-		live: DerivedVideoFileRequest,
-	): Promise<Answer> {
+	async function submitVideoFile(scope: OwnerScope, live: StagedVideoRequest): Promise<Answer> {
 		if (typeof live.token !== "string") return invalid;
-		const match = /^derived-video-file1\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
-			live.token,
-		);
-		if (!match) return invalid;
-		const [, id, terms, signed] = match;
+		const match =
+			/^(derived-video-file1|h3-reference-file1)\.([0-9a-f-]{36})\.([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
+				live.token,
+			);
+		if (!match || match[1] !== videoFilePrefix(live)) return invalid;
+		const [, , id, terms, signed] = match;
 		const baseBinding = derivedFileBinding(mac, scope.owner, live.token, live);
 		// Pre-amendment Queue bodies omit acceptTerms and keep their original binding.
 		const binding = live.acceptTerms
@@ -606,9 +648,10 @@ export async function createFileQueue(
 		const { lookup, replay } = replayer(scope, id, binding);
 		const prior = await lookup();
 		if (prior) return replay(prior);
-		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(videoSignature(id, terms, scope, live))))
-			return invalid;
-		if (live.input.provider === "toapis") {
+		const signatureMatches = () =>
+			timingSafeEqual(Buffer.from(signed), Buffer.from(videoSignature(id, terms, scope, live)));
+		if (!signatureMatches()) return invalid;
+		if (live.input.provider === "toapis" && !live.referenceFiles) {
 			const resolved = resolveMiniFrame(live, videoRows);
 			if (!resolved) return stale();
 			if (
@@ -643,7 +686,7 @@ export async function createFileQueue(
 		const resolved = resolveVideoFile(live);
 		if (!resolved) return stale();
 		const { row, body } = resolved;
-		if (!row.localFrames) return unqualifiedLocalFrames;
+		if (!live.referenceFiles && !row.localFrames) return unqualifiedLocalFrames;
 		if (d4Blocked(row.d4, videoWording(row, body.input).d4, row.key.provider)) return invalid;
 		// Only a new claim checks the acknowledgement: present exactly when the row is closed-absent.
 		if (!acknowledgementMatches(live.acknowledgeD4, row.d4)) return invalid;
@@ -661,8 +704,11 @@ export async function createFileQueue(
 			contract: videoJobContract(row.key, row.contract, {
 				frames: roles,
 				shared: sharedFrames(live),
+				...(live.referenceFiles && { references: live.slots.length }),
 			}),
-			send: frameSend(live, row, resolved.schemas, body),
+			send: live.referenceFiles
+				? referenceFileSend(live, resolved.schemas, body)
+				: frameSend(live, row, resolved.schemas, body),
 			claimed: live.handles,
 			uploads: live.uploads.map(({ position }) => position),
 			video: {
@@ -680,7 +726,7 @@ export async function createFileQueue(
 					},
 					termsNow(revision, feeds, setting, modes, record) {
 						const frame = shapeTier(row, body.input, live) ? startSize(live, modes) : undefined;
-						const bound = videoWording(row, body.input, frame);
+						const bound = localVideoWording(live, row, body, frame);
 						const now = videoTermsFor(
 							live,
 							resolved,
@@ -692,7 +738,15 @@ export async function createFileQueue(
 							setting,
 							modes,
 						);
-						return now && { ...now, statements: statements(bound) };
+						return (
+							now && {
+								...now,
+								statements: [
+									...statements(bound),
+									...(live.referenceFiles ? [...now.disclosure, h3LocalReferenceRisk] : []),
+								],
+							}
+						);
 					},
 				},
 				save: row.save?.seconds ?? null,
@@ -701,16 +755,16 @@ export async function createFileQueue(
 	}
 
 	/**
-	 * A frame file Review (G8c): the row must have qualified local frames; a file over the upload
-	 * limit answers before anything is read; each distinct stage is reviewed once; a local starting
-	 * frame on a shape-checked row is checked against its tier before any token is issued.
+	 * A Poyo.ai frame file Review (G8c) or H3 Max reference file Review (G8d): a frame row must have
+	 * qualified local frames; a file over the upload limit answers before anything is read; each
+	 * distinct stage is reviewed once; a local starting frame on a shape-checked row is checked
+	 * against its tier before any token is issued.
 	 */
-	async function reviewVideoFile(scope: OwnerScope, live: DerivedVideoFileRequest) {
-		if (live.input.provider === "toapis") return reviewMiniFrame(scope, live);
+	async function reviewVideoFile(scope: OwnerScope, live: StagedVideoRequest) {
 		const resolved = resolveVideoFile(live);
 		if (!resolved) return invalid;
 		const { row, body } = resolved;
-		if (!row.localFrames) return unqualifiedLocalFrames;
+		if (!live.referenceFiles && !row.localFrames) return unqualifiedLocalFrames;
 		const tooLarge = limit(live);
 		if (tooLarge) return tooLarge;
 		const tier = shapeTier(row, body.input, live);
@@ -735,7 +789,7 @@ export async function createFileQueue(
 			live,
 			result.reviewed.map(({ descriptor }) => descriptor),
 		);
-		const bound = videoWording(row, body.input, frame);
+		const bound = localVideoWording(live, row, body, frame);
 		const blockers = videoBlockers(row, body, record);
 		const terms = videoTermsFor(
 			reviewed,
@@ -754,7 +808,7 @@ export async function createFileQueue(
 		return {
 			files: reviewed.files.map(({ position, stage }) => ({ position, stage })),
 			token: [
-				"derived-video-file1",
+				videoFilePrefix(live),
 				id,
 				terms.terms,
 				videoSignature(id, terms.terms, scope, reviewed),
@@ -763,8 +817,16 @@ export async function createFileQueue(
 			uploadDisclosure: terms.disclosure,
 			wording: bound,
 			blockers,
-			preview: framePreview(body, row, live),
-			frames: frameFileLabels(live, roles),
+			frames: live.referenceFiles ? [] : frameFileLabels(live, roles),
+			preview: live.referenceFiles
+				? referenceFilePreview(body, live)
+				: framePreview(body, row, live),
+			...(live.referenceFiles
+				? {
+						references: referenceFileLabels(live, result.reviewed),
+						chargeRisk: h3LocalReferenceRisk,
+					}
+				: {}),
 			uploads: live.uploads.length,
 			requiresConsent: terms.requiresConsent,
 			acceptUnknown: false,
@@ -1057,8 +1119,8 @@ export async function createFileQueue(
 				if (preclaim > now()) return refuse({ error: "cooldown", until: preclaim });
 				let refused: Answer = stale();
 				try {
-					// Mini rechecks its signed rate when the claim consumes the staged frame.
-					const feeds = miniFrame ? {} : await loadFeeds(now());
+					// A video claim rechecks its signed rate when the claim consumes the staged files.
+					const feeds = plan.video ? {} : await loadFeeds(now());
 					const claim = await stages.claimAll(
 						scope,
 						plan.claimed.map(({ stage }) => stage),
@@ -1122,7 +1184,7 @@ export async function createFileQueue(
 												poyoVideo && checked
 													? poyoVideo.termsNow(
 															saved.revision,
-															feeds,
+															await loadFeeds(time),
 															setting,
 															modes,
 															checked.record,
@@ -1477,9 +1539,19 @@ export async function createFileQueue(
 		/** A derived frame request with local frames (G8c), on the video routes. */
 		frames: {
 			review: async (scope: OwnerScope, live: DerivedVideoFileRequest) =>
-				closed ? closing : reviewVideoFile(scope, live),
+				closed
+					? closing
+					: live.input.provider === "toapis"
+						? reviewMiniFrame(scope, live)
+						: reviewVideoFile(scope, live),
 			// While shutting down, a frame Queue answers `closing` and keeps its Retry, as an edit does.
 			submit: (scope: OwnerScope, live: DerivedVideoFileRequest) =>
+				closed ? Promise.resolve(closing) : supervise(submitVideoFile(scope, live)),
+		},
+		references: {
+			review: async (scope: OwnerScope, live: VideoReferenceFileRequest) =>
+				closed ? closing : reviewVideoFile(scope, live),
+			submit: (scope: OwnerScope, live: VideoReferenceFileRequest) =>
 				closed ? Promise.resolve(closing) : supervise(submitVideoFile(scope, live)),
 		},
 		async close() {

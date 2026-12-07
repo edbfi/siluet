@@ -284,7 +284,7 @@ describe("derived video frame requests with local files (G8c)", () => {
 	const link = "https://images.example.com/end.png";
 	const parsed = (value: unknown) => {
 		const live = parseFileRequest(value);
-		if (!live || !("derivedVideoFile" in live))
+		if (!live || !("derivedVideoFile" in live) || live.referenceFiles)
 			throw new Error(`Not a frame request: ${JSON.stringify(live)}`);
 		return live;
 	};

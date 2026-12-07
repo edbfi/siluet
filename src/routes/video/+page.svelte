@@ -19,7 +19,7 @@ import VideoReferenceFields, {
 	referenceHelpIds,
 } from "#lib/components/video-studio/VideoReferenceFields.svelte";
 import { fileUploadRoutes, slotPlaceholder } from "#lib/shared/image-studio/file-edit.ts";
-import { labelList } from "#lib/shared/image-studio/references.ts";
+import { capitalised, labelList } from "#lib/shared/image-studio/references.ts";
 import {
 	reviewPriceExpiry,
 	reviewPriceReason,
@@ -53,6 +53,11 @@ import {
 	validateDerivedVideoDraft,
 } from "#lib/shared/video-studio/derived-video.ts";
 import { frameShapeRefusal } from "#lib/shared/video-studio/frame-shape.ts";
+import {
+	h3CombinedMediaMessage,
+	h3ReferenceFileLimits,
+	isH3LocalReference,
+} from "#lib/shared/video-studio/h3-local-references.ts";
 import {
 	duplicateFrames,
 	type FrameRole,
@@ -157,41 +162,54 @@ const frameFiles = $derived(
 		derivedRow?.localFrames ? (derivedFrameFiles[role] ?? null) : null,
 	) ?? [],
 );
-const usesFiles = $derived(frameFiles.some(Boolean));
+const localReferences = $derived(!!derivedRow && isH3LocalReference(derivedRow.key));
+let referenceFiles = $state<(File | null)[]>([null]);
+const localFiles = $derived(localReferences ? referenceFiles : frameFiles);
+const usesFiles = $derived(localFiles.some(Boolean));
+const derivedReferenceValues = $derived(
+	derivedReferences.map((value, index) =>
+		localReferences && referenceFiles[index] ? slotPlaceholder(index + 1) : value,
+	),
+);
 const localFrameLimit = $derived(
-	derivedRow?.key.provider === "toapis"
-		? `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`
-		: derivedRow
-			? frameLimitNote(derivedRow.key.model)
-			: "",
+	localReferences
+		? h3ReferenceFileLimits
+		: derivedRow?.key.provider === "toapis"
+			? `Choose a ${localImageLimit}. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range.`
+			: derivedRow
+				? frameLimitNote(derivedRow.key.model)
+				: "",
 );
 // The starting frame the ratio follows (G15): empty, a link, or a local file with its copy's shape.
 // The ending frame never sets it.
 const startInput = $derived.by((): RatioInput => {
-	const file = frameFiles[0];
+	const file = localFiles[0];
 	if (file) {
-		const copy = frameCopies.forSlot(1);
+		const copy = localCopies.forSlot(1);
 		const own = copy?.file === file ? copy : null;
 		return { kind: "file", file, shape: own?.shape ?? null, failed: !!own?.failed };
 	}
-	return derivedFrames.start?.trim() ? { kind: "link" } : { kind: "empty" };
+	const link = localReferences ? (usesFiles ? derivedReferences[0] : "") : derivedFrames.start;
+	return link?.trim() ? { kind: "link" } : { kind: "empty" };
 });
 // The staged copies of the frame files, which the server reviews and uploads.
-const frameCopies = new LocalCopies(
-	() => frameFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
+const localCopies = new LocalCopies(
+	() => localFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
 	() => data.cleaning,
 	() => localFrameLimit,
 );
-// Choosing, sharing or removing a frame file sets the current Review aside, as an edit does.
+// Choosing, sharing or removing a local file sets the current Review aside, as an edit does, and
+// so does a staged copy prepared again for the same file, for example after a setting change.
 $effect(() => {
-	void frameFiles;
+	for (const [index, file] of localFiles.entries())
+		if (file) void localCopies.at(index + 1)?.stage?.handle;
 	untrack(() => {
 		if (reviewed) edit();
 	});
 });
 /** Every frame file has a staged copy ready for Review. */
-const framesReady = $derived(
-	frameFiles.every((file, index) => !file || !!frameCopies.at(index + 1)?.stage),
+const filesReady = $derived(
+	localFiles.every((file, index) => !file || !!localCopies.at(index + 1)?.stage),
 );
 // A file slot validates as its upload placeholder; the server checks the staged copy itself.
 const derivedFrameValues = $derived(
@@ -302,6 +320,8 @@ let reviewed = $state<{
 	/** A local-frame Review's uploads and its frames' reviewed copies (G8c). */
 	uploads?: number;
 	files?: { position: number; stage: Record<string, unknown> }[];
+	/** An H3 Max local-reference Review's charge-risk acceptance (G8d). */
+	chargeRisk?: string;
 	/** The ToAPIs access line for this exact model; Poyo.ai has none. */
 	access: { state: string; text: string } | null;
 	/** A derived closed-absent row's D4 acknowledgement, which Queue needs beside the consent. */
@@ -356,6 +376,12 @@ async function checkAgain() {
 let acceptTerms = $state(false);
 // The reviewed transfer acknowledgement, which starts unchecked on each Review (G11c).
 let acceptTransfer = $state(false);
+let acceptChargeRisk = $state(false);
+const acceptedReview = $derived(
+	reviewed?.chargeRisk
+		? acceptChargeRisk && (reviewed.quote.status !== "unknown" || acceptTerms)
+		: acceptTerms,
+);
 let pending = $state(false);
 let notice = $state("");
 // The exact body of a Queue whose outcome is unknown. Expiry and edits keep it for a byte-for-byte retry.
@@ -373,7 +399,7 @@ const derivedErrors = $derived.by(() => {
 			derivedRow,
 			draft.prompt || "x",
 			derivedFrameValues,
-			derivedRow.references ? derivedReferences : undefined,
+			derivedRow.references ? derivedReferenceValues : undefined,
 		),
 		options: derivedOptions,
 	});
@@ -416,6 +442,7 @@ function edit() {
 	reviewed = null;
 	acceptTerms = false;
 	acceptTransfer = false;
+	acceptChargeRisk = false;
 	acknowledgedToken = null;
 	notice = "";
 }
@@ -443,6 +470,7 @@ function chooseDerived(provider: QueueKey["provider"], model: string, chosen: Vi
 		) ?? null;
 	if (derivedRow) derivedOptions = createDerivedVideoDraft(derivedRow).options;
 	ratioSource = "default";
+	referenceFiles = [null];
 	derivedReferences = derivedRow?.references
 		? Array.from({ length: derivedRow.references.min }, () => "")
 		: [];
@@ -543,6 +571,7 @@ $effect(() => {
 		reviewed = null;
 		acceptTerms = false;
 		acceptTransfer = false;
+		acceptChargeRisk = false;
 		// An interrupted Queue may already be claimed; its retry is the safe next step.
 		notice = attempt
 			? "The reviewed rates expired. Retry the interrupted request or check Jobs before reviewing again."
@@ -630,14 +659,10 @@ function shown(
 const uploadsWord = (count: number) => `${count} upload${count === 1 ? "" : "s"}`;
 /** A frame file body sends staged frames, so it goes to the file routes (G8c). */
 const sendsFiles = (body: string) => {
-	const frames = (JSON.parse(body) as { draft?: { frames?: unknown[] } }).draft?.frames;
-	// ToAPIs keyframes send `{role, url}` objects; only a staged frame says `kind: "file"`.
-	return (
-		Array.isArray(frames) &&
-		frames.some(
-			(frame) =>
-				!!frame && typeof frame === "object" && (frame as { kind?: unknown }).kind === "file",
-		)
+	const draft = (JSON.parse(body) as { draft?: { frames?: unknown[]; references?: unknown[] } })
+		.draft;
+	return (draft?.frames ?? draft?.references ?? []).some(
+		(slot) => !!slot && typeof slot === "object" && (slot as { kind?: unknown }).kind === "file",
 	);
 };
 /**
@@ -672,6 +697,13 @@ function frameHold(
 			: "Siluet is shutting down · nothing sent. Review again after it restarts.";
 	return null;
 }
+/** Local file slots' lowercase names: frames by role, else "reference image k". */
+const localSlotNames = (positions: readonly number[]) =>
+	labelList(
+		positions,
+		{ frames: derivedRow?.frames?.map(({ role }) => role) ?? [] },
+		localReferences ? "reference image" : "reference",
+	);
 /** What a local-frame Review or Queue refusal tells the creator, or null for the shared paths. */
 function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 	if (!answer || !derivedRow) return null;
@@ -683,24 +715,32 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
 		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow));
 	}
-	if (status === 413)
+	if (status === 400 && answer.error === "combined-media") return h3CombinedMediaMessage;
+	if (status === 413) {
+		if (localReferences)
+			return `Reference image ${answer.position} exceeds Siluet's 10,000,000-byte prepared-file limit. Choose a smaller JPEG or PNG.`;
 		return derivedRow.key.provider === "toapis"
 			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
 			: frameLimitMessage(answer, derivedRow.key.model);
+	}
 	if (status === 409 && answer.error === "stale" && Array.isArray(answer.positions)) {
 		const positions = answer.positions.filter((position): position is number =>
 			Number.isSafeInteger(position),
 		);
-		frameCopies.renew(positions);
-		const frames = labelList(positions, {
-			frames: derivedRow.frames?.map(({ role }) => role) ?? [],
-		});
+		localCopies.renew(positions);
+		const frames = localSlotNames(positions);
 		return `Siluet is preparing the ${frames} again. Review the request again when ${positions.length === 1 ? "it is" : "they are"} ready.`;
 	}
 	if (status === 400 && typeof answer.reason === "string")
 		return "This model does not take local frames yet. Use public links instead.";
 	return null;
 }
+const stageSlot = (index: number, queue: boolean) => ({
+	kind: "file",
+	stage:
+		(queue && reviewed?.files?.find(({ position }) => position === index + 1)?.stage) ||
+		localCopies.at(index + 1)?.stage,
+});
 async function act(queue: boolean, replay?: string) {
 	if (pending || reviewOnly) return;
 	const acknowledged = !reviewed?.acknowledgement || acknowledgedToken === reviewed.token;
@@ -709,9 +749,9 @@ async function act(queue: boolean, replay?: string) {
 		(promptError ||
 			frameError ||
 			(derivedRow && derivedError) ||
-			(queue && (!reviewed || !acceptTerms || !acknowledged)) ||
+			(queue && (!reviewed || !acceptedReview || !acknowledged)) ||
 			(queue && !!reviewed?.terms && !acceptTransfer) ||
-			(usesFiles && !framesReady))
+			(usesFiles && !filesReady))
 	)
 		return;
 	pending = true;
@@ -729,20 +769,23 @@ async function act(queue: boolean, replay?: string) {
 								// A local frame sends its staged copy: the reviewed one on Queue (G8c).
 								frames: derivedRow.frames.map(({ role }, index) => {
 									if (!frameFiles[index]) return derivedFrames[role] ?? "";
-									const stage =
-										(queue &&
-											reviewed?.files?.find(({ position }) => position === index + 1)?.stage) ||
-										frameCopies.at(index + 1)?.stage;
-									return { kind: "file", stage };
+									return stageSlot(index, queue);
 								}),
 							}),
-							...(derivedRow.references && { references: derivedReferences }),
+							...(derivedRow.references && {
+								references: derivedReferences.map((url, index) =>
+									localReferences && referenceFiles[index] ? stageSlot(index, queue) : url,
+								),
+							}),
 						},
 						operationKey: derivedRow.key,
 						count: 1,
 						retryLimit: 0,
 						acceptUnknown: queue && acceptTerms && reviewed?.quote.status === "unknown",
-						...(queue && usesFiles && acceptTerms && { acceptTerms: true }),
+						// G8d's charge-risk acceptance replaces the Save acceptance a local frame sends.
+						...(queue &&
+							usesFiles &&
+							(reviewed?.chargeRisk ? acceptChargeRisk : acceptTerms) && { acceptTerms: true }),
 						...(queue && reviewed?.terms && acceptTransfer && { acceptTerms: true }),
 						...(queue && { token: reviewed?.token }),
 						...(queue && reviewed?.acknowledgement && { acknowledgeD4: true }),
@@ -786,6 +829,7 @@ async function act(queue: boolean, replay?: string) {
 				reviewed = null;
 				acceptTerms = false;
 				acceptTransfer = false;
+				acceptChargeRisk = false;
 				notice = message;
 				return;
 			}
@@ -826,6 +870,7 @@ async function act(queue: boolean, replay?: string) {
 				reviewed = shown(refusal.review);
 				acceptTerms = false;
 				acceptTransfer = false;
+				acceptChargeRisk = false;
 				acknowledgedToken = null;
 				notice = "The terms changed. Check the updated Review before queuing.";
 				return;
@@ -837,14 +882,25 @@ async function act(queue: boolean, replay?: string) {
 		const result = await response.json();
 		if (queue) await goto(`/jobs#job-${encodeURIComponent(result.jobId)}`);
 		else {
+			// A copy prepared again while Review was in flight makes this answer stale.
+			const replaced = (result.files ?? []).flatMap(
+				({ position, stage }: { position: number; stage?: { handle?: unknown } }) =>
+					stage?.handle === localCopies.at(position)?.stage?.handle ? [] : [position],
+			);
+			if (replaced.length) {
+				edit();
+				notice = `${capitalised(localSlotNames(replaced))} ${replaced.length === 1 ? "was" : "were"} prepared again. Review the request again.`;
+				return;
+			}
 			reviewed = shown(result);
 			acceptTransfer = false;
 			// Review moved each reviewed copy's idle deadline on the server.
 			const serverNow = Date.parse(response.headers.get("date") ?? "") || Date.now();
 			for (const { position, stage } of result.files ?? [])
 				if (typeof stage?.deadline === "number")
-					frameCopies.at(position)?.extend(stage.deadline, serverNow);
+					localCopies.at(position)?.extend(stage.deadline, serverNow);
 			acceptTerms = false;
+			acceptChargeRisk = false;
 			acknowledgedToken = null;
 			notice = "Request reviewed.";
 		}
@@ -999,7 +1055,7 @@ const frame = css({
 								note={derivedToapisFrames
 									? "ToAPIs does not say whether the selected ratio or the starting frame sets the clip's shape."
 									: poyoFrameNote(derivedRow)}
-								copies={frameCopies}
+								copies={localCopies}
 								local={!!derivedRow.localFrames}
 								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
 							/>
@@ -1009,6 +1065,8 @@ const frame = css({
 								references={derivedRow.references}
 								kind={seedanceReferences}
 								bind:values={derivedReferences}
+								bind:files={referenceFiles}
+								copies={localReferences ? localCopies : undefined}
 								errors={derivedErrors}
 								onchange={edit}
 							/>
@@ -1017,9 +1075,10 @@ const frame = css({
 							row={derivedRow}
 							bind:options={derivedOptions}
 							bind:ratioSource
-							input={derivedRow.frames && (!derivedToapisFrames || !usesFiles)
+							input={(derivedRow.frames && (!derivedToapisFrames || !usesFiles)) || localReferences
 								? startInput
 								: undefined}
+							role={localReferences ? "reference image 1" : "the starting frame"}
 							errors={derivedErrors}
 						/>
 					{/key}
@@ -1102,7 +1161,7 @@ const frame = css({
 					disabled={!!promptError ||
 						!!frameError ||
 						(!!derivedRow && !!derivedError) ||
-						(usesFiles && !framesReady)}
+						(usesFiles && !filesReady)}
 					aria-describedby={[
 						"prompt-help",
 						...(derivedRow
@@ -1224,7 +1283,11 @@ const frame = css({
 					{#if reviewed.uploads}
 						<p>
 							{uploadsWord(reviewed.uploads)} · POST {fileUploadRoutes[provider]}
-							{reviewed.uploads > 1 ? " · starting frame first" : ""}
+							{reviewed.uploads > 1
+								? reviewed.chargeRisk
+									? " · in reference order"
+									: " · starting frame first"
+								: ""}
 						</p>
 						<p>Video generation</p>
 					{/if}
@@ -1287,21 +1350,34 @@ const frame = css({
 							{reviewed.terms}</label
 						>
 					{/if}
-					<label
-						><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
-						{reviewed.quote.status === "known"
-							? "I accept the estimate and Gallery Save limitations."
-							: reviewed.quote.status === "maximum"
-								? "I accept the maximum and Gallery Save limitations."
-								: (reviewed.acceptance ??
-									(editing ? editAcceptance : unknownVideoPriceAcceptance))}</label
-					>
+					{#if reviewed.chargeRisk}
+						<label
+							><input type="checkbox" disabled={pending} bind:checked={acceptChargeRisk}>
+							{reviewed.chargeRisk}
+						</label>
+						{#if reviewed.quote.status === "unknown"}
+							<label
+								><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
+								I accept that the generation price is unknown.</label
+							>
+						{/if}
+					{:else}
+						<label
+							><input type="checkbox" disabled={pending} bind:checked={acceptTerms}>
+							{reviewed.quote.status === "known"
+								? "I accept the estimate and Gallery Save limitations."
+								: reviewed.quote.status === "maximum"
+									? "I accept the maximum and Gallery Save limitations."
+									: (reviewed.acceptance ??
+										(editing ? editAcceptance : unknownVideoPriceAcceptance))}</label
+						>
+					{/if}
 				</div>
 				<button
 					type="button"
 					class={cx(studioButton(), style.queue)}
 					disabled={pending ||
-						!acceptTerms ||
+						!acceptedReview ||
 						(!!reviewed.terms && !acceptTransfer) ||
 						!!reviewed.blockers.length ||
 						(!!reviewed.acknowledgement && acknowledgedToken !== reviewed.token)}

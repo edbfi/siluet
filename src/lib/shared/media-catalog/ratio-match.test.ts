@@ -188,6 +188,9 @@ describe("wording", () => {
 		expect(linkShapeLine("reference 1", "size")).toBe(
 			"Siluet does not open links, so it cannot match reference 1's shape. Choose the size yourself.",
 		);
+		expect(linkShapeLine("reference image 1", "aspect ratio")).toBe(
+			"Siluet does not open links, so it cannot match reference image 1's shape. Choose the aspect ratio yourself.",
+		);
 		expect(linkShapeLine("the starting frame", "aspect ratio")).toBe(
 			"Siluet does not open links, so it cannot match the starting frame's shape. Choose the aspect ratio yourself.",
 		);

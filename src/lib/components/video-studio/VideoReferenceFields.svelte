@@ -14,6 +14,7 @@ export const referenceHelpIds = (count: number) => [
 <script lang="ts">
 import { tick } from "svelte";
 import * as style from "#lib/components/image-studio/image-review-styles.ts";
+import type { LocalCopies } from "#lib/components/image-studio/local-copy.svelte.ts";
 import {
 	referenceAction,
 	requestControl,
@@ -22,7 +23,9 @@ import {
 	requestLabel,
 	requestLegend,
 } from "#lib/components/image-studio/request-styles.ts";
+import { checkReferenceFile, referenceFileAccept } from "#lib/shared/image-studio/references.ts";
 import type { VideoComposerRow } from "#lib/shared/media-catalog/video-queue.ts";
+import { h3ReferenceFileLimits } from "#lib/shared/video-studio/h3-local-references.ts";
 import {
 	hintDisplay,
 	poyoReferenceHint,
@@ -45,18 +48,24 @@ let {
 	references,
 	kind,
 	values = $bindable(),
+	files = $bindable([]),
+	copies,
 	errors,
 	onchange,
 }: {
 	references: NonNullable<VideoComposerRow["references"]>;
 	kind: SeedanceReferenceKind | null;
 	values: string[];
+	files?: (File | null)[];
+	copies?: LocalCopies;
 	errors: Partial<Record<string, string>>;
 	/** Called after a change that is not typing, so the page sets its Review aside. */
 	onchange: () => void;
 } = $props();
 
 let status = $state("");
+let checking = $state(false);
+let fileErrors = $state<string[]>([]);
 let add = $state<HTMLButtonElement>();
 const shown = $derived(kind === null ? hintDisplay(references, values.length) : null);
 const labelFor = (index: number) =>
@@ -71,10 +80,16 @@ const actions = css({ display: "flex", flexWrap: "wrap", gap: "0 0.75rem" });
 
 async function focusInput(index: number) {
 	await tick();
-	document.getElementById(inputId(index))?.focus();
+	(
+		document.getElementById(inputId(index)) ?? document.getElementById(`${inputId(index)}-file`)
+	)?.focus();
 }
 async function append() {
 	values = [...values, ""];
+	if (copies) {
+		files = [...files, null];
+		fileErrors = [...fileErrors, ""];
+	}
 	status = "";
 	onchange();
 	await focusInput(values.length - 1);
@@ -82,18 +97,29 @@ async function append() {
 async function remove(index: number) {
 	const label = labelFor(index);
 	values = values.filter((_, at) => at !== index);
+	if (copies) {
+		files = files.filter((_, at) => at !== index);
+		fileErrors = fileErrors.filter((_, at) => at !== index);
+	}
 	status = `${label} removed.`;
 	onchange();
 	// Focus stays on the list: the reference that took its place, the one before it, or Add.
 	await tick();
-	const next = document.getElementById(inputId(Math.min(index, values.length - 1)));
-	(next ?? add)?.focus();
+	const next = inputId(Math.min(index, values.length - 1));
+	(document.getElementById(next) ?? document.getElementById(`${next}-file`) ?? add)?.focus();
 }
 async function move(index: number, by: -1 | 1) {
 	const target = index + by;
-	const next = [...values];
-	[next[index], next[target]] = [next[target], next[index]];
-	values = next;
+	const reorder = <T>(items: readonly T[]) => {
+		const next = [...items];
+		[next[index], next[target]] = [next[target], next[index]];
+		return next;
+	};
+	values = reorder(values);
+	if (copies) {
+		files = reorder(files);
+		fileErrors = reorder(fileErrors);
+	}
 	status = `${labelFor(index)} moved to position ${target + 1} of ${values.length}.`;
 	onchange();
 	await tick();
@@ -105,11 +131,31 @@ async function move(index: number, by: -1 | 1) {
 	) as HTMLButtonElement | null;
 	(preferred && !preferred.disabled ? preferred : (alternate ?? null))?.focus();
 }
+
+async function chooseFile(index: number, event: Event & { currentTarget: HTMLInputElement }) {
+	const control = event.currentTarget;
+	const file = control.files?.[0];
+	control.value = "";
+	if (!file) return;
+	checking = true;
+	try {
+		const problem = await checkReferenceFile(null, file);
+		if (!control.isConnected) return;
+		// The slot's label is added when shown, so a moved slot names its current position.
+		fileErrors[index] = problem ?? "";
+		if (problem) return;
+		files[index] = file;
+		values[index] = "";
+		onchange();
+	} finally {
+		checking = false;
+	}
+}
 </script>
 
 <fieldset
 	class={[requestFieldset, css({ display: "grid", gap: "0.75rem" })]}
-	aria-describedby={kind === "video" ? `${id}-count` : undefined}
+	aria-describedby={kind === "video" || copies ? `${id}-count` : undefined}
 >
 	<legend class={requestLegend}>
 		{kind === "video"
@@ -123,43 +169,100 @@ async function move(index: number, by: -1 | 1) {
 	<p class={style.note} id={`${id}-count`}>
 		{fixed
 			? "Add one public HTTPS image link and one public HTTP or HTTPS audio link."
-			: references.min === references.max
-				? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
-				: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
+			: copies
+				? `Add ${references.min} to ${references.max} public image links or local files, in the order to send them. ${h3ReferenceFileLimits}`
+				: references.min === references.max
+					? `Add ${references.max} public ${media} link${references.max === 1 ? "" : "s"}.`
+					: `Add ${references.min} to ${references.max} public ${media} links, in the order to send them.`}
 		{errors.references ?? ""}
 	</p>
 	{#each values as _, index (index)}
 		{@const label = labelFor(index)}
 		{@const error = errors[referenceErrorKey(index + 1)]}
+		{@const file = copies ? files[index] : null}
+		{@const copy = file ? copies?.at(index + 1) : null}
 		<div class={css({ display: "grid", gap: "0.25rem" })}>
-			<label class={requestField}
-				><span class={requestLabel}>{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}</span>
-				<input
-					id={inputId(index)}
-					type="text"
-					inputmode="url"
-					autocomplete="off"
-					spellcheck="false"
-					class={requestControl}
-					required
-					bind:value={values[index]}
-					aria-describedby={`${inputId(index)}-help ${id}-count`}
-					aria-invalid={!!error && (kind === "video" || !!values[index])}
-				></label
-			>
-			<p class={style.note} id={`${inputId(index)}-help`}>
-				{kind === "video" ? urlHint(index) : (values[index] && error) || urlHint(index)}
+			{#if file}
+				<p class={requestLabel}>
+					{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}
+				</p>
+			{:else}
+				<label class={requestField}
+					><span class={requestLabel}
+						>{label}{tokens ? ` · prompt name ${tokens[index]}` : ""}</span
+					>
+					<input
+						id={inputId(index)}
+						type="text"
+						inputmode="url"
+						autocomplete="off"
+						spellcheck="false"
+						class={requestControl}
+						required
+						bind:value={values[index]}
+						oninput={() => (fileErrors[index] = "")}
+						aria-describedby={`${inputId(index)}-help ${id}-count`}
+						aria-invalid={!!error && (kind === "video" || !!values[index])}
+					></label
+				>
+			{/if}
+			<p class={style.note} id={`${inputId(index)}-help`} role={file ? "status" : undefined}>
+				{file
+					? (copy?.status ?? "")
+					: kind === "video"
+						? urlHint(index)
+						: (values[index] && error) || urlHint(index)}
 				{#if kind === "video" && error}
 					<br><span>{error}</span>
 				{/if}
 			</p>
+			{#if copies}
+				{#if file}
+					<div class={actions}>
+						<span class={css({ overflowWrap: "anywhere" })}>{file.name}</span>
+						<button
+							type="button"
+							id={`${inputId(index)}-file`}
+							class={referenceAction}
+							onclick={() => {
+								files[index] = null;
+								onchange();
+								void focusInput(index);
+							}}
+							aria-label={`Remove the file for ${label.toLowerCase()}`}
+						>
+							Remove file
+						</button>
+						{#if copy?.failed}
+							<button type="button" class={referenceAction} onclick={() => copy.retry()}>
+								Try again
+							</button>
+						{/if}
+					</div>
+				{:else}
+					<label class={requestField}>
+						<span class={requestLabel}>{label} file</span>
+						<input
+							type="file"
+							id={`${inputId(index)}-file`}
+							accept={referenceFileAccept(null)}
+							aria-describedby={`${id}-count ${inputId(index)}-status`}
+							disabled={checking}
+							onchange={(event) => chooseFile(index, event)}
+						>
+					</label>
+				{/if}
+				<p class={style.note} id={`${inputId(index)}-status`} role="status">
+					{fileErrors[index] ? `${label}. ${fileErrors[index]}` : ""}
+				</p>
+			{/if}
 			{#if !fixed && (kind !== "video" || values.length > 1)}
 				<div class={actions}>
 					<button
 						class={referenceAction}
 						type="button"
 						id={`${inputId(index)}-up`}
-						disabled={index === 0}
+						disabled={checking || index === 0}
 						onclick={() => move(index, -1)}
 						aria-label={`Move up ${label.toLowerCase()}`}
 					>
@@ -169,7 +272,7 @@ async function move(index: number, by: -1 | 1) {
 						class={referenceAction}
 						type="button"
 						id={`${inputId(index)}-down`}
-						disabled={index === values.length - 1}
+						disabled={checking || index === values.length - 1}
 						onclick={() => move(index, 1)}
 						aria-label={`Move down ${label.toLowerCase()}`}
 					>
@@ -178,7 +281,7 @@ async function move(index: number, by: -1 | 1) {
 					<button
 						class={referenceAction}
 						type="button"
-						disabled={values.length <= references.min}
+						disabled={checking || values.length <= references.min}
 						onclick={() => remove(index)}
 						aria-label={`Remove ${label.toLowerCase()}`}
 					>
@@ -189,7 +292,13 @@ async function move(index: number, by: -1 | 1) {
 		</div>
 	{/each}
 	{#if !fixed && values.length < references.max}
-		<button class={referenceAction} type="button" bind:this={add} onclick={append}>
+		<button
+			class={referenceAction}
+			type="button"
+			bind:this={add}
+			disabled={checking}
+			onclick={append}
+		>
 			Add a reference {media}
 		</button>
 	{/if}

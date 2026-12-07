@@ -23,7 +23,10 @@ import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import { sendFileEdit, sendFileVideo, sendToapisFileVideo, uploadFile } from "./transfer";
 
-type SendStop = { reason: "interrupted" | "expired-link" } | { reason: "cooldown"; until: number };
+type SendStop =
+	| { reason: "interrupted" }
+	| { reason: "expired-link"; slot: number }
+	| { reason: "cooldown"; until: number };
 type Hosted = { url: string; expiresAt?: number };
 
 /**
@@ -68,10 +71,18 @@ export function fileDispatcher(
 		const stop = async (end: StopFileJob) => finishWallet(await phases.stop(id, end, now()));
 		const interrupted = () => (closing() ? { reason: "interrupted" as const } : undefined);
 		const hosted = new Map<number, Hosted>();
+		const referenceFiles = live.video === true && live.referenceFiles === true;
+		const expired = (): Extract<SendStop, { reason: "expired-link" }> | undefined => {
+			const time = now();
+			for (const [slot, link] of hosted)
+				if (link.expiresAt !== undefined && time >= link.expiresAt)
+					return { reason: "expired-link", slot };
+		};
 		// Every exact URL the edit will carry so far, by its 1-based position.
 		const sent = new Map<string, number>();
 		for (const [index, slot] of live.slots.entries())
-			if (slot.kind === "url") sent.set(slot.url, index + 1);
+			if (slot.kind === "url" && (!referenceFiles || !sent.has(slot.url)))
+				sent.set(slot.url, index + 1);
 		// A stop inside the upload loop records its phase there; its closing wallet read
 		// waits until the buffer and the Poyo.ai upload slot are free.
 		let stopped: { job: ImageJob | undefined } | undefined;
@@ -80,6 +91,15 @@ export function fileDispatcher(
 		};
 		const ready = await (async () => {
 			try {
+				if (referenceFiles) {
+					if (!live.validateTemplate?.()) return await halt({ stop: "unusable" });
+					if (!held.check)
+						return await halt({ stop: "stage-changed", slot: live.files[0]?.position });
+					const changed = await held.check();
+					if (changed !== null)
+						return await halt({ stop: "stage-changed", slot: live.positionOfHandle?.(changed) });
+					if (closing()) return await halt({ stop: "interrupted" });
+				}
 				if (!(await jobs.beginDispatch(id, provider, now(), owner))) return false;
 				if (provider === "poyo")
 					await jobs.recordBefore(id, await balance(key).catch(() => null), now());
@@ -91,12 +111,17 @@ export function fileDispatcher(
 					const stage = live.files.find((file) => file.position === position)?.stage;
 					if (!stage) return await halt({ stop: "stage-changed", slot: position });
 					if (closing()) return await halt({ stop: "interrupted", slot: position });
+					const overdue = referenceFiles ? expired() : undefined;
+					if (overdue) return await halt({ stop: overdue.reason, slot: overdue.slot });
 					const bytes = await held.next(handle).catch(() => null);
 					if (!bytes) return await halt({ stop: "stage-changed", slot: position });
 					const read = await pin(fileUploadRoutes[provider], 60_000).catch(() => null);
 					if (!read) return await halt({ stop: "destination", slot: position });
 					// Shutdown is checked again at transport handoff, after the marker commits.
-					const guard = guardFilePost(read, interrupted);
+					const guard = guardFilePost(
+						read,
+						() => interrupted() ?? (referenceFiles ? expired() : undefined),
+					);
 					let uploadStart: number | undefined;
 					const handoff = await fileSendBoundary<Awaited<ReturnType<typeof upload>>, SendStop>(
 						db,
@@ -125,7 +150,11 @@ export function fileDispatcher(
 					if (handoff.stop) {
 						const { reason } = handoff.stop;
 						const until = reason === "cooldown" ? handoff.stop.until : null;
-						return await halt({ stop: reason, slot: position, until });
+						return await halt({
+							stop: reason,
+							slot: reason === "expired-link" ? handoff.stop.slot : position,
+							until,
+						});
 					}
 					const uploaded = await handoff.receipt.catch(() => ({ kind: "unknown" }) as const);
 					if (uploaded.kind === "unknown") return await halt({ outcome: "unknown" });
@@ -135,6 +164,12 @@ export function fileDispatcher(
 						const reason: FileStop =
 							uploaded.reason === "expired-link" ? "expired-link" : "unusable";
 						return await halt({ outcome: "unusable", stop: reason, slot: position });
+					}
+					if (referenceFiles) {
+						if (!Number.isFinite(uploaded.expiresAt))
+							return await halt({ outcome: "unusable", stop: "unusable", slot: position });
+						if (uploaded.expiresAt !== undefined && uploaded.expiresAt <= now())
+							return await halt({ outcome: "unusable", stop: "expired-link", slot: position });
 					}
 					// A receipt any of its slots' own constraints refuses is never stored.
 					if (live.accepts && !positions.every((target) => live.accepts?.(target, uploaded.url)))
@@ -165,14 +200,7 @@ export function fileDispatcher(
 		if (closing()) return stop({ stop: "interrupted" });
 		const read = await pin(request.url, 30_000).catch(() => null);
 		if (!read) return stop({ stop: "destination" });
-		const expired = () =>
-			[...hosted].find(([, link]) => link.expiresAt !== undefined && now() >= link.expiresAt)?.[0];
-		const guard = guardFilePost(
-			read,
-			() =>
-				interrupted() ??
-				(expired() !== undefined ? { reason: "expired-link" as const } : undefined),
-		);
+		const guard = guardFilePost(read, () => interrupted() ?? expired());
 		const handoff = await fileSendBoundary<Awaited<ReturnType<typeof edit>>, SendStop>(
 			db,
 			provider,
@@ -197,7 +225,7 @@ export function fileDispatcher(
 			const { reason } = handoff.stop;
 			return stop({
 				stop: reason,
-				slot: reason === "expired-link" ? expired() : null,
+				slot: reason === "expired-link" ? handoff.stop.slot : null,
 				until: reason === "cooldown" ? handoff.stop.until : null,
 			});
 		}

@@ -51,7 +51,7 @@ const fixtureBody = (stage: StageDescriptor) => ({
 });
 function frameRequest(value: unknown, action: "review" | "submit") {
 	const parsed = parseFileRequest(value, action);
-	if (!parsed || !("derivedVideoFile" in parsed))
+	if (!parsed || !("derivedVideoFile" in parsed) || parsed.referenceFiles)
 		throw new Error("Expected a local-frame request.");
 	return parsed;
 }

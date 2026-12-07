@@ -59,19 +59,10 @@ export type FrameUpload = {
 	readonly handle: number;
 };
 
-/** A derived Poyo.ai frame request with at least one local frame, parsed by shape alone. */
-export type DerivedVideoFileRequest = {
+/** The shared staged slots and consent for one video file request. */
+type VideoFileSlots = {
 	readonly derivedVideoFile: true;
-	readonly key: QueueKey<FrameOperation>;
-	readonly draft: {
-		readonly model: string;
-		readonly operation: FrameOperation;
-		readonly prompt: string;
-		readonly options: Record<string, string | number | boolean>;
-		readonly frames: SignedFrame[];
-	};
 	readonly slots: OrderedReference[];
-	/** Every file slot with its stage, in role order; a shared file appears in each of its slots. */
 	readonly files: { position: number; stage: StageDescriptor }[];
 	readonly handles: FrameHandle[];
 	readonly uploads: FrameUpload[];
@@ -82,6 +73,31 @@ export type DerivedVideoFileRequest = {
 	readonly acknowledgeD4: boolean;
 	readonly token: unknown;
 };
+
+type VideoFileDraft = Pick<DerivedVideoRequest["draft"], "model" | "prompt" | "options">;
+
+/** A derived Poyo.ai frame request with at least one local frame, parsed by shape alone. */
+export type DerivedVideoFileRequest = VideoFileSlots & {
+	readonly referenceFiles?: undefined;
+	readonly key: QueueKey<FrameOperation>;
+	readonly draft: VideoFileDraft & {
+		readonly operation: FrameOperation;
+		readonly frames: SignedFrame[];
+	};
+};
+
+/** The exact H3 Max image-reference request, with at least one staged reference. */
+export type VideoReferenceFileRequest = VideoFileSlots & {
+	readonly referenceFiles: true;
+	readonly key: typeof import("../../../shared/video-studio/h3-local-references").h3LocalReferenceKey;
+	readonly draft: VideoFileDraft & {
+		readonly operation: "reference-to-video";
+		readonly references: SignedFrame[];
+	};
+};
+
+/** A parsed Review or Queue request whose frames or references include staged local files. */
+export type StagedVideoRequest = DerivedVideoFileRequest | VideoReferenceFileRequest;
 
 const placeholderHost = new URL(filePlaceholder).hostname;
 
@@ -219,15 +235,15 @@ export function placeholderRequest(live: DerivedVideoFileRequest): DerivedVideoR
 
 /** Every slot of the handles at these indexes, as a stale answer names them. */
 export const handlePositions = (
-	live: Pick<DerivedVideoFileRequest, "handles">,
+	live: Pick<StagedVideoRequest, "handles">,
 	indexes: readonly number[],
 ) => indexes.flatMap((index) => live.handles[index]?.positions ?? []).sort((a, b) => a - b);
 
 /** The request with each handle's reviewed descriptor in every slot it fills. */
-export function withStages(
-	live: DerivedVideoFileRequest,
+export function withStages<T extends StagedVideoRequest>(
+	live: T,
 	descriptors: readonly StageDescriptor[],
-): DerivedVideoFileRequest {
+): T {
 	const byHandle = new Map(descriptors.map((stage) => [stage.handle, stage]));
 	const current = (stage: StageDescriptor) => byHandle.get(stage.handle) ?? stage;
 	return {
@@ -241,7 +257,7 @@ export function withStages(
 }
 
 /** Each slot that fills from another slot's upload, by its position: `{"2": 1}`. */
-export const sharedFrames = (live: Pick<DerivedVideoFileRequest, "uploads">) =>
+export const sharedFrames = (live: Pick<StagedVideoRequest, "uploads">) =>
 	Object.fromEntries(
 		live.uploads.flatMap(({ position, positions }) =>
 			positions.filter((other) => other !== position).map((other) => [String(other), position]),
@@ -284,7 +300,7 @@ export function frameTypedSlots(live: DerivedVideoFileRequest, row: Pick<VideoQu
 export function shapeTier(
 	row: Pick<VideoQueueRow, "following" | "fixed">,
 	input: Readonly<Record<string, unknown>>,
-	live: Pick<DerivedVideoFileRequest, "slots">,
+	live: Pick<StagedVideoRequest, "slots">,
 ) {
 	if (!row.following || live.slots[0]?.kind !== "file") return null;
 	return frameTier(input, row.fixed) ?? ("invalid" as const);
@@ -292,7 +308,7 @@ export function shapeTier(
 
 /** The starting frame's checked size, read from the stage mode of the handle it uses. */
 export function startSize(
-	live: Pick<DerivedVideoFileRequest, "handles">,
+	live: Pick<StagedVideoRequest, "handles">,
 	modes: readonly Pick<StageMode, "width" | "height">[],
 ) {
 	const index = live.handles.findIndex(({ positions }) => positions.includes(1));

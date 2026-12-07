@@ -185,7 +185,7 @@ function body(
 }
 function parsed(value: unknown, action: "review" | "submit" = "review") {
 	const live = parseFileRequest(value, action);
-	if (!live || !("derivedVideoFile" in live))
+	if (!live || !("derivedVideoFile" in live) || live.referenceFiles)
 		throw new Error(`Not a frame file request: ${JSON.stringify(live)}`);
 	return live;
 }

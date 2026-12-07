@@ -134,7 +134,7 @@ export function inputStep(input: RatioInput, last: unknown): "match" | "keep" | 
 }
 
 /** Which input sets the shape, as the composer names it. */
-export type RatioRole = "reference 1" | "the starting frame";
+export type RatioRole = "reference 1" | "reference image 1" | "the starting frame";
 
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 // As G8c's checked-frame statement writes a size: "3000 × 2000".
@@ -193,5 +193,5 @@ export function matchButtonLabel(
 
 /** The status line on a closest-ratio row whose input is a link, by role and the field's label. */
 export function linkShapeLine(role: RatioRole, label: string) {
-	return `Siluet does not open links, so it cannot match ${role === "reference 1" ? "reference 1's" : "the starting frame's"} shape. Choose the ${label} yourself.`;
+	return `Siluet does not open links, so it cannot match ${role}'s shape. Choose the ${label} yourself.`;
 }

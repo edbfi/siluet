@@ -1568,6 +1568,21 @@ function unsupportedPairs(
 	].join("\n");
 }
 
+/** Other admitted Poyo image-reference keys use the G8b all-link request. */
+export function poyoLinkOnlyVideoReferences(items: readonly CoverageItem[]) {
+	return items
+		.filter(
+			(item) =>
+				item.provider === "poyo" &&
+				item.model !== "h3-max" &&
+				item.operation === "reference-to-video" &&
+				item.option === undefined &&
+				(item.state === "contract-covered" || item.state === "verified"),
+		)
+		.map(({ model }) => model)
+		.sort(byCodeUnit);
+}
+
 export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", import.meta.url);
 
 /** The inventory with each generated section replaced by its current output. */
@@ -1582,6 +1597,9 @@ export function renderInventory(current: string, result = coverage()) {
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),
 		"unsupported-pairs": unsupportedPairs(items, aliases),
+		"link-only-video-references": poyoLinkOnlyVideoReferences(items)
+			.map((model) => `- \`${model}\``)
+			.join("\n"),
 	};
 	return current.replace(
 		/(<!-- catalog:coverage (\S+) -->\n)[\s\S]*?(\n<!-- \/catalog:coverage -->)/g,
