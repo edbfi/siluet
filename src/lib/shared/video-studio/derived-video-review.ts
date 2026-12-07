@@ -97,9 +97,12 @@ const miniMediaNotes = [
 	fallbackPriceDisclosure,
 ].join(" ");
 
-function miniFrameStatement(input?: Readonly<Record<string, unknown>>) {
+function miniFrameStatement(input?: Readonly<Record<string, unknown>>, frame?: CheckedFrame) {
 	const tier = input?.resolution;
-	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. Siluet never opens frame links to check those properties. ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. At ${tier}, Siluet expects a starting frame within that shape range to produce a clip that fits Gallery's limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. Gallery checks the completed MP4. A larger billable clip stays with ToAPIs.`;
+	const check = frame
+		? `Siluet checked the staged Starting frame at ${frame.width} × ${frame.height} px after accounting for its orientation.`
+		: "Siluet never opens frame links to check those properties.";
+	return `ToAPIs lists JPEG, PNG or WebP images up to 30 MB each, with aspect ratios from 2:5 to 5:2 and recommended dimensions of 300–6,000 px. ${check} ToAPIs does not say whether the selected ratio or the starting frame sets this clip's shape. At ${tier}, Siluet expects a starting frame within that shape range to produce a clip that fits Gallery's limits of ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels. Gallery checks the completed MP4. A larger billable clip stays with ToAPIs.`;
 }
 
 const miniPageUrl = "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation";
@@ -253,11 +256,16 @@ export function derivedVideoWording(
 			save: saveDisclosure({ save: row.save ?? null }),
 			output: "ToAPIs returns one video. Gallery saves the verified MP4.",
 			access: toapisAccessNote,
-			framing: row.frames ? miniFrameStatement(input) : null,
+			framing: row.frames ? miniFrameStatement(input, frame) : null,
 			references: null,
 			price: row.unpriced ?? null,
 			...(referenceKind && miniReferenceWording(row, referenceKind, input)),
 			...(isMiniTextVideo(row.key) && miniTextScalarWording(row, input)),
+			...(frame && {
+				samePath: "Seedance 2 Mini uses the uploaded JPEG or PNG as the Starting frame.",
+				acceptance:
+					"I accept the unknown upload charge, the unknown video total and Gallery’s Save limits.",
+			}),
 		};
 	}
 	return {

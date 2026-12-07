@@ -18,7 +18,7 @@ import { isRecord } from "../../providers/connection-check";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { derivedShape } from "../queue/derived";
 import { parseQueueRequest } from "../queue/request";
-import type { VideoFileRequest } from "./transfer";
+import type { ToapisFileVideoRequest, VideoFileRequest } from "./transfer";
 import { type DerivedVideoFileRequest, parseVideoFrameFiles } from "./video-frames";
 
 /**
@@ -55,6 +55,11 @@ export type FileDispatch = {
 			readonly video: true;
 			readonly build: (urls: readonly string[]) => VideoFileRequest | null;
 			readonly accepts?: (position: number, url: string) => boolean;
+	  }
+	| {
+			readonly video: "toapis";
+			readonly build: (urls: readonly string[]) => ToapisFileVideoRequest | null;
+			readonly accepts: (position: number, url: string) => boolean;
 	  }
 );
 

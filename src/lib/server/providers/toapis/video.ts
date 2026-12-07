@@ -13,7 +13,8 @@ import {
 import { expiry } from "./image";
 import { queryLimit, submitThrottled } from "./rate-limits";
 
-const endpoint = "https://toapis.com/v1/videos/generations";
+export const toapisVideoSubmitUrl = "https://toapis.com/v1/videos/generations";
+const endpoint = toapisVideoSubmitUrl;
 const states = new Map<unknown, TaskState>([
 	["queued", "waiting"],
 	["in_progress", "running"],

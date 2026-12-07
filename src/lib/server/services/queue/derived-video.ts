@@ -237,7 +237,7 @@ export function resolveDerivedVideo(live: DerivedVideoRequest, rows = derivedVid
 	};
 }
 
-function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
+export function resolveQueueVideo(live: DerivedVideoRequest, rows: DerivedVideoRows) {
 	if (live.key.provider === "poyo") {
 		const resolved = resolveDerivedVideo(live, rows);
 		return resolved && { ...resolved, provider: "poyo" as const, input: resolved.body.input };

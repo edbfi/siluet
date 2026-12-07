@@ -6,6 +6,7 @@ import { type BatchStop, imageBatchStore, retryStillSupported } from "../../db/i
 import {
 	cycleSpan,
 	hasCorrelation,
+	hasModelHandoff,
 	type ImageJob,
 	imageJobStore,
 	isReadPaused,
@@ -196,6 +197,7 @@ export function createJobTracking(
 		if (
 			closed ||
 			!job ||
+			!hasModelHandoff(job) ||
 			(lookup ? !hasCorrelation(job) || job.state !== "unknown" || job.task_id : !job.task_id) ||
 			(job.next_read_at ?? job.created_at + 5000) > now()
 		)
@@ -386,7 +388,9 @@ export function createJobTracking(
 	}
 
 	async function summarize({ jobs: rows, slots: slotRows }: Snapshot) {
-		const readable = rows.some((job) => job.task_id || hasCorrelation(job))
+		const readable = rows.some(
+			(job) => hasModelHandoff(job) && (job.task_id || hasCorrelation(job)),
+		)
 			? await credentials.jobReadability()
 			: () => false;
 		const gallery = new Map(

@@ -43,6 +43,7 @@ import {
 	videoQueueRowFor,
 } from "#lib/shared/media-catalog/video-queue.ts";
 import type { PriceEstimate } from "#lib/shared/pricing/estimate.ts";
+import { utcTime } from "#lib/shared/providers/inventory.ts";
 import { offersCell } from "#lib/shared/video-studio/cells.ts";
 import {
 	createDerivedVideoDraft,
@@ -156,6 +157,13 @@ const frameFiles = $derived(
 	) ?? [],
 );
 const usesFiles = $derived(frameFiles.some(Boolean));
+const localFrameLimit = $derived(
+	derivedRow?.key.provider === "toapis"
+		? "Choose a JPEG or PNG up to 16 MiB. Its staged copy must fit ToAPIs’ 30 MB upload limit and 2:5 to 5:2 aspect range."
+		: derivedRow
+			? frameLimitNote(derivedRow.key.model)
+			: "",
+);
 // The starting frame the ratio follows (G15): empty, a link, or a local file with its copy's shape.
 // The ending frame never sets it.
 const startInput = $derived.by((): RatioInput => {
@@ -171,7 +179,7 @@ const startInput = $derived.by((): RatioInput => {
 const frameCopies = new LocalCopies(
 	() => frameFiles.map((file, index) => (file ? { key: index + 1, file } : null)),
 	() => data.cleaning,
-	() => (derivedRow ? frameLimitNote(derivedRow.key.model) : ""),
+	() => localFrameLimit,
 );
 // Choosing, sharing or removing a frame file sets the current Review aside, as an edit does.
 $effect(() => {
@@ -640,7 +648,7 @@ function frameHold(
 				? new Date(Math.ceil(answer.until / 1000) * 1000)
 				: null;
 		const valid = until && Number.isFinite(until.getTime()) ? until : null;
-		return `Nothing sent. Poyo.ai's upload window or cooldown is full. ${again}${valid ? ` after ${valid.toISOString().slice(0, 19).replace("T", " ")} UTC` : " shortly"}.`;
+		return `Nothing sent. The upload window is full or a provider cooldown is active. ${again}${valid ? ` after ${utcTime(valid.getTime())}` : " shortly"}.`;
 	}
 	if (status !== 503) return null;
 	if (answer?.error === "busy")
@@ -660,9 +668,14 @@ function frameRefusal(status: number, answer: Record<string, unknown> | null) {
 		const { tier, width, height } = answer;
 		if (typeof tier !== "string" || typeof width !== "number" || typeof height !== "number")
 			return null;
+		if (derivedRow.key.provider === "toapis")
+			return `The Starting frame is ${width} × ${height} px. Choose a file with an aspect ratio between 2:5 and 5:2.`;
 		return frameShapeRefusal(tier, width, height, offeredTiers(derivedRow));
 	}
-	if (status === 413) return frameLimitMessage(answer, derivedRow.key.model);
+	if (status === 413)
+		return derivedRow.key.provider === "toapis"
+			? "The Starting frame exceeds ToAPIs’ 30 MB upload limit. Choose a smaller file."
+			: frameLimitMessage(answer, derivedRow.key.model);
 	if (status === 409 && answer.error === "stale" && Array.isArray(answer.positions)) {
 		const positions = answer.positions.filter((position): position is number =>
 			Number.isSafeInteger(position),
@@ -972,7 +985,7 @@ const frame = css({
 									: poyoFrameNote(derivedRow)}
 								copies={frameCopies}
 								local={!!derivedRow.localFrames}
-								limitNote={derivedRow.localFrames ? frameLimitNote(derivedRow.key.model) : ""}
+								limitNote={derivedRow.localFrames ? localFrameLimit : ""}
 							/>
 						{/if}
 						{#if derivedRow.references}
@@ -988,7 +1001,9 @@ const frame = css({
 							row={derivedRow}
 							bind:options={derivedOptions}
 							bind:ratioSource
-							input={derivedRow.frames ? startInput : undefined}
+							input={derivedRow.frames && (!derivedToapisFrames || !usesFiles)
+								? startInput
+								: undefined}
 							errors={derivedErrors}
 						/>
 					{/key}
@@ -1181,6 +1196,8 @@ const frame = css({
 							{/if}
 							·
 							<a href={rate.source.url} rel="noreferrer">ToAPIs, {rate.sourceDate.slice(0, 10)}</a>
+							· Rate expires
+							<time datetime={rate.expiresAt}>{utcTime(Date.parse(rate.expiresAt))}</time>
 						</p>
 					{/if}
 				{/if}
@@ -1188,7 +1205,7 @@ const frame = css({
 					<summary>Outgoing request</summary>
 					{#if reviewed.uploads}
 						<p>
-							{uploadsWord(reviewed.uploads)} · POST {fileUploadRoutes.poyo}
+							{uploadsWord(reviewed.uploads)} · POST {fileUploadRoutes[provider]}
 							{reviewed.uploads > 1 ? " · starting frame first" : ""}
 						</p>
 						<p>Video generation</p>

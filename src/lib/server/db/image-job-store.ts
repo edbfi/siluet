@@ -115,6 +115,18 @@ export function hasCorrelation(job: JobKind) {
 	return job.business_id != null;
 }
 
+const modelHandoffPhases: readonly FilePhase[] = ["edit-unknown", "edit-recorded"];
+
+/** A file job can read model status only after its generation reached the send boundary. */
+export function hasModelHandoff(job: Partial<Pick<ImageJob, "file_phase">>) {
+	return job.file_phase == null || modelHandoffPhases.includes(job.file_phase);
+}
+
+const modelHandoffSql = sql`(image_job.file_phase IS NULL OR image_job.file_phase IN (${sql.join(
+	modelHandoffPhases.map((phase) => sql`${phase}`),
+	sql`, `,
+)}))`;
+
 export type JobCredentialScope = Pick<ImageJob, "provider" | "revision" | "model"> & JobKind;
 
 export function jobCredentialAccess(job: JobCredentialScope): CredentialAccess {
@@ -205,7 +217,7 @@ export const jobsNeedCredential = (provider: ProviderId, now: number) => sql`(EX
 	WHERE b.provider=${provider} AND b.closed_reason IS NULL AND c.ciphertext IS NOT NULL
 ) OR EXISTS (
 	SELECT 1 FROM image_job WHERE provider=${provider} AND ${currentCredential}
-	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL) OR (
+	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
 		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
 		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR save_hold='failed')
 	))
@@ -388,7 +400,7 @@ export function imageJobStore({ use }: Installation) {
 					AND pause_reason IS NOT 'credential-changed'`
 							: sql``;
 						const job = await tx.get<ImageJob>(byId(id));
-						if (!job) return;
+						if (!job || !hasModelHandoff(job)) return;
 						const until = await nextProviderStart(tx, job.provider, "query", now);
 						if (until > now) {
 							await tx.run(
@@ -450,6 +462,7 @@ export function imageJobStore({ use }: Installation) {
 				save_hold=CASE WHEN ${first} THEN ${update.saveHold} WHEN ${unsupported} THEN 'unsupported'
 					ELSE save_hold END,
 				task_id=COALESCE(task_id,${update.recoveredTask ?? null}),
+				file_phase=CASE WHEN file_phase='edit-unknown' AND ${update.recoveredTask ?? null} IS NOT NULL THEN 'edit-recorded' ELSE file_phase END,
 				submission_recorded_at=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now} ELSE submission_recorded_at END,
 				poll_deadline=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
 				video_poll_deadline=CASE WHEN task_id IS NULL AND ${update.recoveredTask ?? null} IS NOT NULL THEN ${now + videoJobPollingWindowMs} ELSE video_poll_deadline END,

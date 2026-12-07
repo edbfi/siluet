@@ -41,7 +41,9 @@ const miniFrameCells = rectangular({
 	resolution: miniFields[1].values,
 });
 
-const rows: readonly VideoQueueRow[] = toapisVideoRows.map((composer) => {
+const rows: readonly VideoQueueRow[] = toapisVideoRows.map((option) => {
+	// Local admission has separate signed terms. Keep the existing public-link digest.
+	const { localFrames, ...composer } = { localFrames: undefined, ...option };
 	const descriptor: Omit<VideoQueueRow, "contract"> =
 		"frames" in composer
 			? {
@@ -74,6 +76,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.map((composer) => {
 				: { ...composer, ...miniContract };
 	return {
 		...descriptor,
+		...(localFrames && { localFrames }),
 		contract: createHash("sha256").update(canonicalJson(descriptor)).digest("hex"),
 	};
 });

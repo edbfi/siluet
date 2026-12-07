@@ -29,6 +29,7 @@ export const miniSeedLimits = { min: -1, max: 4_294_967_295 } as const;
 export const miniVideoReferenceLimits = { min: 1, max: 3 } as const;
 
 export const miniTextKey = mini.key;
+export const miniLocalFrameKey = { ...mini.key, operation: "first-frame-to-video" } as const;
 
 const miniReferences = [
 	{
@@ -54,6 +55,7 @@ const miniFrames = frameOperations.map(
 			...mini,
 			key: { ...mini.key, operation },
 			frames: operationRoles[operation].map((role) => ({ role })),
+			...(operation === miniLocalFrameKey.operation && { localFrames: true as const }),
 		}) satisfies VideoComposerRow,
 );
 

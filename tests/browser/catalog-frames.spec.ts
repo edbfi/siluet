@@ -661,7 +661,7 @@ test("one local file fills both H3 Max frames: one upload, and its copy survives
 		await queue.press("Enter");
 		await expect(
 			page.getByText(
-				"Nothing sent. Poyo.ai's upload window or cooldown is full. Queue this Review again after 2026-11-24 10:00:00 UTC.",
+				"Nothing sent. The upload window is full or a provider cooldown is active. Queue this Review again after 2026-11-24 10:00:00 UTC.",
 			),
 		).toBeVisible();
 		await expect(consent).toBeChecked();

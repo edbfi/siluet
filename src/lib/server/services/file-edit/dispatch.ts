@@ -21,7 +21,7 @@ import type { ClaimHandle } from "../media-staging/stages";
 import { submitRetryAt } from "../queue/submit-gate";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
-import { sendFileEdit, sendFileVideo, uploadFile } from "./transfer";
+import { sendFileEdit, sendFileVideo, sendToapisFileVideo, uploadFile } from "./transfer";
 
 type SendStop = { reason: "interrupted" | "expired-link" } | { reason: "cooldown"; until: number };
 type Hosted = { url: string; expiresAt?: number };
@@ -42,6 +42,7 @@ export function fileDispatcher(
 		upload = uploadFile,
 		edit = sendFileEdit,
 		video = sendFileVideo,
+		toapisVideo = sendToapisFileVideo,
 		balance = createPoyoImage().balance,
 		now = Date.now,
 		random = Math.random,
@@ -182,9 +183,11 @@ export function fileDispatcher(
 					return { reason: "interrupted" } as const;
 			},
 			() =>
-				live.video
-					? video(key, request as Parameters<typeof video>[1], guard.read)
-					: edit(provider, key, request as Parameters<typeof edit>[2], guard.read),
+				live.video === "toapis"
+					? toapisVideo(key, request as Parameters<typeof toapisVideo>[1], guard.read)
+					: live.video
+						? video(key, request as Parameters<typeof video>[1], guard.read)
+						: edit(provider, key, request as Parameters<typeof edit>[2], guard.read),
 			{
 				check: guard.check,
 				undo: (tx, time) => undoFileEdit(tx, id, owner, time),

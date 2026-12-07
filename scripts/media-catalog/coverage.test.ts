@@ -11,6 +11,7 @@ import {
 import { reviewedOverrides } from "../../src/lib/shared/media-catalog/rules";
 import type { ToapisPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { miniLocalFrameKey } from "../../src/lib/shared/media-catalog/toapis-video-rows";
 import {
 	assignment,
 	type CoverageItem,
@@ -28,6 +29,7 @@ import {
 	type TagItem,
 	type TagKind,
 	tally,
+	toapisFrameAdmissions,
 	untestedClasses,
 } from "./coverage";
 import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
@@ -1004,7 +1006,31 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(7);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(8);
+});
+
+test("Mini's local Starting frame admission keeps public links and other slots independent", () => {
+	const dispositions = toapisFrameAdmissions(result.items);
+	expect(dispositions.filter(({ files }) => files.startsWith("Queue"))).toEqual([
+		{ ...miniLocalFrameKey, slot: "start", links: "Queue", files: "Queue (JPEG or PNG)" },
+	]);
+	const paired = { ...miniLocalFrameKey, operation: "first-and-last-frame-to-video" } as const;
+	expect(dispositions.filter(({ files }) => files === "Held (follow-on)")).toEqual([
+		{ ...paired, slot: "start", links: "Queue", files: "Held (follow-on)" },
+		{ ...paired, slot: "end", links: "Queue", files: "Held (follow-on)" },
+	]);
+	expect(dispositions.some(({ model }) => model === "seedance-2-mini-global")).toBe(false);
+	expect(
+		result.tag
+			.filter(
+				({ key }) =>
+					key?.provider === miniLocalFrameKey.provider &&
+					key.model === miniLocalFrameKey.model &&
+					key.route === miniLocalFrameKey.route &&
+					key.operation === miniLocalFrameKey.operation,
+			)
+			.map(({ kind }) => kind),
+	).toEqual(["C", "D"]);
 });
 
 test("closed-absent image keys are assigned to G6, where their acknowledgement lands", () => {
@@ -1797,7 +1823,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 538, and without each G6b registration its class returns", () => {
+test("the measured figure, 537, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -1822,8 +1848,8 @@ test("the measured figure, 538, and without each G6b registration its class retu
 		total: 1982,
 	});
 	// Of 669 keys, 213 can queue, six are provider-unsupported and 46 are listed gaps.
-	expect(result.tagBlocking).toBe(538);
-	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 8, C: 55, D: 57, E: 0 });
+	expect(result.tagBlocking).toBe(537);
+	expect(result.blocking).toEqual({ A: 404, B: 14, "B-local": 7, C: 55, D: 57, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2481,13 +2507,12 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("B-local: each required local-file kind its family has not qualified", () => {
-		// G8c qualified local frames on Poyo.ai video; Blocking operations don't excuse the others.
+		// G8c and G11b qualified local frames. Blocking operations keep their individual holds.
 		expect(ofKind(result, "B-local").map((item) => `${item.family}: ${item.class}`)).toEqual([
 			"Poyo.ai image: local GIF",
 			"Poyo.ai video: local reference images",
 			"ToAPIs image: local WebP",
 			"ToAPIs image: local GIF",
-			"ToAPIs video: local frames",
 			"ToAPIs video: local audio (WAV)",
 			"ToAPIs video: local source video (MP4)",
 			"ToAPIs video: local reference video (MP4)",
@@ -2681,7 +2706,7 @@ test("Mini text scalar promotion recounts the full checked-in projection", () =>
 	expect(report).toContain(
 		"2392 (Poyo.ai 1861, ToAPIs 531); verified 104, contract-covered 760, pending 998, unsupported 0, unknown 530.",
 	);
-	expect(result.tagBlocking).toBe(538);
+	expect(result.tagBlocking).toBe(537);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&

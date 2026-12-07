@@ -9,9 +9,9 @@ Keys: verified 26, contract-covered 187, pending 339, unsupported 6, unknown 111
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 538.** It counts operations, not options: Blocking operations (A) 404; untested classes (B) 14; local-file kinds (B-local) 8; operations that can queue with an incomplete composer (C) 55; operations that can queue with output Gallery cannot save yet (D) 57; items a guard catches (E) 0.
+**Tag-blocking count: 537.** It counts operations, not options: Blocking operations (A) 404; untested classes (B) 14; local-file kinds (B-local) 7; operations that can queue with an incomplete composer (C) 55; operations that can queue with output Gallery cannot save yet (D) 57; items a guard catches (E) 0.
 
-Untested classes: Poyo.ai image: more than one output, oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local GIF; Poyo.ai video: local reference images; ToAPIs image: local WebP, local GIF; ToAPIs video: local frames, local audio (WAV), local source video (MP4), local reference video (MP4).
+Untested classes: Poyo.ai image: more than one output, oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local GIF; Poyo.ai video: local reference images; ToAPIs image: local WebP, local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
 Listed gaps, which never block: image operations whose docs don't state their output count 38; facts an approved check could not settle, including reviewed pages with no status route 8; single values left out because no bound is documented 0.
 <!-- /catalog:coverage -->
@@ -131,6 +131,117 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | P3 · video or audio references | ToAPIs | `subject-and-motion-reference-to-video` | 2 |  |
 | P3 · video or audio references | ToAPIs | `image-and-audio-reference-to-video` | 1 |  |
 | P3 · video or audio references | ToAPIs | `image-and-motion-video-to-video` | 1 |  |
+<!-- /catalog:coverage -->
+
+## ToAPIs frame slots
+
+The Starting and Ending frame dispositions follow each documented G11b operation. A family’s qualified local-file transport does not qualify its other frame slots.
+
+<!-- catalog:coverage toapis-frame-admissions -->
+| Model | Route | Operation | Slot | Public link | Local file |
+| --- | --- | --- | --- | --- | --- |
+| `doubao-seedance-1-0-pro-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `doubao-seedance-1-0-pro-quality` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `doubao-seedance-1-0-pro-quality` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `doubao-seedance-1-0-pro-quality` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `doubao-seedance-1-5-pro` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `doubao-seedance-1-5-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `doubao-seedance-1-5-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `gemini-omni-1.1-flash-preview` | `POST /v1/videos` | `first-frame-to-video` | Starting frame | pending | Held |
+| `gemini-omni-1.1-flash-preview` | `POST /v1/videos` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `gemini-omni-1.1-flash-preview` | `POST /v1/videos` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `gemini-omni-1.1-flash-preview-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `gemini-omni-1.1-flash-preview-vip` | `POST /v1/videos` | `first-frame-to-video` | Starting frame | pending | Held |
+| `gemini-omni-1.2-flash-preview` | `POST /v1/videos` | `first-frame-to-video` | Starting frame | pending | Held |
+| `gemini-omni-1.2-flash-preview` | `POST /v1/videos` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `gemini-omni-1.2-flash-preview` | `POST /v1/videos` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `gemini-omni-flash-preview-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `grok-imagine-video-1.5-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `grok-imagine-video-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `grok-video-1.0` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `grok-video-1.5` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `happyhorse-1.1` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-3.0-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-4.0-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-v2-6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-v2-6` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `kling-v2-6` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `kling-v3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `kling-v3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `kling-v3-omni` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `kling-v3-omni` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `kling-video-o1` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `kling-video-o1` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `kling-video-o1` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-H3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Highspeed` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Max` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-H3-Max-Turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Max-Turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-H3-Max-Turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-Hailuo-02` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-Hailuo-02` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-Hailuo-02` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `MiniMax-Hailuo-2.3` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `MiniMax-Hailuo-2.3-Fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `seedance-2-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `seedance-2-mini` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Queue (JPEG or PNG) |
+| `seedance-2-mini` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held (follow-on) |
+| `seedance-2-mini` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held (follow-on) |
+| `seedance-2-5` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | Queue | Held |
+| `seedance-2-5` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | Queue | Held |
+| `seedance-2-5` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | Queue | Held |
+| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `sora-2-vvip` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `veo3.1-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `veo3.1-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `veo3.1-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `veo3.1-lite` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `veo3.1-lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `veo3.1-lite` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `Veo3.1-fast-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `Veo3.1-fast-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `Veo3.1-fast-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `Veo3.1-lite-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `Veo3.1-lite-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `Veo3.1-lite-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `Veo3.1-quality-official` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `Veo3.1-quality-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `Veo3.1-quality-official` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `viduq3-pro` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `viduq3-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `viduq3-pro` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `viduq3-turbo` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `viduq3-turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `viduq3-turbo` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `viduq3-pro-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `viduq4-preview` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan2.6` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan2.6-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
+| `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
+| `wan3.0-video-prime` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
 <!-- /catalog:coverage -->
 
 ## Discovery-only IDs

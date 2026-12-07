@@ -20,7 +20,7 @@ import {
 	slotPlaceholder,
 } from "../../../shared/image-studio/file-edit";
 import { localReferenceLimit } from "../../../shared/image-studio/references";
-import { createImageReview } from "../../../shared/image-studio/review";
+import { createImageReview, redactPrompt } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
@@ -30,6 +30,7 @@ import type {
 	ReadQueueRow,
 } from "../../../shared/media-catalog/queue-row";
 import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { miniLocalFrameKey } from "../../../shared/media-catalog/toapis-video-rows";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
@@ -40,6 +41,7 @@ import {
 	accessLine,
 	accessQueues,
 	type InventoryKey,
+	type InventoryScope,
 	type ModelAccess,
 } from "../../../shared/providers/inventory";
 import {
@@ -79,7 +81,12 @@ import {
 	d4Blocked,
 	requiresAcknowledgement,
 } from "../queue/acknowledgement";
-import { derivedImageFormat, imageJobContract, videoJobContract } from "../queue/contract";
+import {
+	derivedImageFormat,
+	imageJobContract,
+	toapisVideoJobContract,
+	videoJobContract,
+} from "../queue/contract";
 import {
 	type DerivedRequest,
 	type DerivedRows,
@@ -112,7 +119,10 @@ import {
 	frameShapeAnswer,
 	frameTypedSlots,
 	handlePositions,
+	miniFrameSend,
+	miniFrameShapeAnswer,
 	placeholderRequest,
+	resolveMiniFrame,
 	shapeTier,
 	sharedFrames,
 	startSize,
@@ -598,6 +608,38 @@ export async function createFileQueue(
 		if (prior) return replay(prior);
 		if (!timingSafeEqual(Buffer.from(signed), Buffer.from(videoSignature(id, terms, scope, live))))
 			return invalid;
+		if (live.input.provider === "toapis") {
+			const resolved = resolveMiniFrame(live, videoRows);
+			if (!resolved) return stale();
+			if (
+				live.acknowledgeD4 ||
+				d4Blocked(resolved.row.d4, videoWording(resolved.row, resolved.body).d4, "toapis")
+			)
+				return invalid;
+			return admit(scope, {
+				id,
+				terms,
+				binding,
+				live,
+				lookup,
+				replay,
+				key: live.key,
+				contract: toapisVideoJobContract(
+					miniLocalFrameKey,
+					resolved.row.contract,
+					resolved.row.basis,
+				),
+				send: miniFrameSend(live, resolved.row, `siluet-${id}`),
+				claimed: live.handles,
+				uploads: [1],
+				video: { acceptTerms: live.acceptTerms === true, save: resolved.row.save?.seconds ?? null },
+				termsNow(revision, feeds, setting, modes, access) {
+					return access
+						? miniFrameTerms(live, resolved, revision, feeds, setting, modes[0], access)
+						: null;
+				},
+			});
+		}
 		const resolved = resolveVideoFile(live);
 		if (!resolved) return stale();
 		const { row, body } = resolved;
@@ -622,31 +664,33 @@ export async function createFileQueue(
 			uploads: live.uploads.map(({ position }) => position),
 			video: {
 				acceptTerms: live.acceptTerms === true,
-				async check(trx, modes, revision) {
-					const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
-					if (!record || record.revision !== revision) return { refused: stale() };
-					if (videoBlockers(row, body, record).length) return { refused: stale() };
-					const tier = shapeTier(row, body.input, live);
-					if (tier === "invalid") return { refused: invalid };
-					const frame = tier ? startSize(live, modes) : undefined;
-					const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
-					return shape ? { refused: shape } : { record };
-				},
-				termsNow(revision, feeds, setting, modes, record) {
-					const frame = shapeTier(row, body.input, live) ? startSize(live, modes) : undefined;
-					const bound = videoWording(row, body.input, frame);
-					const now = videoTermsFor(
-						live,
-						resolved,
-						bound,
-						videoBlockers(row, body, record),
-						record,
-						revision,
-						feeds,
-						setting,
-						modes,
-					);
-					return now && { ...now, statements: statements(bound) };
+				poyo: {
+					async check(trx, modes, revision) {
+						const record = await trx.get<PoyoVideoAccess>(poyoAccessQuery);
+						if (!record || record.revision !== revision) return { refused: stale() };
+						if (videoBlockers(row, body, record).length) return { refused: stale() };
+						const tier = shapeTier(row, body.input, live);
+						if (tier === "invalid") return { refused: invalid };
+						const frame = tier ? startSize(live, modes) : undefined;
+						const shape = tier && frame ? frameShapeAnswer(tier, frame) : null;
+						return shape ? { refused: shape } : { record };
+					},
+					termsNow(revision, feeds, setting, modes, record) {
+						const frame = shapeTier(row, body.input, live) ? startSize(live, modes) : undefined;
+						const bound = videoWording(row, body.input, frame);
+						const now = videoTermsFor(
+							live,
+							resolved,
+							bound,
+							videoBlockers(row, body, record),
+							record,
+							revision,
+							feeds,
+							setting,
+							modes,
+						);
+						return now && { ...now, statements: statements(bound) };
+					},
 				},
 				save: row.save?.seconds ?? null,
 			},
@@ -659,6 +703,7 @@ export async function createFileQueue(
 	 * frame on a shape-checked row is checked against its tier before any token is issued.
 	 */
 	async function reviewVideoFile(scope: OwnerScope, live: DerivedVideoFileRequest) {
+		if (live.input.provider === "toapis") return reviewMiniFrame(scope, live);
 		const resolved = resolveVideoFile(live);
 		if (!resolved) return invalid;
 		const { row, body } = resolved;
@@ -723,6 +768,138 @@ export async function createFileQueue(
 			requiresAcknowledgement: requiresAcknowledgement(row.d4),
 		};
 	}
+
+	type ResolvedMiniFrame = NonNullable<ReturnType<typeof resolveMiniFrame>>;
+
+	function miniFrameTerms(
+		live: DerivedVideoFileRequest,
+		{ row, body }: ResolvedMiniFrame,
+		revision: number | null,
+		feeds: PricingFeeds,
+		setting: CleaningSetting,
+		mode: StageMode,
+		access: ModelAccess,
+	) {
+		if (!agrees(setting, live)) return null;
+		const accessNote = accessLine(access, row.key.model);
+		const bound = { ...videoWording(row, body, mode), access: accessNote.text };
+		const blockers = [
+			saveLimitProblem({ save: row.save ?? null }),
+			closedAbsentProblem(row.d4, filteringFields.toapis, body),
+			accessNote.queues ? null : accessNote.text,
+		].filter((line): line is string => !!line);
+		const quote = estimateDerivedPrice(feeds, row, body, now());
+		const disclosure = frameDisclosure(live, [mode], "unknown", ["start"]);
+		return {
+			quote,
+			disclosure,
+			bound,
+			blockers,
+			access: accessNote,
+			requiresConsent: true,
+			statements: [...statements(bound), ...disclosure],
+			terms: mac(
+				"mini-video-file-terms-v1",
+				live.key,
+				body,
+				frameTypedSlots(live, row),
+				row.contract,
+				row.save,
+				[mode.width, mode.height, mode.rotated, mode.revision],
+				setting,
+				revision,
+				accessBinding(access),
+				bound,
+				disclosure,
+				blockers,
+				quote,
+				[
+					"POST",
+					fileUploadRoutes.toapis,
+					"Bearer",
+					"multipart/form-data",
+					"file",
+					neutralFilename(live.files[0].stage.mime),
+					fileByteLimit.toapis,
+				],
+			),
+		};
+	}
+
+	async function reviewMiniFrame(scope: OwnerScope, live: DerivedVideoFileRequest) {
+		const resolved = resolveMiniFrame(live, videoRows);
+		if (!resolved) return invalid;
+		const tooLarge = limit(live);
+		if (tooLarge) return tooLarge;
+		const { row, body } = resolved;
+		const [saved, feeds, setting] = await Promise.all([
+			credential("toapis", undefined, "toapis-video"),
+			loadFeeds(now()),
+			readCleaning().catch(() => null),
+		]);
+		if (!setting) return unavailable;
+		const [result, access] = await Promise.all([
+			stages.reviewAll(
+				scope,
+				live.handles.map(({ stage }) => stage),
+				setting.revision,
+			),
+			db.use((tx) =>
+				inventoryAccess(
+					tx,
+					{
+						origin: inventoryOrigin,
+						scope: "video",
+						key: live.key,
+						readable: saved?.revision ?? null,
+					},
+					now(),
+				),
+			),
+		]);
+		if ("stale" in result) return stale(handlePositions(live, result.stale));
+		const [mode] = result.reviewed;
+		const shape = miniFrameShapeAnswer(mode);
+		if (shape) return shape;
+		const reviewed = withStages(live, [mode.descriptor]);
+		const terms = miniFrameTerms(
+			reviewed,
+			resolved,
+			saved?.revision ?? null,
+			feeds,
+			setting,
+			mode,
+			access,
+		);
+		if (!terms) return stale([1]);
+		if (d4Blocked(row.d4, terms.bound.d4, "toapis")) return invalid;
+		const id = crypto.randomUUID();
+		return {
+			files: reviewed.files,
+			token: [
+				"derived-video-file1",
+				id,
+				terms.terms,
+				videoSignature(id, terms.terms, scope, reviewed),
+			].join("."),
+			quote: terms.quote,
+			uploadDisclosure: terms.disclosure,
+			wording: terms.bound,
+			blockers: terms.blockers,
+			access: { state: terms.access.state, text: terms.access.text },
+			preview: {
+				...body,
+				prompt: redactPrompt(body.prompt),
+				image_with_roles: [{ role: "first_frame", url: "[Starting frame upload]" }],
+				client_business_id: "[Siluet assigns a correlation ID at Queue]",
+			},
+			frames: frameFileLabels(live, ["start"]),
+			uploads: 1,
+			requiresConsent: true,
+			acceptUnknown: false,
+			requiresAcknowledgement: false,
+		};
+	}
 	const authenticated = (
 		scope: OwnerScope,
 		time: number,
@@ -773,7 +950,13 @@ export async function createFileQueue(
 		);
 		return work;
 	}
-	type CurrentTerms = { terms: string; quote: PriceEstimate; requiresConsent: boolean };
+	type CurrentTerms = {
+		terms: string;
+		quote: PriceEstimate;
+		requiresConsent: boolean;
+		statements?: string[];
+		blockers?: string[];
+	};
 	/** What one kind of file request admits: its claim, its terms now and what it dispatches. */
 	type Admission = {
 		id: string;
@@ -807,19 +990,21 @@ export async function createFileQueue(
 		 */
 		video?: {
 			acceptTerms: boolean;
-			check: (
-				trx: InstallationTransaction,
-				modes: readonly StageMode[],
-				revision: number,
-			) => Promise<{ refused: Answer } | { record: PoyoVideoAccess }>;
-			termsNow: (
-				revision: number,
-				feeds: PricingFeeds,
-				setting: CleaningSetting,
-				modes: readonly StageMode[],
-				record: PoyoVideoAccess,
-			) => (CurrentTerms & { statements: string[] }) | null;
 			save: number | null;
+			poyo?: {
+				check: (
+					trx: InstallationTransaction,
+					modes: readonly StageMode[],
+					revision: number,
+				) => Promise<{ refused: Answer } | { record: PoyoVideoAccess }>;
+				termsNow: (
+					revision: number,
+					feeds: PricingFeeds,
+					setting: CleaningSetting,
+					modes: readonly StageMode[],
+					record: PoyoVideoAccess,
+				) => CurrentTerms | null;
+			};
 		};
 	};
 
@@ -831,6 +1016,12 @@ export async function createFileQueue(
 
 	async function admit(scope: OwnerScope, plan: Admission): Promise<Answer> {
 		const { id, terms, binding, live, lookup, replay } = plan;
+		const poyoVideo = plan.video?.poyo;
+		const inventoryScope: InventoryScope = plan.video ? "video" : "image";
+		const provider = live.input.provider;
+		const model = live.input.model;
+		const miniFrame = provider === "toapis" && !!plan.video;
+		const business = miniFrame ? `siluet-${id}` : null;
 		const key = `${id}\n${binding}`;
 		const shared = admitting.get(key);
 		if (shared) return shared;
@@ -844,13 +1035,15 @@ export async function createFileQueue(
 				if (closed) return refuse(closing);
 				const tooLarge = limit(live, plan.references);
 				if (tooLarge) return refuse(tooLarge);
-				const provider = live.input.provider;
-				const model = live.input.model;
-				// Every derived row, a frame video included, needs a balance-verified key.
+				// A ToAPIs video uses its own inventory scope. A Poyo video needs a verified balance.
 				const saved = await credential(
 					provider,
 					undefined,
-					plan.video ? "poyo-balance" : imageCredentialAccess(provider, model),
+					miniFrame
+						? "toapis-video"
+						: poyoVideo
+							? "poyo-balance"
+							: imageCredentialAccess(provider, model),
 				);
 				if (!saved) return refuse(unavailable);
 				if (!(await readCleaning().catch(() => null))) return refuse(unavailable);
@@ -861,7 +1054,7 @@ export async function createFileQueue(
 				if (preclaim > now()) return refuse({ error: "cooldown", until: preclaim });
 				let refused: Answer = stale();
 				try {
-					const feeds = await loadFeeds(now());
+					const feeds = miniFrame ? null : await loadFeeds(now());
 					const claim = await stages.claimAll(
 						scope,
 						plan.claimed.map(({ stage }) => stage),
@@ -887,14 +1080,16 @@ export async function createFileQueue(
 												refused = stale(mismatched);
 												return false;
 											}
-											const badShape = shapeRefusal(live, modes, plan.references);
+											const badShape = miniFrame
+												? miniFrameShapeAnswer(modes[0])
+												: shapeRefusal(live, modes, plan.references);
 											if (badShape) {
 												refused = badShape;
 												return false;
 											}
 											// A frame video re-reads its access record, blockers and shape before the terms.
-											const checked = plan.video
-												? await plan.video.check(trx, modes, saved.revision)
+											const checked = poyoVideo
+												? await poyoVideo.check(trx, modes, saved.revision)
 												: null;
 											if (checked && "refused" in checked) {
 												refused = checked.refused;
@@ -908,7 +1103,7 @@ export async function createFileQueue(
 															trx,
 															{
 																origin: inventoryOrigin,
-																scope: "image",
+																scope: inventoryScope,
 																key: plan.key,
 																readable: saved.revision,
 															},
@@ -920,16 +1115,22 @@ export async function createFileQueue(
 												return false;
 											}
 											const termsNow =
-												plan.video && checked
-													? plan.video.termsNow(
+												poyoVideo && checked
+													? poyoVideo.termsNow(
 															saved.revision,
-															feeds,
+															feeds ?? {},
 															setting,
 															modes,
 															checked.record,
 														)
-													: plan.termsNow(saved.revision, feeds, setting, modes, access);
-											if (termsNow?.terms !== terms) {
+													: plan.termsNow(
+															saved.revision,
+															feeds ?? (await loadFeeds(time)),
+															setting,
+															modes,
+															access,
+														);
+											if (termsNow?.terms !== terms || termsNow.blockers?.length) {
 												refused = stale();
 												return false;
 											}
@@ -957,20 +1158,21 @@ export async function createFileQueue(
 											// A frame video stores its statements and Save limit as a link frame job does,
 											// and its claim window is the video's.
 											const video =
-												plan.video && termsNow && "statements" in termsNow
+												plan.video && termsNow.statements
 													? { terms: JSON.stringify(termsNow.statements), save: plan.video.save }
 													: null;
-											const permits = video
-												? sql`1=1`
-												: provider === "poyo"
-													? credentialPermitsImage(model)
-													: inventoryListedSql(
-															{ origin: inventoryOrigin, scope: "image", key: plan.key },
+											const permits =
+												provider === "toapis"
+													? inventoryListedSql(
+															{ origin: inventoryOrigin, scope: inventoryScope, key: plan.key },
 															time,
-														);
+														)
+													: video
+														? sql`1=1`
+														: credentialPermitsImage(model);
 											const inserted =
-												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds)
-								SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null}
+												await trx.get(sql`INSERT INTO image_job(id,binding,provider,revision,quote,accepted_unknown,state,created_at,model,operation,poll_deadline,file_owner,file_phase,contract,video_terms,save_seconds,business_id)
+							SELECT ${id},${binding},${provider},${saved.revision},${JSON.stringify(termsNow.quote)},${Number(termsNow.requiresConsent)},'submitting',${time},${model},${plan.key.operation},${time + (video ? videoClaimWindowMs : imagePollWindowMs[provider])},${nonce},'claimed',${plan.contract},${video?.terms ?? null},${video?.save ?? null},${business}
 								WHERE EXISTS(SELECT 1 FROM provider_credential c WHERE c.provider=${provider} AND c.revision=${saved.revision} AND c.ciphertext IS NOT NULL
 									AND ${permits})
 								AND ${authenticated(scope, time)} RETURNING id`);
