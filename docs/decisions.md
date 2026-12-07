@@ -119,7 +119,9 @@ Agreed with the council on 2026-12-04 (client trim). D2's coverage grows the der
 - A repeated property goes in `tables`, and each row holds its index.
 - A property has one home, never both.
 
-The reader expands each row once, at module load, with today's values and property order, so consumers and the stored `image_job.contract` key bytes are unchanged. [`projection-tables.ts`](../src/lib/shared/media-catalog/projection-tables.ts) defines the format. New browser projections use it from their first commit. The next lever is sharing items inside one `cells` entry, which needs a nested rule.
+The reader expands each row once, at module load, with today's values and property order, so consumers and the stored `image_job.contract` key bytes are unchanged. [`projection-tables.ts`](../src/lib/shared/media-catalog/projection-tables.ts) defines the format. New browser projections use it from their first commit.
+
+For the Poyo video composer, `poyo-video-queue.json` stores the field names once per cell table and each offered combination as values in field order. The browser calls `expandVideoComposerRows` to restore the cell objects before expanding the rows. This reduced the H3 widescreen build’s emitted JavaScript and CSS from 667,222 to 659,478 bytes under the existing 653 KiB budget. [Video composer encoder and reader](../src/lib/shared/media-catalog/video-cells-projection.ts)
 
 ## D3 · Local persistence with embedded Turso and Drizzle
 
