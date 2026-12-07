@@ -4,10 +4,10 @@ import { appendFile, mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	seedanceFrameAllowances,
 	seedanceFrameBudget,
 	seedanceFrameCalibrations,
-} from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
+} from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
+import { seedanceFrameAllowances } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import type { Transport } from "../../src/lib/server/services/gallery/download";
 import {
 	widescreenTransferBytes,

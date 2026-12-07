@@ -80,7 +80,7 @@ jobs:
       - name: Run Gallery limits
         if: matrix.lane == 'gallery'
         run: bun run --bun smoke tests/browser/gallery-limits.spec.ts --project="$BROWSER" --workers=1 --reporter=list --output="test-results/${BROWSER}-${LANE}"
-      - name: Run both Seedance frame journeys
+      - name: Check Seedance frame qualification
         if: matrix.lane == 'gallery'
         run: |
           scratch="$(mktemp -d)"
@@ -89,7 +89,7 @@ jobs:
           mode="$(cat "$scratch/seedance-qualification-mode")"
           fixture_build=
           case "$mode" in
-            fixture) fixture_build="$scratch"; pattern="Seedance fixture" ;;
+            fixture) fixture_build="$scratch"; pattern="Seedance (held|fixture)" ;;
             production) pattern="Seedance fixture" ;;
             held) pattern="Seedance held" ;;
             *) echo "::error::Unexpected Seedance qualification mode: $mode"; exit 1 ;;

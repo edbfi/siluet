@@ -11,14 +11,7 @@ function seedance2FixtureRow(qualify: boolean): VideoQueueRow {
 	if (!row) throw new Error("Missing Seedance 2 derivation.");
 	const digest = qualify ? seedanceFrameCandidate(row) : undefined;
 	if (qualify && !digest) throw new Error("Missing Seedance 2 candidate digest.");
-	const projected = queueRow(
-		row,
-		"text-to-video",
-		undefined,
-		undefined,
-		true,
-		digest ? [digest] : [],
-	);
+	const projected = queueRow(row, "text-to-video", { seedanceDigests: digest ? [digest] : [] });
 	if (typeof projected === "string") throw new Error(projected);
 	return shippedRow(projected) as VideoQueueRow;
 }

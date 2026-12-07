@@ -340,13 +340,15 @@ describe("the video queue projection", () => {
 				{ model: "runway-gen-4.5", tier: null, edge: 1584, area: 921_600, ...bound },
 			],
 		};
-		const seedance = queueRow(row("seedance-1.0-pro"), "text-to-video", records);
+		const seedance = queueRow(row("seedance-1.0-pro"), "text-to-video", { records });
 		expect(typeof seedance).toBe("object");
 		expect(
 			typeof seedance === "object" && seedance.cells?.held.map(({ cell }) => cell.resolution),
 		).toEqual(["1080p"]);
-		expect(typeof queueRow(row("wan2.6-text-to-video"), "text-to-video", records)).toBe("object");
-		expect(typeof queueRow(row("runway-gen-4.5"), "text-to-video", records)).toBe("object");
+		expect(typeof queueRow(row("wan2.6-text-to-video"), "text-to-video", { records })).toBe(
+			"object",
+		);
+		expect(typeof queueRow(row("runway-gen-4.5"), "text-to-video", { records })).toBe("object");
 	});
 	test("the projection is written byte for byte and stays out of client chunks", () => {
 		expect(readFileSync(videoQueuePath, "utf8")).toBe(renderVideoQueue(rows));
@@ -719,10 +721,12 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
 		};
 		const offered = queueRow(row("seedance-1.0-pro"), "text-to-video", {
-			bounds: [
-				{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
-				{ model: "seedance-1.0-pro", tier: "1080p", edge: 2176, area: 2_088_960, ...bound },
-			],
+			records: {
+				bounds: [
+					{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
+					{ model: "seedance-1.0-pro", tier: "1080p", edge: 2176, area: 2_088_960, ...bound },
+				],
+			},
 		});
 		if (typeof offered === "string") throw new Error(offered);
 		expect(offered.cells?.held).toMatchObject([

@@ -141,7 +141,7 @@ test("H3 Max text offers the documented widescreen cell and retains both area-ti
 test("Seedance 2 opens both exact cells only for the digest of the candidate built with both", () => {
 	const model = row("seedance-2");
 	const cells = ["4:3", "3:4"].map((aspect_ratio) => ({ aspect_ratio, resolution: "1080p" }));
-	const held = queueRow(model, "text-to-video", undefined, undefined, true, []);
+	const held = queueRow(model, "text-to-video", { seedanceDigests: [] });
 	expect(typeof held).toBe("object");
 	if (typeof held === "string") throw new Error(held);
 	expect(held.contract).toBe("1bd12db6c8fdfa9d02d3d29c365f046baa6d06c69d48b4c9967004ce194ffd40");
@@ -152,7 +152,7 @@ test("Seedance 2 opens both exact cells only for the digest of the candidate bui
 	const candidate = seedanceFrameCandidate(model);
 	if (!candidate) throw new Error("Missing candidate digest.");
 	expect(candidate).toBe("66a0ba450fd29c0ba459b4060ae9bfb44717d5c567ba1a81eefe1a355fe05c14");
-	const opened = queueRow(model, "text-to-video", undefined, undefined, true, [candidate]);
+	const opened = queueRow(model, "text-to-video", { seedanceDigests: [candidate] });
 	expect(typeof opened).toBe("object");
 	if (typeof opened === "string") throw new Error(opened);
 	expect(opened.contract).toBe(candidate);
@@ -165,14 +165,9 @@ test("Seedance 2 opens both exact cells only for the digest of the candidate bui
 		expect(offersCell(held.cells, cell)).toBe(false);
 		expect(offersCell(opened.cells, cell)).toBe(true);
 	}
-	const repin = queueRow(
-		{ ...model, basis: "a".repeat(64) },
-		"text-to-video",
-		undefined,
-		undefined,
-		true,
-		[candidate],
-	);
+	const repin = queueRow({ ...model, basis: "a".repeat(64) }, "text-to-video", {
+		seedanceDigests: [candidate],
+	});
 	expect(typeof repin).toBe("object");
 	if (typeof repin === "string") throw new Error(repin);
 	for (const cell of cells) expect(offersCell(repin.cells, cell)).toBe(false);
@@ -181,7 +176,7 @@ test("Seedance 2 opens both exact cells only for the digest of the candidate bui
 		"first-and-last-frame-to-video",
 		"reference-to-video",
 	] as const)
-		expect(queueRow(model, operation, undefined, undefined, true, [candidate])).toEqual(
+		expect(queueRow(model, operation, { seedanceDigests: [candidate] })).toEqual(
 			queueRow(model, operation),
 		);
 });
@@ -209,8 +204,8 @@ test("opening two documented Seedance frames removes only their envelope holds",
 	}
 	const candidate = seedanceFrameCandidate(model);
 	if (!candidate) throw new Error("Missing Seedance candidate.");
-	const open = queueRow(model, "text-to-video", undefined, undefined, true, [candidate]);
-	const held = queueRow(model, "text-to-video", undefined, undefined, true, []);
+	const open = queueRow(model, "text-to-video", { seedanceDigests: [candidate] });
+	const held = queueRow(model, "text-to-video", { seedanceDigests: [] });
 	if (typeof open === "string" || typeof held === "string")
 		throw new Error("Missing Seedance row.");
 	const exact = (entry: { key: { provider: string; model: string; operation: string } }) =>
@@ -252,9 +247,7 @@ test("a 14-second Seedance re-pin cannot qualify or offer either frame exception
 	// This is the 14-second candidate digest the previous deriver calculated with both cells.
 	const shorterCandidate = "3c71fb01b58f1c5551601f4f3a7c205d6267ba712eb2cdbe53c3cb33c89b47df";
 	expect(seedanceFrameCandidate(shorter)).toBeUndefined();
-	const projected = queueRow(shorter, "text-to-video", undefined, undefined, true, [
-		shorterCandidate,
-	]);
+	const projected = queueRow(shorter, "text-to-video", { seedanceDigests: [shorterCandidate] });
 	if (typeof projected === "string") throw new Error(projected);
 	expect(projected.save?.seconds).toBe(14);
 	expect(projected.cells?.offered.length).toBe(15);

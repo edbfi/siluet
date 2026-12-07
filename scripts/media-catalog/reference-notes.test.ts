@@ -262,7 +262,7 @@ describe("queueRow refuses a reference operation before it can queue", () => {
 		expect(imageReferencesClass).toBe("image references");
 		// Without H3 Max's registration (T5), the class is unqualified.
 		const unregistered = videoQualifiedClasses().filter((name) => name !== imageReferencesClass);
-		expect(queueRow(row("h3-max"), r2v, undefined, unregistered)).toBe(
+		expect(queueRow(row("h3-max"), r2v, { classes: unregistered })).toBe(
 			"class not yet qualified: image references",
 		);
 		// Without its record (from T3 a key with no offered cell takes the frame hold first in queueRow).

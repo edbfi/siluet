@@ -574,6 +574,43 @@ describe("a derived video's published price", () => {
 	});
 });
 
+test("Seedance 2 holds the other orientations in Review without storing that note on new jobs", async () => {
+	const seen = calls();
+	const held = heldSeedance2FixtureRow();
+	const hold = "The 4:3 and 3:4 options at 1080p await Gallery qualification.";
+	let routing = "Routing for the selected clip.";
+	const { queue } = await connected(seen, {
+		rows: withRow("seedance-2", () => held),
+		wording: (row, input) => ({ ...derivedVideoWording(row, input), routing }),
+	});
+	const review = await reviewOf(queue, "seedance-2");
+	expect(review.wording.routing).toBe(`${routing} ${hold}`);
+	const first = click("seedance-2", review.token);
+	const result = await queue.submit("owner", first);
+	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
+	const job = (await imageJobStore(db).list())[0];
+	const terms = JSON.parse(job.video_terms ?? "[]");
+	expect(terms).toContain(routing);
+	expect(terms.join(" ")).not.toContain(hold);
+
+	const unused = await reviewOf(queue, "seedance-2");
+	routing = "Changed routing for the selected clip.";
+	expect(await queue.submit("owner", click("seedance-2", unused.token))).toMatchObject({
+		error: "stale",
+		review: { wording: { routing: `${routing} ${hold}` } },
+	});
+
+	// A job recorded with the original terms retains them through an exact replay.
+	const originalTerms = JSON.stringify([hold, review.wording.save]);
+	await db.use((tx) =>
+		tx.run(sql`UPDATE image_job SET video_terms=${originalTerms} WHERE id=${result.jobId}`),
+	);
+	const reopened = await studio(seen, { rows: withRow("seedance-2", () => undefined) });
+	expect(await reopened.queue.submit("owner", first)).toEqual(result);
+	expect((await imageJobStore(db).list())[0].video_terms).toBe(originalTerms);
+	expect(seen.posts).toBe(1);
+});
+
 test("Seedance 2 Review binds the qualifying orientation and refuses an unqualified re-pin", async () => {
 	const seen = calls();
 	const qualified = qualifiedSeedance2FixtureRow();
@@ -613,6 +650,7 @@ test("Seedance 2 Review binds the qualifying orientation and refuses an unqualif
 	if (!("jobId" in result)) throw new Error(JSON.stringify(result));
 	const job = (await imageJobStore(db).list()).find(({ id }) => id === result.jobId);
 	expect(job?.save_seconds).toBe(15);
+	expect(JSON.parse(job?.video_terms ?? "[]")).toContain(filed.wording.routing);
 	expect(JSON.parse(job?.contract ?? "{}")).toMatchObject({
 		adapter: "poyo-video-v1",
 		frameAllowance: "seedance-2-1080p-4x3-v1",

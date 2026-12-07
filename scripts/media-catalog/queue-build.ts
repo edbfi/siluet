@@ -2,10 +2,8 @@
 // The queue projections and the verified options share it; it imports no deriver at runtime, so
 // the deriver's own imports stay acyclic.
 
-import {
-	seedanceFrameIssuanceDigests,
-	seedanceFrameSaveSeconds,
-} from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
+import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
+import { seedanceFrameSaveSeconds } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import {
 	klingSetKey,
 	klingSetOptions,
@@ -445,6 +443,13 @@ export function frameRefusal(
 	return null;
 }
 
+type QueueRowOptions = {
+	readonly records?: FrameRecords;
+	readonly classes?: readonly string[];
+	readonly largest?: boolean;
+	readonly seedanceDigests?: readonly string[];
+};
+
 /**
  * The Queue row for one operation of a derived row, or the first static condition it fails. The
  * operation's own output evidence decides it, never another operation's. D4 is not checked here:
@@ -455,10 +460,12 @@ export function frameRefusal(
 export function queueRow(
 	row: DerivedRow,
 	operation: QueueOperation = "text-to-image",
-	records?: FrameRecords,
-	classes: readonly string[] = videoQualifiedClasses(),
-	largest = true,
-	seedanceDigests = seedanceFrameIssuanceDigests,
+	{
+		records,
+		classes = videoQualifiedClasses(),
+		largest = true,
+		seedanceDigests = seedanceFrameIssuanceDigests,
+	}: QueueRowOptions = {},
 ): BuiltQueueRow | string {
 	if (row.model === "seedance-2" && operation === "text-to-video" && seedanceDigests.length) {
 		const candidate = buildQueueRow(row, operation, records, classes, largest, true);

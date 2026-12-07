@@ -423,7 +423,7 @@ test("H3 Max announces the ratio a resolution change moves, as the derived rows 
 
 const seedanceMode = process.env.SILUET_SEEDANCE_QUALIFICATION;
 for (const ratio of seedanceQualificationRatios) {
-	if (seedanceMode === "held") {
+	if (seedanceMode === "held" || seedanceMode === "fixture") {
 		test(`Seedance held 1080p ${ratio} refuses Review and Queue`, async ({ page }) => {
 			test.setTimeout(60_000);
 			const key = seedanceQualificationKey;
@@ -515,7 +515,6 @@ for (const ratio of seedanceQualificationRatios) {
 				await rm(directory, { recursive: true, force: true });
 			}
 		});
-		continue;
 	}
 	if (seedanceMode !== "fixture" && seedanceMode !== "production") continue;
 	test(`Seedance fixture 1080p ${ratio} queues once, saves and reopens offline`, async ({

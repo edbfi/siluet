@@ -9,7 +9,7 @@ import {
 	queueProjection,
 } from "../../scripts/media-catalog/queue";
 import { seedanceFrameCandidate, shippedRow } from "../../scripts/media-catalog/queue-build";
-import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
+import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
 import { videoQueueRowFor as serverRow } from "../../src/lib/server/providers/poyo/video-queue";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { sameQueueKey, type VideoQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
@@ -82,7 +82,7 @@ async function prepare(root: string, tree: string) {
 	if (archiveStatus || extractStatus) throw new Error("Cannot extract fixture checkout.");
 
 	await appendFile(
-		join(root, "src/lib/server/providers/poyo/seedance-frame-qualification.ts"),
+		join(root, "src/lib/server/providers/poyo/seedance-frame-calibrations.ts"),
 		`\nseedanceFrameIssuanceDigests.push(${JSON.stringify(candidate)});\n`,
 	);
 	await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");

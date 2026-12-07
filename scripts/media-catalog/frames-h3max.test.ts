@@ -60,10 +60,10 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 		expect(frameKeys).toHaveLength(90);
 		for (const [candidate, operation] of frameKeys)
-			expect(typeof queueRow(candidate, operation, undefined, videoQualifiedClasses(without))).toBe(
-				"string",
-			);
-		expect(queueRow(row("h3-max"), ff, undefined, videoQualifiedClasses(without))).toBe(
+			expect(
+				typeof queueRow(candidate, operation, { classes: videoQualifiedClasses(without) }),
+			).toBe("string");
+		expect(queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) })).toBe(
 			"class not yet qualified: frames",
 		);
 	});
@@ -85,7 +85,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(framed).toHaveLength(36);
 		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(36);
 		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(36);
-		const built = queueRow(row("h3-max"), ff, undefined, videoQualifiedClasses(without));
+		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});

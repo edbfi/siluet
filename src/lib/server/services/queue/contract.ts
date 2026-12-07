@@ -19,10 +19,10 @@ import { queueRevision, toapisProjection } from "../../../shared/media-catalog/i
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import { seedanceReferenceKind } from "../../../shared/video-studio/seedance-references";
+import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
 import {
 	isSeedance2Text,
 	seedanceFrameForAllowance,
-	seedanceFrameIssuanceDigests,
 	seedanceFrameSaveSeconds,
 } from "../../providers/poyo/seedance-frame-qualification";
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
