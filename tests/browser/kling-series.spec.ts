@@ -196,6 +196,12 @@ test("Kling series: three panels from two reference URLs at 8K quote unknown, sa
 		await count.fill("3");
 		await count.blur();
 		await expect(count).toHaveValue("3");
+		// A prompt-only series describes a new image; with references it describes an edit.
+		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
+		await expect(prompt).toHaveAttribute(
+			"placeholder",
+			"Describe the subject, setting, and light.",
+		);
 		const references = klingSeriesReferences.slice(0, 2);
 		for (const [index, url] of references.entries()) {
 			await page.getByText("Use a URL", { exact: true }).nth(index).press("Enter");
@@ -205,6 +211,10 @@ test("Kling series: three panels from two reference URLs at 8K quote unknown, sa
 			await field.fill(url);
 			await field.press("Enter");
 		}
+		await expect(prompt).toHaveAttribute(
+			"placeholder",
+			"Describe what should change and what should stay the same.",
+		);
 		const path = await queueWithConsent(page, true);
 		await expect(page).toHaveURL(/\/jobs/);
 		expect(posts).toEqual([klingSeriesBody(3, klingSeriesStart, references)]);

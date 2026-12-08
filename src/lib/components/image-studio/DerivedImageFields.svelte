@@ -413,7 +413,7 @@ function enter(field: QueueField, text: string) {
 {/if}
 <ImagePrompt
 	bind:prompt={draft.prompt}
-	operation={references?.min ? "edit" : "generate"}
+	operation={references && (references.min || sources.length) ? "edit" : "generate"}
 	error={errors.prompt}
 	{hint}
 />
