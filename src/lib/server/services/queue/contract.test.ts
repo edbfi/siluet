@@ -5,9 +5,11 @@ import {
 	contractMediaCounts,
 	contractReader,
 	contractReferences,
+	contractSetSave,
 	contractShared,
 	contractSources,
 	imageJobContract,
+	orderedSetFor,
 	toapisVideoJobContract,
 	videoJobContract,
 } from "./contract";
@@ -296,4 +298,67 @@ test("Seedance Save uses historical issuance digests and keeps the orientations 
 		expect(contractFrameAllowance({ ...job, model: "h3-max" }, [current])).toBeUndefined();
 		expect(contractFrameAllowance({ ...job, save_seconds: 16 }, [current])).toBeUndefined();
 	}
+});
+
+test("an Images admission stores the single-image contract at N = 1 and a v2 set contract from N = 2", () => {
+	const route = "POST /api/generate/submit";
+	const ideogram = { provider: "poyo", model: "ideogram-v4.6", route, operation: "text-to-image" };
+	const job = { model: ideogram.model, operation: ideogram.operation };
+	const digest = "a".repeat(64);
+	const one = imageJobContract(ideogram, digest, undefined, undefined, 1);
+	expect(JSON.parse(one)).not.toHaveProperty("save");
+	expect(contractReader(one, "image", "poyo", job)).toBe("current");
+	expect(contractSetSave(one)).toBeNull();
+	const save = {
+		version: 2,
+		kind: "ordered-image-set",
+		count: 3,
+		mimes: ["image/png", "image/jpeg", "image/webp"],
+		profile: "standard",
+	} as const;
+	const three = imageJobContract(ideogram, digest, undefined, undefined, 3);
+	expect(JSON.parse(three).save).toEqual(save);
+	expect(contractSetSave(three)).toEqual(save);
+	expect(contractReader(three, "image", "poyo", job)).toBe("current");
+	const edit = {
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route,
+		operation: "reference-image-edit",
+	};
+	const eight = imageJobContract(edit, digest, undefined, { references: 1, guides: 2 }, 8);
+	expect(JSON.parse(eight)).toMatchObject({
+		sources: { references: 1, guides: 2 },
+		save: { ...save, count: 8 },
+	});
+	expect(
+		contractReader(eight, "image", "poyo", { model: edit.model, operation: edit.operation }),
+	).toBe("current");
+	// A stored count, type list or profile this operation does not save under is held.
+	const parsed = JSON.parse(three);
+	for (const changed of [
+		{ ...save, count: 9 },
+		{ ...save, count: 1 },
+		{ ...save, mimes: ["image/png"] },
+		{ ...save, profile: "8k" },
+	])
+		expect(contractReader(JSON.stringify({ ...parsed, save: changed }), "image", "poyo", job)).toBe(
+			"held",
+		);
+	// So is a set contract on an operation without Images.
+	const other = { ...job, model: "fixture-model" };
+	expect(
+		contractReader(
+			JSON.stringify({ ...parsed, operationKey: { ...ideogram, model: "fixture-model" } }),
+			"image",
+			"poyo",
+			other,
+		),
+	).toBe("held");
+	// Queue never builds a count an operation does not offer.
+	expect(() => imageJobContract(key("text-to-image"), digest, undefined, undefined, 2)).toThrow();
+	expect(() => imageJobContract(ideogram, digest, undefined, undefined, 9)).toThrow();
+	// Nor a fraction of an image.
+	expect(orderedSetFor(ideogram, 2.5)).toBeNull();
+	expect(() => imageJobContract(ideogram, digest, undefined, undefined, 2.5)).toThrow();
 });

@@ -1,5 +1,5 @@
 // The quote a derived image Review shows offline, before any Review request: the estimate of the
-// request body the draft builds (its options, the row's fixed values and `n: 1`), as the server
+// request body the draft builds (its options, the row's fixed values and its `n`), as the server
 // prices it at Review and at the claim.
 import {
 	buildDerivedFor,

@@ -15,6 +15,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "../media-catalog/custom-size";
+import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import type {
 	ComposerRow,
@@ -100,10 +101,11 @@ const plain = (value: unknown): value is Record<string, unknown> =>
 	(Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 /**
- * A field's wire name as Review and errors say it: `output_format` is "output format", and a
- * ToAPIs `metadata.resolution` is "resolution".
+ * A field's wire name as Review and errors say it: `output_format` is "output format", a ToAPIs
+ * `metadata.resolution` is "resolution", and the count `n` is "images".
  */
-export const fieldLabel = (wire: string) => wire.replace(/^metadata\./, "").replaceAll("_", " ");
+export const fieldLabel = (wire: string) =>
+	wire === "n" ? "images" : wire.replace(/^metadata\./, "").replaceAll("_", " ");
 
 /** Whether a field is refused whatever its value: `{any: true}` among a list of matchers. */
 const refusesAny = (matches: readonly ValueMatch[] | undefined) =>
@@ -268,7 +270,13 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
-	const options = value.options;
+	// A draft from before Images on an Images key omits `n`, which then meant one image; it reviews
+	// again as Images 1 (multi-output image sets spec, S1b). An explicit count is checked as typed.
+	const images = imageCountFor(row.key) && imagesField(row);
+	const options =
+		images && !Object.hasOwn(value.options, images.wire)
+			? { ...value.options, [images.wire]: 1 }
+			: value.options;
 	const wires = row.fields.map((field) => field.wire);
 	if (Object.keys(options).some((key) => !wires.includes(key)))
 		return { ok: false, errors: { options: "Use only this model's options." } };
@@ -350,11 +358,14 @@ type DerivedInput = {
  * added.
  */
 export function buildDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
+	// Images is the count, so it is sent where the count goes (multi-output image sets spec).
+	const images = imagesField(row);
 	const options = Object.fromEntries(
 		row.fields
-			.filter((field) => Object.hasOwn(draft.options, field.wire))
+			.filter((field) => field !== images && Object.hasOwn(draft.options, field.wire))
 			.map((field) => [field.wire, draft.options[field.wire]]),
 	);
+	const count = images ? draft.options[images.wire] : row.count;
 	const references = draft.references?.map((reference, index) =>
 		reference.kind === "url" ? reference.url : slotPlaceholder(index + 1),
 	);
@@ -373,7 +384,7 @@ export function buildDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
 				...row.fixed,
 				...(references && { image_urls: references }),
 				...(guides?.length && { reference_image_urls: guides }),
-				...(row.count !== null && { n: row.count }),
+				...(count !== null && count !== undefined && { n: count }),
 				// A closed-absent row omits the field after its acknowledgement (spec, D4).
 				...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
 			} as DerivedInput,

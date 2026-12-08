@@ -75,7 +75,11 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 		// The query reaches the fixture, so one fixture can serve each job its own image.
 		if (url.origin === "https://93.184.216.34" && url.pathname === "/result/image")
 			path = `/media/image${url.search}`;
-		if (url.origin === "https://93.184.216.34" && url.pathname.startsWith("/result/kling-set/"))
+		if (
+			url.origin === "https://93.184.216.34" &&
+			(url.pathname.startsWith("/result/kling-set/") ||
+				url.pathname.startsWith("/result/ideogram-set/"))
+		)
 			path = url.pathname;
 		if (url.origin === "https://93.184.216.34" && url.pathname === "/result/reference-edit.png")
 			path = `/media/reference-edit.png${url.search}`;

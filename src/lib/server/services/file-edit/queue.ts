@@ -24,6 +24,7 @@ import { createImageReview, redactPrompt } from "../../../shared/image-studio/re
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { filteringFields, queueEvidenceProblem } from "../../../shared/media-catalog/filtering";
+import { expectedImageType } from "../../../shared/media-catalog/formats";
 import type {
 	ContractedImageRow,
 	QueueReferences,
@@ -86,8 +87,10 @@ import {
 	requiresAcknowledgement,
 } from "../queue/acknowledgement";
 import {
+	derivedImageCount,
 	derivedImageFormat,
 	imageJobContract,
+	orderedSetFor,
 	toapisVideoJobContract,
 	videoJobContract,
 } from "../queue/contract";
@@ -435,7 +438,8 @@ export async function createFileQueue(
 	/**
 	 * derived-file-terms-v1 binds the request template with its typed slots, the row's contract
 	 * digest and every bound statement, the upload disclosure, the setting and its revision,
-	 * each slot's preparation, the upload wire and the quote with its feed and price basis.
+	 * each slot's preparation, the upload wire, the quote with its feed and price basis, and a
+	 * set's Save contract.
 	 */
 	function derivedTermsFor(
 		live: DerivedFileRequest,
@@ -465,6 +469,12 @@ export async function createFileQueue(
 		const price = quote.status === "unknown" ? "unknown" : "estimate";
 		const disclosure = fileDisclosure(provider, files, price, roleCounts(resolved.row, live));
 		const requiresConsent = provider === "toapis" || quote.status === "unknown";
+		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
+		const save = orderedSetFor(
+			live.key,
+			derivedImageCount(resolved.template),
+			expectedImageType(derivedImageFormat(resolved.template), live.key)?.type ?? null,
+		);
 		return {
 			quote,
 			disclosure,
@@ -493,6 +503,7 @@ export async function createFileQueue(
 				["POST", fileUploadRoutes[provider], "Bearer", "multipart/form-data", "file", "default"],
 				requiresConsent,
 				...(access ? [accessBinding(access)] : []),
+				...(save ? [save] : []),
 			),
 		};
 	}
@@ -1390,6 +1401,7 @@ export async function createFileQueue(
 				resolved.row.contract,
 				derivedImageFormat(resolved.template),
 				roleCounts(resolved.row, live),
+				derivedImageCount(resolved.template),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),
 			...imageClaim(live),

@@ -39,7 +39,12 @@ type UnknownReason =
 	| "expired-feed"
 	| "invalid-clock"
 	| "rate-unavailable"
-	| "token-usage-unknown";
+	| "token-usage-unknown"
+	/** More than one image on a rate that does not read the count (multi-output image sets). */
+	| "count-unpriced";
+
+/** A quote for more than one image: how many, and each one's credits before any reference charge. */
+export type QuotedImages = { count: number; each: string };
 
 export type ToapisReferenceImages = {
 	count: number;
@@ -66,6 +71,7 @@ export type PriceEstimate =
 			sourceDate: string;
 			revision: string;
 			expiresAt: string;
+			images?: QuotedImages;
 	  }
 	| {
 			/** At most this much: the reserve Poyo.ai charges at most, or a tier it may bill lower. */
@@ -77,6 +83,7 @@ export type PriceEstimate =
 			sourceDate: string;
 			revision: string;
 			expiresAt: string;
+			images?: QuotedImages;
 	  }
 	| ({
 			status: "known";

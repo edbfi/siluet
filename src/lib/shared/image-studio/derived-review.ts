@@ -7,6 +7,7 @@ import {
 	galleryMegapixels,
 	largeStatedPixels,
 	type StatedPixels,
+	statedMiB,
 	statedPixels,
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
@@ -19,6 +20,7 @@ import {
 	toapisAccessNote,
 } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
+import { imagesField } from "../media-catalog/image-counts";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type {
 	QueueField,
@@ -157,6 +159,12 @@ export type DerivedWording = {
 	readonly tier?: string;
 	/** What the provider does for each optional field the draft leaves out, where it says so. */
 	readonly defaults?: readonly string[];
+	/**
+	 * With Images above 1: the set's order, each image's expected size and limit, the transfer
+	 * bound per Save attempt, and that the provider may deliver fewer, with its refund where one
+	 * is documented.
+	 */
+	readonly images?: readonly string[];
 	readonly gallery: string;
 	readonly access: string;
 	/** An edit's: what Queue sends and who fetches it, the order and the reference limit. */
@@ -224,6 +232,8 @@ export function derivedWording(
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
+	const images = setLines(row, options);
+	if (images) priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
@@ -277,6 +287,7 @@ export function derivedWording(
 		...(priceNotes.length && { priceNotes }),
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
+		...(images && { images }),
 		gallery: held8k + saveBound + gallerySentence(row),
 		access: toapis ? toapisAccessNote : poyoAccessNote,
 		...(row.references && {
@@ -291,6 +302,68 @@ export function derivedWording(
 			},
 		}),
 	};
+}
+
+/** The six presets' pixels, the same in both Ideogram 4.6 guides' "## Size" sections. */
+const ideogramPresets = {
+	"1:1": "512 × 512",
+	"1:1 HD": "1024 × 1024",
+	"4:3": "1024 × 768",
+	"3:4": "768 × 1024",
+	"16:9": "1024 × 576",
+	"9:16": "576 × 1024",
+};
+
+/**
+ * Each image's documented size by `size` value, apart from the tier it bills at, from the guides
+ * pinned in `ideogram-set.fixture.ts`. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model
+ * picks a size of about 2K", then each preset's pixels. `ideogram-v4-6-edit.md:58–61`: "`auto`
+ * (default) keeps the source geometry", and the same presets for regular edits without a mask.
+ */
+const documentedSizes: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+	"ideogram-v4.6": { auto: "about 2K, which the model picks at auto", ...ideogramPresets },
+	"ideogram-v4.6-edit": {
+		auto: "the source image's geometry, which Poyo.ai keeps at auto",
+		...ideogramPresets,
+	},
+};
+
+/** Review's statement of each image's expected size, from the documented sizing rule. */
+function sizeLine(row: ReviewedRow, options: Readonly<Record<string, unknown>>, provider: string) {
+	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
+	if (!documented) return `${provider} does not document each image's size.`;
+	// Both schemas default an omitted size to auto.
+	const size = String(options.size ?? "auto");
+	const custom = canonicalSize(size);
+	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
+	const stated = documented[size];
+	return stated
+		? `Expected size of each image: ${stated}.`
+		: `Expected size of each image: ${size}. ${provider} does not document its pixels.`;
+}
+
+/**
+ * Review's lines for Images above 1 on a row that offers it (multi-output image sets spec, "Price
+ * and Review"), or undefined: independent images in delivery order, each image's expected size and
+ * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
+ * refund. Save retries a failed download, so the bound is per attempt, not per job.
+ */
+function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
+	const n = options.n;
+	const field = imagesField(row);
+	// Outside the field's range the field shows its error, and Review names no set.
+	if (!field || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
+	if (field.max !== undefined && n > field.max) return;
+	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
+	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
+	return [
+		`${n} independent images, in delivery order. Gallery saves them as one set by position.`,
+		sizeLine(row, options, provider),
+		`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
+		row.price?.count?.refunded
+			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
+			: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,
+	];
 }
 
 /** Review's note for a refusal Poyo.ai confirmed for this key; it never blocks Queue. */

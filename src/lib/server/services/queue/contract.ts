@@ -2,8 +2,16 @@
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import { createHash } from "node:crypto";
-import { readSetSave, type SetSave, sameSetSave } from "../../../shared/gallery/image-set";
+import {
+	orderedSetSave,
+	readSetSave,
+	type SetMime,
+	type SetSave,
+	sameSetSave,
+	setBounds,
+} from "../../../shared/gallery/image-set";
 import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
+import { profileNameOf } from "../../../shared/gallery/limits";
 import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
 import {
 	referenceCap,
@@ -16,6 +24,7 @@ import {
 	isFrameOperation,
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
+import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
@@ -68,6 +77,15 @@ export function derivedImageFormat(request: DerivedRequest | ToapisDerivedReques
 	return typeof format === "string" ? format : undefined;
 }
 
+/** How many images the exact provider request asks for: its `n`, or 1 without one. */
+export function derivedImageCount(request: DerivedRequest | ToapisDerivedRequest) {
+	const n =
+		request.url === "https://api.poyo.ai/api/generate/submit"
+			? request.body.input.n
+			: (request.body as { n?: unknown }).n;
+	return typeof n === "number" ? n : 1;
+}
+
 /**
  * The contract JSON for one image claim. A shipped operation has no projection row, so its row
  * digest is null; a derived row binds its queue row's contract digest. An edit with a second-role
@@ -79,9 +97,14 @@ export function imageJobContract(
 	rowDigest: string | null,
 	sentFormat: string | undefined,
 	sources?: SlotSources,
+	images = 1,
 ) {
 	const toapis = operationKey.provider === "toapis";
-	const save = orderedSetFor(operationKey);
+	const expected = expectedImageType(sentFormat, operationKey)?.type ?? null;
+	const save = orderedSetFor(operationKey, images, expected);
+	// Queue builds only a count its operation offers: one image, or a set it saves under.
+	if (images !== 1 && !save)
+		throw new Error(`${operationKey.model} does not offer ${images} images.`);
 	return JSON.stringify({
 		v: 1,
 		operationKey,
@@ -90,10 +113,7 @@ export function imageJobContract(
 		adapter: toapis ? toapisImageAdapter : poyoImageAdapter,
 		statusRoute: toapis ? toapisStatusRoute : statusRoute,
 		result: { envelope: toapis ? toapisImageAdapter : poyoImageAdapter, responseModel: "none" },
-		formats: {
-			sent: sentFormat ?? null,
-			expected: expectedImageType(sentFormat, operationKey)?.type ?? null,
-		},
+		formats: { sent: sentFormat ?? null, expected },
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
 		...(save && { save }),
 	});
@@ -358,16 +378,41 @@ type JobOperation = { model: string; operation: string | null };
 
 type SetKey = { provider?: string; model?: string; route?: string; operation?: string | null };
 
-/** The Save contract (v2) an operation's set saves under, or null when it saves one image. */
-export function orderedSetFor(key: SetKey): SetSave | null {
-	return isKlingSet(key) ? klingSetSave : null;
+const setMimes: readonly SetMime[] = ["image/png", "image/jpeg", "image/webp"];
+
+/**
+ * The Save contract (v2) a job of `count` images saves under, or null when it saves one image:
+ * the Kling series' pair, or an Images admission's set from N = 2 (multi-output image sets spec,
+ * "Result, Save and Gallery"). Its members are the type the request asks for, or any type Gallery
+ * verifies where it asks for none, on the job's own profile.
+ */
+export function orderedSetFor(
+	key: SetKey,
+	count = 1,
+	expected: string | null = null,
+): SetSave | null {
+	if (isKlingSet(key)) return klingSetSave;
+	const admission = imageCountFor(key);
+	if (!admission || !Number.isSafeInteger(count) || count < setBounds.min || count > admission.max)
+		return null;
+	const mimes = expected === null ? setMimes : setMimes.filter((mime) => mime === expected);
+	if (!mimes.length) return null;
+	const profile = profileNameOf(key.provider ?? "", key.model ?? "", key.operation ?? null);
+	return orderedSetSave(count, mimes, profile);
 }
 
 /** A stored set contract that this operation still saves under. */
 function matchesSet(contract: StoredContract) {
 	const key = contract.operationKey;
 	const save = readSetSave(contract.save);
-	const expected = key?.route ? orderedSetFor(key) : null;
+	const expected =
+		key?.route && save
+			? orderedSetFor(
+					key,
+					save.count,
+					typeof contract.formats?.expected === "string" ? contract.formats.expected : null,
+				)
+			: null;
 	return Boolean(
 		save &&
 			expected &&
