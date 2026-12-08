@@ -1,0 +1,159 @@
+import { readFile, rm } from "node:fs/promises";
+import { expect } from "@playwright/test";
+import {
+	klingOAck,
+	klingODelivery,
+	klingOImages,
+	klingOPaths,
+	klingOPrompt,
+	klingORows,
+	klingOStatus,
+	klingOTask,
+} from "../../src/lib/server/providers/poyo/kling-o-images.fixture";
+import { bundledPricingHome } from "../fixtures/derived-pricing";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { providerFixtureKeys, startProviderFixtures } from "../fixtures/provider-connections";
+import { startStudio } from "./built-studio";
+import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
+import { test } from "./studio-test";
+
+test("Kling O3 Image Images: one image quotes 7 credits at 4K, four need unknown-price consent, 3 of 4 save, reopen offline and download each original", async ({
+	page,
+}) => {
+	test.setTimeout(75_000);
+	const row = klingORows.find(({ label }) => label === "kling-o3-image");
+	if (!row) throw new Error("Missing the Kling O3 Image text row.");
+	const directory = await createOwnerDirectory();
+	const cacheHome = await bundledPricingHome();
+	const images = await klingOImages();
+	const posts: unknown[] = [];
+	let offline = false;
+	const provider = startProviderFixtures(async (request, path) => {
+		if (offline) return new Response(null, { status: 503 });
+		if (path === "/poyo/submit" && request.method === "POST") {
+			posts.push(await request.json());
+			return klingOAck();
+		}
+		// Four requested, three delivered: the fourth is undelivered, with no documented refund.
+		if (path === `/poyo/status/${klingOTask}`) return klingOStatus("finished");
+		const position = klingOPaths.indexOf(path);
+		if (position !== -1)
+			return request.headers.has("authorization") || request.headers.has("cookie")
+				? new Response(null, { status: 403 })
+				: klingODelivery(images[position].bytes);
+		return null;
+	});
+	let studio: Awaited<ReturnType<typeof startStudio>> | undefined;
+	const env = { ...provider.env, XDG_CACHE_HOME: cacheHome };
+	try {
+		studio = await startStudio(directory, "0", false, env);
+		const { origin, port } = studio.origin;
+		await claimOwner(page, studio, crypto.randomUUID());
+		await connectProvider(page, origin, "poyo", providerFixtureKeys.poyo);
+		await page.goto(`${origin}/image`);
+		await page.setViewportSize({ width: 360, height: 760 });
+		await page.getByLabel("Model", { exact: true }).selectOption("poyo:kling-o3-image");
+		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(klingOPrompt);
+		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
+		await expect(count).toHaveValue("1");
+		await count.fill("12");
+		await count.blur();
+		await expect(count).toHaveValue("9");
+
+		// One image keeps the 4K tier's per-request quote and needs no consent.
+		await count.fill("1");
+		await count.blur();
+		await page.getByRole("button", { name: "Review request" }).click();
+		const price = page.locator("[data-studio-price]");
+		await expect(
+			price.getByText(`Estimated ${row.credits} Poyo.ai credits per request`),
+		).toBeVisible();
+		await expect(page.locator("[data-studio-images]")).toHaveCount(0);
+		await expect(page.getByRole("checkbox", { name: /unknown cost/ })).toHaveCount(0);
+		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
+
+		// Four images: the rate is per request while the pages say per image, so no total.
+		await count.fill("4");
+		await count.blur();
+		await page.getByRole("button", { name: "Review request" }).click();
+		await expect(page.locator("[data-studio-images]")).toHaveText([
+			"4 independent images, in delivery order. Gallery saves them as one set by position.",
+			"Expected size of each image: 16:9 at the 4K tier. Poyo.ai does not document its pixels.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
+		]);
+		await expect(
+			price.getByText("Unknown. Billing for more than one image is not documented."),
+		).toBeVisible();
+		await expect(price.getByText(/Estimated .* credits per request/)).toHaveCount(0);
+		await expect(price.getByText(/images ×|assumes all/)).toHaveCount(0);
+		const queue = page.getByRole("button", { name: "Queue 1 request" });
+		await expect(queue).toBeDisabled();
+		await page
+			.getByRole("checkbox", { name: "I accept the unknown cost of this request." })
+			.check();
+		await expect(queue).toBeEnabled();
+		expect(posts).toEqual([]);
+		await queue.click();
+		const saved = page.getByRole("link", { name: "Open saved images" });
+		await expect(saved).toBeVisible({ timeout: 20_000 });
+		const path = await saved.getAttribute("href");
+		if (!path) throw new Error("Missing Gallery link.");
+		expect(posts).toEqual([row.body(4)]);
+		expect(
+			provider.requests.filter(({ path }) => path.startsWith("/result/")).map(({ path }) => path),
+		).toEqual(klingOPaths.slice(0, 3));
+		await page.goto(`${origin}/jobs`);
+		await expect(page.getByText("Requested 4 · delivered 3 · saved 3")).toBeVisible();
+		await expect(page.getByText("Saved 3 of 4")).toBeVisible();
+		const traffic = provider.requests.length;
+
+		await studio.stop();
+		studio = undefined;
+		offline = true;
+		studio = await startStudio(directory, port, false, env);
+		ownerRequest(page).reset();
+		await page.goto(`${origin}/gallery`);
+		await expect(page.getByRole("list", { name: "Saved media" }).getByRole("listitem")).toHaveCount(
+			1,
+		);
+		await expect(page.getByText("3 of 4", { exact: true })).toBeVisible();
+		await page.getByRole("link", { name: /Image set/ }).click();
+		const positions = page.getByRole("list", { name: "Images in this set" });
+		await expect(positions.getByRole("listitem")).toHaveText([
+			"Image 1",
+			"Image 2",
+			"Image 3",
+			"Image 4 · The provider did not deliver this image.",
+		]);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+			360,
+		);
+		const media = `${origin}${path}/media`;
+		for (const [index, image] of images.slice(0, 3).entries()) {
+			const position = index + 1;
+			const member = `${media}/${position}`;
+			expect((await page.request.get(member)).status()).toBe(401);
+			const response = await ownerRequest(page).get(`${member}?download=1`);
+			expect(response.headers()["cache-control"]).toBe("private, no-store");
+			expect(response.headers()["content-type"]).toBe(image.mime);
+			expect(await response.body()).toEqual(image.bytes);
+			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
+				"naturalWidth",
+				96,
+			);
+			const link = page.getByRole("link", { name: `Download image ${position}` });
+			const [file] = await Promise.all([page.waitForEvent("download"), link.press("Enter")]);
+			expect(file.suggestedFilename()).toMatch(new RegExp(`-${position}\\.png$`));
+			expect(await readFile(await file.path())).toEqual(image.bytes);
+		}
+		expect((await ownerRequest(page).get(`${media}/4`)).status()).toBe(404);
+		expect(provider.requests).toHaveLength(traffic);
+	} finally {
+		await studio?.stop();
+		await provider.stop();
+		await rm(cacheHome, { recursive: true, force: true });
+		await rm(directory, { recursive: true, force: true });
+	}
+});
