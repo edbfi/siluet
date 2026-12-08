@@ -117,9 +117,18 @@ async function withSeriesStudio(
 }
 
 /** Review, accept the unknown price and the closed-absent acknowledgement, then Queue. */
-async function queueWithConsent(page: Page) {
+async function queueWithConsent(page: Page, links = false) {
 	await page.getByRole("button", { name: "Review request" }).click();
 	await expect(page.getByText("Image series", { exact: true })).toBeVisible();
+	if (links) {
+		// Linked references carry the link requirement and the page's limits, which Siluet never checks.
+		await expect(
+			page.getByText("Keep any image links reachable by Poyo.ai", { exact: false }),
+		).toBeVisible();
+		await expect(page.locator("[data-studio-reference-file-limit]").first()).toHaveText(
+			"Poyo.ai reference limits are up to 30 MB per image, at least 300 pixels per side, and a long-to-short side ratio up to 2.5:1.",
+		);
+	}
 	await expect(
 		page.getByText(
 			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
@@ -196,7 +205,7 @@ test("Kling series: three panels from two reference URLs at 8K quote unknown, sa
 			await field.fill(url);
 			await field.press("Enter");
 		}
-		const path = await queueWithConsent(page);
+		const path = await queueWithConsent(page, true);
 		await expect(page).toHaveURL(/\/jobs/);
 		expect(posts).toEqual([klingSeriesBody(3, klingSeriesStart, references)]);
 		expect(uploads).toEqual([]);

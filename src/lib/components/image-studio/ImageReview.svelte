@@ -249,7 +249,9 @@ const unavailable = $derived.by(() => {
 		const range =
 			referenceRange.min === referenceRange.max
 				? `${referenceRange.max}`
-				: `${referenceRange.min}–${referenceRange.max}`;
+				: referenceRange.min
+					? `${referenceRange.min}–${referenceRange.max}`
+					: `up to ${referenceRange.max}`;
 		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. Other formats stay available for offline Review.`;
 	}
 	return null;
@@ -336,7 +338,8 @@ const wording = $derived(bound && (current?.wording ?? bound));
 const disclosure = $derived.by(() => {
 	if (wording) {
 		// A derived edit shows its signed upload instructions for files and link requirements for URLs.
-		const edit = current?.editDisclosure ?? wording.edit?.disclosure ?? [];
+		// A series without references sends no link, so it shows neither.
+		const edit = current?.editDisclosure ?? (isEdit ? wording.edit?.disclosure : undefined) ?? [];
 		const lines = [...wording.d4, ...edit];
 		return lines.length ? lines : undefined;
 	}
