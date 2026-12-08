@@ -345,7 +345,9 @@ test("Kling O Images above 1 names each ratio at its tier without pixels, the st
 		const wording = derivedWording(row, { ...preselected, n: 9 });
 		expect(wording.images).toEqual([
 			"9 independent images, in delivery order. Gallery saves them as one set by position.",
-			`Expected size of each image: ${size} at the ${resolution} tier. Poyo.ai does not document its pixels.`,
+			size === "auto"
+				? `Expected size of each image: an automatic ratio at the ${resolution} tier. Poyo.ai does not document its ratio or pixels.`
+				: `Expected size of each image: ${size} at the ${resolution} tier. Poyo.ai does not document its pixels.`,
 			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 720 MiB for the set: 9 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
 		]);
@@ -355,6 +357,12 @@ test("Kling O Images above 1 names each ratio at its tier without pixels, the st
 			"Expected size of each image: 1:1 at the 1K tier. Poyo.ai does not document its pixels.",
 		);
 	}
+	// `auto` is not a ratio: the O1 edit preselects it and the O3 edit offers it, and neither page
+	// says which ratio it picks.
+	for (const [row] of [rows[0], rows[2]])
+		expect(derivedWording(row, { size: "auto", resolution: "1K", n: 2 }).images?.[1]).toBe(
+			"Expected size of each image: an automatic ratio at the 1K tier. Poyo.ai does not document its ratio or pixels.",
+		);
 });
 
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {

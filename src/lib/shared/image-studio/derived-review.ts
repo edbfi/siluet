@@ -337,6 +337,14 @@ const ratioAtTier = (wire: string, ratio: string) => (options: Options, provider
 		provider,
 	);
 
+/** Kling O's `size`: a ratio at its tier, or `auto`, which no page resolves to a ratio. */
+const klingOSize = (preselect: string) => (options: Options, provider: string) => {
+	const tier = String(options.resolution ?? "1K");
+	if ((options.size ?? preselect) !== "auto")
+		return ratioAtTier("size", preselect)(options, provider);
+	return `an automatic ratio at the ${tier} tier. ${provider} does not document its ratio or pixels`;
+};
+
 const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "4K": 4096 };
 /**
  * `flux-3-klein.md:51` (both modes, pinned in `per-image-sets.fixture.ts`): "For an aspect ratio,
@@ -422,9 +430,9 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"seedream-4.5-edit": seedreamSize,
 	"seedream-5.0-lite": seedreamSize,
 	"seedream-5.0-lite-edit": seedreamSize,
-	"kling-o1-image-edit": ratioAtTier("size", "auto"),
-	"kling-o3-image": ratioAtTier("size", "16:9"),
-	"kling-o3-image-edit": ratioAtTier("size", "16:9"),
+	"kling-o1-image-edit": klingOSize("auto"),
+	"kling-o3-image": klingOSize("16:9"),
+	"kling-o3-image-edit": klingOSize("16:9"),
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */

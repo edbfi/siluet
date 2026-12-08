@@ -73,9 +73,11 @@ const setSave = (count: number, mime = "image/png") => ({
 	mimes: [mime],
 	profile: "standard",
 });
-/** Review's size line: each page names its ratios and tiers, never their pixels. */
+/** Review's size line: each page names its ratios and tiers, never their pixels. `auto` is no ratio. */
 const sizeLine = (options: Readonly<Record<string, string>>) =>
-	`Expected size of each image: ${options.size} at the ${options.resolution} tier. Poyo.ai does not document its pixels.`;
+	options.size === "auto"
+		? `Expected size of each image: an automatic ratio at the ${options.resolution} tier. Poyo.ai does not document its ratio or pixels.`
+		: `Expected size of each image: ${options.size} at the ${options.resolution} tier. Poyo.ai does not document its pixels.`;
 
 let time: number;
 let feeds: PricingFeeds;
