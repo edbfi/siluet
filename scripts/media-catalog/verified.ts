@@ -202,7 +202,6 @@ export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVide
 	const fixed = Object.entries(row.fixed ?? {}).filter(([wire]) => wire !== "disable_nsfw");
 	return {
 		...queueRowOffered(row),
-		return_last_frame: { values: [row.fixed?.return_last_frame] },
 		...Object.fromEntries(fixed.map(([wire, value]) => [wire, { values: [value] }])),
 		...(row.references &&
 			!media && {

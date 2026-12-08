@@ -38,7 +38,7 @@ import { holdSentences } from "./holds";
 import { pickerRows } from "./picker";
 import { queueRow } from "./queue-build";
 import { toapisRows } from "./toapis-derive";
-import { toapisVideoCoverageRows } from "./toapis-video-coverage";
+import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
@@ -3327,5 +3327,15 @@ describe("G11a admission review", () => {
 				.map(({ kind }) => kind),
 		).toEqual(["A", "A", "A"]);
 		expect(staleResult.blocking.A).toBe(result.blocking.A + 3);
+	});
+
+	test("only a row that fixes the last frame offers it", () => {
+		const offered = (model: string) =>
+			toapisVideoOptions.find(({ key }) => key.model === model && key.operation === "text-to-video")
+				?.offered;
+		for (const model of ["seedance-2-mini", "seedance-2-5-flash"])
+			expect(offered(model)?.return_last_frame).toEqual({ values: [false] });
+		for (const model of ["seedance-2-ext", "seedance-2.5-ext"])
+			expect(Object.keys(offered(model) ?? {})).not.toContain("return_last_frame");
 	});
 });
