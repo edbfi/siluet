@@ -133,7 +133,7 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	},
 	"kling-2-1": {
 		models: ["kling-2.1/standard", "kling-2.1/pro"],
-		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-city-dawn-output.mp4`, a standard-model example whose name states no mode, counting for both IDs under the one model-level section; no text-mode sentence promises several outputs.",
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-city-dawn-output.mp4`, a standard-model example whose name states no mode, counting for both IDs' first-frame and first-and-last-frame modes under the one model-level section; Kling 2.1 has no text mode, and no frame-mode sentence promises several outputs.",
 	},
 	"kling-2-5-turbo-pro": {
 		models: ["kling-2.5-turbo-pro"],
