@@ -89,7 +89,7 @@ test("Seedream 4 edit Images: refuse references plus images above 15, one image 
 		await expect(count).toHaveValue("1");
 		await expect(
 			page.getByText(
-				"1–15, and at most 15 with the reference images. Two or more save together as one Gallery set.",
+				"1–15, and at most 15 references and images together. Two or more save together as one Gallery set.",
 			),
 		).toBeVisible();
 		// `seedream-4.md:26`: with one reference, 15 images exceed the total of 15, so Review waits.

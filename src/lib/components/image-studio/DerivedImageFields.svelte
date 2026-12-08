@@ -517,7 +517,7 @@ function enter(field: QueueField, text: string) {
 					{:else}
 						<p class={requestHelp} id={`${id}-${field.wire}-help`}>
 							{field.min}–{field.max}{imagesTotal
-								? `, and at most ${imagesTotal} with the reference images`
+								? `, and at most ${imagesTotal} references and images together`
 								: ""}. Two or more save together as one Gallery set.
 						</p>
 					{/if}
