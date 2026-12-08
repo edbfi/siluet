@@ -1264,7 +1264,11 @@ export function frameRecordBinds(
 	// must each tier and ratio the record covers.
 	if (source.kind === "vendor") {
 		const words = source.sources.map((page) => page.quote).join("\n");
-		const stated = (value: string) => words.toLowerCase().includes(value.toLowerCase());
+		// A whole value: `9:1` does not stand in `9:16`, nor `80p` in `480P`.
+		const stated = (value: string) =>
+			new RegExp(`(?<![\\w:])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:])`, "i").test(
+				words,
+			);
 		return (
 			explicit &&
 			rule === "prose" &&
@@ -1299,6 +1303,14 @@ export function frameRecordBinds(
 	const vendor = "autoSources" in record ? record.autoSources : undefined;
 	if (auto && vendor) {
 		if (!vendor.some((page) => page.quote.split("\n").some((line) => line.includes(auto))))
+			return false;
+		const words = vendor
+			.map((page) => page.quote)
+			.join("\n")
+			.toLowerCase();
+		const value = "autoValue" in record ? record.autoValue : undefined;
+		const tiers = "autoTiers" in record ? record.autoTiers : undefined;
+		if (!value || !tiers?.length || ![value, ...tiers].every((item) => words.includes(item)))
 			return false;
 	} else if (auto && !(typeof description === "string" && description.includes(auto))) return false;
 	// Only a ratio record, whose `aspect_ratio` may have no description, binds without a quote.

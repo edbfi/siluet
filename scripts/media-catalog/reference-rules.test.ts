@@ -144,6 +144,7 @@ describe("reference-mode ratio records (G8b)", () => {
 		for (const cell of [
 			{ resolution: "960p", aspect_ratio: "16:9" },
 			{ resolution: "720p", aspect_ratio: "5:4" },
+			{ resolution: "720p", aspect_ratio: "1280*720" },
 		])
 			expect(cellVerdict("wan3.0-reference-to-video", cell, {}, r2v)).toMatchObject({
 				state: "unknown",
@@ -158,6 +159,9 @@ describe("reference-mode ratio records (G8b)", () => {
 			},
 		};
 		expect(frameRecordBinds(modeOnly, true, rows, pages)).toBe(false);
+		// A listed value stands only whole: `9:1` is not read out of `9:16`.
+		const partial = { ...wan, source: { ...wan.source, ratios: [...wan.source.ratios, "9:1"] } };
+		expect(frameRecordBinds(partial, true, rows, pages)).toBe(false);
 	});
 
 	test("rule (a): H3 Max's page prose binds by quote and hash, and a missing quote is refused", () => {

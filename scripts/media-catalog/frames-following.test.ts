@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
 import {
+	cellVerdict,
 	explicitRatios,
 	followingRecord,
 	inputFollowing,
@@ -323,12 +324,19 @@ describe("T6: the input-following rows with a ratio", () => {
 					expect(verdict(model, operation, { resolution, aspect_ratio: "adaptive" })).toBe(
 						"offered",
 					);
+				// Only the vendor's value at its tiers: `auto`, or a tier its pages do not state, stays held.
+				const record = followingRecord(model, operation);
+				if (!record) throw new Error(`${model} ${operation} follows nothing`);
+				for (const cell of [
+					{ resolution: "720p", aspect_ratio: "auto" },
+					{ resolution: "540p", aspect_ratio: "adaptive" },
+				])
+					expect(cellVerdict(model, cell, {}, operation).state).toBe("unknown");
 				// No starting-frame shape fits Gallery at 1080p, so that tier stays held.
 				expect(verdict(model, operation, { resolution: "1080p", aspect_ratio: "adaptive" })).toBe(
 					"W",
 				);
-				const record = followingRecord(model, operation);
-				expect(record?.autoSources?.map(({ url }) => url)).toEqual([
+				expect([...new Set(record.autoSources?.map(({ url }) => url))]).toEqual([
 					"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
 				]);
 			}

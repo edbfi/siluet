@@ -22,7 +22,7 @@ export function outputSchemaSection(body: string) {
 const prose = (text: string) => text.replace(/```[\s\S]*?```/g, "");
 
 const modeLabel =
-	/text-to-video|image-to-video|first[ /-]?(?:and[ -])?last|frame-to-video|keyframe|reference|video-edit|\bedit(?:ing)?\b|multi-shot/i;
+	/text-to-video|image-to-video|text-to-image|image-to-image|first[ /-]?(?:and[ -])?last|frame-to-video|keyframe|reference|video-edit|\bedit(?:ing)?\b|multi-shot/i;
 const textMode = /text-to-video|text input|from text/i;
 // The frame modes' prose (G8): a sentence about image input or a starting or ending frame.
 const frameMode =

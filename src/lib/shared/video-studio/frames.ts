@@ -118,6 +118,9 @@ export type InputFollowing = {
 	readonly source: FrameEvidence;
 	readonly auto?: string;
 	readonly autoSources?: readonly StatedSource[];
+	/** With `autoSources`: the one value and the tiers the vendor's words cover. */
+	readonly autoValue?: string;
+	readonly autoTiers?: readonly string[];
 };
 
 /**
@@ -150,6 +153,10 @@ const wan3Models =
 const wan3Adaptive = "the model automatically matches the aspect ratio of the first frame";
 const wan3ReferenceMode =
 	"Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1.";
+const wan3OutputVideo = alibabaWan3(
+	"guide",
+	"Output video Resolution : 480P, 720P, 1080P (default). Aspect ratio : 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).",
+);
 const wan3FrameModes = alibabaWan3(
 	"guide",
 	[
@@ -317,7 +324,9 @@ export const inputFollowing: readonly InputFollowing[] = [
 				sha256: "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
 			},
 			auto: wan3Adaptive,
-			autoSources: [wan3FrameModes],
+			autoSources: [wan3FrameModes, wan3OutputVideo],
+			autoValue: "adaptive",
+			autoTiers: ["480p", "720p", "1080p"],
 		}),
 	),
 ];
@@ -1118,7 +1127,12 @@ function followingVerdict(
 					reason: `${label}: over Gallery's video frame limits ${textModeFrame}`,
 				};
 			if (frame) return unknown(`${label}: the stated frame is the text mode's`);
-		} else if (!record.auto || !["auto", "adaptive"].includes(lower(ratio)))
+		} else if (
+			!record.auto ||
+			!["auto", "adaptive"].includes(lower(ratio)) ||
+			(record.autoSources &&
+				(lower(ratio) !== record.autoValue || !record.autoTiers?.includes(tier)))
+		)
 			return unknown(`${label}: Poyo.ai does not say this value follows the starting frame`);
 	}
 	// Every other cell, an explicit ratio without a stated frame or a quoted `auto`, falls through to
@@ -1182,7 +1196,9 @@ export function cellVerdict(
 		if (
 			source.kind === "vendor" &&
 			((tier !== undefined && !source.tiers.includes(tier)) ||
-				(ratio !== undefined && ratioOf(ratio) && !source.ratios.includes(ratio)))
+				(ratio !== undefined &&
+					!source.ratios.includes(ratio) &&
+					!["auto", "adaptive"].includes(lower(ratio))))
 		)
 			return unknown(
 				`${tier ?? "no tier"} × ${ratio ?? "no ratio"}: outside the tiers and ratios the vendor documents`,
