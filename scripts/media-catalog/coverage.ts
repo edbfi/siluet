@@ -161,6 +161,9 @@ export type CoverageItem = Key & {
 	envelope?: true;
 };
 
+/** A queued count with no documented maximum; queueing and qualification decide its class. */
+const noMaximumCount = "no documented maximum; counts above 1 are left out";
+
 const range = (domain: Domain) =>
 	domain.values
 		? domain.values.map((value) => JSON.stringify(value)).join(", ")
@@ -372,8 +375,10 @@ export function optionObligations(
 				: null;
 	if (option.kind === "count") {
 		// `n: 1` is pinned. Shared counts above one are Phase 3 multi-output; a count with no
-		// documented maximum is unknown, and values only one source documents are unknown. An
-		// option's gap or its row's pending reasons come first.
+		// documented maximum is unknown, and on an operation that can queue its tail is listed gap 3
+		// once the family qualifies more than one output (otherwise B).
+		// Values only one source documents are unknown. An option's gap or its row's pending reasons
+		// come first.
 		const numbers = domain.values?.filter((value): value is number => typeof value === "number");
 		const max = numbers ? Math.max(1, ...numbers) : domain.maximum;
 		if (max !== undefined && max <= 1) return disputed;
@@ -426,7 +431,9 @@ export function optionObligations(
 						...base,
 						values,
 						state: "unknown",
-						reason: `no documented maximum; counts above 1 are ${p3("multi-output and image sets")}`,
+						reason: covered
+							? noMaximumCount
+							: `no documented maximum; counts above 1 are ${p3("multi-output and image sets")}`,
 						question: 11,
 					}
 				: { ...base, values, state: "pending", reason: p3("multi-output and image sets") },
@@ -995,6 +1002,8 @@ export function cellKind(key: Key, held: HeldCell): "C" | "D" {
 /** What one item adds to its operation that can queue. */
 export type ItemKind =
 	| { kind: "C" | "D" | "E" | "none" }
+	/** Listed gap 3: one value left out because no bound is documented. */
+	| { kind: "listed" }
 	| { kind: "B"; classes: readonly string[] };
 
 /** Fields that set the saved file's duration, frame or size. */
@@ -1028,7 +1037,8 @@ const guarded = (item: CoverageItem) =>
  * prompt limit, a seed, a reference count past its documented values or a domain not documented:
  * today's shipped cap applies, or the field is refused. With no bound on a field that sets the
  * saved file's duration, frame or size, it is C until a paid check settles it or it becomes listed
- * gap 3. A class the family's registry does not qualify is B.
+ * gap 3. A count with no documented maximum becomes listed gap 3 once its family qualifies more
+ * than one output: the operation sends `n: 1`. A class the family's registry does not qualify is B.
  */
 export function itemKind(
 	item: CoverageItem,
@@ -1044,7 +1054,10 @@ export function itemKind(
 		qualifies(name) ? { kind: "C" } : { kind: "B", classes: [name] };
 	const option = row?.options.find((option) => option.field === item.option);
 	if (option?.kind === "number") return untested(untestedClasses.number);
-	if (option?.kind === "count") return untested(untestedClasses.outputs);
+	if (option?.kind === "count")
+		return item.reason === noMaximumCount && qualifies(untestedClasses.outputs)
+			? { kind: "listed" }
+			: untested(untestedClasses.outputs);
 	if (
 		item.reason === "G6b: more than 10 references" ||
 		item.reason === "G10b: more than 10 references"
@@ -1318,6 +1331,12 @@ export function coverage({
 			const cell = cellKinds.get(item);
 			const made: ItemKind = cell ? { kind: cell } : itemKind(item, row, qualifies);
 			if (made.kind === "C" || made.kind === "D") found[made.kind] ??= item.reason;
+			else if (made.kind === "listed")
+				listed.push({
+					category: 3,
+					key,
+					reason: `\`${item.option}\` ${item.values}: no documented maximum`,
+				});
 			else if (made.kind === "B")
 				for (const name of made.classes)
 					if (!untested.has(`${family}\n${name}`))
@@ -1570,6 +1589,20 @@ function disputedCombinations(items: readonly CoverageItem[]) {
 	].join("\n");
 }
 
+/** Listed gap 3: each value an operation that can queue leaves out because no bound is documented. */
+function valueGaps(listed: readonly ListedGap[]) {
+	return [
+		"| Provider | ID | Operation | Left out |",
+		"| --- | --- | --- | --- |",
+		...listed
+			.filter(({ category }) => category === 3)
+			.map(
+				({ key, reason }) =>
+					`| ${providerNames[key.provider]} | \`${key.model}\` | \`${key.operation}\` | ${reason.replaceAll("|", "\\|")} |`,
+			),
+	].join("\n");
+}
+
 /** Each key a provider's own page shows it does not support, with that evidence (S:418). */
 function unsupportedPairs(
 	items: readonly CoverageItem[],
@@ -1616,7 +1649,7 @@ export const inventoryPath = new URL("../../docs/catalog-engine-inventory.md", i
 
 /** The inventory with each generated section replaced by its current output. */
 export function renderInventory(current: string, result = coverage()) {
-	const { items, aliases } = result;
+	const { items, aliases, listed } = result;
 	const sections: Record<string, string> = {
 		summary: summary(result),
 		operations: operationsTable(items),
@@ -1625,6 +1658,7 @@ export function renderInventory(current: string, result = coverage()) {
 		"option-gaps": optionGaps(items),
 		"prompt-limits": promptLimits(items),
 		"disputed-combinations": disputedCombinations(items),
+		"value-gaps": valueGaps(listed),
 		"unsupported-pairs": unsupportedPairs(items, aliases),
 		"link-only-video-references": poyoLinkOnlyVideoReferences(items)
 			.map((model) => `- \`${model}\``)
