@@ -53,12 +53,14 @@ jobs:
           # harnesses load, the fixtures they measure, dependencies and CI.
           # scripts/gallery/macos-budget-paths.test.ts fails when a loaded module is missing.
           BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/(media-catalog|pricing/providers/poyo)/|\Asrc/lib/shared/(image-studio|media-catalog|providers|video-studio)/|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job|toapis/(count-notes|video-rows|video-status-guide))\.ts\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
-          # Reads the NUL-separated names of both diffs. Prints "<macos> <budgets>", then a line per name.
+          # Reads the NUL-separated names of both diffs. An empty diff or one over 3,000 paths fails
+          # closed. Prints "<macos> <budgets>", then a line per name.
           # Names print as JSON strings with backticks escaped.
           CLASSIFY: |
             def names: split("\u0000") | map(select(. != "")) | unique;
             [$merge, $own] | map(names)
             | if any(.[]; length == 0) then error("a diff is empty") else . end
+            | if any(.[]; length > 3000) then error("a diff lists more than 3,000 paths") else . end
             | add | unique
             | any(.[]; test($skippable) | not) as $macos
             | ($macos and any(.[]; test($budgeted))) as $budgets
@@ -117,7 +119,7 @@ jobs:
           errors="$RUNNER_TEMP/changes-errors"
           verdict="$(jq -nr --rawfile merge "$names" --rawfile own "$own" \
             --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" "$CLASSIFY" 2> "$errors")" ||
-            decide true true "Failed closed: the diffs could not be classified ($(head -c 200 "$errors"))."
+            decide true true "Failed closed: $(sed 's/^jq: error[^:]*: //' "$errors" | head -c 200)."
           read -r macos budgets <<< "${verdict%%$'\n'*}"
           case "$macos $budgets" in "true true" | "true false" | "false false") ;; *) decide true true "Failed closed: unexpected verdict." ;; esac
           [ "$macos" = true ] && reason="A changed file is outside the macOS skip list." || reason="Every changed file is on the macOS skip list."
