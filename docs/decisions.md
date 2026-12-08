@@ -104,7 +104,10 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 ### ToAPIs text-to-video admission
 
-**Owner direction, 2026-12-08:** the owner delegated decisions 1 and 2 of the [G11a admission review](SPEC-catalog-engine.md#video-save-limits) and the agent approved both as recommended. A ToAPIs text-to-video page with no count field and no multi-output prose counts as one output per request, bound to the status guide's `result.data[0].url` reading; Review states that the count is unstated and that a multi-clip result saves nothing. A page without `client_business_id` lookup may queue only if it names or links its status route, using the G10a image recovery: a lost acknowledgement stays uncertain, is never resubmitted, and Review warns that it may leave a charged clip Siluet cannot find. Why: it mirrors G7's model-page reading and G10a, and a paid check cannot prove a count.
+**Delegated by the owner and approved by the agent, 2026-12-08.** Two rules for ToAPIs text-to-video pages, as the [G11a admission review](SPEC-catalog-engine.md#video-save-limits) applies them:
+
+1. **One output.** A page with no count field, no stated count for any of its IDs and no multi-output prose counts as one output per request. A reviewed note binds the page and the status guide's `result.data[0].url` reading, and drift of either revokes it. Review says the count is unstated and that a multi-clip result saves nothing while ToAPIs still charges. Why: it mirrors G7, and a paid check cannot prove a count.
+2. **Uncorrelated recovery.** A page without `client_business_id` lookup may queue only if it names or links the status route and meets every other admission fact. It uses the G10a image recovery: one POST, a lost acknowledgement stays uncertain and is never resubmitted, and Review warns that ToAPIs may charge for a clip Siluet cannot find. No page qualifies yet, because none states MP4 output.
 
 ### H3 Max local reference charge risk
 
