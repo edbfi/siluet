@@ -392,7 +392,8 @@ function seedreamSize(options: Options, provider: string) {
 	return unstated(/^\dK$/.test(size) ? `the ${size} tier` : size, provider);
 }
 
-const wanSize = () => "1024 × 1024, the default Poyo.ai documents when no size is sent";
+const wanSize = (_options: Options, provider: string) =>
+	`1024 × 1024, the default ${provider} documents when no size is sent`;
 
 /**
  * Each image's documented size, apart from the tier it bills at, from the guides pinned beside
@@ -404,8 +405,9 @@ const wanSize = () => "1024 × 1024, the default Poyo.ai documents when no size 
  * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
  * Kling 4.0 documents one example per tier. `kling-o1.md:26–27` and `kling-o3.md:27–28` (pinned in
  * `kling-o-images.fixture.ts`) name ratios and tiers, never pixels. `wan-2-7-image.md:47` and
- * `wan-2-7-image-pro.md:47` (pinned in `wan-image-sets.fixture.ts`): "Default value: `1024x1024`",
- * which every request takes because the composer offers no size.
+ * `wan-2-7-image-pro.md:47` (pinned in `wan-image-sets.fixture.ts`): "Default value: `1024x1024`".
+ * The composer offers no size, and the page names no edit-specific default, so edits are assumed to
+ * take the same default.
  */
 const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
 	"ideogram-v4.6": sizeTable({
