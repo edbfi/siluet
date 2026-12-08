@@ -23,16 +23,16 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 //   :317–320 `n`: "Number of images to generate (1-15). Credits are pre-deducted based on this
 //        count", maximum 15. No combined rule with `image_urls` is stated.
 // Pinned catalog `ec73207`, all six rows: billing `fixed` per `request`, 5 credits. The model
-// pages, read anonymously on 2026-12-08, price "5 credits · per generation" and "Fixed price per
-// generation", yet their prose says "per image":
-// https://poyo.ai/models/seedream-4
-//   f59490991e4b4aac9f353ba2c8d10254ecdc958f57d225725bf0e8e7a7fa3002; also "$0.025 per image".
-// https://poyo.ai/models/seedream-4-5-api
-//   a82fd38ebfd34d3d53b8fe5febe123db5f473db22492bbfd120010ef2d61ee1e; also "$0.05 per image
-//   (10 credits)".
-// https://poyo.ai/models/seedream-5-0-lite-api
-//   4f105c41937a3a508223e82db9b84ae76345befbdc10a3998ef8168b74d39771; also "5 credits ($0.025)
-//   per image".
+// pages' `llms.txt`, read anonymously on 2026-12-08, price "5 credits ($0.025) per generation"
+// (line 20), while their HTML pages (regenerated on each build, so not pinned) say "per image" in
+// prose, and Seedream 4.5's says "$0.05 per image (10 credits)". The price entry, the catalog
+// and `llms.txt` agree on 5 credits for one image.
+// https://poyo.ai/models/seedream-4/llms.txt
+//   0fcfbd154e2de6f6f4b73430bc1eb4f46c046266e6e51e1f76ebaf696e7e271b
+// https://poyo.ai/models/seedream-4-5-api/llms.txt
+//   61a141b39725a98473c3837827b8054b53fe343190e6277d706dd344ae2547f7
+// https://poyo.ai/models/seedream-5-0-lite-api/llms.txt
+//   e039aa87fea9b6003c6eea1f9177e5f6f563bee37c9a20656dfb9e0227bfcff7
 // So the unit for N is disputed and more than one image has no known price: unknown-price
 // consent, never an invented total. No page states the output type, an order or an expiry; the status guide (`task-management/status.md`, 26a5e20eb2ab053d…) keeps files for
 // 3 days.
