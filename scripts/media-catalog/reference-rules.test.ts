@@ -123,15 +123,23 @@ describe("reference-mode ratio records (G8b)", () => {
 			source: { ...wan.source, quote: "Aspect ratio of the generated video." },
 		};
 		expect(frameRecordBinds(unnamed as ExplicitRatio, true, rows, pages)).toBe(false);
-		// Its cells read as text does: each documented ratio at each tier, and adaptive held.
+		// Its cells read as text does at 480p and 720p, each documented ratio, and adaptive held.
 		expect(
 			cellVerdict(
 				"wan3.0-reference-to-video",
-				{ resolution: "1080p", aspect_ratio: "4:3" },
+				{ resolution: "720p", aspect_ratio: "4:3" },
 				{},
 				r2v,
 			),
-		).toMatchObject({ state: "offered", frame: { width: 1440, height: 1080 } });
+		).toMatchObject({ state: "offered", frame: { width: 960, height: 720 } });
+		// 1080p is held on both rows at every ratio: no source states reference mode's 1080p frame.
+		for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
+			for (const ratio of wan.source.ratios)
+				expect(cellVerdict(model, { resolution: "1080p", aspect_ratio: ratio }, {}, r2v)).toEqual({
+					state: "unknown",
+					question: 11,
+					reason: `1080p × ${ratio}: no source states reference mode's 1080p frame; held until one does or a paid check measures it`,
+				});
 		expect(
 			cellVerdict(
 				"wan3.0-prime-reference-to-video",

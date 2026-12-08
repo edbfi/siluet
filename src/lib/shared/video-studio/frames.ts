@@ -54,7 +54,10 @@ export type FrameBound = {
 /** A row whose text mode reads `auto` as 16:9, in the row's own words. */
 export type AutoNote = { readonly model: string; readonly quote: string };
 
-/** A tier that bounds area rather than its label's height: these ratios may come out over it. */
+/**
+ * A tier that bounds area rather than its label's height, or whose frame no source states for the
+ * mode: these ratios may come out over Gallery's limits, so they stay held (D).
+ */
 export type AreaTier = {
 	readonly model: string;
 	readonly tier: string;
@@ -981,6 +984,20 @@ export const areaTiers: readonly AreaTier[] = [
 		ratios: ["4:3", "3:4"],
 		reason: "1080p is an area tier: this ratio may come out at 1664×1248, over the area cap",
 	},
+	// Alibaba Cloud states no reference-mode pixel size. Runware's Wan 3.0 table, for calls that set
+	// width and height, lists 1648×1248 at 1080p ~4:3 (https://runware.ai/docs/models/alibaba-wan3-0,
+	// read 2026-12-08), within 1% of the area cap, and reference mode recommends `adaptive`: were an
+	// explicit ratio not heeded, 1080p could come out at 21:9, about 2520 px wide. A pinned source
+	// stating reference mode's 1080p frames within D6, or an owner-approved paid check, reopens them.
+	...["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"].map(
+		(model): AreaTier => ({
+			model,
+			tier: "1080p",
+			ratios: ["16:9", "4:3", "1:1", "3:4", "9:16"],
+			reason:
+				"no source states reference mode's 1080p frame; held until one does or a paid check measures it",
+		}),
+	),
 ];
 
 /** Turbo's pages say plain "1080p", read by its label: H3 Max's stated frame is not Turbo's. */

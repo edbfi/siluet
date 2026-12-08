@@ -152,9 +152,6 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-prime-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
-	// Wan 3.0's reference rows queue on Alibaba Cloud's ratio, starting on 1080p.
-	"wan3.0-prime-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
-	"wan3.0-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
 };
 
 /** The 32 video rows G16 leaves, with the reason (plan §1). */
@@ -202,6 +199,9 @@ const unchangedVideo: Record<string, string> = {
 	"wan3.0-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
 	"wan3.0-prime-image-to-video first-frame-to-video": "1080p is held or not offered",
 	"wan3.0-prime-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+	// Wan 3.0's reference rows queue on Alibaba Cloud's ratio with 1080p held, so start at 720p 16:9.
+	"wan3.0-prime-reference-to-video reference-to-video": "1080p is held or not offered",
+	"wan3.0-reference-to-video reference-to-video": "1080p is held or not offered",
 };
 
 /** Every row whose start G16 moves. */
@@ -343,10 +343,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 37 listed video rows change, each as listed; the 41 others keep their start", () => {
+	test("exactly the 35 listed video rows change, each as listed; the 43 others keep their start", () => {
 		expect(video).toHaveLength(78);
-		expect(Object.keys(changedVideo)).toHaveLength(37);
-		expect(Object.keys(unchangedVideo)).toHaveLength(41);
+		expect(Object.keys(changedVideo)).toHaveLength(35);
+		expect(Object.keys(unchangedVideo)).toHaveLength(43);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

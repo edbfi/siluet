@@ -265,7 +265,7 @@ test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", a
 	}
 });
 
-test("Wan 3.0 reference-to-video with one link at 1080p 16:9 on Alibaba Cloud's ratio: one POST and a verified Save", async ({
+test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's ratio: a known quote, one POST and a verified Save", async ({
 	page,
 }) => {
 	test.setTimeout(150_000);
@@ -287,17 +287,21 @@ test("Wan 3.0 reference-to-video with one link at 1080p 16:9 on Alibaba Cloud's 
 			.getByRole("group", { name: "Reference images" })
 			.getByRole("textbox", { name: "Reference image 1" })
 			.fill(subject);
-		// It starts on its largest tier at 16:9; adaptive follows the references and stays held.
-		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+		// It starts on its largest admitted tier at 16:9: 1080p is held in reference mode, whose
+		// frame no source states, and adaptive follows the references and stays held.
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
 		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
 		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await expect(
-			review.getByText("Siluet expects a 1920 × 1080 clip, but Poyo.ai does not state", {
+			review.getByText("Siluet expects a 1280 × 720 clip, but Poyo.ai does not state", {
 				exact: false,
 			}),
 		).toBeVisible();
+		// The bundled feed prices it: 5 s at 20 credits a second at 720p, with no unknown-price consent.
+		await expect(review.getByText("Estimated 100 Poyo.ai credits", { exact: false })).toBeVisible();
+		await expect(review.getByRole("checkbox", { name: /unknown (price|cost)/ })).toHaveCount(0);
 		for (const box of await review.getByRole("checkbox", { name: /^I accept the / }).all())
 			await box.check();
 		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
@@ -313,7 +317,7 @@ test("Wan 3.0 reference-to-video with one link at 1080p 16:9 on Alibaba Cloud's 
 				input: expect.objectContaining({
 					prompt: "Image1 walks through a sunlit greenhouse",
 					reference_image_urls: [subject],
-					resolution: "1080p",
+					resolution: "720p",
 					aspect_ratio: "16:9",
 					enable_safety_checker: false,
 				}),

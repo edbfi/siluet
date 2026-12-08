@@ -490,7 +490,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			5 + // G11a admission review: three prompt limits, 2.5 flash's Auto duration and adaptive ratio.
 			2 - // S9: the Kling series offers 4K and 8K beyond 1:1, each on question 11.
-			8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+			8 + // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+			10, // Wan 3.0's two reference keys hold 1080p at each of five ratios: no stated frame.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -634,7 +635,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // S9: the Kling series leaves four pending items and puts two on question 11.
 			9 - // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
 			8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
-			10, // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each.
+			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each,
+			10, // and hold 1080p at each of five ratios, whose reference-mode frame no source states.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2119,7 +2121,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Seedream 5.0 Pro's text and edit (pending −9). Wan 3.0's frame keys offer adaptive at 480p
 	// and 720p on Alibaba Cloud's words (without a path −8). Wan 3.0's reference keys queue on its
 	// reference-mode ratio, each leaving five pending options and keeping its adaptive cells held
-	// in place of its frame hold (pending −10).
+	// in place of its frame hold (pending −10), and holding 1080p at its five ratios, whose frame no
+	// source states (without a path +10).
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported (pending −3).
 	// It covers three text keys (pending −3) and lists 2.5 flash's tools (pending +1), MOV and last
 	// frame (envelope +2), Auto duration and adaptive ratio, and each row's prompt limit
@@ -2129,8 +2132,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	expect(uncovered(result.items)).toEqual({
 		pending: 1242,
 		envelope: 46,
-		withoutPath: 627,
-		total: 1915,
+		withoutPath: 637,
+		total: 1925,
 	});
 	// Of 669 keys, 227 can queue, ten are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2151,7 +2154,8 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// at 480p and 720p on Alibaba Cloud's words and complete their composers (C −4); each keeps
 	// its 1080p cells under D. Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: each
 	// moves from A to one C (adaptive at 480p and 720p, and the video, audio, file and webpage
-	// references left out) and one D (1080p × adaptive) (+2).
+	// references left out) and one D (1080p × adaptive, and 1080p at its five ratios, whose frame
+	// no source states for reference mode) (+2).
 	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3),
 	// and admits 2.5 flash (A −1, C +1, D +1) and both Ext rows (A −2): 533 → 529, net −4.
 	// S9 completes the Kling series' composer (C −1): 526.
@@ -2217,15 +2221,16 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
 	// (pending −8) and Seedream 5.0 Pro's text and edit (pending −9). Wan 3.0's frame keys
 	// offer adaptive at 480p and 720p (without a path −8), and Wan 3.0's reference keys queue
-	// (pending −10). The G11a admission review moves sora-2-vvip's three keys (pending −3) and
+	// (pending −10), holding 1080p (without a path +10). The G11a admission review moves
+	// sora-2-vvip's three keys (pending −3) and
 	// admits three text keys (pending −2, envelope +2, without a path +5).
 	// S9's Kling series leaves four pending items and puts two on question 11.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 46,
 		pending: 1246,
-		withoutPath: 627,
-		total: 1919,
+		withoutPath: 637,
+		total: 1929,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3149,14 +3154,15 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// cover six options, and the edit's `image_urls`, a qualified reference input on a queued
 	// edit, is no longer an obligation (−1). Wan 3.0's frame keys offer adaptive at 480p and 720p,
 	// whose eight held cells leave (−8). Wan 3.0's reference keys cover six options each, drop
-	// their qualified reference count and hold three adaptive cells in place of two frame items (+4).
+	// their qualified reference count and hold three adaptive cells in place of two frame items (+4),
+	// and hold 1080p at five ratios each, whose reference-mode frame no source states (+10).
 	// The G11a admission review adds 22 option items on its three text keys: three verified on
 	// seedance-2-ext, 11 contract-covered, three pending (MOV, the last frame and tools) and five
 	// unknown.
 	// S9's Kling series verifies its count, resolution and size and offers its references: one
 	// item more, three more verified, four fewer pending and two more unknown (4K, 8K beyond 1:1).
 	expect(report).toContain(
-		"2428 (Poyo.ai 1860, ToAPIs 568); verified 116, contract-covered 833, pending 950, unsupported 0, unknown 529.",
+		"2438 (Poyo.ai 1870, ToAPIs 568); verified 116, contract-covered 833, pending 950, unsupported 0, unknown 539.",
 	);
 	expect(result.tagBlocking).toBe(526);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>

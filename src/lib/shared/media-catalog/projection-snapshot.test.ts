@@ -25,13 +25,13 @@ test("the video composer states each cell field once for its positional values",
 test("the video composer rows keep today's values and property order", () => {
 	// Re-pinned on purpose when Wan 3.0's frame rows offered adaptive at 480p and 720p
 	// (`805f4435…` and order `9481c021…` before), and when its two reference rows queued
-	// (`4e3407ce…` before).
+	// (`4e3407ce…` before), and when those held 1080p (`9f2dcf74…` and order `b5b3199a…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"9f2dcf7405130cb03e9480901b8a4c3a7ff0c9e77aafe3b5d87480ef1c2eba4b",
+		"819d18c033a2654d814a02cd72f2cd01b8ac1033f318e577217132b87a740011",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"b5b3199a0487fa6e29f47a8b0bc3a8f0a797892504623b2883346ff8c090f40c",
+		"1fa37f04f4a95daf44615cd773daf7d75bd0617f82ac728fd56b37350e79a6cb",
 	);
 });
 
