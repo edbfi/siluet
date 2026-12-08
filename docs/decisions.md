@@ -36,6 +36,23 @@ Agreed with the council on 2026-11-25, delegated by the owner. Browsers send a h
 
 Siluet ships, provisions and calls no native tool or helper, and adds no package for work the stack already covers (Bun, SvelteKit, TypeScript, sharp, Turso with Drizzle, Panda with Ark UI). ExifTool is a test-only CI oracle. Supported platforms are Linux and macOS (D8).
 
+### Uploads in the background
+
+**Owner decisions, 2026-12-08.** Spec: [upload activity](SPEC-upload-activity.md).
+
+- **Queue when ready.** Queue works while files are still being prepared, and the tab queues them once they are ready. It queues only if the final Review's [acceptance terms](SPEC-upload-activity.md#acceptance-terms) match what the creator accepted. Any difference shows the normal Review, with zero bytes sent. The tab must stay open until preparation ends. This narrows "Review binds the exact bytes" to those terms.
+- **Where it shows.** An always-visible studio activity strip, plus per-file progress on Jobs.
+- **Waiting in line.** A second job waits for its provider's upload slot ("Waiting for the upload slot") instead of "Upload busy · nothing sent".
+- **Robustness.** Siluet respects each provider's limits and pushes timeouts as far as the evidence allows, since ToAPIs uploads can be very slow. It retries a failed upload up to five times without hammering the provider, and records each failure so it can be reported to the provider's support. The submission is still sent once.
+- **More scope.** A [log view](SPEC-diagnostics.md) and local video ([Uploads 2](SPEC-uploads-2.md)) are specified separately, and each goes through council.
+
+**How it fits the stack.**
+
+- **Leg A** (tab to server). The tab sends each file with `XMLHttpRequest` for `upload.onprogress`. Over Siluet's plain HTTP/1.1 loopback listener, `fetch` has no upload progress, and Chrome rejects a streaming request body. The XHR sender shares the sign-in wrapper's session core, so the browser-key bearer rules exist once.
+- **Leg B** (server to provider). Progress counts what Bun's `fetch` pulls from Siluet's multipart `ReadableStream`. Pulls lead the wire by the socket buffer, so the figure is "sent" until a "waiting to confirm" step.
+- **Transport.** Progress sits in an in-memory map and is never persisted. Tabs poll a small `GET /activity` through the authenticated `fetch`, about once a second while work is active. SvelteKit needs no new transport, and `EventSource` could not carry the bearer.
+- **UI.** Ark UI's `progress` renders the bars with Panda tokens. The owner chooses the visual direction from Impeccable mockups.
+
 ## D2 · Full image and video model coverage
 
 Approved by the owner on 2026-11-21. Siluet aims to support the image and video models of ToAPIs and Poyo.ai, including the operations and input options each exposes. A creator can use either platform independently. Text prompts, captions and other documented inputs belong to the image or video operation that accepts them. Standalone text models and other non-media model catalogs are outside this scope.
