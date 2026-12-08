@@ -306,6 +306,18 @@ test("Seedream Images above 1 state the set without an estimate: a tier or ratio
 		// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
 		expect(wording.priceNotes).toBeUndefined();
 	}
+	// `seedream-4.md:26`: the Seedream 4 edit's references and images share a total of 15, so with
+	// one reference 15 images fail Images and Review names no set; 14 pass. Other rows state none.
+	const options = Object.fromEntries(
+		rows[1][0].fields.map((field) => [field.wire, field.preselect]),
+	);
+	expect(derivedWording(rows[1][0], { ...options, n: 15 }, 1).images).toBeUndefined();
+	expect(derivedWording(rows[1][0], { ...options, n: 14 }, 1).images?.[0]).toStartWith(
+		"14 independent images",
+	);
+	expect(derivedWording(rows[5][0], { ...options, n: 15 }, 10).images?.[0]).toStartWith(
+		"15 independent images",
+	);
 	// A ratio names no tier on Seedream 4.5 and 5.0 Lite; Seedream 4 names both.
 	expect(derivedWording(rows[2][0], { size: "16:9", n: 2 }).images?.[1]).toBe(
 		"Expected size of each image: 16:9. Poyo.ai does not document its pixels.",

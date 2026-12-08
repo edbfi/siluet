@@ -103,12 +103,14 @@ let {
 	pending?: "review" | "queue" | null;
 } = $props();
 // What a derived Review states and binds, shown offline before any Review request: with the
-// draft's options, the billed tier and each omitted optional field's default.
+// draft's options, the billed tier and each omitted optional field's default. Its references count
+// toward a documented total with Images, above which it names no set.
 const bound = $derived(
 	catalogRow
 		? derivedWording(
 				catalogRow,
 				"options" in draft ? (draft.options as Record<string, unknown>) : {},
+				("references" in draft ? draft.references : undefined)?.length ?? 0,
 			)
 		: null,
 );

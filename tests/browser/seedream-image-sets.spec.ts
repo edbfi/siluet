@@ -102,6 +102,14 @@ test("Seedream 4 edit Images: refuse references plus images above 15, one image 
 			),
 		).toBeVisible();
 		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+		// Review's preview names no set the count cannot send; 14 images fit and name theirs.
+		const setPreview = page.locator("[data-studio-images]");
+		await expect(setPreview).toHaveCount(0);
+		await count.fill("14");
+		await count.blur();
+		await expect(setPreview.first()).toHaveText(
+			"14 independent images, in delivery order. Gallery saves them as one set by position.",
+		);
 		expect(posts).toEqual([]);
 
 		// One image keeps the fixed per-request quote and needs no consent.

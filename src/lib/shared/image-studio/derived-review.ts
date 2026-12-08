@@ -213,11 +213,13 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
 
 /**
  * Everything a derived Review shows and binds besides the request and its price. Given the
- * draft's options, it also states the billed tier and each omitted optional field's default.
+ * draft's options, it also states the billed tier and each omitted optional field's default; given
+ * its reference count, it names no set above a documented total of references and images.
  */
 export function derivedWording(
 	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>> = {},
+	references = 0,
 ): DerivedWording {
 	const tier = row.fields
 		.map((field) => billedTierSentence(field, options))
@@ -232,7 +234,7 @@ export function derivedWording(
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
-	const images = setLines(row, options);
+	const images = setLines(row, options, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	if (images && row.price?.count)
 		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
@@ -433,12 +435,19 @@ function sizeLine(row: ReviewedRow, options: Options, provider: string) {
  * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
  * refund. Save retries a failed download, so the bound is per attempt, not per job.
  */
-function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
+function setLines(
+	row: ReviewedRow,
+	options: Readonly<Record<string, unknown>>,
+	references: number,
+) {
 	const n = options.n;
 	const field = imagesField(row);
 	// Outside the field's range the field shows its error, and Review names no set.
 	if (!field || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
 	if (field.max !== undefined && n > field.max) return;
+	// So does a count above a documented total of references and images (`seedream-4.md:26`).
+	const total = imageCountFor(row.key)?.total;
+	if (total !== undefined && references + n > total) return;
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
