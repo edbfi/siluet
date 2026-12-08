@@ -465,6 +465,35 @@ export function galleryStorage(installation: Installation) {
 		setMembers: sets.members,
 		/** The committed set revision, if the job has a saved set. */
 		setHeader: sets.header,
+		/**
+		 * The saved members of the job's unavailable set whose final files still pass their size and
+		 * SHA-256 check, each checked within `slot`. Download again carries them forward.
+		 */
+		async intactMembers(
+			id: string,
+			contract: SetSave,
+			signal: AbortSignal,
+			slot: <T>(work: () => Promise<T>) => Promise<T>,
+		) {
+			const row = await use((db) =>
+				db.get<Row>(sql`SELECT * FROM gallery_image
+					WHERE job_id=${id} AND state='unavailable' AND set_attempt IS NOT NULL`),
+			);
+			if (!row?.set_attempt || row.profile !== contract.profile) return [];
+			const limit = namedProfile(contract.profile).bytes;
+			const intact: SavedMember[] = [];
+			for (const member of savedMembers(await sets.members(id, row.set_attempt))) {
+				if (member.position > contract.count || !contract.mimes.includes(member.mime)) continue;
+				const path = pathOf(id, member);
+				const unchanged = await slot(async () => {
+					const file = await checkMember(path, member, limit, false, signal).catch(() => null);
+					signal.throwIfAborted();
+					return Boolean(file && (await file.unchanged().catch(() => false)));
+				});
+				if (unchanged) intact.push(member);
+			}
+			return intact;
+		},
 		async recover() {
 			await locked(async (tx) => {
 				const rows = await tx.all<Row>(sql`SELECT * FROM gallery_image`);
@@ -546,6 +575,7 @@ export function galleryStorage(installation: Installation) {
 					previous?.state === "saved" && previous.set_attempt === revision ? "write" : "fenced",
 				),
 				() => syncDirectory(directory),
+				true,
 			);
 		},
 		publish(id: string, token: string, bytes: Buffer, info: ImageInfo) {

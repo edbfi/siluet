@@ -421,7 +421,9 @@ export function summarizeJob(
 	};
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
-	const set = savedSet ?? (library === "failed" ? failedSet(job) : undefined);
+	// A saved set's counts show only while it is saved; an unavailable revision never stands in
+	// for a running or failed Download again.
+	const set = library === "saved" ? savedSet : library === "failed" ? failedSet(job) : undefined;
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";

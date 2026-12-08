@@ -114,7 +114,8 @@ $effect(() => {
 			job.tracking === "automatic" ||
 			job.state === "submitting" ||
 			job.library === "waiting" ||
-			job.library === "saving"
+			job.library === "saving" ||
+			data.retrying[job.id]
 		)
 			delay = Math.min(delay, 2000);
 		// A provider hold and the next span's start each reload when they arrive.
@@ -388,7 +389,9 @@ function submit(id: string, action: Action): SubmitFunction {
 						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
 							>Open saved {job.video ? "video" : job.set ? "images" : "image"}</a
 						>
-						{#if job.missingRetryable}
+						{#if data.retrying[job.id]}
+							<p class={styles.note}>Retrying the missing images.</p>
+						{:else if job.missingRetryable}
 							<form method="POST" action="?/missing" use:enhance={submit(job.id, "missing")}>
 								<input type="hidden" name="id" value={job.id}>
 								<button class={styles.button} disabled={!!pending[job.id]} type="submit">

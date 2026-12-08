@@ -101,6 +101,9 @@ export class UnsupportedGalleryImage extends Error {
 	}
 }
 
+/** A complete image in a type Gallery never saves: GIF, HEIF or TIFF. */
+export class UnsupportedGalleryFormat extends UnsupportedGalleryImage {}
+
 /**
  * The decoder warned on a complete file: another download of it decodes the same way. A set
  * refuses the member; a single image keeps its retrieval outcome, so it carries no hold reason.
@@ -180,6 +183,6 @@ export async function verifyImage(bytes: Buffer, profile: GalleryProfile = stand
 	// image's bit depth and channels.
 	await decoded(decoder.extractChannel(0).raw({ depth: "uchar" }).toBuffer());
 	if (warned) throw new DamagedGalleryImage();
-	if (!saved) throw new UnsupportedGalleryImage();
+	if (!saved) throw galleryFormat ? new UnsupportedGalleryImage() : new UnsupportedGalleryFormat();
 	return { mime: galleryMime[expected], width, height };
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { actions, link, page } from "#lib/components/gallery/gallery-styles.ts";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
-import { setWords } from "#lib/shared/gallery/image-set.ts";
+import { removalWords, setWords } from "#lib/shared/gallery/image-set.ts";
 import { css } from "#styled-system/css";
 import { enhance } from "$app/forms";
 import type { PageProps } from "./$types";
@@ -15,14 +15,7 @@ const kind = $derived(
 			: "Image",
 );
 const saved = $derived(data.image.set?.saved ?? data.image.members?.length ?? 0);
-// The Kling series keeps its shipped wording.
-const members = $derived(
-	data.image.series
-		? saved === 2
-			? "both panels"
-			: "the saved panel"
-		: `all ${saved} saved images`,
-);
+const members = $derived(removalWords(saved, data.image.series));
 </script>
 
 <svelte:head><title>Remove from Gallery · Siluet</title></svelte:head>

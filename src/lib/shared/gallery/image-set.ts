@@ -141,3 +141,11 @@ export function setWords(series: boolean | undefined) {
 			}
 		: { title: "Image set", kind: "image set", member: "Image", list: "Images in this set" };
 }
+
+/** What Remove deletes: the saved members only. The Kling series keeps its panel wording. */
+export function removalWords(saved: number, series: boolean | undefined) {
+	const noun = series ? "panel" : "image";
+	if (saved === 1) return `the saved ${noun}`;
+	if (series && saved === 2) return "both panels";
+	return `all ${saved} saved ${noun}s`;
+}

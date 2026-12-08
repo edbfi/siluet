@@ -23,6 +23,8 @@ const kind = $derived(data.image.members ? words.kind : video ? "video" : "image
 // Only the selected member loads, so the tab's read cap holds for any set size.
 const saved = $derived(data.image.members?.filter((member) => member.state === "saved") ?? []);
 const selected = $derived(saved.find((member) => member.position === data.position) ?? saved[0]);
+// The details describe the member on screen, whose type and size may differ from the cover's.
+const details = $derived(selected ?? data.image);
 const href = $derived(`/gallery/${encodeURIComponent(data.image.jobId)}`);
 // The job whose clip this browser cannot play; another item starts without the note.
 let failed = $state<string | null>(null);
@@ -139,7 +141,12 @@ let missing = $state<string | null>(null);
 			{/key}
 		{/if}
 	{/if}
-	<SavedImageDetails {...data.image} />
+	<SavedImageDetails
+		{...data.image}
+		mime={details.mime}
+		width={details.width}
+		height={details.height}
+	/>
 	<div class={viewerActions}>
 		{#if data.image.available && !data.image.members}
 			{#key data.image.jobId}

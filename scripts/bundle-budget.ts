@@ -178,13 +178,16 @@ import type { Plugin } from "vite";
  * 655 KiB.
  * Ordered image sets (Gallery's position list with each gap's reason, the "k of N" badge, Jobs'
  * outcomes by position and Retry missing positions) measured 671,394 bytes on 2026-12-08, 674
- * over it. Each byte they add is read on those pages, so the budget rose to 658 KiB.
+ * over it. Each byte they add is read on those pages, so the budget rose to 658 KiB. The council's
+ * fixes (the selected member's details, Remove naming only saved members and Jobs showing a queued
+ * Retry missing positions) measured 672,287 bytes the same day, 1,505 under it; those pages read
+ * every byte, so the budget rose to 659 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 658 * 1024;
+export const clientBudgetBytes = 659 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

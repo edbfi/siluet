@@ -8,11 +8,14 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	const history = await locals.studio.jobs.history();
 	// "Saving k of N" for each set whose try is running.
 	const saving: Record<string, { saved: number; requested: number }> = {};
+	// Sets whose Retry missing positions is queued or running; Jobs reloads until it ends.
+	const retrying: Record<string, true> = {};
 	for (const job of history.jobs) {
 		const progress = locals.studio.autoSave.progress(job.id);
 		if (progress) saving[job.id] = progress;
+		if (locals.studio.autoSave.retryingMissing(job.id)) retrying[job.id] = true;
 	}
-	return { ...history, saving, now: Date.now() };
+	return { ...history, saving, retrying, now: Date.now() };
 };
 
 async function jobId({ request }: RequestEvent) {

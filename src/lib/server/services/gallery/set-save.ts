@@ -16,7 +16,12 @@ import { DeliveryPolicyError, type downloadImage, type Transport } from "./downl
 import { type StagedMember, stagedIntact } from "./image-set";
 import type { createSlots } from "./slots";
 import type { galleryStorage } from "./storage";
-import { DamagedGalleryImage, UnsupportedGalleryImage, type verifyImage } from "./verify-image";
+import {
+	DamagedGalleryImage,
+	UnsupportedGalleryFormat,
+	UnsupportedGalleryImage,
+	type verifyImage,
+} from "./verify-image";
 
 const MiB = 1024 * 1024;
 /** Bytes all sets waiting between tries may retain together (D9 budget). */
@@ -29,10 +34,13 @@ const gap = (position: SetPosition, reason: MemberReason): Gap => ({
 	reason,
 });
 
-/** A set's verified members and final outcomes kept between tries, in this process only. */
+/**
+ * A set's verified members and final outcomes kept between tries, in this process only, with
+ * the delivery they came from.
+ */
 type Retained = {
 	contract: SetSave;
-	delivered: number;
+	delivery: SetDelivery;
 	members: StagedMember[];
 	gaps: Gap[];
 	bytes: number;
@@ -52,6 +60,8 @@ export type SetTry =
 function finalReason(error: unknown): MemberReason | null {
 	if (error instanceof DeliveryPolicyError) return "link";
 	if (error instanceof DamagedGalleryImage) return "decode";
+	// A GIF, HEIF or TIFF is a type no set saves.
+	if (error instanceof UnsupportedGalleryFormat) return "mime";
 	if (error instanceof UnsupportedGalleryImage) return "profile";
 	return null;
 }
@@ -61,6 +71,15 @@ class LinksExpired extends Error {}
 
 const delivered = (delivery: SetDelivery) =>
 	delivery.set.filter((entry) => entry !== null && !("failed" in entry)).length;
+
+/**
+ * A later read (such as Refresh) during the backoff may list fewer positions. A position it omits
+ * keeps the link observed earlier, so nothing delivered becomes undelivered.
+ */
+function observed(earlier: SetDelivery, later: SetDelivery): SetDelivery {
+	const length = Math.max(earlier.set.length, later.set.length);
+	return { set: Array.from({ length }, (_, at) => later.set[at] ?? earlier.set[at] ?? null) };
+}
 
 export function createSetSave({
 	storage,
@@ -112,6 +131,31 @@ export function createSetSave({
 		}
 	}
 
+	/** Unlink an entry's members, then stop charging them. */
+	async function forget(id: string, entry: Retained) {
+		try {
+			await unlink(entry.members);
+		} finally {
+			if (retention.get(id) === entry) retention.delete(id);
+		}
+	}
+
+	/**
+	 * Download again over an unavailable set: each member of that revision whose final file still
+	 * passes its size and SHA-256 check carries forward with its writing try, so only the rest
+	 * are fetched and a failed transfer cannot retire an intact file.
+	 */
+	async function carryIntact(
+		id: string,
+		contract: SetSave,
+		save: ReturnType<typeof storage.imageSetAttempt>,
+	) {
+		const intactFiles = await storage.intactMembers(id, contract, signal, (work) =>
+			verification.run(signal, work),
+		);
+		for (const member of intactFiles) if (!save.has(member.position)) save.carry(member);
+	}
+
 	function outcomeOf(contract: SetSave, count: number, gaps: readonly Gap[]) {
 		return JSON.stringify({
 			requested: contract.count,
@@ -129,8 +173,7 @@ export function createSetSave({
 		/** Remove, key replacement, a hold or shutdown: drop the entry and unlink at once. */
 		async discard(id: string) {
 			const entry = retention.get(id);
-			retention.delete(id);
-			if (entry) await unlink(entry.members);
+			if (entry) await forget(id, entry);
 		},
 		ids: () => [...retention.keys()],
 
@@ -150,16 +193,20 @@ export function createSetSave({
 			const save = storage.imageSetAttempt(id, token, contract);
 			const progress = { saved: 0, requested: contract.count };
 			running.set(id, progress);
+			const links = entry ? observed(entry.delivery, delivery) : delivery;
 			try {
-				for (const final of entry?.gaps ?? []) save.settle(final);
+				// A position a later read delivered is no longer undelivered; the links decide it again.
+				for (const final of entry?.gaps ?? [])
+					if (final.reason !== "undelivered") save.settle(final);
 				if (entry) for (const member of await intactOrUnlink(entry)) save.adopt(member);
+				await carryIntact(id, contract, save);
 				progress.saved = save.saved();
 				const transient: SetPosition[] = [];
 				let expired = false;
 				let fetched = false;
 				for (let position = 1; position <= contract.count; position++) {
 					if (save.has(position)) continue;
-					const item = delivery.set[position - 1];
+					const item = links.set[position - 1];
 					// This member and every later unresolved one, with no further request.
 					if (item && !("failed" in item) && item.url !== null && !expired) expired = linkExpired();
 					if (!item) save.settle(gap(position, "undelivered"));
@@ -193,7 +240,7 @@ export function createSetSave({
 				}
 				// Links that expired before any member saved expire the intent; no try counts.
 				if (expired && !save.saved()) return { kind: "expired" };
-				const count = entry?.delivered ?? delivered(delivery);
+				const count = delivered(links);
 				if (transient.length && !lastTry) {
 					// Admit verified members in position order within the shared budget.
 					let total = charged();
@@ -206,7 +253,7 @@ export function createSetSave({
 					save.release(keep);
 					retention.set(id, {
 						contract,
-						delivered: count,
+						delivery: links,
 						members: keep,
 						gaps: save.gaps(),
 						bytes: keep.reduce((sum, member) => sum + member.size, 0),
@@ -236,17 +283,22 @@ export function createSetSave({
 			try {
 				for (const final of entry.gaps) save.settle(final);
 				for (const member of await intactOrUnlink(entry)) save.adopt(member);
+				await carryIntact(id, entry.contract, save);
 				for (let position = 1; position <= entry.contract.count; position++)
 					if (!save.has(position)) save.settle(gap(position, "expired"));
 				if (!save.saved()) return null;
 				signal.throwIfAborted();
 				return {
 					kind: "published",
-					publication: await save.publish(entry.delivered, stopping),
+					publication: await save.publish(delivered(entry.delivery), stopping),
 				};
 			} finally {
-				retention.delete(id);
-				await save.cleanup();
+				// The members stay charged until cleanup has unlinked any it did not publish.
+				try {
+					await save.cleanup();
+				} finally {
+					if (retention.get(id) === entry) retention.delete(id);
+				}
 			}
 		},
 
@@ -313,11 +365,7 @@ export function createSetSave({
 		},
 
 		async close() {
-			for (const id of [...retention.keys()]) {
-				const entry = retention.get(id);
-				retention.delete(id);
-				if (entry) await unlink(entry.members);
-			}
+			for (const [id, entry] of [...retention]) await forget(id, entry);
 		},
 	};
 }

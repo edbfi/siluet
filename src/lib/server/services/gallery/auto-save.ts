@@ -91,7 +91,10 @@ export function createAutoSave(
 	const jobs = imageJobStore(installation);
 	const storage = galleryStorage(installation);
 	const deliveries = new Map<string, ResultDelivery>();
-	const active = new Map<string, { video: boolean; token: string; done: Promise<void> }>();
+	const active = new Map<
+		string,
+		{ video: boolean; token: string; done: Promise<void>; missing: boolean }
+	>();
 	const shutdown = new AbortController();
 	const verification = createSlots(1);
 	const sets = createSetSave({
@@ -161,9 +164,14 @@ export function createAutoSave(
 		}
 	}
 
-	/** Resolves false when the intent was no longer claimable, so nothing changed. */
-	async function attempt(id: string, token: string) {
-		const job = await saves.claim(id, token, now());
+	/**
+	 * Resolves false when the intent was no longer claimable, so nothing changed. `expiring` claims
+	 * a set whose links expired before its due time, to publish what it kept.
+	 */
+	async function attempt(id: string, token: string, expiring = false) {
+		const job = expiring
+			? await saves.claimExpired(id, token, now())
+			: await saves.claim(id, token, now());
 		if (!job) return false;
 		const taken = deliveries.get(id);
 		let delivery = taken;
@@ -279,12 +287,17 @@ export function createAutoSave(
 		return true;
 	}
 
-	/** `retryMissing` holds the revision a Retry missing positions request was asked for. */
-	function begin(job: ImageJob, retryMissing?: { revision: string | undefined }) {
+	/**
+	 * `retryMissing` holds the revision a Retry missing positions request was asked for;
+	 * `expiring` finalizes a set whose links expired before its due time.
+	 */
+	function begin(job: ImageJob, retryMissing?: { revision: string | undefined }, expiring = false) {
 		const video = isVideoJob(job);
 		const token = crypto.randomUUID();
 		const done = (
-			retryMissing ? attemptMissing(job.id, token, retryMissing.revision) : attempt(job.id, token)
+			retryMissing
+				? attemptMissing(job.id, token, retryMissing.revision)
+				: attempt(job.id, token, expiring)
 		)
 			// A failed database write gives the claim back so the intent is claimable or retryable
 			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
@@ -306,7 +319,7 @@ export function createAutoSave(
 				// again. A missed claim is not claimable again, so this cannot spin.
 				if (changed || capped) wake();
 			});
-		active.set(job.id, { video, token, done });
+		active.set(job.id, { video, token, done, missing: !!retryMissing });
 	}
 
 	async function fill() {
@@ -343,14 +356,18 @@ export function createAutoSave(
 			const job = await jobs.get(id);
 			if (job) begin(job, request);
 		}
-		// Retained members of a set that Remove, a new key or a hold stopped are dropped.
+		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
+		// Retained members of a set that Remove, a new key or a hold stopped are dropped. The rest
+		// publish when their links expire, even during a backoff or a read pause.
 		for (const id of sets.ids()) {
 			if (active.has(id)) continue;
 			const job = await jobs.get(id);
 			if (!job || job.save_hold || job.save_due === null || !readable(job)) await sets.discard(id);
+			else if (job.expires_at === null) continue;
+			else if (job.expires_at > time) waiting.push(job.expires_at);
+			else begin(job, undefined, true);
 		}
 		clearTimeout(timer);
-		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
 		const next = Math.min((await saves.nextDue(time)) ?? Infinity, ...waiting);
 		if (next !== Infinity && !shutdown.signal.aborted)
 			// A far due time (such as a long Retry-After) wakes early and looks again.
@@ -408,17 +425,24 @@ export function createAutoSave(
 			if (shutdown.signal.aborted) return false;
 			const job = await jobs.get(id);
 			const linksEnd = job ? linksExpireAt(job) : null;
+			// A queued or running request, or anything automatic Save still has pending, refuses
+			// another; so does a set with no unavailable member left.
 			if (
 				!job ||
+				missing.has(id) ||
+				active.has(id) ||
 				!(await readability())(job) ||
 				(linksEnd !== null && linksEnd <= now()) ||
-				!contractSetSave(job.contract)
+				!contractSetSave(job.contract) ||
+				!(await saves.missingRetryable(id, now()))
 			)
 				return false;
 			missing.set(id, { due: now(), revision: (await storage.setHeader(id))?.setAttempt });
 			wake();
 			return true;
 		},
+		/** Whether a Retry missing positions request is queued or running, so Jobs keeps refreshing. */
+		retryingMissing: (id: string) => missing.has(id) || !!active.get(id)?.missing,
 		/** Whether a set's provider links have expired, so Download again cannot recover it. */
 		async linksExpired(id: string) {
 			const job = await jobs.get(id);

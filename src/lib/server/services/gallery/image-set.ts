@@ -82,6 +82,8 @@ export function imageSetAttempt(
 	contract: SetSave,
 	publish: SetPublisher,
 	sync: () => Promise<void>,
+	/** Retry missing positions keeps the committed set's saved time. */
+	keepSavedAt = false,
 ) {
 	const { directory } = installation;
 	const profile = namedProfile(contract.profile);
@@ -216,7 +218,7 @@ export function imageSetAttempt(
 						});
 					}
 					await sync();
-					await writeRevision(tx, id, set);
+					await writeRevision(tx, id, set, keepSavedAt);
 					proceed?.();
 				},
 				set,

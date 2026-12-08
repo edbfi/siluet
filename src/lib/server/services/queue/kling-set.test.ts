@@ -633,7 +633,8 @@ test("a damaged set's Retry download replaces it with the verified panel after t
 	time += 120_000;
 	studio().saves.start();
 	await studio().saves.idle();
-	expect(transfers).toEqual([0, 1, 0, 1, 1, 1]);
+	// The intact first panel carries forward; only the damaged second one is fetched again.
+	expect(transfers).toEqual([0, 1, 1, 1, 1]);
 	expect(reads()).toHaveLength(2);
 	expect(await studio().jobs.list()).toMatchObject([{ id, library: "saved", retryable: false }]);
 	expect(await studio().gallery.get(id)).toMatchObject({
@@ -643,10 +644,8 @@ test("a damaged set's Retry download replaces it with the verified panel after t
 			{ position: 2, state: "unavailable" },
 		],
 	});
-	// The damaged revision's files are retired.
-	const replacementFiles = await setFiles();
-	expect(replacementFiles).toHaveLength(1);
-	expect(replacementFiles.some((file) => originalFiles.includes(file))).toBe(false);
+	// The damaged file is retired; the intact one is kept.
+	expect(await setFiles()).toEqual(originalFiles.filter((name) => name.endsWith("-1")));
 	sentOnce();
 });
 

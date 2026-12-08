@@ -19,6 +19,7 @@ import { imageJobContract } from "../queue/contract";
 import { createAutoSave } from "./auto-save";
 import { direct, downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
+import { memberPath } from "./image-set";
 import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -841,4 +842,193 @@ test("a Retry missing positions waiting out a cooldown is dropped once Remove re
 		{ position: 1, state: "saved" },
 		{ position: 2, state: "unavailable", reason: "transfer" },
 	]);
+});
+
+test("a Refresh that omits a delivered member during backoff keeps that member's earlier link", async () => {
+	failing.add(link("1"));
+	await series("short", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await job("short")).toMatchObject({ save_tries: 1 });
+	failing.delete(link("1"));
+	// Refresh during the backoff observes only the first panel.
+	saves.deliver("short", { set: [{ url: link("0") }] });
+	await saves.idle();
+	time += 30_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("1")]);
+	expect(await members("short")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+	expect(await createGallery(install).get("short")).toMatchObject({
+		set: { requested: 2, delivered: 2, saved: 2 },
+	});
+});
+
+test("Download again over an unavailable set keeps an intact member whose transfer fails", async () => {
+	const storage = galleryStorage(install);
+	await series("again", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	const first = await storage.setHeader("again");
+	if (!first) throw new Error("Missing the first revision.");
+	const [one, two] = (await storage.setMembers("again", first.setAttempt)) as {
+		writingAttempt: string;
+		position: number;
+	}[];
+	// The second file is damaged; reading it marks the set unavailable.
+	await Bun.write(memberPath(directory, "again", two), Buffer.alloc(pngs[1].length));
+	expect(await storage.read("again", undefined, 2)).toBeNull();
+	expect(await storage.setHeader("again")).toBeUndefined();
+	failing.add(link("0"));
+	transfers = [];
+	expect(await saves.retry("again")).toBe(true);
+	await run();
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		await run();
+	}
+	// The intact first member carries forward; only the damaged one is fetched.
+	expect(transfers).toEqual([link("1")]);
+	expect(await members("again")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+	const second = await storage.setHeader("again");
+	if (!second) throw new Error("Missing the replacement revision.");
+	expect(second.setAttempt).not.toBe(first.setAttempt);
+	expect(await storage.setMembers("again", second.setAttempt)).toMatchObject([
+		{ position: 1, writingAttempt: one.writingAttempt },
+		{ position: 2 },
+	]);
+	expect((await storage.read("again", undefined, 1))?.bytes).toEqual(pngs[0]);
+});
+
+test("retained members publish at expiry while reads are paused, independent of the backoff", async () => {
+	failing.add(link("1"));
+	// The links expire before the first backoff ends.
+	await series("paused", [{ url: link("0") }, { url: link("1") }], start + 10_000);
+	await run();
+	expect(await job("paused")).toMatchObject({ save_tries: 1, save_due: start + 30_000 });
+	await install.use((db) =>
+		db.run(sql`UPDATE image_job SET pause_reason='credential-changed' WHERE id='paused'`),
+	);
+	const timers = spyOn(globalThis, "setTimeout");
+	try {
+		saves.recheck();
+		await saves.idle();
+		// The worker wakes when the links expire, not only when the backoff ends.
+		expect(timers.mock.calls.some(([, delay]) => delay === 10_000)).toBe(true);
+	} finally {
+		timers.mockRestore();
+	}
+	time = start + 10_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await members("paused")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "expired" },
+	]);
+	expect(await staged()).toEqual([]);
+	expect(await job("paused")).toMatchObject({ save_due: null, save_attempt: null });
+});
+
+test("Retry missing positions is refused while one is queued or automatic Save is pending", async () => {
+	await partial("twice");
+	expect(saves.retryingMissing("twice")).toBe(false);
+	expect(await saves.retryMissing("twice")).toBe(true);
+	expect(saves.retryingMissing("twice")).toBe(true);
+	// A double submit or a stale tab reports nothing queued.
+	expect(await saves.retryMissing("twice")).toBe(false);
+	await run();
+	expect(saves.retryingMissing("twice")).toBe(false);
+	expect(transfers).toEqual([link("1")]);
+	// No unavailable member is left.
+	expect(await saves.retryMissing("twice")).toBe(false);
+	await partial("pending");
+	await install.use((db) =>
+		db.run(sql`UPDATE image_job SET save_due=${time + 60_000} WHERE id='pending'`),
+	);
+	expect(await saves.retryMissing("pending")).toBe(false);
+	await install.use((db) =>
+		db.run(sql`UPDATE image_job SET save_due=NULL, pause_reason='credential-changed'
+			WHERE id='pending'`),
+	);
+	expect(await saves.retryMissing("pending")).toBe(false);
+	expect(saves.retryingMissing("pending")).toBe(false);
+});
+
+test("a GIF member is refused as a type outside the set's contract", async () => {
+	const gif = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } })
+		.gif()
+		.toBuffer();
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		transferImage: async (url) => (url === link("gif") ? gif : pngs[0]),
+	});
+	await series("gif", [{ url: link("0") }, { url: link("gif") }]);
+	await run();
+	expect(await members("gif")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "refused", reason: "mime" },
+	]);
+});
+
+test("retained bytes stay charged until a failed finalization has unlinked them", async () => {
+	const id = "charged";
+	const two = orderedSetSave(2, ["image/png"], "standard");
+	await series(id, []);
+	const storage = galleryStorage(install);
+	const sets = createSetSave({
+		storage: {
+			...storage,
+			imageSetAttempt: (...args: Parameters<typeof storage.imageSetAttempt>) => {
+				const attempt = storage.imageSetAttempt(...args);
+				return {
+					...attempt,
+					publish: async () => {
+						throw new Error("Fixture database failure");
+					},
+				};
+			},
+		},
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => {
+			if (failing.has(url)) throw new Error("Fixture CDN reset");
+			return pngs[0];
+		},
+		verify: verifyImage,
+		signal: new AbortController().signal,
+	});
+	const claim = async () => {
+		const token = crypto.randomUUID();
+		await install.use((db) => db.run(sql`UPDATE image_job SET save_attempt=NULL WHERE id=${id}`));
+		expect(await saveIntentStore(install).claim(id, token, time)).toBeDefined();
+		return token;
+	};
+	failing.add(link("1"));
+	const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+	expect(await sets.run(id, await claim(), two, delivery, false, () => false)).toEqual({
+		kind: "retry",
+	});
+	expect(sets.charged()).toBe(pngs[0].length);
+	const original = fs.rm;
+	const during: number[] = [];
+	const removed = spyOn(fs, "rm").mockImplementation(async (...args) => {
+		during.push(sets.charged());
+		return original(...args);
+	});
+	try {
+		await expect(sets.expire(id, await claim())).rejects.toThrow("Fixture database failure");
+	} finally {
+		removed.mockRestore();
+	}
+	expect(during.length).toBeGreaterThan(0);
+	expect(during.every((bytes) => bytes === pngs[0].length)).toBe(true);
+	expect(sets.charged()).toBe(0);
+	expect(await staged()).toEqual([]);
+	await sets.close();
 });

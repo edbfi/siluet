@@ -108,6 +108,28 @@ test("a v3 member admits positions 1–15, every final state and the 8K byte bou
 	await refusedByCheck(member("set", { position: 8, state: "deleting", reason: "link" }));
 });
 
+test("a member's reason matches its state", async () => {
+	await parent("set");
+	const pairs = {
+		refused: ["decode", "profile", "mime"],
+		failed: ["provider"],
+		undelivered: ["undelivered"],
+		unavailable: ["link", "expired", "transfer"],
+	};
+	const reasons = Object.values(pairs).flat();
+	let position = 1;
+	for (const [state, allowed] of Object.entries(pairs))
+		for (const reason of reasons) {
+			const insert = member("set", { position: position++, state, reason });
+			if (allowed.includes(reason)) await insert;
+			else await refusedByCheck(insert);
+			if (position > 15) {
+				await installation.use((db) => db.run(sql`DELETE FROM gallery_member`));
+				position = 1;
+			}
+		}
+});
+
 test("bounded set fields refuse fractional values", async () => {
 	await refusedByCheck(parent("requested", { requested: 2.5, delivered: 1 }));
 	await refusedByCheck(parent("delivered", { requested: 3, delivered: 1.5 }));

@@ -464,3 +464,31 @@ test("jobs need the credential while an unexpired completed result is pending or
 	expect(await providers.save("poyo", "replacement", now, true, 1, true)).toBe(true);
 	expect(await providers.remove("poyo", true, now)).toBeUndefined();
 });
+
+test("Download again and a crash that ends in Download failed clear a set's recorded outcome", async () => {
+	const saves = saveIntentStore(installation);
+	const outcome = JSON.stringify({ requested: 2, delivered: 2, saved: 0, members: [] });
+	const recorded = (id: string) =>
+		installation.use((db) =>
+			db.get<{ save_outcome: string | null }>(
+				sql`SELECT save_outcome FROM image_job WHERE id=${id}`,
+			),
+		);
+	await insert(
+		"failed",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${outcome}
+			WHERE id='failed'`,
+	);
+	expect(await saves.retry("failed", now)).toBe(true);
+	expect(await recorded("failed")).toEqual({ save_outcome: null });
+	await insert(
+		"crashed",
+		"completed",
+		sql`UPDATE image_job SET save_due=${now}, save_tries=2, save_attempt='lost',
+			save_outcome=${outcome} WHERE id='crashed'`,
+	);
+	await saves.recoverCrashed(now);
+	expect(await row("crashed")).toMatchObject({ save_hold: "failed", save_tries: saveTryLimit });
+	expect(await recorded("crashed")).toEqual({ save_outcome: null });
+});

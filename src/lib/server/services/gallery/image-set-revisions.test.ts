@@ -1,6 +1,6 @@
 // Ordered sets of N > 2 with gaps, manifest revisions and the read cache (multi-output image
 // sets spec, "Result, Save and Gallery" and its acceptance list).
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { type FileHandle, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -477,4 +477,23 @@ test("N = 3: ambiguous commit keeps every member, a lost fence and a crash leave
 	);
 	await restart();
 	expect(await files()).toEqual([]);
+});
+
+test("Retry missing positions keeps the set's saved time and place in Gallery", async () => {
+	try {
+		setSystemTime(new Date(1_000_000));
+		const first = await firstRevision();
+		expect(await gallery.get(jobId)).toMatchObject({ savedAt: 1_000_000 });
+		setSystemTime(new Date(2_000_000));
+		const { save } = await missingRetry(first);
+		await save.stage(3, bytes[2], info);
+		expect(await save.publish(3)).toBe("saved");
+		await save.cleanup();
+		expect(await gallery.get(jobId)).toMatchObject({
+			savedAt: 1_000_000,
+			set: { requested: 3, saved: 3 },
+		});
+	} finally {
+		setSystemTime();
+	}
 });

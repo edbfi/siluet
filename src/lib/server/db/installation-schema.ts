@@ -60,6 +60,11 @@ const schema = [
 	size INTEGER CHECK (typeof(size) IN ('integer','null') AND size BETWEEN 1 AND 269484032),
 	digest TEXT CHECK (length(digest)=64 AND digest NOT GLOB '*[^0-9a-f]*'),
 	CHECK ((state='saved') = (reason IS NULL)),
+	CHECK (CASE state WHEN 'saved' THEN reason IS NULL
+		WHEN 'refused' THEN reason IN ('decode','profile','mime')
+		WHEN 'failed' THEN reason='provider'
+		WHEN 'undelivered' THEN reason='undelivered'
+		ELSE reason IN ('link','expired','transfer') END),
 	CHECK (CASE WHEN state='saved'
 		THEN writing_attempt IS NOT NULL AND mime IS NOT NULL AND width IS NOT NULL AND height IS NOT NULL
 			AND size IS NOT NULL AND digest IS NOT NULL

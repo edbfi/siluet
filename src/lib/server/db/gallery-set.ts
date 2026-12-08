@@ -86,14 +86,26 @@ export async function referencedFiles(db: Pick<InstallationTransaction, "all">, 
 	return new Set(rows.map((row) => fileKey(row.writingAttempt, row.position)));
 }
 
-/** Replace the job's manifest with this revision. The cover is its first saved member. */
-export async function writeRevision(tx: InstallationTransaction, id: string, set: SetManifest) {
+/**
+ * Replace the job's manifest with this revision. The cover is its first saved member. A revision
+ * that only fills missing positions keeps the set's saved time, so it keeps its place in Gallery.
+ */
+export async function writeRevision(
+	tx: InstallationTransaction,
+	id: string,
+	set: SetManifest,
+	keepSavedAt = false,
+) {
 	const cover = savedMembers(set.members)[0];
 	if (!cover) throw new Error("A set publishes only with a saved member.");
+	const previous = keepSavedAt
+		? await tx.get<{ saved_at: number }>(sql`SELECT saved_at FROM gallery_image WHERE job_id=${id}`)
+		: undefined;
+	const savedAt = previous?.saved_at ?? Date.now();
 	await deleteSetMembers(tx, id);
 	await tx.run(sql`INSERT OR REPLACE INTO gallery_image
 		(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile) VALUES
-		(${id},'saved',${cover.mime},${cover.width},${cover.height},${cover.size},${cover.digest},${Date.now()},
+		(${id},'saved',${cover.mime},${cover.width},${cover.height},${cover.size},${cover.digest},${savedAt},
 		${set.setAttempt},${set.requested},${set.delivered},${set.profile})`);
 	for (const entry of set.members) {
 		const saved = entry.state === "saved" ? entry : null;
