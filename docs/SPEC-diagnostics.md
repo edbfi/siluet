@@ -103,12 +103,12 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
    - Absolute paths (`/…` with two or more segments, `~/…`, `file:`) become `[path hidden]`.
    - Email addresses become `[email hidden]`.
    - Control characters are removed.
-4. **Prompt text: excluded.** The prompt never enters the store or the report; details may carry `promptChars`. This follows the approved specs above and ToAPIs' support guidance: "Do not send API Keys, signed URLs, full prompts, or private media" ([errors](https://docs.toapis.com/docs/en/api-reference/errors), accessed 2026-12-08). For a content-policy refusal, the report says the prompt is withheld and the creator may add it. *Council question 1.*
+4. **Prompt text: never stored; optional in the report** (owner, 2026-12-08). The prompt never enters the store; details may carry `promptChars`. The report has an **Include prompt** switch, off by default. When on, the report builder reads the prompt from the job's own record at that moment and adds it under "Prompt (included by you)". If Siluet no longer holds that prompt, the switch is disabled and says so. ToAPIs' support guidance says "Do not send API Keys, signed URLs, full prompts, or private media" ([errors](https://docs.toapis.com/docs/en/api-reference/errors), accessed 2026-12-08), so the switch states that the provider asked not to receive full prompts.
 5. **Provider error excerpts.** Parse the body as JSON. Keep only documented, allowlisted fields:
    - ToAPIs: `error.code`, `error.type`, `error.param`, `error.reason`, `request_id`, `id` and `status`.
    - Poyo.ai: `code`, `error.type`, `data.status` and `data.task_id`.
 
-   ToAPIs `error.message` and Poyo.ai `error.message` or `data.error_message` pass the known-value and pattern passes, are cut to 160 characters and are labeled as provider text. The excerpt as a whole is at most 512 bytes. A body that is not JSON keeps only its content type and length. This narrowly amends the "no provider error detail" rule for diagnostics only; Jobs is unchanged. *Council question 2.*
+   ToAPIs `error.message` and Poyo.ai `error.message` or `data.error_message` are kept (owner, 2026-12-08), labeled as provider text, after the known-value and pattern passes. Because a provider may echo part of the input, a third pass replaces any run of 24 or more characters that also occurs in the prompt with `[prompt hidden]`, and phone-number-like runs become `[number hidden]`. The excerpt as a whole is at most 512 bytes. A body that is not JSON keeps only its content type and length. This narrowly amends the "no provider error detail" rule for diagnostics only; Jobs is unchanged.
 
 **Tests** (`redaction.test.ts`, `diagnostic-store.test.ts`, `tests/browser/diagnostics.spec.ts`):
 
@@ -118,6 +118,7 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
   - the view's data response and rendered HTML;
   - the copied report and the downloaded file;
   - the console output.
+- Assert that a provider message echoing a 24-character slice of the prompt stores `[prompt hidden]` there, and that the report contains the prompt only while Include prompt is on, never in the store.
 - Assert that unknown detail keys and unregistered types are dropped, that caps truncate and mark the event, that the claim token never reaches the store, and that the redactor is idempotent.
 
 ## Log view
@@ -171,7 +172,7 @@ Related events (UTC, oldest first)
   21:34:02.300  warn   upload.attempt.failed  Attempt 1 of 5 timed out after 180.0 s · retry in 8 s
   21:35:40.512  error  upload.failed          Attempt 5 of 5 · HTTP 504 · upload stopped
 
-Siluet withheld: API key, prompt, file names, local paths, signed and hosted URLs.
+Siluet withheld: API key, prompt (unless you included it), file names, local paths, signed and hosted URLs.
 Read this report before you send it. Siluet has not sent it anywhere.
 ```
 
@@ -222,7 +223,5 @@ Each slice passes the [local checks](../README.md#development) and makes zero pr
 
 ## Open questions
 
-1. **Prompt text** (council). This spec excludes it everywhere and records only its length. Should the report offer an explicit "include prompt" toggle, off by default, for content-policy refusals?
-2. **Provider error message excerpts** (council, then owner). Keeping 160 redacted characters of the provider's message amends the "no provider error detail in diagnostics" rule. Is the known-value and pattern redaction strong enough, given that messages can echo inputs?
-3. **Retention** (owner). Are 30 days and 16 MiB right? Should a "Clear diagnostics" choice also appear at sign-out?
-4. **Placement** (owner). Settings › Diagnostics, linked from Jobs, or a rail entry of its own?
+1. **Retention** (council, delegated by the owner). Are 30 days and 16 MiB right? Should a "Clear diagnostics" choice also appear at sign-out?
+2. **Placement** (council, delegated by the owner). Settings › Diagnostics, linked from Jobs, or a rail entry of its own?
