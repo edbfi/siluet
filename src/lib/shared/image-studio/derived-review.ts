@@ -160,8 +160,9 @@ export type DerivedWording = {
 	/** What the provider does for each optional field the draft leaves out, where it says so. */
 	readonly defaults?: readonly string[];
 	/**
-	 * With Images above 1: the set's order, each image's limit and the transfer bound, and that
-	 * the provider may deliver fewer, with its refund where one is documented.
+	 * With Images above 1: the set's order, each image's expected size and limit, the transfer
+	 * bound per Save attempt, and that the provider may deliver fewer, with its refund where one
+	 * is documented.
 	 */
 	readonly images?: readonly string[];
 	readonly gallery: string;
@@ -304,9 +305,39 @@ export function derivedWording(
 }
 
 /**
+ * Each image's documented size by `size` value, apart from the tier it bills at, from the pinned
+ * REST schemas (`poyo-openapi-2026-11-26.json`). `ideogram-v4.6` (`839dd045…`): "auto (default;
+ * the model picks about 2K), 1:1 (512x512), 1:1 HD (1024x1024)". `ideogram-v4.6-edit`
+ * (`6aeb4e58…`): "auto (default) keeps the source geometry". Neither gives the other ratios' pixels.
+ */
+const documentedSizes: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+	"ideogram-v4.6": {
+		auto: "about 2K, which the model picks at auto",
+		"1:1": "512 × 512",
+		"1:1 HD": "1024 × 1024",
+	},
+	"ideogram-v4.6-edit": { auto: "the source image's geometry, which Poyo.ai keeps at auto" },
+};
+
+/** Review's statement of each image's expected size, from the documented sizing rule. */
+function sizeLine(row: ReviewedRow, options: Readonly<Record<string, unknown>>, provider: string) {
+	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
+	if (!documented) return `${provider} does not document each image's size.`;
+	// Both schemas default an omitted size to auto.
+	const size = String(options.size ?? "auto");
+	const custom = canonicalSize(size);
+	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
+	const stated = documented[size];
+	return stated
+		? `Expected size of each image: ${stated}.`
+		: `Expected size of each image: ${size}. ${provider} does not document its pixels.`;
+}
+
+/**
  * Review's lines for Images above 1 on a row that offers it (multi-output image sets spec, "Price
- * and Review"), or undefined: independent images in delivery order, each saved within the
- * profile's limit, at most N × its byte limit transferred, and a short delivery with its refund.
+ * and Review"), or undefined: independent images in delivery order, each image's expected size and
+ * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
+ * refund. Save retries a failed download, so the bound is per attempt, not per job.
  */
 function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
 	const n = options.n;
@@ -315,7 +346,8 @@ function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) 
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
 		`${n} independent images, in delivery order. Gallery saves them as one set by position.`,
-		`Each image saves on its own within the Gallery limit below. Save downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB.`,
+		sizeLine(row, options, provider),
+		`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded
 			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
 			: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,

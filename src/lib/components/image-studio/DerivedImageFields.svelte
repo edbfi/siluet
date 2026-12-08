@@ -233,7 +233,8 @@ const customRefused = (field: QueueField) => !!refused[field.wire]?.some(isCusto
 const isListed = (field: QueueField) =>
 	field.values?.some((value) => value === draft.options[field.wire]) ?? false;
 // Images (multi-output image sets spec): a whole number keeps its value; anything else is kept
-// as typed, so validation names the range. Ark clamps an out-of-range value on blur.
+// as typed, so validation names the range. Ark clamps an out-of-range value on blur. The input
+// formats with fraction digits, so a typed decimal point stays and "2.5" is refused, not read as 25.
 const images = $derived(imagesField(row));
 function chooseImages(details: { value: string; valueAsNumber: number }) {
 	const { valueAsNumber: count, value } = details;
@@ -473,7 +474,7 @@ function enter(field: QueueField, text: string) {
 					max={field.max}
 					step={1}
 					value={String(draft.options[field.wire] ?? "")}
-					formatOptions={{ maximumFractionDigits: 0, useGrouping: false }}
+					formatOptions={{ useGrouping: false }}
 					invalid={!!errors[field.wire]}
 					onValueChange={chooseImages}
 				>

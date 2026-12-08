@@ -59,10 +59,15 @@ const hostedOf = (upload: number) => `https://files.poyo.ai/ideogram-guide-${upl
 const hour = 3_600_000;
 
 /**
- * One shape: its model, the source image (always a public URL here), four guides after it, and the
- * positions that hold local files.
+ * One shape: its model, the source image (always a public URL here), four guides after it, the
+ * positions that hold local files, and Images where it asks for more than one.
  */
-type Shape = { readonly name: string; readonly model: string; readonly files: readonly number[] };
+type Shape = {
+	readonly name: string;
+	readonly model: string;
+	readonly files: readonly number[];
+	readonly n?: number;
+};
 const shapes: readonly Shape[] = [
 	{
 		name: "v4.6-edit: a URL source, a local guide and three URL guides",
@@ -222,8 +227,10 @@ async function dispatched(id: string) {
 const draftOf = (shape: Shape) => {
 	const slot = (position: number) =>
 		shape.files.includes(position) ? { kind: "file" } : { kind: "url", url: linkOf(position) };
+	const draft = createDerivedDraft(queueRowFor(keyOf(shape.model)) as ImageQueueRow, prompt);
 	return {
-		...createDerivedDraft(queueRowFor(keyOf(shape.model)) as ImageQueueRow, prompt),
+		...draft,
+		...(shape.n && { options: { ...draft.options, n: shape.n } }),
 		references: [slot(1)],
 		guides: [2, 3, 4, 5].map(slot),
 	};
@@ -351,6 +358,28 @@ test("ideogram-v4.6-edit is the representative for second-role references", () =
 	expect(derivedWording(queueRowFor(keyOf("ideogram-v4.5-edit")) as ImageQueueRow).samePath).toBe(
 		samePathSentence,
 	);
+});
+
+test("Images on the file path: a local guide's set posts its count once, stores the set contract and replays with no POST", async () => {
+	const shape: Shape = { ...shapes[0], name: "v4.6-edit: three images", n: 3 };
+	runtime = await open();
+	const { id, click } = await queueOnce(shape);
+	expect(posts).toEqual([expectedBody(shape)]);
+	expect(posts[0].input.n).toBe(3);
+	expect(uploads).toBe(1);
+	expect(JSON.parse((await imageJobStore(installation).get(id))?.contract ?? "null").save).toEqual({
+		version: 2,
+		kind: "ordered-image-set",
+		count: 3,
+		mimes: ["image/png", "image/jpeg", "image/webp"],
+		profile: "standard",
+	});
+	// Replay, before and after a restart, returns the same job and sends nothing more.
+	expect(await send(click)).toEqual({ jobId: id });
+	await restart();
+	expect(await send(click)).toEqual({ jobId: id });
+	expect(posts).toHaveLength(1);
+	expect(uploads).toBe(1);
 });
 
 for (const shape of shapes) {

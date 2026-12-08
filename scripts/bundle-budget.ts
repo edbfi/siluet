@@ -187,13 +187,15 @@ import type { Plugin } from "vite";
  * locale-aware number parsing, about 31.6 KB; the Review set lines, the count-aware estimate and
  * the two rows' count bindings, about 3.7 KB) measured 708,574 bytes on 2026-12-08, rebased on
  * those fixes as merged (#146). The browser reads all of it, so the budget rose to 694 KiB, 2,082
- * bytes above it.
+ * bytes above it. The round-1 fixes (each image's documented size in Review, the per-attempt
+ * transfer bound) measured 709,163 bytes, 1,493 under it; Review reads every byte, so the budget
+ * rose to 695 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 694 * 1024;
+export const clientBudgetBytes = 695 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

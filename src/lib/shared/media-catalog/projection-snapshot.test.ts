@@ -37,9 +37,9 @@ test("the image queue rows keep today's values and property order", () => {
 	// purpose for Ideogram 4.6's Images field and its two count bindings (`d02ebc16…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"7274f19880c76ab4fac71c5f7cc16f4d5149bdc1474d0fef291820dfb5605576",
+		"564ee45b54cdce907c153dfee8909904c5145b275dfa0de5a8fa512af5d053dc",
 	);
-	expect(order(queueRows)).toBe("fe6fadc245c0f07d3757ef305af0e7bce7a2b345ff182dfabcc770de90479507");
+	expect(order(queueRows)).toBe("fa8bcaa97d3cb392561a14e5d5d01f810f349496f5ac0521c3ea88314692228a");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

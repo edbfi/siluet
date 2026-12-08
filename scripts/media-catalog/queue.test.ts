@@ -828,10 +828,10 @@ test("each image table row binds its own operation's form, and no other image ro
 		"gpt-image-2 text-to-image": { dims: ["quality", "resolution"] },
 		"gpt-image-2-edit reference-image-edit": { dims: ["quality", "resolution"] },
 		// Their formula multiplies by `n`, and their `n` text refunds undelivered images.
-		"ideogram-v4.6 text-to-image": { dims: sized, count: { wire: "n", refunded: true } },
+		"ideogram-v4.6 text-to-image": { dims: sized, count: { refunded: true } },
 		"ideogram-v4.6-edit reference-image-edit": {
 			dims: sized,
-			count: { wire: "n", refunded: true },
+			count: { refunded: true },
 		},
 		"ideogram-v4.5-edit reference-image-edit": { dims: ["quality"] },
 		"minimax-h3-image text-to-image": { dims: [{ tier: "size" }] },

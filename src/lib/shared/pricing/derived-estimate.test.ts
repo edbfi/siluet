@@ -298,7 +298,7 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 
 	describe("a count is a billed quantity (multi-output image sets spec)", () => {
 		const sized = [{ tier: "size" }, "quality"] as const;
-		const refunded = { wire: "n", refunded: true } as const;
+		const refunded = { refunded: true } as const;
 		const text = priced("ideogram-v4.6", { dims: [...sized], count: refunded }, [
 			size(ideogramTier),
 		]);
@@ -332,9 +332,7 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 		});
 
 		test("a count binding without a refund quotes N as known", () => {
-			const plain = priced("ideogram-v4.6", { dims: [...sized], count: { wire: "n" } }, [
-				size(ideogramTier),
-			]);
+			const plain = priced("ideogram-v4.6", { dims: [...sized], count: {} }, [size(ideogramTier)]);
 			expect<unknown>(quoteOf(plain, { size: "1:1", quality: "low", n: 4 })).toEqual(
 				images("known", "24", 4, "6"),
 			);
@@ -363,7 +361,7 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			const grok = priced("grok-imagine-image-2.0:reference-image-edit", {
 				dims: ["resolution", "quality"],
 				references: ["image_urls"],
-				count: { wire: "n" },
+				count: {},
 			});
 			expect<unknown>(
 				quoteOf(grok, { resolution: "2K", quality: "medium", image_urls: urls(2), n: 3 }),

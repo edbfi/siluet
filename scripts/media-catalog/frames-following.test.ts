@@ -158,7 +158,7 @@ describe("T5: the input-following rows without a ratio", () => {
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
 		// (projection-snapshot.test.ts). Ideogram 4.6's Images then changed it on purpose.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"e77fef344d8b044805427ceed8bfaf8ea1c52453d90a93f34bf49163b9a0503d",
+			"3bb97a2f063661e051af2a2abe334106cec9bc9108470e09f4810b618ff52a34",
 		);
 	});
 

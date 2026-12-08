@@ -83,6 +83,16 @@ test("Ideogram 4.6 Images: 3 of 4 save in delivery order, reopen offline and dow
 		await expect(page.getByRole("button", { name: "Fewer images" })).toBeDisabled();
 		await page.getByRole("button", { name: "More images" }).click();
 		await expect(count).toHaveValue("2");
+		// Typed key by key, a fraction keeps its decimal point, so Review names the range instead
+		// of Ark clamping a dropped point's "25" to 8.
+		await count.fill("");
+		await count.pressSequentially("2.5");
+		await count.blur();
+		await expect(count).toHaveValue("2.5");
+		await expect(count).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByText("Use a whole number from 1 to 8 for images.")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
+		await expect(page.locator("[data-studio-images]")).toHaveCount(0);
 		await count.fill("12");
 		await count.blur();
 		await expect(count).toHaveValue("8");
@@ -93,7 +103,8 @@ test("Ideogram 4.6 Images: 3 of 4 save in delivery order, reopen offline and dow
 		const review = page.locator("[data-studio-images]");
 		await expect(review).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
-			"Each image saves on its own within the Gallery limit below. Save downloads at most 320 MiB for the set: 4 × 80 MiB.",
+			"Expected size of each image: about 2K, which the model picks at auto.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images, and refunds each image it does not deliver.",
 		]);
 		await expect(page.getByText("4 images × 12 Poyo.ai credits")).toBeVisible();

@@ -243,7 +243,8 @@ test("D2 acceptance: three images quote at most 36 credits, save in delivery ord
 	});
 	expect(unused.wording.images).toEqual([
 		"3 independent images, in delivery order. Gallery saves them as one set by position.",
-		"Each image saves on its own within the Gallery limit below. Save downloads at most 240 MiB for the set: 3 × 80 MiB.",
+		"Expected size of each image: about 2K, which the model picks at auto.",
+		"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 		"Poyo.ai may deliver fewer than 3 images, and refunds each image it does not deliver.",
 	]);
 	expect(unused.requiresAcknowledgement).toBe(true);

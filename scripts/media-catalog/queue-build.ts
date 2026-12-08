@@ -391,9 +391,9 @@ export function priceBinding(form: PriceForm, row: BindingRow): QueuePrice | str
 }
 
 /**
- * The count a form's formula multiplies by, on a row that offers Images: only a formula that reads
- * `n` or `number_of_images` quotes more than one image. Its `n` text states whether undelivered
- * images are refunded.
+ * A row's count binding, on a row that offers Images: only a formula that multiplies by `n` or
+ * `number_of_images` quotes more than one image. Its `n` text states whether undelivered images
+ * are refunded.
  */
 function countBinding(form: PriceForm): QueuePrice["count"] | undefined {
 	const { formula, parameters } = form.rule;
@@ -401,7 +401,7 @@ function countBinding(form: PriceForm): QueuePrice["count"] | undefined {
 	const text =
 		parameters && typeof parameters === "object" && "n" in parameters ? parameters.n : undefined;
 	const refunded = typeof text === "string" && /undelivered images are refunded/.test(text);
-	return { wire: "n", ...(refunded && { refunded: true as const }) };
+	return refunded ? { refunded: true as const } : {};
 }
 
 /**
