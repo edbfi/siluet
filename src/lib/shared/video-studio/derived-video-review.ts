@@ -327,7 +327,7 @@ export function referenceStatements(
 	);
 	const frame =
 		verdict.state === "offered"
-			? `${vendor ? "Only the model maker's documentation ties aspect_ratio to reference mode; Poyo.ai does not. " : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+			? `${vendor ? "Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them. " : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
 			: null;
 	const sent = input?.[references.wire];
 	return [

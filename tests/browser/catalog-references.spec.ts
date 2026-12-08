@@ -301,7 +301,7 @@ test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's r
 		).toBeVisible();
 		await expect(
 			review.getByText(
-				"Only the model maker's documentation ties aspect_ratio to reference mode; Poyo.ai does not.",
+				"Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them.",
 				{ exact: false },
 			),
 		).toBeVisible();

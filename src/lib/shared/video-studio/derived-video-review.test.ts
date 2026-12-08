@@ -174,7 +174,7 @@ test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own pa
 	};
 	for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
 		expect(referenceStatements(row(model), { resolution: "720p", aspect_ratio: "16:9" })?.[0]).toBe(
-			"Only the model maker's documentation ties aspect_ratio to reference mode; Poyo.ai does not. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p and 16:9, Siluet expects a 1280 × 720 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
+			"Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p and 16:9, Siluet expects a 1280 × 720 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
 		);
 	expect(
 		referenceStatements(row("h3-max"), { resolution: "768p", aspect_ratio: "16:9" })?.[0],
