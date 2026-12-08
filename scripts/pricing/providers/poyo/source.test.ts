@@ -758,6 +758,9 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 		"seedream-4.5": perRequest("5"),
 		"seedream-5.0-flash": perRequest("4"),
 		"seedream-5.0-lite": perRequest("5"),
+		// Seedream 5.0 Pro's text and edit share one fixed charge per request.
+		"seedream-5.0-pro": perRequest("15"),
+		"seedream-5.0-pro-edit:reference-image-edit": perRequest("15"),
 		"wan-2.7-image": perRequest("4.2"),
 		"wan-2.7-image-pro": perRequest("10.5"),
 		...g7cRates,
@@ -959,13 +962,14 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 128 bundled rates and 125 digests stay byte-identical", async () => {
+	test("the 130 bundled rates and 127 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
 		// were added to the bundle at 30fb3ca when they queued; their billing there matches ec73207's.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(128);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(125);
+		// So were Seedream 5.0 Pro's text and edit rates.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(130);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(127);
 		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);

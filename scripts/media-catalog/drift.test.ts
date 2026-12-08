@@ -8,7 +8,7 @@ import {
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { frameBounds } from "../../src/lib/shared/video-studio/frames";
-import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
+import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
 	changedPaths,
@@ -470,9 +470,9 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, and G8b's held
-	// Vidu Q4 page.
-	expect(models).toHaveLength(33);
+	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
+	// Vidu Q4 page and Seedream 5.0 Pro's image page.
+	expect(models).toHaveLength(34);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -1279,6 +1279,40 @@ describe("Poyo.ai model pages (G7)", () => {
 		);
 		expect(findings(worse).map(({ detail }) => detail)).toEqual([
 			'reference-mode prose promises several outputs: "Reference to video returns up to 4 videos."',
+		]);
+	});
+
+	test("an image page is re-read under the image modes, with its reviewed sentences", () => {
+		const label = "Example Image Multiple Images:";
+		const watched: WatchedPage = {
+			kind: "poyo-model",
+			url: "https://poyo.ai/models/example-image/llms.txt",
+			sha256: sha256(imageModelPage),
+			note: "image page",
+			verdict: { problems: [], edits: [], media: "image", reviewed: [label] },
+		};
+		const findings = (text: string, verdict = watched.verdict) =>
+			drift({ ...baseline, pages: [{ ...watched, verdict, sha256: sha256(text) }] }, (path) =>
+				path === mirrorPath(watched.url) ? text : undefined,
+			)
+				.findings.filter((finding) => finding.subject === watched.url)
+				.map(({ detail }) => detail);
+		expect(findings(imageModelPage)).toEqual([]);
+		// Without its review the label counts against both modes, and a second example image fails both.
+		expect(findings(imageModelPage, { ...watched.verdict, reviewed: [] } as never)).toEqual([
+			`text-to-image prose promises several outputs: ${JSON.stringify(label)}`,
+			`edit prose promises several outputs: ${JSON.stringify(label)}`,
+		]);
+		const edit = imageModelPage.replace(
+			"Generate or edit still images.",
+			"Editing returns up to 4 images.",
+		);
+		expect(findings(edit)).toEqual([
+			'edit prose promises several outputs: "Editing returns up to 4 images."',
+		]);
+		// A reviewed sentence the page drops is reported, so a stale review never quiets a new one.
+		expect(findings(imageModelPage.replace(label, "Example Image Poster:"))).toEqual([
+			`reviewed sentence no longer on the page: ${label}`,
 		]);
 	});
 

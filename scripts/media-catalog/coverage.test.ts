@@ -570,7 +570,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // G11a admission review: sora-2-vvip's three keys are provider unsupported.
 			3 + // It covers three text keys,
 			1 - // and lists 2.5 flash's tools.
-			4, // S9: the Kling series offers its count tail, resolution, size and references.
+			4 - // S9: the Kling series offers its count tail, resolution, size and references.
+			9, // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -626,7 +627,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // G11a admission review: sora-2-vvip's three keys are provider unsupported.
 			3 + // It covers three text keys
 			8 - // and lists eight of their options.
-			2, // S9: the Kling series leaves four pending items and puts two on question 11.
+			2 - // S9: the Kling series leaves four pending items and puts two on question 11.
+			9, // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1027,10 +1029,10 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	);
 	// G11c verifies standard Mini's image-and-audio key; T1 moves Seedream 5.0 Pro's sequential set to unsupported.
 	// Vendor frame bounds leave eight text keys pending on their output evidence; three more queue.
-	// Model-page notes then queue two of the eight.
+	// Model-page notes then queue two of the eight, and Seedream 5.0 Pro's text and edit.
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported.
 	// It also covers the three text keys it admits.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(336);
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(334);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2106,7 +2108,8 @@ test("the measured figure, 528, and without each G6b registration its class retu
 	// question 11. Eight keep their key and options pending on their output evidence, and Runway
 	// Gen-4.5, Seedance 1.0 Pro and Wan 2.6 queue, Runway holding the four ratios Runway does not
 	// size for text and Seedance its 1080p over the caps (pending +7, envelope +1, without a path
-	// −16). Model-page notes then queue Kling 2.5 Turbo Pro and 2.6's text (pending −8).
+	// −16). Model-page notes then queue Kling 2.5 Turbo Pro and 2.6's text (pending −8), and
+	// Seedream 5.0 Pro's text and edit (pending −9).
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported (pending −3).
 	// It covers three text keys (pending −3) and lists 2.5 flash's tools (pending +1), MOV and last
 	// frame (envelope +2), Auto duration and adaptive ratio, and each row's prompt limit
@@ -2114,12 +2117,12 @@ test("the measured figure, 528, and without each G6b registration its class retu
 	// S9 completes the Kling series: its count tail, resolution, size and references leave
 	// pending (−4), and its 4K and 8K beyond 1:1 are question 11 (without a path +2).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1261,
+		pending: 1252,
 		envelope: 46,
 		withoutPath: 635,
-		total: 1942,
+		total: 1933,
 	});
-	// Of 669 keys, 223 can queue, ten are provider-unsupported and 46 are listed gaps.
+	// Of 669 keys, 225 can queue, ten are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2133,13 +2136,14 @@ test("the measured figure, 528, and without each G6b registration its class retu
 	// Vendor frame bounds queue Wan 2.6's text (A −1), move Runway Gen-4.5's from A to C, its four
 	// unsized ratios held, and Seedance 1.0 Pro's from A to D, its 1080p over the caps. Model-page
 	// notes queue Kling 2.6's text (A −1) and move Kling 2.5 Turbo Pro's from A to C, its free-text
-	// ratio undocumented.
+	// ratio undocumented. Seedream 5.0 Pro's model page queues its text and edit, which leave the
+	// listed output-count gaps (38 → 36) and block nothing.
 	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3),
 	// and admits 2.5 flash (A −1, C +1, D +1) and both Ext rows (A −2): 533 → 529, net −4.
 	// S9 completes the Kling series' composer (C −1): 528.
 	expect(result.tagBlocking).toBe(528);
 	expect(result.blocking).toEqual({ A: 390, B: 13, "B-local": 6, C: 59, D: 60, E: 0 });
-	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
+	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -2197,15 +2201,16 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// items (pending −2), S6's three Kling O items (pending −3) and S7's four Wan 2.7 items
 	// (pending −4). Vendor frame bounds then move eleven text keys off the frame question
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
-	// (pending −8). The G11a admission review moves sora-2-vvip's three keys (pending −3) and
-	// admits three text keys (pending −2, envelope +2, without a path +5).
+	// (pending −8) and Seedream 5.0 Pro's text and edit (pending −9). The G11a admission review
+	// moves sora-2-vvip's three keys (pending −3) and admits three text keys (pending −2,
+	// envelope +2, without a path +5).
 	// S9's Kling series leaves four pending items and puts two on question 11.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 46,
-		pending: 1265,
+		pending: 1256,
 		withoutPath: 635,
-		total: 1946,
+		total: 1937,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3117,21 +3122,23 @@ test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D
 test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full checked-in projection", () => {
 	const report = summary(result);
 	// Vendor frame bounds queue three text keys and leave eight more pending on their output
-	// evidence, two of which model-page notes then queue.
+	// evidence, two of which model-page notes then queue, with Seedream 5.0 Pro's text and edit.
 	expect(report).toContain(
-		"Keys: verified 29, contract-covered 194, pending 336, unsupported 10, unknown 100.",
+		"Keys: verified 29, contract-covered 196, pending 334, unsupported 10, unknown 100.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
 	// S6's Kling O Images three, then S7's Wan 2.7 Images four. Seedance 1.0 Pro's text holds its
-	// 1080p cell and Runway's its four unsized ratios (+5).
+	// 1080p cell and Runway's its four unsized ratios (+5). Seedream 5.0 Pro's text and edit
+	// cover six options, and the edit's `image_urls`, a qualified reference input on a queued
+	// edit, is no longer an obligation (−1).
 	// The G11a admission review adds 22 option items on its three text keys: three verified on
 	// seedance-2-ext, 11 contract-covered, three pending (MOV, the last frame and tools) and five
 	// unknown.
 	// S9's Kling series verifies its count, resolution and size and offers its references: one
 	// item more, three more verified, four fewer pending and two more unknown (4K, 8K beyond 1:1).
 	expect(report).toContain(
-		"2433 (Poyo.ai 1865, ToAPIs 568); verified 116, contract-covered 815, pending 967, unsupported 0, unknown 535.",
+		"2432 (Poyo.ai 1864, ToAPIs 568); verified 116, contract-covered 821, pending 960, unsupported 0, unknown 535.",
 	);
 	expect(result.tagBlocking).toBe(528);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>

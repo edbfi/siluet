@@ -197,7 +197,7 @@ const closedAbsentEdits = [
 	"minimax-h3-image",
 ];
 
-test("thirty-five text-to-image rows queue: G4's firm set, gpt-image-2 and G6's seventeen", () => {
+test("thirty-six text-to-image rows queue: G4's firm set, gpt-image-2, G6's seventeen and Seedream 5.0 Pro", () => {
 	expect(text.map(({ key }) => key.model)).toEqual(
 		[
 			"flux-3-klein",
@@ -216,14 +216,15 @@ test("thirty-five text-to-image rows queue: G4's firm set, gpt-image-2 and G6's 
 			"seedream-4.5",
 			"seedream-5.0-flash",
 			"seedream-5.0-lite",
+			"seedream-5.0-pro",
 			"wan-2.7-image",
 			"wan-2.7-image-pro",
 			...closedAbsentText,
 		].sort(),
 	);
-	// Five declared, thirteen open-absent and seventeen closed-absent.
+	// Six declared, thirteen open-absent and seventeen closed-absent.
 	const states = text.map(({ d4 }) => d4.d4);
-	expect(states.filter((state) => state === "declared")).toHaveLength(5);
+	expect(states.filter((state) => state === "declared")).toHaveLength(6);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(13);
 	expect(text.filter(({ d4 }) => d4.d4 === "closed-absent").map(({ key }) => key.model)).toEqual(
 		closedAbsentText,
@@ -243,7 +244,7 @@ test("thirty-five text-to-image rows queue: G4's firm set, gpt-image-2 and G6's 
 	]);
 });
 
-test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and G6's eight", () => {
+test("twenty-seven edit keys queue: the firm count-field set, gpt-image-2-edit, G6's eight and Seedream 5.0 Pro", () => {
 	expect(edits.map(({ key }) => key.model)).toEqual(
 		[
 			"flux-3-klein-edit",
@@ -262,14 +263,15 @@ test("twenty-six edit keys queue: the firm count-field set, gpt-image-2-edit and
 			"seedream-4-edit",
 			"seedream-4.5-edit",
 			"seedream-5.0-lite-edit",
+			"seedream-5.0-pro-edit",
 			"wan-2.7-image",
 			"wan-2.7-image-pro",
 			...closedAbsentEdits,
 		].sort(),
 	);
-	// Three declared, fifteen open-absent and eight closed-absent.
+	// Four declared, fifteen open-absent and eight closed-absent.
 	const states = edits.map(({ d4 }) => d4.d4);
-	expect(states.filter((state) => state === "declared")).toHaveLength(3);
+	expect(states.filter((state) => state === "declared")).toHaveLength(4);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(15);
 	expect(edits.filter(({ d4 }) => d4.d4 === "closed-absent").map(({ key }) => key.model)).toEqual(
 		closedAbsentEdits,
@@ -328,7 +330,7 @@ test("each image row's contract digest stays on the server, in image-contracts.j
 	);
 	for (const built of projection.rows)
 		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
-	expect(projection.rows).toHaveLength(63);
+	expect(projection.rows).toHaveLength(65);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {

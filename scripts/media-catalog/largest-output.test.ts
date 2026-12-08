@@ -35,7 +35,7 @@ const videoOperations = [
 const isImage = (row: { key: { operation: string } }) =>
 	!videoOperations.includes(row.key.operation);
 
-/** The 43 image rows (42, and the Kling series from S9) whose start G16 moves: each moved field, from and to (plan §1). */
+/** The 45 image rows (44, and the Kling series from S9) whose start G16 moves: each moved field, from and to (plan §1). */
 const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-klein text-to-image": { resolution: ["1K", "4K"] },
 	"flux-3-klein-edit reference-image-edit": { resolution: ["1K", "4K"] },
@@ -81,6 +81,9 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"seedream-5.0-flash text-to-image": { resolution: ["1K", "2K"] },
 	"seedream-5.0-lite text-to-image": { size: ["1:1", "3K"] },
 	"seedream-5.0-lite-edit reference-image-edit": { size: ["1:1", "3K"] },
+	// Seedream 5.0 Pro queues on its model page, starting on its larger tier.
+	"seedream-5.0-pro text-to-image": { resolution: ["1K", "2K"] },
+	"seedream-5.0-pro-edit reference-image-edit": { resolution: ["1K", "2K"] },
 };
 
 /** The 20 image rows G16 leaves, with the reason (plan §1). */
@@ -205,9 +208,9 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 43 listed image rows change, each as listed; the 20 others keep their start", () => {
-		expect(image).toHaveLength(63);
-		expect(Object.keys(changedImage)).toHaveLength(43);
+	test("exactly the 45 listed image rows change, each as listed; the 20 others keep their start", () => {
+		expect(image).toHaveLength(65);
+		expect(Object.keys(changedImage)).toHaveLength(45);
 		expect(Object.keys(unchangedImage)).toHaveLength(20);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));

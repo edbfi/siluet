@@ -88,7 +88,7 @@ test("the video composer's helpers never write to a row", () => {
 test("the image composer's and Review's helpers never write to a row", () => {
 	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
 	expect(rows).toStrictEqual([...queueRows]);
-	expect(rows).toHaveLength(63);
+	expect(rows).toHaveLength(65);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,

@@ -39,7 +39,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
 import { frameBounds, statedFrames } from "../../src/lib/shared/video-studio/frames";
-import { outputSchemaProblems } from "./output-schema";
+import { type OutputMode, outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
 	inScope,
@@ -91,6 +91,11 @@ export type WatchedPage = {
 		problems: readonly string[];
 		frames?: readonly string[];
 		references?: readonly string[];
+		/** An image page's edit verdict; its `problems` are then text-to-image's. */
+		edits?: readonly string[];
+		media?: "image";
+		/** The sentences its review read by hand, which stay quiet while the page carries them. */
+		reviewed?: readonly string[];
 	};
 	/** A ToAPIs descriptor's recorded status route: the lines that name it and that link it. */
 	status?: { names: readonly number[]; links: readonly number[] };
@@ -280,6 +285,11 @@ export function committedBaseline(): Baseline {
 						...("frames" in page.outputSchema && { frames: page.outputSchema.frames }),
 						...("references" in page.outputSchema && {
 							references: page.outputSchema.references,
+						}),
+						...("edits" in page.outputSchema && { edits: page.outputSchema.edits }),
+						...("media" in page.outputSchema && { media: page.outputSchema.media as "image" }),
+						...("reviewed" in page.outputSchema && {
+							reviewed: Object.keys(page.outputSchema.reviewed as Record<string, string>),
 						}),
 					},
 				}),
@@ -867,16 +877,25 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 		// or a reference-mode sentence on a page whose reference keys are held.
 		if (text !== undefined && page.kind === "poyo-model") {
 			const recorded = page.verdict;
-			const modes = [
-				["text", recorded?.problems ?? []],
+			const image = recorded?.media === "image";
+			const modes: [OutputMode, readonly string[]][] = [
+				[image ? "image" : "text", recorded?.problems ?? []],
 				...((recorded ? recorded.frames : /first-(?:and-last-)?frame-to-video/.test(page.note))
-					? [["frames", recorded?.frames ?? []] as const]
+					? [["frames", recorded?.frames ?? []] as [OutputMode, readonly string[]]]
 					: []),
-				...(recorded?.references ? [["reference", recorded.references] as const] : []),
-			] as const;
+				...(recorded?.references
+					? [["reference", recorded.references] as [OutputMode, readonly string[]]]
+					: []),
+				...(recorded?.edits ? [["edit", recorded.edits] as [OutputMode, readonly string[]]] : []),
+			];
+			// A reviewed sentence quiets only itself, and only while the page still carries it.
+			const reviewed = recorded?.reviewed ?? [];
 			const found = new Set<string>();
+			for (const sentence of reviewed)
+				if (!text.includes(sentence))
+					found.add(`reviewed sentence no longer on the page: ${sentence}`);
 			for (const [mode, known] of modes)
-				for (const problem of outputSchemaProblems(text, mode))
+				for (const problem of outputSchemaProblems(text, mode, reviewed))
 					if (!known.includes(problem)) found.add(problem);
 			for (const problem of found)
 				findings.push({ source, change: "changed", subject: page.url, detail: problem });

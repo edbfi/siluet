@@ -1,21 +1,30 @@
-// bun scripts/media-catalog/bind-pages.ts <directory> <accessed>: binds the Poyo.ai model pages
-// that carry each text-to-video row's one-output evidence, and its frame operations' (G8) and
-// reference mode's (G8b). The directory holds each fetched
-// `https://poyo.ai/models/<slug>/llms.txt` body as `<slug>.txt`. For each page it records the
-// body's SHA-256, the verbatim Output Schema section per row and the `outputSchemaProblems()`
-// verdict in page-reviews.json beside the page's own hand-read note, and writes the rows' notes to
-// video-output-notes.json. A page whose body fails a condition is refused, never recorded, unless
+// bun scripts/media-catalog/bind-pages.ts <directory> <accessed> [slug...]: binds the Poyo.ai model
+// pages that carry each text-to-video row's one-output evidence, and its frame operations' (G8) and
+// reference mode's (G8b), and the image pages that carry a text-to-image or edit row's. The
+// directory holds each fetched `https://poyo.ai/models/<slug>/llms.txt` body as `<slug>.txt`; named
+// slugs bind those pages alone. For each page it records the body's SHA-256, the verbatim Output
+// Schema section per row and the `outputSchemaProblems()` verdict in page-reviews.json beside the
+// page's own hand-read note, and writes every recorded page's notes to video-output-notes.json and
+// image-output-notes.json. A page whose body fails a condition is refused, never recorded, unless
 // it is a held page (G8b): one whose example names no file is recorded with its problems and that
-// example, and writes no note.
+// example, and writes no note. A sentence the hand-read review quiets is recorded with its reason.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
-import { outputSchemaProblems, outputSchemaSection } from "./output-schema";
+import { type OutputMode, outputSchemaProblems, outputSchemaSection } from "./output-schema";
 
-/** A model page's rows and what was read by hand in its Output Schema. */
-export type ModelPage = { readonly models: readonly string[]; readonly note: string };
+/**
+ * A model page's rows and what was read by hand in its Output Schema. `reviewed` maps each sentence
+ * the lexical check would read as several outputs to why it does not promise them; drift re-reads
+ * the page with the same sentences, so any other one still fails it.
+ */
+export type ModelPage = {
+	readonly models: readonly string[];
+	readonly note: string;
+	readonly reviewed?: Readonly<Record<string, string>>;
+};
 
 /** Each slug, the rows its page covers and its hand-read note; `h3-max` keeps its shipped path and takes no note. */
 export const modelPages: Readonly<Record<string, ModelPage>> = {
@@ -162,6 +171,20 @@ export const heldPages: Readonly<Record<string, ModelPage>> = {
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one entry with an empty `file_url` and `file_type` `file`, so the example names no file and no container; held with question 11.",
 	},
 };
+/**
+ * Image pages: each one-output note binds the page's one example image to the rows' text-to-image
+ * and reference edits, under the image modes' prose.
+ */
+export const imagePages: Readonly<Record<string, ModelPage>> = {
+	"seedream-5-0-pro": {
+		models: ["seedream-5.0-pro", "seedream-5.0-pro-edit"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one image, `text-to-image-output.png`, a text-to-image example; the input schema has no count field, and no sentence promises several images but the example label below.",
+		reviewed: {
+			"Seedream-5.0-Pro Multiple Images:":
+				"It labels an example request that sends only `prompt`, `size`, `resolution` and `output_format`, the text example's fields: the schema has no count field, and the page prices 15 credits per image at a fixed charge per request. BytePlus documents single-image generation for Seedream 5.0 Pro and refuses `sequential_image_generation` (https://docs.byteplus.com/en/docs/ModelArk/1541523).",
+		},
+	},
+};
 export const modelPageUrl = (slug: string) => `https://poyo.ai/models/${slug}/llms.txt`;
 export const shapeQuote = "Completed media is in `data.files`.";
 /** The example response's one-item `files` array, as the section states it. */
@@ -187,20 +210,36 @@ export function pageOperationsOf(model: string): string[] {
 }
 
 const referenceMode = "reference-to-video";
+const imageOperations = ["text-to-image", "reference-image-edit"];
 
-/** Each mode's Output Schema verdict a page records for the operations its rows take. */
+/** The image operations a page binds for one model, as the ledger lists them. */
+export function imageOperationsOf(model: string): string[] {
+	const row = ledger.providers.poyo.rows.find(
+		(candidate) => candidate.contract === "documented" && candidate.ids.includes(model),
+	);
+	return (row?.operations ?? []).filter((operation) => imageOperations.includes(operation));
+}
+
+/**
+ * Each mode's Output Schema verdict a page records for the operations its rows take. An image page
+ * records text-to-image's as its `problems` and the edits' as `edits`, marked `media: "image"`.
+ */
 function verdicts(
 	body: string,
-	models: readonly string[],
+	entry: ModelPage,
 	operationsOf: (model: string) => readonly string[],
+	media: "video" | "image",
 ) {
-	const operations = models.flatMap((model) => operationsOf(model));
+	const operations = entry.models.flatMap((model) => operationsOf(model));
+	const reviewed = Object.keys(entry.reviewed ?? {});
+	const read = (mode: OutputMode) => outputSchemaProblems(body, mode, reviewed);
 	return {
-		problems: outputSchemaProblems(body),
-		...(operations.some(isFrameOperation) && { frames: outputSchemaProblems(body, "frames") }),
-		...(operations.includes(referenceMode) && {
-			references: outputSchemaProblems(body, "reference"),
-		}),
+		problems: read(media === "image" ? "image" : "text"),
+		...(operations.some(isFrameOperation) && { frames: read("frames") }),
+		...(operations.includes(referenceMode) && { references: read("reference") }),
+		...(operations.includes("reference-image-edit") && { edits: read("edit") }),
+		...(media === "image" && { media }),
+		...(entry.reviewed && { reviewed: entry.reviewed }),
 	};
 }
 
@@ -216,11 +255,16 @@ export function bindPage(
 	body: string,
 	accessed: string,
 	operationsOf: (model: string) => readonly string[] = pageOperationsOf,
+	media: "video" | "image" = "video",
 ): Page {
 	const url = modelPageUrl(slug);
-	const problems = outputSchemaProblems(body);
+	const reviewed = Object.keys(entry.reviewed ?? {});
+	const problems = outputSchemaProblems(body, media === "image" ? "image" : "text", reviewed);
 	if (problems.length)
 		throw new Error(`${url} fails a one-output condition: ${problems.join("; ")}`);
+	// A reviewed sentence must still stand on the page, so a stale review never quiets a new one.
+	for (const sentence of reviewed)
+		if (!body.includes(sentence)) throw new Error(`${url} no longer carries ${sentence}`);
 	const sha256 = createHash("sha256").update(body).digest("hex");
 	const section = outputSchemaSection(body) ?? "";
 	return {
@@ -234,10 +278,19 @@ export function bindPage(
 				Object.fromEntries(operationsOf(model).map((operation) => [operation, section])),
 			]),
 		),
-		outputSchema: { sha256, ...verdicts(body, entry.models, operationsOf) },
+		outputSchema: { sha256, ...verdicts(body, entry, operationsOf, media) },
 		note: entry.note,
 	};
 }
+
+/** An image page's review entry: `bindPage` under the image modes. */
+export const bindImagePage = (
+	slug: string,
+	entry: ModelPage,
+	body: string,
+	accessed: string,
+	operationsOf: (model: string) => readonly string[] = imageOperationsOf,
+) => bindPage(slug, entry, body, accessed, operationsOf, "image");
 
 /** Whether the Output Schema's first example response holds one file whose URL is empty. */
 function namesNoFile(body: string) {
@@ -281,18 +334,52 @@ export function bindHeldPage(
 				),
 			]),
 		),
-		outputSchema: { sha256, ...verdicts(body, entry.models, operationsOf) },
+		outputSchema: { sha256, ...verdicts(body, entry, operationsOf, "video") },
 		note: entry.note,
 	};
 }
 
+/**
+ * The one-output notes a recorded page review carries for its rows: each row's operations, quoting
+ * the example's `files` array and the response shape. H3 Max's text keeps its shipped path.
+ */
+export function notesOf(page: Page, models: readonly string[]) {
+	const outputs = (page.outputs ?? {}) as Record<string, Record<string, string>>;
+	const first = outputs[models[0]];
+	if (!first) return [];
+	const quote = filesQuote(Object.values(first)[0]);
+	return models.flatMap((model) =>
+		Object.keys(outputs[model] ?? {})
+			.filter((operation) => model !== "h3-max" || operation !== "text-to-video")
+			.map((operation) => ({
+				model,
+				operation,
+				quote,
+				shape: shapeQuote,
+				source: { kind: "page", url: page.url, sha256: page.sha256 },
+			})),
+	);
+}
+
+/** A list of strings on one line where it fits in 100 columns, as Biome keeps the committed file. */
+export const compactLists = (json: string) =>
+	json.replace(
+		/^(\t*)("[^"\n]*": )?\[\n((?:\t+"(?:[^"\\\n]|\\.)*",?\n)+)\t*\]/gm,
+		(whole, indent, key, items) => {
+			const line = `${indent}${key ?? ""}[${items
+				.trim()
+				.split(/,?\n\t*/)
+				.join(", ")}]`;
+			return line.replace(/\t/g, "    ").length <= 100 ? line : whole;
+		},
+	);
+
 if (import.meta.main) {
 	const [directory, accessed] = process.argv.slice(2);
 	if (!directory || !/^\d{4}-\d\d-\d\d$/.test(accessed ?? ""))
-		throw new Error("Usage: bind-pages.ts <directory> <YYYY-MM-DD>");
+		throw new Error("Usage: bind-pages.ts <directory> <YYYY-MM-DD> [slug...]");
 	const reviewsPath = new URL("./sources/page-reviews.json", import.meta.url);
 	const reviews = JSON.parse(readFileSync(reviewsPath, "utf8")) as { pages: Page[] };
-	const notes: unknown[] = [];
 	const record = (page: Page) => {
 		const index = reviews.pages.findIndex((existing) => existing.url === page.url);
 		// A page read again at the same digest keeps the date it was first read.
@@ -305,31 +392,34 @@ if (import.meta.main) {
 				reviews.pages[index].sha256 === page.sha256 ? { ...reviews.pages[index], ...page } : page;
 	};
 	const read = (slug: string) => readFileSync(join(directory, `${slug}.txt`), "utf8");
+	const only = process.argv.slice(4);
+	const chosen = (slug: string) => !only.length || only.includes(slug);
+	for (const slug of only)
+		if (!(slug in heldPages || slug in modelPages || slug in imagePages))
+			throw new Error(`No model page is registered as ${slug}.`);
 	for (const [slug, entry] of Object.entries(heldPages))
-		record(bindHeldPage(slug, entry, read(slug), accessed));
-	for (const [slug, entry] of Object.entries(modelPages)) {
-		const page = bindPage(slug, entry, read(slug), accessed);
-		record(page);
-		const outputs = page.outputs as Record<string, Record<string, string>>;
-		const quote = filesQuote(Object.values(outputs[entry.models[0]])[0]);
-		// H3 Max's text keeps its shipped path; its frame operations derive (G8).
-		for (const model of entry.models)
-			for (const operation of Object.keys(outputs[model]))
-				if (model !== "h3-max" || operation !== "text-to-video")
-					notes.push({
-						model,
-						operation,
-						quote,
-						shape: shapeQuote,
-						source: { kind: "page", url: page.url, sha256: page.sha256 },
-					});
-	}
-	writeFileSync(reviewsPath, `${JSON.stringify(reviews, null, "\t")}\n`);
-	writeFileSync(
-		new URL("../../src/lib/shared/media-catalog/video-output-notes.json", import.meta.url),
-		`${JSON.stringify(notes, null, "\t")}\n`,
-	);
+		if (chosen(slug)) record(bindHeldPage(slug, entry, read(slug), accessed));
+	for (const [slug, entry] of Object.entries(modelPages))
+		if (chosen(slug)) record(bindPage(slug, entry, read(slug), accessed));
+	for (const [slug, entry] of Object.entries(imagePages))
+		if (chosen(slug)) record(bindImagePage(slug, entry, read(slug), accessed));
+	// Every page's notes come from its recorded review, so binding some pages keeps the others'.
+	const notesFor = (pages: Readonly<Record<string, ModelPage>>) =>
+		Object.entries(pages).flatMap(([slug, entry]) => {
+			const page = reviews.pages.find((candidate) => candidate.url === modelPageUrl(slug));
+			return page ? notesOf(page, entry.models) : [];
+		});
+	const notes = notesFor(modelPages);
+	const imageNotes = notesFor(imagePages);
+	writeFileSync(reviewsPath, `${compactLists(JSON.stringify(reviews, null, "\t"))}\n`);
+	const write = (file: string, list: unknown[]) =>
+		writeFileSync(
+			new URL(`../../src/lib/shared/media-catalog/${file}`, import.meta.url),
+			`${JSON.stringify(list, null, "\t")}\n`,
+		);
+	write("video-output-notes.json", notes);
+	write("image-output-notes.json", imageNotes);
 	console.log(
-		`${Object.keys(modelPages).length} pages, ${Object.keys(heldPages).length} held, ${notes.length} notes`,
+		`${Object.keys(modelPages).length} pages, ${Object.keys(heldPages).length} held, ${Object.keys(imagePages).length} image, ${notes.length + imageNotes.length} notes`,
 	);
 }

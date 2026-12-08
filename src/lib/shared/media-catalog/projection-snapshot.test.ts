@@ -40,35 +40,38 @@ test("the image queue rows keep today's values and property order", () => {
 	// before), S5's six Seedream Images fields (`114e9b7e…` before), Kling O1's and O3's three
 	// Images fields (S6, `0facc06a…` before), Wan 2.7's four Images fields (S7, `e665561e…`
 	// before) and the Kling series' fields, references, count binding and reference file bounds (S9,
-	// `37033df4…` before).
+	// `37033df4…` before). Seedream 5.0 Pro's two rows then queue on their model page (`ef26c5b5…`
+	// before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"ef26c5b591eb7448bd21982cc7890d9fcd3e1a201a25ff39ae14fcb16dc16d2d",
+		"12659742766045eee6abadec8480458d6377d6ca7d953cf03a1c4e138e100aa9",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
 	// changes too, and S3 adds a price binding to Kling 4.0's text row (`1536a554…` before,
 	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6). S9 gives the Kling
-	// series fields, references with their file bounds and a price binding (`351e53df…` before).
-	expect(order(queueRows)).toBe("9f965b981dbb4d380accb4d6089664d98a628bbe94f31a62fb56796c0486b9d0");
+	// series fields, references with their file bounds and a price binding (`351e53df…` before),
+	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before).
+	expect(order(queueRows)).toBe("e8554c349d0a0e5c964679ab9de0235064f2e66b01654718eea931d1f75c119e");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
 	// Re-pinned on purpose in G10a T3: `poyo-picker.json` states its one provider as
 	// `shared.provider: "poyo"`, so every expanded row gains `provider` between `operations` and `queue`. No other field moved:
-	// the next test checks the rows without the shared provider.
+	// the next test checks the rows without the shared provider. Seedream 5.0 Pro's rows then
+	// moved to Queue (`9090f090…` before; without the provider, `5c9ac04a…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"9090f09086cb4d027d773fc2a1c8cd99539e0534321a7292653bb2e8d41e9ef8",
+		"10eca1de5e281fa6d94ef81122c6ce428e9968e4d9765de6ae3ca031b9373739",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"ebb8e714279ae2de10a0edf556fffc2ebd646eacda4d1de1236258b76fe89788",
+		"ea160db0c06d5b3c9fd0ec25006de7b236f05b04b824d20d3fef75b06f380b3e",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"5c9ac04a836a6d9afe2c3b1c01eb73242dc79e4579c2b17601d02d1d4ea15420",
+		"16a10efaf9c8962f6fb04047fdc0cfd4cd53f8bcaac1c3e30e678246564b0154",
 	);
-	expect(order(rows)).toBe("b64d263981460402a17229df8da566dd51815fa5e0c91044adcd2e9881ba8bad");
+	expect(order(rows)).toBe("d960c679e00cae29bc4ed98dadb7598aaa37e7d37921a8a591ce3f66e1bb9f71");
 });

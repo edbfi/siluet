@@ -40,7 +40,7 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	// Background removal queues from G6, after the acknowledgement.
 	expect(queued).toContain("bria-rmbg-3.0");
 	// Counted per provider: ToAPIs H3 queues on its own contract.
-	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(31);
+	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(29);
 	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(6);
 	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(32);
 	for (const provider of ["poyo", "toapis"])

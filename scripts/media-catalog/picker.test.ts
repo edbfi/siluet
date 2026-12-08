@@ -235,8 +235,9 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	const queueGroup = listed.filter((row) => row.queue?.length);
 	const reviewOnly = listed.filter((row) => !row.queue?.length);
 	expect(queueGroup.length + reviewOnly.length).toBe(listed.length);
-	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1).
-	expect(reviewOnly).toHaveLength(31);
+	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1), and
+	// 29 once Seedream 5.0 Pro's text and edit queue on their model page.
+	expect(reviewOnly).toHaveLength(29);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {
