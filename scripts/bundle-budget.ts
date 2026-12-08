@@ -207,13 +207,16 @@ import type { Plugin } from "vite";
  * 2.6, Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6, with their fields, offered cells and prompt
  * limits in `poyo-video-queue.json`, and the picker's one-output reason), rebased on S5, measured
  * 716,019 bytes on 2026-12-08, 1,805 under it. The vendor quotes stay server-side, and the
- * composer and picker read every byte, so the budget rose to 702 KiB.
+ * composer and picker read every byte, so the budget rose to 702 KiB. Rebased on S6's and S7's
+ * Images (Kling O1 and O3, Wan 2.7 Image and Pro), whose count fields and Review lines the
+ * composer and Review read, the same build measured 716,889 bytes, 1,959 under it. Nothing the
+ * browser never reads was left to trim, so the budget rose to 703 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 702 * 1024;
+export const clientBudgetBytes = 703 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
