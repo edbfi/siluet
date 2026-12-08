@@ -20,18 +20,26 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { pull-requests: read }
+    permissions: { contents: read, pull-requests: read }
     outputs:
       macos: ${{ steps.classify.outputs.macos }}
       macos_budgets: ${{ steps.classify.outputs.macos_budgets }}
     steps:
+      # The merge commit this run tests, with its parents. Only git lists its names; no PR code runs.
+      - id: checkout
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 2 }
       - id: classify
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
+          CHECKOUT: ${{ steps.checkout.outcome }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           # Paths whose changes cannot alter darwin server behaviour or what WebKit runs: prose,
           # pricing data, Chromium-only design mockups, catalog tooling and evidence, and the
           # generated catalog JSON. Every other path runs macOS.
@@ -47,30 +55,36 @@ jobs:
             exit 0
           }
           [ "$EVENT_NAME" = pull_request ] || decide true true "Every $EVENT_NAME run includes macOS."
-          pr="$RUNNER_TEMP/changes-pr.json" files="$RUNNER_TEMP/changes-files.json"
+          # Only a PR into the default branch may skip; its push to that branch runs macOS.
+          [ -n "$DEFAULT_BRANCH" ] && [ "$BASE_REF" = "$DEFAULT_BRANCH" ] ||
+            decide true true "Failed closed: the PR targets $BASE_REF, not the default branch."
+          [ "$CHECKOUT" = success ] || decide true true "Failed closed: the merge commit could not be checked out."
+          pr="$RUNNER_TEMP/changes-pr.json"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr" || decide true true "Failed closed: the PR could not be read."
-          jq -e --arg head "$HEAD_SHA" --arg base "$BASE_REF" '.head.sha == $head and .base.ref == $base' "$pr" > /dev/null ||
-            decide true true "Failed closed: the PR head or base is no longer this run's."
+          jq -e --arg base "$BASE_REF" '.base.ref == $base' "$pr" > /dev/null ||
+            decide true true "Failed closed: the PR no longer targets this run's base."
           # Labels come from the API, so adding run-macos and re-running all jobs takes effect.
           ! jq -e 'any(.labels[]?; .name == "run-macos")' "$pr" > /dev/null || decide true true "The run-macos label is set."
-          # GitHub lists at most 3,000 files; a longer or incomplete list fails closed.
-          jq -e '.changed_files | type == "number" and . > 0 and . <= 3000' "$pr" > /dev/null ||
-            decide true true "Failed closed: the diff is empty or longer than GitHub lists."
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" > "$files" ||
-            decide true true "Failed closed: the changed files could not be listed."
-          jq -e --slurpfile pr "$pr" '(map(.[]) | length) == $pr[0].changed_files' "$files" > /dev/null ||
-            decide true true "Failed closed: the file list is incomplete."
-          [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.ref)"')" = "$HEAD_SHA $BASE_REF" ] ||
-            decide true true "Failed closed: the PR head or base moved while its files were listed."
-          # A rename counts both names. Names print as JSON strings with backticks escaped.
-          verdict="$(jq -r --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" '
-            [.[][] | .filename, (.previous_filename // empty)] | unique
-            | (map(select(type != "string" or (test($skippable) | not))) | length > 0) as $macos
-            | ($macos and any(.[]; type == "string" and test($budgeted))) as $budgets
+          # Classify what this run tests: the merge commit against its first parent, which must
+          # be on the default branch. A rename counts both names.
+          parents="$(git rev-list --parents -n 1 HEAD)" || decide true true "Failed closed: the merge commit could not be read."
+          read -r merge first head extra <<< "$parents"
+          [ "$merge" = "$GITHUB_SHA" ] && [ "$head" = "$HEAD_SHA" ] && [ -n "$first" ] && [ -z "$extra" ] ||
+            decide true true "Failed closed: HEAD is not the merge of this PR's head into its base."
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$first...$DEFAULT_BRANCH" --jq .status)" || status=unknown
+          case "$status" in identical | ahead) ;; *) decide true true "Failed closed: the merge commit's base is not on $DEFAULT_BRANCH." ;; esac
+          names="$RUNNER_TEMP/changes-names"
+          git diff -z --name-only --no-renames "$first" "$merge" > "$names" ||
+            decide true true "Failed closed: the merge commit's diff could not be listed."
+          # Names print as JSON strings with backticks escaped.
+          verdict="$(jq -Rsr --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" '
+            split("\u0000") | map(select(. != "")) | unique
+            | if length == 0 then error("empty diff") else . end
+            | any(.[]; test($skippable) | not) as $macos
+            | ($macos and any(.[]; test($budgeted))) as $budgets
             | "\($macos) \($budgets)",
-              (.[] | (if type == "string" and test($skippable) then "skippable " else "macOS     " end)
-                + (tojson | gsub("`"; "\\u0060")))
-          ' "$files")" || decide true true "Failed closed: the file list could not be classified."
+              (.[] | (if test($skippable) then "skippable " else "macOS     " end) + (tojson | gsub("`"; "\\u0060")))
+          ' "$names")" || decide true true "Failed closed: the diff is empty or could not be classified."
           read -r macos budgets <<< "${verdict%%$'\n'*}"
           case "$macos $budgets" in "true true" | "true false" | "false false") ;; *) decide true true "Failed closed: unexpected verdict." ;; esac
           [ "$macos" = true ] && reason="A changed file is outside the macOS skip list." || reason="Every changed file is on the macOS skip list."
