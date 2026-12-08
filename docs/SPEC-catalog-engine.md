@@ -550,8 +550,7 @@ The seven D2 fixtures run on the `ratio` wire, authored from the check's redacte
 
 - `wan3.0-video` and Prime both settle MP4: +3 (532 at `1c33eeb`: A 388, B 14, B-local 6, C 62, D 62 and E 0);
 - `wan3.0-video` settles MP4, and Prime's check does not run, settles nothing or returns a named container other than MP4: +2 (531: A 389, B 14, C 61, D 61);
-- `wan3.0-video` settles MP4 and Prime returns no `format`: +1 (530: A 388, B 14, C 61, D 61). Prime's only open fact is its container, because decision 2 qualifies on `wan3.0-video` in the same slice, so Prime's key moves from A to listed gap 2;
-- ~~otherwise: 0~~ Superseded: `wan3.0-video` has settled MP4. This outcome kept it in A even with no `format`, because uncorrelated recovery stays unqualified until its suite and journey pass on an admitted row, and that second hold beats listed gap 2.
+- `wan3.0-video` settles MP4 and Prime returns no `format`: +1 (530: A 388, B 14, C 61, D 61). Prime's only open fact is its container, because decision 2 qualifies on `wan3.0-video` in the same slice, so Prime's key moves from A to listed gap 2.
 
 The PR asserts each key's transition and reports the generated totals, and the generated totals decide.
 
