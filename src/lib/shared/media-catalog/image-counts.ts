@@ -2,7 +2,7 @@
 // "Request and composer"). Images = 1 keeps the single-image Save contract; 2 and above save as
 // an ordered set of independent images in delivery order. The page evidence for each entry sits
 // with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`,
-// `gpt-image-sets.fixture.ts`).
+// `gpt-image-sets.fixture.ts`, `seedream-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
 type CountKey = Extract<QueueKey<"text-to-image" | "reference-image-edit">, { provider: "poyo" }>;
@@ -11,6 +11,16 @@ export type ImageCount = {
 	readonly key: CountKey;
 	/** The documented maximum. The minimum and the default are 1. */
 	readonly max: number;
+	/**
+	 * A documented bound on references plus images together, where the page states one. It counts
+	 * the `image_urls` references only: "The total of `image_urls` plus `n`" (`seedream-4.md:26`).
+	 */
+	readonly total?: number;
+	/**
+	 * A refund the `n` text documents without a count binding to read it: "partial" where credits
+	 * are "partially refunded if the final number of generated images is smaller".
+	 */
+	readonly refund?: "partial";
 };
 
 const route = "POST /api/generate/submit" as const;
@@ -89,6 +99,48 @@ export const imageCounts: readonly ImageCount[] = [
 		key: { provider: "poyo" as const, model: "kling-4.0-image", route, operation },
 		max: 9,
 	})),
+	// `seedream-4.md:25–26`: "`n` supports `1-15`" and "The total of `image_urls` plus `n` must not
+	// exceed `15`". The text row sends no `image_urls`; the edit takes 1–10. `:189–191`: credits
+	// "are pre-deducted based on this count and partially refunded if the final number of
+	// generated images is smaller".
+	{
+		key: { provider: "poyo", model: "seedream-4", route, operation: "text-to-image" },
+		max: 15,
+		refund: "partial",
+	},
+	{
+		key: { provider: "poyo", model: "seedream-4-edit", route, operation: "reference-image-edit" },
+		max: 15,
+		total: 15,
+		refund: "partial",
+	},
+	// `seedream-4-5.md:314–317`: "Number of images to generate (1-6)", maximum 6. The catalog's
+	// 1–15 is question 8, so 7–15 stay unoffered.
+	{ key: { provider: "poyo", model: "seedream-4.5", route, operation: "text-to-image" }, max: 6 },
+	{
+		key: {
+			provider: "poyo",
+			model: "seedream-4.5-edit",
+			route,
+			operation: "reference-image-edit",
+		},
+		max: 6,
+	},
+	// `seedream-5-0-lite.md:317–320`: "Number of images to generate (1-15)". With up to 10
+	// references (`:7`), it states no combined rule.
+	{
+		key: { provider: "poyo", model: "seedream-5.0-lite", route, operation: "text-to-image" },
+		max: 15,
+	},
+	{
+		key: {
+			provider: "poyo",
+			model: "seedream-5.0-lite-edit",
+			route,
+			operation: "reference-image-edit",
+		},
+		max: 15,
+	},
 ];
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */

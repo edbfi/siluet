@@ -440,6 +440,43 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			}
 		});
 
+		test("Seedream 4, 4.5 and 5.0 Lite quote their fixed rate for one image and nothing above it (S5)", () => {
+			// Disputed: the catalog charges 5 per request and the model pages say "per generation",
+			// while the `n` text pre-deducts credits by the count. No total is invented above one.
+			const cases = [
+				["seedream-4", 15],
+				["seedream-4-edit:reference-image-edit", 15],
+				["seedream-4.5", 6],
+				["seedream-4.5-edit:reference-image-edit", 6],
+				["seedream-5.0-lite", 15],
+				["seedream-5.0-lite-edit:reference-image-edit", 15],
+			] as const;
+			for (const [rateKey, max] of cases) {
+				const target = row(rateKey);
+				expect([rateKey, target.price]).toEqual([rateKey, undefined]);
+				expect<unknown>([rateKey, quoteBundled(target, { n: 1 })]).toEqual([
+					rateKey,
+					knownBundled("5"),
+				]);
+				for (const n of [2, max])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("count-unpriced"),
+					]);
+				for (const n of [0, max + 1, 2.5])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("unsupported-input"),
+					]);
+				const expired = bundledAt + pricingMaxAgeMs;
+				expect<unknown>(quote(target, { n: 2 }, expired, bundledFeeds)).toEqual(
+					unknown("count-unpriced"),
+				);
+			}
+		});
+
 		test("references are charged once: n × cell + refs × perReference", () => {
 			const grok = priced("grok-imagine-image-2.0:reference-image-edit", {
 				dims: ["resolution", "quality"],

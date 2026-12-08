@@ -20,7 +20,7 @@ import {
 	toapisAccessNote,
 } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
-import { imagesField } from "../media-catalog/image-counts";
+import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type {
 	QueueField,
@@ -213,11 +213,13 @@ export function billedTierSentence(field: QueueField, options: Readonly<Record<s
 
 /**
  * Everything a derived Review shows and binds besides the request and its price. Given the
- * draft's options, it also states the billed tier and each omitted optional field's default.
+ * draft's options, it also states the billed tier and each omitted optional field's default; given
+ * its reference count, it names no set above a documented total of references and images.
  */
 export function derivedWording(
 	row: ReviewedRow,
 	options: Readonly<Record<string, unknown>> = {},
+	references = 0,
 ): DerivedWording {
 	const tier = row.fields
 		.map((field) => billedTierSentence(field, options))
@@ -232,7 +234,7 @@ export function derivedWording(
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
-	const images = setLines(row, options);
+	const images = setLines(row, options, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	if (images && row.price?.count)
 		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
@@ -364,6 +366,18 @@ function klingSize(options: Options, provider: string) {
 }
 
 /**
+ * `seedream-4.md:23–24`: `size` "maps to aspect ratio" and `resolution` is a tier, `1K`, `2K` or
+ * `4K`; `seedream-4-5.md` and `seedream-5-0-lite.md` "## Size": `size` is a tier preset or a ratio
+ * preset. None states the pixels of either (pinned in `seedream-sets.fixture.ts`).
+ */
+function seedreamSize(options: Options, provider: string) {
+	const size = String(options.size ?? "1:1");
+	if (options.resolution !== undefined)
+		return unstated(`${size} at the ${String(options.resolution)} tier`, provider);
+	return unstated(/^\dK$/.test(size) ? `the ${size} tier` : size, provider);
+}
+
+/**
  * Each image's documented size, apart from the tier it bills at, from the guides pinned beside
  * each row's set fixtures. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model picks a size of
  * about 2K", then each preset's pixels; `ideogram-v4-6-edit.md:58–61`: "`auto` (default) keeps the
@@ -398,6 +412,12 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"gpt-image-1.5": sizeTable({}),
 	"gpt-image-1.5-edit": sizeTable({}),
 	"kling-4.0-image": klingSize,
+	"seedream-4": seedreamSize,
+	"seedream-4-edit": seedreamSize,
+	"seedream-4.5": seedreamSize,
+	"seedream-4.5-edit": seedreamSize,
+	"seedream-5.0-lite": seedreamSize,
+	"seedream-5.0-lite-edit": seedreamSize,
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */
@@ -415,12 +435,19 @@ function sizeLine(row: ReviewedRow, options: Options, provider: string) {
  * its saved limit, at most N × its byte limit per Save attempt, and a short delivery with its
  * refund. Save retries a failed download, so the bound is per attempt, not per job.
  */
-function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
+function setLines(
+	row: ReviewedRow,
+	options: Readonly<Record<string, unknown>>,
+	references: number,
+) {
 	const n = options.n;
 	const field = imagesField(row);
 	// Outside the field's range the field shows its error, and Review names no set.
 	if (!field || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
 	if (field.max !== undefined && n > field.max) return;
+	// So does a count above a documented total of references and images (`seedream-4.md:26`).
+	const total = imageCountFor(row.key)?.total;
+	if (total !== undefined && references + n > total) return;
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
@@ -429,7 +456,9 @@ function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) 
 		`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded
 			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
-			: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,
+			: imageCountFor(row.key)?.refund === "partial"
+				? `${provider} may deliver fewer than ${n} images. It documents a partial refund when it generates fewer, but not the amount.`
+				: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,
 	];
 }
 

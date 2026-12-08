@@ -115,8 +115,9 @@ const seedream = (
 
 /**
  * seedream-4-edit `image_urls` (catalog and REST share schema `25ebbc68`): "The total of
- * image_urls plus n must not exceed 15". `image_urls` keeps `maxItems: 10`, so with Siluet's
- * pinned `n: 1` all 10 references are allowed. The rule replaces no construct: it adds the check.
+ * image_urls plus n must not exceed 15". `image_urls` keeps `maxItems: 10`, so one image allows
+ * all 10 references and 10 references allow at most 5 images; Review refuses more first
+ * (`image-counts.ts`). The rule replaces no construct: it adds the check.
  */
 const seedream4Total = "The total of image_urls plus n must not exceed 15.";
 const seedream4Edit = (source: "catalog" | "rest"): ReviewedRule => ({

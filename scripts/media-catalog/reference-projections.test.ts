@@ -40,12 +40,13 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// rows with the Kling series hash to `d02ebc16…` (projection-snapshot.test.ts). Ideogram 4.6's
 	// Images field and count bindings then changed both on purpose: `564ee45b…`. S2's six Images
 	// fields and count bindings changed them again: `ea9f6333…`. S4's six GPT Images fields
-	// changed them once more: `cada7388…`, and S3's Kling 4.0 Images and count bindings after that.
+	// changed them once more: `cada7388…`, S3's Kling 4.0 Images and count
+	// bindings after that (`3b240d6b…`), and S5's six Seedream Images fields again.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"3b240d6b1807970a2fc2b0a38e66940a70e163f3afb8aeaca24adefb8904148e",
+		"d40b1c95e8c3b5c833a9803466c0854c06577904817c48a4a76a236f57274fcf",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"083508ae1306733663cb89c0ce2eaefc1c6b69ff9a37fa40fc9dea93dd82794b",
+		"e128f265f2c8663dd256642b96adde6c0bc9eef6b98815385ea9eb4d4859db83",
 	);
 });
 

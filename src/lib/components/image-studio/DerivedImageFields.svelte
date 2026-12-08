@@ -28,7 +28,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "#lib/shared/media-catalog/custom-size.ts";
-import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
+import { imageCountFor, imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
@@ -236,6 +236,8 @@ const isListed = (field: QueueField) =>
 // as typed, so validation names the range. Ark clamps an out-of-range value on blur. The input
 // formats with fraction digits, so a typed decimal point stays and "2.5" is refused, not read as 25.
 const images = $derived(imagesField(row));
+// A documented total of references and images (`seedream-4.md:26`), which Review enforces.
+const imagesTotal = $derived(images && imageCountFor(row.key)?.total);
 function chooseImages(details: { value: string; valueAsNumber: number }) {
 	const { valueAsNumber: count, value } = details;
 	draft.options = {
@@ -514,7 +516,9 @@ function enter(field: QueueField, text: string) {
 						</p>
 					{:else}
 						<p class={requestHelp} id={`${id}-${field.wire}-help`}>
-							{field.min}–{field.max}. Two or more save together as one Gallery set.
+							{field.min}–{field.max}{imagesTotal
+								? `, and at most ${imagesTotal} references and images together`
+								: ""}. Two or more save together as one Gallery set.
 						</p>
 					{/if}
 				</NumberInput.Root>

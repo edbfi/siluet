@@ -690,12 +690,21 @@ function buildQueueRow(
 	const prompts = optional ? [undefined, "A".repeat(min)] : ["A".repeat(min)];
 	// With guides, each count again with none and with the most (an empty list is never sent).
 	const guideCounts = guides ? [...new Set([guides.min, guides.max])] : [0];
-	// With Images, each again at one image and at the most.
-	const sentCounts = images ? [images.min, images.max] : [count];
+	// With Images, each again at one image and at the most that many references allow: a documented
+	// total of `image_urls` and `n` (`seedream-4.md:26`) caps the count, and Review refuses any more.
+	// It counts the references only, never the guides.
+	const total = images
+		? imageCountFor({ provider: "poyo", model: row.model, operation })?.total
+		: undefined;
+	const most = (length: number) =>
+		images?.max === undefined || total === undefined
+			? images?.max
+			: Math.min(images.max, total - length);
+	const sentCounts = (length: number) => (images ? [images.min, most(length)] : [count]);
 	const invalid = () => {
 		for (const length of references ? [references.min, references.max] : [0])
 			for (const extra of guideCounts)
-				for (const n of sentCounts)
+				for (const n of sentCounts(length))
 					for (const text of prompts) {
 						const body = {
 							...(text !== undefined && { prompt: text }),

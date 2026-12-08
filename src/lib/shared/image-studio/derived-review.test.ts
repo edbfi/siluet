@@ -276,6 +276,57 @@ test("Kling 4.0's independent images state each tier's documented example, the 8
 	}
 });
 
+test("Seedream Images above 1 state the set without an estimate: a tier or ratio without pixels, and Seedream 4's partial refund (S5)", () => {
+	const route = "POST /api/generate/submit";
+	const of = (model: string, operation: "text-to-image" | "reference-image-edit") =>
+		queueRowFor({ provider: "poyo", model, route, operation }) as ImageQueueRow;
+	const rows = [
+		[of("seedream-4", "text-to-image"), 15, "1:1 at the 4K tier"],
+		[of("seedream-4-edit", "reference-image-edit"), 15, "1:1 at the 4K tier"],
+		[of("seedream-4.5", "text-to-image"), 6, "the 4K tier"],
+		[of("seedream-4.5-edit", "reference-image-edit"), 6, "the 4K tier"],
+		[of("seedream-5.0-lite", "text-to-image"), 15, "the 3K tier"],
+		[of("seedream-5.0-lite-edit", "reference-image-edit"), 15, "the 3K tier"],
+	] as const;
+	for (const [row, max, size] of rows) {
+		const options = Object.fromEntries(row.fields.map((field) => [field.wire, field.preselect]));
+		expect(derivedWording(row, { ...options, n: 1 }).images).toBeUndefined();
+		expect(derivedWording(row, { ...options, n: max + 1 }).images).toBeUndefined();
+		const wording = derivedWording(row, { ...options, n: max });
+		expect(wording.images).toEqual([
+			`${max} independent images, in delivery order. Gallery saves them as one set by position.`,
+			`Expected size of each image: ${size}. Poyo.ai does not document its pixels.`,
+			`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${max * 80} MiB for the set: ${max} × 80 MiB. Save may retry a failed download.`,
+			// `seedream-4.md:189–191`: "partially refunded if the final number of generated images is
+			// smaller". Seedream 4.5 and 5.0 Lite say only that credits "are pre-deducted".
+			row.key.model.startsWith("seedream-4.5") || row.key.model.startsWith("seedream-5")
+				? `Poyo.ai may deliver fewer than ${max} images. A refund for an image it does not deliver is not documented.`
+				: `Poyo.ai may deliver fewer than ${max} images. It documents a partial refund when it generates fewer, but not the amount.`,
+		]);
+		// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
+		expect(wording.priceNotes).toBeUndefined();
+	}
+	// `seedream-4.md:26`: the Seedream 4 edit's references and images share a total of 15, so with
+	// one reference 15 images fail Images and Review names no set; 14 pass. Other rows state none.
+	const options = Object.fromEntries(
+		rows[1][0].fields.map((field) => [field.wire, field.preselect]),
+	);
+	expect(derivedWording(rows[1][0], { ...options, n: 15 }, 1).images).toBeUndefined();
+	expect(derivedWording(rows[1][0], { ...options, n: 14 }, 1).images?.[0]).toStartWith(
+		"14 independent images",
+	);
+	expect(derivedWording(rows[5][0], { ...options, n: 15 }, 10).images?.[0]).toStartWith(
+		"15 independent images",
+	);
+	// A ratio names no tier on Seedream 4.5 and 5.0 Lite; Seedream 4 names both.
+	expect(derivedWording(rows[2][0], { size: "16:9", n: 2 }).images?.[1]).toBe(
+		"Expected size of each image: 16:9. Poyo.ai does not document its pixels.",
+	);
+	expect(derivedWording(rows[0][0], { size: "16:9", resolution: "2K", n: 2 }).images?.[1]).toBe(
+		"Expected size of each image: 16:9 at the 2K tier. Poyo.ai does not document its pixels.",
+	);
+});
+
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {
 	const size = (model: string) => {
 		const { input } = (openapi.models as Record<string, { input: string }>)[model];
