@@ -101,6 +101,19 @@ export class UnsupportedGalleryImage extends Error {
 	}
 }
 
+/** A complete image in a type Gallery never saves: GIF, HEIF or TIFF. */
+export class UnsupportedGalleryFormat extends UnsupportedGalleryImage {}
+
+/**
+ * The decoder warned on a complete file: another download of it decodes the same way. A set
+ * refuses the member; a single image keeps its retrieval outcome, so it carries no hold reason.
+ */
+export class DamagedGalleryImage extends Error {
+	constructor() {
+		super("The result is not a complete supported image.");
+	}
+}
+
 type RasterFormat = "png" | "jpeg" | "webp" | "gif" | "heif" | "tiff";
 
 // Restrict decoder selection to raster containers. A failed download can contain
@@ -150,9 +163,15 @@ export async function verifyImage(bytes: Buffer, profile: GalleryProfile = stand
 	decoder.on("warning", () => {
 		warned = true;
 	});
-	const { format, width, height, pages = 1 } = await decoder.metadata();
-	if (warned || format !== expected || width > verificationEdge || height > verificationEdge)
-		throw invalid();
+	// failOn rejects a decode the decoder warned on; the warning still classifies it.
+	const decoded = <T>(work: Promise<T>) =>
+		work.catch((error: unknown) => {
+			if (warned) throw new DamagedGalleryImage();
+			throw error;
+		});
+	const { format, width, height, pages = 1 } = await decoded(decoder.metadata());
+	if (warned) throw new DamagedGalleryImage();
+	if (format !== expected || width > verificationEdge || height > verificationEdge) throw invalid();
 	// The decoder must agree with a still WebP's image chunk.
 	if (raster.width !== undefined && (width !== raster.width || height !== raster.height))
 		throw invalid();
@@ -162,8 +181,8 @@ export async function verifyImage(bytes: Buffer, profile: GalleryProfile = stand
 		galleryFormat && width <= profile.edge && height <= profile.edge && width * height <= maxPixels;
 	// Read every pixel for decoder errors, keeping one byte a pixel of output whatever the
 	// image's bit depth and channels.
-	await decoder.extractChannel(0).raw({ depth: "uchar" }).toBuffer();
-	if (warned) throw invalid();
-	if (!saved) throw new UnsupportedGalleryImage();
+	await decoded(decoder.extractChannel(0).raw({ depth: "uchar" }).toBuffer());
+	if (warned) throw new DamagedGalleryImage();
+	if (!saved) throw galleryFormat ? new UnsupportedGalleryImage() : new UnsupportedGalleryFormat();
 	return { mime: galleryMime[expected], width, height };
 }

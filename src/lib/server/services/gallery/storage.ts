@@ -3,11 +3,31 @@ import { constants } from "node:fs";
 import { type FileHandle, lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { type SQL, sql } from "drizzle-orm";
-import { type SetPosition, setPositions } from "../../../shared/gallery/kling-image-set";
-import { deleteSetMembers, gallerySetStore, setMembers } from "../../db/gallery-set";
+import type { SetPosition, SetProfile, SetSave } from "../../../shared/gallery/image-set";
+import { isKlingSet } from "../../../shared/gallery/kling-image-set";
+import { namedProfile } from "../../../shared/gallery/limits";
+import {
+	deleteSetMembers,
+	fileKey,
+	gallerySetStore,
+	type SavedMember,
+	savedMembers,
+	setMembers,
+} from "../../db/gallery-set";
 import { currentCredential } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
-import { checkMember, imageSetAttempt, memberName, memberPaths, setFilename } from "./image-set";
+import {
+	checkMember,
+	type FileIdentity,
+	imageSetAttempt,
+	memberName,
+	memberPath,
+	memberStat,
+	type SetPublisher,
+	sameIdentity,
+	setFilename,
+	unlinkUnreferenced,
+} from "./image-set";
 import type { verifyImage } from "./verify-image";
 
 /** A publication either saved the result or lost its claim to Remove, a new key or restart. */
@@ -20,17 +40,36 @@ type Row = Omit<ImageInfo, "mime"> & {
 	duration: number | null;
 	file_identity: string | null;
 	set_attempt: string | null;
+	requested: number | null;
+	delivered: number | null;
+	profile: SetProfile | null;
 	job_id: string;
 	state: "saved" | "deleting" | "unavailable";
 	size: number;
 	digest: string;
 	saved_at: number;
+	/** The job's operation, read with Gallery's list and item rows. */
+	job_provider?: string | null;
+	job_model?: string | null;
+	job_operation?: string | null;
 };
 type Connection = Parameters<Parameters<Installation["use"]>[0]>[0];
 type Write = Parameters<Parameters<Connection["transaction"]>[0]>[0];
 const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 const filename = (id: string) => `gallery-${hash(id)}`;
 const rowQuery = (id: string) => sql`SELECT * FROM gallery_image WHERE job_id=${id}`;
+const withJob = sql`SELECT g.*, j.provider AS job_provider, j.model AS job_model,
+	j.operation AS job_operation FROM gallery_image g LEFT JOIN image_job j ON j.id=g.job_id`;
+const isSeries = (job: {
+	provider?: string | null;
+	model?: string | null;
+	operation?: string | null;
+}) =>
+	isKlingSet({
+		provider: job.provider ?? undefined,
+		model: job.model ?? undefined,
+		operation: job.operation ?? undefined,
+	});
 const scratchName = /^video-[a-f0-9-]{36}\.part$/;
 /** Log only the scratch file name; the next startup retries it. */
 export const unremovedScratch = (name: string) =>
@@ -72,9 +111,24 @@ async function syncDirectory(path: string) {
 // replaced key make this miss, so the attempt publishes nothing.
 async function fence(tx: Write, id: string, token: string) {
 	return Boolean(
-		await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_due=NULL, save_tries=0
+		await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_due=NULL, save_tries=0, save_outcome=NULL
 			WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential} RETURNING id`),
 	);
+}
+
+/**
+ * The per-process verified-state cache: for one committed revision, each saved member's file
+ * identity when it last verified. Keyed by the installation's connection, so a restart clears it.
+ */
+type Verified = { setAttempt: string; files: Map<SetPosition, FileIdentity> };
+const verifiedSets = new WeakMap<object, Map<string, Verified>>();
+function verifiedCache(installation: Installation) {
+	let cache = verifiedSets.get(installation.use);
+	if (!cache) {
+		cache = new Map();
+		verifiedSets.set(installation.use, cache);
+	}
+	return cache;
 }
 
 export function galleryStorage(installation: Installation) {
@@ -154,44 +208,90 @@ export function galleryStorage(installation: Installation) {
 		await markUnavailable(liveUpdate, row);
 		return null;
 	}
+	const verified = verifiedCache(installation);
+	const pathOf = (id: string, member: Pick<SavedMember, "writingAttempt" | "position">) =>
+		memberPath(directory, id, member);
+	/**
+	 * The verified entry for this exact revision. A read of another revision gets a detached entry,
+	 * so a delayed read of a retired revision never replaces its successor's.
+	 */
+	function verifiedEntry(id: string, setAttempt: string): Verified {
+		const current = verified.get(id);
+		return current?.setAttempt === setAttempt ? current : { setAttempt, files: new Map() };
+	}
+	/**
+	 * Serve one saved member of the committed revision. Every cached member is lstat-checked and
+	 * re-verified when its identity changed; the selected one verifies fully unless a HEAD finds
+	 * its cached identity unchanged. Any failure makes the whole set unavailable.
+	 */
 	async function checkedSet(
 		row: Row,
-		position: SetPosition,
+		position: SetPosition | undefined,
 		retain: boolean,
 		signal?: AbortSignal,
 	) {
-		const attempt = row.set_attempt;
-		if (!attempt) return null;
-		const members = await sets.members(row.job_id, attempt);
-		let selected: { mime: "image/png"; size: number; bytes: Buffer | null } | undefined;
+		const setAttempt = row.set_attempt;
+		if (!setAttempt || !row.profile) return null;
+		const limit = namedProfile(row.profile).bytes;
+		const saved = savedMembers(await sets.members(row.job_id, setAttempt));
+		const selected =
+			position === undefined ? saved[0] : saved.find((member) => member.position === position);
+		if (!selected) return null;
+		const entry = verifiedEntry(row.job_id, setAttempt);
 		const unchanged: (() => Promise<boolean>)[] = [];
-		// Check the non-selected file first so hashing it never retains two image buffers.
-		const order = position === 1 ? ([2, 1] as const) : setPositions;
-		for (const index of order) {
-			const member = members[index - 1];
-			if (member?.position !== index) break;
-			const file = await checkMember(
-				join(directory, memberName(row.job_id, attempt, index)),
-				member,
-				retain && index === position,
-				signal,
-			);
-			if (!file) break;
+		const fresh = new Map<SetPosition, FileIdentity>();
+		let bytes: Buffer | null = null;
+		let valid = true;
+		const lstatOnly = (path: string, identity: FileIdentity) => async () => {
+			const current = await memberStat(path);
+			return Boolean(current?.isFile() && sameIdentity(current, identity));
+		};
+		// Check the other cached members first, so hashing one never retains two image buffers.
+		const order = [...saved.filter((member) => member !== selected), selected];
+		for (const member of order) {
+			const isSelected = member === selected;
+			const cached = entry.files.get(member.position);
+			if (!isSelected && !cached) continue;
+			const path = pathOf(row.job_id, member);
+			if (cached && !(isSelected && retain)) {
+				const current = await memberStat(path);
+				if (current?.isFile() && sameIdentity(current, cached)) {
+					unchanged.push(lstatOnly(path, cached));
+					continue;
+				}
+			}
+			const file = await checkMember(path, member, limit, retain && isSelected, signal);
+			if (!file) {
+				valid = false;
+				break;
+			}
 			unchanged.push(file.unchanged);
-			if (index === position)
-				selected = { mime: member.mime, size: member.size, bytes: file.bytes };
+			fresh.set(member.position, file.identity);
+			if (isSelected) bytes = file.bytes;
 		}
-		if (selected) {
+		if (valid) {
 			for (const check of unchanged) {
 				if (await check()) continue;
-				selected = undefined;
+				valid = false;
 				break;
 			}
 		}
 		signal?.throwIfAborted();
-		if (!selected) await sets.unavailable(row.job_id, attempt);
+		// Evict and update only the revision this read checked.
+		if (!valid) {
+			if (verified.get(row.job_id)?.setAttempt === setAttempt) verified.delete(row.job_id);
+			await sets.unavailable(row.job_id, setAttempt);
+			return null;
+		}
 		// Remove or replacement may have committed while file I/O was outside the connection.
-		return selected && (await sets.available(row.job_id, attempt)) ? selected : null;
+		if (!(await sets.available(row.job_id, setAttempt))) return null;
+		// A newer revision published since the check above keeps its own entry; a concurrent read
+		// of this revision may have recorded its entry first, so merge into that one.
+		const current = verified.get(row.job_id) ?? entry;
+		if (current === entry) verified.set(row.job_id, entry);
+		if (current.setAttempt === setAttempt)
+			for (const [at, identity] of fresh) current.files.set(at, identity);
+		return { mime: selected.mime, size: selected.size, bytes };
 	}
 	async function filesPresent(paths: readonly string[], sizes: readonly number[]) {
 		for (const [index, path] of paths.entries()) {
@@ -208,16 +308,18 @@ export function galleryStorage(installation: Installation) {
 	async function entry(update: Update, row: Row) {
 		let available = row.state === "saved";
 		const members = row.set_attempt ? await sets.members(row.job_id, row.set_attempt) : undefined;
+		const saved = members && savedMembers(members);
 		if (available && row.mime === "video/mp4") {
 			const video = await checkedVideo(update, row);
 			available = Boolean(video);
 			await video?.handle.close();
 		} else if (available && row.set_attempt) {
 			available =
-				members?.length === 2 &&
+				members?.length === row.requested &&
+				!!saved?.length &&
 				(await filesPresent(
-					memberPaths(directory, row.job_id, row.set_attempt),
-					members.map(({ size }) => size),
+					saved.map((member) => pathOf(row.job_id, member)),
+					saved.map(({ size }) => size),
 				));
 			if (!available)
 				await update(sql`UPDATE gallery_image SET state='unavailable'
@@ -241,15 +343,32 @@ export function galleryStorage(installation: Installation) {
 			height: row.height,
 			/** The saved file's bytes, which an image download reserves in the tab. */
 			size: row.size,
-			...(members && {
-				members: members.map(({ position, mime, width, height, size }) => ({
-					position,
-					mime,
-					width,
-					height,
-					size,
-				})),
-			}),
+			...(members &&
+				saved && {
+					/** The Kling series, which keeps its shipped panel wording. */
+					series: isSeries({
+						provider: row.job_provider,
+						model: row.job_model,
+						operation: row.job_operation,
+					}),
+					set: {
+						requested: row.requested ?? members.length,
+						delivered: row.delivered ?? saved.length,
+						saved: saved.length,
+					},
+					members: members.map((member) =>
+						member.state === "saved"
+							? {
+									position: member.position,
+									state: member.state,
+									mime: member.mime,
+									width: member.width,
+									height: member.height,
+									size: member.size,
+								}
+							: { position: member.position, state: member.state, reason: member.reason },
+					),
+				}),
 			available,
 		};
 	}
@@ -269,9 +388,10 @@ export function galleryStorage(installation: Installation) {
 	}
 	async function finishRemoval(tx: Write, row: Row) {
 		const id = row.job_id;
+		verified.delete(id);
 		if (row.set_attempt) {
-			for (const path of memberPaths(directory, id, row.set_attempt))
-				await rm(path, { force: true });
+			for (const member of savedMembers(await setMembers(tx, id, row.set_attempt)))
+				await rm(pathOf(id, member), { force: true });
 			await deleteSetMembers(tx, id);
 		} else {
 			await rm(pathFor(id), { force: true });
@@ -280,7 +400,106 @@ export function galleryStorage(installation: Installation) {
 		await tx.run(sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='deleting'`);
 	}
 
+	/**
+	 * Fence, decide against the committed row, write, then retire the replaced revision's files
+	 * after commit. Each unlink first checks the committed revision does not reference the file.
+	 */
+	function setPublisher(
+		id: string,
+		token: string,
+		decide: (previous: Row | undefined) => "write" | "kept" | "fenced",
+	): SetPublisher {
+		return async (write, set, seeds) => {
+			let retired: SavedMember[] = [];
+			let wrote = false;
+			const result = await locked<Publication>(async (tx) => {
+				if (!(await fence(tx, id, token))) return "fenced";
+				const previous = await tx.get<Row>(rowQuery(id));
+				const decision = decide(previous);
+				if (decision !== "write") return decision === "kept" ? "saved" : "fenced";
+				if (previous?.set_attempt)
+					retired = savedMembers(await setMembers(tx, id, previous.set_attempt));
+				await write(tx);
+				wrote = true;
+				return "saved";
+			}).catch(async (error): Promise<Publication> => {
+				// A lost commit reply can still publish the exact replacement and retire its predecessor.
+				if (await sets.published(id, token).catch(() => false)) {
+					wrote = true;
+					return "saved";
+				}
+				throw error;
+			});
+			if (wrote) {
+				const previous = verified.get(id);
+				const entry: Verified = { setAttempt: token, files: new Map(seeds) };
+				// A carried member keeps its file, so its verified identity carries too.
+				for (const member of savedMembers(set.members)) {
+					const known = previous?.files.get(member.position);
+					const before = retired.find((old) => old.position === member.position);
+					if (
+						known &&
+						!entry.files.has(member.position) &&
+						before?.writingAttempt === member.writingAttempt
+					)
+						entry.files.set(member.position, known);
+				}
+				verified.set(id, entry);
+				const kept = new Set(
+					savedMembers(set.members).map((member) =>
+						fileKey(member.writingAttempt, member.position),
+					),
+				);
+				await unlinkUnreferenced(
+					installation,
+					id,
+					retired.filter((member) => !kept.has(fileKey(member.writingAttempt, member.position))),
+				);
+			}
+			return result;
+		};
+	}
+
 	return {
+		/** The members a committed revision lists. */
+		setMembers: sets.members,
+		/** The committed set revision, if the job has a saved set. */
+		setHeader: sets.header,
+		/**
+		 * The saved members of the job's unavailable set whose final files still pass their size and
+		 * SHA-256 check, each checked within `slot`. Download again carries them forward. Only a
+		 * missing or mismatched file is left out; any other check error, or a file replaced after
+		 * its hash, rejects, so the try publishes nothing and retires no predecessor file it could
+		 * not check.
+		 */
+		async intactMembers(
+			id: string,
+			contract: SetSave,
+			signal: AbortSignal,
+			slot: <T>(work: () => Promise<T>) => Promise<T>,
+		) {
+			const row = await use((db) =>
+				db.get<Row>(sql`SELECT * FROM gallery_image
+					WHERE job_id=${id} AND state='unavailable' AND set_attempt IS NOT NULL`),
+			);
+			if (!row?.set_attempt || row.profile !== contract.profile) return [];
+			const limit = namedProfile(contract.profile).bytes;
+			const intact: SavedMember[] = [];
+			for (const member of savedMembers(await sets.members(id, row.set_attempt))) {
+				if (member.position > contract.count || !contract.mimes.includes(member.mime)) continue;
+				const path = pathOf(id, member);
+				const unchanged = await slot(async () => {
+					const file = await checkMember(path, member, limit, false, signal);
+					signal.throwIfAborted();
+					if (!file) return false;
+					if (!(await file.unchanged()))
+						throw new Error("The saved image set changed during verification.");
+					return true;
+				});
+				if (unchanged) intact.push(member);
+			}
+			return intact;
+		},
 		async recover() {
 			await locked(async (tx) => {
 				const rows = await tx.all<Row>(sql`SELECT * FROM gallery_image`);
@@ -288,8 +507,9 @@ export function galleryStorage(installation: Installation) {
 				for (const row of rows) {
 					if (row.state === "deleting") await finishRemoval(tx, row);
 					else if (row.set_attempt) {
-						for (const { position } of await setMembers(tx, row.job_id, row.set_attempt))
-							published.add(memberName(row.job_id, row.set_attempt, position));
+						// Each member's file keeps the name of the try that wrote it.
+						for (const member of savedMembers(await setMembers(tx, row.job_id, row.set_attempt)))
+							published.add(memberName(row.job_id, member.writingAttempt, member.position));
 					} else if ((await entry((statement) => tx.get(statement), row)).available)
 						published.add(filename(row.job_id));
 				}
@@ -313,45 +533,55 @@ export function galleryStorage(installation: Installation) {
 		scratchPath: (token: string) => join(directory, `video-${token}.part`),
 		async list() {
 			const rows = await use((db) =>
-				db.all<Row>(
-					sql`SELECT * FROM gallery_image WHERE state != 'deleting' ORDER BY saved_at DESC, job_id`,
-				),
+				db.all<Row>(sql`${withJob} WHERE g.state != 'deleting' ORDER BY g.saved_at DESC, g.job_id`),
 			);
 			const entries = [];
 			for (const row of rows) entries.push(await entry(liveUpdate, row));
 			return entries;
 		},
 		async get(id: string) {
-			const row = await use((db) => db.get<Row>(rowQuery(id)));
+			const row = await use((db) => db.get<Row>(sql`${withJob} WHERE g.job_id=${id}`));
 			return row && row.state !== "deleting" ? entry(liveUpdate, row) : null;
 		},
-		imageSetAttempt(id: string, token: string) {
+		/** Whether a job is the Kling series, whose downloads keep their panel names. */
+		async series(id: string) {
+			const job = await use((db) =>
+				db.get<{ provider: string; model: string; operation: string | null }>(
+					sql`SELECT provider, model, operation FROM image_job WHERE id=${id}`,
+				),
+			);
+			return Boolean(job && isSeries(job));
+		},
+		/** Automatic Save: publish under the claim's fence, never over a saved item. */
+		imageSetAttempt(id: string, token: string, contract: SetSave) {
 			return imageSetAttempt(
 				installation,
 				id,
 				token,
-				async (write) => {
-					let retired: string | null = null;
-					const result = await locked<Publication>(async (tx) => {
-						if (!(await fence(tx, id, token))) return "fenced";
-						const previous = await tx.get<Row>(rowQuery(id));
-						if (previous?.state === "deleting") return "fenced";
-						if (previous?.state === "saved") return "saved";
-						retired = previous?.set_attempt ?? null;
-						await write(tx);
-						return "saved";
-					}).catch(async (error): Promise<Publication> => {
-						// A lost commit reply can still publish the exact replacement and retire its predecessor.
-						if (await sets.published(id, token).catch(() => false)) return "saved";
-						throw error;
-					});
-					if (retired && retired !== token) {
-						for (const path of memberPaths(directory, id, retired))
-							await rm(path, { force: true }).catch(() => {});
-					}
-					return result;
-				},
+				contract,
+				setPublisher(id, token, (previous) => {
+					if (previous?.state === "deleting") return "fenced";
+					if (previous?.state === "saved") return "kept";
+					return "write";
+				}),
 				() => syncDirectory(directory),
+			);
+		},
+		/**
+		 * Retry missing positions: publish a new revision only while `revision` is still the
+		 * committed one, carrying its saved members forward unchanged.
+		 */
+		missingAttempt(id: string, token: string, contract: SetSave, revision: string) {
+			return imageSetAttempt(
+				installation,
+				id,
+				token,
+				contract,
+				setPublisher(id, token, (previous) =>
+					previous?.state === "saved" && previous.set_attempt === revision ? "write" : "fenced",
+				),
+				() => syncDirectory(directory),
+				true,
 			);
 		},
 		publish(id: string, token: string, bytes: Buffer, info: ImageInfo) {
@@ -420,14 +650,14 @@ export function galleryStorage(installation: Installation) {
 		async read(id: string, signal?: AbortSignal, position?: SetPosition) {
 			const row = await imageRow(id);
 			if (row?.set_attempt) {
-				const result = await checkedSet(row, position ?? 1, true, signal);
+				const result = await checkedSet(row, position, true, signal);
 				return result?.bytes ? { mime: result.mime, bytes: result.bytes } : null;
 			}
 			if (position !== undefined) return null;
 			const bytes = row && (await checkedImage(row, signal));
 			return row && bytes ? { mime: row.mime as ImageInfo["mime"], bytes } : null;
 		},
-		/** A saved image's type and size. For an image set, verify both members without retaining bytes. */
+		/** A saved image's type and size. For an image set, check the member without retaining bytes. */
 		async headImage(
 			id: string,
 			withReadSlot: (work: () => ReturnType<typeof checkedSet>) => ReturnType<typeof checkedSet>,
@@ -437,7 +667,7 @@ export function galleryStorage(installation: Installation) {
 			const row = await imageRow(id);
 			if (!row) return null;
 			if (row.set_attempt) {
-				const result = await withReadSlot(() => checkedSet(row, position ?? 1, false, signal));
+				const result = await withReadSlot(() => checkedSet(row, position, false, signal));
 				return result && { mime: result.mime, size: result.size };
 			}
 			if (position !== undefined) return null;
@@ -452,6 +682,7 @@ export function galleryStorage(installation: Installation) {
 			return null;
 		},
 		async remove(id: string) {
+			verified.delete(id);
 			// Commit deletion intent before unlink. Recovery completes either remaining step.
 			// The hold keeps automatic Save from restoring the item; it fences any active attempt.
 			await locked(async (tx) => {

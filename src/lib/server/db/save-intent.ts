@@ -22,6 +22,16 @@ const claimable = (
 	AND image_job.save_due<=${now} AND image_job.save_hold IS NULL AND image_job.save_attempt IS NULL
 	AND ${noGalleryItemSql}`;
 
+/**
+ * Retry missing positions may run: a completed, readable job with nothing pending for automatic
+ * Save and a saved set with an unavailable member.
+ */
+const missingClaimable = (id: string, now: number) => sql`id=${id} AND ${retryableSql(now)}
+	AND ${currentCredential} AND save_attempt IS NULL AND save_hold IS NULL AND save_due IS NULL
+	AND EXISTS (SELECT 1 FROM gallery_image g JOIN gallery_member m
+		ON m.job_id=g.job_id AND m.set_attempt=g.set_attempt
+		WHERE g.job_id=image_job.id AND g.state='saved' AND m.state='unavailable')`;
+
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
 export function saveIntentStore({ use }: Installation) {
 	/**
@@ -65,15 +75,45 @@ export function saveIntentStore({ use }: Installation) {
 					WHERE id=${id} AND ${claimable(now)} RETURNING *`),
 			);
 		},
+		/**
+		 * A set whose links expired while it waited out a backoff or a read pause: claim it now to
+		 * publish the members it kept, whatever its due time.
+		 */
+		claimExpired(id: string, token: string, now: number) {
+			return use((db) =>
+				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}
+					WHERE id=${id} AND state='completed' AND save_due IS NOT NULL AND save_hold IS NULL
+					AND save_attempt IS NULL AND expires_at IS NOT NULL AND expires_at<=${now}
+					AND ${noGalleryItemSql} RETURNING *`),
+			);
+		},
 		/** Try again at `until` with `tries` failures counted. */
 		defer(id: string, token: string, until: number, tries: number) {
 			return settle(id, token, sql`save_due=MAX(save_due,${until}), save_tries=${tries}`);
 		},
-		hold(id: string, token: string, reason: SaveHold, tries?: number) {
+		/** `outcome` records a set that saved no member: its counts and each position. */
+		hold(id: string, token: string, reason: SaveHold, tries?: number, outcome?: string) {
 			return settle(
 				id,
 				token,
-				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries)`,
+				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries),
+					save_outcome=${outcome ?? null}`,
+			);
+		},
+		/**
+		 * Retry missing positions: claim a completed job whose set is saved and whose automatic
+		 * Save has nothing pending. Its failures never count a try.
+		 */
+		claimMissing(id: string, token: string, now: number) {
+			return use((db) =>
+				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}
+					WHERE ${missingClaimable(id, now)} RETURNING *`),
+			);
+		},
+		/** Whether Retry missing positions could claim the job now. */
+		async missingRetryable(id: string, now: number) {
+			return Boolean(
+				await use((db) => db.get(sql`SELECT 1 FROM image_job WHERE ${missingClaimable(id, now)}`)),
 			);
 		},
 		/**
@@ -100,19 +140,25 @@ export function saveIntentStore({ use }: Installation) {
 		/**
 		 * Startup: every claim left behind belongs to a process that stopped without releasing it,
 		 * so its save counts one try, as a failed download does (D9). A clean shutdown released its
-		 * claims and counts nothing. A held claim (Remove, or a refused file) only loses its claim.
+		 * claims and counts nothing. A held claim (Remove, or a refused file) only loses its claim, as
+		 * does a Retry missing positions claim: automatic Save never claims a job with a saved item,
+		 * and always holds a due time while it runs. A due-less claim on a job with a set manifest is
+		 * that manual retry even after a Gallery read marked the set unavailable.
 		 */
 		recoverCrashed(now: number, backoff: readonly [number, number] = saveBackoff) {
 			const tries = sql`MIN(save_tries+1,${saveTryLimit})`;
 			return use((db) =>
 				db.transaction(
 					async (tx) => {
-						await tx.run(sql`UPDATE image_job SET save_attempt=NULL, save_tries=${tries},
+						// A set outcome a previous try recorded no longer describes this job.
+						await tx.run(sql`UPDATE image_job SET save_attempt=NULL, save_tries=${tries}, save_outcome=NULL,
 							save_hold=CASE WHEN ${tries}>=${saveTryLimit} THEN 'failed' ELSE NULL END,
 							save_due=CASE WHEN ${tries}>=${saveTryLimit} THEN NULL
 								ELSE MAX(COALESCE(save_due,0),
 									${now}+CASE ${tries} WHEN 1 THEN ${backoff[0]} ELSE ${backoff[1]} END) END
-							WHERE save_attempt IS NOT NULL AND save_hold IS NULL`);
+							WHERE save_attempt IS NOT NULL AND save_hold IS NULL AND ${noGalleryItemSql}
+								AND NOT (save_due IS NULL AND EXISTS (SELECT 1 FROM gallery_image g
+									WHERE g.job_id=image_job.id AND g.set_attempt IS NOT NULL))`);
 						await tx.run(
 							sql`UPDATE image_job SET save_attempt=NULL WHERE save_attempt IS NOT NULL`,
 						);
@@ -155,7 +201,8 @@ export function saveIntentStore({ use }: Installation) {
 							await tx.run(
 								sql`DELETE FROM gallery_image WHERE job_id=${id} AND state='unavailable' AND set_attempt IS NULL`,
 							);
-						const armed = await tx.get(sql`UPDATE image_job SET save_hold=NULL, save_tries=0,
+						const armed =
+							await tx.get(sql`UPDATE image_job SET save_hold=NULL, save_tries=0, save_outcome=NULL,
 							save_due=MAX(${now},COALESCE(next_read_at,0))
 							WHERE ${eligible} AND ${noGalleryItemSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})

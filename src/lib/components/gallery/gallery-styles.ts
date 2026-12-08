@@ -64,3 +64,23 @@ export const download = {
 	status: css({ margin: 0, color: "muted", fontSize: "0.9rem", _empty: { position: "absolute" } }),
 	failed: css({ margin: 0, color: "danger", fontSize: "0.9rem" }),
 };
+/** A set's positions in order: saved ones link to their member, gaps state their reason. */
+export const positions = {
+	list: css({
+		display: "flex",
+		flexWrap: "wrap",
+		gap: "0.4rem 0.9rem",
+		listStyle: "none",
+		padding: 0,
+		margin: 0,
+		fontVariantNumeric: "tabular-nums",
+	}),
+	current: css({ fontWeight: "600", color: "ink" }),
+	gap: css({ color: "muted", fontSize: "0.9rem" }),
+};
+/** "N images" or "k of N" on a set's tile. */
+export const badge = css({
+	color: "muted",
+	fontSize: "0.9rem",
+	fontVariantNumeric: "tabular-nums",
+});

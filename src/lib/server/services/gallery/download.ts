@@ -85,10 +85,26 @@ async function readUndeclared(reader: ByteReader, limit: number) {
 
 export class DeliveryUnavailable extends Error {}
 
+/**
+ * The provider's link failed the URL and address policy before any request: not HTTPS, or not a
+ * public host or address. A later hop that fails it is an ordinary transfer failure.
+ */
+export class DeliveryPolicyError extends Error {
+	constructor() {
+		super("Could not retrieve the image.");
+	}
+}
+
 export async function mediaResponse(source: string, transport: Transport, signal: AbortSignal) {
-	let url = new URL(source);
+	let url: URL;
+	try {
+		url = new URL(source);
+	} catch {
+		throw new DeliveryPolicyError();
+	}
 	for (let redirects = 0; redirects <= 5; redirects++) {
-		if (url.protocol !== "https:" || !parseReferenceUrl(url.href)) throw invalid();
+		const refuse = () => (redirects === 0 ? new DeliveryPolicyError() : invalid());
+		if (url.protocol !== "https:" || !parseReferenceUrl(url.href)) throw refuse();
 		const hostname = url.hostname.replace(/^\[|\]$/g, "");
 		const address = isIP(hostname)
 			? hostname
@@ -97,7 +113,7 @@ export async function mediaResponse(source: string, transport: Transport, signal
 				});
 		const family = isIP(address);
 		const literal = family === 6 ? `[${address}]` : address;
-		if (!family || !parseReferenceUrl(`https://${literal}/`)) throw invalid();
+		if (!family || !parseReferenceUrl(`https://${literal}/`)) throw refuse();
 		signal.throwIfAborted();
 		// Bun dials the numeric URL and uses serverName for SNI and certificate checks.
 		// https://bun.com/docs/runtime/networking/fetch#connecting-to-a-specific-address

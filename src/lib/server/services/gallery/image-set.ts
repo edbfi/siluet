@@ -3,91 +3,239 @@ import { constants } from "node:fs";
 import { lstat, open, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
-	klingSetSave,
+	isSetPosition,
+	type MemberOutcome,
+	type SetMime,
 	type SetPosition,
-	setPositions,
-} from "../../../shared/gallery/kling-image-set";
-import { standardProfile } from "../../../shared/gallery/limits";
-import { type GalleryMember, gallerySetStore, insertSet } from "../../db/gallery-set";
-import type { Installation } from "../../db/installation";
-import { UnsupportedGalleryImage } from "./verify-image";
+	type SetSave,
+} from "../../../shared/gallery/image-set";
+import { namedProfile } from "../../../shared/gallery/limits";
+import {
+	fileKey,
+	gallerySetStore,
+	type SavedMember,
+	type SetManifest,
+	type SetMember,
+	writeRevision,
+} from "../../db/gallery-set";
+import type { Installation, InstallationTransaction } from "../../db/installation";
+import { UnsupportedGalleryFormat, UnsupportedGalleryImage } from "./verify-image";
 
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
 const token = new RegExp(`^${uuid}$`);
-export const setFilename = new RegExp(`^gallery-set-[a-f0-9]{64}-${uuid}-[12](\\.part)?$`);
+export const setFilename = new RegExp(
+	`^gallery-set-[a-f0-9]{64}-${uuid}-([1-9]|1[0-5])(\\.part)?$`,
+);
 
-export function memberName(id: string, attempt: string, position: SetPosition) {
-	if (!token.test(attempt) || (position !== 1 && position !== 2))
+/** A member file's name: the job, the try that wrote it and its position. */
+export function memberName(id: string, writingAttempt: string, position: SetPosition) {
+	if (!token.test(writingAttempt) || !isSetPosition(position))
 		throw new Error("Invalid image set filename.");
 	const hash = createHash("sha256").update(id).digest("hex");
-	return `gallery-set-${hash}-${attempt}-${position}`;
+	return `gallery-set-${hash}-${writingAttempt}-${position}`;
 }
 
-export const memberPaths = (directory: string, id: string, attempt: string) =>
-	setPositions.map((position) => join(directory, memberName(id, attempt, position)));
+export const memberPath = (
+	directory: string,
+	id: string,
+	member: Pick<SavedMember, "writingAttempt" | "position">,
+) => join(directory, memberName(id, member.writingAttempt, member.position));
 
-/** Each attempt owns unique names, including after a rename or an ambiguous commit. */
+/** A verified member staged privately by a try; between tries, retention keeps it. */
+export type StagedMember = SavedMember & { staged: string };
+
+/**
+ * The publisher fences and runs `write`, which renames this try's files into place, records each
+ * one's identity in `seeds` and writes the manifest.
+ */
+export type SetPublisher = (
+	write: (tx: InstallationTransaction) => Promise<void>,
+	set: SetManifest,
+	seeds: ReadonlyMap<SetPosition, FileIdentity>,
+) => Promise<"saved" | "fenced">;
+
+/** Unlink final member files the committed revision does not reference. */
+export async function unlinkUnreferenced(
+	installation: Installation,
+	id: string,
+	files: readonly Pick<SavedMember, "writingAttempt" | "position">[],
+) {
+	if (!files.length) return;
+	// With unavailable storage, leave final files for startup's indexed sweep.
+	const referenced = await gallerySetStore(installation)
+		.referencedFiles(id)
+		.catch(() => null);
+	if (!referenced) return;
+	for (const file of files)
+		if (!referenced.has(fileKey(file.writingAttempt, file.position)))
+			await rm(memberPath(installation.directory, id, file), { force: true }).catch(() => {});
+}
+
+/**
+ * One try at a set. Each staged member keeps the name of the try that wrote it, including after
+ * retention hands it to a later try, a rename or an ambiguous commit.
+ */
 export function imageSetAttempt(
 	installation: Installation,
 	id: string,
 	attempt: string,
-	publish: (
-		write: (tx: Parameters<typeof insertSet>[0]) => Promise<void>,
-	) => Promise<"saved" | "fenced">,
+	contract: SetSave,
+	publish: SetPublisher,
 	sync: () => Promise<void>,
+	/** Retry missing positions keeps the committed set's saved time. */
+	keepSavedAt = false,
 ) {
-	const paths = memberPaths(installation.directory, id, attempt);
-	const staged = paths.map((path) => `${path}.part`);
-	const members: Partial<Record<SetPosition, GalleryMember>> = {};
-	const store = gallerySetStore(installation);
+	const { directory } = installation;
+	const profile = namedProfile(contract.profile);
+	const members = new Map<SetPosition, SetMember>();
+	/** Staged files this try owns: its own and any retention handed it. */
+	const owned = new Map<SetPosition, StagedMember>();
+	/** Final files this try renamed into place. */
+	const renamed: StagedMember[] = [];
+	const position = (value: number) => {
+		if (!isSetPosition(value) || value > contract.count)
+			throw new Error("Invalid image set position.");
+		return value;
+	};
 	return {
+		/** Write a verified member privately; a member outside the contract is refused. */
 		async stage(
-			position: SetPosition,
+			at: SetPosition,
 			bytes: Buffer,
 			info: { mime: string; width: number; height: number },
 		) {
-			const { mime, width, height } = info;
-			if (
-				mime !== klingSetSave.mime ||
-				width !== klingSetSave.width ||
-				height !== klingSetSave.height
-			)
+			position(at);
+			const { width, height } = info;
+			const mime = info.mime as SetMime;
+			const pixels = mime === "image/png" ? profile.pngPixels : profile.pixels;
+			if (!contract.mimes.includes(mime)) throw new UnsupportedGalleryFormat();
+			if (width > profile.edge || height > profile.edge || width * height > pixels)
 				throw new UnsupportedGalleryImage();
-			if (!bytes.length || bytes.length > standardProfile.bytes)
+			if (!bytes.length || bytes.length > profile.bytes)
 				throw new Error("Invalid image set member length.");
-			const file = await open(staged[position - 1], "wx", 0o600);
+			const staged = `${join(directory, memberName(id, attempt, at))}.part`;
+			const file = await open(staged, "wx", 0o600);
 			try {
-				await file.writeFile(bytes);
-				await file.sync();
-			} finally {
-				await file.close();
+				try {
+					await file.writeFile(bytes);
+					await file.sync();
+				} finally {
+					await file.close();
+				}
+			} catch (error) {
+				// A partial write (ENOSPC) is not this try's yet, so cleanup would not find it.
+				await rm(staged, { force: true }).catch(() => {});
+				throw error;
 			}
-			members[position] = {
-				position,
+			const member: StagedMember = {
+				position: at,
+				state: "saved",
+				writingAttempt: attempt,
 				mime,
 				width,
 				height,
 				size: bytes.length,
 				digest: createHash("sha256").update(bytes).digest("hex"),
+				staged,
 			};
+			owned.set(at, member);
+			members.set(at, member);
+			return member;
 		},
-		async publish() {
-			const { 1: first, 2: second } = members;
-			if (!first || !second) throw new Error("Image set is incomplete.");
-			return publish(async (tx) => {
-				for (const position of setPositions)
-					await rename(staged[position - 1], paths[position - 1]);
-				await sync();
-				await insertSet(tx, id, attempt, first, second);
-			});
+		/** A member an earlier try verified and retention kept; the caller re-checked it. */
+		adopt(member: StagedMember) {
+			owned.set(position(member.position), member);
+			members.set(member.position, member);
 		},
+		/** A committed member Retry missing positions carries forward unchanged. */
+		carry(member: SavedMember) {
+			members.set(position(member.position), member);
+		},
+		/** Record a position's final outcome other than saved. */
+		settle(outcome: Exclude<MemberOutcome, { state: "saved" }>) {
+			members.set(position(outcome.position), outcome);
+		},
+		has: (at: SetPosition) => members.has(at),
+		/** Every final outcome other than saved, so far. */
+		gaps: () =>
+			[...members.values()].filter(
+				(entry): entry is Exclude<SetMember, SavedMember> => entry.state !== "saved",
+			),
+		saved: () => [...members.values()].filter((entry) => entry.state === "saved").length,
+		/** Hand the staged members to retention; cleanup then leaves them. */
+		release(keep: readonly StagedMember[]) {
+			for (const member of keep) owned.delete(member.position);
+		},
+		staged: () => [...owned.values()],
+		/**
+		 * Publish one revision once every position has a final outcome. `proceed` runs after the
+		 * renames and the manifest write, just before commit; a throw rolls the publication back.
+		 */
+		async publish(delivered: number, proceed?: () => void) {
+			const listed: SetMember[] = [];
+			for (let at = 1; at <= contract.count; at++) {
+				const entry = members.get(at);
+				if (!entry) throw new Error("Image set is incomplete.");
+				listed.push(
+					entry.state === "saved"
+						? {
+								position: entry.position,
+								state: "saved",
+								writingAttempt: entry.writingAttempt,
+								mime: entry.mime,
+								width: entry.width,
+								height: entry.height,
+								size: entry.size,
+								digest: entry.digest,
+							}
+						: entry,
+				);
+			}
+			const set: SetManifest = {
+				setAttempt: attempt,
+				requested: contract.count,
+				delivered,
+				profile: contract.profile,
+				members: listed,
+			};
+			const seeds = new Map<SetPosition, FileIdentity>();
+			return publish(
+				async (tx) => {
+					for (const member of owned.values()) {
+						const path = memberPath(directory, id, member);
+						await rename(member.staged, path);
+						renamed.push(member);
+						const stat = await lstat(path, { bigint: true });
+						seeds.set(member.position, {
+							dev: stat.dev,
+							ino: stat.ino,
+							size: stat.size,
+							ctimeNs: stat.ctimeNs,
+						});
+					}
+					await sync();
+					await writeRevision(tx, id, set, keepSavedAt);
+					proceed?.();
+				},
+				set,
+				seeds,
+			);
+		},
+		/** Remove this try's staged files and any final file no committed revision references. */
 		async cleanup() {
-			// With unavailable storage, leave final files for startup's indexed sweep.
-			const published = await store.published(id, attempt).catch(() => true);
-			for (const path of published ? staged : [...staged, ...paths])
-				await rm(path, { force: true }).catch(() => {});
+			for (const member of owned.values()) await rm(member.staged, { force: true }).catch(() => {});
+			await unlinkUnreferenced(installation, id, renamed);
 		},
 	};
+}
+
+/** Size and SHA-256 of a staged file, read in fixed chunks without retaining it. */
+export async function stagedIntact(member: StagedMember, maxBytes: number, signal?: AbortSignal) {
+	const result = await checkMember(member.staged, member, maxBytes, false, signal).catch(
+		() => null,
+	);
+	signal?.throwIfAborted();
+	return Boolean(result && (await result.unchanged().catch(() => false)));
 }
 
 function invalidMemberPath(error: unknown) {
@@ -98,7 +246,7 @@ function invalidMemberPath(error: unknown) {
 	);
 }
 
-async function memberStat(path: string) {
+export async function memberStat(path: string) {
 	try {
 		return await lstat(path, { bigint: true });
 	} catch (error) {
@@ -107,15 +255,21 @@ async function memberStat(path: string) {
 	}
 }
 
+/** A file's identity, as the read cache records it. */
+export type FileIdentity = { dev: bigint; ino: bigint; size: bigint; ctimeNs: bigint };
+export const sameIdentity = (a: FileIdentity, b: FileIdentity) =>
+	a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.ctimeNs === b.ctimeNs;
+
 /** Hash with fixed reads. Only the member being served is retained in memory. */
 export async function checkMember(
 	path: string,
-	member: GalleryMember,
+	member: Pick<SavedMember, "size" | "digest">,
+	/** The set's stored profile's byte limit. */
+	maxBytes: number,
 	retain: boolean,
 	signal?: AbortSignal,
 ) {
-	if (!Number.isSafeInteger(member.size) || member.size < 1 || member.size > standardProfile.bytes)
-		return null;
+	if (!Number.isSafeInteger(member.size) || member.size < 1 || member.size > maxBytes) return null;
 	try {
 		const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
 		try {
@@ -141,8 +295,15 @@ export async function checkMember(
 			if (before.ctimeNs !== after.ctimeNs || before.size !== after.size)
 				throw new Error("The saved image set changed during verification.");
 			if (offset !== member.size || digest.digest("hex") !== member.digest) return null;
+			const identity: FileIdentity = {
+				dev: after.dev,
+				ino: after.ino,
+				size: after.size,
+				ctimeNs: after.ctimeNs,
+			};
 			return {
 				bytes: retain ? bytes : null,
+				identity,
 				unchanged: async () => {
 					const current = await memberStat(path);
 					if (

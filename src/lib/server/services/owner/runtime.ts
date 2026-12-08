@@ -95,10 +95,24 @@ async function openOwner(dev: boolean) {
 		const access = createOwnerAccess(ownerInstallation, Date.now, origin.origin, bearers);
 		await access.security.initialize();
 		const store = providerStore(installation);
-		const providers = createProviderConnections(store, {
+		const connections = createProviderConnections(store, {
 			poyo: checkPoyoConnection(),
 			toapis: checkToapisConnection(),
 		});
+		// A new or removed key drops any set members kept for a try that key can no longer read.
+		const providers: typeof connections = {
+			...connections,
+			async connect(...args) {
+				const outcome = await connections.connect(...args);
+				autoSave.recheck();
+				return outcome;
+			},
+			async remove(...args) {
+				const outcome = await connections.remove(...args);
+				autoSave.recheck();
+				return outcome;
+			},
+		};
 		// Tracking hands each completed result to automatic Save after its read commits (D9).
 		const jobs = createJobTracking(installation, store, {
 			onDelivery: (id, delivery) => autoSave.deliver(id, delivery),
@@ -123,7 +137,16 @@ async function openOwner(dev: boolean) {
 			jobs.dispatchVideo,
 			{ inventory },
 		);
-		const gallery = createGallery(installation);
+		const galleryItems = createGallery(installation);
+		const gallery: typeof galleryItems = {
+			...galleryItems,
+			async remove(id) {
+				const removed = await galleryItems.remove(id);
+				// Remove also drops members a set kept between tries, at once.
+				await autoSave.discard(id);
+				return removed;
+			},
+		};
 		const queue = await createSubmissionQueue(
 			installation,
 			store.credential,

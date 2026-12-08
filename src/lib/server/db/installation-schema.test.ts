@@ -78,7 +78,7 @@ test("fresh storage has a single schema, without the development history and sup
 		try {
 			await installation.use(async (db) => {
 				expect(await db.all(sql`SELECT singleton, version FROM installation_schema`)).toEqual([
-					{ singleton: 1, version: 2 },
+					{ singleton: 1, version: 3 },
 				]);
 				expect(
 					await db.all(
@@ -173,9 +173,9 @@ for (const [label, ...damage] of corruptions) {
 }
 
 for (const [label, marker] of [
-	["wrong version", `v3\n${crypto.randomUUID()}`],
-	["trailing newline", `v2\n${crypto.randomUUID()}\n`],
-	["non-v4 UUID", "v2\n00000000-0000-0000-0000-000000000000"],
+	["wrong version", `v4\n${crypto.randomUUID()}`],
+	["trailing newline", `v3\n${crypto.randomUUID()}\n`],
+	["non-v4 UUID", "v3\n00000000-0000-0000-0000-000000000000"],
 ] as const) {
 	test(`startup refuses a marker with ${label}`, async () => {
 		const directory = await createOwnerDirectory();
@@ -224,7 +224,7 @@ test("a truncated marker with loose permissions gets the generic storage refusal
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		await writeFile(marker, "v2\n");
+		await writeFile(marker, "v3\n");
 		await chmod(marker, 0o644);
 		await expect(openInstallation(directory)).rejects.toThrow(
 			"Studio storage could not be verified.",
@@ -357,14 +357,14 @@ test("job rows enforce operation identifiers, failure reasons, file ownership an
 	}
 });
 
-test("a fresh installation has the private v2 marker and fresh schema fingerprint", async () => {
+test("a fresh installation has the private v3 marker and fresh schema fingerprint", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		await expect(openInstallation(directory, "recovery")).rejects.toThrow();
 		expect(await readdir(directory)).toEqual([]);
 		const first = await openInstallation(directory);
 		try {
-			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v2\n${first.id}`);
+			expect(await readFile(join(directory, "installation.id"), "utf8")).toBe(`v3\n${first.id}`);
 			expect(await first.use(schemaFingerprint)).toBe(currentSchema);
 			await first.use(async (db) => {
 				await db.run(sql`INSERT INTO owner VALUES(1,'creator','fixture',0)`);
@@ -380,13 +380,13 @@ test("a fresh installation has the private v2 marker and fresh schema fingerprin
 	}
 });
 
-test("a concurrent startup sees a busy initializer before the complete v2 marker becomes visible", async () => {
+test("a concurrent startup sees a busy initializer before the complete v3 marker becomes visible", async () => {
 	const directory = await createOwnerDirectory();
 	const ready = Promise.withResolvers<void>();
 	const finish = Promise.withResolvers<void>();
 	const write = fs.writeFile;
 	const pause = spyOn(fs, "writeFile").mockImplementation(async (path, data, options) => {
-		if (typeof data !== "string" || !data.startsWith("v2\n")) return write(path, data, options);
+		if (typeof data !== "string" || !data.startsWith("v3\n")) return write(path, data, options);
 		const file = await fs.open(path as string, "wx", 0o600);
 		try {
 			ready.resolve();
@@ -417,7 +417,7 @@ test("a concurrent startup sees a busy initializer before the complete v2 marker
 	}
 });
 
-test("startup recognizes a held initialization lock after the v2 marker is published", async () => {
+test("startup recognizes a held initialization lock after the v3 marker is published", async () => {
 	const directory = await createOwnerDirectory();
 	try {
 		const first = await openInstallation(directory);
@@ -443,7 +443,7 @@ test("failure to publish the complete marker removes the temporary file and keep
 			throw new Error("Marker rename failed");
 		});
 		await expect(openInstallation(directory)).rejects.toThrow("restore the installation backup");
-		expect(staged).toStartWith("v2\n");
+		expect(staged).toStartWith("v3\n");
 		const temporary = `${marker}.${staged.slice(3)}.tmp`;
 		expect(publish.mock.calls).toEqual([[temporary, marker]]);
 		await expect(lstat(temporary)).rejects.toMatchObject({ code: "ENOENT" });
@@ -461,7 +461,7 @@ test("a marker changed after the first layout check keeps the database closed", 
 		const installation = await openInstallation(directory);
 		await installation.close();
 		const marker = join(directory, "installation.id");
-		const changed = `v2\n${crypto.randomUUID()}`;
+		const changed = `v3\n${crypto.randomUUID()}`;
 		const acquire = recoveryLock.acquireRecoveryLock;
 		using lock = spyOn(recoveryLock, "acquireRecoveryLock").mockImplementationOnce(
 			async (...args) => {
@@ -485,7 +485,7 @@ test("a marker changed after the first layout check keeps the database closed", 
 	}
 });
 
-test("startup and recovery refuse the v1 predecessor before taking the recovery lock or opening Turso", async () => {
+test("startup and recovery refuse the v2, v1 and bare-UUID predecessors before taking the recovery lock or opening Turso", async () => {
 	const current = await createOwnerDirectory();
 	const predecessor = await createOwnerDirectory();
 	try {
@@ -498,41 +498,32 @@ test("startup and recovery refuse the v1 predecessor before taking the recovery 
 		const client = await connect(join(predecessor, "studio.db"));
 		try {
 			const db = drizzle({ client });
-			for (const entry of ddl) {
-				if (entry.name === "gallery_member") continue;
-				const original =
-					entry.name === "installation_schema"
-						? entry.sql.replace("version=2", "version=1")
-						: entry.sql.replace(
-								"set_attempt TEXT, CHECK (set_attempt IS NULL OR mime='image/png'), ",
-								"",
-							);
-				await db.run(sql.raw(original));
-			}
-			expect(await schemaFingerprint(db)).toBe(
-				"54ad5b7293372ab2cc1b4158002e8665dd21a2787701a208359bfcb4a4242414",
-			);
-			await db.run(sql`INSERT INTO installation_schema VALUES (1,1)`);
+			for (const entry of ddl) await db.run(sql.raw(entry.sql.replace("version=3", "version=2")));
+			expect(await schemaFingerprint(db)).not.toBe(currentSchema);
+			await db.run(sql`INSERT INTO installation_schema VALUES (1,2)`);
 		} finally {
 			await client.close();
 		}
 		const id = crypto.randomUUID();
 		const marker = join(predecessor, "installation.id");
+		const database = await readFile(join(predecessor, "studio.db"));
 		const lock = spyOn(recoveryLock, "acquireRecoveryLock");
 		const open = spyOn(turso, "connect");
 		try {
-			for (const text of [`v1\n${id}`, id]) {
+			for (const text of [`v2\n${id}`, `v1\n${id}`, id]) {
 				await writeFile(marker, text, { mode: 0o600 });
 				for (const mode of ["startup", "recovery"] as const)
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow(guidance);
+				expect(await readFile(marker, "utf8")).toBe(text);
 			}
-			for (const text of [`v3\n${id}`, `v2\n${id}\n`, "x".repeat(36)]) {
+			for (const text of [`v4\n${id}`, `v3\n${id}\n`, "x".repeat(36)]) {
 				await writeFile(marker, text);
 				for (const mode of ["startup", "recovery"] as const)
 					await expect(openInstallation(predecessor, mode)).rejects.toThrow("storage");
 			}
 			expect(lock).toHaveBeenCalledTimes(0);
 			expect(open).toHaveBeenCalledTimes(0);
+			expect(await readFile(join(predecessor, "studio.db"))).toEqual(database);
 		} finally {
 			lock.mockRestore();
 			open.mockRestore();

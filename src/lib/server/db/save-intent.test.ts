@@ -319,6 +319,48 @@ test("a held claim loses its claim at startup and keeps its hold and tries", asy
 		});
 });
 
+test("startup clears a crashed Retry missing positions claim without arming automatic Save", async () => {
+	const saves = saveIntentStore(installation);
+	const set = "6c5c0a7e-1d4f-4f44-9a52-1f3f0f6b8e21";
+	await insert("missing", "completed");
+	await run(sql`INSERT INTO gallery_image
+		(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
+		VALUES ('missing','saved','image/png',8,8,1,${"a".repeat(64)},1,${set},2,2,'standard')`);
+	await run(sql`INSERT INTO gallery_member
+		(job_id,set_attempt,writing_attempt,position,state,reason,mime,width,height,size,digest)
+		VALUES ('missing',${set},${set},1,'saved',NULL,'image/png',8,8,1,${"a".repeat(64)}),
+			('missing',${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
+	expect(await saves.claimMissing("missing", "manual", now)).toBeTruthy();
+	await saves.recoverCrashed(now);
+	expect(await row("missing")).toEqual({
+		save_due: null,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
+	// The set stays retryable.
+	expect(await saves.claimMissing("missing", "again", now)).toBeTruthy();
+	// A Gallery read marks the set unavailable while the claim runs; a crash still counts nothing.
+	await run(sql`UPDATE gallery_image SET state='unavailable' WHERE job_id='missing'`);
+	await saves.recoverCrashed(now);
+	expect(await row("missing")).toEqual({
+		save_due: null,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
+	// Download again arms automatic Save for the unavailable set; its crashed claim counts a try.
+	expect(await saves.retry("missing", now)).toBe(true);
+	expect(await saves.claim("missing", "automatic", now)).toBeTruthy();
+	await saves.recoverCrashed(now);
+	expect(await row("missing")).toEqual({
+		save_due: now + 30_000,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 1,
+	});
+});
+
 test("expiry needs both the attempt's token and an expired link", async () => {
 	const saves = saveIntentStore(installation);
 	await insert(
@@ -421,4 +463,32 @@ test("jobs need the credential while an unexpired completed result is pending or
 	await run(sql`UPDATE image_job SET expires_at=${now} WHERE id='done'`);
 	expect(await providers.save("poyo", "replacement", now, true, 1, true)).toBe(true);
 	expect(await providers.remove("poyo", true, now)).toBeUndefined();
+});
+
+test("Download again and a crash that ends in Download failed clear a set's recorded outcome", async () => {
+	const saves = saveIntentStore(installation);
+	const outcome = JSON.stringify({ requested: 2, delivered: 2, saved: 0, members: [] });
+	const recorded = (id: string) =>
+		installation.use((db) =>
+			db.get<{ save_outcome: string | null }>(
+				sql`SELECT save_outcome FROM image_job WHERE id=${id}`,
+			),
+		);
+	await insert(
+		"failed",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${outcome}
+			WHERE id='failed'`,
+	);
+	expect(await saves.retry("failed", now)).toBe(true);
+	expect(await recorded("failed")).toEqual({ save_outcome: null });
+	await insert(
+		"crashed",
+		"completed",
+		sql`UPDATE image_job SET save_due=${now}, save_tries=2, save_attempt='lost',
+			save_outcome=${outcome} WHERE id='crashed'`,
+	);
+	await saves.recoverCrashed(now);
+	expect(await row("crashed")).toMatchObject({ save_hold: "failed", save_tries: saveTryLimit });
+	expect(await recorded("crashed")).toEqual({ save_outcome: null });
 });

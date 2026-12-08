@@ -1,5 +1,6 @@
 <script lang="ts">
 import { tick } from "svelte";
+import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
@@ -12,7 +13,7 @@ import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
 let { data, form }: PageProps = $props();
-type Action = "refresh" | "download" | "lookup";
+type Action = "refresh" | "download" | "lookup" | "missing";
 let pending = $state<Record<string, Action | undefined>>({});
 const outcomeLabels = {
 	unsent: "Not submitted",
@@ -57,10 +58,14 @@ function libraryText(job: Job) {
 	switch (job.library) {
 		case "waiting":
 			return "Waiting to download";
-		case "saving":
-			return "Saving to Gallery";
+		case "saving": {
+			const progress = data.saving[job.id];
+			return progress ? `Saving ${progress.saved} of ${progress.requested}` : "Saving to Gallery";
+		}
 		case "saved":
-			return "Saved";
+			return job.set && job.set.saved < job.set.requested
+				? `Saved ${job.set.saved} of ${job.set.requested}`
+				: "Saved";
 		case "failed":
 			return "Download failed";
 		case "removed":
@@ -109,7 +114,8 @@ $effect(() => {
 			job.tracking === "automatic" ||
 			job.state === "submitting" ||
 			job.library === "waiting" ||
-			job.library === "saving"
+			job.library === "saving" ||
+			data.retrying[job.id]
 		)
 			delay = Math.min(delay, 2000);
 		// A provider hold and the next span's start each reload when they arrive.
@@ -337,6 +343,23 @@ function submit(id: string, action: Action): SubmitFunction {
 					{libraryText(job)}
 				</p>
 			{/if}
+			{#if job.set}
+				<p class={styles.meta}>
+					Requested {job.set.requested} · delivered {job.set.delivered} · saved {job.set.saved}
+				</p>
+				{#if job.set.members.some((member) => member.state !== "saved")}
+					<ol class={styles.positions} aria-label="Images by position">
+						{#each job.set.members as member (member.position)}
+							<li>
+								Image {member.position}:
+								{member.state === "saved"
+									? "saved"
+									: `${member.state} · ${memberReasonText[member.reason]}`}
+							</li>
+						{/each}
+					</ol>
+				{/if}
+			{/if}
 			{#if unsaved && job.expiresAt !== null}
 				<p class={styles.note}>Provider result expires {@render date(job.expiresAt)}.</p>
 			{:else if job.library === "failed" && job.retryable}
@@ -364,8 +387,18 @@ function submit(id: string, action: Action): SubmitFunction {
 				<div class={styles.actions}>
 					{#if saved}
 						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
-							>Open saved {job.video ? "video" : "image"}</a
+							>Open saved {job.video ? "video" : job.set ? "images" : "image"}</a
 						>
+						{#if data.retrying[job.id]}
+							<p class={styles.note}>Retrying the missing images.</p>
+						{:else if job.missingRetryable}
+							<form method="POST" action="?/missing" use:enhance={submit(job.id, "missing")}>
+								<input type="hidden" name="id" value={job.id}>
+								<button class={styles.button} disabled={!!pending[job.id]} type="submit">
+									Retry missing positions
+								</button>
+							</form>
+						{/if}
 					{:else if job.retryable}
 						<form method="POST" action="?/download" use:enhance={submit(job.id, "download")}>
 							<input type="hidden" name="id" value={job.id}>

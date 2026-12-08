@@ -1,7 +1,8 @@
 import { rm } from "node:fs/promises";
 import { basename } from "node:path";
-import { isKlingSet, klingSetSave, setPositions } from "../../../shared/gallery/kling-image-set";
-import { galleryProfile, standardProfile } from "../../../shared/gallery/limits";
+import type { SetSave } from "../../../shared/gallery/image-set";
+import { isKlingSet } from "../../../shared/gallery/kling-image-set";
+import { galleryProfile } from "../../../shared/gallery/limits";
 import {
 	type ImageJob,
 	imageJobStore,
@@ -11,13 +12,15 @@ import {
 } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
+import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
-import { contractFrameAllowance, contractReader } from "../queue/contract";
+import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
 import { downloadVideo } from "../video-media/download";
 import { UnsupportedVideoError } from "../video-media/errors";
 import { saveBounds } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { direct, downloadImage, type Transport } from "./download";
+import { createSetSave, observed, retentionLimit } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
@@ -37,6 +40,8 @@ type AutoSaveDependencies = {
 	backoff?: readonly [number, number];
 	/** Delay before looking again after a database write that records an outcome failed. */
 	settleRetryDelay?: number;
+	/** Bytes sets waiting between tries may retain together. */
+	retentionBytes?: number;
 };
 
 // At most two image and one video transfer at a time; the rest wait. The two image transfers
@@ -79,15 +84,32 @@ export function createAutoSave(
 		verify = verifyImage,
 		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
+		retentionBytes = retentionLimit,
 	}: AutoSaveDependencies,
 ) {
 	const saves = saveIntentStore(installation);
 	const jobs = imageJobStore(installation);
 	const storage = galleryStorage(installation);
 	const deliveries = new Map<string, ResultDelivery>();
-	const active = new Map<string, { video: boolean; token: string; done: Promise<void> }>();
+	const active = new Map<
+		string,
+		{ video: boolean; token: string; done: Promise<void>; missing: boolean }
+	>();
 	const shutdown = new AbortController();
 	const verification = createSlots(1);
+	const sets = createSetSave({
+		storage,
+		verification,
+		transport,
+		transferImage,
+		verify,
+		signal: shutdown.signal,
+		limit: retentionBytes,
+	});
+	// Jobs whose owner asked for Retry missing positions, each with the time it may run (at once,
+	// or when a cooldown its status read met ends) and the set revision it was asked for. Each
+	// waits for a transfer slot.
+	const missing = new Map<string, { due: number; revision: string | undefined }>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// A later look after a failed outcome write; nothing else may wake the worker.
 	let recheck: ReturnType<typeof setTimeout> | undefined;
@@ -102,35 +124,23 @@ export function createAutoSave(
 	const running = (video: boolean) =>
 		[...active.values()].filter((attempt) => attempt.video === video).length;
 
+	/**
+	 * The Save contract of a set job. A set operation whose stored contract no other version
+	 * may read is refused as unsupported before any transfer.
+	 */
+	function setContract(job: ImageJob): SetSave | null {
+		if (isVideoJob(job)) return null;
+		const save = contractSetSave(job.contract);
+		if (!save && !isKlingSet(job)) return null;
+		if (!save || contractReader(job.contract, "image", job.provider, job) !== "current")
+			throw new UnsupportedGalleryImage();
+		return save;
+	}
+
 	async function publish(job: ImageJob, token: string, delivery: ResultDelivery) {
 		const { signal } = shutdown;
-		if (isKlingSet(job)) {
-			if (
-				!("urls" in delivery) ||
-				contractReader(job.contract, "image", job.provider, job) !== "current"
-			)
-				throw new UnsupportedGalleryImage();
-			const save = storage.imageSetAttempt(job.id, token);
-			try {
-				for (const position of setPositions) {
-					const bytes = await transferImage(
-						delivery.urls[position - 1],
-						transport,
-						signal,
-						standardProfile,
-						klingSetSave.mime,
-					);
-					const info = await verification.run(signal, () => verify(bytes));
-					signal.throwIfAborted();
-					await save.stage(position, bytes, info);
-				}
-				signal.throwIfAborted();
-				return await save.publish();
-			} finally {
-				await save.cleanup();
-			}
-		}
-		if ("urls" in delivery) throw new UnsupportedGalleryImage();
+		// A one-image job is never saved from a set delivery.
+		if ("set" in delivery) throw new UnsupportedGalleryImage();
 		if (!isVideoJob(job)) {
 			// Poyo.ai kling-4.0-image's 8K profile, or the standard one (G13b).
 			const profile = galleryProfile(job.provider, job.model, job.operation);
@@ -154,22 +164,40 @@ export function createAutoSave(
 		}
 	}
 
-	/** Resolves false when the intent was no longer claimable, so nothing changed. */
-	async function attempt(id: string, token: string) {
-		const job = await saves.claim(id, token, now());
+	/**
+	 * Resolves false when the intent was no longer claimable, so nothing changed. `expiring` claims
+	 * a set whose links expired before its due time, to publish what it kept.
+	 */
+	async function attempt(id: string, token: string, expiring = false) {
+		const job = expiring
+			? await saves.claimExpired(id, token, now())
+			: await saves.claim(id, token, now());
 		if (!job) return false;
 		const taken = deliveries.get(id);
 		let delivery = taken;
 		// The link a try deferred under this claim keeps for the next one.
 		let keep: ResultDelivery | undefined;
+		let contract: SetSave | null = null;
 		try {
+			contract = setContract(job);
 			if (expired(job)) {
-				await settling(saves.expire(id, token, now()));
+				// A set with retained members publishes them; anything else expires as before.
+				const finished = contract && (await sets.expire(id, token));
+				if (finished?.kind === "published")
+					await settlePublication(id, token, finished.publication);
+				else await settling(saves.expire(id, token, now()));
 				return true;
 			}
 			if (!delivery) {
 				const read = await readForSave(id);
 				if (shutdown.signal.aborted) throw shutdown.signal.reason;
+				if (read.kind === "expired" && contract) {
+					const finished = await sets.expire(id, token);
+					if (finished?.kind === "published") {
+						await settlePublication(id, token, finished.publication);
+						return true;
+					}
+				}
 				// A read that ran without a usable link ends in Download failed: D9 allows no further read.
 				if (read.kind === "cooldown")
 					await settling(saves.defer(id, token, read.until, job.save_tries));
@@ -179,10 +207,29 @@ export function createAutoSave(
 				if (read.kind !== "delivered") return true;
 				delivery = read.delivery;
 			}
-			const publication: Publication = await publish(job, token, delivery);
-			if (publication === "saved") deliveries.delete(id);
-			// A replaced key leaves the claim in place; give it back. Remove already cleared it.
-			else await settling(saves.release(id, token));
+			if (contract) {
+				if (!("set" in delivery)) throw new UnsupportedGalleryImage();
+				const tries = job.save_tries + 1;
+				// A ToAPIs link carries its expiry; a Poyo.ai one has none (expires_at NULL).
+				const latest = (await jobs.get(id))?.expires_at ?? job.expires_at;
+				const result = await sets.run(
+					id,
+					token,
+					contract,
+					delivery,
+					tries >= saveTryLimit,
+					() => latest !== null && latest <= now(),
+				);
+				if (result.kind === "published") await settlePublication(id, token, result.publication);
+				else if (result.kind === "expired") await settling(saves.expire(id, token, now()));
+				else if (result.kind === "failed")
+					await settling(saves.hold(id, token, "failed", tries, result.outcome));
+				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
+					keep = delivery;
+				else await sets.discard(id);
+				return true;
+			}
+			await settlePublication(id, token, await publish(job, token, delivery));
 		} catch (error) {
 			// Shutdown never counts as a failure.
 			if (shutdown.signal.aborted) await saves.release(id, token).catch(() => {});
@@ -190,7 +237,7 @@ export function createAutoSave(
 			else {
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
-				if (hold) await saves.hold(id, token, hold, isKlingSet(job) ? tries : undefined);
+				if (hold) await saves.hold(id, token, hold, contract ? tries : undefined);
 				else if (tries >= saveTryLimit) await saves.hold(id, token, "failed", saveTryLimit);
 				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
 					keep = delivery;
@@ -200,14 +247,58 @@ export function createAutoSave(
 			// cannot hand it to Download again. A newer handoff's link stays.
 			if (deliveries.get(id) === taken) deliveries.delete(id);
 			if (keep && !deliveries.has(id)) deliveries.set(id, keep);
+			// Only a set waiting for its next try keeps verified members.
+			if (!keep) await sets.discard(id);
 		}
 		return true;
 	}
 
-	function begin(job: ImageJob) {
+	async function settlePublication(id: string, token: string, publication: Publication) {
+		if (publication === "saved") deliveries.delete(id);
+		// A replaced key leaves the claim in place; give it back. Remove already cleared it.
+		else await settling(saves.release(id, token));
+	}
+
+	/** Retry missing positions: one status read, then only the unavailable positions. */
+	async function attemptMissing(id: string, token: string, asked: string | undefined) {
+		const job = await saves.claimMissing(id, token, now());
+		if (!job) return false;
+		// The links may expire while the request waits for a slot or during its status read.
+		const expiry = (end: number | null) => () => end !== null && end <= now();
+		try {
+			const contract = contractSetSave(job.contract);
+			const revision = await storage.setHeader(id);
+			// Remove and Download again retire the revision the owner asked about.
+			if (!contract || !revision || revision.setAttempt !== asked || setContract(job) === null)
+				return true;
+			if (expiry(linksExpireAt(job))()) return true;
+			const read = await readForSave(id);
+			if (shutdown.signal.aborted) return true;
+			// A cooldown or the provider gate: run again when it ends, without counting a try.
+			if (read.kind === "cooldown") missing.set(id, { due: read.until, revision: asked });
+			if (read.kind !== "delivered" || !("set" in read.delivery)) return true;
+			// A ToAPIs read may record a new expiry.
+			const expired = expiry(linksExpireAt((await jobs.get(id)) ?? job));
+			await sets.missing(id, token, contract, revision, read.delivery, expired);
+		} finally {
+			// Success already cleared the claim; every other outcome gives it back without a try.
+			await saves.release(id, token).catch(() => {});
+		}
+		return true;
+	}
+
+	/**
+	 * `retryMissing` holds the revision a Retry missing positions request was asked for;
+	 * `expiring` finalizes a set whose links expired before its due time.
+	 */
+	function begin(job: ImageJob, retryMissing?: { revision: string | undefined }, expiring = false) {
 		const video = isVideoJob(job);
 		const token = crypto.randomUUID();
-		const done = attempt(job.id, token)
+		const done = (
+			retryMissing
+				? attemptMissing(job.id, token, retryMissing.revision)
+				: attempt(job.id, token, expiring)
+		)
 			// A failed database write gives the claim back so the intent is claimable or retryable
 			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
 			// It looks again only after a delay, so a failing database is not retried in a loop and a
@@ -228,7 +319,7 @@ export function createAutoSave(
 				// again. A missed claim is not claimable again, so this cannot spin.
 				if (changed || capped) wake();
 			});
-		active.set(job.id, { video, token, done });
+		active.set(job.id, { video, token, done, missing: !!retryMissing });
 	}
 
 	async function fill() {
@@ -238,7 +329,7 @@ export function createAutoSave(
 		const time = now();
 		const due = await saves.pendingSaves(time);
 		if (shutdown.signal.aborted) return;
-		const readable = due.length ? await readability() : () => false;
+		const readable = due.length || sets.ids().length ? await readability() : () => false;
 		if (shutdown.signal.aborted) return;
 		capped = false;
 		for (const job of due) {
@@ -255,9 +346,33 @@ export function createAutoSave(
 			}
 			begin(job);
 		}
+		for (const [id, request] of [...missing]) {
+			if (active.has(id) || request.due > time) continue;
+			if (running(false) >= caps.image) {
+				capped = true;
+				break;
+			}
+			const job = await jobs.get(id);
+			// The request stays queued until it becomes active, so no second one starts meanwhile.
+			if (missing.get(id) !== request) continue;
+			missing.delete(id);
+			if (job && !shutdown.signal.aborted) begin(job, request);
+		}
+		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
+		// Retained members of a set that Remove, a new key or a hold stopped are dropped. The rest
+		// publish when their links expire, even during a backoff or a read pause.
+		for (const id of sets.ids()) {
+			if (active.has(id)) continue;
+			const job = await jobs.get(id);
+			if (!job || job.save_hold || job.save_due === null || !readable(job)) await sets.discard(id);
+			else if (job.expires_at === null) continue;
+			else if (job.expires_at > time) waiting.push(job.expires_at);
+			else if (sets.deferred(id) && job.save_due > time) waiting.push(job.save_due);
+			else begin(job, undefined, true);
+		}
 		clearTimeout(timer);
-		const next = await saves.nextDue(time);
-		if (next !== null && !shutdown.signal.aborted)
+		const next = Math.min((await saves.nextDue(time)) ?? Infinity, ...waiting);
+		if (next !== Infinity && !shutdown.signal.aborted)
 			// A far due time (such as a long Retry-After) wakes early and looks again.
 			timer = setTimeout(wake, Math.min(Math.max(0, next - now()), timerLimit)).unref();
 	}
@@ -291,7 +406,13 @@ export function createAutoSave(
 		/** The tracking handoff after a status read committed (never awaited by it). */
 		deliver(id: string, delivery: ResultDelivery | null) {
 			if (shutdown.signal.aborted) return;
-			if (delivery) deliveries.set(id, delivery);
+			// Each set handoff merges into the pending one, keeping the newest usable link per position.
+			const pending = deliveries.get(id);
+			if (delivery)
+				deliveries.set(
+					id,
+					pending && "set" in pending && "set" in delivery ? observed(pending, delivery) : delivery,
+				);
 			wake();
 		},
 		/** Retry download or Download again: one fresh status read, never a submission. */
@@ -301,9 +422,59 @@ export function createAutoSave(
 			const job = await jobs.get(id);
 			if (!job || !(await readability())(job) || !(await saves.retry(id, now()))) return false;
 			deliveries.delete(id);
+			await sets.discard(id);
 			wake();
 			return true;
 		},
+		/**
+		 * Retry missing positions: queue one status read and a fetch of only the set's unavailable
+		 * positions, while the links may still work. Never a submission.
+		 */
+		async retryMissing(id: string) {
+			if (shutdown.signal.aborted) return false;
+			const job = await jobs.get(id);
+			const linksEnd = job ? linksExpireAt(job) : null;
+			// A queued or running request, or anything automatic Save still has pending, refuses
+			// another; so does a set with no unavailable member left.
+			if (
+				!job ||
+				missing.has(id) ||
+				active.has(id) ||
+				!(await readability())(job) ||
+				(linksEnd !== null && linksEnd <= now()) ||
+				!contractSetSave(job.contract) ||
+				!(await saves.missingRetryable(id, now()))
+			)
+				return false;
+			const header = await storage.setHeader(id);
+			// Another request may have queued, or shutdown begun, while this one awaited.
+			if (!header || shutdown.signal.aborted || missing.has(id) || active.has(id)) return false;
+			missing.set(id, { due: now(), revision: header.setAttempt });
+			wake();
+			return true;
+		},
+		/** Whether a Retry missing positions request is queued or running, so Jobs keeps refreshing. */
+		retryingMissing: (id: string) => missing.has(id) || !!active.get(id)?.missing,
+		/** Every job whose Retry missing positions is queued or running now. */
+		missingRetries: () =>
+			new Set([
+				...missing.keys(),
+				...[...active].filter(([, entry]) => entry.missing).map(([id]) => id),
+			]),
+		/** Whether a set's provider links have expired, so Download again cannot recover it. */
+		async linksExpired(id: string) {
+			const job = await jobs.get(id);
+			const end = job && contractSetSave(job.contract) ? linksExpireAt(job) : null;
+			return end !== null && end <= now();
+		},
+		/** Look again now, as after a key change, so retained members a new key cannot read go. */
+		recheck: () => wake(),
+		/** "Saving k of N" for a set whose try is running. */
+		progress: (id: string) => sets.progress(id),
+		/** Remove dropped this job's item: unlink any members it kept between tries. */
+		discard: (id: string) => sets.discard(id),
+		/** Bytes retained by sets waiting between tries (tests). */
+		retainedBytes: () => sets.charged(),
 		/** Resolves once no attempt is running (tests). */
 		async idle() {
 			while (pass || active.size) {
@@ -322,6 +493,8 @@ export function createAutoSave(
 				await Promise.all([...active.values()].map((entry) => entry.done));
 			}
 			deliveries.clear();
+			missing.clear();
+			await sets.close();
 		},
 	};
 }

@@ -35,6 +35,7 @@ const h3: ImageJob = {
 	save_hold: null,
 	save_attempt: null,
 	save_tries: 0,
+	save_outcome: null,
 	batch_id: null,
 	file_phase: null,
 	file_owner: null,
@@ -825,4 +826,42 @@ test("Mini Jobs labels and refuses video references using the stored operation a
 				"ToAPIs refused the video references before creating a task. Check that each URL is publicly reachable, points to an MP4 or MOV video that is 2–15 seconds long and within 50 MB, and has no credentials.",
 		});
 	}
+});
+
+test("an unavailable set's old revision never stands in for a failed or running Download again", () => {
+	const job: ImageJob = {
+		...h3,
+		id: "set",
+		model: "kling-4.0-image",
+		operation: "image-generation",
+		save_seconds: null,
+	};
+	const old = {
+		requested: 2,
+		delivered: 2,
+		saved: 2,
+		members: [
+			{ position: 1, state: "saved" as const },
+			{ position: 2, state: "saved" as const },
+		],
+	};
+	const outcome = {
+		requested: 2,
+		delivered: 2,
+		saved: 0,
+		members: [
+			{ position: 1, state: "unavailable" as const, reason: "transfer" as const },
+			{ position: 2, state: "unavailable" as const, reason: "transfer" as const },
+		],
+	};
+	const failed = { ...job, save_hold: "failed" as const, save_outcome: JSON.stringify(outcome) };
+	expect(summarizeJob(failed, true, now, "unavailable-set", [], old)).toMatchObject({
+		library: "failed",
+		set: outcome,
+	});
+	const saving = { ...job, save_due: now, save_attempt: "claim" };
+	const summary = summarizeJob(saving, true, now, "unavailable-set", [], old);
+	expect(summary.library).toBe("saving");
+	expect(summary.set).toBeUndefined();
+	expect(summarizeJob(job, true, now, "saved", [], old).set).toEqual(old);
 });

@@ -14,7 +14,7 @@ import {
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { klingSetSave, setPositions } from "../../../shared/gallery/kling-image-set";
+import { klingSetSave } from "../../../shared/gallery/kling-image-set";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -22,8 +22,11 @@ import { saveIntentStore } from "../../db/save-intent";
 import { createGallery } from "./gallery";
 import { memberName } from "./image-set";
 import { galleryStorage } from "./storage";
+import { UnsupportedGalleryFormat, UnsupportedGalleryImage } from "./verify-image";
 
 const jobId = "1de7b3ff-83f4-4a46-8825-f4af84972a1e";
+const setPositions = [1, 2] as const;
+const png = { mime: "image/png", width: 2048, height: 2048 };
 const first = Buffer.from("first panel");
 const second = Buffer.from("other panel");
 const signal = new AbortController().signal;
@@ -53,7 +56,7 @@ const files = async () =>
 async function attempt() {
 	const id = crypto.randomUUID();
 	expect(await saveIntentStore(install).claim(jobId, id, 0)).toBeDefined();
-	return galleryStorage(install).imageSetAttempt(jobId, id);
+	return galleryStorage(install).imageSetAttempt(jobId, id, klingSetSave);
 }
 async function expectPanel(position: 1 | 2 | undefined, bytes: Buffer) {
 	const panel = await gallery.openImage(jobId, signal, position);
@@ -66,10 +69,10 @@ async function expectPanel(position: 1 | 2 | undefined, bytes: Buffer) {
 
 test("one manifest publishes both verified members and invalidates the cover on second-member corruption", async () => {
 	const save = await attempt();
-	await save.stage(1, first, klingSetSave);
+	await save.stage(1, first, png);
 	expect(await gallery.openImage(jobId, signal)).toBeNull();
-	await save.stage(2, second, klingSetSave);
-	expect(await save.publish()).toBe("saved");
+	await save.stage(2, second, png);
+	expect(await save.publish(2)).toBe("saved");
 	await save.cleanup();
 	expect(await files()).toHaveLength(2);
 	expect(
@@ -98,10 +101,10 @@ test("one manifest publishes both verified members and invalidates the cover on 
 
 test("Remove fences a staged attempt and leaves no partial files", async () => {
 	const save = await attempt();
-	await save.stage(1, first, klingSetSave);
+	await save.stage(1, first, png);
 	await gallery.remove(jobId);
-	await save.stage(2, second, klingSetSave);
-	expect(await save.publish()).toBe("fenced");
+	await save.stage(2, second, png);
+	expect(await save.publish(2)).toBe("fenced");
 	await save.cleanup();
 	expect(await files()).toEqual([]);
 	expect(await gallery.list()).toEqual([]);
@@ -111,22 +114,37 @@ async function stashedPair(storage: RuntimeInstallation = install, now = 0) {
 	const id = crypto.randomUUID();
 	const saves = saveIntentStore(install);
 	expect(await saves.claim(jobId, id, now)).toBeDefined();
-	const save = galleryStorage(storage).imageSetAttempt(jobId, id);
-	await save.stage(1, first, klingSetSave);
-	await save.stage(2, second, klingSetSave);
+	const save = galleryStorage(storage).imageSetAttempt(jobId, id, klingSetSave);
+	await save.stage(1, first, png);
+	await save.stage(2, second, png);
 	return { save, id, saves };
 }
 
 test("a failed first stage leaves no tile or files", async () => {
 	const save = await attempt();
 	try {
-		await save.stage(1, first, klingSetSave);
-		await expect(save.stage(2, second, { ...klingSetSave, mime: "image/jpeg" })).rejects.toThrow();
+		await save.stage(1, first, png);
+		await expect(save.stage(2, second, { ...png, mime: "image/jpeg" })).rejects.toThrow();
 	} finally {
 		await save.cleanup();
 	}
 	expect(await files()).toEqual([]);
 	expect(await gallery.get(jobId)).toBeNull();
+});
+
+test("a JPEG staged into the PNG-only series is refused as a type, and an oversized PNG as a profile", async () => {
+	const save = await attempt();
+	try {
+		await expect(save.stage(1, first, { ...png, mime: "image/jpeg" })).rejects.toBeInstanceOf(
+			UnsupportedGalleryFormat,
+		);
+		const wide = save.stage(1, first, { ...png, width: 16_384 });
+		await expect(wide).rejects.toBeInstanceOf(UnsupportedGalleryImage);
+		await expect(wide).rejects.not.toBeInstanceOf(UnsupportedGalleryFormat);
+	} finally {
+		await save.cleanup();
+	}
+	expect(await files()).toEqual([]);
 });
 
 test("an error between the first rename and commit cannot publish, and its delayed cleanup leaves a later winner intact", async () => {
@@ -152,14 +170,14 @@ test("an error between the first rename and commit cannot publish, and its delay
 	const secondPart = (await files()).find((name) => name.endsWith("-2.part"));
 	if (!secondPart) throw new Error("Second stage missing.");
 	await rm(join(directory, secondPart));
-	const failing = loser.save.publish().finally(() => loser.save.cleanup());
+	const failing = loser.save.publish(2).finally(() => loser.save.cleanup());
 	try {
 		await renamed.promise;
 		expect(await files()).toEqual([memberName(jobId, loser.id, 1)]);
 		expect(await gallery.get(jobId)).toBeNull();
 		await loser.saves.release(jobId, loser.id);
 		const winner = await stashedPair();
-		expect(await winner.save.publish()).toBe("saved");
+		expect(await winner.save.publish(2)).toBe("saved");
 		await winner.save.cleanup();
 		cleanupAllowed.resolve();
 		await expect(failing).rejects.toThrow();
@@ -206,7 +224,7 @@ function transactionFault(stage: "before" | "after") {
 
 test("failure after both renames but before commit rolls back the manifest and clears both paths", async () => {
 	const { save } = await stashedPair(transactionFault("before"));
-	await expect(save.publish()).rejects.toThrow("Commit interrupted");
+	await expect(save.publish(2)).rejects.toThrow("Commit interrupted");
 	expect(await files()).toHaveLength(2);
 	expect(await gallery.get(jobId)).toBeNull();
 	await save.cleanup();
@@ -215,7 +233,7 @@ test("failure after both renames but before commit rolls back the manifest and c
 
 test("the committed manifest preserves both bytes if the publication returns an error", async () => {
 	const { save, id } = await stashedPair(transactionFault("after"));
-	expect(await save.publish()).toBe("saved");
+	expect(await save.publish(2)).toBe("saved");
 	await save.cleanup();
 	expect((await files()).sort()).toEqual(
 		setPositions.map((position) => memberName(jobId, id, position)),
@@ -244,7 +262,7 @@ test.each(["before", "after"] as const)(
 		};
 		const { save, id } = await stashedPair(interrupted);
 		const paths = setPositions.map((position) => memberName(jobId, id, position));
-		await expect(save.publish()).rejects.toThrow(
+		await expect(save.publish(2)).rejects.toThrow(
 			stage === "before" ? "Commit interrupted" : "Commit acknowledgement lost",
 		);
 		await save.cleanup();
@@ -268,7 +286,7 @@ test.each(["before", "after"] as const)(
 test("key replacement fences the full pair before publication", async () => {
 	const { save } = await stashedPair();
 	await providerStore(install).save("poyo", "fixture-new-key", 0, true, 1);
-	expect(await save.publish()).toBe("fenced");
+	expect(await save.publish(2)).toBe("fenced");
 	await save.cleanup();
 	expect(await files()).toEqual([]);
 	expect(await gallery.get(jobId)).toBeNull();
@@ -292,7 +310,7 @@ test("startup sweeps a crashed staged and renamed member, counts one try, then s
 		),
 	).toEqual({ save_tries: 1, save_attempt: null });
 	const retry = await stashedPair();
-	expect(await retry.save.publish()).toBe("saved");
+	expect(await retry.save.publish(2)).toBe("saved");
 	await retry.save.cleanup();
 	await expectPanel(1, first);
 	await expectPanel(2, second);
@@ -300,7 +318,7 @@ test("startup sweeps a crashed staged and renamed member, counts one try, then s
 
 test("a temporary filesystem read failure leaves the saved pair available", async () => {
 	const { id, save } = await stashedPair();
-	expect(await save.publish()).toBe("saved");
+	expect(await save.publish(2)).toBe("saved");
 	await save.cleanup();
 	const probe = await open(join(directory, memberName(jobId, id, 1)));
 	const prototype = Object.getPrototypeOf(probe);
@@ -320,14 +338,17 @@ test.each(["open", "lstat"] as const)(
 	"a temporary permission failure at %s leaves the saved pair available",
 	async (operation) => {
 		const { save } = await stashedPair();
-		expect(await save.publish()).toBe("saved");
+		expect(await save.publish(2)).toBe("saved");
 		await save.cleanup();
 		const failure = Object.assign(new Error("Temporary permission failure"), { code: "EACCES" });
 		const access = spyOn(fs, operation).mockRejectedValueOnce(failure);
 		try {
-			await expect(gallery.headImage(jobId, signal)).rejects.toThrow(
-				"Temporary permission failure",
-			);
+			// A read opens the selected member; a HEAD lstat-checks every verified member.
+			const check =
+				operation === "open"
+					? gallery.openImage(jobId, signal, 1)
+					: gallery.headImage(jobId, signal);
+			await expect(check).rejects.toThrow("Temporary permission failure");
 		} finally {
 			access.mockRestore();
 		}
@@ -359,9 +380,9 @@ test.each(["read", "close"] as const)(
 	"a metadata change at %s refuses the current read and leaves the pair available",
 	async (operation) => {
 		const { id, save } = await stashedPair();
-		expect(await save.publish()).toBe("saved");
+		expect(await save.publish(2)).toBe("saved");
 		await save.cleanup();
-		const path = join(directory, memberName(jobId, id, 2));
+		const path = join(directory, memberName(jobId, id, 1));
 		const change = await changeDuringMemberCheck(path, operation, async () => {
 			// Some filesystems give adjacent operations the same timestamp.
 			await Bun.sleep(20);
@@ -382,9 +403,9 @@ test.each(["read", "close"] as const)(
 
 test("an early EOF during a size change leaves the saved pair available for another read", async () => {
 	const { id, save } = await stashedPair();
-	expect(await save.publish()).toBe("saved");
+	expect(await save.publish(2)).toBe("saved");
 	await save.cleanup();
-	const path = join(directory, memberName(jobId, id, 2));
+	const path = join(directory, memberName(jobId, id, 1));
 	const change = await changeDuringMemberCheck(path, "read", () => truncate(path, 0));
 	try {
 		await expect(gallery.openImage(jobId, signal, 1)).rejects.toThrow(
@@ -393,7 +414,7 @@ test("an early EOF during a size change leaves the saved pair available for anot
 	} finally {
 		change.mockRestore();
 	}
-	await writeFile(path, second);
+	await writeFile(path, first);
 	expect((await gallery.get(jobId))?.available).toBe(true);
 	await expectPanel(1, first);
 	await expectPanel(2, second);
@@ -414,7 +435,7 @@ test.each([
 	"a panel %s before the final path check makes the whole pair unavailable",
 	async (_operation, invalidate) => {
 		const { id, save } = await stashedPair();
-		expect(await save.publish()).toBe("saved");
+		expect(await save.publish(2)).toBe("saved");
 		await save.cleanup();
 		const path = join(directory, memberName(jobId, id, 2));
 		const change = await changeDuringMemberCheck(path, "close", () => invalidate(path));
@@ -432,7 +453,7 @@ test.each([
 
 test("a socket replacing a saved panel invalidates the pair on the first private read", async () => {
 	const { id, save } = await stashedPair();
-	expect(await save.publish()).toBe("saved");
+	expect(await save.publish(2)).toBe("saved");
 	await save.cleanup();
 	// Bind under a short name because the final member name exceeds the Unix socket path limit.
 	const path = join(directory, "s");
@@ -450,7 +471,7 @@ test("a socket replacing a saved panel invalidates the pair on the first private
 
 test("a missing member makes both routes unavailable, and startup completes an interrupted Remove", async () => {
 	const { save, id } = await stashedPair();
-	expect(await save.publish()).toBe("saved");
+	expect(await save.publish(2)).toBe("saved");
 	await save.cleanup();
 	await rm(join(directory, memberName(jobId, id, 2)));
 	expect(await gallery.headImage(jobId, signal)).toBeNull();
@@ -470,7 +491,7 @@ test("a missing member makes both routes unavailable, and startup completes an i
 
 test("a manual retry replaces an unavailable manifest and retires its whole attempt", async () => {
 	const original = await stashedPair();
-	expect(await original.save.publish()).toBe("saved");
+	expect(await original.save.publish(2)).toBe("saved");
 	await original.save.cleanup();
 	await rm(join(directory, memberName(jobId, original.id, 2)));
 	expect(await gallery.openImage(jobId, signal)).toBeNull();
@@ -484,7 +505,7 @@ test("a manual retry replaces an unavailable manifest and retires its whole atte
 		{ id: jobId, save_tries: 1, save_due: 30_000 },
 	]);
 	const winner = await stashedPair(install, 30_000);
-	expect(await winner.save.publish()).toBe("saved");
+	expect(await winner.save.publish(2)).toBe("saved");
 	await winner.save.cleanup();
 	expect((await files()).sort()).toEqual(
 		setPositions.map((position) => memberName(jobId, winner.id, position)),
@@ -495,14 +516,14 @@ test("a manual retry replaces an unavailable manifest and retires its whole atte
 
 test("a confirmed replacement with a lost commit reply retires the old pair before Remove", async () => {
 	const original = await stashedPair();
-	expect(await original.save.publish()).toBe("saved");
+	expect(await original.save.publish(2)).toBe("saved");
 	await original.save.cleanup();
 	await writeFile(join(directory, memberName(jobId, original.id, 2)), Buffer.alloc(second.length));
 	expect(await gallery.openImage(jobId, signal)).toBeNull();
 	expect(await original.saves.retry(jobId, 0)).toBe(true);
 
 	const replacement = await stashedPair(transactionFault("after"));
-	expect(await replacement.save.publish()).toBe("saved");
+	expect(await replacement.save.publish(2)).toBe("saved");
 	await replacement.save.cleanup();
 	await expectPanel(1, first);
 	await expectPanel(2, second);

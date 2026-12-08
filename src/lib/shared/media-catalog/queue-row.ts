@@ -245,7 +245,7 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 		readonly maxBytes?: number;
 	};
 	/** The count sent as `n`, or null for a one-output mode without a count field. */
-	readonly count: 1 | 2 | null;
+	readonly count: number | null;
 	readonly fields: readonly QueueField[];
 	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
 	readonly fixed?: Readonly<Record<string, Json>>;

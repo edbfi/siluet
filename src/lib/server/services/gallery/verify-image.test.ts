@@ -5,7 +5,7 @@ import { g13Bounds } from "../../../../../tests/fixtures/gallery-bounds";
 import { referenceGif, referencePng } from "../../../../../tests/fixtures/reference-image";
 import { riffWebp, webpChunks, webpFixtures } from "../../../../../tests/fixtures/webp";
 import { galleryImageLimits, largeProfile } from "../../../shared/gallery/limits";
-import { verificationPixels, verifyImage } from "./verify-image";
+import { DamagedGalleryImage, verificationPixels, verifyImage } from "./verify-image";
 
 // gallery-bounds.test.ts exercises the verifier at the 20 MP and 8K limits using shared fixtures.
 const jpeg = await new Bun.Image(referencePng).jpeg().buffer();
@@ -176,6 +176,16 @@ test("requires complete images, including entropy-coded JPEG data and PNG chunk 
 	]) {
 		await expect(verifyImage(bytes)).rejects.toThrow();
 	}
+});
+
+test("a decoder warning that rejects the decode marks the image damaged", async () => {
+	const intact = await solid([256, 256]).jpeg().toBuffer();
+	const scan = intact.indexOf(Buffer.from([0xff, 0xda]));
+	// Damage entropy-coded data; every marker stays intact.
+	const damaged = Buffer.from(intact);
+	for (let index = scan + 20; index < scan + 28; index++)
+		damaged[index] = (damaged[index] ^ 0x5a) & 0xfe;
+	await expect(verifyImage(damaged)).rejects.toBeInstanceOf(DamagedGalleryImage);
 });
 
 test("checks width, height and decoded area before allocating pixel output", async () => {

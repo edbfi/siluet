@@ -5,7 +5,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=2)
+	version INTEGER NOT NULL CHECK (version=3)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -39,18 +39,37 @@ const schema = [
 	duration REAL,
 	file_identity TEXT,
 	set_attempt TEXT,
-	CHECK (set_attempt IS NULL OR mime='image/png'),
+	requested INTEGER CHECK (typeof(requested) IN ('integer','null') AND requested BETWEEN 2 AND 15),
+	delivered INTEGER CHECK (typeof(delivered) IN ('integer','null') AND delivered BETWEEN 1 AND requested),
+	profile TEXT CHECK (profile IN ('standard','8k')),
+	CHECK ((set_attempt IS NULL) = (requested IS NULL) AND (set_attempt IS NULL) = (delivered IS NULL)
+		AND (set_attempt IS NULL) = (profile IS NULL)),
+	CHECK (set_attempt IS NULL OR mime IN ('image/png','image/jpeg','image/webp')),
 	CHECK (mime<>'video/mp4' OR (duration IS NOT NULL AND duration>0 AND duration<=61 AND file_identity IS NOT NULL))
 )`,
 	`CREATE TABLE gallery_member (
 	job_id TEXT NOT NULL REFERENCES gallery_image (job_id),
-	attempt TEXT NOT NULL,
-	position INTEGER NOT NULL CHECK (position IN (1,2)),
-	mime TEXT NOT NULL CHECK (mime='image/png'),
-	width INTEGER NOT NULL CHECK (width=2048),
-	height INTEGER NOT NULL CHECK (height=2048),
-	size INTEGER NOT NULL CHECK (size BETWEEN 1 AND 83886080),
-	digest TEXT NOT NULL CHECK (length(digest)=64 AND digest NOT GLOB '*[^0-9a-f]*'),
+	set_attempt TEXT NOT NULL,
+	writing_attempt TEXT,
+	position INTEGER NOT NULL CHECK (typeof(position)='integer' AND position BETWEEN 1 AND 15),
+	state TEXT NOT NULL CHECK (state IN ('saved','refused','failed','unavailable','undelivered')),
+	reason TEXT CHECK (reason IN ('decode','profile','mime','provider','undelivered','link','expired','transfer')),
+	mime TEXT CHECK (mime IN ('image/png','image/jpeg','image/webp')),
+	width INTEGER CHECK (typeof(width) IN ('integer','null') AND width BETWEEN 1 AND 16384),
+	height INTEGER CHECK (typeof(height) IN ('integer','null') AND height BETWEEN 1 AND 16384),
+	size INTEGER CHECK (typeof(size) IN ('integer','null') AND size BETWEEN 1 AND 269484032),
+	digest TEXT CHECK (length(digest)=64 AND digest NOT GLOB '*[^0-9a-f]*'),
+	CHECK ((state='saved') = (reason IS NULL)),
+	CHECK (CASE state WHEN 'saved' THEN reason IS NULL
+		WHEN 'refused' THEN reason IN ('decode','profile','mime')
+		WHEN 'failed' THEN reason='provider'
+		WHEN 'undelivered' THEN reason='undelivered'
+		ELSE reason IN ('link','expired','transfer') END),
+	CHECK (CASE WHEN state='saved'
+		THEN writing_attempt IS NOT NULL AND mime IS NOT NULL AND width IS NOT NULL AND height IS NOT NULL
+			AND size IS NOT NULL AND digest IS NOT NULL
+		ELSE writing_attempt IS NULL AND mime IS NULL AND width IS NULL AND height IS NULL
+			AND size IS NULL AND digest IS NULL END),
 	PRIMARY KEY (job_id, position)
 )`,
 	`CREATE TABLE image_batch (
@@ -138,6 +157,7 @@ const schema = [
 	contract TEXT,
 	file_references INTEGER CHECK(file_references BETWEEN 1 AND 16),
 	file_stop_slot INTEGER CHECK(file_stop_slot BETWEEN 1 AND 16),
+	save_outcome TEXT CHECK(save_outcome IS NULL OR COALESCE(CASE WHEN json_valid(save_outcome) THEN json_type(save_outcome)='object' END, 0)),
 	file_other_slot INTEGER CHECK(file_other_slot BETWEEN 1 AND 16),
 	poll_deadline INTEGER CHECK(poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000, (CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)),
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
@@ -256,7 +276,7 @@ const schema = [
 	`CREATE UNIQUE INDEX image_attempt ON image_job (batch_id, slot, attempt)`,
 	`CREATE INDEX provider_start_window ON provider_start (provider, kind, started)`,
 	`CREATE UNIQUE INDEX video_business_id ON image_job (business_id)`,
-	`INSERT INTO installation_schema VALUES (1,2)`,
+	`INSERT INTO installation_schema VALUES (1,3)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

@@ -1,4 +1,5 @@
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
+import type { SetSummary } from "../../../shared/gallery/image-set";
 import {
 	capitalised,
 	type FrameSources,
@@ -42,6 +43,7 @@ import {
 	contractShared,
 	contractSources,
 } from "../queue/contract";
+import { linksExpireAt } from "./result-window";
 
 type JobWallet =
 	| {
@@ -118,6 +120,12 @@ export type JobSummary = {
 	library: LibraryState;
 	/** Retry download or Download again may arm this job now. */
 	retryable: boolean;
+	/** An ordered set's requested, delivered and saved counts with each position's outcome. */
+	set?: SetSummary;
+	/** Retry missing positions may fetch the set's unavailable positions now. */
+	missingRetryable: boolean;
+	/** The provider's links for this set have expired, so Download again cannot recover it. */
+	linksExpired: boolean;
 	video: boolean;
 	/** A frame job's frames by role, from its stored contract (G8). */
 	frames?: string[];
@@ -356,12 +364,24 @@ function trackingCycle(
 		: { tracking: "automatic", ...idle };
 }
 
+/** A set that saved no member records its outcomes on the job (multi-output image sets spec). */
+function failedSet(job: ImageJob): SetSummary | undefined {
+	if (!job.save_outcome) return undefined;
+	try {
+		const parsed = JSON.parse(job.save_outcome) as SetSummary;
+		return Array.isArray(parsed.members) ? parsed : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
 export function summarizeJob(
 	job: ImageJob,
 	readable: boolean,
 	now: number,
 	gallery: GalleryState = null,
 	slots: readonly FileSlotSummary[] = [],
+	savedSet?: SetSummary,
 ): JobSummary {
 	const canRefresh = job.task_id !== null && readable;
 	// A second-role edit's role counts, or a local-frame video's frames (G8c), read defensively:
@@ -401,6 +421,11 @@ export function summarizeJob(
 	};
 	const expired = job.expires_at !== null && job.expires_at <= now;
 	const library = libraryState(job, gallery, canRefresh, expired);
+	// A saved set's counts show only while it is saved; an unavailable revision never stands in
+	// for a running or failed Download again.
+	const set = library === "saved" ? savedSet : library === "failed" ? failedSet(job) : undefined;
+	const linkEnd = set ? linksExpireAt(job) : null;
+	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
 	const note =
 		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
@@ -578,5 +603,15 @@ export function summarizeJob(
 			!isReadPaused(job.pause_reason) &&
 			!job.save_attempt &&
 			(library === "failed" || library === "removed" || library === "unavailable"),
+		...(set && { set }),
+		missingRetryable:
+			library === "saved" &&
+			!!set?.members.some((member) => member.state === "unavailable") &&
+			canRefresh &&
+			!linksExpired &&
+			!isReadPaused(job.pause_reason) &&
+			!job.save_attempt &&
+			job.save_due === null,
+		linksExpired,
 	};
 }

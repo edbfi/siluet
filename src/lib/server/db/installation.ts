@@ -25,6 +25,8 @@ const oldSchemaMessage =
 	"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.";
 const markerModeMessage =
 	"The installation marker must be private. In the data directory, run chmod 600 installation.id, then try again.";
+/** The canonical schema's marker version (D3). */
+export const markerVersion = "v3";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const inspect = (path: string) =>
 	lstat(path).catch((error: NodeJS.ErrnoException) => {
@@ -66,9 +68,10 @@ async function inspectLayout(directory: string, recovery: boolean) {
 	const database = file?.isFile() && file.size > 0;
 	if (marker !== null) {
 		const id = marker.slice(3);
-		if (database && (uuid.test(marker) || (marker.startsWith("v1\n") && uuid.test(id))))
+		// v2 held the two-panel series; v1 and a bare UUID came before it.
+		if (database && (uuid.test(marker) || (/^v[12]\n/.test(marker) && uuid.test(id))))
 			throw new DirectoryPolicyError(oldSchemaMessage);
-		if (!marker.startsWith("v2\n") || !uuid.test(id)) throw storageError();
+		if (!marker.startsWith(`${markerVersion}\n`) || !uuid.test(id)) throw storageError();
 		if (database) return id;
 	} else if (
 		!recovery &&
@@ -87,7 +90,7 @@ async function inspectLayout(directory: string, recovery: boolean) {
 async function publishMarker(marker: string, id: string) {
 	const temporary = `${marker}.${id}.tmp`;
 	try {
-		await writeFile(temporary, `v2\n${id}`, { flag: "wx", mode: 0o600, flush: true });
+		await writeFile(temporary, `${markerVersion}\n${id}`, { flag: "wx", mode: 0o600, flush: true });
 		if (await inspect(marker)) throw storageError();
 		await rename(temporary, marker);
 	} finally {
