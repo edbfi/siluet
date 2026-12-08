@@ -81,6 +81,7 @@ export function imageJobContract(
 	sources?: SlotSources,
 ) {
 	const toapis = operationKey.provider === "toapis";
+	const save = orderedSetFor(operationKey);
 	return JSON.stringify({
 		v: 1,
 		operationKey,
@@ -94,7 +95,7 @@ export function imageJobContract(
 			expected: expectedImageType(sentFormat, operationKey)?.type ?? null,
 		},
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
-		...(orderedSetFor(operationKey) && { save: orderedSetFor(operationKey) }),
+		...(save && { save }),
 	});
 }
 

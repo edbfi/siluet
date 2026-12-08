@@ -182,7 +182,8 @@ export function createSetSave({
 	 * charge intact, for a later pass; only a shutdown unlinks them.
 	 */
 	async function intactFiles(id: string, contract: SetSave, entry: Retained | undefined) {
-		// A running set's retained members stay charged until it adopts them or puts them back.
+		// A running set's retained members stay charged while its predecessor files are checked, so a
+		// failed check can put them back within the cap. Adopted members then count as the running set's.
 		if (entry && !retention.has(id)) checking.set(id, entry.bytes);
 		try {
 			return await storage.intactMembers(id, contract, signal, (work) =>
