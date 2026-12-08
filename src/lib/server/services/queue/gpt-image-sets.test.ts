@@ -245,7 +245,7 @@ describe.each(gptRows.map((each) => [each.label, each] as const))("%s", (_label,
 			each.size === "1:1"
 				? "Expected size of each image: 1:1. Poyo.ai does not document its pixels."
 				: "Expected size of each image: 1024 × 1536.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);
 		expect(unused.wording.priceNotes).toBeUndefined();

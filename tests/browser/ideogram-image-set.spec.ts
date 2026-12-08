@@ -112,7 +112,7 @@ test("Ideogram 4.6 Images: 3 of 4 save in delivery order, reopen offline and dow
 		await expect(review).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: about 2K, which the model picks at auto.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images, and refunds each image it does not deliver.",
 		]);
 		await expect(page.getByText("4 images × 12 Poyo.ai credits")).toBeVisible();

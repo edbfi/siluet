@@ -129,7 +129,7 @@ test("Seedream 4 edit Images: refuse references plus images above 15, one image 
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 1:1 at the 4K tier. Poyo.ai does not document its pixels.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. It documents a partial refund when it generates fewer, but not the amount.",
 		]);
 		await expect(

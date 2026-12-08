@@ -78,7 +78,7 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"A series of 2 panels, in order. Gallery saves them as one set by position.",
 			"Expected size of each image: 2048 × 2048.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 514 MiB for the set: 2 × 257 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 514 MiB for the set: 2 × 257 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 2 images. A refund for an image it does not deliver is not documented.",
 		]);
 		// One expected-type statement: PNG only, with no provider's choice and no JPEG or WebP.

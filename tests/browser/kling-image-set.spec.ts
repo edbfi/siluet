@@ -88,7 +88,7 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 8192 × 8192.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
 		// n × cell + refs × perReference: 4 × 32 + 1 × 1, never the reference four times.

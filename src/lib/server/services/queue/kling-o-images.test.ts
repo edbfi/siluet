@@ -254,7 +254,7 @@ describe.each(klingORows.map((each) => [each.label, each] as const))("%s", (_lab
 		expect(unused.wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
 			sizeLine(each.options),
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);
 		expect(unused.wording.priceNotes).toBeUndefined();

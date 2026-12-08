@@ -311,7 +311,7 @@ test("D2 acceptance: an 8K series quotes unknown, queues only with consent, save
 	expect(unused.wording.images).toEqual([
 		"A series of 4 panels, in order. Gallery saves them as one set by position.",
 		"Expected size of each image: 8192 × 8192.",
-		"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
+		"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
 		"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 	]);
 	// One expected-type statement: PNG only, with the 8K profile's PNG limit, never JPEG or WebP.
