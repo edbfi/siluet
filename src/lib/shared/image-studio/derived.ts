@@ -272,7 +272,8 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
 	// A draft from before Images on an Images key omits `n`, which then meant one image; it reviews
 	// again as Images 1 (multi-output image sets spec, S1b). An explicit count is checked as typed.
-	const images = imageCountFor(row.key) && imagesField(row);
+	const admission = imageCountFor(row.key);
+	const images = admission && imagesField(row);
 	const options =
 		images && !Object.hasOwn(value.options, images.wire)
 			? { ...value.options, [images.wire]: 1 }
@@ -329,7 +330,7 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 			}
 	}
 	// A documented bound on references and images together (`seedream-4.md:26`) caps Images.
-	const total = images ? imageCountFor(row.key)?.total : undefined;
+	const total = images ? admission?.total : undefined;
 	const n = images && chosen[images.wire];
 	if (total !== undefined && references && typeof n === "number" && references.length + n > total) {
 		const sources = `${references.length} reference ${references.length === 1 ? "image" : "images"}`;

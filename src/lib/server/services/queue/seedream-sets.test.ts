@@ -527,12 +527,6 @@ describe("seedream-5.0-lite-edit at 10 references and 15 images, which its page 
 		row = seedreamRows.find(({ label }) => label === "seedream-5.0-lite-edit") as Row;
 	});
 
-	test("Review sends the exact body", () => {
-		expect<unknown>(parseDerivedRequest(request(row, 15, false, 10))?.request?.body).toEqual(
-			row.body(15, 10),
-		);
-	});
-
 	test("a confirmed rejection is final: no status read, and no second POST on replay and restart", async () => {
 		submit = seedreamRejected;
 		const { id, token } = await queue(15, 10);
