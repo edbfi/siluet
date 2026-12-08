@@ -339,6 +339,55 @@ test("n: 1 is sent only where the row has a count field, and the D4 field always
 	]);
 });
 
+test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and refuses values outside 1–8", () => {
+	const text = row("ideogram-v4.6");
+	const start = draft("ideogram-v4.6");
+	expect(start.options.n).toBe(1);
+	const body = (n: unknown) => {
+		const result = validateDerivedDraft(text, { ...start, options: { ...start.options, n } });
+		return result.ok ? buildDerivedRequest(text, result.draft).body : result.errors;
+	};
+	for (const n of [1, 2, 8])
+		expect(body(n)).toEqual({
+			model: "ideogram-v4.6",
+			input: { prompt, quality: "medium", size: "auto", n },
+		});
+	expect(Object.keys((body(8) as { input: object }).input)).toEqual([
+		"prompt",
+		"quality",
+		"size",
+		"n",
+	]);
+	for (const n of [0, 9, 1.5, "2", null])
+		expect(body(n)).toEqual({ n: "Use a whole number from 1 to 8 for images." });
+	// The edit sends its references and guides before `n`.
+	const edit = row("ideogram-v4.6-edit", "reference-image-edit");
+	const editDraft = {
+		...createDerivedDraft(edit),
+		prompt,
+		references: [{ kind: "url" as const, url: "https://example.com/source.png" }],
+		guides: [{ kind: "url" as const, url: "https://example.com/guide.png" }],
+	};
+	const validated = validateDerivedDraft(edit, {
+		...editDraft,
+		options: { ...editDraft.options, n: 8 },
+	});
+	if (!validated.ok) throw new Error(JSON.stringify(validated.errors));
+	expect(Object.keys(buildDerivedRequest(edit, validated.draft).body.input).slice(-3)).toEqual([
+		"image_urls",
+		"reference_image_urls",
+		"n",
+	]);
+	expect(buildDerivedRequest(edit, validated.draft).body.input.n).toBe(8);
+	// A row without Images refuses `n` as an option and keeps its pinned `n: 1`.
+	expect(
+		validateDerivedDraft(row("flux-dev"), {
+			...draft("flux-dev"),
+			options: { ...draft("flux-dev").options, n: 2 },
+		}),
+	).toEqual({ ok: false, errors: { options: "Use only this model's options." } });
+});
+
 test("a prompt outside its limit in code points is refused, at the 5,000 envelope where undocumented", () => {
 	const gpt = row("gpt-4o-image");
 	expect(gpt.prompt).toEqual({ min: 1, max: 1000, documented: true });

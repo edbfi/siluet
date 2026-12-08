@@ -21,6 +21,7 @@ import {
 import { followNotes } from "../../src/lib/shared/media-catalog/follow-notes";
 import { offeredFormats } from "../../src/lib/shared/media-catalog/formats";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
+import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
 import {
 	largestOffered,
 	type VerifiedTiers,
@@ -379,12 +380,48 @@ export function priceBinding(form: PriceForm, row: BindingRow): QueuePrice | str
 			(sent(wire) || row.fields.some((item) => item.wire === wire) || row.guides?.wire === wire),
 	);
 	if (other) return `Its price counts ${other}, which the row sends in another role.`;
+	const count = imagesField(row) && countBinding(form);
 	return {
 		dims,
 		...(form.seconds && { seconds: form.seconds }),
 		...(form.references && { references: form.references.wires }),
 		...(form.kind === "per-request-maximum-table" && { maximum: "reserve" as const }),
+		...(count && { count }),
 	};
+}
+
+/**
+ * The count a form's formula multiplies by, on a row that offers Images: only a formula that reads
+ * `n` or `number_of_images` quotes more than one image. Its `n` text states whether undelivered
+ * images are refunded.
+ */
+function countBinding(form: PriceForm): QueuePrice["count"] | undefined {
+	const { formula, parameters } = form.rule;
+	if (typeof formula !== "string" || !/(^|[^\w])(n|number_of_images) \*/.test(formula)) return;
+	const text =
+		parameters && typeof parameters === "object" && "n" in parameters ? parameters.n : undefined;
+	const refunded = typeof text === "string" && /undelivered images are refunded/.test(text);
+	return { wire: "n", ...(refunded && { refunded: true as const }) };
+}
+
+/**
+ * The Images field of an admitted operation (multi-output image sets spec, S1): `n` from 1 to the
+ * admission's maximum, which must equal the documented domain, on a row that sends `n: 1` today.
+ * Undefined for every other operation.
+ */
+function imagesOffer(
+	row: DerivedRow,
+	operation: QueueOperation,
+	count: number | null,
+): QueueField | string | undefined {
+	const admission = imageCountFor({ provider: "poyo", model: row.model, route, operation });
+	if (!admission) return undefined;
+	const option = row.options.find((item) => item.field === "n" && item.kind === "count");
+	if (!option || count !== 1) return "no count field sent as n: 1";
+	const { minimum, maximum } = narrowedDomain(row, option, operation);
+	if (minimum !== 1 || maximum !== admission.max)
+		return `the n domain ${minimum ?? "…"}–${maximum ?? "…"} differs from the Images admission 1–${admission.max}`;
+	return { wire: "n", kind: "integer", min: 1, max: admission.max, preselect: 1 };
 }
 
 /** The price binding of a row whose operation's form reads a table; shipped kinds need none. */
@@ -586,6 +623,10 @@ function buildQueueRow(
 		if ("fixed" in made) fixed[option.field] = made.fixed;
 		else fields.push(made);
 	}
+	// An Images admission offers `n` from 1 to its documented maximum, starting on 1 (spec S1).
+	const images = imagesOffer(row, operation, count);
+	if (typeof images === "string") return images;
+	if (images) fields.push(images);
 	// A video row offers only its offered frame cells, and starts on one: a held default is never
 	// preselected, so its frame fields are sent explicitly (decision 12). A row with a tier field
 	// then starts on its largest offered tier (G16) below; this cell is the fallback.
@@ -613,42 +654,47 @@ function buildQueueRow(
 	const prompts = optional ? [undefined, "A".repeat(min)] : ["A".repeat(min)];
 	// With guides, each count again with none and with the most (an empty list is never sent).
 	const guideCounts = guides ? [...new Set([guides.min, guides.max])] : [0];
+	// With Images, each again at one image and at the most.
+	const sentCounts = images ? [images.min, images.max] : [count];
 	const invalid = () => {
 		for (const length of references ? [references.min, references.max] : [0])
 			for (const extra of guideCounts)
-				for (const text of prompts) {
-					const body = {
-						...(text !== undefined && { prompt: text }),
-						...Object.fromEntries(
-							fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
-						),
-						...fixed,
-						...(length &&
-							references && {
-								[references.wire]: Array.from({ length }, (_, index) => slotPlaceholder(index + 1)),
-							}),
-						...(extra && {
-							reference_image_urls: Array.from({ length: extra }, (_, index) =>
-								slotPlaceholder(length + index + 1),
+				for (const n of sentCounts)
+					for (const text of prompts) {
+						const body = {
+							...(text !== undefined && { prompt: text }),
+							...Object.fromEntries(
+								fields.filter((item) => !item.optional).map((item) => [item.wire, item.preselect]),
 							),
-						}),
-						// A frame operation's slots: array wires in index order, scalar wires alone.
-						...(slots &&
-							frameInput(
-								slots,
-								slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
-							)),
-						...(count !== null && { n: count }),
-						// A closed-absent row omits the field (spec, D4); every other row sends `false`.
-						...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
-					};
-					const errors = validateBody(schemas, body, reviewedRules, {
-						model: row.model,
-						operation,
-						dispositions: videoDispositions,
-					});
-					if (errors.length) return errors[0];
-				}
+							...fixed,
+							...(length &&
+								references && {
+									[references.wire]: Array.from({ length }, (_, index) =>
+										slotPlaceholder(index + 1),
+									),
+								}),
+							...(extra && {
+								reference_image_urls: Array.from({ length: extra }, (_, index) =>
+									slotPlaceholder(length + index + 1),
+								),
+							}),
+							// A frame operation's slots: array wires in index order, scalar wires alone.
+							...(slots &&
+								frameInput(
+									slots,
+									slots.map((_, index) => `https://media.example/frame-${index + 1}.png`),
+								)),
+							...(n !== null && { n }),
+							// A closed-absent row omits the field (spec, D4); every other row sends `false`.
+							...(row.d4.d4 !== "closed-absent" && { enable_safety_checker: false }),
+						};
+						const errors = validateBody(schemas, body, reviewedRules, {
+							model: row.model,
+							operation,
+							dispositions: videoDispositions,
+						});
+						if (errors.length) return errors[0];
+					}
 		return null;
 	};
 	// The browser's combinations: only those whose every field the row offers.

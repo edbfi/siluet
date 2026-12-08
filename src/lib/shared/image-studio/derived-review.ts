@@ -7,6 +7,7 @@ import {
 	galleryMegapixels,
 	largeStatedPixels,
 	type StatedPixels,
+	statedMiB,
 	statedPixels,
 } from "../gallery/limits";
 import { billedTierOf } from "../media-catalog/billed-tier";
@@ -19,6 +20,7 @@ import {
 	toapisAccessNote,
 } from "../media-catalog/eligibility";
 import { d4Wording } from "../media-catalog/filtering";
+import { imagesField } from "../media-catalog/image-counts";
 import { queueRevision, queueRevisionDate } from "../media-catalog/image-queue";
 import type {
 	QueueField,
@@ -157,6 +159,11 @@ export type DerivedWording = {
 	readonly tier?: string;
 	/** What the provider does for each optional field the draft leaves out, where it says so. */
 	readonly defaults?: readonly string[];
+	/**
+	 * With Images above 1: the set's order, each image's limit and the transfer bound, and that
+	 * the provider may deliver fewer, with its refund where one is documented.
+	 */
+	readonly images?: readonly string[];
 	readonly gallery: string;
 	readonly access: string;
 	/** An edit's: what Queue sends and who fetches it, the order and the reference limit. */
@@ -224,6 +231,8 @@ export function derivedWording(
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
+	const images = setLines(row, options);
+	if (images) priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
@@ -277,6 +286,7 @@ export function derivedWording(
 		...(priceNotes.length && { priceNotes }),
 		...(tier && { tier }),
 		...(defaults.length && { defaults }),
+		...(images && { images }),
 		gallery: held8k + saveBound + gallerySentence(row),
 		access: toapis ? toapisAccessNote : poyoAccessNote,
 		...(row.references && {
@@ -291,6 +301,25 @@ export function derivedWording(
 			},
 		}),
 	};
+}
+
+/**
+ * Review's lines for Images above 1 on a row that offers it (multi-output image sets spec, "Price
+ * and Review"), or undefined: independent images in delivery order, each saved within the
+ * profile's limit, at most N × its byte limit transferred, and a short delivery with its refund.
+ */
+function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
+	const n = options.n;
+	if (!imagesField(row) || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
+	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
+	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
+	return [
+		`${n} independent images, in delivery order. Gallery saves them as one set by position.`,
+		`Each image saves on its own within the Gallery limit below. Save downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB.`,
+		row.price?.count?.refunded
+			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
+			: `${provider} may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`,
+	];
 }
 
 /** Review's note for a refusal Poyo.ai confirmed for this key; it never blocks Queue. */

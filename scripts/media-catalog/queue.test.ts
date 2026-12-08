@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import type { ImageQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
@@ -455,10 +456,39 @@ test("the pinned n: 1 and the D4 field are fixed, never options: flux-dev queues
 	expect(flux?.fields.map((field) => field.wire)).toEqual(["output_format"]);
 	expect(flux).toMatchObject({ count: 1, d4: { d4: "open-absent" } });
 	for (const entry of projection.rows) {
-		expect(entry.fields.some((field) => field.wire === "n")).toBe(false);
+		// Only an Images admission offers `n` (multi-output image sets spec, S1).
+		expect(entry.fields.some((field) => field.wire === "n")).toBe(!!imageCountFor(entry.key));
 		expect(entry.fields.some((field) => field.wire === "enable_safety_checker")).toBe(false);
 	}
 	expect(row("seedream-5.0-flash")?.count).toBeNull();
+});
+
+test("Ideogram 4.6 text and edit offer Images 1–8 from 1, and both ends validate against both schemas", () => {
+	const admitted = projection.rows.filter((entry) => imageCountFor(entry.key));
+	expect(admitted.map(({ key }) => `${key.model} ${key.operation}`).sort()).toEqual([
+		"ideogram-v4.6 text-to-image",
+		"ideogram-v4.6-edit reference-image-edit",
+	]);
+	for (const entry of admitted) {
+		expect(imagesField(entry)).toEqual({
+			wire: "n",
+			kind: "integer",
+			min: 1,
+			max: 8,
+			preselect: 1,
+		});
+		// The count is what an empty draft sends; the field overrides it.
+		expect(entry.count).toBe(1);
+	}
+	// A count beyond the documented maximum fails derivation with its reason.
+	const ideogram = rows.find((entry) => entry.model === "ideogram-v4.6") as DerivedRow;
+	const wider = {
+		...ideogram,
+		options: ideogram.options.map((option) =>
+			option.field === "n" ? { ...option, domain: { minimum: 1, maximum: 9 } } : option,
+		),
+	};
+	expect(queueRow(wider)).toBe("the n domain 1–9 differs from the Images admission 1–8");
 });
 
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {
@@ -797,8 +827,12 @@ test("each image table row binds its own operation's form, and no other image ro
 		"gpt-image-2.6-sunburst text-to-image": flare,
 		"gpt-image-2 text-to-image": { dims: ["quality", "resolution"] },
 		"gpt-image-2-edit reference-image-edit": { dims: ["quality", "resolution"] },
-		"ideogram-v4.6 text-to-image": { dims: sized },
-		"ideogram-v4.6-edit reference-image-edit": { dims: sized },
+		// Their formula multiplies by `n`, and their `n` text refunds undelivered images.
+		"ideogram-v4.6 text-to-image": { dims: sized, count: { wire: "n", refunded: true } },
+		"ideogram-v4.6-edit reference-image-edit": {
+			dims: sized,
+			count: { wire: "n", refunded: true },
+		},
 		"ideogram-v4.5-edit reference-image-edit": { dims: ["quality"] },
 		"minimax-h3-image text-to-image": { dims: [{ tier: "size" }] },
 		"minimax-h3-image reference-image-edit": {

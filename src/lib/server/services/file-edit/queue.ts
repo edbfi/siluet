@@ -86,6 +86,7 @@ import {
 	requiresAcknowledgement,
 } from "../queue/acknowledgement";
 import {
+	derivedImageCount,
 	derivedImageFormat,
 	imageJobContract,
 	toapisVideoJobContract,
@@ -1390,6 +1391,7 @@ export async function createFileQueue(
 				resolved.row.contract,
 				derivedImageFormat(resolved.template),
 				roleCounts(resolved.row, live),
+				derivedImageCount(resolved.template),
 			),
 			send: derivedSend(live, resolved.schemas, resolved.template),
 			...imageClaim(live),

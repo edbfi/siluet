@@ -33,12 +33,13 @@ test("the video composer rows keep today's values and property order", () => {
 });
 
 test("the image queue rows keep today's values and property order", () => {
-	// `JSON.stringify(row.key)` is what the server stores in `image_job.contract`.
+	// `JSON.stringify(row.key)` is what the server stores in `image_job.contract`. Re-pinned on
+	// purpose for Ideogram 4.6's Images field and its two count bindings (`d02ebc16…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"d02ebc16d8fdd5adefb27d82bc8375afda17d53d9e7ed494d188955d64d7cd10",
+		"7274f19880c76ab4fac71c5f7cc16f4d5149bdc1474d0fef291820dfb5605576",
 	);
-	expect(order(queueRows)).toBe("2eb5352ddd22f4b00b98a814f875f909d5fa65aa5e87cd9a2935df15063c9049");
+	expect(order(queueRows)).toBe("fe6fadc245c0f07d3757ef305af0e7bce7a2b345ff182dfabcc770de90479507");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

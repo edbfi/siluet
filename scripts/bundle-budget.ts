@@ -183,12 +183,17 @@ import type { Plugin } from "vite";
  * Retry missing positions) measured 672,287 bytes the same day, 1,505 under it; those pages read
  * every byte, so the budget rose to 659 KiB. Those fixes as committed measured 673,214 bytes,
  * 1,602 under it, with nothing the browser never reads left to trim, so the budget rose to 660 KiB.
+ * Ideogram 4.6's Images (the spec's Ark UI number input, which brings Zag's number input and its
+ * locale-aware number parsing, about 31.6 KB; the Review set lines, the count-aware estimate and
+ * the two rows' count bindings, about 3.7 KB) measured 708,574 bytes on 2026-12-08, rebased on
+ * those fixes as merged (#146). The browser reads all of it, so the budget rose to 694 KiB, 2,082
+ * bytes above it.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 660 * 1024;
+export const clientBudgetBytes = 694 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

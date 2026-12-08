@@ -138,6 +138,16 @@ export function statedPixels(
 	return savesLarge(provider, model, operation) ? largeStatedPixels : { pixels, pngPixels: pixels };
 }
 
+/** The most bytes one image of a job's profile transfers, in MiB, as Review states it. */
+export function statedMiB(provider: string, model: string, operation: string | null) {
+	return (savesLarge(provider, model, operation) ? largeBytes : bytes) / MiB;
+}
+
+/** The name of the profile a job saves on, as a set records it. */
+export function profileNameOf(provider: string, model: string, operation: string | null) {
+	return savesLarge(provider, model, operation) ? ("8k" as const) : ("standard" as const);
+}
+
 /** A set's stored profile name and its bounds; the name is what the database records. */
 export function namedProfile(name: "standard" | "8k"): GalleryProfile {
 	return name === "8k" ? largeProfile : standardProfile;

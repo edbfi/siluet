@@ -58,3 +58,19 @@ export const referenceAction = css({
 	textUnderlineOffset: "0.16em",
 	_disabled: { color: "muted", cursor: "default", textDecoration: "none" },
 });
+
+/** The Images number input: its steppers flank the typed count (multi-output image sets). */
+export const imagesControl = css({
+	display: "grid",
+	gridTemplateColumns: "44px minmax(3.5rem, 1fr) 44px",
+	gap: "0.35rem",
+	alignItems: "stretch",
+});
+export const imagesStep = css({
+	minWidth: "44px",
+	minHeight: "44px",
+	padding: 0,
+	fontSize: "1.1rem",
+	lineHeight: 1,
+	_disabled: { opacity: 0.45, cursor: "not-allowed" },
+});

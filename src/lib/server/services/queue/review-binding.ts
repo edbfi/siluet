@@ -1,4 +1,3 @@
-import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
 import { derivedPricedInput } from "../../../shared/image-studio/derived";
 import type { DerivedWording } from "../../../shared/image-studio/derived-review";
 import type { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
@@ -6,9 +5,11 @@ import { createImageReview } from "../../../shared/image-studio/review";
 import { estimateReviewPrice } from "../../../shared/image-studio/review-price";
 import { seedreamEligibilityNote } from "../../../shared/image-studio/seedream-options";
 import { zImageDisclosure } from "../../../shared/image-studio/z-image";
+import { expectedImageType } from "../../../shared/media-catalog/formats";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
 import { accessBinding, type ModelAccess } from "../../../shared/providers/inventory";
+import { derivedImageCount, derivedImageFormat, orderedSetFor } from "./contract";
 import type { DerivedLiveRequest, DerivedRequest } from "./derived";
 import type { LiveRequest } from "./request";
 import type { reviewSigner } from "./review-signature";
@@ -138,8 +139,15 @@ export function reviewBinding(
 		time: number,
 		access: ModelAccess | null = null,
 	) {
-		// The quote prices the exact body sent, with the row's fixed values and `n: 1`.
+		// The quote prices the exact body sent, with the row's fixed values and its `n`.
 		const quote = estimateDerivedPrice(feeds, live.row, derivedPricedInput(request), time);
+		// A set's Save contract (v2) follows from the key and the count; Review binds it too.
+		const format = derivedImageFormat(request);
+		const save = orderedSetFor(
+			live.key,
+			derivedImageCount(request),
+			expectedImageType(format, live.key)?.type ?? null,
+		);
 		const requiresConsent = quote.status === "unknown";
 		const priceTerms = [
 			revision,
@@ -159,7 +167,7 @@ export function reviewBinding(
 				request.body,
 				live.row.contract,
 				wording,
-				...(isKlingSet(live.key) ? [klingSetSave] : []),
+				...(save ? [save] : []),
 			),
 		};
 	}

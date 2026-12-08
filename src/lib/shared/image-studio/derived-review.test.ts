@@ -125,3 +125,34 @@ test("ToAPIs Review states observed billing only when the creator selects ground
 		"ToAPIs bills $0.014 per executed search query. It reserves a deposit for up to 4 queries at submission and refunds unused queries at settlement.",
 	);
 });
+
+test("Images above 1 adds the set's lines: order, per-image limit, transfer bound, short delivery and its refund", () => {
+	const text = poyo("ideogram-v4.6");
+	const edit = queueRowFor({
+		provider: "poyo",
+		model: "ideogram-v4.6-edit",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	}) as ImageQueueRow;
+	expect(derivedWording(text, { n: 1 }).images).toBeUndefined();
+	expect(derivedWording(text, { n: 1 }).priceNotes).toBeUndefined();
+	for (const row of [text, edit]) {
+		const wording = derivedWording(row, { n: 3 });
+		expect(wording.images).toEqual([
+			"3 independent images, in delivery order. Gallery saves them as one set by position.",
+			"Each image saves on its own within the Gallery limit below. Save downloads at most 240 MiB for the set: 3 × 80 MiB.",
+			"Poyo.ai may deliver fewer than 3 images, and refunds each image it does not deliver.",
+		]);
+		expect(wording.priceNotes).toEqual(["The estimate assumes all 3 images are delivered."]);
+	}
+	// Where no refund is documented, Review says so.
+	const unrefunded = {
+		...text,
+		price: { ...text.price, dims: text.price?.dims ?? [], count: { wire: "n" as const } },
+	};
+	expect(derivedWording(unrefunded, { n: 2 }).images?.[2]).toBe(
+		"Poyo.ai may deliver fewer than 2 images. A refund for an image it does not deliver is not documented.",
+	);
+	// A row without Images never states a set, whatever its options hold.
+	expect(derivedWording(poyo("flux-dev"), { n: 2 }).images).toBeUndefined();
+});

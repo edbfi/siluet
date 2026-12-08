@@ -1,4 +1,5 @@
 <script lang="ts">
+import { NumberInput } from "@ark-ui/svelte/number-input";
 import { onMount, tick } from "svelte";
 import { isBriaWebpKey } from "#lib/shared/image-studio/bria-webp.ts";
 import {
@@ -27,6 +28,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "#lib/shared/media-catalog/custom-size.ts";
+import { imagesField } from "#lib/shared/media-catalog/image-counts.ts";
 import type {
 	ImageQueueOperation,
 	ImageQueueRow,
@@ -40,6 +42,8 @@ import ImagePrompt from "./ImagePrompt.svelte";
 import ImageReferenceSlots from "./ImageReferenceSlots.svelte";
 import type { LocalCopies } from "./local-copy.svelte.ts";
 import {
+	imagesControl,
+	imagesStep,
 	referenceAction,
 	requestControl,
 	requestError,
@@ -228,6 +232,16 @@ function chooseCustom(field: QueueField) {
 const customRefused = (field: QueueField) => !!refused[field.wire]?.some(isCustomSizeMatch);
 const isListed = (field: QueueField) =>
 	field.values?.some((value) => value === draft.options[field.wire]) ?? false;
+// Images (multi-output image sets spec): a whole number keeps its value; anything else is kept
+// as typed, so validation names the range. Ark clamps an out-of-range value on blur.
+const images = $derived(imagesField(row));
+function chooseImages(details: { value: string; valueAsNumber: number }) {
+	const { valueAsNumber: count, value } = details;
+	draft.options = {
+		...draft.options,
+		n: Number.isSafeInteger(count) && String(count) === value.trim() ? count : value,
+	};
+}
 // An empty seed is left out of the request; anything else is checked as a whole number.
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = draft.options;
@@ -451,6 +465,41 @@ function enter(field: QueueField, text: string) {
 						<p class={requestHelp} id={`${id}-${field.wire}-help`}>{optionalHelp(field)}</p>
 					{/if}
 				</div>
+			{:else if field === images}
+				<NumberInput.Root
+					class={requestField}
+					ids={{ input: `${id}-${field.wire}`, label: `${id}-${field.wire}-label` }}
+					min={field.min}
+					max={field.max}
+					step={1}
+					value={String(draft.options[field.wire] ?? "")}
+					formatOptions={{ maximumFractionDigits: 0, useGrouping: false }}
+					invalid={!!errors[field.wire]}
+					onValueChange={chooseImages}
+				>
+					<NumberInput.Label class={requestLabel}>Images</NumberInput.Label>
+					<NumberInput.Control class={imagesControl}>
+						<NumberInput.DecrementTrigger class={imagesStep} aria-label="Fewer images"
+							>−</NumberInput.DecrementTrigger
+						>
+						<NumberInput.Input
+							class={requestControl}
+							aria-describedby={`${id}-${field.wire}-help`}
+						/>
+						<NumberInput.IncrementTrigger class={imagesStep} aria-label="More images"
+							>+</NumberInput.IncrementTrigger
+						>
+					</NumberInput.Control>
+					{#if errors[field.wire]}
+						<p class={requestError} role="status" id={`${id}-${field.wire}-help`}>
+							{errors[field.wire]}
+						</p>
+					{:else}
+						<p class={requestHelp} id={`${id}-${field.wire}-help`}>
+							{field.min}–{field.max}. Two or more save together as one Gallery set.
+						</p>
+					{/if}
+				</NumberInput.Root>
 			{:else if field.kind === "boolean"}
 				<label
 					class={[

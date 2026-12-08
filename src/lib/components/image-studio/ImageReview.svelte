@@ -976,6 +976,9 @@ $effect(() => {
 							{#each wording.defaults ?? [] as line (line)}
 								<p class={styles.note} data-studio-default>{line}</p>
 							{/each}
+							{#each wording.images ?? [] as line (line)}
+								<p class={styles.note} data-studio-images>{line}</p>
+							{/each}
 							<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
 						{/if}
 					</dd>
@@ -999,6 +1002,11 @@ $effect(() => {
 						{/if}
 						{#if !catalogRow && selectedProvider === "toapis"}
 							<span class={styles.note}>Standard-route pricing</span>
+						{/if}
+						{#if quote && quote.status !== "unknown" && "images" in quote && quote.images}
+							<p data-studio-images-price>
+								{quote.images.count} images × {quote.images.each} {providerName} credits
+							</p>
 						{/if}
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>

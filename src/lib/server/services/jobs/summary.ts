@@ -1,5 +1,6 @@
 import { reconcileWallet, type WalletScope } from "../../../shared/billing/wallet";
 import type { SetSummary } from "../../../shared/gallery/image-set";
+import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import {
 	capitalised,
 	type FrameSources,
@@ -249,6 +250,9 @@ const unreadableMedia: Record<MediaKind, string | null> = {
 	other: null,
 };
 
+/** The Kling series keeps its shipped panel wording for a set Gallery cannot save. */
+const klingSeriesNote =
+	"The provider returned an unexpected set of panels. Gallery could not save the series.";
 const statusNotes: Record<StatusNote, string> = {
 	authorization:
 		"The provider denied access to this task. Check the original API key and its permissions.",
@@ -266,7 +270,7 @@ const statusNotes: Record<StatusNote, string> = {
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-image-set":
-		"The provider returned an unexpected set of panels. Gallery could not save the series.",
+		"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
 	"result-unavailable":
 		"The provider has no usable image link. Try again or check provider history.",
 };
@@ -429,7 +433,12 @@ export function summarizeJob(
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
 	const note =
 		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
-	let message = note ? statusNotes[note] : null;
+	let message =
+		note === "unsupported-image-set" && isKlingSet(job)
+			? klingSeriesNote
+			: note
+				? statusNotes[note]
+				: null;
 	const referenceCount = video ? contractReferences(job.contract) : undefined;
 	if (job.rejection === "media-input") {
 		const kind = mediaKind(job, video);

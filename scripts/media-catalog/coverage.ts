@@ -381,6 +381,35 @@ export function optionObligations(
 		const values = `${orderedSet ? klingSetSave.count + 1 : 2}–${max ?? "…"}`;
 		const first = blocked(values);
 		if (first) return [first, ...disputed];
+		// Images on a covered key covers the counts it offers (multi-output image sets spec, S1).
+		const images = covered && !orderedSet ? offered?.[option.field] : undefined;
+		const top =
+			images && "maximum" in images && images.minimum <= 1 && max !== undefined
+				? Math.min(images.maximum, max)
+				: 1;
+		if (covered && max !== undefined && top >= 2) {
+			const pendingTail: CoverageItem[] =
+				top < max
+					? [
+							{
+								...base,
+								values: `${top + 1}–${max}`,
+								state: "pending",
+								reason: p3("multi-output and image sets"),
+							},
+						]
+					: [];
+			return [
+				{
+					...base,
+					values: `2–${top}`,
+					state: covered,
+					reason: top < max ? "offered by Images" : "offered in full",
+				},
+				...pendingTail,
+				...disputed,
+			];
+		}
 		return [
 			...(orderedSet
 				? [

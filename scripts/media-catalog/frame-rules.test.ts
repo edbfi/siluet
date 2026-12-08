@@ -592,10 +592,11 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// duration, with Auto held (−2 net). G14a qualifies H3 Max text at 1080p 21:9 (−1).
 		// Kling removes two pending items. G14b qualifies Seedance 2 text at 1080p 4:3 and 3:4 (−2).
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
+		// Images offers Ideogram 4.6's count on its text and edit keys (−2).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
 		).toHaveLength(
-			1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11,
+			1873 - 6 - 21 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2,
 		);
 		const elements = result.items.filter(
 			(item) =>

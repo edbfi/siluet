@@ -81,6 +81,34 @@ test("a held result with more than one image says why nothing was saved", () => 
 	});
 });
 
+test("a set Gallery cannot save keeps the Kling series' panel wording and names images elsewhere", () => {
+	const held = {
+		...h3,
+		video_terms: null,
+		state: "completed",
+		pause_reason: "unsupported-image-set",
+		save_hold: "unsupported",
+		save_due: null,
+	} as const;
+	const kling = {
+		...held,
+		id: "kling",
+		model: "kling-4.0-image",
+		operation: "sequential-image-set",
+	};
+	const ideogram = { ...held, id: "ideogram", model: "ideogram-v4.6", operation: "text-to-image" };
+	expect(summarizeJob(kling, true, now)).toMatchObject({
+		library: "unsupported",
+		message:
+			"The provider returned an unexpected set of panels. Gallery could not save the series.",
+	});
+	expect(summarizeJob(ideogram, true, now)).toMatchObject({
+		library: "unsupported",
+		message:
+			"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
+	});
+});
+
 test("permission rejection message", () => {
 	const job = { ...h3, state: "rejected", task_id: null, rejection: "permission" } as const;
 	expect(summarizeJob(job, true, now)).toMatchObject({
