@@ -7,7 +7,8 @@ name: CI
 on:
   # No `edited`: a run for a title or body edit becomes the newest CI suite on the head, and
   # GitHub then stops counting the earlier ci-ok (seen on #162). Only a PR into the default
-  # branch may skip macOS, so a retarget can't carry a skip to a base that never granted one.
+  # branch may skip macOS, so a PR retargeted onto it can't inherit a skip; only the default
+  # branch requires ci-ok, so a skip carried away from it gates nothing.
   pull_request: { types: [opened, synchronize, reopened] }
   push: { branches: [main] }
   workflow_dispatch:
