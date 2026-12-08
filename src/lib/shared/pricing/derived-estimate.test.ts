@@ -398,6 +398,48 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 				);
 		});
 
+		test("GPT-4o Image and GPT Image 1.5 quote their fixed rate for one image and nothing above it (S4)", () => {
+			const cases = [
+				["gpt-4o-image", "4"],
+				["gpt-4o-image:reference-image-edit", "4"],
+				["gpt-4o-image-edit:reference-image-edit", "4"],
+				["gpt-image-1.5", "2"],
+				["gpt-image-1.5:reference-image-edit", "2"],
+				["gpt-image-1.5-edit:reference-image-edit", "2"],
+			] as const;
+			for (const [rateKey, credits] of cases) {
+				const target = row(rateKey);
+				// Catalog `ec73207`: `fixed` per `request`, with no count binding to read `n`.
+				expect([rateKey, target.price]).toEqual([rateKey, undefined]);
+				expect<unknown>([rateKey, quoteBundled(target, { n: 1 })]).toEqual([
+					rateKey,
+					knownBundled(credits),
+				]);
+				for (const n of [2, 3, 4])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("count-unpriced"),
+					]);
+				for (const n of [0, 5, 2.5])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("unsupported-input"),
+					]);
+				// No feed can price N here, so a missing or expired one never hides that reason.
+				const expired = bundledAt + pricingMaxAgeMs;
+				expect<unknown>(quote(target, { n: 2 }, expired, bundledFeeds)).toEqual(
+					unknown("count-unpriced"),
+				);
+				expect<unknown>(quote(target, { n: 2 }, bundledAt, {})).toEqual(unknown("count-unpriced"));
+				expect<unknown>(quote(target, { n: 1 }, expired, bundledFeeds)).toEqual(
+					unknown("expired-feed"),
+				);
+				expect<unknown>(quote(target, { n: 1 }, bundledAt, {})).toEqual(unknown("missing-feed"));
+			}
+		});
+
 		test("references are charged once: n × cell + refs × perReference", () => {
 			const grok = priced("grok-imagine-image-2.0:reference-image-edit", {
 				dims: ["resolution", "quality"],

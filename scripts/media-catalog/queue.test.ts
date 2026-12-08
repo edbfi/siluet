@@ -467,6 +467,7 @@ test("the pinned n: 1 and the D4 field are fixed, never options: flux-dev queues
 test("each Images row offers 1 to its documented maximum from 1, and both ends validate against both schemas", () => {
 	const admitted = projection.rows.filter((entry) => imageCountFor(entry.key));
 	// S1b: Ideogram 4.6. S2: Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5, text and edit.
+	// S4: GPT-4o Image and GPT Image 1.5, text and both edits.
 	expect(
 		Object.fromEntries(
 			admitted.map((entry) => [
@@ -481,6 +482,12 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"grok-imagine-image-2.0 reference-image-edit": 4,
 		"ideogram-v4.5 text-to-image": 8,
 		"ideogram-v4.5-edit reference-image-edit": 8,
+		"gpt-4o-image text-to-image": 4,
+		"gpt-4o-image reference-image-edit": 4,
+		"gpt-4o-image-edit reference-image-edit": 4,
+		"gpt-image-1.5 text-to-image": 4,
+		"gpt-image-1.5 reference-image-edit": 4,
+		"gpt-image-1.5-edit reference-image-edit": 4,
 		"ideogram-v4.6 text-to-image": 8,
 		"ideogram-v4.6-edit reference-image-edit": 8,
 	});
@@ -512,6 +519,24 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		),
 	};
 	expect(queueRow(narrower)).toBe("the n domain 1–3 differs from the Images admission 1–4");
+	// A listed domain counts only when it lists exactly 1 through the admission's maximum.
+	const gpt = rows.find((entry) => entry.model === "gpt-4o-image") as DerivedRow;
+	const listed = (values: number[]) => ({
+		...gpt,
+		options: gpt.options.map((option) =>
+			option.field === "n" ? { ...option, domain: { values } } : option,
+		),
+	});
+	expect(queueRow(listed([1, 2, 4]))).toBe(
+		"the n domain 1, 2, 4 differs from the Images admission 1–4",
+	);
+	expect(queueRow(listed([1, 2, 3]))).toBe(
+		"the n domain 1, 2, 3 differs from the Images admission 1–4",
+	);
+	expect(queueRow(listed([2, 3, 4, 5]))).toBe(
+		"the n domain 2, 3, 4, 5 differs from the Images admission 1–4",
+	);
+	expect(queueRow(listed([4, 3, 2, 1]))).not.toBeTypeOf("string");
 });
 
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {

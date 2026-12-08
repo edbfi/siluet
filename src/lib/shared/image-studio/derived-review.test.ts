@@ -195,6 +195,46 @@ test("Images above 1 adds the set's lines: order, each image's size, per-image l
 	expect(derivedWording(poyo("flux-dev"), { n: 2 }).images).toBeUndefined();
 });
 
+test("GPT Images above 1 states the set without an estimate: ratios without pixels, GPT Image 1.5's exact sizes, no refund (S4)", () => {
+	const route = "POST /api/generate/submit";
+	const of = (model: string, operation: "text-to-image" | "reference-image-edit") =>
+		queueRowFor({ provider: "poyo", model, route, operation }) as ImageQueueRow;
+	const rows = [
+		[of("gpt-4o-image", "text-to-image"), "1:1"],
+		[of("gpt-4o-image", "reference-image-edit"), "1:1"],
+		[of("gpt-4o-image-edit", "reference-image-edit"), "1:1"],
+		[of("gpt-image-1.5", "text-to-image"), "1024x1536"],
+		[of("gpt-image-1.5", "reference-image-edit"), "1024x1536"],
+		[of("gpt-image-1.5-edit", "reference-image-edit"), "1024x1536"],
+	] as const;
+	for (const [row, preselected] of rows) {
+		const size = row.fields.find(({ wire }) => wire === "size");
+		expect([row.key.model, size?.preselect]).toEqual([row.key.model, preselected]);
+		expect(derivedWording(row, { n: 1, size: preselected }).images).toBeUndefined();
+		expect(derivedWording(row, { n: 5, size: preselected }).images).toBeUndefined();
+		const wording = derivedWording(row, { n: 4, size: preselected });
+		expect(wording.images).toEqual([
+			"4 independent images, in delivery order. Gallery saves them as one set by position.",
+			preselected === "1:1"
+				? "Expected size of each image: 1:1. Poyo.ai does not document its pixels."
+				: "Expected size of each image: 1024 × 1536.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
+		]);
+		// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
+		expect(wording.priceNotes).toBeUndefined();
+	}
+	// `gpt-image-1.5.md:7, 23`: each value is the output's own pixels.
+	for (const size of ["1024x1024", "1536x1024"])
+		expect(derivedWording(rows[3][0], { n: 2, size }).images?.[1]).toBe(
+			`Expected size of each image: ${size.replace("x", " × ")}.`,
+		);
+	for (const size of ["2:3", "3:2"])
+		expect(derivedWording(rows[0][0], { n: 2, size }).images?.[1]).toBe(
+			`Expected size of each image: ${size}. Poyo.ai does not document its pixels.`,
+		);
+});
+
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {
 	const size = (model: string) => {
 		const { input } = (openapi.models as Record<string, { input: string }>)[model];

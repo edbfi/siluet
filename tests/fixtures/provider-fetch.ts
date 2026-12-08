@@ -79,7 +79,8 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 			url.origin === "https://93.184.216.34" &&
 			(url.pathname.startsWith("/result/kling-set/") ||
 				url.pathname.startsWith("/result/ideogram-set/") ||
-				url.pathname.startsWith("/result/per-image-set/"))
+				url.pathname.startsWith("/result/per-image-set/") ||
+				url.pathname.startsWith("/result/gpt-set/"))
 		)
 			path = url.pathname;
 		if (url.origin === "https://93.184.216.34" && url.pathname === "/result/reference-edit.png")
