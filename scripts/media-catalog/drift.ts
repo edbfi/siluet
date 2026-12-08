@@ -844,7 +844,7 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 				change: "changed",
 				subject: page.url,
 				detail: page.redirect
-					? `answers ${text.trim() || "no redirect"}, not ${redirectText(page.redirect).trim()}; reviewed for ${page.note}`
+					? `answers ${text?.trim() || "no redirect"}, not ${redirectText(page.redirect).trim()}; reviewed for ${page.note}`
 					: `sha256 ${short(page.sha256 ?? "none")} → ${short(digest)}; reviewed for ${page.note}`,
 			});
 		if (page.klingEvidence) {

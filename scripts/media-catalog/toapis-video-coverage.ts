@@ -208,7 +208,9 @@ function extOptions(max: number, ratios: string[], seconds: number): DerivedOpti
 }
 
 /** The ToAPIs video coverage rows. A stale count note leaves its row's key pending (G11a). */
-export function toapisVideoCoverageRows(statusGuide = videoStatusGuide.sha256): DerivedRow[] {
+export function toapisVideoCoverageRows(
+	statusGuide: string = videoStatusGuide.sha256,
+): DerivedRow[] {
 	return rows.map((row) => {
 		const admitted = admittedOptions[row.key.model];
 		const stale = countNoteProblem(row, statusGuide);

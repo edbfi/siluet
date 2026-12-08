@@ -203,7 +203,7 @@ async function restart() {
 test("seedance-2-ext sends the exact Ext body with disable_nsfw false, then saves the clip", async () => {
 	runtime = await open();
 	const { reviewed, click } = await review(runtime, extRequest);
-	expect(reviewed.preview).toEqual({
+	expect(reviewed.preview as Record<string, unknown>).toEqual({
 		seconds: 5,
 		size: "16:9",
 		resolution: "720p",
@@ -220,6 +220,7 @@ test("seedance-2-ext sends the exact Ext body with disable_nsfw false, then save
 		evidence: {
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
 			date: "2026-12-08",
+			title: "seedance-2-ext API reference",
 		},
 	});
 	expect(reviewed.wording.save).toMatch(/H\.264\/AAC MP4 files up to 15 seconds.*1 second/);
@@ -398,22 +399,22 @@ test("a claimed Ext request replays after restart without its credential or row"
 });
 
 test.each([
-	["a ratio the page does not list", { seconds: 5, size: "adaptive" }],
+	["a ratio the page does not list", { seconds: 5, size: "adaptive" }, ext],
 	["21:9 on 2.5 Ext", { seconds: 5, size: "21:9" }, ext25],
-	["16 seconds", { seconds: 16, size: "16:9" }],
-	["3 seconds", { seconds: 3, size: "16:9" }],
-	["a fractional duration", { seconds: 5.5, size: "16:9" }],
-	["a string duration", { seconds: "5", size: "16:9" }],
-	["a missing duration", { size: "16:9" }],
-	["the duration alias", { duration: 5, size: "16:9" }],
-	["the ratio alias", { seconds: 5, aspect_ratio: "16:9" }],
-	["another resolution", { seconds: 5, size: "16:9", resolution: "1080p" }],
-	["a forged D4 value", { seconds: 5, size: "16:9", disable_nsfw: true }],
-	["tools", { seconds: 5, size: "16:9", tools: "web_search" }],
-	["a seed", { seconds: 5, size: "16:9", seed: 1 }],
-] as const)("the Ext composer refuses %s before dispatch", async (_, options, target = ext) => {
+	["16 seconds", { seconds: 16, size: "16:9" }, ext],
+	["3 seconds", { seconds: 3, size: "16:9" }, ext],
+	["a fractional duration", { seconds: 5.5, size: "16:9" }, ext],
+	["a string duration", { seconds: "5", size: "16:9" }, ext],
+	["a missing duration", { size: "16:9" }, ext],
+	["the duration alias", { duration: 5, size: "16:9" }, ext],
+	["the ratio alias", { seconds: 5, aspect_ratio: "16:9" }, ext],
+	["another resolution", { seconds: 5, size: "16:9", resolution: "1080p" }, ext],
+	["a forged D4 value", { seconds: 5, size: "16:9", disable_nsfw: true }, ext],
+	["tools", { seconds: 5, size: "16:9", tools: "web_search" }, ext],
+	["a seed", { seconds: 5, size: "16:9", seed: 1 }, ext],
+] as const)("the Ext composer refuses %s before dispatch", async (_, options, target) => {
 	runtime = await open();
-	const input = parseDerivedVideoRequest(textRequest(target, options), "review");
+	const input = parseDerivedVideoRequest(textRequest(target, { ...options }), "review");
 	expect(input && (await runtime.queue.review("owner", input))).not.toHaveProperty("token");
 	expect(requests).toEqual([]);
 });

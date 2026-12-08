@@ -145,8 +145,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// The eleven shipped operations, and qwen-image-2.1, mai-image-2.7, wan3.0-text-to-video,
 	// wan2.5-text-to-video, minimax-h3-image's edit and ideogram-v4.6-edit, verified on the
 	// derived path, from G8 h3-max's two frame operations, and from G8b its reference mode.
-	// G11c adds standard Mini's image-and-audio key.
-	expect(shipped).toHaveLength(28);
+	// G11c adds standard Mini's image-and-audio key, and the G11a admission review seedance-2-ext's
+	// text key, the Ext wire's representative.
+	expect(shipped).toHaveLength(29);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -1266,12 +1267,13 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
 	// Poyo.ai queues 30 rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
 	// ToAPIs Mini text row is also verified after the seed and watermark slice. The G11a admission
-	// review adds three ToAPIs text rows.
+	// review adds three ToAPIs text rows, of which seedance-2-ext is the Ext wire's verified
+	// representative.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(31);
+	expect(contractText).toHaveLength(30);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
-	).toEqual(["seedance-2-5-flash", "seedance-2-ext", "seedance-2.5-ext"]);
+	).toEqual(["seedance-2-5-flash", "seedance-2.5-ext"]);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
 	for (const model of ["h3-max-turbo", "gemini-omni-1.2-flash", "veo3.1-fast"]) {
@@ -3096,16 +3098,17 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Vendor frame bounds queue three text keys and leave eight more pending on their output
 	// evidence, two of which model-page notes then queue.
 	expect(report).toContain(
-		"Keys: verified 28, contract-covered 195, pending 336, unsupported 10, unknown 100.",
+		"Keys: verified 29, contract-covered 194, pending 336, unsupported 10, unknown 100.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
 	// S6's Kling O Images three, then S7's Wan 2.7 Images four. Seedance 1.0 Pro's text holds its
 	// 1080p cell and Runway's its four unsized ratios (+5).
-	// The G11a admission review adds 22 option items on its three text keys: 14 contract-covered,
-	// three pending (MOV, the last frame and tools) and five unknown.
+	// The G11a admission review adds 22 option items on its three text keys: three verified on
+	// seedance-2-ext, 11 contract-covered, three pending (MOV, the last frame and tools) and five
+	// unknown.
 	expect(report).toContain(
-		"2432 (Poyo.ai 1864, ToAPIs 568); verified 110, contract-covered 818, pending 971, unsupported 0, unknown 533.",
+		"2432 (Poyo.ai 1864, ToAPIs 568); verified 113, contract-covered 815, pending 971, unsupported 0, unknown 533.",
 	);
 	expect(result.tagBlocking).toBe(529);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
@@ -3269,9 +3272,7 @@ describe("G11a admission review", () => {
 		expect(keyItem("seedance-2-5-flash", "text-to-video")?.state).toBe("contract-covered");
 		expect(tagKinds("seedance-2-5-flash", "text-to-video")).toEqual(["C", "D"]);
 		// Both Ext rows leave A with complete composers and saveable cells: −1 each.
-		expect(keyItem("seedance-2-ext", "text-to-video")?.state).toMatch(
-			/^(verified|contract-covered)$/,
-		);
+		expect(keyItem("seedance-2-ext", "text-to-video")?.state).toBe("verified");
 		expect(keyItem("seedance-2.5-ext", "text-to-video")?.state).toBe("contract-covered");
 		expect(tagKinds("seedance-2-ext", "text-to-video")).toEqual([]);
 		expect(tagKinds("seedance-2.5-ext", "text-to-video")).toEqual([]);
@@ -3315,9 +3316,7 @@ describe("G11a admission review", () => {
 			expect(item?.reason).toContain("Queue waits for a review");
 		}
 		// 2.5 flash's C and D leave with it, so A gains three keys less its C and D.
-		expect(staleResult.blocking.A).toBe(
-			result.blocking.A +
-				(keyItem("seedance-2-ext", "text-to-video")?.state === "verified" ? 2 : 3),
-		);
+		// The verified representative keeps its state; Review holds it at runtime (the D2 suite).
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 2);
 	});
 });

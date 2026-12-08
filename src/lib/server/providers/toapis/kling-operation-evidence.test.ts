@@ -32,7 +32,7 @@ test("binds every Kling verdict to its exact operation and source lines", () => 
 		expect(source).toEqual({
 			observedOn: "2026-12-06",
 			url: `${pin.source}.md`,
-			sha256: pin.sha256,
+			sha256: String(pin.sha256),
 		});
 		if (record.state === "alias") {
 			expect(record.target).toEqual({ ...key, operation: "first-frame-to-video" });

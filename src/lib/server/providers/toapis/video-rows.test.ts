@@ -19,7 +19,7 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	const seen = new Set<string>();
 	for (const entry of inventory.text) {
 		const { model, disposition, source } = entry;
-		const sha256 = "sha256" in entry ? entry.sha256 : undefined;
+		const sha256: string | undefined = "sha256" in entry ? entry.sha256 : undefined;
 		expect(seen.has(model)).toBe(false);
 		seen.add(model);
 		expect(source).toMatch(/^https:\/\/(docs\.)?toapis\.com\//);
@@ -38,8 +38,8 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 			operation: "text-to-video",
 		});
 		if (disposition === "covered") {
-			const accessed = "accessed" in entry ? entry.accessed : inventory.accessed;
-			expect(row?.page).toEqual({ accessed, sha256 });
+			const accessed = String("accessed" in entry ? entry.accessed : inventory.accessed);
+			expect(row?.page).toEqual({ accessed, sha256: String(sha256) });
 		} else {
 			expect(row).toBeUndefined();
 		}

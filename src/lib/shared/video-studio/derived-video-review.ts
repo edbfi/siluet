@@ -66,7 +66,8 @@ export type DerivedVideoWording = {
 	 */
 	readonly terms?: string;
 	readonly scalarOptions?: readonly string[];
-	readonly evidence?: { readonly url: string; readonly date: string };
+	/** The API page Review links, titled where it is not the Seedance 2 page. */
+	readonly evidence?: { readonly url: string; readonly date: string; readonly title?: string };
 };
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -153,15 +154,23 @@ export const unstatedCountDisclosure =
 
 const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
 /** The G11a admission review's text rows: each page, and the representative its path follows. */
-const admittedText: Readonly<Record<string, { page: string; representative: string | null }>> = {
+const admittedText: Readonly<
+	Record<string, { page: string; title: string; representative: string | null }>
+> = {
 	"seedance-2-5-flash": {
 		page: `${toapisVideoPage}/seedance-2-5-flash/generation`,
+		title: "Seedance 2.5 flash API reference",
 		representative: "Seedance 2 Mini",
 	},
 	// The Ext wire's verified representative.
-	"seedance-2-ext": { page: `${toapisVideoPage}/seedance-2-ext/generation`, representative: null },
+	"seedance-2-ext": {
+		page: `${toapisVideoPage}/seedance-2-ext/generation`,
+		title: "seedance-2-ext API reference",
+		representative: null,
+	},
 	"seedance-2.5-ext": {
 		page: `${toapisVideoPage}/seedance-2-5-ext/generation`,
+		title: "seedance-2.5-ext API reference",
 		representative: "seedance-2-ext",
 	},
 };
@@ -175,7 +184,8 @@ function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unkno
 		if (seed === undefined) scalar.push("Seed unset.");
 		else {
 			scalar.push(`Seed ${String(seed)} selected. ToAPIs gives no repeatability guarantee.`);
-			if (seed === -1) scalar.push("ToAPIs documents no special meaning for seed -1 on this model.");
+			if (seed === -1)
+				scalar.push("ToAPIs documents no special meaning for seed -1 on this model.");
 		}
 	}
 	// Always sent from its documented default `false`.
@@ -200,7 +210,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
 		...(row.countNote && { output: unstatedCountDisclosure }),
 		...(scalarOptions.length && { scalarOptions }),
-		evidence: { url: admitted.page, date: row.page.accessed },
+		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};
 }
 

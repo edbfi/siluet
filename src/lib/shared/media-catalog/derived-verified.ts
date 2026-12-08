@@ -7,7 +7,7 @@ import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
-import { miniImageAudioKey, miniTextKey } from "./toapis-video-rows";
+import { extTextKey, miniImageAudioKey, miniTextKey } from "./toapis-video-rows";
 
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
@@ -39,6 +39,14 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: ["integer", "boolean"],
 		profile: "toapis-mini-text-scalars",
 		evidence: { d4: "declared" },
+	},
+	{
+		// The Ext wire on text-to-video (G11a admission review): seconds, a ratio in size and a fixed
+		// 720p, sending disable_nsfw false under ToAPIs' open-absent disclosure.
+		key: extTextKey,
+		classes: ["enum", "integer"],
+		profile: "toapis-ext-text",
+		evidence: { d4: "open-absent" },
 	},
 	{
 		// One public reference image beside one public audio reference (G11c).

@@ -33,6 +33,12 @@
 			"queue": "one signed generation request under its business ID, with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-ext-text": {
+			"addedSinceBaseline": true,
+			"review": "the Ext wire's seconds, ratio in size and fixed 720p, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count disclosure, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation under its business ID, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-image-audio-reference": {
 			"addedSinceBaseline": true,
 			"review": "one public HTTPS reference image and one public HTTP or HTTPS audio reference at 720p and 16:9, their unchecked limits, transfer acknowledgement, no-video-input token rate and Gallery limits",
@@ -3797,6 +3803,7 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "image-reference-to-video"],
+					"support": { "text-to-video": "toapis-ext-text" },
 					"contract": "documented",
 					"sources": ["seedance-2-ext"],
 					"d4": "open-absent",

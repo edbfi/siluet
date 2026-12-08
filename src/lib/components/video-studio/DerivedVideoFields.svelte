@@ -195,7 +195,10 @@ const choice = css({
 					<label for={`${id}-${field.wire}`}
 						>{sentence(fieldLabel(field.wire))}{field.wire === "duration"
 							? " (seconds)"
-							: ""}</label
+							: field.wire === "size" &&
+									field.values?.every((value) => /^\d+:\d+$/.test(String(value)))
+								? " (aspect ratio)"
+								: ""}</label
 					>
 					<select
 						class={requestControl}

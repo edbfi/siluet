@@ -3,9 +3,9 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 669, of which Poyo.ai 333 (16 verified) and ToAPIs 336 (12 verified). Engine slices hold 431, Phase 3 154 and evidence questions 84. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 669, of which Poyo.ai 333 (16 verified) and ToAPIs 336 (13 verified). Engine slices hold 431, Phase 3 154 and evidence questions 84. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 28, contract-covered 195, pending 336, unsupported 10, unknown 100. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2432 (Poyo.ai 1864, ToAPIs 568); verified 110, contract-covered 818, pending 971, unsupported 0, unknown 533. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 29, contract-covered 194, pending 336, unsupported 10, unknown 100. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2432 (Poyo.ai 1864, ToAPIs 568); verified 113, contract-covered 815, pending 971, unsupported 0, unknown 533. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
@@ -39,7 +39,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G10b | ToAPIs | `reference-image-edit` | 39 | 2 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-webpage-image` | 1 |  |
-| G11a | ToAPIs | `text-to-video` | 43 | 2 |
+| G11a | ToAPIs | `text-to-video` | 43 | 3 |
 | G11b | ToAPIs | `first-frame-to-video` | 43 | 1 |
 | G11b | ToAPIs | `first-and-last-frame-to-video` | 26 | 1 |
 | G11b | ToAPIs | `image-to-video` | 1 |  |
