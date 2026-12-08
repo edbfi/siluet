@@ -20,7 +20,7 @@ import { UnsupportedVideoError } from "../video-media/errors";
 import { saveBounds } from "../video-media/limits";
 import { verifyVideoFile } from "../video-media/verify-video";
 import { direct, downloadImage, type Transport } from "./download";
-import { createSetSave, retentionLimit } from "./set-save";
+import { createSetSave, observed, retentionLimit } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage, type Publication, unremovedScratch } from "./storage";
 import { UnsupportedGalleryImage, verifyImage } from "./verify-image";
@@ -367,6 +367,7 @@ export function createAutoSave(
 			if (!job || job.save_hold || job.save_due === null || !readable(job)) await sets.discard(id);
 			else if (job.expires_at === null) continue;
 			else if (job.expires_at > time) waiting.push(job.expires_at);
+			else if (sets.deferred(id) && job.save_due > time) waiting.push(job.save_due);
 			else begin(job, undefined, true);
 		}
 		clearTimeout(timer);
@@ -405,7 +406,13 @@ export function createAutoSave(
 		/** The tracking handoff after a status read committed (never awaited by it). */
 		deliver(id: string, delivery: ResultDelivery | null) {
 			if (shutdown.signal.aborted) return;
-			if (delivery) deliveries.set(id, delivery);
+			// Each set handoff merges into the pending one, keeping the newest usable link per position.
+			const pending = deliveries.get(id);
+			if (delivery)
+				deliveries.set(
+					id,
+					pending && "set" in pending && "set" in delivery ? observed(pending, delivery) : delivery,
+				);
 			wake();
 		},
 		/** Retry download or Download again: one fresh status read, never a submission. */

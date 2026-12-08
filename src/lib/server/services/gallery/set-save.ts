@@ -44,6 +44,8 @@ type Retained = {
 	members: StagedMember[];
 	gaps: Gap[];
 	bytes: number;
+	/** An expiry pass could not check the predecessor files: the next waits for the backoff. */
+	deferred?: boolean;
 };
 
 /** What a set's try ended in. */
@@ -96,7 +98,7 @@ function delivered(
  * for one. Such a position keeps the link observed earlier, so nothing delivered becomes
  * undelivered and no usable link becomes unavailable.
  */
-function observed(earlier: SetDelivery, later: SetDelivery): SetDelivery {
+export function observed(earlier: SetDelivery, later: SetDelivery): SetDelivery {
 	const length = Math.max(earlier.set.length, later.set.length);
 	return {
 		set: Array.from({ length }, (_, at): Entry => {
@@ -171,17 +173,20 @@ export function createSetSave({
 	/**
 	 * Download again over an unavailable set: each member of that revision whose final file still
 	 * passes its size and SHA-256 check carries forward with its writing try, so only the rest
-	 * are fetched and a failed transfer cannot retire an intact file.
+	 * are fetched and a failed transfer cannot retire an intact file. A check that cannot finish
+	 * runs before any retained member is adopted: it puts `entry` back in retention, members and
+	 * charge intact, for a later pass; only a shutdown unlinks them.
 	 */
-	async function carryIntact(
-		id: string,
-		contract: SetSave,
-		save: ReturnType<typeof storage.imageSetAttempt>,
-	) {
-		const intactFiles = await storage.intactMembers(id, contract, signal, (work) =>
-			verification.run(signal, work),
-		);
-		for (const member of intactFiles) if (!save.has(member.position)) save.carry(member);
+	async function intactFiles(id: string, contract: SetSave, entry: Retained | undefined) {
+		try {
+			return await storage.intactMembers(id, contract, signal, (work) =>
+				verification.run(signal, work),
+			);
+		} catch (error) {
+			if (entry && signal.aborted) await forget(id, entry);
+			else if (entry) retention.set(id, entry);
+			throw error;
+		}
 	}
 
 	function outcomeOf(contract: SetSave, count: number, gaps: readonly Gap[]) {
@@ -195,6 +200,8 @@ export function createSetSave({
 
 	return {
 		retained: (id: string) => retention.has(id),
+		/** Whether the set's last expiry pass failed, so the next one waits for its backoff. */
+		deferred: (id: string) => retention.get(id)?.deferred === true,
 		progress: (id: string) => running.get(id) ?? null,
 		/** Bytes retained by sets not running, for the D9 budget. */
 		charged,
@@ -226,8 +233,9 @@ export function createSetSave({
 				// A position a later read delivered is no longer undelivered; the links decide it again.
 				for (const final of entry?.gaps ?? [])
 					if (final.reason !== "undelivered") save.settle(final);
+				const carried = await intactFiles(id, contract, entry);
 				if (entry) for (const member of await intactOrUnlink(entry)) save.adopt(member);
-				await carryIntact(id, contract, save);
+				for (const member of carried) if (!save.has(member.position)) save.carry(member);
 				progress.saved = save.saved();
 				const transient: SetPosition[] = [];
 				let expired = false;
@@ -306,11 +314,15 @@ export function createSetSave({
 			const entry = retention.get(id);
 			if (!entry) return null;
 			// The entry stays charged until it publishes or unlinks its members.
+			const carried = await intactFiles(id, entry.contract, entry).catch((error: unknown) => {
+				entry.deferred = true;
+				throw error;
+			});
 			const save = storage.imageSetAttempt(id, token, entry.contract);
 			try {
 				for (const final of entry.gaps) save.settle(final);
 				for (const member of await intactOrUnlink(entry)) save.adopt(member);
-				await carryIntact(id, entry.contract, save);
+				for (const member of carried) if (!save.has(member.position)) save.carry(member);
 				for (let position = 1; position <= entry.contract.count; position++)
 					if (!save.has(position)) save.settle(gap(position, "expired"));
 				if (!save.saved()) return null;

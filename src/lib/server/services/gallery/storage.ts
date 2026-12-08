@@ -468,8 +468,9 @@ export function galleryStorage(installation: Installation) {
 		/**
 		 * The saved members of the job's unavailable set whose final files still pass their size and
 		 * SHA-256 check, each checked within `slot`. Download again carries them forward. Only a
-		 * missing or mismatched file is left out; any other check error rejects, so the try
-		 * publishes nothing and retires no predecessor file it could not check.
+		 * missing or mismatched file is left out; any other check error, or a file replaced after
+		 * its hash, rejects, so the try publishes nothing and retires no predecessor file it could
+		 * not check.
 		 */
 		async intactMembers(
 			id: string,
@@ -490,7 +491,10 @@ export function galleryStorage(installation: Installation) {
 				const unchanged = await slot(async () => {
 					const file = await checkMember(path, member, limit, false, signal);
 					signal.throwIfAborted();
-					return Boolean(file && (await file.unchanged()));
+					if (!file) return false;
+					if (!(await file.unchanged()))
+						throw new Error("The saved image set changed during verification.");
+					return true;
 				});
 				if (unchanged) intact.push(member);
 			}

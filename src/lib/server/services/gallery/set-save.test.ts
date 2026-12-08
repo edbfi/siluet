@@ -1053,9 +1053,9 @@ test("a JPEG member of the PNG-only Kling series is refused as a type outside th
 });
 
 /** A saved two-panel series whose first file is damaged, so the set is unavailable. */
-async function damagedFirst(id: string) {
+async function damagedFirst(id: string, expiresAt: number | null = null) {
 	const storage = galleryStorage(install);
-	await series(id, [{ url: link("0") }, { url: link("1") }]);
+	await series(id, [{ url: link("0") }, { url: link("1") }], expiresAt);
 	await run();
 	const first = await storage.setHeader(id);
 	if (!first) throw new Error("Missing the first revision.");
@@ -1149,4 +1149,121 @@ test("two simultaneous Retry missing positions requests queue one", async () => 
 	await run();
 	expect(reads).toEqual(["race"]);
 	expect(transfers).toEqual([link("1")]);
+});
+
+/** A file that refuses to open, as a temporary permission error would. */
+function deniedOpen(path: string) {
+	const original = fs.open;
+	return spyOn(fs, "open").mockImplementation(async (...args) => {
+		if (args[0] === path)
+			throw Object.assign(new Error("Fixture permission error"), { code: "EACCES" });
+		return original(...args);
+	});
+}
+
+/**
+ * Download again over `damagedFirst` whose first try retains the first panel: the intact second
+ * file is briefly missing, so its transfer fails and the set waits for its next try.
+ */
+async function retainedFirst(id: string, expiresAt: number | null = null) {
+	const { second } = await damagedFirst(id, expiresAt);
+	failing.add(link("1"));
+	await fs.rename(second, `${second}.away`);
+	expect(await saves.retry(id)).toBe(true);
+	await run();
+	await fs.rename(`${second}.away`, second);
+	expect(await job(id)).toMatchObject({ save_tries: 1 });
+	expect(await staged()).toHaveLength(1);
+	expect(transfers).toEqual([link("0"), link("1")]);
+	return second;
+}
+
+test("a temporary check error on a predecessor file during a try keeps the retained first panel", async () => {
+	const second = await retainedFirst("denied");
+	const opened = deniedOpen(second);
+	try {
+		time += 30_000;
+		await run();
+	} finally {
+		opened.mockRestore();
+	}
+	expect(await job("denied")).toMatchObject({ save_tries: 2 });
+	expect(await staged()).toHaveLength(1);
+	time += 120_000;
+	await run();
+	// The retained first panel publishes beside the carried second, with no transfer again.
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await members("denied")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+	expect(await staged()).toEqual([]);
+});
+
+test("a temporary check error on a predecessor file at expiry keeps the retained first panel", async () => {
+	const second = await retainedFirst("lapsed", start + 20_000);
+	const opened = deniedOpen(second);
+	try {
+		time = start + 20_000;
+		await run();
+	} finally {
+		opened.mockRestore();
+	}
+	// The failed expiry pass counts one try and waits for its backoff.
+	expect(await job("lapsed")).toMatchObject({ save_tries: 2 });
+	expect(await staged()).toHaveLength(1);
+	time += 120_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await members("lapsed")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+	expect(await staged()).toEqual([]);
+});
+
+test("Download again retires nothing when a copy replaces an intact file during its check", async () => {
+	const { second } = await damagedFirst("swapped");
+	failing.add(link("1"));
+	// A byte-identical copy atomically replaces the second file after each hash.
+	const original = fs.lstat;
+	const statted = spyOn(fs, "lstat").mockImplementation((async (
+		...args: Parameters<typeof original>
+	) => {
+		if (args[0] === second) {
+			await fs.copyFile(second, `${second}.copy`);
+			await fs.rename(`${second}.copy`, second);
+		}
+		return original(...args);
+	}) as typeof original);
+	try {
+		expect(await saves.retry("swapped")).toBe(true);
+		await run();
+		for (const delay of [30_000, 120_000]) {
+			time += delay;
+			await run();
+		}
+	} finally {
+		statted.mockRestore();
+	}
+	expect(await Bun.file(second).bytes()).toEqual(new Uint8Array(pngs[1]));
+	expect(transfers.filter((url) => url === link("1"))).toEqual([]);
+});
+
+test("two Refreshes during one backoff keep the newest usable link", async () => {
+	failing.add(link("1"));
+	await series("twice", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await job("twice")).toMatchObject({ save_tries: 1 });
+	// The first Refresh replaces the second panel's link; the next reads no usable link for it.
+	saves.deliver("twice", { set: [{ url: link("0") }, { url: link("2") }] });
+	saves.deliver("twice", { set: [{ url: link("0") }, { url: null }] });
+	await saves.idle();
+	time += 30_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("2")]);
+	expect(await members("twice")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
 });
