@@ -1028,6 +1028,14 @@ $effect(() => {
 									Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
 									{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
 								</p>
+								<!-- The series' rate covers one tier only, so this note goes with a known quote. -->
+								<p class={styles.note}>
+									The estimate assumes
+									{quote.images?.count === 2
+										? "both panels are"
+										: `all ${quote.images?.count} panels are`}
+									delivered.
+								</p>
 							{/if}
 							{#if quote.unit === "toapis_credit"}
 								<p>

@@ -318,7 +318,6 @@ test("D2 acceptance: an 8K series quotes unknown, queues only with consent, save
 	expect(unused.wording.gallery).toBe(seriesTypeStatement);
 	expect(unused.wording.priceNotes).toEqual([
 		"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
-		"The estimate assumes all 4 panels are delivered.",
 	]);
 	expect(await claim(unused.token, {}, false)).toEqual({ error: "invalid" });
 	// Another count is another request: the Review does not carry over.

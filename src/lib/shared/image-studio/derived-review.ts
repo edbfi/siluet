@@ -246,12 +246,9 @@ export function derivedWording(
 		);
 	const images = setLines(row, options, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
-	if (images && row.price?.count)
-		priceNotes.push(
-			series
-				? `The estimate assumes ${options.n === 2 ? "both panels are" : `all ${options.n} panels are`} delivered.`
-				: `The estimate assumes all ${options.n} images are delivered.`,
-		);
+	// The series' rate covers one tier only, so Review states its note beside a known quote.
+	if (images && row.price?.count && !series)
+		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&

@@ -125,6 +125,8 @@ async function queueWithConsent(page: Page) {
 			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
 		),
 	).toBeVisible();
+	// An unknown quote assumes no delivery.
+	await expect(page.getByText(/The estimate assumes/)).toHaveCount(0);
 	const queue = page.getByRole("button", { name: "Queue 1 request" });
 	await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
 	await expect(queue).toBeDisabled();

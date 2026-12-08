@@ -80,6 +80,8 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 		await expect(expected.getByText(seriesTypeStatement, { exact: true })).toHaveCount(1);
 		await expect(page.getByText("Estimated 26 Poyo.ai credits per request")).toBeVisible();
 		await expect(page.getByText("Estimated $0.13 USD for both panels.")).toBeVisible();
+		// The delivery note goes with a known quote only.
+		await expect(page.getByText("The estimate assumes both panels are delivered.")).toBeVisible();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeDisabled();
 		await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
