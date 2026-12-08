@@ -303,7 +303,7 @@ export function committedBaseline(): Baseline {
 						...("edits" in page.outputSchema && { edits: page.outputSchema.edits }),
 						...("media" in page.outputSchema && { media: page.outputSchema.media as "image" }),
 						...("reviewed" in page.outputSchema && {
-							reviewed: Object.keys(page.outputSchema.reviewed as Record<string, string>),
+							reviewed: Object.keys(page.outputSchema.reviewed ?? {}),
 						}),
 					},
 				}),

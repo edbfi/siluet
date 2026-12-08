@@ -41,7 +41,7 @@ describe("each input-following record is bound where its quote stands", () => {
 					| undefined;
 				expect([record.model, page?.sha256]).toEqual([record.model, source.sha256]);
 				expect(page?.following?.[record.model]).toContain(source.quote);
-			} else {
+			} else if (source.kind !== "vendor") {
 				const schemas = rowSchemas(row(record.model));
 				const schema = source.source === "catalog" ? schemas.catalog : schemas.rest;
 				expect([record.model, schema?.sha256]).toEqual([record.model, source.sha256]);
@@ -521,7 +521,11 @@ describe("T7: the explicit-ratio rows", () => {
 			({ model, operations }) => model.startsWith("gemini") && operations.includes(ff),
 		);
 		expect(
-			gemini.map(({ source }) => [source.kind, "source" in source && source.source, source.sha256]),
+			gemini.map(({ source }) => [
+				source.kind,
+				"source" in source && source.source,
+				"sha256" in source && source.sha256,
+			]),
 		).toEqual([
 			["schema", "rest", "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d"],
 			["schema", "rest", "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba"],
