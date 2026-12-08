@@ -214,13 +214,18 @@ import type { Plugin } from "vite";
  * G11a's three ToAPIs Seedance text-to-video rows (their composer rows, frame cells, count-note
  * disclosure and the Ext wire's labels, all read by the composer and Review), rebased on the
  * Poyo.ai video frame evidence, measured 717,873 bytes, 1,999 under it, so the budget rose to
- * 704 KiB.
+ * 704 KiB. S9's Kling Image 4.0 series measured 718,623 bytes on 2026-12-08, 2,273 under it. Its
+ * council fixes (the series' reference bounds in `poyo-queue.json`, which the composer's shape
+ * check and Review read; one PNG expected-type statement; the delivery note beside a known quote
+ * only; the link disclosure only with references; and the edit placeholder) measured 719,245
+ * bytes, 1,651 under it. The composer and Review read every byte they add, and nothing the
+ * browser never reads was left to trim, so the budget rose to 705 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 704 * 1024;
+export const clientBudgetBytes = 705 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
