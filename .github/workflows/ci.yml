@@ -5,25 +5,24 @@
 # ignores --bun there, oven-sh/bun#44584).
 name: CI
 on:
-  # `edited` re-runs CI when a PR's base changes, onto the new merge commit. A title or body
-  # edit runs no job and names its skipped gate apart from the required ci-ok.
-  pull_request: { types: [opened, synchronize, reopened, edited] }
+  # No `edited`: a run for a title or body edit becomes the newest CI suite on the head, and
+  # GitHub then stops counting the earlier ci-ok (seen on #162). Only a PR into the default
+  # branch may skip macOS, so a retarget can't carry a skip to a base that never granted one.
+  pull_request: { types: [opened, synchronize, reopened] }
   push: { branches: [main] }
   workflow_dispatch:
   schedule: [{ cron: "43 6 * * 2" }]   # weekly audit + main revalidation; minute unique per repo
 permissions: {}
 # The head SHA keeps a new run from cancelling a newer head; main runs never cancel each other.
-# A retarget cancels the run on the old base; a title or body edit cancels nothing. GitHub's docs
-# don't say whether a re-run evaluates the group again. If it does, a re-run joins a group of its
+# GitHub's docs don't say whether a re-run evaluates the group again. If it does, a re-run joins a group of its
 # own and cancels nothing; if not, the retry's newest-run and live-PR guards still apply.
 concurrency:
-  group: ${{ github.run_attempt != '1' && format('ci-rerun-{0}', github.run_id) || github.event_name != 'pull_request' && format('ci-{0}', github.sha) || github.event.action == 'edited' && !github.event.changes.base && format('ci-pr-edit-{0}', github.run_id) || format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
+  group: ${{ github.run_attempt != '1' && format('ci-rerun-{0}', github.run_id) || github.event_name != 'pull_request' && format('ci-{0}', github.sha) || format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 jobs:
   # Decides whether a PR needs the macOS job. A job-level `if:` gates that job, because a
   # workflow `paths:` filter would leave ci-ok pending. Anything unexpected runs macOS.
   changes:
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, pull-requests: read }
@@ -132,7 +131,6 @@ jobs:
             reason="Every changed file is on the macOS skip list."
           decide "$macos" "$budgets" "$reason"$'\n\n````text\n'"${verdict#*$'\n'}"$'\n````'
   checks:
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: { contents: read }
@@ -158,7 +156,6 @@ jobs:
         with: { extra-args: "--all-files --hook-stage manual" }
   smoke:
     name: Smoke (${{ matrix.browser }}, ${{ matrix.lane }})
-    if: github.event.action != 'edited' || github.event.changes.base
     strategy:
       fail-fast: false
       matrix:
@@ -319,7 +316,6 @@ jobs:
           retention-days: 7
   media-cleanup:
     name: Media cleanup (${{ matrix.runner }})
-    if: github.event.action != 'edited' || github.event.changes.base
     strategy:
       fail-fast: false
       matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm] }
@@ -355,11 +351,8 @@ jobs:
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
-  # The required check is the display name `ci-ok`. The job ID differs, so a gate that GitHub
-  # reports by its ID can never satisfy it.
-  ci-gate:
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'ci-ok (no base change)' || 'ci-ok' }}
-    if: always() && (github.event.action != 'edited' || github.event.changes.base)
+  ci-ok:
+    if: always()
     needs: [changes, checks, smoke, macos, media-cleanup]
     runs-on: ubuntu-latest
     timeout-minutes: 5

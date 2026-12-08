@@ -40,12 +40,11 @@ jobs:
               and any($failed[]; capacity) and any($failed[]; .name == "ci-ok" and .conclusion == "failure")
               and all($failed[]; capacity or (.name == "ci-ok" and .conclusion == "failure"))
           ' "$jobs" > /dev/null || leave "Not a macOS capacity failure"
-          # A newer run for this head, such as one for a retarget, already tests it; a re-run here
+          # A newer run for this head, such as a reopen's, already tests it; a re-run here
           # would only race it for ci-ok.
           runs="$RUNNER_TEMP/runs.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_ID/runs?head_sha=$HEAD_SHA&per_page=100" > "$runs"
-          # A title or body edit's run skips every job and concludes skipped; it tests nothing.
-          jq -se --argjson id "$RUN_ID" 'any(.[].workflow_runs[]; .id > $id and .conclusion != "skipped") | not' "$runs" > /dev/null ||
+          jq -se --argjson id "$RUN_ID" 'any(.[].workflow_runs[]; .id > $id) | not' "$runs" > /dev/null ||
             leave "A newer CI run exists for $HEAD_SHA"
           if [ -n "$PR_NUMBER" ]; then
             pr="$RUNNER_TEMP/pr.json"
