@@ -124,31 +124,36 @@
 		{
 			"model": "MiniMax-H3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"sha256": "6e7ef5f2620feb543e292fca09322115c22a464d45c5828e2a52a5317ffb1ab8",
+			"accessed": "2026-12-08",
+			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
 			"disposition": "output-count"
 		},
 		{
 			"model": "MiniMax-H3-Highspeed",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"sha256": "6e7ef5f2620feb543e292fca09322115c22a464d45c5828e2a52a5317ffb1ab8",
+			"accessed": "2026-12-08",
+			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
 			"disposition": "output-count"
 		},
 		{
 			"model": "MiniMax-H3-Lite",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"sha256": "6e7ef5f2620feb543e292fca09322115c22a464d45c5828e2a52a5317ffb1ab8",
+			"accessed": "2026-12-08",
+			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
 			"disposition": "output-count"
 		},
 		{
 			"model": "MiniMax-H3-Max",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"sha256": "6e7ef5f2620feb543e292fca09322115c22a464d45c5828e2a52a5317ffb1ab8",
+			"accessed": "2026-12-08",
+			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
 			"disposition": "output-count"
 		},
 		{
 			"model": "MiniMax-H3-Max-Turbo",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"sha256": "6e7ef5f2620feb543e292fca09322115c22a464d45c5828e2a52a5317ffb1ab8",
+			"accessed": "2026-12-08",
+			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
 			"disposition": "output-count"
 		},
 		{
@@ -204,8 +209,12 @@
 		{
 			"model": "seedance-2-fast-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-fast-ext/generation",
-			"sha256": "f0284275c831e4596decbc5dc806f99d3235013782d0598868af5161bfeb2c64",
-			"disposition": "output-count"
+			"accessed": "2026-12-08",
+			"redirect": {
+				"status": 308,
+				"location": "/docs/en/api-reference/videos/seedance-2-ext/generation.md"
+			},
+			"disposition": "redirected"
 		},
 		{
 			"model": "seedance-2-fast-global",
@@ -288,13 +297,15 @@
 		{
 			"model": "wan3.0-video",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-			"sha256": "a4de80356f44b2a69d40367db0662456e2117f9ab840f33bf0c114e403a44619",
+			"accessed": "2026-12-08",
+			"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
 			"disposition": "correlation"
 		},
 		{
 			"model": "wan3.0-video-prime",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-			"sha256": "a4de80356f44b2a69d40367db0662456e2117f9ab840f33bf0c114e403a44619",
+			"accessed": "2026-12-08",
+			"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
 			"disposition": "correlation"
 		}
 	]

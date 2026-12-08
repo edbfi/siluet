@@ -20,6 +20,7 @@ import {
 	mirrorPath,
 	parseArgs,
 	readMirror,
+	redirectText,
 	renderReport,
 	repinCheck,
 	untrusted,
@@ -613,6 +614,41 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
 	expect(toapis.accessed).toBe("2026-12-04");
+	expect(toapis.pages.catalog.accessed).toBe("2026-12-08");
+	// G11a: each inventory page on the docs host not watched above, once, at its pinned digest. The
+	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides.
+	// Model guides on toapis.com embed their fetch time and are not watched.
+	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
+	expect(inventoryWatched).toHaveLength(30);
+	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
+	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(30);
+	expect(inventoryWatched.find(({ url }) => url.includes("/minimax-h3/"))).toMatchObject({
+		sha256: "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+		note: "G11a inventory: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max, MiniMax-H3-Max-Turbo",
+	});
+	expect(inventoryWatched.find(({ url }) => url.includes("/wan3.0/"))?.sha256).toBe(
+		"2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+	);
+	// The 308 is pinned as its status and Location, and drift never follows it.
+	const redirect = {
+		status: 308,
+		location: "/docs/en/api-reference/videos/seedance-2-ext/generation.md",
+	};
+	expect(inventoryWatched.find(({ url }) => url.includes("/seedance-2-fast-ext/"))).toEqual({
+		kind: "toapis-guide",
+		url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-fast-ext/generation.md",
+		sha256: sha256(redirectText(redirect)),
+		note: "G11a inventory: seedance-2-fast-ext",
+		redirect,
+	});
+	for (const url of [
+		"seedance-2-5-flash/generation.md",
+		"seedance-2-ext/generation.md",
+		"seedance-2-5-ext/generation.md",
+		"sora2/generation.md",
+	])
+		expect(inventoryWatched.some((page) => page.url.endsWith(`/videos/${url}`))).toBe(true);
+	expect(inventoryWatched.some(({ url }) => new URL(url).host !== "docs.toapis.com")).toBe(false);
 	expect(
 		baseline.pages
 			.filter((page) => !["rest", "poyo-model", "frame-source"].includes(page.kind))
@@ -626,12 +662,18 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "5060d57c0a523d6d849d30b7c889b2ed8bb4c552bd0213139c5862d963559d46",
+			sha256: "996c6bdea14ca5f34c3f58ebe426cfd549dee47b725c9ef3938a23e4cbaf0110",
 		},
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/docs/en.md",
 			sha256: "0cc0d98eddce24f7ee8eb5ca0971eff0f7a1d52d7e5901f2edf4455db6f51449",
+		},
+		// G11a admission review, read 2026-12-08: lines 98–99 list only the 2.5 and 2 Ext pages.
+		{
+			kind: "toapis-index",
+			url: "https://docs.toapis.com/llms.txt",
+			sha256: "8cf92163ddbc87a0c51f64712e566488c85ffaeeec4e9a0851a33e1db52178a1",
 		},
 		{
 			kind: "toapis-guide",
@@ -641,7 +683,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
-			sha256: "f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf",
+			sha256: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
 		},
 		{
 			kind: "toapis-guide",
@@ -663,6 +705,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			url: `${page.url}.md`,
 			sha256: page.markdownSha256,
 		})),
+		...inventoryWatched.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	]);
 	// A stub's recorded status-route lines travel with its watched page.
 	expect(baseline.pages.find((page) => page.url === `${toapisPages[0].url}.md`)?.status).toEqual({
@@ -864,6 +907,67 @@ test("an online run fetches anonymously into a fresh mirror and passes on an unc
 		}
 	} finally {
 		rmSync(dir, { recursive: true });
+	}
+});
+
+test("a page pinned as a redirect is fetched without following it and fails when its status or Location moves", async () => {
+	const moved = "https://docs.toapis.com/docs/en/api-reference/videos/fixture-old/generation.md";
+	const pin = { status: 308, location: "/docs/en/api-reference/videos/fixture-new/generation.md" };
+	const files = upstreamFiles();
+	const base = fixtureBaseline(files);
+	const baseline: Baseline = {
+		...base,
+		pages: [
+			...base.pages,
+			{
+				kind: "toapis-guide",
+				url: moved,
+				sha256: sha256(redirectText(pin)),
+				note: "G11a inventory: fixture-old",
+				redirect: pin,
+			},
+		],
+	};
+	for (const [answer, finding] of [
+		[{ status: 308, location: pin.location }, undefined],
+		[
+			{ status: 301, location: pin.location },
+			`answers 301 ${pin.location}, not 308 ${pin.location}; reviewed for G11a inventory: fixture-old`,
+		],
+		[
+			{ status: 308, location: "/docs/en/api-reference/videos/other/generation.md" },
+			`answers 308 /docs/en/api-reference/videos/other/generation.md, not 308 ${pin.location}; reviewed for G11a inventory: fixture-old`,
+		],
+		[
+			{ status: 200, location: null },
+			`answers 200, not 308 ${pin.location}; reviewed for G11a inventory: fixture-old`,
+		],
+	] as const) {
+		const { fetcher } = fakeUpstream(files);
+		const inits: RequestInit[] = [];
+		const patched = async (url: string, init: RequestInit) => {
+			if (url !== moved) return fetcher(url, init);
+			inits.push(init);
+			return new Response("# Page body", {
+				status: answer.status,
+				headers: answer.location === null ? {} : { location: answer.location },
+			});
+		};
+		const dir = mkdtempSync(join(tmpdir(), "siluet-drift-test-"));
+		try {
+			expect(await fetchMirror(dir, baseline, { revision: "head", fetcher: patched })).toEqual([]);
+			expect(inits).toHaveLength(1);
+			expect(inits[0].redirect).toBe("manual");
+			expect(new Headers(inits[0].headers).has("authorization")).toBe(false);
+			const findings = drift(baseline, readMirror(dir)).findings;
+			expect(findings).toEqual(
+				finding === undefined
+					? []
+					: [{ source: "ToAPIs model guide", change: "changed", subject: moved, detail: finding }],
+			);
+		} finally {
+			rmSync(dir, { recursive: true });
+		}
 	}
 });
 

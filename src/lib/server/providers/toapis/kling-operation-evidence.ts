@@ -63,7 +63,7 @@ export const klingGuideSources = {
 const klingModels = ["kling-v2-6", "kling-v3"] as const;
 
 export function assertKlingInventoryPins(
-	pins: readonly { model: string; source: string; sha256: string }[] = inventory.text,
+	pins: readonly { model: string; source: string; sha256?: string }[] = inventory.text,
 ): void {
 	for (const model of klingModels) {
 		const expected = klingGuideSources[model];

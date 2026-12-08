@@ -13,11 +13,20 @@ import inventory from "./video-rows-inventory.json";
 test("records an admission decision and public evidence for every G11 text-to-video key", () => {
 	const byDisposition: Record<string, number> = {};
 	const seen = new Set<string>();
-	for (const { model, disposition, source, sha256 } of inventory.text) {
+	for (const entry of inventory.text) {
+		const { model, disposition, source } = entry;
+		const sha256 = "sha256" in entry ? entry.sha256 : undefined;
 		expect(seen.has(model)).toBe(false);
 		seen.add(model);
 		expect(source).toMatch(/^https:\/\/(docs\.)?toapis\.com\//);
-		expect(sha256).toMatch(/^[a-f0-9]{64}$/);
+		// A redirected page is pinned as its status and Location, never followed (G11a review).
+		if ("redirect" in entry) {
+			expect(sha256).toBeUndefined();
+			expect(entry.redirect).toEqual({
+				status: 308,
+				location: "/docs/en/api-reference/videos/seedance-2-ext/generation.md",
+			});
+		} else expect(sha256).toMatch(/^[a-f0-9]{64}$/);
 		const row = toapisVideoQueueRowFor({
 			provider: "toapis",
 			model,
@@ -25,7 +34,8 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 			operation: "text-to-video",
 		});
 		if (disposition === "covered") {
-			expect(row?.page).toEqual({ accessed: inventory.accessed, sha256 });
+			const accessed = "accessed" in entry ? entry.accessed : inventory.accessed;
+			expect(row?.page).toEqual({ accessed, sha256 });
 		} else {
 			expect(row).toBeUndefined();
 		}
@@ -44,7 +54,8 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 26,
-		"output-count": 18,
+		"output-count": 17,
+		redirected: 1,
 		"exact-global-contract": 4,
 		covered: 1,
 	});
