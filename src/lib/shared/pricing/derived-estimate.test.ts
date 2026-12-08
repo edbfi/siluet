@@ -479,6 +479,44 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			}
 		});
 
+		test("Wan 2.7 Image and Pro quote their fixed rate for one image and nothing above it (S7)", () => {
+			// Disputed: the catalog charges 4.2 and 10.5 per request and the model page says "per
+			// generation", while the schema says credits are "charged by image count". No total is
+			// invented above one.
+			const cases = [
+				["wan-2.7-image", "4.2"],
+				["wan-2.7-image:reference-image-edit", "4.2"],
+				["wan-2.7-image-pro", "10.5"],
+				["wan-2.7-image-pro:reference-image-edit", "10.5"],
+			] as const;
+			for (const [rateKey, credits] of cases) {
+				const target = row(rateKey);
+				expect([rateKey, target.price]).toEqual([rateKey, undefined]);
+				expect<unknown>([rateKey, quoteBundled(target, { n: 1 })]).toEqual([
+					rateKey,
+					knownBundled(credits),
+				]);
+				for (const n of [2, 3, 4])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("count-unpriced"),
+					]);
+				for (const n of [0, 5, 2.5])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("unsupported-input"),
+					]);
+				// No feed can price N here, so a missing or expired one never hides that reason.
+				const expired = bundledAt + pricingMaxAgeMs;
+				expect<unknown>(quote(target, { n: 2 }, expired, bundledFeeds)).toEqual(
+					unknown("count-unpriced"),
+				);
+				expect<unknown>(quote(target, { n: 2 }, bundledAt, {})).toEqual(unknown("count-unpriced"));
+			}
+		});
+
 		test("Seedream 4, 4.5 and 5.0 Lite quote their fixed rate for one image and nothing above it (S5)", () => {
 			// Disputed: the catalog charges 5 per request and the model pages say "per generation",
 			// while the `n` text pre-deducts credits by the count. No total is invented above one.

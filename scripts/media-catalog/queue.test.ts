@@ -469,7 +469,7 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 	// S1b: Ideogram 4.6. S2: Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5, text and edit.
 	// S4: GPT-4o Image and GPT Image 1.5, text and both edits. S3: Kling 4.0, text and edit.
 	// S5: Seedream 4, 4.5 and 5.0 Lite, text and edit. S6: Kling O1 Image Edit and Kling O3 Image,
-	// text and edit.
+	// text and edit. S7: Wan 2.7 Image and Pro, text and edit.
 	expect(
 		Object.fromEntries(
 			admitted.map((entry) => [
@@ -503,6 +503,10 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"kling-o1-image-edit reference-image-edit": 9,
 		"kling-o3-image text-to-image": 9,
 		"kling-o3-image-edit reference-image-edit": 9,
+		"wan-2.7-image text-to-image": 4,
+		"wan-2.7-image reference-image-edit": 4,
+		"wan-2.7-image-pro text-to-image": 4,
+		"wan-2.7-image-pro reference-image-edit": 4,
 	});
 	for (const entry of admitted) {
 		expect(imagesField(entry)).toEqual({

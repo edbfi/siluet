@@ -392,6 +392,9 @@ function seedreamSize(options: Options, provider: string) {
 	return unstated(/^\dK$/.test(size) ? `the ${size} tier` : size, provider);
 }
 
+const wanSize = (_options: Options, provider: string) =>
+	`1024 × 1024, the default ${provider} documents when no size is sent`;
+
 /**
  * Each image's documented size, apart from the tier it bills at, from the guides pinned beside
  * each row's set fixtures. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model picks a size of
@@ -401,7 +404,10 @@ function seedreamSize(options: Options, provider: string) {
  * names a ratio and a tier, never pixels. `gpt-image-1.5.md:7, 23`: each `size` is the output's
  * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
  * Kling 4.0 documents one example per tier. `kling-o1.md:26–27` and `kling-o3.md:27–28` (pinned in
- * `kling-o-images.fixture.ts`) name ratios and tiers, never pixels.
+ * `kling-o-images.fixture.ts`) name ratios and tiers, never pixels. `wan-2-7-image.md:47` and
+ * `wan-2-7-image-pro.md:47` (pinned in `wan-image-sets.fixture.ts`): "Default value: `1024x1024`".
+ * The composer offers no size, and the page names no edit-specific default, so edits are assumed to
+ * take the same default.
  */
 const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
 	"ideogram-v4.6": sizeTable({
@@ -433,6 +439,8 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"kling-o1-image-edit": klingOSize("auto"),
 	"kling-o3-image": klingOSize("16:9"),
 	"kling-o3-image-edit": klingOSize("16:9"),
+	"wan-2.7-image": wanSize,
+	"wan-2.7-image-pro": wanSize,
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */
