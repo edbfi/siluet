@@ -1,6 +1,7 @@
 // Ordered sets of N > 2 with gaps, manifest revisions and the read cache (multi-output image
 // sets spec, "Result, Save and Gallery" and its acceptance list).
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { type FileHandle, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -151,6 +152,30 @@ test("stage refuses a member outside the contract's types or the profile", async
 	expect(await files()).toEqual([]);
 });
 
+test("a staging write that fails after exclusive creation leaves no partial file", async () => {
+	const token = crypto.randomUUID();
+	expect(await saveIntentStore(install).claim(jobId, token, 0)).toBeDefined();
+	const save = galleryStorage(install).imageSetAttempt(jobId, token, three);
+	const probe = await open(join(directory, "probe"), "w");
+	const prototype = Object.getPrototypeOf(probe) as FileHandle;
+	await probe.close();
+	await rm(join(directory, "probe"));
+	const original = prototype.writeFile;
+	const full = spyOn(prototype, "writeFile").mockImplementationOnce(async function (
+		this: FileHandle,
+	) {
+		await Reflect.apply(original, this, ["partial"]);
+		throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+	});
+	try {
+		await expect(save.stage(1, bytes[0], info)).rejects.toThrow("ENOSPC");
+	} finally {
+		full.mockRestore();
+		await save.cleanup();
+	}
+	expect(await files()).toEqual([]);
+});
+
 test("the read cache catches a same-size rewrite of an unselected member once warmed", async () => {
 	const token = await firstRevision();
 	// Publication seeded both members; a read of member 1 lstat-checks member 2.
@@ -227,6 +252,49 @@ test("Remove concurrent with a read serves nothing and evicts the set", async ()
 	}
 	expect(await files()).toEqual([]);
 	expect(await gallery.get(jobId)).toBeNull();
+});
+
+test("a delayed read of a retired revision keeps the replacement's verified cache", async () => {
+	const first = await firstRevision();
+	// The stale read of member 1 lstat-checks cached member 2 first; that check waits.
+	const retired = join(directory, memberName(jobId, first, 2));
+	const original = fs.lstat;
+	const started = Promise.withResolvers<void>();
+	const proceed = Promise.withResolvers<void>();
+	const paused = spyOn(fs, "lstat").mockImplementation((async (
+		...args: Parameters<typeof fs.lstat>
+	) => {
+		if (args[0] === retired) {
+			started.resolve();
+			await proceed.promise;
+		}
+		return Reflect.apply(original, fs, args);
+	}) as typeof fs.lstat);
+	let token: string;
+	try {
+		const stale = gallery.openImage(jobId, signal, 1).catch(() => null);
+		await started.promise;
+		// Remove, then Download again publishes a whole new revision and seeds its cache.
+		expect(await gallery.remove(jobId)).toBe(true);
+		expect(await saveIntentStore(install).retry(jobId, 1)).toBe(true);
+		token = crypto.randomUUID();
+		expect(await saveIntentStore(install).claim(jobId, token, 1)).toBeDefined();
+		const replacement = galleryStorage(install).imageSetAttempt(jobId, token, three);
+		for (const [index, data] of bytes.entries()) await replacement.stage(index + 1, data, info);
+		expect(await replacement.publish(3)).toBe("saved");
+		await replacement.cleanup();
+		proceed.resolve();
+		const image = await stale;
+		image?.release();
+		expect(image).toBeNull();
+	} finally {
+		paused.mockRestore();
+	}
+	// A same-size rewrite of member 2 is still caught by a read of the cover.
+	await Bun.sleep(20);
+	await writeFile(join(directory, memberName(jobId, token, 2)), Buffer.alloc(bytes[1].length));
+	expect(await read()).toBeNull();
+	expect((await gallery.get(jobId))?.available).toBe(false);
 });
 
 test("Retry missing positions carries members forward into a mixed-attempt revision", async () => {

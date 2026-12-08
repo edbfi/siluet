@@ -108,6 +108,15 @@ test("a v3 member admits positions 1–15, every final state and the 8K byte bou
 	await refusedByCheck(member("set", { position: 8, state: "deleting", reason: "link" }));
 });
 
+test("bounded set fields refuse fractional values", async () => {
+	await refusedByCheck(parent("requested", { requested: 2.5, delivered: 1 }));
+	await refusedByCheck(parent("delivered", { requested: 3, delivered: 1.5 }));
+	await parent("set");
+	await refusedByCheck(member("set", { position: 1.5 }));
+	await refusedByCheck(member("set", { position: 2, width: 1.5 }));
+	await refusedByCheck(member("set", { position: 2, size: 1.5 }));
+});
+
 test("a job records a failed set's outcomes as one JSON object", async () => {
 	const insert = (id: string, outcome: string) =>
 		installation.use((db) =>

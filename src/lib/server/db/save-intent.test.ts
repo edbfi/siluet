@@ -319,6 +319,29 @@ test("a held claim loses its claim at startup and keeps its hold and tries", asy
 		});
 });
 
+test("startup clears a crashed Retry missing positions claim without arming automatic Save", async () => {
+	const saves = saveIntentStore(installation);
+	const set = "6c5c0a7e-1d4f-4f44-9a52-1f3f0f6b8e21";
+	await insert("missing", "completed");
+	await run(sql`INSERT INTO gallery_image
+		(job_id,state,mime,width,height,size,digest,saved_at,set_attempt,requested,delivered,profile)
+		VALUES ('missing','saved','image/png',8,8,1,${"a".repeat(64)},1,${set},2,2,'standard')`);
+	await run(sql`INSERT INTO gallery_member
+		(job_id,set_attempt,writing_attempt,position,state,reason,mime,width,height,size,digest)
+		VALUES ('missing',${set},${set},1,'saved',NULL,'image/png',8,8,1,${"a".repeat(64)}),
+			('missing',${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
+	expect(await saves.claimMissing("missing", "manual", now)).toBeTruthy();
+	await saves.recoverCrashed(now);
+	expect(await row("missing")).toEqual({
+		save_due: null,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
+	// The set stays retryable.
+	expect(await saves.claimMissing("missing", "again", now)).toBeTruthy();
+});
+
 test("expiry needs both the attempt's token and an expired link", async () => {
 	const saves = saveIntentStore(installation);
 	await insert(

@@ -44,7 +44,9 @@ export type SetTry =
 	/** No member saved: Download failed, with every position's outcome. */
 	| { kind: "failed"; outcome: string }
 	/** A transient failure with tries left: verified members stay for the next try. */
-	| { kind: "retry" };
+	| { kind: "retry" }
+	/** The links expired before any member saved: the intent expires as before. */
+	| { kind: "expired" };
 
 /** Whether a decoded or delivered member is final: another download cannot change it. */
 function finalReason(error: unknown): MemberReason | null {
@@ -174,6 +176,13 @@ export function createSetSave({
 						}
 					}
 				}
+				// A shutdown during the last member's staging publishes nothing.
+				signal.throwIfAborted();
+				// A transfer that failed as the links expired cannot succeed on another try.
+				if (transient.length && linkExpired()) {
+					for (const position of transient.splice(0)) save.settle(gap(position, "expired"));
+					if (!save.saved()) return { kind: "expired" };
+				}
 				const count = entry?.delivered ?? delivered(delivery);
 				if (transient.length && !lastTry) {
 					// Admit verified members in position order within the shared budget.
@@ -220,6 +229,7 @@ export function createSetSave({
 				for (let position = 1; position <= entry.contract.count; position++)
 					if (!save.has(position)) save.settle(gap(position, "expired"));
 				if (!save.saved()) return null;
+				signal.throwIfAborted();
 				return { kind: "published", publication: await save.publish(entry.delivered) };
 			} finally {
 				retention.delete(id);
@@ -229,7 +239,8 @@ export function createSetSave({
 
 		/**
 		 * Retry missing positions: fetch only the committed revision's unavailable positions and
-		 * publish a new revision if any outcome changed while `revision` is still committed.
+		 * publish a new revision if any outcome changed while `revision` is still committed. Once the
+		 * links expire it fetches and publishes nothing more.
 		 */
 		async missing(
 			id: string,
@@ -237,6 +248,7 @@ export function createSetSave({
 			contract: SetSave,
 			revision: { setAttempt: string; delivered: number },
 			delivery: SetDelivery,
+			linkExpired: () => boolean,
 		) {
 			const profile = namedProfile(contract.profile);
 			const members = await storage.setMembers(id, revision.setAttempt);
@@ -253,6 +265,7 @@ export function createSetSave({
 							save.settle(member);
 							continue;
 						}
+						if (linkExpired()) return null;
 						try {
 							const bytes = await transferImage(url, transport, signal, profile);
 							const info = await verification.run(signal, () => verify(bytes, profile));
@@ -271,7 +284,8 @@ export function createSetSave({
 						}
 					}
 				}
-				return changed ? await save.publish(revision.delivered) : null;
+				signal.throwIfAborted();
+				return changed && !linkExpired() ? await save.publish(revision.delivered) : null;
 			} finally {
 				await save.cleanup();
 			}

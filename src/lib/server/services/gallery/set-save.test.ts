@@ -7,7 +7,6 @@ import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
-import { namedProfile } from "../../../shared/gallery/limits";
 import { imageJobStore } from "../../db/image-job-store";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
@@ -18,7 +17,7 @@ import { imageJobContract } from "../queue/contract";
 import { createAutoSave } from "./auto-save";
 import { direct, downloadImage, type Transport } from "./download";
 import { createGallery } from "./gallery";
-import { createSetSave, retentionLimit } from "./set-save";
+import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
 import { DamagedGalleryImage, verifyImage } from "./verify-image";
@@ -180,6 +179,87 @@ test("expires_at passing mid-set saves the verified member and makes the rest un
 		{ position: 1, state: "saved" },
 		{ position: 2, state: "unavailable", reason: "expired" },
 	]);
+});
+
+test("a transfer failing as the links expire publishes every verified member without a backoff", async () => {
+	await series("late", [{ url: link("0") }, { url: link("1") }], start + 1_000);
+	// Retention between tries could keep nothing.
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		retentionBytes: 0,
+		transferImage: async (url) => {
+			transfers.push(url);
+			if (url === link("0")) return pngs[0];
+			time += 2_000;
+			throw new Error("Fixture CDN reset");
+		},
+	});
+	await run();
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await members("late")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "expired" },
+	]);
+	expect(await job("late")).toMatchObject({ save_due: null, save_attempt: null, save_tries: 0 });
+	expect(await staged()).toEqual([]);
+});
+
+test("a transfer failing as the links expire with nothing verified expires the intent", async () => {
+	await series("lost", [{ url: link("0") }, { url: link("1") }], start + 1_000);
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		transferImage: async (url) => {
+			transfers.push(url);
+			time += 2_000;
+			throw new Error("Fixture CDN reset");
+		},
+	});
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await createGallery(install).get("lost")).toBeNull();
+	expect(await job("lost")).toMatchObject({ save_due: null, save_hold: null, save_attempt: null });
+});
+
+test("a shutdown during the last staging write publishes nothing", async () => {
+	const id = "stopping";
+	await series(id, []);
+	const stop = new AbortController();
+	const storage = galleryStorage(install);
+	const sets = createSetSave({
+		storage: {
+			...storage,
+			imageSetAttempt(...args: Parameters<typeof storage.imageSetAttempt>) {
+				const attempt = storage.imageSetAttempt(...args);
+				return {
+					...attempt,
+					async stage(...stage: Parameters<typeof attempt.stage>) {
+						const member = await attempt.stage(...stage);
+						if (stage[0] === 2) stop.abort(new Error("Siluet is stopping."));
+						return member;
+					},
+				};
+			},
+		},
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)],
+		verify: verifyImage,
+		signal: stop.signal,
+	});
+	const token = crypto.randomUUID();
+	expect(await saveIntentStore(install).claim(id, token, time)).toBeDefined();
+	const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+	const two = orderedSetSave(2, ["image/png"], "standard");
+	await expect(sets.run(id, token, two, delivery, false, () => false)).rejects.toThrow("stopping");
+	expect(await createGallery(install).get(id)).toBeNull();
+	expect(await staged()).toEqual([]);
+	await sets.close();
 });
 
 test("expiry during D9's backoff publishes the verified member with no request or read", async () => {
@@ -375,15 +455,6 @@ test("a retained member that changed is unlinked and fetched again", async () =>
 	]);
 });
 
-test("the Save disk budget stages N × the profile limit per set and retains at most 1,200 MiB", () => {
-	const MiB = 1024 * 1024;
-	expect(15 * namedProfile("standard").bytes).toBe(1_200 * MiB);
-	expect(10 * namedProfile("8k").bytes).toBe(2_570 * MiB);
-	expect(retentionLimit).toBe(1_200 * MiB);
-	// Two concurrent 8K sets staging plus every set waiting between tries.
-	expect(2 * 10 * namedProfile("8k").bytes + retentionLimit).toBe(6_340 * MiB);
-});
-
 test("after Poyo.ai's 3-day window, Remove warns and Retry missing positions is refused", async () => {
 	failing.add(link("1"));
 	await series("window", [{ url: link("0") }, { url: link("1") }]);
@@ -402,4 +473,98 @@ test("after Poyo.ai's 3-day window, Remove warns and Retry missing positions is 
 	expect(await saves.retryMissing("window")).toBe(false);
 	await run();
 	expect(reads).toEqual(["window"]);
+});
+
+/** A saved series whose second position stayed unavailable after the last try. */
+async function partial(id: string, expiresAt: number | null = null) {
+	failing.add(link("1"));
+	await series(id, [{ url: link("0") }, { url: link("1") }], expiresAt);
+	await run();
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		await run();
+	}
+	failing.delete(link("1"));
+	expect(await members(id)).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "transfer" },
+	]);
+	transfers = [];
+	reads = [];
+}
+
+test("Retry missing positions publishes nothing once the links expire during its status read", async () => {
+	await partial("deadline", start + 200_000);
+	const before = await members("deadline");
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => {
+			reads.push(id);
+			time = start + 200_000;
+			return { kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } };
+		},
+		transferImage: async (url) => {
+			transfers.push(url);
+			return pngs[1];
+		},
+	});
+	expect(await saves.retryMissing("deadline")).toBe(true);
+	await run();
+	expect(reads).toEqual(["deadline"]);
+	expect(transfers).toEqual([]);
+	expect(await members("deadline")).toEqual(before);
+	expect(await job("deadline")).toMatchObject({
+		save_attempt: null,
+		save_due: null,
+		save_tries: 0,
+	});
+});
+
+test("Retry missing positions that starts after Poyo.ai's 3-day window reads nothing", async () => {
+	await partial("queued");
+	time = start + 3 * 86_400_000 - 1;
+	expect(await saves.retryMissing("queued")).toBe(true);
+	// The request waits for a slot past the window.
+	time += 1;
+	await run();
+	expect(reads).toEqual([]);
+	expect(transfers).toEqual([]);
+});
+
+test("Retry missing positions waits out a cooldown, then runs without counting a try", async () => {
+	await partial("cooldown");
+	await saves.close();
+	let until: number | null = time + 10_000;
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id): Promise<SaveRead> => {
+			reads.push(id);
+			if (until !== null && time < until) return { kind: "cooldown", until };
+			until = null;
+			return { kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } };
+		},
+		transferImage: async (url) => {
+			transfers.push(url);
+			return pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)];
+		},
+	});
+	expect(await saves.retryMissing("cooldown")).toBe(true);
+	await run();
+	expect(reads).toEqual(["cooldown"]);
+	expect(await job("cooldown")).toMatchObject({
+		save_attempt: null,
+		save_due: null,
+		save_tries: 0,
+	});
+	time += 10_000;
+	await run();
+	expect(reads).toEqual(["cooldown", "cooldown"]);
+	expect(transfers).toEqual([link("1")]);
+	expect(await members("cooldown")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
 });

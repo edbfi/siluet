@@ -117,7 +117,8 @@ export function saveIntentStore({ use }: Installation) {
 		/**
 		 * Startup: every claim left behind belongs to a process that stopped without releasing it,
 		 * so its save counts one try, as a failed download does (D9). A clean shutdown released its
-		 * claims and counts nothing. A held claim (Remove, or a refused file) only loses its claim.
+		 * claims and counts nothing. A held claim (Remove, or a refused file) only loses its claim, as
+		 * does a Retry missing positions claim: automatic Save never claims a job with a saved item.
 		 */
 		recoverCrashed(now: number, backoff: readonly [number, number] = saveBackoff) {
 			const tries = sql`MIN(save_tries+1,${saveTryLimit})`;
@@ -129,7 +130,7 @@ export function saveIntentStore({ use }: Installation) {
 							save_due=CASE WHEN ${tries}>=${saveTryLimit} THEN NULL
 								ELSE MAX(COALESCE(save_due,0),
 									${now}+CASE ${tries} WHEN 1 THEN ${backoff[0]} ELSE ${backoff[1]} END) END
-							WHERE save_attempt IS NOT NULL AND save_hold IS NULL`);
+							WHERE save_attempt IS NOT NULL AND save_hold IS NULL AND ${noGalleryItemSql}`);
 						await tx.run(
 							sql`UPDATE image_job SET save_attempt=NULL WHERE save_attempt IS NOT NULL`,
 						);

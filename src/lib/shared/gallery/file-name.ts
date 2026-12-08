@@ -6,9 +6,13 @@ const imageExtension: Partial<Record<string, string>> = {
 	"image/webp": "webp",
 };
 
-/** A saved file's download name: the job's short ID, never a provider or user-supplied name. */
-export function mediaFileName(jobId: string, mime: string, position?: SetPosition) {
+/**
+ * A saved file's download name: the job's short ID, never a provider or user-supplied name. A set
+ * member adds its position; the Kling series keeps its shipped `-panel-N`.
+ */
+export function mediaFileName(jobId: string, mime: string, position?: SetPosition, series = false) {
 	const name = jobId.slice(0, 8).replace(/[^a-zA-Z0-9-]/g, "");
 	if (mime === "video/mp4") return `siluet-video-${name}.mp4`;
-	return `siluet-image-${name}${position === undefined ? "" : `-${position}`}.${imageExtension[mime] ?? "jpg"}`;
+	const member = position === undefined ? "" : series ? `-panel-${position}` : `-${position}`;
+	return `siluet-image-${name}${member}.${imageExtension[mime] ?? "jpg"}`;
 }

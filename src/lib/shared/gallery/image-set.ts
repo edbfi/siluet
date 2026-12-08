@@ -129,3 +129,15 @@ export const memberReasonText: Record<MemberReason, string> = {
 export function setBadge({ requested, saved }: Pick<SetSummary, "requested" | "saved">) {
 	return saved === requested ? `${requested} images` : `${saved} of ${requested}`;
 }
+
+/** Gallery's words for a set. The Kling series keeps its shipped panel wording. */
+export function setWords(series: boolean | undefined) {
+	return series
+		? {
+				title: "Image series",
+				kind: "image series",
+				member: "Panel",
+				list: "Panels in this series",
+			}
+		: { title: "Image set", kind: "image set", member: "Image", list: "Images in this set" };
+}

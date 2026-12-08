@@ -1,13 +1,27 @@
 <script lang="ts">
 import { actions, link, page } from "#lib/components/gallery/gallery-styles.ts";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
+import { setWords } from "#lib/shared/gallery/image-set.ts";
 import { css } from "#styled-system/css";
 import { enhance } from "$app/forms";
 import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 const kind = $derived(
-	data.image.members ? "Image set" : data.image.mime === "video/mp4" ? "Video" : "Image",
+	data.image.members
+		? setWords(data.image.series).title
+		: data.image.mime === "video/mp4"
+			? "Video"
+			: "Image",
+);
+const saved = $derived(data.image.set?.saved ?? data.image.members?.length ?? 0);
+// The Kling series keeps its shipped wording.
+const members = $derived(
+	data.image.series
+		? saved === 2
+			? "both panels"
+			: "the saved panel"
+		: `all ${saved} saved images`,
 );
 </script>
 
@@ -20,11 +34,7 @@ const kind = $derived(
 	</div>
 	<p>
 		This deletes
-		{data.image.members
-			? `all ${data.image.set?.saved ?? data.image.members.length} saved images`
-			: data.image.mime === "video/mp4"
-				? "the video"
-				: "the image"}
+		{data.image.members ? members : data.image.mime === "video/mp4" ? "the video" : "the image"}
 		from this device. You can still find the job in Jobs.
 	</p>
 	{#if data.image.members && data.linksExpired}

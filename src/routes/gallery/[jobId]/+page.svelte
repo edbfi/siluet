@@ -13,12 +13,13 @@ import { playability } from "#lib/components/gallery/playability.ts";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
-import { memberReasonText, setBadge } from "#lib/shared/gallery/image-set.ts";
+import { memberReasonText, setBadge, setWords } from "#lib/shared/gallery/image-set.ts";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
 const video = $derived(data.image.mime === "video/mp4");
-const kind = $derived(data.image.members ? "image set" : video ? "video" : "image");
+const words = $derived(setWords(data.image.series));
+const kind = $derived(data.image.members ? words.kind : video ? "video" : "image");
 // Only the selected member loads, so the tab's read cap holds for any set size.
 const saved = $derived(data.image.members?.filter((member) => member.state === "saved") ?? []);
 const selected = $derived(saved.find((member) => member.position === data.position) ?? saved[0]);
@@ -48,11 +49,11 @@ let missing = $state<string | null>(null);
 <section class={page} aria-labelledby="image-title" data-read-cap={readCap}>
 	<a class={link} href="/gallery">Back to Gallery</a>
 	<h1 id="image-title">
-		{data.image.members ? "Image set" : video ? "Video" : "Image"} {data.image.jobId.slice(0, 8)}
+		{data.image.members ? words.title : video ? "Video" : "Image"} {data.image.jobId.slice(0, 8)}
 	</h1>
 	{#if data.image.members && data.image.set}
 		<p class={meta}>{setBadge(data.image.set)}</p>
-		<ol class={positions.list} aria-label="Images in this set">
+		<ol class={positions.list} aria-label={words.list}>
 			{#each data.image.members as member (member.position)}
 				<li>
 					{#if member.state === "saved"}
@@ -62,11 +63,11 @@ let missing = $state<string | null>(null);
 							aria-current={member.position === selected?.position ? "page" : undefined}
 							data-sveltekit-noscroll
 							data-sveltekit-replacestate
-							>Image {member.position}</a
+							>{words.member} {member.position}</a
 						>
 					{:else}
 						<span class={positions.gap}
-							>Image {member.position} ·
+							>{words.member} {member.position} ·
 							{"reason" in member && member.reason
 								? memberReasonText[member.reason]
 								: "Not saved."}</span
@@ -110,14 +111,14 @@ let missing = $state<string | null>(null);
 			{@const src = position ? `${href}/media/${position}` : `${href}/media`}
 			{#key src}
 				{#if position}
-					<h2>Image {position}</h2>
+					<h2>{words.member} {position}</h2>
 				{/if}
 				<img
 					{@attach privateSource(src, member.mime, "image", {
 						failed: () => (missing = data.image.jobId),
 					})}
 					alt={position
-						? `Saved image ${position}`
+						? `Saved ${words.member.toLowerCase()} ${position}`
 						: `Saved image from job ${data.image.jobId.slice(0, 8)}`}
 					class={viewer}
 					width={member.width}
@@ -129,8 +130,8 @@ let missing = $state<string | null>(null);
 						mime={member.mime}
 						kind="image"
 						size={member.size}
-						name={mediaFileName(data.image.jobId, member.mime, position)}
-						label={`Download image ${position}`}
+						name={mediaFileName(data.image.jobId, member.mime, position, data.image.series)}
+						label={`Download ${words.member.toLowerCase()} ${position}`}
 						onunavailable={() => (missing = jobId)}
 						fresh
 					/>

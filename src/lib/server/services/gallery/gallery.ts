@@ -16,6 +16,7 @@ export function createGallery(installation: RuntimeInstallation) {
 		recover: storage.recover,
 		openVideo: storage.openVideo,
 		get: storage.get,
+		series: storage.series,
 		list: storage.list,
 		headImage(id: string, signal = new AbortController().signal, position?: SetPosition) {
 			return storage.headImage(id, (work) => reads.run(signal, work), signal, position);

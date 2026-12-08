@@ -4,6 +4,7 @@ import { type FileHandle, lstat, open, readdir, rename, rm } from "node:fs/promi
 import { join } from "node:path";
 import { type SQL, sql } from "drizzle-orm";
 import type { SetPosition, SetProfile, SetSave } from "../../../shared/gallery/image-set";
+import { isKlingSet } from "../../../shared/gallery/kling-image-set";
 import { namedProfile } from "../../../shared/gallery/limits";
 import {
 	deleteSetMembers,
@@ -47,12 +48,28 @@ type Row = Omit<ImageInfo, "mime"> & {
 	size: number;
 	digest: string;
 	saved_at: number;
+	/** The job's operation, read with Gallery's list and item rows. */
+	job_provider?: string | null;
+	job_model?: string | null;
+	job_operation?: string | null;
 };
 type Connection = Parameters<Parameters<Installation["use"]>[0]>[0];
 type Write = Parameters<Parameters<Connection["transaction"]>[0]>[0];
 const hash = (value: Buffer | string) => createHash("sha256").update(value).digest("hex");
 const filename = (id: string) => `gallery-${hash(id)}`;
 const rowQuery = (id: string) => sql`SELECT * FROM gallery_image WHERE job_id=${id}`;
+const withJob = sql`SELECT g.*, j.provider AS job_provider, j.model AS job_model,
+	j.operation AS job_operation FROM gallery_image g LEFT JOIN image_job j ON j.id=g.job_id`;
+const isSeries = (job: {
+	provider?: string | null;
+	model?: string | null;
+	operation?: string | null;
+}) =>
+	isKlingSet({
+		provider: job.provider ?? undefined,
+		model: job.model ?? undefined,
+		operation: job.operation ?? undefined,
+	});
 const scratchName = /^video-[a-f0-9-]{36}\.part$/;
 /** Log only the scratch file name; the next startup retries it. */
 export const unremovedScratch = (name: string) =>
@@ -194,13 +211,13 @@ export function galleryStorage(installation: Installation) {
 	const verified = verifiedCache(installation);
 	const pathOf = (id: string, member: Pick<SavedMember, "writingAttempt" | "position">) =>
 		memberPath(directory, id, member);
-	/** The verified entry for this exact revision, replacing one from an earlier revision. */
-	function verifiedEntry(id: string, setAttempt: string) {
+	/**
+	 * The verified entry for this exact revision. A read of another revision gets a detached entry,
+	 * so a delayed read of a retired revision never replaces its successor's.
+	 */
+	function verifiedEntry(id: string, setAttempt: string): Verified {
 		const current = verified.get(id);
-		if (current?.setAttempt === setAttempt) return current;
-		const entry: Verified = { setAttempt, files: new Map() };
-		verified.set(id, entry);
-		return entry;
+		return current?.setAttempt === setAttempt ? current : { setAttempt, files: new Map() };
 	}
 	/**
 	 * Serve one saved member of the committed revision. Every cached member is lstat-checked and
@@ -260,14 +277,18 @@ export function galleryStorage(installation: Installation) {
 			}
 		}
 		signal?.throwIfAborted();
+		// Evict and update only the revision this read checked.
 		if (!valid) {
-			verified.delete(row.job_id);
+			if (verified.get(row.job_id)?.setAttempt === setAttempt) verified.delete(row.job_id);
 			await sets.unavailable(row.job_id, setAttempt);
 			return null;
 		}
 		// Remove or replacement may have committed while file I/O was outside the connection.
 		if (!(await sets.available(row.job_id, setAttempt))) return null;
-		if (verified.get(row.job_id) === entry)
+		const current = verified.get(row.job_id);
+		// A newer revision published since the check above keeps its own entry.
+		if (!current) verified.set(row.job_id, entry);
+		if (!current || current === entry)
 			for (const [at, identity] of fresh) entry.files.set(at, identity);
 		return { mime: selected.mime, size: selected.size, bytes };
 	}
@@ -323,6 +344,12 @@ export function galleryStorage(installation: Installation) {
 			size: row.size,
 			...(members &&
 				saved && {
+					/** The Kling series, which keeps its shipped panel wording. */
+					series: isSeries({
+						provider: row.job_provider,
+						model: row.job_model,
+						operation: row.job_operation,
+					}),
 					set: {
 						requested: row.requested ?? members.length,
 						delivered: row.delivered ?? saved.length,
@@ -470,17 +497,24 @@ export function galleryStorage(installation: Installation) {
 		scratchPath: (token: string) => join(directory, `video-${token}.part`),
 		async list() {
 			const rows = await use((db) =>
-				db.all<Row>(
-					sql`SELECT * FROM gallery_image WHERE state != 'deleting' ORDER BY saved_at DESC, job_id`,
-				),
+				db.all<Row>(sql`${withJob} WHERE g.state != 'deleting' ORDER BY g.saved_at DESC, g.job_id`),
 			);
 			const entries = [];
 			for (const row of rows) entries.push(await entry(liveUpdate, row));
 			return entries;
 		},
 		async get(id: string) {
-			const row = await use((db) => db.get<Row>(rowQuery(id)));
+			const row = await use((db) => db.get<Row>(sql`${withJob} WHERE g.job_id=${id}`));
 			return row && row.state !== "deleting" ? entry(liveUpdate, row) : null;
+		},
+		/** Whether a job is the Kling series, whose downloads keep their panel names. */
+		async series(id: string) {
+			const job = await use((db) =>
+				db.get<{ provider: string; model: string; operation: string | null }>(
+					sql`SELECT provider, model, operation FROM image_job WHERE id=${id}`,
+				),
+			);
+			return Boolean(job && isSeries(job));
 		},
 		/** Automatic Save: publish under the claim's fence, never over a saved item. */
 		imageSetAttempt(id: string, token: string, contract: SetSave) {

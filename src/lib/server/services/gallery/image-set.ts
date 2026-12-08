@@ -118,10 +118,16 @@ export function imageSetAttempt(
 			const staged = `${join(directory, memberName(id, attempt, at))}.part`;
 			const file = await open(staged, "wx", 0o600);
 			try {
-				await file.writeFile(bytes);
-				await file.sync();
-			} finally {
-				await file.close();
+				try {
+					await file.writeFile(bytes);
+					await file.sync();
+				} finally {
+					await file.close();
+				}
+			} catch (error) {
+				// A partial write (ENOSPC) is not this try's yet, so cleanup would not find it.
+				await rm(staged, { force: true }).catch(() => {});
+				throw error;
 			}
 			const member: StagedMember = {
 				position: at,
