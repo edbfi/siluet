@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Re-runs a failed CI run once when GitHub never assigned its macOS job a runner.
 # workflow_run carries this repository's token even for fork PRs. This job checks out nothing,
-# downloads no artifact and reads only the run's job metadata, so no PR code or text runs here.
+# downloads no artifact and reads only run, job and PR metadata, so no PR code or text runs here.
 name: macOS capacity retry
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] -- no checkout or artifacts; reads job metadata only
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- no checkout or artifacts; reads metadata only
     workflows: [CI]
     types: [completed]
 permissions: {}
@@ -13,25 +13,25 @@ jobs:
     if: github.event.workflow_run.path == '.github/workflows/ci.yml' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions: { actions: write }
+    permissions: { actions: write, pull-requests: read }
     steps:
       # Retry only when every failed job is the macOS job cancelled before it had a runner or
-      # steps, plus ci-ok failing because of it, and the run still tests its PR's head. A fork
-      # PR's run lists no PR; it still retries.
+      # steps, plus ci-ok failing because of it, and the run is still the newest CI run for its
+      # head. When the run names its PR, that PR must still be open on the same head and base.
+      # A fork PR's run names no PR; the newest-run check still applies.
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-          PR_HEAD_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          PR_BASE_REF: ${{ github.event.workflow_run.pull_requests[0].base.ref }}
         shell: bash
         run: |
-          if [ -n "$PR_HEAD_SHA" ] && [ "$PR_HEAD_SHA" != "$HEAD_SHA" ]; then
-            echo "The PR has moved on to $PR_HEAD_SHA; leaving run $RUN_ID alone."
-            exit 0
-          fi
+          leave() { echo "$1; leaving run $RUN_ID alone."; exit 0; }
           jobs="$RUNNER_TEMP/jobs.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" > "$jobs"
-          if jq -se '
+          jq -se '
             [.[].jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] as $failed
             | def capacity: .name == "macOS (darwin)" and .conclusion == "cancelled"
                 and (.runner_name // "") == "" and (.runner_id // 0) == 0 and ((.steps // []) | length) == 0;
@@ -39,9 +39,19 @@ jobs:
               all(.[].jobs[]; .run_attempt == 1)
               and any($failed[]; capacity) and any($failed[]; .name == "ci-ok" and .conclusion == "failure")
               and all($failed[]; capacity or (.name == "ci-ok" and .conclusion == "failure"))
-          ' "$jobs" > /dev/null; then
-            echo "::notice::macOS (darwin) never got a runner; re-running the failed jobs once."
-            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
-          else
-            echo "Not a macOS capacity failure; leaving run $RUN_ID alone."
+          ' "$jobs" > /dev/null || leave "Not a macOS capacity failure"
+          # A newer run for this head, such as one for a retarget, already tests it; a re-run here
+          # would only race it for ci-ok.
+          runs="$RUNNER_TEMP/runs.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/$WORKFLOW_ID/runs?head_sha=$HEAD_SHA&per_page=100" > "$runs"
+          jq -se --argjson id "$RUN_ID" 'any(.[].workflow_runs[]; .id > $id) | not' "$runs" > /dev/null ||
+            leave "A newer CI run exists for $HEAD_SHA"
+          if [ -n "$PR_NUMBER" ]; then
+            pr="$RUNNER_TEMP/pr.json"
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr"
+            jq -e --arg head "$HEAD_SHA" --arg base "$PR_BASE_REF" \
+              '.state == "open" and .head.sha == $head and $base != "" and .base.ref == $base' "$pr" > /dev/null ||
+              leave "PR #$PR_NUMBER is closed or has moved to another head or base"
           fi
+          echo "::notice::macOS (darwin) never got a runner; re-running the failed jobs once."
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
