@@ -157,8 +157,9 @@ test("the tag-blocking count matches the ledger", () => {
 		supportKeys.sort(),
 	);
 	// Provider-unsupported pairs have evidence, and every unknown item has its question.
-	// Seven: two Kling, four retired VIP and Seedream 5.0 Pro's sequential set.
-	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(7);
+	// Ten: two Kling, four retired VIP, Seedream 5.0 Pro's sequential set and retired sora-2-vvip's
+	// three keys (G11a admission review).
+	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(10);
 	expect(result.blocking.E).toBe(0);
 	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
@@ -551,7 +552,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // S6: Images offers Kling O1 Image Edit's and Kling O3 Image's 1–9, text and edit.
 			4 + // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
 			7 - // Vendor frame bounds: eight text keys wait on output evidence; three queue.
-			8, // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
+			8 - // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
+			3, // G11a admission review: sora-2-vvip's three keys are provider unsupported.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -603,7 +605,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 - // S6: Images offers Kling O1 Image Edit's and Kling O3 Image's 1–9, text and edit.
 			4 - // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
 			8 - // Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text.
-			8, // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
+			8 - // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
+			3, // G11a admission review: sora-2-vvip's three keys are provider unsupported.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -994,7 +997,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// G11c verifies standard Mini's image-and-audio key; T1 moves Seedream 5.0 Pro's sequential set to unsupported.
 	// Vendor frame bounds leave eight text keys pending on their output evidence; three more queue.
 	// Model-page notes then queue two of the eight.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(342);
+	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(339);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2035,7 +2039,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 533, and without each G6b registration its class returns", () => {
+test("the measured figure, 530, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2067,13 +2071,14 @@ test("the measured figure, 533, and without each G6b registration its class retu
 	// Gen-4.5, Seedance 1.0 Pro and Wan 2.6 queue, Runway holding the four ratios Runway does not
 	// size for text and Seedance its 1080p over the caps (pending +7, envelope +1, without a path
 	// −16). Model-page notes then queue Kling 2.5 Turbo Pro and 2.6's text (pending −8).
+	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported (pending −3).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1270,
+		pending: 1267,
 		envelope: 44,
 		withoutPath: 628,
-		total: 1942,
+		total: 1939,
 	});
-	// Of 669 keys, 220 can queue, seven are provider-unsupported and 46 are listed gaps.
+	// Of 669 keys, 220 can queue, ten are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2088,8 +2093,9 @@ test("the measured figure, 533, and without each G6b registration its class retu
 	// unsized ratios held, and Seedance 1.0 Pro's from A to D, its 1080p over the caps. Model-page
 	// notes queue Kling 2.6's text (A −1) and move Kling 2.5 Turbo Pro's from A to C, its free-text
 	// ratio undocumented.
-	expect(result.tagBlocking).toBe(533);
-	expect(result.blocking).toEqual({ A: 396, B: 13, "B-local": 6, C: 59, D: 59, E: 0 });
+	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3).
+	expect(result.tagBlocking).toBe(530);
+	expect(result.blocking).toEqual({ A: 393, B: 13, "B-local": 6, C: 59, D: 59, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2148,13 +2154,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// items (pending −2), S6's three Kling O items (pending −3) and S7's four Wan 2.7 items
 	// (pending −4). Vendor frame bounds then move eleven text keys off the frame question
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
-	// (pending −8).
+	// (pending −8). The G11a admission review moves sora-2-vvip's three keys (pending −3).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 44,
-		pending: 1274,
+		pending: 1271,
 		withoutPath: 628,
-		total: 1946,
+		total: 1943,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3067,7 +3073,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Vendor frame bounds queue three text keys and leave eight more pending on their output
 	// evidence, two of which model-page notes then queue.
 	expect(report).toContain(
-		"Keys: verified 28, contract-covered 192, pending 342, unsupported 7, unknown 100.",
+		"Keys: verified 28, contract-covered 192, pending 339, unsupported 10, unknown 100.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3076,7 +3082,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	expect(report).toContain(
 		"2410 (Poyo.ai 1864, ToAPIs 546); verified 110, contract-covered 804, pending 968, unsupported 0, unknown 528.",
 	);
-	expect(result.tagBlocking).toBe(533);
+	expect(result.tagBlocking).toBe(530);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3197,4 +3203,39 @@ test("Kling verifies the two-panel cell and still counts reference series, large
 		"image_urls",
 		"kling_elements",
 	]);
+});
+
+describe("G11a admission review", () => {
+	const keyItem = (model: string, operation: string) =>
+		result.items.find(
+			(item) =>
+				item.provider === "toapis" &&
+				item.model === model &&
+				item.operation === operation &&
+				item.option === undefined,
+		);
+	const tagKinds = (model: string, operation: string) =>
+		result.tag
+			.filter(
+				({ key }) =>
+					key?.provider === "toapis" && key.model === model && key.operation === operation,
+			)
+			.map(({ kind }) => kind)
+			.sort();
+
+	test("sora-2-vvip's three keys are provider unsupported with the retirement quote", () => {
+		for (const operation of [
+			"text-to-video",
+			"first-frame-to-video",
+			"character-reference-to-video",
+		]) {
+			expect(keyItem("sora-2-vvip", operation)).toMatchObject({
+				state: "unsupported",
+				evidence:
+					'https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation.md (sha256 039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36) line 11, observed 2026-12-08: "legacy `sora-2-vvip` is retired"',
+			});
+			// It leaves A and adds no other tag item.
+			expect(tagKinds("sora-2-vvip", operation)).toEqual([]);
+		}
+	});
 });

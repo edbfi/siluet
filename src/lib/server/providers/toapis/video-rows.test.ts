@@ -53,9 +53,10 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 26,
+		correlation: 25,
 		"output-count": 17,
 		redirected: 1,
+		unsupported: 1,
 		"exact-global-contract": 4,
 		covered: 1,
 	});

@@ -11,6 +11,7 @@ import {
 	klingEvidenceSetProblems,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { retiredVideoPages } from "../../src/lib/server/providers/toapis/retired-video";
 import { isKlingSet, klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/derived-verified";
@@ -1132,6 +1133,7 @@ export function coverage({
 	qualified = qualifiedClasses(),
 	toapisQualified = qualifiedClasses(undefined, "toapis"),
 	pages = toapisPages,
+	retired = retiredVideoPages,
 	toapis = [...toapisRows(), ...toapisVideoCoverageRows()],
 	klingEvidence = klingOperationEvidence,
 }: {
@@ -1145,6 +1147,8 @@ export function coverage({
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
 	pages?: readonly ToapisPage[];
+	/** The ToAPIs video pages whose retired IDs' keys are provider unsupported (G11a). */
+	retired?: readonly ToapisPage[];
 	/** Typed ToAPIs image and video operations. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
@@ -1155,7 +1159,9 @@ export function coverage({
 	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
 	for (const row of toapis)
 		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
-	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
+	const pageOf = new Map(
+		[...pages, ...retired].flatMap((page) => page.models.map((model) => [model, page])),
+	);
 	const items: CoverageItem[] = [];
 	const tag: TagItem[] = [];
 	const listed: ListedGap[] = [];

@@ -5,11 +5,11 @@ Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-
 <!-- catalog:coverage summary -->
 Expanded keys: 669, of which Poyo.ai 333 (16 verified) and ToAPIs 336 (12 verified). Engine slices hold 431, Phase 3 154 and evidence questions 84. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 28, contract-covered 192, pending 342, unsupported 7, unknown 100. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2410 (Poyo.ai 1864, ToAPIs 546); verified 110, contract-covered 804, pending 968, unsupported 0, unknown 528. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 28, contract-covered 192, pending 339, unsupported 10, unknown 100. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2410 (Poyo.ai 1864, ToAPIs 546); verified 110, contract-covered 804, pending 968, unsupported 0, unknown 528. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 533.** It counts operations, not options: Blocking operations (A) 396; untested classes (B) 13; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 59; operations that can queue with output Gallery cannot save yet (D) 59; items a guard catches (E) 0.
+**Tag-blocking count: 530.** It counts operations, not options: Blocking operations (A) 393; untested classes (B) 13; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 59; operations that can queue with output Gallery cannot save yet (D) 59; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local GIF; ToAPIs image: local WebP, local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
@@ -210,7 +210,7 @@ The Starting and Ending frame dispositions follow each documented G11b operation
 | `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `seedance-2-5-flash` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
-| `sora-2-vvip` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
+| `sora-2-vvip` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | unsupported | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-frame-to-video` | Starting frame | pending | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Starting frame | pending | Held |
 | `veo3.1-fast` | `POST /v1/videos/generations` | `first-and-last-frame-to-video` | Ending frame | pending | Held |
@@ -354,6 +354,9 @@ Keys whose provider's own page shows it does not support them, each with that ev
 | ToAPIs | `gemini-3.1-flash-image-preview-vip` | `reference-image-edit` | provider-unsupported: ToAPIs retired the ID | https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash-vip/generation.md (sha256 5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b) line 13, observed 2026-12-04: "**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`)." |
 | ToAPIs | `kling-v2-6` | `frame-and-image-reference-to-video` | For ordinary frame generation, ToAPIs only accepts starting and ending frames on this model | https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md (sha256 af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456), observed 2026-12-06; line 81: "- `kling-v2-6` only has first-frame and last-frame slots; only the first image is used as the primary/first frame" |
 | ToAPIs | `kling-v3` | `frame-and-image-reference-to-video` | For ordinary frame generation, ToAPIs only accepts starting and ending frames on this model | https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md (sha256 1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101), observed 2026-12-06; line 82: "- `kling-v3` (non-Omni) only has first-frame and last-frame slots; only the first image is used as `first_frame` (or the character appearance image for motion control)" |
+| ToAPIs | `sora-2-vvip` | `text-to-video` | ToAPIs retired legacy sora-2-vvip, and its public catalog does not list it | https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation.md (sha256 039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36) line 11, observed 2026-12-08: "legacy `sora-2-vvip` is retired" |
+| ToAPIs | `sora-2-vvip` | `first-frame-to-video` | ToAPIs retired legacy sora-2-vvip, and its public catalog does not list it | https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation.md (sha256 039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36) line 11, observed 2026-12-08: "legacy `sora-2-vvip` is retired" |
+| ToAPIs | `sora-2-vvip` | `character-reference-to-video` | ToAPIs retired legacy sora-2-vvip, and its public catalog does not list it | https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation.md (sha256 039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36) line 11, observed 2026-12-08: "legacy `sora-2-vvip` is retired" |
 
 ## Operation aliases
 

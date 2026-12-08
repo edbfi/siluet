@@ -244,7 +244,7 @@
 			"model": "sora-2-vvip",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation",
 			"sha256": "039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36",
-			"disposition": "correlation"
+			"disposition": "unsupported"
 		},
 		{
 			"model": "veo3.1-fast",
