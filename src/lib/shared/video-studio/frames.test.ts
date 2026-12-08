@@ -259,6 +259,7 @@ describe("text rows without a ratio or tier field take their vendor's documented
 		});
 	});
 	test("Kling: each stated tier is offered on every ratio", () => {
+		// 2.5 Turbo Pro's row offers no ratio today, so its one cell omits it and takes Kling's default.
 		for (const model of [
 			"kling-2.5-turbo-pro",
 			"kling-2.6",
@@ -267,9 +268,10 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			"kling-3.0/pro",
 			"kling-3.0/standard",
 		])
-			for (const cell of model === "kling-2.5-turbo-pro"
-				? [{}]
-				: ["16:9", "9:16", "1:1"].map((aspect_ratio) => ({ aspect_ratio })))
+			for (const cell of [
+				...(model === "kling-2.5-turbo-pro" ? [{}] : []),
+				...["16:9", "9:16", "1:1"].map((aspect_ratio) => ({ aspect_ratio })),
+			])
 				expect([model, verdict(model, cell).state]).toEqual([model, "offered"]);
 		expect(verdict("kling-3.0-turbo/standard", { aspect_ratio: "16:9" })).toMatchObject({
 			frame: { width: 1280, height: 720 },
@@ -277,6 +279,7 @@ describe("text rows without a ratio or tier field take their vendor's documented
 	});
 	test("Kling: a ratio its source does not document stays unknown on the bound", () => {
 		for (const model of [
+			"kling-2.5-turbo-pro",
 			"kling-2.6",
 			"kling-3.0-turbo/pro",
 			"kling-3.0-turbo/standard",

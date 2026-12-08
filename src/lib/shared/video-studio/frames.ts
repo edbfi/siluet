@@ -41,7 +41,10 @@ export type FrameBound = {
 	readonly tier: string | null;
 	readonly edge: number;
 	readonly area: number;
-	/** The ratios the bound covers, on a row with a ratio field; absent, every ratio. */
+	/**
+	 * The ratios the bound covers when a cell names one; absent, every ratio. Only a row whose
+	 * source defaults to one of them (Kling's 16:9) has a cell that omits the ratio.
+	 */
 	readonly ratios?: readonly string[];
 	readonly sources: readonly StatedSource[];
 };
@@ -775,11 +778,12 @@ export const frameBounds: readonly FrameBound[] = [
 		}),
 	),
 	// Kling documents 720p and 1080p alone for 2.5 Turbo and 2.6, at three ratios, so 1080p bounds
-	// whichever tier Poyo.ai sends. 2.5 Turbo Pro's row offers no ratio value, so its one cell has no
-	// ratio to scope and Kling's ratio row bounds what it can return.
+	// whichever tier Poyo.ai sends. 2.5 Turbo Pro's row offers no ratio value, so its one cell omits
+	// it and takes Kling's default, 16:9; a ratio a re-pin adds is bound only where Kling states it.
 	{
 		model: "kling-2.5-turbo-pro",
 		tier: null,
+		ratios: klingRatios,
 		...labelBound("1080p"),
 		sources: [
 			kling(
@@ -1098,7 +1102,7 @@ export function cellVerdict(
 			(entry) =>
 				entry.model === model &&
 				(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)) &&
-				(!entry.ratios || entry.ratios.includes(String(rawRatio))),
+				(!entry.ratios || rawRatio === undefined || entry.ratios.includes(String(rawRatio))),
 		);
 		if (!bound) return unknown(`${label}: no documented frame bound`);
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };
