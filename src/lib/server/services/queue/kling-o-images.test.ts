@@ -306,19 +306,14 @@ describe.each(klingORows.map((each) => [each.label, each] as const))("%s", (_lab
 		sentOnce(1);
 	});
 
-	test("nine images, the most it offers, quote unknown and save all nine in delivery order", async () => {
+	test("nine images, the most it offers, quote unknown and store a set contract of nine", async () => {
 		const reviewed = await review(9);
 		expect(reviewed.quote).toEqual({ status: "unknown", reason: "count-unpriced", maxAttempts: 1 });
-		status = () => klingOStatus("finished", klingOFiles);
 		const result = await claim(reviewed.token, 9);
 		if (!("jobId" in result)) throw new Error("Expected a job.");
-		const id = result.jobId as string;
-		expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(9));
-		await refresh(id);
-		expect(transfers).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
-		expect(await studio().gallery.get(id)).toMatchObject({
-			set: { requested: 9, delivered: 9, saved: 9 },
-		});
+		expect(JSON.parse((await dbJob(result.jobId as string))?.contract ?? "null").save).toEqual(
+			setSave(9),
+		);
 		sentOnce(9);
 	});
 });
@@ -386,6 +381,17 @@ describe.each([representative].map((each) => [each?.label, each as Row] as const
 				sentOnce();
 			},
 		);
+
+		test("nine images save all nine in delivery order", async () => {
+			status = () => klingOStatus("finished", klingOFiles);
+			const { id } = await queue(9);
+			await refresh(id);
+			expect(transfers).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+			expect(await studio().gallery.get(id)).toMatchObject({
+				set: { requested: 9, delivered: 9, saved: 9 },
+			});
+			sentOnce(9);
+		});
 
 		test("a short delivery, 2 of 3, publishes both with position 3 undelivered and distinct counts", async () => {
 			status = () => klingOStatus("finished", klingOFiles.slice(0, 2));
