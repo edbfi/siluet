@@ -131,7 +131,11 @@ export function createSetSave({
 	const retention = new Map<string, Retained>();
 	/** Saved members so far of each set whose try is running. */
 	const running = new Map<string, { saved: number; requested: number }>();
-	const charged = () => [...retention.values()].reduce((sum, entry) => sum + entry.bytes, 0);
+	/** Retained bytes of a running set while its predecessor files are checked, before it adopts them. */
+	const checking = new Map<string, number>();
+	const charged = () =>
+		[...retention.values()].reduce((sum, entry) => sum + entry.bytes, 0) +
+		[...checking.values()].reduce((sum, bytes) => sum + bytes, 0);
 	/** Checked inside a publication just before commit: a shutdown rolls the manifest back. */
 	const stopping = () => signal.throwIfAborted();
 
@@ -178,6 +182,8 @@ export function createSetSave({
 	 * charge intact, for a later pass; only a shutdown unlinks them.
 	 */
 	async function intactFiles(id: string, contract: SetSave, entry: Retained | undefined) {
+		// A running set's retained members stay charged until it adopts them or puts them back.
+		if (entry && !retention.has(id)) checking.set(id, entry.bytes);
 		try {
 			return await storage.intactMembers(id, contract, signal, (work) =>
 				verification.run(signal, work),
@@ -186,6 +192,8 @@ export function createSetSave({
 			if (entry && signal.aborted) await forget(id, entry);
 			else if (entry) retention.set(id, entry);
 			throw error;
+		} finally {
+			checking.delete(id);
 		}
 	}
 
@@ -203,7 +211,7 @@ export function createSetSave({
 		/** Whether the set's last expiry pass failed, so the next one waits for its backoff. */
 		deferred: (id: string) => retention.get(id)?.deferred === true,
 		progress: (id: string) => running.get(id) ?? null,
-		/** Bytes retained by sets not running, for the D9 budget. */
+		/** Bytes retained by sets not running, or checking predecessor files before adopting them (D9). */
 		charged,
 		/** Remove, key replacement, a hold or shutdown: drop the entry and unlink at once. */
 		async discard(id: string) {
@@ -222,7 +230,7 @@ export function createSetSave({
 			linkExpired: () => boolean,
 		): Promise<SetTry> {
 			const profile = namedProfile(contract.profile);
-			// A running set is not charged against the others' retention.
+			// A running set is not charged against the others' retention once it adopts its members.
 			const entry = retention.get(id);
 			retention.delete(id);
 			const save = storage.imageSetAttempt(id, token, contract);

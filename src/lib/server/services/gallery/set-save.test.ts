@@ -1222,6 +1222,64 @@ test("a temporary check error on a predecessor file at expiry keeps the retained
 	expect(await staged()).toEqual([]);
 });
 
+test("a set whose predecessor check fails keeps retention within its cap while another set retains", async () => {
+	const two = orderedSetSave(2, ["image/png"], "standard");
+	await series("checked", []);
+	await series("other", []);
+	const storage = galleryStorage(install);
+	let gate: PromiseWithResolvers<void> | undefined;
+	const entered = Promise.withResolvers<void>();
+	const sets = createSetSave({
+		storage: {
+			...storage,
+			// The predecessor check of the retained set waits, then fails as a permission error would.
+			intactMembers: async (...args: Parameters<typeof storage.intactMembers>) => {
+				if (args[0] === "checked" && gate) {
+					entered.resolve();
+					await gate.promise;
+					throw new Error("Fixture permission error");
+				}
+				return storage.intactMembers(...args);
+			},
+		},
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => {
+			if (failing.has(url)) throw new Error("Fixture CDN reset");
+			return pngs[0];
+		},
+		verify: verifyImage,
+		signal: new AbortController().signal,
+		limit: pngs[0].length,
+	});
+	const claim = async (id: string) => {
+		const token = crypto.randomUUID();
+		await install.use((db) => db.run(sql`UPDATE image_job SET save_attempt=NULL WHERE id=${id}`));
+		expect(await saveIntentStore(install).claim(id, token, time)).toBeDefined();
+		return token;
+	};
+	failing.add(link("1"));
+	const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+	expect(
+		await sets.run("checked", await claim("checked"), two, delivery, false, () => false),
+	).toEqual({ kind: "retry" });
+	expect(sets.charged()).toBe(pngs[0].length);
+	gate = Promise.withResolvers<void>();
+	const paused = sets.run("checked", await claim("checked"), two, delivery, false, () => false);
+	await entered.promise;
+	// Another set verifies a member while the first one's predecessor check runs.
+	expect(await sets.run("other", await claim("other"), two, delivery, false, () => false)).toEqual({
+		kind: "retry",
+	});
+	gate.resolve();
+	await expect(paused).rejects.toThrow("Fixture permission error");
+	expect(sets.retained("checked")).toBe(true);
+	expect(sets.charged()).toBeLessThanOrEqual(pngs[0].length);
+	expect(await staged()).toHaveLength(1);
+	await sets.close();
+	expect(await staged()).toEqual([]);
+});
+
 test("Download again retires nothing when a copy replaces an intact file during its check", async () => {
 	const { second } = await damagedFirst("swapped");
 	failing.add(link("1"));
