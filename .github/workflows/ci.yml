@@ -48,8 +48,10 @@ jobs:
           # pricing data, Chromium-only design mockups, catalog tooling and evidence, and the
           # generated catalog JSON. Every other path runs macOS.
           SKIPPABLE: '\A(docs/|tasks/|pricing/|design/|scripts/media-catalog/|scripts/pricing/|[^/]+\.md\z|src/lib/shared/media-catalog/.+\.json\z)'
-          # Paths that can move the macOS memory budgets, including the fixtures they measure.
-          BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z'
+          # Paths that can move the macOS memory budgets: every repository module the budget
+          # harnesses load, the fixtures they measure, dependencies and CI.
+          # scripts/gallery/macos-budget-paths.test.ts fails when a loaded module is missing.
+          BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/(media-catalog|pricing/providers/poyo)/|\Asrc/lib/shared/(image-studio|media-catalog|providers|video-studio)/|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job|toapis/(count-notes|video-rows|video-status-guide))\.ts\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
         shell: bash
         run: |
           decide() {
