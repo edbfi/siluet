@@ -137,6 +137,10 @@ test("Images above 1 adds the set's lines: order, each image's size, per-image l
 	}) as ImageQueueRow;
 	expect(derivedWording(text, { n: 1 }).images).toBeUndefined();
 	expect(derivedWording(text, { n: 1 }).priceNotes).toBeUndefined();
+	// A count above the field's maximum is the field's error, never a set.
+	expect(derivedWording(text, { n: 12 }).images).toBeUndefined();
+	expect(derivedWording(text, { n: 12 }).priceNotes).toBeUndefined();
+	expect(derivedWording(text, { n: 8 }).images?.[0]).toStartWith("8 independent images");
 	const sizes = new Map([
 		[text, "Expected size of each image: about 2K, which the model picks at auto."],
 		[
@@ -165,10 +169,20 @@ test("Images above 1 adds the set's lines: order, each image's size, per-image l
 	expect(derivedWording(edit, { n: 2, size: "auto" }).tier).toStartWith(
 		"Poyo.ai prices auto from the source image's area",
 	);
+	// Both guides' "## Size" sections map every preset (ideogram-set.fixture.ts pins their digests).
+	const presets = {
+		"1:1": "512 × 512",
+		"1:1 HD": "1024 × 1024",
+		"4:3": "1024 × 768",
+		"3:4": "768 × 1024",
+		"16:9": "1024 × 576",
+		"9:16": "576 × 1024",
+	};
 	for (const row of [text, edit])
-		expect(derivedWording(row, { n: 2, size: "16:9" }).images?.[1]).toBe(
-			"Expected size of each image: 16:9. Poyo.ai does not document its pixels.",
-		);
+		for (const [size, pixels] of Object.entries(presets))
+			expect(derivedWording(row, { n: 2, size }).images?.[1]).toBe(
+				`Expected size of each image: ${pixels}.`,
+			);
 	expect(derivedWording(text, { n: 2, size: "2048x1024" }).images?.[1]).toBe(
 		"Expected size of each image: 2048 × 1024.",
 	);
@@ -181,7 +195,7 @@ test("Images above 1 adds the set's lines: order, each image's size, per-image l
 	expect(derivedWording(poyo("flux-dev"), { n: 2 }).images).toBeUndefined();
 });
 
-test("each Ideogram 4.6 size Review states is the pinned REST schema's own", () => {
+test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {
 	const size = (model: string) => {
 		const { input } = (openapi.models as Record<string, { input: string }>)[model];
 		const schema = (openapi.schemas as Record<string, { properties: object }>)[input];

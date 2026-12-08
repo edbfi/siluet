@@ -393,7 +393,8 @@ export function orderedSetFor(
 ): SetSave | null {
 	if (isKlingSet(key)) return klingSetSave;
 	const admission = imageCountFor(key);
-	if (!admission || count < setBounds.min || count > admission.max) return null;
+	if (!admission || !Number.isSafeInteger(count) || count < setBounds.min || count > admission.max)
+		return null;
 	const mimes = expected === null ? setMimes : setMimes.filter((mime) => mime === expected);
 	if (!mimes.length) return null;
 	const profile = profileNameOf(key.provider ?? "", key.model ?? "", key.operation ?? null);

@@ -9,6 +9,7 @@ import {
 	contractShared,
 	contractSources,
 	imageJobContract,
+	orderedSetFor,
 	toapisVideoJobContract,
 	videoJobContract,
 } from "./contract";
@@ -357,4 +358,7 @@ test("an Images admission stores the single-image contract at N = 1 and a v2 set
 	// Queue never builds a count an operation does not offer.
 	expect(() => imageJobContract(key("text-to-image"), digest, undefined, undefined, 2)).toThrow();
 	expect(() => imageJobContract(ideogram, digest, undefined, undefined, 9)).toThrow();
+	// Nor a fraction of an image.
+	expect(orderedSetFor(ideogram, 2.5)).toBeNull();
+	expect(() => imageJobContract(ideogram, digest, undefined, undefined, 2.5)).toThrow();
 });

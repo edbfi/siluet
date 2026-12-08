@@ -10,6 +10,7 @@ import {
 	klingSetSave,
 } from "../gallery/kling-image-set";
 import { billedTierOf } from "../media-catalog/billed-tier";
+import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
@@ -174,18 +175,21 @@ function requestCredits(
 
 /**
  * The images a request asks for: its `n`, or 1 without one; null for anything but a whole number
- * from 1 to a set's maximum.
+ * from 1 to the model's Images maximum, or a set's maximum where it has no Images admission.
  */
-function requestedImages(input: Readonly<Record<string, unknown>>) {
+function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>>) {
 	const n = Object.hasOwn(input, "n") ? input.n : 1;
-	return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= setBounds.max
-		? n
-		: null;
+	const max = imageCountFor(row.key)?.max ?? setBounds.max;
+	return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= max ? n : null;
 }
 
-/** Whether a rate reads `n`: a bound count, or the shipped per-image kind. */
+/**
+ * Whether a rate reads `n`: a bound count, or the shipped per-image kind on a row without Images,
+ * such as the Kling series' fixed pair. A row that offers Images reads `n` only through its count
+ * binding.
+ */
 const readsCount = (rate: PoyoRate, row: PricedRow) =>
-	row.price?.count !== undefined || rate.kind === "per-image-by-resolution";
+	row.price?.count !== undefined || (rate.kind === "per-image-by-resolution" && !imagesField(row));
 
 function toapisQuote(
 	feed: ToapisPricingFeed | undefined,
@@ -325,7 +329,7 @@ export function estimateCatalogPrice(
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
 	if (row.key.provider === "toapis") {
 		// G10c quotes one image per request; a count or a sequential set is not priced (spec).
-		const count = requestedImages(input);
+		const count = requestedImages(row, input);
 		if (count === null) return unknown("unsupported-input");
 		const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
 		if (count > 1 || metadata.sequential_image_generation === "auto")
@@ -358,7 +362,7 @@ export function estimateCatalogPrice(
 		)
 			return unknown("unsupported-input");
 	}
-	const count = requestedImages(input);
+	const count = requestedImages(row, input);
 	if (count === null) return unknown("unsupported-input");
 	// A count is a billed quantity: only a rate that reads `n` quotes more than one image.
 	if (count > 1 && !readsCount(rate, row)) return unknown("count-unpriced");

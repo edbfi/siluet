@@ -360,6 +360,14 @@ test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and 
 	]);
 	for (const n of [0, 9, 1.5, "2", null])
 		expect(body(n)).toEqual({ n: "Use a whole number from 1 to 8 for images." });
+	// A draft from before Images omits `n`, which meant one image; an explicit bad count still fails.
+	const { n: _omitted, ...prior } = start.options;
+	const priorDraft = validateDerivedDraft(text, { ...start, options: prior });
+	if (!priorDraft.ok) throw new Error(JSON.stringify(priorDraft.errors));
+	expect(buildDerivedRequest(text, priorDraft.draft).body.input.n).toBe(1);
+	expect(
+		validateDerivedDraft(text, { ...start, options: { ...prior, n: undefined } }),
+	).toMatchObject({ ok: false });
 	// The edit sends its references and guides before `n`.
 	const edit = row("ideogram-v4.6-edit", "reference-image-edit");
 	const editDraft = {

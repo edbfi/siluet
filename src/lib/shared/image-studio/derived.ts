@@ -15,7 +15,7 @@ import {
 	isCustomSizeMatch,
 	typedRatioError,
 } from "../media-catalog/custom-size";
-import { imagesField } from "../media-catalog/image-counts";
+import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import { nearestTier, tierField, tierRank, verifiedRatio } from "../media-catalog/largest-output";
 import type {
 	ComposerRow,
@@ -270,7 +270,13 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
-	const options = value.options;
+	// A draft from before Images on an Images key omits `n`, which then meant one image; it reviews
+	// again as Images 1 (multi-output image sets spec, S1b). An explicit count is checked as typed.
+	const images = imageCountFor(row.key) && imagesField(row);
+	const options =
+		images && !Object.hasOwn(value.options, images.wire)
+			? { ...value.options, [images.wire]: 1 }
+			: value.options;
 	const wires = row.fields.map((field) => field.wire);
 	if (Object.keys(options).some((key) => !wires.includes(key)))
 		return { ok: false, errors: { options: "Use only this model's options." } };

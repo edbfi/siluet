@@ -304,19 +304,28 @@ export function derivedWording(
 	};
 }
 
+/** The six presets' pixels, the same in both Ideogram 4.6 guides' "## Size" sections. */
+const ideogramPresets = {
+	"1:1": "512 × 512",
+	"1:1 HD": "1024 × 1024",
+	"4:3": "1024 × 768",
+	"3:4": "768 × 1024",
+	"16:9": "1024 × 576",
+	"9:16": "576 × 1024",
+};
+
 /**
- * Each image's documented size by `size` value, apart from the tier it bills at, from the pinned
- * REST schemas (`poyo-openapi-2026-11-26.json`). `ideogram-v4.6` (`839dd045…`): "auto (default;
- * the model picks about 2K), 1:1 (512x512), 1:1 HD (1024x1024)". `ideogram-v4.6-edit`
- * (`6aeb4e58…`): "auto (default) keeps the source geometry". Neither gives the other ratios' pixels.
+ * Each image's documented size by `size` value, apart from the tier it bills at, from the guides
+ * pinned in `ideogram-set.fixture.ts`. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model
+ * picks a size of about 2K", then each preset's pixels. `ideogram-v4-6-edit.md:58–61`: "`auto`
+ * (default) keeps the source geometry", and the same presets for regular edits without a mask.
  */
 const documentedSizes: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-	"ideogram-v4.6": {
-		auto: "about 2K, which the model picks at auto",
-		"1:1": "512 × 512",
-		"1:1 HD": "1024 × 1024",
+	"ideogram-v4.6": { auto: "about 2K, which the model picks at auto", ...ideogramPresets },
+	"ideogram-v4.6-edit": {
+		auto: "the source image's geometry, which Poyo.ai keeps at auto",
+		...ideogramPresets,
 	},
-	"ideogram-v4.6-edit": { auto: "the source image's geometry, which Poyo.ai keeps at auto" },
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */
@@ -341,7 +350,10 @@ function sizeLine(row: ReviewedRow, options: Readonly<Record<string, unknown>>, 
  */
 function setLines(row: ReviewedRow, options: Readonly<Record<string, unknown>>) {
 	const n = options.n;
-	if (!imagesField(row) || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
+	const field = imagesField(row);
+	// Outside the field's range the field shows its error, and Review names no set.
+	if (!field || typeof n !== "number" || !Number.isSafeInteger(n) || n < 2) return;
+	if (field.max !== undefined && n > field.max) return;
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [

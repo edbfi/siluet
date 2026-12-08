@@ -243,6 +243,22 @@ function chooseImages(details: { value: string; valueAsNumber: number }) {
 		n: Number.isSafeInteger(count) && String(count) === value.trim() ? count : value,
 	};
 }
+// Ark parses Images in en-US and drops a typed comma, so "2,5" would read as 25 and clamp to 8. A
+// typed comma is the decimal point here, so "2,5" is the fraction 2.5 that validation refuses.
+function commaAsPoint(event: InputEvent & { currentTarget: HTMLInputElement }) {
+	if (!event.data?.includes(",")) return;
+	event.preventDefault();
+	const input = event.currentTarget;
+	const start = input.selectionStart ?? input.value.length;
+	const end = input.selectionEnd ?? start;
+	const typed = event.data.replaceAll(",", ".");
+	const next = input.value.slice(0, start) + typed + input.value.slice(end);
+	if (!/^\d*(\.\d*)?$/.test(next)) return;
+	input.setRangeText(typed, start, end, "end");
+	input.dispatchEvent(
+		new InputEvent("input", { bubbles: true, inputType: "insertText", data: typed }),
+	);
+}
 // An empty seed is left out of the request; anything else is checked as a whole number.
 function enter(field: QueueField, text: string) {
 	const { [field.wire]: _previous, ...rest } = draft.options;
@@ -486,6 +502,7 @@ function enter(field: QueueField, text: string) {
 						<NumberInput.Input
 							class={requestControl}
 							aria-describedby={`${id}-${field.wire}-help`}
+							onbeforeinputcapture={commaAsPoint}
 						/>
 						<NumberInput.IncrementTrigger class={imagesStep} aria-label="More images"
 							>+</NumberInput.IncrementTrigger

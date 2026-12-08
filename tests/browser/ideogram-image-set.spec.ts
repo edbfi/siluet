@@ -93,6 +93,14 @@ test("Ideogram 4.6 Images: 3 of 4 save in delivery order, reopen offline and dow
 		await expect(page.getByText("Use a whole number from 1 to 8 for images.")).toBeVisible();
 		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
 		await expect(page.locator("[data-studio-images]")).toHaveCount(0);
+		// A comma decimal is the same fraction, not "25" clamped to 8.
+		await count.fill("");
+		await count.pressSequentially("2,5");
+		await count.blur();
+		await expect(count).toHaveValue("2.5");
+		await expect(count).toHaveAttribute("aria-invalid", "true");
+		await expect(page.getByText("Use a whole number from 1 to 8 for images.")).toBeVisible();
+		await expect(page.getByRole("button", { name: "Review request" })).toBeDisabled();
 		await count.fill("12");
 		await count.blur();
 		await expect(count).toHaveValue("8");

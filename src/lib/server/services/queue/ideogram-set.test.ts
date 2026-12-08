@@ -33,7 +33,7 @@ import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
-import { derivedRows, parseDerivedRequest } from "./derived";
+import { derivedImageContract, derivedRows, parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
 const key = {
@@ -113,7 +113,7 @@ afterEach(async () => {
 	await rm(directory, { recursive: true, force: true });
 });
 
-async function start(rows = derivedRows) {
+async function start(rows = derivedRows, contracts = derivedImageContract) {
 	const store = providerStore(installation);
 	const fetch: CheckFetch = async (url, init) => {
 		requests.push({ url, method: init.method ?? "GET" });
@@ -162,7 +162,7 @@ async function start(rows = derivedRows) {
 		() => time,
 		undefined,
 		undefined,
-		{ rows },
+		{ rows, contracts },
 	);
 	await gallery.recover();
 	await saveIntentStore(installation).recoverCrashed(time);
@@ -180,12 +180,12 @@ async function start(rows = derivedRows) {
 	};
 }
 
-async function restart(rows = derivedRows) {
+async function restart(rows = derivedRows, contracts = derivedImageContract) {
 	await active?.close();
 	active = undefined;
 	await installation.close();
 	installation = await openRuntimeInstallation(directory);
-	active = await start(rows);
+	active = await start(rows, contracts);
 }
 function studio() {
 	if (!active) throw new Error("Expected the fixture studio to run.");
@@ -276,6 +276,54 @@ test("D2 acceptance: three images quote at most 36 credits, save in delivery ord
 	expect(await studio().jobs.list()).toMatchObject([{ id, library: "saved" }]);
 	sentOnce();
 	expect(reads()).toHaveLength(1);
+});
+
+test("an unclaimed Review from before Images asks for fresh consent, and its draft reviews again", async () => {
+	// Before Images the row pinned `n: 1`, had no Images field and had another contract digest.
+	const current = derivedRows.row(key);
+	if (!current) throw new Error("Expected the Ideogram 4.6 row.");
+	const same = (other: QueueKey) => other.model === key.model && other.operation === key.operation;
+	const before: typeof derivedRows = {
+		...derivedRows,
+		row: (other) =>
+			same(other)
+				? { ...current, count: 1, fields: current.fields.filter(({ wire }) => wire !== "n") }
+				: derivedRows.row(other),
+	};
+	const priorContract: typeof derivedImageContract = (other) =>
+		same(other)
+			? "dd64c13f6e3ddb275b4efb3e1ed8f2d18700ac34d05aefbad3835440d378f800"
+			: derivedImageContract(other);
+	const old = {
+		...request(),
+		draft: { ...request().draft, options: { quality: "medium", size: "auto" } },
+	};
+	await restart(before, priorContract);
+	const prior = parseDerivedRequest(old, "review", before);
+	if (!prior) throw new Error("The prior row should review a draft without Images.");
+	const reviewed = await studio().queue.review(owner, prior);
+	if (!("token" in reviewed)) throw new Error("Expected the prior Review.");
+	await restart();
+	const tap = (token: string) => {
+		const live = parseDerivedRequest({ ...old, token, acknowledgeD4: true }, "submit");
+		if (!live) throw new Error("The prior submit shape should still parse.");
+		return studio().queue.submit(owner, live);
+	};
+	const answer = await tap(reviewed.token);
+	if (!("review" in answer))
+		throw new Error(`Expected a fresh Review, not ${JSON.stringify(answer)}.`);
+	const fresh = answer.review.token;
+	expect(answer.error).toBe("stale");
+	expect(fresh).not.toBe(reviewed.token);
+	expect(sent).toEqual([]);
+	// Reviewing the same open draft again works: an omitted count is one image.
+	expect(parseDerivedRequest(old)?.request?.body).toEqual(ideogramSubmit(1));
+	const result = await tap(fresh);
+	if (!("jobId" in result)) throw new Error(`Unexpected claim response ${JSON.stringify(result)}.`);
+	expect(JSON.parse((await dbJob(result.jobId as string))?.contract ?? "null")).not.toHaveProperty(
+		"save",
+	);
+	sentOnce(1);
 });
 
 test("one image keeps the single-image contract and quotes 12 known credits", async () => {

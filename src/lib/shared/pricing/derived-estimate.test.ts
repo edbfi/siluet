@@ -374,6 +374,38 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 					n,
 					unknown("unsupported-input"),
 				]);
+			// Above the model's own Images maximum, not just the set's.
+			const exact: PricedRow = {
+				...text,
+				key: {
+					provider: "poyo",
+					model: "ideogram-v4.6",
+					route: "POST /api/generate/submit",
+					operation: "text-to-image",
+				},
+			};
+			expect<unknown>(quoteOf(exact, { size: "1:1", quality: "medium", n: 8 })).toEqual(
+				images("maximum", "96", 8, "12"),
+			);
+			expect<unknown>(quoteOf(exact, { size: "1:1", quality: "medium", n: 9 })).toEqual(
+				unknown("unsupported-input"),
+			);
+		});
+
+		test("a per-image rate with an Images field quotes N only with a count binding", () => {
+			const imagesField: QueueField = {
+				wire: "n",
+				kind: "integer",
+				min: 1,
+				max: 4,
+				preselect: 1,
+			} as QueueField;
+			const klein = row("flux-3-klein");
+			const offered = { ...klein, fields: [...klein.fields, imagesField] };
+			expect<unknown>(quote(offered, { resolution: "1K", n: 1 })).toEqual(known("1.8"));
+			expect<unknown>(quote(offered, { resolution: "1K", n: 2 })).toEqual(
+				unknown("count-unpriced"),
+			);
 		});
 	});
 
