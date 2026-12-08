@@ -14,7 +14,7 @@ import {
 import { isMiniTextVideo } from "./derived-video";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
-import { cellVerdict, followingRecord } from "./frames";
+import { cellVerdict, explicitRatios, followingRecord } from "./frames";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
 import { seedanceImageAudioPromptHint, seedanceReferenceKind } from "./seedance-references";
@@ -305,8 +305,9 @@ const referenceNotes: Readonly<Record<string, string>> = {
 /**
  * The statements a reference request binds at Review (G8b): the frame Siluet
  * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
- * reference-mode frame size; the order promise or caveat; the prompt's names for the references
- * sent; and the model's own note. Null on a row without references.
+ * reference-mode frame size, after saying whose words tie the ratio to reference mode where only the
+ * model maker's pages do; the order promise or caveat; the prompt's names for the references sent;
+ * and the model's own note. Null on a row without references.
  */
 export function referenceStatements(
 	row: Pick<VideoQueueRow, "key" | "references" | "cells">,
@@ -320,9 +321,13 @@ export function referenceStatements(
 	);
 	const verdict = cellVerdict(row.key.model, cell, {}, row.key.operation);
 	const at = [input?.resolution, input?.aspect_ratio].filter((value) => value !== undefined);
+	const vendor = explicitRatios.some(
+		({ model, operations, source }) =>
+			model === row.key.model && operations.includes(row.key.operation) && source.kind === "vendor",
+	);
 	const frame =
 		verdict.state === "offered"
-			? `Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+			? `${vendor ? "Only the model maker's documentation ties aspect_ratio to reference mode; Poyo.ai does not. " : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
 			: null;
 	const sent = input?.[references.wire];
 	return [

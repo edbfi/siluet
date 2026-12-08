@@ -299,6 +299,12 @@ test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's r
 				exact: false,
 			}),
 		).toBeVisible();
+		await expect(
+			review.getByText(
+				"Only the model maker's documentation ties aspect_ratio to reference mode; Poyo.ai does not.",
+				{ exact: false },
+			),
+		).toBeVisible();
 		// The bundled feed prices it: 5 s at 20 credits a second at 720p, with no unknown-price consent.
 		await expect(review.getByText("Estimated 100 Poyo.ai credits", { exact: false })).toBeVisible();
 		await expect(review.getByRole("checkbox", { name: /unknown (price|cost)/ })).toHaveCount(0);

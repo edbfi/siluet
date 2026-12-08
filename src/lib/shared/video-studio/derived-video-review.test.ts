@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { videoQueueRowFor as poyoVideoQueueRowFor } from "../../server/providers/poyo/video-queue";
 import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows";
-import { derivedVideoWording, framingStatement } from "./derived-video-review";
+import { derivedVideoWording, framingStatement, referenceStatements } from "./derived-video-review";
 
 const key = {
 	provider: "toapis",
@@ -158,4 +159,24 @@ test("Wan 3.0's adaptive framing is the model maker's claim; a Poyo.ai-quoted au
 	expect(
 		framingStatement(row("ltx-2.5-fast"), { resolution: "720p", aspect_ratio: "auto" }),
 	).toStartWith("Framing follows the starting frame.");
+});
+
+test("Wan 3.0's reference-mode ratio is the model maker's claim; H3 Max's own page needs no attribution", () => {
+	const row = (model: string) => {
+		const found = poyoVideoQueueRowFor({
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation: "reference-to-video",
+		});
+		assert.ok(found, `no ${model} reference row`);
+		return found;
+	};
+	for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
+		expect(referenceStatements(row(model), { resolution: "720p", aspect_ratio: "16:9" })?.[0]).toBe(
+			"Only the model maker's documentation ties aspect_ratio to reference mode; Poyo.ai does not. Gallery saves clips up to 1,920 px per edge and 2,073,600 px. At 720p and 16:9, Siluet expects a 1280 × 720 clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.",
+		);
+	expect(
+		referenceStatements(row("h3-max"), { resolution: "768p", aspect_ratio: "16:9" })?.[0],
+	).toStartWith("Gallery saves clips up to 1,920 px per edge");
 });
