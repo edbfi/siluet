@@ -11,8 +11,8 @@ export type StatusRoute = {
 
 /**
  * What a page settles for one key, for every ID it types. A provider-unsupported key gives its
- * reason and quotes the line that says so, read on `observedOn`; an unknown key carries its open question; a pending
- * key names what its slice still needs.
+ * reason and quotes the line that says so, read on `observedOn`; an unknown key carries its
+ * open question; a pending key names what its slice still needs.
  */
 export type KeyVerdict =
 	| {
