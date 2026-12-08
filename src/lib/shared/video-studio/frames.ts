@@ -41,11 +41,13 @@ export type FrameBound = {
 	readonly tier: string | null;
 	readonly edge: number;
 	readonly area: number;
-	/**
-	 * The ratios the bound covers when a cell names one; absent, every ratio. Only a row whose
-	 * source defaults to one of them (Kling's 16:9) has a cell that omits the ratio.
-	 */
+	/** The ratios the bound covers; absent, every ratio, and a cell may omit its ratio. */
 	readonly ratios?: readonly string[];
+	/**
+	 * The ratio the source documents as its default, one of `ratios`. Only with it does a cell that
+	 * omits the ratio take a ratio-scoped bound; a source that requires a ratio (Runway's) has none.
+	 */
+	readonly defaultRatio?: string;
 	readonly sources: readonly StatedSource[];
 };
 
@@ -784,6 +786,7 @@ export const frameBounds: readonly FrameBound[] = [
 		model: "kling-2.5-turbo-pro",
 		tier: null,
 		ratios: klingRatios,
+		defaultRatio: "16:9",
 		...labelBound("1080p"),
 		sources: [
 			kling(
@@ -1102,7 +1105,10 @@ export function cellVerdict(
 			(entry) =>
 				entry.model === model &&
 				(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)) &&
-				(!entry.ratios || rawRatio === undefined || entry.ratios.includes(String(rawRatio))),
+				(!entry.ratios ||
+					(rawRatio === undefined
+						? entry.defaultRatio !== undefined
+						: entry.ratios.includes(String(rawRatio)))),
 		);
 		if (!bound) return unknown(`${label}: no documented frame bound`);
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };

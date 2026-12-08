@@ -277,6 +277,30 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			frame: { width: 1280, height: 720 },
 		});
 	});
+	test("a cell without a ratio takes a ratio-scoped bound only at the source's documented default", () => {
+		// Runway's text API requires `ratio`: a re-pin that dropped it would leave no frame to read.
+		expect(verdict("runway-gen-4.5")).toMatchObject({ state: "unknown", question: 11 });
+		expect(verdict("kling-2.5-turbo-pro")).toMatchObject({
+			state: "offered",
+			basis: { kind: "bound" },
+		});
+		const scoped = frameBounds.find((bound) => bound.model === "kling-2.5-turbo-pro");
+		if (!scoped) throw new Error("no kling-2.5-turbo-pro bound");
+		const { defaultRatio: _, ...withoutDefault } = scoped;
+		expect(cellVerdict("kling-2.5-turbo-pro", {}, { bounds: [withoutDefault] }).state).toBe(
+			"unknown",
+		);
+	});
+	test("each bound's default ratio is one of its ratios, in its source's words", () => {
+		const defaults = frameBounds.filter((bound) => bound.defaultRatio !== undefined);
+		expect(defaults.map((bound) => bound.model)).toEqual(["kling-2.5-turbo-pro"]);
+		for (const { defaultRatio, ratios, sources } of defaults) {
+			expect(ratios).toContain(defaultRatio);
+			expect(sources.some((source) => source.quote.includes(`| No | \`${defaultRatio}\` |`))).toBe(
+				true,
+			);
+		}
+	});
 	test("Kling: a ratio its source does not document stays unknown on the bound", () => {
 		for (const model of [
 			"kling-2.5-turbo-pro",
