@@ -4,9 +4,13 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
-import { explicitRatios, inputFollowing } from "../../src/lib/shared/video-studio/frames";
+import {
+	explicitRatios,
+	followingRecord,
+	inputFollowing,
+} from "../../src/lib/shared/video-studio/frames";
 import { coverage } from "./coverage";
-import { deriveRows, pinned, staleBindings } from "./derive";
+import { deriveRows, frameRecordBinds, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
 import { composerRow, queuePath, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
@@ -49,7 +53,12 @@ describe("each input-following record is bound where its quote stands", () => {
 				// A ratio record binds the schema even where the ratio has no description (Wan).
 				if (source.kind === "schema" || source.quote) expect(description).toContain(source.quote);
 			}
-			if (record.auto) {
+			// A vendor's `auto` stands in its own watched pages (decisions, "Vendor frame evidence").
+			if (record.auto && record.autoSources)
+				expect(record.autoSources.some((page) => page.quote.includes(record.auto as string))).toBe(
+					true,
+				);
+			else if (record.auto) {
 				const schemas = rowSchemas(row(record.model));
 				const declared = schemas.catalog.schema.properties as Record<
 					string,
@@ -58,6 +67,16 @@ describe("each input-following record is bound where its quote stands", () => {
 				expect(declared.aspect_ratio?.description).toContain(record.auto);
 			}
 		}
+		// A vendor's `auto` binds only while its quote stands in the vendor's recorded words.
+		const wan = inputFollowing.find((record) => record.autoSources);
+		if (!wan?.autoSources) throw new Error("no vendor auto record");
+		const pages = pinned.pages ?? {};
+		expect(frameRecordBinds(wan, false, rows, pages)).toBe(true);
+		const reworded = wan.autoSources.map((source) => ({
+			...source,
+			quote: source.quote.replaceAll(wan.auto as string, "the model picks a ratio"),
+		}));
+		expect(frameRecordBinds({ ...wan, autoSources: reworded }, false, rows, pages)).toBe(false);
 		// Each page a record cites is watched by drift through page-reviews.json.
 		const watched = new Set(Object.keys(pinned.pages ?? {}));
 		for (const { source } of inputFollowing)
@@ -212,7 +231,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				4 +
 				5 -
 				2 - // S9: the Kling series' four pending items leave and two join question 11.
-				9, // Seedream 5.0 Pro's model page queues its text and edit.
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 		);
 	});
 });
@@ -291,9 +311,26 @@ describe("T6: the input-following rows with a ratio", () => {
 		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"])
 			expect(verdict(model, ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("offered");
 		expect(verdict("seedance-2-mini", ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("W");
-		expect(
-			verdict("wan3.0-image-to-video", ff, { resolution: "720p", aspect_ratio: "adaptive" }),
-		).toBe("W");
+	});
+
+	test("Wan 3.0's adaptive follows the first frame in both frame modes, on Alibaba Cloud's words", () => {
+		// Poyo.ai states no frame for `adaptive`; Alibaba Cloud's guide says the model matches the
+		// first frame's aspect ratio in each I2V mode, so the tier's shape bound applies.
+		for (const model of ["wan3.0-image-to-video", "wan3.0-prime-image-to-video"])
+			for (const operation of [ff, flf]) {
+				for (const resolution of ["480p", "720p"])
+					expect(verdict(model, operation, { resolution, aspect_ratio: "adaptive" })).toBe(
+						"offered",
+					);
+				// No starting-frame shape fits Gallery at 1080p, so that tier stays held.
+				expect(verdict(model, operation, { resolution: "1080p", aspect_ratio: "adaptive" })).toBe(
+					"W",
+				);
+				const record = followingRecord(model, operation);
+				expect(record?.autoSources?.map(({ url }) => url)).toEqual([
+					"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
+				]);
+			}
 	});
 
 	test("LTX frame keys hold 1080p × auto, and Fast's 1440p and 4k × auto, as unknown; its text is unchanged", () => {
@@ -408,7 +445,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				4 +
 				5 -
 				2 - // S9: the Kling series' four pending items leave and two join question 11.
-				9, // Seedream 5.0 Pro's model page queues its text and edit.
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 		);
 	});
 });
@@ -582,7 +620,8 @@ describe("T7: the explicit-ratio rows", () => {
 				4 +
 				5 -
 				2 -
-				9, // Seedream 5.0 Pro's model page queues its text and edit.
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 		);
 	});
 });

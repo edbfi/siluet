@@ -95,13 +95,16 @@ export type FrameEvidence =
  * A frame operation whose output follows its starting frame (G8, decision 4): its source quotes
  * that, bound by SHA-256. Its tiers are offered within their shape bound. `auto` is the row's words
  * where its `auto` or `adaptive` value follows the input image; without them those values stay
- * unknown on the frame operation.
+ * unknown on the frame operation. Where Poyo.ai says nothing about that value, `autoSources` may
+ * quote the model maker's own pages for that mode instead (decisions, "Vendor frame evidence"):
+ * `auto` then stands in one of them, and `catalog:drift` watches each.
  */
 export type InputFollowing = {
 	readonly model: string;
 	readonly operations: readonly string[];
 	readonly source: FrameEvidence;
 	readonly auto?: string;
+	readonly autoSources?: readonly StatedSource[];
 };
 
 /**
@@ -118,6 +121,28 @@ export type ExplicitRatio = {
 	readonly rule: "prose" | "example";
 	readonly source: FrameEvidence;
 };
+
+/** Alibaba Cloud's Wan 3.0 pages, which render a per-request trace ID, so are watched by quote. */
+const alibabaWan3 = (page: "guide" | "api-reference", quote: string): StatedSource => ({
+	url: `https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-${page}`,
+	accessedAt: "2026-12-08",
+	quote,
+});
+/**
+ * Alibaba Cloud names one model for every Wan 3.0 mode, and for each frame mode says `adaptive`
+ * matches the first frame's aspect ratio. Poyo.ai's `wan3.0-*` IDs carry the same names.
+ */
+const wan3Models =
+	"wan3.0-video / wan3.0-video-prime are All-in-One models that cover all of the following task types without switching model names.";
+const wan3Adaptive = "the model automatically matches the aspect ratio of the first frame";
+const wan3FrameModes = alibabaWan3(
+	"guide",
+	[
+		wan3Models,
+		`First frame to video Set type to first_frame It is recommended to set ratio to adaptive ; ${wan3Adaptive}`,
+		`First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; ${wan3Adaptive}`,
+	].join("\n"),
+);
 
 const docsPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
 	kind: "page",
@@ -229,11 +254,7 @@ export const inputFollowing: readonly InputFollowing[] = [
 				both,
 				"46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919",
 			],
-			...["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].map((model) => [
-				model,
-				both,
-				"7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
-			]),
+
 			...["veo3.1-fast", "veo3.1-quality"].map((model) => [
 				model,
 				["first-and-last-frame-to-video"],
@@ -267,6 +288,21 @@ export const inputFollowing: readonly InputFollowing[] = [
 				...(quote && { quote }),
 			},
 			...(auto && { auto }),
+		}),
+	),
+	// Wan 3.0's `adaptive` follows the first frame on Alibaba Cloud's words for each frame mode.
+	...["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].map(
+		(model): InputFollowing => ({
+			model,
+			operations: both,
+			source: {
+				kind: "ratio",
+				source: "catalog",
+				field: "aspect_ratio",
+				sha256: "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
+			},
+			auto: wan3Adaptive,
+			autoSources: [wan3FrameModes],
 		}),
 	),
 ];

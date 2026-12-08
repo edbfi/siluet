@@ -1281,7 +1281,12 @@ export function frameRecordBinds(
 	) as Schema | undefined;
 	const description = ownDeclaration(schema ?? null, source.field)?.description;
 	const auto = "auto" in record ? record.auto : undefined;
-	if (auto && !(typeof description === "string" && description.includes(auto))) return false;
+	// A vendor's words on `auto` stand in its watched pages, not in the row's schema.
+	const vendor = "autoSources" in record ? record.autoSources : undefined;
+	if (auto && vendor) {
+		if (!vendor.some((page) => page.quote.split("\n").some((line) => line.includes(auto))))
+			return false;
+	} else if (auto && !(typeof description === "string" && description.includes(auto))) return false;
 	// Only a ratio record, whose `aspect_ratio` may have no description, binds without a quote.
 	if (!source.quote) return source.kind === "ratio";
 	return typeof description === "string" && description.includes(source.quote);

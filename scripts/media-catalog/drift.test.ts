@@ -7,7 +7,7 @@ import {
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { frameBounds } from "../../src/lib/shared/video-studio/frames";
+import { frameBounds, inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
@@ -1343,7 +1343,11 @@ describe("frame source pages", () => {
 		expect(quoted).toEqual([
 			"https://docs.byteplus.com/en/docs/modelark/model-pricing",
 			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
 		]);
+		// A vendor's words on `auto` are watched like a bound's.
+		for (const { url } of inputFollowing.flatMap(({ autoSources = [] }) => autoSources))
+			expect(pages.map((page) => page.url)).toContain(url);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
 			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/4K",
@@ -1425,6 +1429,22 @@ describe("frame source pages", () => {
 			expect(
 				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default")),
 			).toEqual([`quote not found: ${tie}`]);
+		});
+		test("Alibaba Cloud's Wan 3.0 guide: the model names and each frame mode's adaptive sentence", () => {
+			const url = "https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
+			const page = [
+				"<p><code>wan3.0-video</code> / <code>wan3.0-video-prime</code> are All-in-One models that cover all of the following task types without switching model names.</p>",
+				"<table><tr><td>First frame to video</td><td>Set <code>type</code> to <code>first_frame</code></td><td>It is recommended to set <code>ratio</code> to <code>adaptive</code>; the model automatically matches the aspect ratio of the first frame</td></tr>",
+				"<tr><td>First and last frames to video</td><td>Set <code>type</code> to <code>first_frame</code> and <code>last_frame</code></td><td>It is recommended to set <code>ratio</code> to <code>adaptive</code>; the model automatically matches the aspect ratio of the first frame</td></tr></table>",
+			].join("\n");
+			expect(findings(url, page)).toEqual([]);
+			const changed = page.replace(
+				"the model automatically matches the aspect ratio of the first frame</td></tr></table>",
+				"the model picks a ratio</td></tr></table>",
+			);
+			expect(findings(url, changed)).toEqual([
+				"quote not found: First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; the model automatically matches the aspect ratio of the first frame",
+			]);
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
 			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";

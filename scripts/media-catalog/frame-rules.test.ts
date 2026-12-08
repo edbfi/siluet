@@ -633,7 +633,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				4 +
 				5 - // G11a's admission review covers three keys and lists eight of their options.
 				2 - // S9: the Kling series' four pending items leave and two join question 11.
-				9, // Seedream 5.0 Pro's model page queues its text and edit.
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 		);
 		const elements = result.items.filter(
 			(item) =>

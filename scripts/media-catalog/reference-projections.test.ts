@@ -55,13 +55,13 @@ test("the image projection and its contract digests are byte-identical", () => {
 
 test("pin the 30 text and 36 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
-	// on vendor frame bounds.
+	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p.
 	expect(others(server.rows)).toHaveLength(66);
 	expect(digest(others(server.rows))).toBe(
-		"8826602d50884587a3c16bfe9062c2239d201c2fc56d40f13fd0b61124be750c",
+		"51c6072c8e04ed07889b7cdd3f5097745ce7b4b841e28731570fdb1a993711e2",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"3424d0948f64a1c6d3a5ef1801465ac37358be388cee9cc451d030a223349644",
+		"0a94a949f96992a1d4417bf55870334ee99920997d140901e6d1dbb26c9d1feb",
 	);
 });
 

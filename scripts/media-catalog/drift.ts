@@ -38,7 +38,11 @@ import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-st
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
-import { frameBounds, statedFrames } from "../../src/lib/shared/video-studio/frames";
+import {
+	frameBounds,
+	inputFollowing,
+	statedFrames,
+} from "../../src/lib/shared/video-studio/frames";
 import { type OutputMode, outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
@@ -181,13 +185,18 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists">>> =
 };
 
 /**
- * The vendor and Poyo.ai pages behind each frame bound and each stated frame with a digest, one
- * per URL without its fragment: at that digest, or, where no source has one, by every quote.
+ * The vendor and Poyo.ai pages behind each frame bound, each stated frame with a digest and each
+ * vendor quote on `auto`, one per URL without its fragment: at that digest, or, where no source has
+ * one, by every quote.
  */
 export function frameSourcePages(): WatchedPage[] {
 	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
 	const sources = [
 		...frameBounds.flatMap(({ model, sources }) => sources.map((source) => ({ model, source }))),
+		// A vendor's words that `auto` follows the starting frame (decisions, "Vendor frame evidence").
+		...inputFollowing.flatMap(({ model, autoSources = [] }) =>
+			autoSources.map((source) => ({ model, source })),
+		),
 		...statedFrames.flatMap(({ models, sources }) =>
 			sources.flatMap((source) =>
 				"url" in source && source.sha256 ? models.map((model) => ({ model, source })) : [],
