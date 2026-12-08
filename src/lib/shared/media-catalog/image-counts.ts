@@ -11,7 +11,10 @@ export type ImageCount = {
 	readonly key: CountKey;
 	/** The documented maximum. The minimum and the default are 1. */
 	readonly max: number;
-	/** A documented bound on references plus images together, where the page states one. */
+	/**
+	 * A documented bound on references plus images together, where the page states one. It counts
+	 * the `image_urls` references only: "The total of `image_urls` plus `n`" (`seedream-4.md:26`).
+	 */
 	readonly total?: number;
 	/**
 	 * A refund the `n` text documents without a count binding to read it: "partial" where credits

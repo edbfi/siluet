@@ -691,7 +691,8 @@ function buildQueueRow(
 	// With guides, each count again with none and with the most (an empty list is never sent).
 	const guideCounts = guides ? [...new Set([guides.min, guides.max])] : [0];
 	// With Images, each again at one image and at the most that many references allow: a documented
-	// total of both (`seedream-4.md:26`) caps the count, and Review refuses any more.
+	// total of `image_urls` and `n` (`seedream-4.md:26`) caps the count, and Review refuses any more.
+	// It counts the references only, never the guides.
 	const total = images
 		? imageCountFor({ provider: "poyo", model: row.model, operation })?.total
 		: undefined;

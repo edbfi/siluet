@@ -23,9 +23,18 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 //   :317–320 `n`: "Number of images to generate (1-15). Credits are pre-deducted based on this
 //        count", maximum 15. No combined rule with `image_urls` is stated.
 // Pinned catalog `ec73207`, all six rows: billing `fixed` per `request`, 5 credits. The model
-// pages say "per generation", so the unit for N is disputed and more than one image has no known
-// price: unknown-price consent, never an invented total. No page states the output type, an order
-// or an expiry; the status guide (`task-management/status.md`, 26a5e20eb2ab053d…) keeps files for
+// pages, read anonymously on 2026-12-08, price "5 credits · per generation" and "Fixed price per
+// generation", yet their prose says "per image":
+// https://poyo.ai/models/seedream-4
+//   f59490991e4b4aac9f353ba2c8d10254ecdc958f57d225725bf0e8e7a7fa3002; also "$0.025 per image".
+// https://poyo.ai/models/seedream-4-5-api
+//   a82fd38ebfd34d3d53b8fe5febe123db5f473db22492bbfd120010ef2d61ee1e; also "$0.05 per image
+//   (10 credits)".
+// https://poyo.ai/models/seedream-5-0-lite-api
+//   4f105c41937a3a508223e82db9b84ae76345befbdc10a3998ef8168b74d39771; also "5 credits ($0.025)
+//   per image".
+// So the unit for N is disputed and more than one image has no known price: unknown-price
+// consent, never an invented total. No page states the output type, an order or an expiry; the status guide (`task-management/status.md`, 26a5e20eb2ab053d…) keeps files for
 // 3 days.
 export const seedreamTask = "seedream-set-fixture";
 export const seedreamPrompt = "A paper lantern festival on a river, each image from another bank.";
