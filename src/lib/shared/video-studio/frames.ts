@@ -768,7 +768,8 @@ export const frameBounds: readonly FrameBound[] = [
 				{
 					url: "https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
 					accessedAt: "2026-12-08",
-					quote,
+					// The sentence that ties wan2.6-t2v to these tiers, then the tier's full frame list.
+					quote: `wan2.6-t2v : Default value is 1920*1080 (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.\n${quote}`,
 				},
 			],
 		}),

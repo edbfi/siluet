@@ -1246,6 +1246,65 @@ describe("frame source pages", () => {
 		]);
 		expect(check(inside.replace("1248×704", "1280×720"))[0]).toStartWith("quote not found");
 	});
+	describe("a quoted vendor page is read in full: an added, removed or changed frame is drift", () => {
+		const findings = (url: string, text: string) => {
+			const page = pages.find((entry) => entry.url === url);
+			if (!page) throw new Error(`no page ${url}`);
+			return drift({ ...committedBaseline(), pages: [page] }, (path) =>
+				path === mirrorPath(url) ? text : undefined,
+			)
+				.findings.filter((finding) => finding.subject === url)
+				.map(({ detail }) => detail?.split("; reviewed for")[0]);
+		};
+		test("Alibaba Cloud: the sentence tying wan2.6-t2v to the tiers and both tiers' frame lists", () => {
+			const url =
+				"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference";
+			const tie =
+				"wan2.6-t2v : Default value is 1920*1080 (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.";
+			const page = [
+				"<p>Example value: wan2.6-t2v.</p><p><code>wan2.6-t2v</code> : Default value is <code>1920*1080</code> (1080P). Available resolutions: all resolutions corresponding to 720P and 1080P.</p>",
+				"<p>wan2.5-t2v-preview : Default value is 1920*1080 (1080P).</p>",
+				"<p>480P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>832*480 ：16:9。</li><li>480*832 ：9:16。</li><li>624*624 ：1:1。</li></ul>",
+				"<p>720P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1280*720 ：16:9。</li><li>720*1280 ：9:16。</li><li>960*960 ：1:1。</li><li>1088*832 ：4:3。</li><li>832*1088 ：3:4。</li></ul>",
+				"<p>1080P tier: The available video resolutions and their corresponding video aspect ratios are:</p><ul><li>1920*1080 ： 16:9。</li><li>1080*1920 ： 9:16。</li><li>1440*1440 ： 1:1。</li><li>1632*1248 ： 4:3。</li><li>1248*1632 ： 3:4。</li></ul>",
+				"<p>duration integer (Optional)</p><pre>size: 1280*720</pre>",
+			].join("\n");
+			expect(findings(url, page)).toEqual([]);
+			const appended = page.replace(
+				"1248*1632 ： 3:4。</li>",
+				"1248*1632 ： 3:4。</li><li>2176*928 ：21:9。</li>",
+			);
+			expect(findings(url, appended)).toEqual(["1080P tier: added 2176*928"]);
+			expect(findings(url, page.replace("<li>960*960 ：1:1。</li>", ""))).toContainEqual(
+				"720P tier: removed 960*960",
+			);
+			expect(
+				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default")),
+			).toEqual([`quote not found: ${tie}`]);
+		});
+		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
+			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";
+			const rows = (tier: string, frames: string[]) =>
+				frames.flatMap((frame, at) =>
+					[5, 10].map(
+						(seconds) =>
+							`|${at === 0 && seconds === 5 ? `${tier} ` : ""}|${["16:9", "4:3", "1:1", "21:9"][at]} |${frame} |\\u003Cbr\\u003E24 |${seconds} |`,
+					),
+				);
+			const table = [
+				...rows("480p", ["864×480", "736×544", "640×640", "960×416"]),
+				...rows("720p", ["1248×704", "1120×832", "960×960", "1504×640"]),
+				...rows("1080p", ["1920×1088", "1664×1248", "1440×1440", "2176×928"]),
+			].join(String.raw`\n`);
+			// The fast model's rows repeat Seedance-1.0-pro's; only the heading's own section counts.
+			const page = String.raw`window._ROUTER_DATA = {"content":"#### Seedance\\-1.0\\-pro\n\n|Resolution |Ratio |Long side × short side (px) |\n${table}\n\n#### Seedance\\-1.0\\-pro\\-fast\n\n${table}\n"}`;
+			expect(findings(url, page)).toEqual([]);
+			const appended = page.replace("|2176×928 |", "|2176×928 |\\n||21:9 |2560×1088 |");
+			expect(findings(url, appended)).toEqual(["|1080p | added 2560×1088"]);
+			const removed = page.replaceAll(/\|\|1:1 \|960×960 \|[^|]*\|[^|]*\|(\\n)?/g, "");
+			expect(findings(url, removed)).toContainEqual("|720p | removed 960×960");
+		});
+	});
 	test("the vendor hosts are accepted, on plain paths only", () => {
 		expect(mirrorPath("https://kling.ai/document-api/api/video/2-6/text-to-video.md")).toBe(
 			"pages/kling.ai/document-api/api/video/2-6/text-to-video.md",

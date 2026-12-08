@@ -91,7 +91,11 @@ export type WatchedPage = {
 export type Quoted = {
 	quotes: readonly string[];
 	section?: { from: string; to: string };
+	/** Lists the quotes give in full: the page's items between each pair must be the quotes' own. */
+	lists?: readonly QuotedList[];
 };
+/** One list on a page, from its marker to the next end marker, with a pattern for its items. */
+export type QuotedList = { from: string; to: string; item: string };
 /** What a re-pin recorded: the source record, the committed projections and the watched pages. */
 export type Baseline = {
 	record: SourceRecord;
@@ -129,14 +133,24 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 };
 
 /**
- * Where a frame source's quotes stand on a page whose body does not reproduce: BytePlus' pricing
- * page repeats the Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under
- * the 1.0 Pro heading of its embedded Markdown.
+ * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
+ * Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under the 1.0 Pro
+ * heading of its embedded Markdown. On both pages each tier's frames must be exactly those quoted,
+ * so a frame appended to a list is drift as much as one removed or changed.
  */
-const frameSections: Readonly<Record<string, Quoted["section"]>> = {
+const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists">>> = {
 	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
-		from: "#### Seedance\\\\-1.0\\\\-pro\\n",
-		to: "####",
+		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
+		lists: [
+			{ from: "|720p |", to: "|1080p |", item: "\\d+×\\d+" },
+			{ from: "|1080p |", to: "####", item: "\\d+×\\d+" },
+		],
+	},
+	"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference": {
+		lists: [
+			{ from: "720P tier:", to: "1080P tier:", item: "\\d+\\*\\d+" },
+			{ from: "1080P tier:", to: "duration integer", item: "\\d+\\*\\d+" },
+		],
 	},
 };
 
@@ -168,28 +182,59 @@ export function frameSourcePages(): WatchedPage[] {
 	return [...pages].map(([url, { sha256, quotes, models }]): WatchedPage => {
 		const note = `frames: ${[...models].join(", ")}`;
 		if (sha256 !== undefined) return { kind: "frame-source", url, sha256, note };
-		const section = frameSections[url];
 		return {
 			kind: "frame-source",
 			url,
 			note,
-			quoted: { quotes: [...new Set(quotes)], ...(section && { section }) },
+			quoted: { quotes: [...new Set(quotes)], ...quotedPages[url] },
 		};
 	});
 }
 
-/** The quotes a page no longer carries, or its missing section, as finding details. */
-export function quoteProblems(text: string, { quotes, section }: Quoted) {
-	let body = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+/** Text with markup tags as spaces and whitespace runs as one space. */
+const plain = (text: string) => text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+
+/** The text from a marker to the next end marker, or to the end; undefined without the marker. */
+function between(text: string, { from, to }: { from: string; to: string }) {
+	const start = text.indexOf(from);
+	if (start < 0) return undefined;
+	const end = text.indexOf(to, start + from.length);
+	return text.slice(start, end < 0 ? undefined : end);
+}
+
+/** A list's distinct items, sorted. */
+const listItems = (text: string, item: string) =>
+	[...new Set(text.match(new RegExp(item, "g")) ?? [])].sort();
+
+/**
+ * The quotes a page no longer carries, its missing section or list, and each item a list adds or
+ * drops against the quotes, as finding details.
+ */
+export function quoteProblems(text: string, { quotes, section, lists = [] }: Quoted) {
+	let body = plain(text);
 	if (section) {
-		const start = body.indexOf(section.from);
-		if (start < 0) return [`section not found: ${section.from}`];
-		const end = body.indexOf(section.to, start + section.from.length);
-		body = body.slice(start, end < 0 ? undefined : end);
+		const part = between(body, section);
+		if (part === undefined) return [`section not found: ${section.from}`];
+		body = part;
 	}
-	return quotes
+	const problems = quotes
 		.filter((quote) => !body.includes(quote))
 		.map((quote) => `quote not found: ${quote}`);
+	const quoted = plain(quotes.join(" "));
+	for (const list of lists) {
+		const page = between(body, list);
+		if (page === undefined) {
+			problems.push(`list not found: ${list.from}`);
+			continue;
+		}
+		const want = listItems(between(quoted, list) ?? "", list.item);
+		const have = listItems(page, list.item);
+		for (const item of have.filter((entry) => !want.includes(entry)))
+			problems.push(`${list.from} added ${item}`);
+		for (const item of want.filter((entry) => !have.includes(entry)))
+			problems.push(`${list.from} removed ${item}`);
+	}
+	return problems;
 }
 
 /** The baseline the repository records today. */
