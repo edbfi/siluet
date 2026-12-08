@@ -27,7 +27,7 @@ jobs:
           if jq -se '
             [.[].jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] as $failed
             | def capacity: .name == "macOS (darwin)" and .conclusion == "cancelled"
-                and (.runner_name // "") == "" and ((.steps // []) | length) == 0;
+                and (.runner_name // "") == "" and (.runner_id // 0) == 0 and ((.steps // []) | length) == 0;
               # A job from a later attempt means someone already re-ran the run.
               all(.[].jobs[]; .run_attempt == 1)
               and any($failed[]; capacity) and any($failed[]; .name == "ci-ok" and .conclusion == "failure")

@@ -317,14 +317,17 @@ jobs:
     permissions: { actions: read }
     steps:
       # Name a macOS job that GitHub cancelled before it found a runner, so nobody chases a test.
+      # needs reports such a job as `abandoned`; the jobs API lists it as cancelled, with no
+      # runner and no steps.
       - name: Explain a cancelled macOS job
-        if: needs.macos.result == 'cancelled'
+        if: needs.macos.result == 'cancelled' || needs.macos.result == 'abandoned'
         env: { GH_TOKEN: "${{ github.token }}" }
         shell: bash
         run: |
           if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" |
             jq -se '[.[].jobs[] | select(.name == "macOS (darwin)")] | length > 0 and all(.[];
-              .conclusion == "cancelled" and (.runner_name // "") == "" and ((.steps // []) | length) == 0)' >/dev/null
+              .conclusion == "cancelled" and (.runner_name // "") == "" and (.runner_id // 0) == 0
+              and ((.steps // []) | length) == 0)' >/dev/null
           then
             echo "::error title=GitHub macOS capacity::macOS (darwin) was cancelled before GitHub assigned it a runner. This is GitHub capacity, not a test failure. CI retries the run once on its own; otherwise use Re-run failed jobs."
           else
