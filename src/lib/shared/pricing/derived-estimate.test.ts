@@ -427,6 +427,16 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 						n,
 						unknown("unsupported-input"),
 					]);
+				// No feed can price N here, so a missing or expired one never hides that reason.
+				const expired = bundledAt + pricingMaxAgeMs;
+				expect<unknown>(quote(target, { n: 2 }, expired, bundledFeeds)).toEqual(
+					unknown("count-unpriced"),
+				);
+				expect<unknown>(quote(target, { n: 2 }, bundledAt, {})).toEqual(unknown("count-unpriced"));
+				expect<unknown>(quote(target, { n: 1 }, expired, bundledFeeds)).toEqual(
+					unknown("expired-feed"),
+				);
+				expect<unknown>(quote(target, { n: 1 }, bundledAt, {})).toEqual(unknown("missing-feed"));
 			}
 		});
 

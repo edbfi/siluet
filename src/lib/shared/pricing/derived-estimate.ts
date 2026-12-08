@@ -347,15 +347,18 @@ export function estimateCatalogPrice(
 	nowMs: number,
 ): PriceEstimate {
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
+	const count = requestedImages(row, input);
+	if (count === null) return unknown("unsupported-input");
 	if (row.key.provider === "toapis") {
 		// G10c quotes one image per request; a count or a sequential set is not priced (spec).
-		const count = requestedImages(row, input);
-		if (count === null) return unknown("unsupported-input");
 		const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
 		if (count > 1 || metadata.sequential_image_generation === "auto")
 			return unknown("count-unpriced");
 		return toapisQuote(toapis, row.key.model, input, nowMs);
 	}
+	// A row that offers Images reads `n` only through its count binding, so without one more than
+	// one image is unpriced whatever the feed holds (`readsCount`).
+	if (count > 1 && imagesField(row) && !row.price?.count) return unknown("count-unpriced");
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(feed, nowMs);
@@ -382,8 +385,6 @@ export function estimateCatalogPrice(
 		)
 			return unknown("unsupported-input");
 	}
-	const count = requestedImages(row, input);
-	if (count === null) return unknown("unsupported-input");
 	// A count is a billed quantity: only a rate that reads `n` quotes more than one image.
 	if (count > 1 && !readsCount(rate, row)) return unknown("count-unpriced");
 	const priced = requestCredits(rate, row, input, count);

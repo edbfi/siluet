@@ -302,14 +302,11 @@ describe.each(gptRows.map((each) => [each.label, each] as const))("%s", (_label,
 	test("the most images it offers, four, store a set contract of that size", async () => {
 		const reviewed = await review(4);
 		expect(reviewed.quote).toEqual({ status: "unknown", reason: "count-unpriced", maxAttempts: 1 });
-		const { id } = await queue(4);
-		expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(4));
-		status = () => gptStatus("finished", gptFiles);
-		await refresh(id);
-		expect(transfers).toEqual([0, 1, 2, 3]);
-		expect(await studio().gallery.get(id)).toMatchObject({
-			set: { requested: 4, delivered: 4, saved: 4 },
-		});
+		const result = await claim(reviewed.token, 4);
+		if (!("jobId" in result)) throw new Error("Expected a job.");
+		expect(JSON.parse((await dbJob(result.jobId as string))?.contract ?? "null").save).toEqual(
+			setSave(4),
+		);
 		sentOnce(4);
 	});
 });
@@ -373,6 +370,17 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 			sentOnce();
 		},
 	);
+
+	test("four images save all four in delivery order", async () => {
+		status = () => gptStatus("finished", gptFiles);
+		const { id } = await queue(4);
+		await refresh(id);
+		expect(transfers).toEqual([0, 1, 2, 3]);
+		expect(await studio().gallery.get(id)).toMatchObject({
+			set: { requested: 4, delivered: 4, saved: 4 },
+		});
+		sentOnce(4);
+	});
 
 	test("a short delivery, 2 of 3, publishes both with position 3 undelivered and distinct counts", async () => {
 		status = () => gptStatus("finished", gptFiles.slice(0, 2));
