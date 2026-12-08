@@ -199,13 +199,16 @@ import type { Plugin } from "vite";
  * S3's Images on Kling Image 4.0 text and edit (their fields and count bindings in
  * `poyo-queue.json`, each tier's documented example size and the 8K bound in Review) brought it
  * to 713,137 bytes, 1,615 under it. Review and the offline quote read every byte, so the budget
- * rose to 699 KiB.
+ * rose to 699 KiB. S5's Images on six Seedream 4, 4.5 and 5.0 Lite rows (their fields and count
+ * bindings in `poyo-queue.json`, Seedream 4's references-plus-images total in the composer and
+ * Review, and each image's tier or ratio in Review), rebased on S3, measured 714,809 bytes,
+ * 967 under it. The composer and Review read every byte, so the budget rose to 701 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 699 * 1024;
+export const clientBudgetBytes = 701 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
