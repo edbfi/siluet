@@ -14,7 +14,7 @@ import {
 import { isMiniTextVideo } from "./derived-video";
 import { labelFrameLimits, videoByteLimit } from "./frame-limits";
 import { frameAt, statedShape } from "./frame-shape";
-import { cellVerdict } from "./frames";
+import { cellVerdict, explicitRatios, followingRecord } from "./frames";
 import { hintSentence } from "./poyo-references";
 import { saveDisclosure } from "./save-profile";
 import { seedanceImageAudioPromptHint, seedanceReferenceKind } from "./seedance-references";
@@ -78,11 +78,12 @@ export type CheckedFrame = { readonly width: number; readonly height: number };
 /**
  * The framing statement an input-following frame request binds at Review: the tier's stated
  * shape, and that Poyo.ai states no image-mode frame size. An explicit ratio takes the ratio-row
- * sentence first; a quoted `auto`, or a row with no ratio, says framing follows the frame. A local
+ * sentence first; a quoted `auto`, or a row with no ratio, says framing follows the frame, and an
+ * `auto` only the model maker's pages tie to the frame says whose words those are. A local
  * starting frame states the size Siluet checked; a link says Siluet cannot check it.
  */
 export function framingStatement(
-	row: Pick<VideoQueueRow, "following">,
+	row: Pick<VideoQueueRow, "following" | "key">,
 	input?: Readonly<Record<string, unknown>>,
 	frame?: CheckedFrame,
 ) {
@@ -91,9 +92,15 @@ export function framingStatement(
 	const shape = tier ? statedShape(tier) : null;
 	if (!tier || !shape) return null;
 	const ratio = typeof input?.aspect_ratio === "string" && /^\d+:\d+$/.test(input.aspect_ratio);
+	// An `auto` or `adaptive` that only the model maker's pages tie to the frame is their claim.
+	const vendor =
+		typeof input?.aspect_ratio === "string" &&
+		!!followingRecord(row.key.model, row.key.operation)?.autoSources;
 	const first = ratio
 		? "Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape."
-		: "Framing follows the starting frame.";
+		: vendor
+			? "The model maker's documentation says this value follows the starting frame; Poyo.ai does not say so."
+			: "Framing follows the starting frame.";
 	return `${first} Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${tier}, Siluet expects a starting frame between ${shape.label} to fit, but Poyo.ai does not state image-mode frame sizes. ${frame ? `Siluet checked this starting frame: ${frame.width} × ${frame.height}.` : "Siluet does not open frame links, so it cannot check this one."} A clip Poyo.ai returns larger is still charged and stays with Poyo.ai.`;
 }
 
@@ -298,8 +305,9 @@ const referenceNotes: Readonly<Record<string, string>> = {
 /**
  * The statements a reference request binds at Review (G8b): the frame Siluet
  * expects at the chosen tier and ratio, read from the cell's verdict, and that Poyo.ai states no
- * reference-mode frame size; the order promise or caveat; the prompt's names for the references
- * sent; and the model's own note. Null on a row without references.
+ * reference-mode frame size, after saying whose words tie the ratio to reference mode where only the
+ * model maker's pages do; the order promise or caveat; the prompt's names for the references sent;
+ * and the model's own note. Null on a row without references.
  */
 export function referenceStatements(
 	row: Pick<VideoQueueRow, "key" | "references" | "cells">,
@@ -313,9 +321,13 @@ export function referenceStatements(
 	);
 	const verdict = cellVerdict(row.key.model, cell, {}, row.key.operation);
 	const at = [input?.resolution, input?.aspect_ratio].filter((value) => value !== undefined);
+	const vendor = explicitRatios.some(
+		({ model, operations, source }) =>
+			model === row.key.model && operations.includes(row.key.operation) && source.kind === "vendor",
+	);
 	const frame =
 		verdict.state === "offered"
-			? `Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
+			? `${vendor ? "Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them. " : ""}Gallery saves clips up to ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} px. At ${at.join(" and ")}, Siluet expects a ${verdict.frame.width} × ${verdict.frame.height} clip, but Poyo.ai does not state reference-mode frame sizes. A clip outside Gallery's limits is still charged and stays with Poyo.ai.`
 			: null;
 	const sent = input?.[references.wire];
 	return [

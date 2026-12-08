@@ -43,8 +43,9 @@ describe("G8b: 59 reference input items", () => {
 		// From T5 H3 Max's reference mode is verified and offers its documented 9 whole: its count
 		// item leaves.
 		// T6's five keys leave too, but Wan 2.7, whose maximum no source states, keeps its tail.
-		// T7's four keys offer their documented maximum whole, so theirs leave as well.
-		expect(count).toHaveLength(16);
+		// T7's four keys offer their documented maximum whole, so theirs leave as well, and so do
+		// Wan 3.0's two, which offer their documented 1–10 whole.
+		expect(count).toHaveLength(14);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
@@ -116,8 +117,8 @@ describe("G8b: 59 reference input items", () => {
 		]);
 	});
 
-	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7", () => {
-		expect(items).toHaveLength(50);
+	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7, 48 once Wan 3.0's queue", () => {
+		expect(items).toHaveLength(48);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

@@ -1,0 +1,24 @@
+[
+	{
+		"model": "seedream-5.0-pro",
+		"operation": "text-to-image",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/seedream-5-0-pro/examples/text-to-image-output.png?v=20260709\",\n        \"file_type\": \"image\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/seedream-5-0-pro/llms.txt",
+			"sha256": "1a9056c4cffc541bb6322239eab6a0d42bbe10fb40f686a79788edd7ea89daef"
+		}
+	},
+	{
+		"model": "seedream-5.0-pro-edit",
+		"operation": "reference-image-edit",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/seedream-5-0-pro/examples/text-to-image-output.png?v=20260709\",\n        \"file_type\": \"image\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/seedream-5-0-pro/llms.txt",
+			"sha256": "1a9056c4cffc541bb6322239eab6a0d42bbe10fb40f686a79788edd7ea89daef"
+		}
+	}
+]

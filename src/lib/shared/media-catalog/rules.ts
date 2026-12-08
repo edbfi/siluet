@@ -4,6 +4,7 @@
 import { galleryImageLimits } from "../gallery/limits";
 import { type ReferenceHint, referenceOperations } from "../video-studio/poyo-references";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
+import imageNotes from "./image-output-notes.json";
 import type { ValueMatch } from "./queue-row";
 import { videoReferenceNotes } from "./reference-notes";
 import type { Body, DisputedCombination, ReviewedRule } from "./schema";
@@ -1907,9 +1908,15 @@ const recraft = [
  * response shape (spec, "A model page's result example"). `bind-pages.ts` writes them.
  */
 const videoOutputNotes = videoNotes as readonly OutputNote[];
+/**
+ * Image rows whose own model page shows one `files` image and states the one response shape, under
+ * the image modes' prose. `bind-pages.ts` writes them too.
+ */
+const imageOutputNotes = imageNotes as readonly OutputNote[];
 
 export const outputNotes: readonly OutputNote[] = [
 	...videoOutputNotes,
+	...imageOutputNotes,
 	...flareSunburst.map(([model, quote, path, sha256]) => ({
 		model,
 		operation: "text-to-image",

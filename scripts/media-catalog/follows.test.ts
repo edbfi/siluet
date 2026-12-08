@@ -100,8 +100,9 @@ test("a frame row offers auto or adaptive only where its source quotes that it f
 		);
 		expect({ key, auto: record?.auto }).toEqual({ key, auto: expect.any(String) });
 	}
-	// flux-3-max/image-to-video and LTX 2.5 Fast and Pro, each on both frame operations.
-	expect(offering).toBe(6);
+	// flux-3-max/image-to-video, LTX 2.5 Fast and Pro, and Wan 3.0 and its Prime on Alibaba Cloud's
+	// words, each on both frame operations.
+	expect(offering).toBe(10);
 });
 
 test("no edit or frame row has both an aspect_ratio and a size field", () => {

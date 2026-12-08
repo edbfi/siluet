@@ -38,8 +38,13 @@ import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-st
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
-import { frameBounds, statedFrames } from "../../src/lib/shared/video-studio/frames";
-import { outputSchemaProblems } from "./output-schema";
+import {
+	explicitRatios,
+	frameBounds,
+	inputFollowing,
+	statedFrames,
+} from "../../src/lib/shared/video-studio/frames";
+import { type OutputMode, outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
 	inScope,
@@ -91,6 +96,11 @@ export type WatchedPage = {
 		problems: readonly string[];
 		frames?: readonly string[];
 		references?: readonly string[];
+		/** An image page's edit verdict; its `problems` are then text-to-image's. */
+		edits?: readonly string[];
+		media?: "image";
+		/** The sentences its review read by hand, which stay quiet while the page carries them. */
+		reviewed?: readonly string[];
 	};
 	/** A ToAPIs descriptor's recorded status route: the lines that name it and that link it. */
 	status?: { names: readonly number[]; links: readonly number[] };
@@ -111,7 +121,14 @@ export type Quoted = {
 	section?: { from: string; to: string };
 	/** Lists the quotes give in full: the page's items between each pair must be the quotes' own. */
 	lists?: readonly QuotedList[];
+	/**
+	 * Sections read whole: the page's text from each marker to its next end marker, trimmed, must
+	 * hold the SHA-256 the review read, so a sentence added anywhere in it is drift.
+	 */
+	sections?: readonly QuotedSection[];
 };
+/** A section of a quoted page read whole, from its marker to the next end marker. */
+export type QuotedSection = { from: string; to: string; sha256: string };
 /**
  * One list of frames on a page, from its marker to the next end marker. A frame is read with or
  * without spaces around its `*`, `×` or `x` and reported with the list's own separator.
@@ -159,7 +176,7 @@ const pageSources: Record<WatchedPage["kind"], string> = {
  * heading of its embedded Markdown. On both pages each tier's frames must be exactly those quoted,
  * so a frame appended to a list is drift as much as one removed or changed.
  */
-const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists">>> = {
+const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "sections">>> = {
 	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
 		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
 		lists: [
@@ -173,16 +190,77 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists">>> =
 			{ from: "1080P tier:", to: "duration integer", separator: "*" },
 		],
 	},
+	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings through the
+	// whole reference-image subsection and its output section on the guide, and its mode rules and
+	// ratio parameter on the API reference, read 2026-12-08: a mode's added restriction is drift
+	// even where every quote still stands.
+	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
+		sections: [
+			{
+				from: "Model Capabilities",
+				to: "Prompt Tips",
+				sha256: "6119d0c2bfac23efd11cb5dd63c8cf38a4c4238f428963fcf15e0aef966468b7",
+			},
+			{
+				from: "I2V (First Frame / First and Last Frames)",
+				to: "Capability Input prompt Input first or last frame",
+				sha256: "5b06daa69eb0f8f4d677a2791872dca037a1fedf12504f964fa2d553a918ad36",
+			},
+			{
+				from: "All-Modality Reference-to-Video",
+				to: "2. Reference file or web page",
+				sha256: "b5787eca450e696baf4ee85e66446e1228d3b7c60b54598a1ba075304507e750",
+			},
+			{
+				from: "Input media",
+				to: "Billing and rate limits",
+				sha256: "0af6616aed0ac8e8ca0cc0ec8d472167ffb5f01a3f02dae4cc9996152355dc1e",
+			},
+		],
+	},
+	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference": {
+		sections: [
+			{
+				from: "Wan3.0 is an All-in-One",
+				to: "Prerequisites",
+				sha256: "2319c6a3a3c7db15ed31cd06b7f56108e1cc3742edd548e6fc3583c3d3cb6b8a",
+			},
+			{
+				from: "media array (Conditionally required)",
+				to: "url string (Required)",
+				sha256: "450fc0ed84566156e752b619b3e8490ec3451db71347b70e614d1e80ada72969",
+			},
+			{
+				from: "resolution string (Optional)",
+				to: "duration integer (Optional)",
+				sha256: "4493643e1cfb188cfee906722d51e317a8ccb30493d73f2db2bc2aa87085ee7f",
+			},
+			{
+				from: "Reference-based Video Generation Pass in",
+				to: "curl --location",
+				sha256: "a2579161fcc057b68f7f29fa4da368b1d2a5fb76e681ec1143f0eead84a97fea",
+			},
+		],
+	},
 };
 
 /**
- * The vendor and Poyo.ai pages behind each frame bound and each stated frame with a digest, one
- * per URL without its fragment: at that digest, or, where no source has one, by every quote.
+ * The vendor and Poyo.ai pages behind each frame bound, each stated frame with a digest and each
+ * vendor quote on `auto` or a reference mode's ratio, one per URL without its fragment: at that
+ * digest, or, where no source has one, by every quote.
  */
 export function frameSourcePages(): WatchedPage[] {
 	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
 	const sources = [
 		...frameBounds.flatMap(({ model, sources }) => sources.map((source) => ({ model, source }))),
+		// A vendor's words that `auto` follows the starting frame (decisions, "Vendor frame evidence").
+		...inputFollowing.flatMap(({ model, autoSources = [] }) =>
+			autoSources.map((source) => ({ model, source })),
+		),
+		// A vendor's words that tie a reference mode's ratio to its output.
+		...explicitRatios.flatMap(({ model, source }) =>
+			source.kind === "vendor" ? source.sources.map((page) => ({ model, source: page })) : [],
+		),
 		...statedFrames.flatMap(({ models, sources }) =>
 			sources.flatMap((source) =>
 				"url" in source && source.sha256 ? models.map((model) => ({ model, source })) : [],
@@ -232,19 +310,29 @@ const listItems = (text: string, separator: QuotedList["separator"]) =>
 	].sort();
 
 /**
- * The quotes a page no longer carries, its missing section or list, and each item a list adds or
- * drops against the quotes, as finding details.
+ * The quotes a page no longer carries, its missing section or list, each item a list adds or drops
+ * against the quotes, and each section read whole whose text changed, as finding details. Markup,
+ * such as a per-request trace ID in an attribute, is not text, so it never changes a section.
  */
-export function quoteProblems(text: string, { quotes, section, lists = [] }: Quoted) {
+export function quoteProblems(
+	text: string,
+	{ quotes, section, lists = [], sections = [] }: Quoted,
+) {
 	let body = plain(text);
+	const whole = sections.flatMap(({ from, to, sha256: recorded }) => {
+		const part = between(body, { from, to });
+		if (part === undefined) return [`section not found: ${from}`];
+		return sha256(part.trim()) === recorded ? [] : [`section changed: ${from}`];
+	});
 	if (section) {
 		const part = between(body, section);
-		if (part === undefined) return [`section not found: ${section.from}`];
+		if (part === undefined) return [`section not found: ${section.from}`, ...whole];
 		body = part;
 	}
 	const problems = quotes
 		.filter((quote) => !body.includes(quote))
 		.map((quote) => `quote not found: ${quote}`);
+	problems.push(...whole);
 	const quoted = plain(quotes.join(" "));
 	for (const list of lists) {
 		const page = between(body, list);
@@ -280,6 +368,11 @@ export function committedBaseline(): Baseline {
 						...("frames" in page.outputSchema && { frames: page.outputSchema.frames }),
 						...("references" in page.outputSchema && {
 							references: page.outputSchema.references,
+						}),
+						...("edits" in page.outputSchema && { edits: page.outputSchema.edits }),
+						...("media" in page.outputSchema && { media: page.outputSchema.media as "image" }),
+						...("reviewed" in page.outputSchema && {
+							reviewed: Object.keys(page.outputSchema.reviewed ?? {}),
 						}),
 					},
 				}),
@@ -867,16 +960,25 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 		// or a reference-mode sentence on a page whose reference keys are held.
 		if (text !== undefined && page.kind === "poyo-model") {
 			const recorded = page.verdict;
-			const modes = [
-				["text", recorded?.problems ?? []],
+			const image = recorded?.media === "image";
+			const modes: [OutputMode, readonly string[]][] = [
+				[image ? "image" : "text", recorded?.problems ?? []],
 				...((recorded ? recorded.frames : /first-(?:and-last-)?frame-to-video/.test(page.note))
-					? [["frames", recorded?.frames ?? []] as const]
+					? [["frames", recorded?.frames ?? []] as [OutputMode, readonly string[]]]
 					: []),
-				...(recorded?.references ? [["reference", recorded.references] as const] : []),
-			] as const;
+				...(recorded?.references
+					? [["reference", recorded.references] as [OutputMode, readonly string[]]]
+					: []),
+				...(recorded?.edits ? [["edit", recorded.edits] as [OutputMode, readonly string[]]] : []),
+			];
+			// A reviewed sentence quiets only itself, and only while the page still carries it.
+			const reviewed = recorded?.reviewed ?? [];
 			const found = new Set<string>();
+			for (const sentence of reviewed)
+				if (!text.includes(sentence))
+					found.add(`reviewed sentence no longer on the page: ${sentence}`);
 			for (const [mode, known] of modes)
-				for (const problem of outputSchemaProblems(text, mode))
+				for (const problem of outputSchemaProblems(text, mode, reviewed))
 					if (!known.includes(problem)) found.add(problem);
 			for (const problem of found)
 				findings.push({ source, change: "changed", subject: page.url, detail: problem });

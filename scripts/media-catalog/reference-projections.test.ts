@@ -33,6 +33,9 @@ const queued = [
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",
 	"seedance-2.5-flash",
+	// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
+	"wan3.0-reference-to-video",
+	"wan3.0-prime-reference-to-video",
 ];
 
 test("the image projection and its contract digests are byte-identical", () => {
@@ -43,25 +46,25 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// changed them once more: `cada7388…`, S3's Kling 4.0 Images and count
 	// bindings after that (`3b240d6b…`), S5's six Seedream Images fields again (`d40b1c95…`),
 	// S6's three Kling O Images fields (`daa83bfd…`), S7's four Wan 2.7 Images fields
-	// (`96b93179…`), and the Kling series' fields, references, count binding and reference file
-	// bounds last (S9).
+	// (`96b93179…`), the Kling series' fields, references, count binding and reference file
+	// bounds (S9, `c04d9626…`), and Seedream 5.0 Pro's two rows from their model page last.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"c04d96269e886a84838f02a23afa3da4d62fdf3c396c3865c0f8f8430a881719",
+		"1f4eba6cf2fb7eb2062bc5dbbc98966eab25c5c86798f0e988cf5fb824ab3de4",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"5f600e149817f8219ab5fc4c3716b326941f4f0c61a0234dc62eab7c7c3286c2",
+		"48c8c8a00f6d743d98a375ae4d30cc0a71d4026983cd87206573fd49736d8ead",
 	);
 });
 
 test("pin the 30 text and 36 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
-	// on vendor frame bounds.
+	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p.
 	expect(others(server.rows)).toHaveLength(66);
 	expect(digest(others(server.rows))).toBe(
-		"8826602d50884587a3c16bfe9062c2239d201c2fc56d40f13fd0b61124be750c",
+		"51c6072c8e04ed07889b7cdd3f5097745ce7b4b841e28731570fdb1a993711e2",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"3424d0948f64a1c6d3a5ef1801465ac37358be388cee9cc451d030a223349644",
+		"0a94a949f96992a1d4417bf55870334ee99920997d140901e6d1dbb26c9d1feb",
 	);
 });
 
@@ -89,6 +92,8 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		"gemini-omni-1.2-flash",
 		"happy-horse-1.1",
 		"wan2.7-reference-to-video",
+		"wan3.0-prime-reference-to-video",
+		"wan3.0-reference-to-video",
 	]);
 	// The server keeps every row's order.
 	for (const row of references) expect(row.references).toHaveProperty("order");

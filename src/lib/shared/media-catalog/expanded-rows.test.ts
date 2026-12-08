@@ -62,7 +62,7 @@ test("the video composer's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...videoQueueRows]);
-	expect(rows).toHaveLength(76);
+	expect(rows).toHaveLength(78);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
@@ -88,7 +88,7 @@ test("the video composer's helpers never write to a row", () => {
 test("the image composer's and Review's helpers never write to a row", () => {
 	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
 	expect(rows).toStrictEqual([...queueRows]);
-	expect(rows).toHaveLength(63);
+	expect(rows).toHaveLength(65);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,

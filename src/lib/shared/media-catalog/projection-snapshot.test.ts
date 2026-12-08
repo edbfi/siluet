@@ -23,12 +23,15 @@ test("the video composer states each cell field once for its positional values",
 });
 
 test("the video composer rows keep today's values and property order", () => {
+	// Re-pinned on purpose when Wan 3.0's frame rows offered adaptive at 480p and 720p
+	// (`805f4435…` and order `9481c021…` before), and when its two reference rows queued
+	// (`4e3407ce…` before), and when those held 1080p (`9f2dcf74…` and order `b5b3199a…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"805f4435f6ce0a6517134aa492e2e0accb8308374bb810fb36700f1e960d20c6",
+		"819d18c033a2654d814a02cd72f2cd01b8ac1033f318e577217132b87a740011",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"9481c02115c852078d80b84b73ab919a4b5d36c5b0a3528b3fd58ac23632fe66",
+		"1fa37f04f4a95daf44615cd773daf7d75bd0617f82ac728fd56b37350e79a6cb",
 	);
 });
 
@@ -40,35 +43,39 @@ test("the image queue rows keep today's values and property order", () => {
 	// before), S5's six Seedream Images fields (`114e9b7e…` before), Kling O1's and O3's three
 	// Images fields (S6, `0facc06a…` before), Wan 2.7's four Images fields (S7, `e665561e…`
 	// before) and the Kling series' fields, references, count binding and reference file bounds (S9,
-	// `37033df4…` before).
+	// `37033df4…` before). Seedream 5.0 Pro's two rows then queue on their model page (`ef26c5b5…`
+	// before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"ef26c5b591eb7448bd21982cc7890d9fcd3e1a201a25ff39ae14fcb16dc16d2d",
+		"12659742766045eee6abadec8480458d6377d6ca7d953cf03a1c4e138e100aa9",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
 	// changes too, and S3 adds a price binding to Kling 4.0's text row (`1536a554…` before,
 	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6). S9 gives the Kling
-	// series fields, references with their file bounds and a price binding (`351e53df…` before).
-	expect(order(queueRows)).toBe("9f965b981dbb4d380accb4d6089664d98a628bbe94f31a62fb56796c0486b9d0");
+	// series fields, references with their file bounds and a price binding (`351e53df…` before),
+	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before).
+	expect(order(queueRows)).toBe("e8554c349d0a0e5c964679ab9de0235064f2e66b01654718eea931d1f75c119e");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
 	// Re-pinned on purpose in G10a T3: `poyo-picker.json` states its one provider as
 	// `shared.provider: "poyo"`, so every expanded row gains `provider` between `operations` and `queue`. No other field moved:
-	// the next test checks the rows without the shared provider.
+	// the next test checks the rows without the shared provider. Seedream 5.0 Pro's rows then
+	// moved to Queue (`9090f090…` before; without the provider, `5c9ac04a…`), and then Wan 3.0's
+	// reference rows (`10eca1de…`; without the provider, `16a10efa…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"9090f09086cb4d027d773fc2a1c8cd99539e0534321a7292653bb2e8d41e9ef8",
+		"da2e4c70e27996d062d71f0fbbd4af80c1052ab16f95ed440dd2721afb8171a3",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"ebb8e714279ae2de10a0edf556fffc2ebd646eacda4d1de1236258b76fe89788",
+		"8c613d0b63b41d57d8fc217ca4aeb9845d152425b1522cdda502455f1063cfa3",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"5c9ac04a836a6d9afe2c3b1c01eb73242dc79e4579c2b17601d02d1d4ea15420",
+		"50eecbd1840c0ea7a6207e0a94d8404d8060aee86d852c072f7cf3f85cb5da71",
 	);
-	expect(order(rows)).toBe("b64d263981460402a17229df8da566dd51815fa5e0c91044adcd2e9881ba8bad");
+	expect(order(rows)).toBe("a5825733031ee3071951e5b689be56879fa8195f6be3421092b03d8578332f34");
 });

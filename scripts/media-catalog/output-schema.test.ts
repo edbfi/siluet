@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
+import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import { outputSchemaProblems, outputSchemaSection } from "./output-schema";
 
 test("a page with one model-level Output Schema and one example passes", () => {
@@ -71,4 +71,75 @@ test("reference mode reads its own prose (G8b): several outputs in a reference s
 		'reference-mode prose promises several outputs: "Reference to video returns up to 4 videos per request."',
 	]);
 	expect(outputSchemaProblems(modelPage, "reference")).toEqual([]);
+});
+
+test("an image page's modes read one image and their own prose: text-to-image and edits", () => {
+	// The example label names no mode, so it counts against both until a review reads it by hand.
+	const label = "Example Image Multiple Images:";
+	for (const mode of ["image", "edit"] as const) {
+		const name = mode === "image" ? "text-to-image" : "edit";
+		expect(outputSchemaProblems(imageModelPage, mode)).toEqual([
+			`${name} prose promises several outputs: ${JSON.stringify(label)}`,
+		]);
+		expect(outputSchemaProblems(imageModelPage, mode, [label])).toEqual([]);
+	}
+	// An input count is not an output: "(1-10 images)" follows no verb that makes images.
+	expect(imageModelPage).toContain("(1-10 images)");
+	// A video page fails the image modes, and an image page the video ones.
+	expect(outputSchemaProblems(modelPage, "image")).toEqual([
+		"the example response's files array holds other than one image",
+	]);
+	expect(outputSchemaProblems(imageModelPage)).toEqual([
+		"the example response's files array holds other than one video",
+	]);
+	const text = imageModelPage.replace(
+		"Generate or edit still images.",
+		"Text-to-image returns up to 4 images per request.",
+	);
+	expect(outputSchemaProblems(text, "image", [label])).toEqual([
+		'text-to-image prose promises several outputs: "Text-to-image returns up to 4 images per request."',
+	]);
+	expect(outputSchemaProblems(text, "edit", [label])).toEqual([]);
+	const edit = imageModelPage.replace(
+		"Generate or edit still images.",
+		"Editing generates multiple images from your references.",
+	);
+	expect(outputSchemaProblems(edit, "image", [label])).toEqual([]);
+	expect(outputSchemaProblems(edit, "edit", [label])).toEqual([
+		'edit prose promises several outputs: "Editing generates multiple images from your references."',
+	]);
+	// A labelled output count reads as an output, with no verb before it.
+	const labelled = imageModelPage.replace(
+		"Generate or edit still images.",
+		"Output count: up to 4 images per request.",
+	);
+	expect(outputSchemaProblems(labelled, "image", [label])).toEqual([
+		'text-to-image prose promises several outputs: "Output count: up to 4 images per request."',
+	]);
+	// An example image that names no file is no evidence of one.
+	const unnamed = imageModelPage.replace("https://storage.example.test/still.png?v=1", "");
+	expect(outputSchemaProblems(unnamed, "image", [label])).toEqual([
+		"the example response's files array holds other than one image",
+	]);
+	// An example scoped to one image mode is not the page's one shape.
+	for (const scope of ["Text-to-image response only:", "Text to Image response only:"])
+		expect(
+			outputSchemaProblems(imageModelPage.replace("Example Response:", scope), "edit", [label]),
+		).toContain("the Output Schema varies by mode or holds other than one example");
+	const two = imageModelPage.replace(
+		/"files": \[[\s\S]*?\n {4}\]/,
+		'"files": [{"file_url": "https://storage.example.test/a.png", "file_type": "image"}, {"file_url": "https://storage.example.test/b.png", "file_type": "image"}]',
+	);
+	expect(outputSchemaProblems(two, "image", [label])).toEqual([
+		"the example response's files array holds other than one image",
+	]);
+});
+
+test("a reviewed sentence quiets only itself, in the mode that reads it", () => {
+	const input = "Reference videos for reference-to-video, up to 5 videos.";
+	const body = modelPage.replace("Generate short clips from a prompt.", input);
+	const problem = `reference-mode prose promises several outputs: ${JSON.stringify(input)}`;
+	expect(outputSchemaProblems(body, "reference")).toEqual([problem]);
+	expect(outputSchemaProblems(body, "reference", [input])).toEqual([]);
+	expect(outputSchemaProblems(body, "reference", [`${input} `])).toEqual([problem]);
 });

@@ -4,9 +4,14 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { videoQueueRows } from "../../src/lib/shared/media-catalog/video-queue";
-import { explicitRatios, inputFollowing } from "../../src/lib/shared/video-studio/frames";
+import {
+	cellVerdict,
+	explicitRatios,
+	followingRecord,
+	inputFollowing,
+} from "../../src/lib/shared/video-studio/frames";
 import { coverage } from "./coverage";
-import { deriveRows, pinned, staleBindings } from "./derive";
+import { deriveRows, frameRecordBinds, pinned, staleBindings } from "./derive";
 import { pickerRows } from "./picker";
 import { composerRow, queuePath, queueProjection } from "./queue";
 import { rowSchemas } from "./queue-build";
@@ -37,7 +42,7 @@ describe("each input-following record is bound where its quote stands", () => {
 					| undefined;
 				expect([record.model, page?.sha256]).toEqual([record.model, source.sha256]);
 				expect(page?.following?.[record.model]).toContain(source.quote);
-			} else {
+			} else if (source.kind !== "vendor") {
 				const schemas = rowSchemas(row(record.model));
 				const schema = source.source === "catalog" ? schemas.catalog : schemas.rest;
 				expect([record.model, schema?.sha256]).toEqual([record.model, source.sha256]);
@@ -49,7 +54,12 @@ describe("each input-following record is bound where its quote stands", () => {
 				// A ratio record binds the schema even where the ratio has no description (Wan).
 				if (source.kind === "schema" || source.quote) expect(description).toContain(source.quote);
 			}
-			if (record.auto) {
+			// A vendor's `auto` stands in its own watched pages (decisions, "Vendor frame evidence").
+			if (record.auto && record.autoSources)
+				expect(record.autoSources.some((page) => page.quote.includes(record.auto as string))).toBe(
+					true,
+				);
+			else if (record.auto) {
 				const schemas = rowSchemas(row(record.model));
 				const declared = schemas.catalog.schema.properties as Record<
 					string,
@@ -58,6 +68,16 @@ describe("each input-following record is bound where its quote stands", () => {
 				expect(declared.aspect_ratio?.description).toContain(record.auto);
 			}
 		}
+		// A vendor's `auto` binds only while its quote stands in the vendor's recorded words.
+		const wan = inputFollowing.find((record) => record.autoSources);
+		if (!wan?.autoSources) throw new Error("no vendor auto record");
+		const pages = pinned.pages ?? {};
+		expect(frameRecordBinds(wan, false, rows, pages)).toBe(true);
+		const reworded = wan.autoSources.map((source) => ({
+			...source,
+			quote: source.quote.replaceAll(wan.auto as string, "the model picks a ratio"),
+		}));
+		expect(frameRecordBinds({ ...wan, autoSources: reworded }, false, rows, pages)).toBe(false);
 		// Each page a record cites is watched by drift through page-reviews.json.
 		const watched = new Set(Object.keys(pinned.pages ?? {}));
 		for (const { source } of inputFollowing)
@@ -156,9 +176,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
 		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
-		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), changed it on purpose.
+		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), then Seedream 5.0 Pro's model-page note, changed it on purpose.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"c04d96269e886a84838f02a23afa3da4d62fdf3c396c3865c0f8f8430a881719",
+			"1f4eba6cf2fb7eb2062bc5dbbc98966eab25c5c86798f0e988cf5fb824ab3de4",
 		);
 	});
 
@@ -211,7 +231,11 @@ describe("T5: the input-following rows without a ratio", () => {
 				8 +
 				4 +
 				5 -
-				2, // S9: the Kling series' four pending items leave and two join question 11.
+				2 - // S9: the Kling series' four pending items leave and two join question 11.
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
+				10, // holding 1080p at five ratios each: no source states that frame.
 		);
 	});
 });
@@ -290,9 +314,33 @@ describe("T6: the input-following rows with a ratio", () => {
 		for (const model of ["ltx-2.5-fast", "ltx-2.5-pro"])
 			expect(verdict(model, ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("offered");
 		expect(verdict("seedance-2-mini", ff, { resolution: "720p", aspect_ratio: "auto" })).toBe("W");
-		expect(
-			verdict("wan3.0-image-to-video", ff, { resolution: "720p", aspect_ratio: "adaptive" }),
-		).toBe("W");
+	});
+
+	test("Wan 3.0's adaptive follows the first frame in both frame modes, on Alibaba Cloud's words", () => {
+		// Poyo.ai states no frame for `adaptive`; Alibaba Cloud's guide says the model matches the
+		// first frame's aspect ratio in each I2V mode, so the tier's shape bound applies.
+		for (const model of ["wan3.0-image-to-video", "wan3.0-prime-image-to-video"])
+			for (const operation of [ff, flf]) {
+				for (const resolution of ["480p", "720p"])
+					expect(verdict(model, operation, { resolution, aspect_ratio: "adaptive" })).toBe(
+						"offered",
+					);
+				// Only the vendor's value at its tiers: `auto`, or a tier its pages do not state, stays held.
+				const record = followingRecord(model, operation);
+				if (!record) throw new Error(`${model} ${operation} follows nothing`);
+				for (const cell of [
+					{ resolution: "720p", aspect_ratio: "auto" },
+					{ resolution: "540p", aspect_ratio: "adaptive" },
+				])
+					expect(cellVerdict(model, cell, {}, operation).state).toBe("unknown");
+				// No starting-frame shape fits Gallery at 1080p, so that tier stays held.
+				expect(verdict(model, operation, { resolution: "1080p", aspect_ratio: "adaptive" })).toBe(
+					"W",
+				);
+				expect([...new Set(record.autoSources?.map(({ url }) => url))]).toEqual([
+					"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
+				]);
+			}
 	});
 
 	test("LTX frame keys hold 1080p × auto, and Fast's 1440p and 4k × auto, as unknown; its text is unchanged", () => {
@@ -406,7 +454,11 @@ describe("T6: the input-following rows with a ratio", () => {
 				8 +
 				4 +
 				5 -
-				2, // S9: the Kling series' four pending items leave and two join question 11.
+				2 - // S9: the Kling series' four pending items leave and two join question 11.
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
+				10, // holding 1080p at five ratios each: no source states that frame.
 		);
 	});
 });
@@ -430,7 +482,18 @@ describe("each frame record and ratio note stales with its source", () => {
 			}
 		}
 		for (const note of explicitRatios) {
-			const moved = { ...note, source: { ...note.source, sha256: "0".repeat(64) } };
+			// A vendor's pages do not reproduce, so its record stales when its words leave them.
+			const { source } = note;
+			const moved =
+				source.kind === "vendor"
+					? {
+							...note,
+							source: {
+								...source,
+								sources: source.sources.map((page) => ({ ...page, quote: "changed" })),
+							},
+						}
+					: { ...note, source: { ...source, sha256: "0".repeat(64) } };
 			expect(
 				staleBindings(rows, [], [], [], [], pinned.pages, [], [], [], [moved as never]),
 			).toEqual([`${note.model} ${note.operations.join(", ")} (ratio note)`]);
@@ -468,7 +531,11 @@ describe("T7: the explicit-ratio rows", () => {
 			({ model, operations }) => model.startsWith("gemini") && operations.includes(ff),
 		);
 		expect(
-			gemini.map(({ source }) => [source.kind, "source" in source && source.source, source.sha256]),
+			gemini.map(({ source }) => [
+				source.kind,
+				"source" in source && source.source,
+				"sha256" in source && source.sha256,
+			]),
 		).toEqual([
 			["schema", "rest", "a74dede5a7998f3469a9be9a3c0f65f9179293a982c89db88dece64af33df61d"],
 			["schema", "rest", "2ba54285b21efbfc23ce5128584e03f227851d7888c4f795440307e7f7d567ba"],
@@ -579,7 +646,11 @@ describe("T7: the explicit-ratio rows", () => {
 				8 +
 				4 +
 				5 -
-				2,
+				2 -
+				9 - // Seedream 5.0 Pro's model page queues its text and edit.
+				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
+				10, // holding 1080p at five ratios each: no source states that frame.
 		);
 	});
 });

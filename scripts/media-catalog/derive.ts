@@ -490,6 +490,12 @@ export type OutputSchemaVerdict = {
 	readonly frames?: readonly string[];
 	/** Reference mode's verdict, recorded where the page's rows take reference-to-video (G8b). */
 	readonly references?: readonly string[];
+	/** The edits' verdict, recorded where an image page's rows take reference edits. */
+	readonly edits?: readonly string[];
+	/** An image page, whose `problems` are text-to-image's: its example holds one image. */
+	readonly media?: "image";
+	/** Each sentence read by hand as no promise of several outputs, with why. */
+	readonly reviewed?: Readonly<Record<string, string>>;
 };
 
 /** A Poyo.ai site model page, whose example response counts only under its checked conditions. */
@@ -705,6 +711,9 @@ function noted(
 	});
 }
 
+/** The image operations a model page's one-output note may bind. */
+const imageOperations = ["text-to-image", "reference-image-edit"];
+
 /**
  * Why a note bound to a Poyo.ai model page is not evidence of one output, or null: it needs the
  * response-shape sentence beside its example in the same recorded section, and the page's
@@ -719,6 +728,16 @@ function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages
 	const verdict = page?.outputSchema;
 	if (!verdict || verdict.sha256 !== page.sha256)
 		return "the page's Output Schema is not checked at its pinned hash";
+	// An image page binds only the image modes, and a video page only the video ones.
+	const image = imageOperations.includes(note.operation);
+	if (image !== (verdict.media === "image"))
+		return image
+			? "the page's Output Schema is not checked for one image"
+			: "the page's Output Schema is checked for images, not video";
+	if (note.operation === "reference-image-edit") {
+		if (!verdict.edits) return "the page's edit prose is not checked";
+		return verdict.problems[0] ?? verdict.edits[0] ?? null;
+	}
 	// The frame modes read their own prose (G8), and so does reference mode (G8b).
 	if (isFrameOperation(note.operation)) {
 		if (!verdict.frames) return "the page's frame-mode prose is not checked";
@@ -731,9 +750,14 @@ function modelPageProblem(note: OutputNote, pages: NonNullable<RowSources["pages
 	return verdict.problems[0] ?? null;
 }
 
-/** The lowercase extension of the example file a model-page note quotes, or null without one. */
+/**
+ * The lowercase extension of the example video a model-page note quotes, or null without one. An
+ * image's format comes from its row's options, not the example.
+ */
 const exampleContainer = (note: OutputNote) =>
-	note.source.kind === "page" && isModelPage(note.source.url)
+	note.source.kind === "page" &&
+	isModelPage(note.source.url) &&
+	!imageOperations.includes(note.operation)
 		? (/"file_url": "[^"]*\.([a-z0-9]+)"/i.exec(note.quote)?.[1]?.toLowerCase() ?? null)
 		: null;
 
@@ -1211,6 +1235,12 @@ function exampleSends(excerpt: string, wire: "image_urls" | "reference_image_url
 	return media && ratio && named.length === 1 && named[0] === model;
 }
 
+/** Whether a value stands whole in a vendor's words: `9:1` not in `9:16`, `80p` not in `480P`. */
+const statedWhole = (value: string, words: string) =>
+	new RegExp(`(?<![\\w:])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:])`, "i").test(
+		words,
+	);
+
 /** A reference mode's prose must name reference mode (G8b, rule (a)). */
 const namesReferenceMode = (quote: string) => /reference/i.test(quote);
 
@@ -1236,6 +1266,20 @@ export function frameRecordBinds(
 	const rule = "rule" in record ? record.rule : undefined;
 	const reference = record.operations.some((operation) => referenceOperations.includes(operation));
 	if (reference && rule === "prose" && !namesReferenceMode(source.quote ?? "")) return false;
+	// A vendor's pages tie the ratio by prose alone: the quote must stand in one of them, and so
+	// must each tier and ratio the record covers.
+	if (source.kind === "vendor") {
+		const words = source.sources.map((page) => page.quote).join("\n");
+		const stated = (value: string) => statedWhole(value, words);
+		return (
+			explicit &&
+			rule === "prose" &&
+			source.sources.some((page) => page.quote.split("\n").includes(source.quote)) &&
+			source.tiers.length > 0 &&
+			source.ratios.length > 0 &&
+			[...source.tiers, ...source.ratios].every(stated)
+		);
+	}
 	if (source.kind === "page") {
 		const page = pages[source.url];
 		if (page?.sha256 !== source.sha256) return false;
@@ -1257,7 +1301,20 @@ export function frameRecordBinds(
 	) as Schema | undefined;
 	const description = ownDeclaration(schema ?? null, source.field)?.description;
 	const auto = "auto" in record ? record.auto : undefined;
-	if (auto && !(typeof description === "string" && description.includes(auto))) return false;
+	// A vendor's words on `auto` stand in its watched pages, not in the row's schema.
+	const vendor = "autoSources" in record ? record.autoSources : undefined;
+	if (auto && vendor) {
+		if (!vendor.some((page) => page.quote.split("\n").some((line) => line.includes(auto))))
+			return false;
+		const words = vendor
+			.map((page) => page.quote)
+			.join("\n")
+			.toLowerCase();
+		const value = "autoValue" in record ? record.autoValue : undefined;
+		const tiers = "autoTiers" in record ? record.autoTiers : undefined;
+		if (!value || !tiers?.length || ![value, ...tiers].every((item) => statedWhole(item, words)))
+			return false;
+	} else if (auto && !(typeof description === "string" && description.includes(auto))) return false;
 	// Only a ratio record, whose `aspect_ratio` may have no description, binds without a quote.
 	if (!source.quote) return source.kind === "ratio";
 	return typeof description === "string" && description.includes(source.quote);

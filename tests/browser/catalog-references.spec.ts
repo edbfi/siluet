@@ -265,6 +265,85 @@ test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", a
 	}
 });
 
+test("Wan 3.0 reference-to-video with one link at 720p 16:9 on Alibaba Cloud's ratio: a known quote, one POST and a verified Save", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan3.0-reference-to-video");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("Image1 walks through a sunlit greenhouse");
+		await page
+			.getByRole("group", { name: "Reference images" })
+			.getByRole("textbox", { name: "Reference image 1" })
+			.fill(subject);
+		// It starts on its largest admitted tier at 16:9: 1080p is held in reference mode, whose
+		// frame no source states, and adaptive follows the references and stays held.
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("720p");
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByText("Siluet expects a 1280 × 720 clip, but Poyo.ai does not state", {
+				exact: false,
+			}),
+		).toBeVisible();
+		await expect(
+			review.getByText(
+				"Siluet infers the fixed ratios for image references from the model maker's documentation; Poyo.ai does not state them.",
+				{ exact: false },
+			),
+		).toBeVisible();
+		// The bundled feed prices it: 5 s at 20 credits a second at 720p, with no unknown-price consent.
+		await expect(review.getByText("Estimated 100 Poyo.ai credits", { exact: false })).toBeVisible();
+		await expect(review.getByRole("checkbox", { name: /unknown (price|cost)/ })).toHaveCount(0);
+		for (const box of await review.getByRole("checkbox", { name: /^I accept the / }).all())
+			await box.check();
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		await expect(
+			page.getByRole("article").getByRole("link", { name: "Open saved video" }),
+		).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(sent).toEqual([
+			{
+				model: "wan3.0-reference-to-video",
+				input: expect.objectContaining({
+					prompt: "Image1 walks through a sunlit greenhouse",
+					reference_image_urls: [subject],
+					resolution: "720p",
+					aspect_ratio: "16:9",
+					enable_safety_checker: false,
+				}),
+			},
+		]);
+		const input = (sent[0] as { input: Record<string, unknown> }).input;
+		for (const field of [
+			"reference_video_urls",
+			"reference_audio_urls",
+			"reference_file_urls",
+			"reference_link_urls",
+		])
+			expect(input[field]).toBeUndefined();
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("Seedance 2.5 Flash reference-to-video after the D4 acknowledgement: no filtering field, Save", async ({
 	page,
 }) => {

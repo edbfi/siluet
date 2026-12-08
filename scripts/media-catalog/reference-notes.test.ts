@@ -303,11 +303,19 @@ describe("reference mode's one output comes from the model page", () => {
 		expect(row("h3-max").examples?.[r2v]).toBe("mp4");
 	});
 
-	test("Wan 3.0's pages promise up to 5 reference videos, so their reference keys have no evidence", () => {
-		for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
-			expect(row(model).outputPending?.[r2v]).toStartWith(
-				"no evidence of one output: reference-mode prose promises several outputs",
-			);
+	test("Wan 3.0's pages count up to 5 input videos, which their reviews read by hand, so their reference keys read the one MP4", () => {
+		const sentence = "Reference or source videos for reference-to-video, up to 5 videos.";
+		for (const [model, slug] of [
+			["wan3.0-reference-to-video", "wan-3-0"],
+			["wan3.0-prime-reference-to-video", "wan-3-0-video-prime"],
+		]) {
+			expect(row(model).outputPending?.[r2v]).toBeUndefined();
+			expect(row(model).counts?.[r2v]).toBeNull();
+			expect(row(model).examples?.[r2v]).toBe("mp4");
+			const verdict = pinned.pages?.[`https://poyo.ai/models/${slug}/llms.txt`]?.outputSchema;
+			expect(verdict?.references).toEqual([]);
+			expect(Object.keys(verdict?.reviewed ?? {})).toEqual([sentence]);
+		}
 	});
 
 	test("Vidu Q4's held page names no file: no count, and its reference key records the example", () => {

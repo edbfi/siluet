@@ -219,13 +219,18 @@ import type { Plugin } from "vite";
  * check and Review read; one PNG expected-type statement; the delivery note beside a known quote
  * only; the link disclosure only with references; and the edit placeholder) measured 719,245
  * bytes, 1,651 under it. The composer and Review read every byte they add, and nothing the
- * browser never reads was left to trim, so the budget rose to 705 KiB.
+ * browser never reads was left to trim, so the budget rose to 705 KiB. Seedream 5.0 Pro's text
+ * and edit, Wan 3.0's adaptive frames and its two reference rows (their composer rows and
+ * offered cells; the vendor quotes stay server-side), with the reference rows' 1080p cells held
+ * in their own offered-cell table of ten where they had shared the text rows' fifteen, measured
+ * 720,595 bytes on 2026-12-08 on S9, 1,325 under it. The composer reads every cell, so the budget
+ * rose to 706 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 705 * 1024;
+export const clientBudgetBytes = 706 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

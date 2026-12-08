@@ -614,11 +614,12 @@
 				"sha256": "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b",
 				"problems": [],
 				"frames": [],
-				"references": [
-					"reference-mode prose promises several outputs: \"Reference or source videos for reference-to-video, up to 5 videos.\""
-				]
+				"references": [],
+				"reviewed": {
+					"Reference or source videos for reference-to-video, up to 5 videos.": "It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video."
+				}
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's."
 		},
 		{
 			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
@@ -641,11 +642,12 @@
 				"sha256": "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce",
 				"problems": [],
 				"frames": [],
-				"references": [
-					"reference-mode prose promises several outputs: \"Reference or source videos for reference-to-video, up to 5 videos.\""
-				]
+				"references": [],
+				"reviewed": {
+					"Reference or source videos for reference-to-video, up to 5 videos.": "It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video."
+				}
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's."
 		},
 		{
 			"url": "https://poyo.ai/models/flux-3/llms.txt",
@@ -1163,6 +1165,30 @@
 				"frames": []
 			},
 			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-city-storm-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs."
+		},
+		{
+			"url": "https://poyo.ai/models/seedream-5-0-pro/llms.txt",
+			"sha256": "1a9056c4cffc541bb6322239eab6a0d42bbe10fb40f686a79788edd7ea89daef",
+			"accessed": "2026-12-08",
+			"silent": {},
+			"outputs": {
+				"seedream-5.0-pro": {
+					"text-to-image": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/seedream-5-0-pro/examples/text-to-image-output.png?v=20260709\",\n        \"file_type\": \"image\"\n      }\n    ]\n  }\n}\n```\n"
+				},
+				"seedream-5.0-pro-edit": {
+					"reference-image-edit": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/seedream-5-0-pro/examples/text-to-image-output.png?v=20260709\",\n        \"file_type\": \"image\"\n      }\n    ]\n  }\n}\n```\n"
+				}
+			},
+			"outputSchema": {
+				"sha256": "1a9056c4cffc541bb6322239eab6a0d42bbe10fb40f686a79788edd7ea89daef",
+				"problems": [],
+				"edits": [],
+				"media": "image",
+				"reviewed": {
+					"Seedream-5.0-Pro Multiple Images:": "It labels an example request that sends only `prompt`, `size`, `resolution` and `output_format`, the text example's fields: the schema has no count field, the page prices 15 credits per image, and the pinned catalog (`ec73207`) bills 15 credits fixed, per request. BytePlus says of Seedream 5.0 Pro: \"Single image generation: `sequential_image_generation` is not supported.\" (https://docs.byteplus.com/en/docs/ModelArk/1541523, read 2026-12-08)."
+				}
+			},
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one image, `text-to-image-output.png`, a text-to-image example; the input schema has no count field, and no sentence promises several images but the example label below."
 		}
 	]
 }

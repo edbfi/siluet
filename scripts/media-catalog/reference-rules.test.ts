@@ -1,5 +1,5 @@
 // G8b: the reference-mode ratio records (rule (a) prose and rule (b) example), the cells they
-// release, the 15 held reference keys' holds, and the per-row rules of reference mode.
+// release, the 13 held reference keys' holds, and the per-row rules of reference mode.
 import { describe, expect, test } from "bun:test";
 import {
 	reviewedFieldExclusions,
@@ -59,6 +59,9 @@ const registeredRecords: Record<string, "prose" | "example"> = {
 	"gemini-omni-1.2-flash": "example",
 	"kling-4.0-flash": "prose",
 	"seedance-2.5-flash": "example",
+	// Wan 3.0 and its Prime, on Alibaba Cloud's pages (decisions, "Vendor frame evidence").
+	"wan3.0-reference-to-video": "prose",
+	"wan3.0-prime-reference-to-video": "prose",
 };
 const referenceRecords = explicitRatios.filter((record) => record.operations.includes(r2v));
 const recordOf = (model: string) =>
@@ -77,18 +80,96 @@ describe("reference-mode ratio records (G8b)", () => {
 		expect(staleBindings(rows)).toEqual([]);
 	});
 
-	test("each record is stale on a changed hash", () => {
+	test("each record is stale on a changed hash, and a vendor's when its words leave the pages", () => {
 		for (const record of referenceRecords) {
 			expect(frameRecordBinds(record, true, rows, pages)).toBe(true);
-			const stale = {
-				...record,
-				source: { ...record.source, sha256: "0".repeat(64) },
-			} as ExplicitRatio;
+			const { source } = record;
+			const stale = (
+				source.kind === "vendor"
+					? {
+							...record,
+							source: {
+								...source,
+								sources: source.sources.map((page) => ({
+									...page,
+									quote: page.quote.replace(source.quote, "Ratio follows the references."),
+								})),
+							},
+						}
+					: { ...record, source: { ...source, sha256: "0".repeat(64) } }
+			) as ExplicitRatio;
 			expect(frameRecordBinds(stale, true, rows, pages)).toBe(false);
 			expect(staleBindings(rows, [], [], [], [], undefined, [], [], [], [stale])).toEqual([
 				`${record.model} reference-to-video (ratio note)`,
 			]);
 		}
+	});
+
+	test("a vendor's prose binds only as prose, naming reference mode, in the pages it cites", () => {
+		const wan = recordOf("wan3.0-reference-to-video");
+		if (wan.source.kind !== "vendor") throw new Error("Wan 3.0's record cites no vendor");
+		expect(wan.source.sources.map(({ url, sha256 }) => [url, sha256])).toEqual([
+			[
+				"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference",
+				undefined,
+			],
+			["https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide", undefined],
+		]);
+		expect(wan.source.quote).toContain("reference assets");
+		expect(frameRecordBinds({ ...wan, rule: "example" }, true, rows, pages)).toBe(false);
+		expect(frameRecordBinds(wan, false, rows, pages)).toBe(false);
+		const unnamed = {
+			...wan,
+			source: { ...wan.source, quote: "Aspect ratio of the generated video." },
+		};
+		expect(frameRecordBinds(unnamed as ExplicitRatio, true, rows, pages)).toBe(false);
+		// Its cells read as text does at 480p and 720p, each documented ratio, and adaptive held.
+		expect(
+			cellVerdict(
+				"wan3.0-reference-to-video",
+				{ resolution: "720p", aspect_ratio: "4:3" },
+				{},
+				r2v,
+			),
+		).toMatchObject({ state: "offered", frame: { width: 960, height: 720 } });
+		// 1080p is held on both rows at every ratio: no source states reference mode's 1080p frame.
+		for (const model of ["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"])
+			for (const ratio of wan.source.ratios)
+				expect(cellVerdict(model, { resolution: "1080p", aspect_ratio: ratio }, {}, r2v)).toEqual({
+					state: "unknown",
+					question: 11,
+					reason: `1080p × ${ratio}: no source states reference mode's 1080p frame; held until one does or a paid check measures it`,
+				});
+		expect(
+			cellVerdict(
+				"wan3.0-prime-reference-to-video",
+				{ resolution: "720p", aspect_ratio: "adaptive" },
+				{},
+				r2v,
+			),
+		).toMatchObject({ state: "unknown", reason: "720p × adaptive: no stated frame" });
+		// A tier or ratio the vendor's pages do not state stays held, even where it would fit.
+		for (const cell of [
+			{ resolution: "960p", aspect_ratio: "16:9" },
+			{ resolution: "720p", aspect_ratio: "5:4" },
+			{ resolution: "720p", aspect_ratio: "1280*720" },
+		])
+			expect(cellVerdict("wan3.0-reference-to-video", cell, {}, r2v)).toMatchObject({
+				state: "unknown",
+				reason: `${cell.resolution} × ${cell.aspect_ratio}: outside the tiers and ratios the vendor documents`,
+			});
+		// Without the pages that state its tiers and ratios, the record no longer binds.
+		const modeOnly = {
+			...wan,
+			source: {
+				...wan.source,
+				sources: [{ ...wan.source.sources[1], quote: wan.source.quote }],
+			},
+		};
+		expect(frameRecordBinds(modeOnly, true, rows, pages)).toBe(false);
+		// A listed value stands only whole: `9:1` is not read out of `9:16`.
+		const partial = { ...wan, source: { ...wan.source, ratios: [...wan.source.ratios, "9:1"] } };
+		expect(frameRecordBinds(partial, true, rows, pages)).toBe(false);
 	});
 
 	test("rule (a): H3 Max's page prose binds by quote and hash, and a missing quote is refused", () => {
@@ -313,7 +394,7 @@ describe("reference cells read as text cells through their record", () => {
 	});
 });
 
-describe("the 15 Review-only reference keys and their holds", () => {
+describe("the 13 Review-only reference keys and their holds", () => {
 	const frame = holdSentences.frame;
 	const webm = holdSentences.output("webm");
 	const expected: Record<string, string> = {
@@ -328,8 +409,6 @@ describe("the 15 Review-only reference keys and their holds", () => {
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,
 		"veo3.1-fast": frame,
-		"wan3.0-reference-to-video": frame,
-		"wan3.0-prime-reference-to-video": frame,
 		"kling-4.0": frame,
 		"vidu-q4": holdSentences.output("none"),
 	};

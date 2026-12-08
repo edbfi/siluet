@@ -1256,7 +1256,6 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		"nano-banana-2-lite",
 		"nano-banana-2-new",
 		"nano-banana-2-official",
-		"seedream-5.0-pro",
 	])
 		expect(row(model)?.outputPending).toEqual({ "text-to-image": silent });
 	expect(row("grok-imagine-image")?.outputPending).toEqual({
@@ -1272,9 +1271,11 @@ test("the pinned rows' one-output evidence, per operation: count fields, info qu
 		"nano-banana-2-lite-edit",
 		"nano-banana-2-new-edit",
 		"nano-banana-2-official-edit",
-		"seedream-5.0-pro-edit",
 	])
 		expect(row(model)?.outputPending).toEqual({ [edit]: silent });
+	// Seedream 5.0 Pro's API page is silent, and its model page shows one image for both modes.
+	expect(row("seedream-5.0-pro")?.counts).toEqual({ "text-to-image": null });
+	expect(row("seedream-5.0-pro-edit")?.counts).toEqual({ [edit]: null });
 	// gpt-image-2's page states one output for both modes, and their size is typed.
 	expect(row("gpt-image-2")?.counts).toEqual({ "text-to-image": null });
 	expect(row("gpt-image-2-edit")?.counts).toEqual({ [edit]: null });

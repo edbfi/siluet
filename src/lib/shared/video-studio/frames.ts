@@ -54,7 +54,10 @@ export type FrameBound = {
 /** A row whose text mode reads `auto` as 16:9, in the row's own words. */
 export type AutoNote = { readonly model: string; readonly quote: string };
 
-/** A tier that bounds area rather than its label's height: these ratios may come out over it. */
+/**
+ * A tier that bounds area rather than its label's height, or whose frame no source states for the
+ * mode: these ratios may come out over Gallery's limits, so they stay held (D).
+ */
 export type AreaTier = {
 	readonly model: string;
 	readonly tier: string;
@@ -89,19 +92,38 @@ export type FrameEvidence =
 			readonly field: "aspect_ratio";
 			readonly sha256: string;
 			readonly quote?: string;
+	  }
+	/**
+	 * Where Poyo.ai says nothing for the mode, the model maker's own pages (decisions, "Vendor frame
+	 * evidence"): `quote` is the sentence that names the mode, standing in one of `sources`, each of
+	 * which `catalog:drift` watches. Only a `prose` record may cite them, and only for the `tiers`
+	 * and `ratios` those quotes state: a cell outside them stays held.
+	 */
+	| {
+			readonly kind: "vendor";
+			readonly quote: string;
+			readonly sources: readonly StatedSource[];
+			readonly tiers: readonly string[];
+			readonly ratios: readonly string[];
 	  };
 
 /**
  * A frame operation whose output follows its starting frame (G8, decision 4): its source quotes
  * that, bound by SHA-256. Its tiers are offered within their shape bound. `auto` is the row's words
  * where its `auto` or `adaptive` value follows the input image; without them those values stay
- * unknown on the frame operation.
+ * unknown on the frame operation. Where Poyo.ai says nothing about that value, `autoSources` may
+ * quote the model maker's own pages for that mode instead (decisions, "Vendor frame evidence"):
+ * `auto` then stands in one of them, and `catalog:drift` watches each.
  */
 export type InputFollowing = {
 	readonly model: string;
 	readonly operations: readonly string[];
 	readonly source: FrameEvidence;
 	readonly auto?: string;
+	readonly autoSources?: readonly StatedSource[];
+	/** With `autoSources`: the one value and the tiers the vendor's words cover. */
+	readonly autoValue?: string;
+	readonly autoTiers?: readonly string[];
 };
 
 /**
@@ -118,6 +140,34 @@ export type ExplicitRatio = {
 	readonly rule: "prose" | "example";
 	readonly source: FrameEvidence;
 };
+
+/** Alibaba Cloud's Wan 3.0 pages, which render a per-request trace ID, so are watched by quote. */
+const alibabaWan3 = (page: "guide" | "api-reference", quote: string): StatedSource => ({
+	url: `https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-${page}`,
+	accessedAt: "2026-12-08",
+	quote,
+});
+/**
+ * Alibaba Cloud names one model for every Wan 3.0 mode, and for each frame mode says `adaptive`
+ * matches the first frame's aspect ratio. Poyo.ai's `wan3.0-*` IDs carry the same names.
+ */
+const wan3Models =
+	"wan3.0-video / wan3.0-video-prime are All-in-One models that cover all of the following task types without switching model names.";
+const wan3Adaptive = "the model automatically matches the aspect ratio of the first frame";
+const wan3ReferenceMode =
+	"Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1.";
+const wan3OutputVideo = alibabaWan3(
+	"guide",
+	"Output video Resolution : 480P, 720P, 1080P (default). Aspect ratio : 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).",
+);
+const wan3FrameModes = alibabaWan3(
+	"guide",
+	[
+		wan3Models,
+		`First frame to video Set type to first_frame It is recommended to set ratio to adaptive ; ${wan3Adaptive}`,
+		`First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; ${wan3Adaptive}`,
+	].join("\n"),
+);
 
 const docsPage = (slug: string, sha256: string, quote: string): FrameEvidence => ({
 	kind: "page",
@@ -229,11 +279,6 @@ export const inputFollowing: readonly InputFollowing[] = [
 				both,
 				"46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919",
 			],
-			...["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].map((model) => [
-				model,
-				both,
-				"7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
-			]),
 			...["veo3.1-fast", "veo3.1-quality"].map((model) => [
 				model,
 				["first-and-last-frame-to-video"],
@@ -267,6 +312,23 @@ export const inputFollowing: readonly InputFollowing[] = [
 				...(quote && { quote }),
 			},
 			...(auto && { auto }),
+		}),
+	),
+	// Wan 3.0's `adaptive` follows the first frame on Alibaba Cloud's words for each frame mode.
+	...["wan3.0-image-to-video", "wan3.0-prime-image-to-video"].map(
+		(model): InputFollowing => ({
+			model,
+			operations: both,
+			source: {
+				kind: "ratio",
+				source: "catalog",
+				field: "aspect_ratio",
+				sha256: "7842eed6cc1b7324c459565479bfd9860935754a610580aaf99563e1663ee23b",
+			},
+			auto: wan3Adaptive,
+			autoSources: [wan3FrameModes, wan3OutputVideo],
+			autoValue: "adaptive",
+			autoTiers: ["480p", "720p", "1080p"],
 		}),
 	),
 ];
@@ -475,6 +537,39 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			quote: "### Reference to Video",
 		},
 	},
+	// Poyo.ai states no reference-mode frame for Wan 3.0. Alibaba Cloud's ratio sets "the generated
+	// video" in every mode of its one All-in-One model, its output section lists Poyo.ai's five
+	// ratios beside `adaptive`, and reference mode only recommends `adaptive`, which stays held.
+	...["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"].map(
+		(model): ExplicitRatio => ({
+			model,
+			operations: reference,
+			rule: "prose",
+			source: {
+				kind: "vendor",
+				quote: wan3ReferenceMode,
+				tiers: ["480p", "720p", "1080p"],
+				ratios: ["16:9", "4:3", "1:1", "3:4", "9:16"],
+				sources: [
+					alibabaWan3(
+						"api-reference",
+						[
+							"Wan3.0 is an All-in-One reference-based video generation model that supports Text-to-Video , Image-to-Video (first frame/first-last frame), and Reference-based Video Generation .",
+							"resolution string (Optional) Resolution tier of the generated video. Default value: 1080P . Valid values: 1080P 720P 480P ratio string (Optional) Aspect ratio of the generated video.",
+						].join("\n"),
+					),
+					alibabaWan3(
+						"guide",
+						[
+							wan3Models,
+							wan3ReferenceMode,
+							"Output video Resolution : 480P, 720P, 1080P (default). Aspect ratio : 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).",
+						].join("\n"),
+					),
+				],
+			},
+		}),
+	),
 	{
 		model: "vidu-q4",
 		operations: reference,
@@ -888,6 +983,20 @@ export const areaTiers: readonly AreaTier[] = [
 		ratios: ["4:3", "3:4"],
 		reason: "1080p is an area tier: this ratio may come out at 1664×1248, over the area cap",
 	},
+	// Alibaba Cloud states no reference-mode pixel size. Runware's Wan 3.0 table, for calls that set
+	// width and height, lists 1648×1248 at 1080p ~4:3 (https://runware.ai/docs/models/alibaba-wan3-0,
+	// read 2026-12-08), within 1% of the area cap, and reference mode recommends `adaptive`: were an
+	// explicit ratio not heeded, 1080p could come out at 21:9, about 2520 px wide. A pinned source
+	// stating reference mode's 1080p frames within D6, or an owner-approved paid check, reopens them.
+	...["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"].map(
+		(model): AreaTier => ({
+			model,
+			tier: "1080p",
+			ratios: ["16:9", "4:3", "1:1", "3:4", "9:16"],
+			reason:
+				"no source states reference mode's 1080p frame; held until one does or a paid check measures it",
+		}),
+	),
 ];
 
 /** Turbo's pages say plain "1080p", read by its label: H3 Max's stated frame is not Turbo's. */
@@ -1034,7 +1143,12 @@ function followingVerdict(
 					reason: `${label}: over Gallery's video frame limits ${textModeFrame}`,
 				};
 			if (frame) return unknown(`${label}: the stated frame is the text mode's`);
-		} else if (!record.auto || !["auto", "adaptive"].includes(lower(ratio)))
+		} else if (
+			!record.auto ||
+			!["auto", "adaptive"].includes(lower(ratio)) ||
+			(record.autoSources &&
+				(lower(ratio) !== record.autoValue || !record.autoTiers?.includes(tier)))
+		)
 			return unknown(`${label}: Poyo.ai does not say this value follows the starting frame`);
 	}
 	// Every other cell, an explicit ratio without a stated frame or a quoted `auto`, falls through to
@@ -1085,12 +1199,26 @@ export function cellVerdict(
 		if (!ratioNote) return unknown("no documented frame bound for image mode");
 	}
 	// A reference mode reads its cells as text does only through a record that ties its ratio to
-	// reference mode (G8b); without one it fails closed.
+	// reference mode (G8b); without one it fails closed. A vendor's record covers only the tiers
+	// and ratios its pages state.
 	if (referenceOperations.includes(operation)) {
-		const ratioNote = ratioNotes.some(
+		const ratioNote = ratioNotes.find(
 			(entry) => entry.model === model && entry.operations.includes(operation),
 		);
 		if (!ratioNote) return unknown("no documented frame bound for reference mode");
+		const { source } = ratioNote;
+		const tier = typeof cell.resolution === "string" ? cell.resolution.toLowerCase() : undefined;
+		const ratio = cell.aspect_ratio === undefined ? undefined : String(cell.aspect_ratio);
+		if (
+			source.kind === "vendor" &&
+			((tier !== undefined && !source.tiers.includes(tier)) ||
+				(ratio !== undefined &&
+					!source.ratios.includes(ratio) &&
+					!["auto", "adaptive"].includes(lower(ratio))))
+		)
+			return unknown(
+				`${tier ?? "no tier"} × ${ratio ?? "no ratio"}: outside the tiers and ratios the vendor documents`,
+			);
 	}
 	const tier =
 		typeof cell.resolution === "string"

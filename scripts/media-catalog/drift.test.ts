@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,8 +8,12 @@ import {
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { frameBounds } from "../../src/lib/shared/video-studio/frames";
-import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
+import {
+	explicitRatios,
+	frameBounds,
+	inputFollowing,
+} from "../../src/lib/shared/video-studio/frames";
+import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
 	changedPaths,
@@ -19,6 +24,7 @@ import {
 	headRevision,
 	mirrorPath,
 	parseArgs,
+	quoteProblems,
 	readMirror,
 	redirectText,
 	renderReport,
@@ -470,9 +476,9 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, and G8b's held
-	// Vidu Q4 page.
-	expect(models).toHaveLength(33);
+	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
+	// Vidu Q4 page and Seedream 5.0 Pro's image page.
+	expect(models).toHaveLength(34);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -1242,9 +1248,11 @@ describe("Poyo.ai model pages (G7)", () => {
 			expect(() => mirrorPath(url)).toThrow("Refusing unsafe page URL");
 	});
 	test("a changed body is a finding, and so is each failed condition at an unchanged hash", () => {
-		if (!page) throw new Error("no wan-3-0 page");
+		if (!page?.verdict) throw new Error("no wan-3-0 page");
+		// Wan 3.0's review reads one sentence by hand, which the fixture body lacks.
+		const watched = { ...page, verdict: { ...page.verdict, reviewed: [] } };
 		const findings = (text: string, recorded = page.sha256) =>
-			drift({ ...baseline, pages: [{ ...page, sha256: recorded }] }, (path) =>
+			drift({ ...baseline, pages: [{ ...watched, sha256: recorded }] }, (path) =>
 				path === mirrorPath(page.url) ? text : undefined,
 			).findings.filter((finding) => finding.subject === page.url);
 		expect(findings(body, sha256(body))).toEqual([]);
@@ -1282,6 +1290,40 @@ describe("Poyo.ai model pages (G7)", () => {
 		]);
 	});
 
+	test("an image page is re-read under the image modes, with its reviewed sentences", () => {
+		const label = "Example Image Multiple Images:";
+		const watched: WatchedPage = {
+			kind: "poyo-model",
+			url: "https://poyo.ai/models/example-image/llms.txt",
+			sha256: sha256(imageModelPage),
+			note: "image page",
+			verdict: { problems: [], edits: [], media: "image", reviewed: [label] },
+		};
+		const findings = (text: string, verdict = watched.verdict) =>
+			drift({ ...baseline, pages: [{ ...watched, verdict, sha256: sha256(text) }] }, (path) =>
+				path === mirrorPath(watched.url) ? text : undefined,
+			)
+				.findings.filter((finding) => finding.subject === watched.url)
+				.map(({ detail }) => detail);
+		expect(findings(imageModelPage)).toEqual([]);
+		// Without its review the label counts against both modes, and a second example image fails both.
+		expect(findings(imageModelPage, { ...watched.verdict, reviewed: [] } as never)).toEqual([
+			`text-to-image prose promises several outputs: ${JSON.stringify(label)}`,
+			`edit prose promises several outputs: ${JSON.stringify(label)}`,
+		]);
+		const edit = imageModelPage.replace(
+			"Generate or edit still images.",
+			"Editing returns up to 4 images.",
+		);
+		expect(findings(edit)).toEqual([
+			'edit prose promises several outputs: "Editing returns up to 4 images."',
+		]);
+		// A reviewed sentence the page drops is reported, so a stale review never quiets a new one.
+		expect(findings(imageModelPage.replace(label, "Example Image Poster:"))).toEqual([
+			`reviewed sentence no longer on the page: ${label}`,
+		]);
+	});
+
 	test("Vidu Q4's and Wan 3.0's recorded problems are their pages' verdicts (G8b)", () => {
 		const verdict = (slug: string) =>
 			baseline.pages.find((entry) => entry.url === `https://poyo.ai/models/${slug}/llms.txt`)
@@ -1289,10 +1331,12 @@ describe("Poyo.ai model pages (G7)", () => {
 		expect(verdict("vidu-q4")?.problems).toContain(
 			"the example response's files array holds other than one video",
 		);
+		// Wan 3.0's one reference-mode sentence that counts videos counts the input's, read by hand.
 		for (const slug of ["wan-3-0", "wan-3-0-video-prime"])
-			expect(verdict(slug)?.references?.[0]).toStartWith(
-				"reference-mode prose promises several outputs:",
-			);
+			expect(verdict(slug)).toMatchObject({
+				references: [],
+				reviewed: ["Reference or source videos for reference-to-video, up to 5 videos."],
+			});
 		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
 	});
 });
@@ -1309,7 +1353,15 @@ describe("frame source pages", () => {
 		expect(quoted).toEqual([
 			"https://docs.byteplus.com/en/docs/modelark/model-pricing",
 			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference",
 		]);
+		// A vendor's words on `auto` or a reference mode's ratio are watched like a bound's.
+		for (const { url } of [
+			...inputFollowing.flatMap(({ autoSources = [] }) => autoSources),
+			...explicitRatios.flatMap(({ source }) => (source.kind === "vendor" ? source.sources : [])),
+		])
+			expect(pages.map((page) => page.url)).toContain(url);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
 			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/4K",
@@ -1351,9 +1403,11 @@ describe("frame source pages", () => {
 		expect(check(inside.replace("1248×704", "1280×720"))[0]).toStartWith("quote not found");
 	});
 	describe("a quoted vendor page is read in full: an added, removed or changed frame is drift", () => {
-		const findings = (url: string, text: string) => {
-			const page = pages.find((entry) => entry.url === url);
-			if (!page) throw new Error(`no page ${url}`);
+		// `whole: false` reads the quotes and lists alone, for a fixture that omits the watched sections.
+		const findings = (url: string, text: string, whole = true) => {
+			const found = pages.find((entry) => entry.url === url);
+			if (!found?.quoted) throw new Error(`no quoted page ${url}`);
+			const page = whole ? found : { ...found, quoted: { ...found.quoted, sections: [] } };
 			return drift({ ...committedBaseline(), pages: [page] }, (path) =>
 				path === mirrorPath(url) ? text : undefined,
 			)
@@ -1391,6 +1445,95 @@ describe("frame source pages", () => {
 			expect(
 				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default")),
 			).toEqual([`quote not found: ${tie}`]);
+		});
+		test("Alibaba Cloud's Wan 3.0 guide: the model names, each frame mode's adaptive sentence and the reference-mode ratio", () => {
+			const url = "https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
+			const page = [
+				"<p><code>wan3.0-video</code> / <code>wan3.0-video-prime</code> are All-in-One models that cover all of the following task types without switching model names.</p>",
+				"<table><tr><td>First frame to video</td><td>Set <code>type</code> to <code>first_frame</code></td><td>It is recommended to set <code>ratio</code> to <code>adaptive</code>; the model automatically matches the aspect ratio of the first frame</td></tr>",
+				"<tr><td>First and last frames to video</td><td>Set <code>type</code> to <code>first_frame</code> and <code>last_frame</code></td><td>It is recommended to set <code>ratio</code> to <code>adaptive</code>; the model automatically matches the aspect ratio of the first frame</td></tr></table>",
+				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
+				"<h3>Output video</h3><ul><li><b>Resolution</b>: 480P, 720P, 1080P (default).</li><li><b>Aspect ratio</b>: 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).</li></ul>",
+			].join("\n");
+			expect(findings(url, page, false)).toEqual([]);
+			const changed = page.replace(
+				"the model automatically matches the aspect ratio of the first frame</td></tr></table>",
+				"the model picks a ratio</td></tr></table>",
+			);
+			expect(findings(url, changed, false)).toEqual([
+				"quote not found: First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; the model automatically matches the aspect ratio of the first frame",
+			]);
+		});
+		const guideUrl =
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
+		const apiUrl =
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference";
+		const sectionsOf = (url: string) =>
+			pages.find((page) => page.url === url)?.quoted?.sections ?? [];
+		test("Alibaba Cloud's Wan 3.0 pages are watched whole in their mode sections, not only by quote", () => {
+			// The guide's mode table and each mode's settings, where an adaptive-only or reference-mode
+			// restriction would be written; the API reference's mode rules and ratio parameter.
+			expect(sectionsOf(guideUrl).map(({ from, to }) => [from, to])).toEqual([
+				["Model Capabilities", "Prompt Tips"],
+				[
+					"I2V (First Frame / First and Last Frames)",
+					"Capability Input prompt Input first or last frame",
+				],
+				["All-Modality Reference-to-Video", "2. Reference file or web page"],
+				["Input media", "Billing and rate limits"],
+			]);
+			expect(sectionsOf(apiUrl).map(({ from, to }) => [from, to])).toEqual([
+				["Wan3.0 is an All-in-One", "Prerequisites"],
+				["media array (Conditionally required)", "url string (Required)"],
+				["resolution string (Optional)", "duration integer (Optional)"],
+				["Reference-based Video Generation Pass in", "curl --location"],
+			]);
+			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
+				expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+		});
+		test("an added restriction in Wan 3.0's reference-image subsection is drift; a new trace ID is not", () => {
+			const watched = sectionsOf(guideUrl).find(
+				({ from }) => from === "All-Modality Reference-to-Video",
+			);
+			if (!watched) throw new Error("the reference-mode section is not watched");
+			const intro = [
+				"<h3>All-Modality Reference-to-Video</h3>",
+				"<p>You can input up to 20 reference assets.</p>",
+				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
+				"<h5>1. Reference image/video/audio</h5>",
+			];
+			const subsection = ["<p>Reference image</p>", '<pre>ratio="adaptive"</pre>'];
+			const page = (trace: string, lines = [...intro, ...subsection]) =>
+				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5></body></html>`;
+			// The section as plain text: markup as spaces, whitespace runs as one space, trimmed.
+			const text =
+				'All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Reference image ratio="adaptive"';
+			const quoted = {
+				quotes: [],
+				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
+			};
+			expect(quoteProblems(page("2b6db2b217967466378134495e"), quoted)).toEqual([]);
+			expect(quoteProblems(page("2b6db29617967466533458701e"), quoted)).toEqual([]);
+			// An adaptive-only restriction written under the reference-image heading, past the mode's
+			// own settings, still falls inside the watched text.
+			const restricted = [
+				...intro,
+				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>",
+				...subsection,
+			];
+			expect(quoteProblems(page("2b6db2b217967466378134495e", restricted), quoted)).toEqual([
+				"section changed: All-Modality Reference-to-Video",
+			]);
+			expect(
+				quoteProblems(
+					page("2b6db2b217967466378134495e", [...intro, ...subsection].slice(1)),
+					quoted,
+				),
+			).toEqual(["section not found: All-Modality Reference-to-Video"]);
+			// Against the committed page, the same restriction is a finding on the live digest's page.
+			expect(findings(guideUrl, page("2b6db2b217967466378134495e", restricted))).toContain(
+				"section changed: All-Modality Reference-to-Video",
+			);
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
 			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";

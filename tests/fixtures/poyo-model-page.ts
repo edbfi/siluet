@@ -74,3 +74,22 @@ export const failingModelPages = {
 		),
 	),
 } as const;
+
+/**
+ * An authored Poyo.ai image model page with a text model and an edit model: one Output Schema
+ * whose example holds one image, an input that takes up to ten reference images, and an example
+ * label over a request that sends no count.
+ */
+export const imageModelPage = modelPage
+	.replace("# Example Video Model", "# Example Image Model")
+	.replace("Generate short clips from a prompt.", "Generate or edit still images.")
+	.replace(
+		"- `prompt` (`string`, required): What the clip shows.",
+		'- `prompt` (`string`, required): What the image shows.\n- `image_urls` (`list`, optional):\n  Reference image URLs for editing (1-10 images). Required for example-image-edit.\n\nExample Image Multiple Images:\n\n```json\n{"model": "example-image", "input": {"prompt": "A poster"}}\n```',
+	)
+	.replace(
+		'"file_url": "https://storage.example.test/clip.mp4"',
+		'"file_url": "https://storage.example.test/still.png?v=1"',
+	)
+	.replace('"file_type": "video"', '"file_type": "image"')
+	.replace("Send one request per clip.", "Send one request per image.");

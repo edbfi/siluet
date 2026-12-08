@@ -35,7 +35,7 @@ const videoOperations = [
 const isImage = (row: { key: { operation: string } }) =>
 	!videoOperations.includes(row.key.operation);
 
-/** The 43 image rows (42, and the Kling series from S9) whose start G16 moves: each moved field, from and to (plan §1). */
+/** The 45 image rows (44, and the Kling series from S9) whose start G16 moves: each moved field, from and to (plan §1). */
 const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-klein text-to-image": { resolution: ["1K", "4K"] },
 	"flux-3-klein-edit reference-image-edit": { resolution: ["1K", "4K"] },
@@ -81,6 +81,9 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"seedream-5.0-flash text-to-image": { resolution: ["1K", "2K"] },
 	"seedream-5.0-lite text-to-image": { size: ["1:1", "3K"] },
 	"seedream-5.0-lite-edit reference-image-edit": { size: ["1:1", "3K"] },
+	// Seedream 5.0 Pro queues on its model page, starting on its larger tier.
+	"seedream-5.0-pro text-to-image": { resolution: ["1K", "2K"] },
+	"seedream-5.0-pro-edit reference-image-edit": { resolution: ["1K", "2K"] },
 };
 
 /** The 20 image rows G16 leaves, with the reason (plan §1). */
@@ -108,7 +111,7 @@ const unchangedImage: Record<string, string> = {
 	"ideogram-v4.6-edit reference-image-edit": "larger only through Custom",
 };
 
-/** The 29 video rows whose start G16 moves (plan §1). */
+/** The video rows whose start G16 moves (plan §1). */
 const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-max/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3/text-to-video text-to-video": {
@@ -196,6 +199,9 @@ const unchangedVideo: Record<string, string> = {
 	"wan3.0-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
 	"wan3.0-prime-image-to-video first-frame-to-video": "1080p is held or not offered",
 	"wan3.0-prime-image-to-video first-and-last-frame-to-video": "1080p is held or not offered",
+	// Wan 3.0's reference rows queue on Alibaba Cloud's ratio with 1080p held, so start at 720p 16:9.
+	"wan3.0-prime-reference-to-video reference-to-video": "1080p is held or not offered",
+	"wan3.0-reference-to-video reference-to-video": "1080p is held or not offered",
 };
 
 /** Every row whose start G16 moves. */
@@ -205,9 +211,9 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 43 listed image rows change, each as listed; the 20 others keep their start", () => {
-		expect(image).toHaveLength(63);
-		expect(Object.keys(changedImage)).toHaveLength(43);
+	test("exactly the 45 listed image rows change, each as listed; the 20 others keep their start", () => {
+		expect(image).toHaveLength(65);
+		expect(Object.keys(changedImage)).toHaveLength(45);
 		expect(Object.keys(unchangedImage)).toHaveLength(20);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
@@ -337,10 +343,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 35 listed video rows change, each as listed; the 41 others keep their start", () => {
-		expect(video).toHaveLength(76);
+	test("exactly the 35 listed video rows change, each as listed; the 43 others keep their start", () => {
+		expect(video).toHaveLength(78);
 		expect(Object.keys(changedVideo)).toHaveLength(35);
-		expect(Object.keys(unchangedVideo)).toHaveLength(41);
+		expect(Object.keys(unchangedVideo)).toHaveLength(43);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

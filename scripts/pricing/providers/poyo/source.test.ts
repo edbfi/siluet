@@ -658,6 +658,8 @@ const g8Rates: Record<string, unknown> = {
 				["gemini-omni-1.2-flash", ["reference-to-video"]],
 				["kling-4.0-flash", ["reference-to-video"]],
 				["seedance-2.5-flash", ["reference-to-video"]],
+				// Wan 3.0's reference row, on Alibaba Cloud's reference-mode ratio.
+				["wan3.0-reference-to-video", ["reference-to-video"], "wan3.0-text-to-video"],
 			] as [string, string[], string?][]
 		).flatMap(([model, operations, sibling = model]) =>
 			operations.map((operation) => [
@@ -666,10 +668,15 @@ const g8Rates: Record<string, unknown> = {
 			]),
 		),
 	),
-	// Wan 3.0 Prime's image ID bills its own table, the same shape as its text sibling's.
+	// Wan 3.0 Prime's image and reference IDs bill their own table, the same shape as its text
+	// sibling's.
 	...Object.fromEntries(
-		["first-frame-to-video", "first-and-last-frame-to-video"].map((operation) => [
-			`wan3.0-prime-image-to-video:${operation}`,
+		[
+			"wan3.0-prime-image-to-video:first-frame-to-video",
+			"wan3.0-prime-image-to-video:first-and-last-frame-to-video",
+			"wan3.0-prime-reference-to-video:reference-to-video",
+		].map((key) => [
+			key,
 			{ kind: "per-second-table", table: { "1080p": "56", "480p": "13.6", "720p": "28" } },
 		]),
 	),
@@ -758,6 +765,9 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 		"seedream-4.5": perRequest("5"),
 		"seedream-5.0-flash": perRequest("4"),
 		"seedream-5.0-lite": perRequest("5"),
+		// Seedream 5.0 Pro's text and edit share one fixed charge per request.
+		"seedream-5.0-pro": perRequest("15"),
+		"seedream-5.0-pro-edit:reference-image-edit": perRequest("15"),
 		"wan-2.7-image": perRequest("4.2"),
 		"wan-2.7-image-pro": perRequest("10.5"),
 		...g7cRates,
@@ -910,11 +920,11 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 102 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 104 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
-		// text forms.
-		expect(formOperations).toHaveLength(102);
-		expect(new Set(formKeys).size).toBe(102);
+		// text forms. Wan 3.0's two reference forms take their text siblings'.
+		expect(formOperations).toHaveLength(104);
+		expect(new Set(formKeys).size).toBe(104);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -959,13 +969,14 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 128 bundled rates and 125 digests stay byte-identical", async () => {
+	test("the 132 bundled rates and 129 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
 		// were added to the bundle at 30fb3ca when they queued; their billing there matches ec73207's.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(128);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(125);
+		// So were Seedream 5.0 Pro's text and edit rates, and Wan 3.0's two reference rates.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(132);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(129);
 		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
