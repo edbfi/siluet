@@ -228,6 +228,8 @@ export type Guides = {
 	role?: string;
 };
 export type DerivedRow = {
+	/** A ToAPIs video row whose one-output count note is missing or stale (G11a decision 1). */
+	countHeld?: true;
 	model: string;
 	media: string;
 	route: string;

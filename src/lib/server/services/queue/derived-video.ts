@@ -59,6 +59,7 @@ import {
 	seedanceFrameSaveSeconds,
 } from "../../providers/poyo/seedance-frame-qualification";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
@@ -417,6 +418,8 @@ export async function createDerivedVideoQueue(
 		const blockers = [
 			frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null,
 			saveLimitProblem({ save: row.save ?? null }),
+			// A count note bound to a stale page or status guide leaves the row Review-only (G11a).
+			countNoteProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 		].filter((s): s is string => !!s);
@@ -607,7 +610,8 @@ export async function createDerivedVideoQueue(
 									{ ...live.key, provider: live.key.provider, route: live.key.route },
 									row.contract,
 									row.basis,
-									undefined,
+									// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
+									row.fixed?.output_format === "mp4" ? "mp4" : undefined,
 									seedanceReferenceKind(row.key) === "image-audio"
 										? { mediaCounts: seedanceImageAudioCounts }
 										: { references: references.length || undefined },

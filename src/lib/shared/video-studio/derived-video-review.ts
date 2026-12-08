@@ -66,7 +66,8 @@ export type DerivedVideoWording = {
 	 */
 	readonly terms?: string;
 	readonly scalarOptions?: readonly string[];
-	readonly evidence?: { readonly url: string; readonly date: string };
+	/** The API page Review links, titled where it is not the Seedance 2 page. */
+	readonly evidence?: { readonly url: string; readonly date: string; readonly title?: string };
 };
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -144,6 +145,72 @@ function miniTextScalarWording(row: VideoQueueRow, input?: Readonly<Record<strin
 		scalarOptions: scalar,
 		save: [save, limits].filter(Boolean).join(" "),
 		evidence: row.page && { url: miniPageUrl, date: row.page.accessed },
+	};
+}
+
+/** What Review shows and binds on a row bound to a one-output count note (G11a decision 1). */
+export const unstatedCountDisclosure =
+	"ToAPIs does not state how many clips this model returns. If it returns more than one, Siluet saves none. ToAPIs still charges for the request, and the clips stay with ToAPIs.";
+
+const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
+/** The G11a admission review's text rows: each page, and the representative its path follows. */
+const admittedText: Readonly<
+	Record<string, { page: string; title: string; representative: string | null }>
+> = {
+	"seedance-2-5-flash": {
+		page: `${toapisVideoPage}/seedance-2-5-flash/generation`,
+		title: "Seedance 2.5 flash API reference",
+		representative: "Seedance 2 Mini",
+	},
+	// The Ext wire's verified representative.
+	"seedance-2-ext": {
+		page: `${toapisVideoPage}/seedance-2-ext/generation`,
+		title: "seedance-2-ext API reference",
+		representative: null,
+	},
+	"seedance-2.5-ext": {
+		page: `${toapisVideoPage}/seedance-2-5-ext/generation`,
+		title: "seedance-2.5-ext API reference",
+		representative: "seedance-2-ext",
+	},
+};
+
+/** Seed and watermark as Review states them, where the row offers them. */
+function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+	const offers = (wire: string) => row.fields.some((field) => field.wire === wire);
+	const scalar: string[] = [];
+	if (offers("seed")) {
+		const seed = input?.seed;
+		if (seed === undefined) scalar.push("Seed unset.");
+		else {
+			scalar.push(`Seed ${String(seed)} selected. ToAPIs gives no repeatability guarantee.`);
+			if (seed === -1)
+				scalar.push("ToAPIs documents no special meaning for seed -1 on this model.");
+		}
+	}
+	// Always sent from its documented default `false`.
+	if (offers("watermark"))
+		scalar.push(
+			`Watermark is ${input?.watermark === true ? "on" : "off"}. ToAPIs does not document the watermark style.`,
+		);
+	return scalar;
+}
+
+/** Review on the G11a admission review's three text rows, or none on another row. */
+function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
+	const admitted = admittedText[row.key.model];
+	if (!admitted || row.key.operation !== "text-to-video" || !row.page) return {};
+	const read = `Options from ToAPIs’ API reference read ${row.page.accessed} (${row.page.sha256}).`;
+	const limits = `Gallery limits the video to ${count(videoByteLimit / (1024 * 1024))} MiB, ${count(labelFrameLimits.edge)} px per edge and ${count(labelFrameLimits.area)} total pixels.`;
+	const scalarOptions = scalarWording(row, input);
+	return {
+		samePath: admitted.representative
+			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} This model was not tested individually.`
+			: `${row.key.model} is the verified ToAPIs representative for text-to-video with seconds, a ratio in size and a fixed 720p. ${read}`,
+		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
+		...(row.countNote !== undefined && { output: unstatedCountDisclosure }),
+		...(scalarOptions.length && { scalarOptions }),
+		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};
 }
 
@@ -306,6 +373,7 @@ export function derivedVideoWording(
 			price: row.unpriced ?? null,
 			...(referenceKind && miniReferenceWording(row, referenceKind, input)),
 			...(isMiniTextVideo(row.key) && miniTextScalarWording(row, input)),
+			...admittedTextWording(row, input),
 			...(frame && {
 				samePath: "Seedance 2 Mini uses the uploaded JPEG or PNG as the Starting frame.",
 				acceptance:

@@ -209,7 +209,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				4 -
 				12 -
 				8 +
-				4,
+				4 +
+				5,
 		);
 	});
 });
@@ -402,7 +403,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				4 -
 				12 -
 				8 +
-				4,
+				4 +
+				5,
 		);
 	});
 });
@@ -572,7 +574,8 @@ describe("T7: the explicit-ratio rows", () => {
 				4 -
 				12 -
 				8 +
-				4,
+				4 +
+				5,
 		);
 	});
 });

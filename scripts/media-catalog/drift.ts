@@ -8,7 +8,8 @@
 //   ... --mirror <dir>                        compare a mirror fetched earlier, offline
 //
 // Every fetch is an anonymous public GET with a size limit, a timeout and no redirects, within an
-// overall deadline, into a directory outside the repository. Fetched files are untrusted data:
+// overall deadline, into a directory outside the repository. A page pinned as a redirect records
+// its status and `Location` without following it. Fetched files are untrusted data:
 // they are hashed and parsed as JSON or text, never executed. Nothing here calls a provider API
 // or reads a credential.
 
@@ -32,6 +33,8 @@ import {
 	klingGuideSources,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import videoInventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
+import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
@@ -51,6 +54,16 @@ import sourceRecord from "./sources/sources.json";
 import toapisPages from "./sources/toapis-pages.json";
 
 const short = (digest: string) => `${digest.slice(0, 12)}…`;
+
+/** A redirect a watched page answers with, pinned without following it. */
+export type Redirect = { readonly status: number; readonly location: string };
+/** One G11a inventory pin: a page digest, or a redirect. */
+type InventoryPin = {
+	readonly model: string;
+	readonly source: string;
+	readonly sha256?: string;
+	readonly redirect?: Redirect;
+};
 
 type SourceRecord = typeof sourceRecord;
 /** A page whose digest a reviewed state depends on. */
@@ -83,6 +96,11 @@ export type WatchedPage = {
 	status?: { names: readonly number[]; links: readonly number[] };
 	/** Kling operation verdicts bound to this guide's exact bytes. */
 	klingEvidence?: { model: KlingModel; records: readonly KlingOperationEvidence[] };
+	/**
+	 * A page that answers with a redirect: its status and `Location`, never followed. The mirror
+	 * records `redirectText`, and `sha256` is that text's digest.
+	 */
+	redirect?: Redirect;
 };
 /**
  * Quoted words on a page, read as text with markup tags as spaces and whitespace runs as one
@@ -370,11 +388,12 @@ export function committedBaseline(): Baseline {
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at their
 	// recorded digests, then each descriptor's page at the digest it binds.
 	const { keyList, snapshot } = ledger.providers.toapis.sources;
-	const { modelList, catalog, index } = toapisPages.pages;
+	const { modelList, catalog, index, llms } = toapisPages.pages;
 	const toapis: WatchedPage[] = [
 		{ ...modelList, kind: "toapis-model-list", url: `${keyList}.md` },
 		{ ...catalog, kind: "toapis-catalog", url: `${snapshot}.md` },
 		{ ...index, kind: "toapis-index" },
+		{ ...llms, kind: "toapis-index" },
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",
@@ -383,9 +402,9 @@ export function committedBaseline(): Baseline {
 		},
 		{
 			kind: "toapis-guide",
-			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
-			sha256: "f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf",
-			note: "video task envelope, status and result URLs",
+			url: videoStatusGuide.url,
+			sha256: videoStatusGuide.sha256,
+			note: "video task envelope, status and result URLs, and the count notes' one-output reading",
 		},
 		{
 			kind: "toapis-guide",
@@ -424,8 +443,40 @@ export function committedBaseline(): Baseline {
 		record: sourceRecord,
 		catalog: read(sourceRecord.catalog.file),
 		openapi: read(sourceRecord.openapi.file),
-		pages: [...rest, ...toapis, ...frameSourcePages()],
+		pages: [...rest, ...toapis, ...inventoryPages(toapis), ...frameSourcePages()],
 	};
+}
+
+/** A watched redirect as the mirror records it: its status and `Location`, never followed. */
+export const redirectText = ({ status, location }: Redirect) => `${status} ${location}\n`;
+
+/**
+ * Each G11a inventory page on the docs host that no other entry watches, at its pinned digest, and
+ * a redirected page as its pinned status and `Location`. A model guide on `toapis.com` embeds its
+ * fetch time, so no digest of it survives a second fetch, and it is not watched.
+ */
+function inventoryPages(watched: readonly WatchedPage[]): WatchedPage[] {
+	const pages = new Map<string, WatchedPage & { models: string[] }>();
+	for (const entry of videoInventory.text as readonly InventoryPin[]) {
+		const url = `${entry.source}.md`;
+		if (new URL(url).host !== "docs.toapis.com" || watched.some((page) => page.url === url))
+			continue;
+		const digest = entry.redirect ? sha256(redirectText(entry.redirect)) : entry.sha256;
+		if (!digest) throw new Error(`The ToAPIs video inventory pins ${url} without a digest.`);
+		const known = pages.get(url);
+		if (known && known.sha256 !== digest)
+			throw new Error(`The ToAPIs video inventory pins ${url} at two digests.`);
+		const models = [...(known?.models ?? []), entry.model];
+		pages.set(url, {
+			kind: "toapis-guide",
+			url,
+			sha256: digest,
+			models,
+			note: `G11a inventory: ${models.join(", ")}`,
+			...(entry.redirect && { redirect: entry.redirect }),
+		});
+	}
+	return [...pages.values()].map(({ models: _, ...page }) => page);
 }
 
 const segment = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -792,7 +843,9 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 				source,
 				change: "changed",
 				subject: page.url,
-				detail: `sha256 ${short(page.sha256 ?? "none")} → ${short(digest)}; reviewed for ${page.note}`,
+				detail: page.redirect
+					? `answers ${text?.trim() || "no redirect"}, not ${redirectText(page.redirect).trim()}; reviewed for ${page.note}`
+					: `sha256 ${short(page.sha256 ?? "none")} → ${short(digest)}; reviewed for ${page.note}`,
 			});
 		if (page.klingEvidence) {
 			const { model, records } = page.klingEvidence;
@@ -973,6 +1026,22 @@ async function getText(fetcher: Fetcher, url: string, maxBytes: number, deadline
 }
 
 /**
+ * One anonymous GET that never follows a redirect, recorded as `redirectText`: its status and
+ * `Location`, or its status alone when it does not redirect.
+ */
+async function getRedirect(fetcher: Fetcher, url: string, deadline: AbortSignal) {
+	const response = await fetcher(url, {
+		redirect: "manual",
+		signal: AbortSignal.any([AbortSignal.timeout(30_000), deadline]),
+	});
+	await response.body?.cancel().catch(() => {});
+	const location = response.headers.get("location");
+	return location === null
+		? `${response.status}\n`
+		: redirectText({ status: response.status, location });
+}
+
+/**
  * Fetches the upstream into an empty directory in the mirror layout `drift` and `repinCheck`
  * read: at the head, the catalog, the docs index, its specs and every watched page; at the pin,
  * only what a re-pin projects. A file that cannot be fetched, including every one still pending
@@ -997,17 +1066,19 @@ export async function fetchMirror(
 		mkdirSync(dirname(file), { recursive: true });
 		writeFileSync(file, text);
 	};
-	const get = async (url: string, maxBytes: number) => {
+	const get = async (url: string, maxBytes: number, redirect = false) => {
 		try {
 			if (deadline.aborted) throw new Error(pastDeadline);
-			return await getText(fetcher, url, maxBytes, deadline);
+			return redirect
+				? await getRedirect(fetcher, url, deadline)
+				: await getText(fetcher, url, maxBytes, deadline);
 		} catch (error) {
 			failures.push({ url, reason: deadline.aborted ? pastDeadline : errorText(error) });
 			return undefined;
 		}
 	};
-	const fetchTo = async (url: string, path: string, maxBytes: number) => {
-		const text = await get(url, maxBytes);
+	const fetchTo = async (url: string, path: string, maxBytes: number, redirect = false) => {
+		const text = await get(url, maxBytes, redirect);
 		if (text !== undefined) save(path, text);
 		return text;
 	};
@@ -1058,7 +1129,7 @@ export async function fetchMirror(
 		}),
 		// A re-pin projects only the catalog and the specs, so it reads no watched page.
 		...(revision === "head" ? baseline.pages : []).map(
-			(page) => () => fetchTo(page.url, mirrorPath(page.url), limits.page),
+			(page) => () => fetchTo(page.url, mirrorPath(page.url), limits.page, !!page.redirect),
 		),
 	];
 	// A few requests at a time, so one run stays polite to the docs host.

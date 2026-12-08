@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import catalog from "../../../../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
@@ -7,17 +7,30 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
+import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
+import { labelFrame } from "../../../shared/video-studio/frames";
+import { countNoteProblem } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
+import { videoStatusGuide } from "./video-status-guide";
 
 test("records an admission decision and public evidence for every G11 text-to-video key", () => {
 	const byDisposition: Record<string, number> = {};
 	const seen = new Set<string>();
-	for (const { model, disposition, source, sha256 } of inventory.text) {
+	for (const entry of inventory.text) {
+		const { model, disposition, source } = entry;
+		const sha256: string | undefined = "sha256" in entry ? entry.sha256 : undefined;
 		expect(seen.has(model)).toBe(false);
 		seen.add(model);
 		expect(source).toMatch(/^https:\/\/(docs\.)?toapis\.com\//);
-		expect(sha256).toMatch(/^[a-f0-9]{64}$/);
+		// A redirected page is pinned as its status and Location, never followed (G11a review).
+		if ("redirect" in entry) {
+			expect(sha256).toBeUndefined();
+			expect(entry.redirect).toEqual({
+				status: 308,
+				location: "/docs/en/api-reference/videos/seedance-2-ext/generation.md",
+			});
+		} else expect(sha256).toMatch(/^[a-f0-9]{64}$/);
 		const row = toapisVideoQueueRowFor({
 			provider: "toapis",
 			model,
@@ -25,7 +38,8 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 			operation: "text-to-video",
 		});
 		if (disposition === "covered") {
-			expect(row?.page).toEqual({ accessed: inventory.accessed, sha256 });
+			const accessed = String("accessed" in entry ? entry.accessed : inventory.accessed);
+			expect(row?.page).toEqual({ accessed, sha256: String(sha256) });
 		} else {
 			expect(row).toBeUndefined();
 		}
@@ -43,10 +57,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 26,
-		"output-count": 18,
+		correlation: 25,
+		"output-count": 14,
+		redirected: 1,
+		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 1,
+		covered: 4,
 	});
 });
 
@@ -65,7 +81,7 @@ test("binds the standard Mini's evidence and complete server contract", () => {
 });
 
 test("offers optional seed and watermark on the exact standard Mini text row", () => {
-	for (const { key } of toapisVideoRows) {
+	for (const { key } of toapisVideoRows.filter(({ key }) => key.model === "seedance-2-mini")) {
 		const scalars = toapisVideoQueueRowFor(key)?.fields.filter(
 			({ wire }) => wire === "seed" || wire === "watermark",
 		);
@@ -212,5 +228,236 @@ test("Mini keeps the video reference count error separate from the middle slot e
 			"reference-2":
 				"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.",
 		},
+	});
+});
+
+describe("the G11a admission review's three text rows", () => {
+	const page = (model: string) =>
+		inventory.text.find((entry) => entry.model === model) as { sha256: string };
+	const text = (model: string) =>
+		toapisVideoQueueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+
+	test.each([
+		[
+			"seedance-2-5-flash",
+			30,
+			{ output_format: "mp4", return_last_frame: false, disable_nsfw: false },
+			"declared",
+		],
+		["seedance-2-ext", 15, { resolution: "720p", disable_nsfw: false }, "open-absent"],
+		["seedance-2.5-ext", 30, { resolution: "720p", disable_nsfw: false }, "open-absent"],
+	] as const)(
+		"binds %s's page, Save bound, fixed values, D4 state and count note",
+		(model, seconds, fixed, d4) => {
+			const row = text(model);
+			if (!row) throw new Error(`Missing ${model}.`);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-08", sha256: page(model).sha256 });
+			expect(row.basis).toBe(page(model).sha256);
+			expect(row.save).toMatchObject({ seconds, basis: "provider" });
+			expect(row.fixed).toEqual(fixed);
+			expect(row.d4).toEqual({ d4 });
+			expect(row.accountRegion).toBe(model === "seedance-2-5-flash" ? true : undefined);
+			expect(row.count).toBeNull();
+			expect(row.formats).toEqual(["mp4"]);
+			expect(row.rateKey).toBe(model);
+			expect(row.countNote).toEqual({
+				page: page(model).sha256,
+				statusGuide: videoStatusGuide.sha256,
+			});
+			expect(countNoteProblem(row)).toBeNull();
+			// Every documented field is typed: sent, fixed, or recorded with why it is left out.
+			const recorded = row.recorded?.map(({ wire }) => wire) ?? [];
+			expect(recorded).toEqual(
+				model === "seedance-2-5-flash"
+					? [
+							"video_operation",
+							"image_urls",
+							"image_with_roles",
+							"video_with_roles",
+							"audio_with_roles",
+							"tools",
+							"callback_url",
+							"trace_id",
+							"client_business_id",
+						]
+					: [
+							"duration",
+							"aspect_ratio",
+							"reference_image",
+							"reference_images",
+							"image_with_roles",
+							...(model === "seedance-2.5-ext" ? ["video_with_roles", "audio_with_roles"] : []),
+							"callback_url",
+							"trace_id",
+							"client_business_id",
+						],
+			);
+			const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+			expect(recorded.filter((wire) => sent.includes(wire))).toEqual([]);
+			// The ledger records the same D4 state.
+			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
+			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe(d4);
+		},
+	);
+
+	// Each recorded field's line on the pinned page, the start of its quote and its stated domain,
+	// re-read from the three pages on 2026-12-08. A field without a domain states none. A shared cap
+	// cites the model-wide section that limits every image, whatever its wire.
+	const extDomains = (
+		max: number,
+		ratios: readonly string[],
+		lines: readonly number[],
+		imageCap: { maxItems: number; cap: { line: number; quote: string } },
+	) =>
+		[
+			[
+				"duration",
+				lines[0],
+				"from `4` to",
+				{ default: max === 15 ? 5 : 4, range: { min: 4, max } },
+			],
+			["aspect_ratio", lines[1], "Supported: `16:9`", { default: "16:9", values: ratios }],
+			["reference_image", lines[2], "Public URL of a single", {}],
+			[
+				"reference_images",
+				lines[3],
+				"Array of reference image URLs",
+				{ maxItems: max === 15 ? 9 : 30 },
+			],
+			["image_with_roles", lines[3], "You can also use `image_with_roles`", imageCap],
+		] as const;
+	test.each([
+		[
+			"seedance-2-5-flash",
+			[
+				[
+					"video_operation",
+					48,
+					"Video operation:",
+					{ default: "generate", values: ["generate", "edit", "extend"] },
+				],
+				[
+					"image_urls",
+					68,
+					"Compatibility image URL array",
+					{
+						maxItems: 10,
+						cap: {
+							line: 145,
+							quote:
+								"The combined limit is 20 reference items: up to 10 images, 5 videos, and 5 audio clips.",
+						},
+					},
+				],
+				["image_with_roles", 76, "Up to 10 images", { maxItems: 10 }],
+				["video_with_roles", 80, "Up to 5 videos", { maxItems: 5 }],
+				["audio_with_roles", 84, "Up to 5 audio clips", { maxItems: 5 }],
+				["tools", 120, "The supported value is", { values: [[{ type: "web_search" }]] }],
+				["callback_url", 126, "ToAPIs task-completion callback URL.", {}],
+				["trace_id", 130, "A caller-supplied tracing ID.", {}],
+				["client_business_id", 52, "Your order number or internal job ID.", {}],
+			],
+		],
+		[
+			"seedance-2-ext",
+			[
+				...extDomains(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], [40, 46, 56, 60], {
+					maxItems: 9,
+					cap: { line: 79, quote: "| Reference images | Yes | Up to 9 |" },
+				}),
+				["callback_url", 64, "ToAPIs task completion callback URL.", {}],
+				["client_business_id", 68, "Your order number or business task ID.", {}],
+				["trace_id", 72, "Custom trace ID for request tracking.", {}],
+			],
+		],
+		[
+			"seedance-2.5-ext",
+			[
+				...extDomains(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], [40, 50, 60, 64], {
+					maxItems: 30,
+					cap: {
+						line: 100,
+						quote: "| 11–30 reference images | Yes | Full-feature mode; 15 seconds not supported |",
+					},
+				}),
+				["video_with_roles", 68, "Array of reference videos, up to `10`.", { maxItems: 10 }],
+				["audio_with_roles", 75, "Array of reference audios, up to `10`.", { maxItems: 10 }],
+				["callback_url", 84, "ToAPIs task completion callback URL.", {}],
+				["client_business_id", 88, "Your order number or business task ID.", {}],
+				["trace_id", 92, "Custom trace ID for request tracking.", {}],
+			],
+		],
+	] as const)(
+		"cites each of %s's recorded fields with its page line, quote and domain",
+		(model, cited) => {
+			const recorded = text(model)?.recorded ?? [];
+			const byWire = new Map(recorded.map((field) => [field.wire, field]));
+			expect([...byWire.keys()].sort()).toEqual(cited.map(([wire]) => wire).sort());
+			for (const [wire, line, opening, domain] of cited) {
+				const field = byWire.get(wire);
+				if (!field) throw new Error(`Missing ${wire}.`);
+				const { default: fallback, values, range, maxItems, cap } = field;
+				// The table's literal domains are narrower than the row's `Json` values.
+				const actual: unknown = {
+					wire,
+					line: field.line,
+					domain: { default: fallback, values, range, maxItems, cap },
+				};
+				expect(actual).toEqual({
+					wire,
+					line,
+					domain: {
+						default: undefined,
+						values: undefined,
+						range: undefined,
+						maxItems: undefined,
+						cap: undefined,
+						...domain,
+					},
+				});
+				expect(field.quote.startsWith(opening)).toBe(true);
+				// The quote states the domain it records.
+				for (const value of values ?? [])
+					expect(field.quote).toContain(typeof value === "string" ? `\`${value}\`` : "`[{");
+				if (range) expect(field.quote).toContain(`\`${range.min}\` to \`${range.max}\``);
+				// An alias states its canonical field's default; the operation's default is its own line (46).
+				if (field.reason === "alias") expect(field.quote).toContain(`(default \`${fallback}\`)`);
+				// A shared cap states the limit in its own section; the field's quote then states none.
+				if (maxItems !== undefined)
+					expect(cap?.quote ?? field.quote).toMatch(new RegExp(`(up to \`?|–)${maxItems}\\b`, "i"));
+				if (cap) expect(cap.line).not.toBe(field.line);
+			}
+		},
+	);
+
+	test("every offered cell's label frame fits Gallery's D6 caps, at the spec's largest frames", () => {
+		for (const [model, largest] of [
+			["seedance-2-5-flash", { width: 1680, height: 720 }],
+			["seedance-2-ext", { width: 1680, height: 720 }],
+			["seedance-2.5-ext", { width: 1280, height: 720 }],
+		] as const) {
+			const row = text(model);
+			if (!row) throw new Error(`Missing ${model}.`);
+			const values = (wire: string) =>
+				(row.fields.find((field) => field.wire === wire)?.values ?? [
+					row.fixed?.[wire],
+				]) as string[];
+			const frames = values("resolution").flatMap((tier) =>
+				values(model === "seedance-2-5-flash" ? "aspect_ratio" : "size").map((ratio) =>
+					labelFrame(tier, ratio),
+				),
+			);
+			expect(frames.every((frame) => frame !== null && fitsLabelFrame(frame))).toBe(true);
+			const area = (frame: { width: number; height: number } | null) =>
+				frame ? frame.width * frame.height : 0;
+			expect(frames.toSorted((a, b) => area(b) - area(a))[0]).toEqual(largest);
+		}
 	});
 });

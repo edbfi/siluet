@@ -248,7 +248,7 @@ test.each(providers)(
 				expect(row.operations).toContain(operation);
 				// mai-image-2.7 (G6) and minimax-h3-image's edit (G6b) are verified closed-absent,
 				// after the D4 acknowledgement, and wan2.5-text-to-video open-absent, with its D4
-				// disclosure (G7).
+				// disclosure (G7), as is seedance-2-ext (G11a admission review).
 				expect(row.d4).toBe(
 					provider === "poyo" &&
 						[
@@ -260,7 +260,8 @@ test.each(providers)(
 						].some((id) => row.ids.includes(id))
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video") ||
-								(provider === "toapis" && row.ids.includes("minimax-h3-image"))
+								(provider === "toapis" &&
+									["minimax-h3-image", "seedance-2-ext"].some((id) => row.ids.includes(id)))
 							? "open-absent"
 							: "declared",
 				);
@@ -299,11 +300,12 @@ test.each(providers)(
 			// wan2.5-text-to-video's, for free text, and G6b minimax-h3-image's edit, for more than
 			// 10 references, and ideogram-v4.6-edit's, for second-role references.
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
-			// verified for image references. G11c adds standard Mini's image-and-audio key on ToAPIs.
-			review: provider === "poyo" ? 16 : 12,
-			queue: provider === "poyo" ? 16 : 12,
-			partialOptions: provider === "poyo" ? 16 : 12,
-			addedSinceBaseline: provider === "poyo" ? 14 : 10,
+			// verified for image references. G11c adds standard Mini's image-and-audio key on ToAPIs,
+			// and the G11a admission review seedance-2-ext's text key.
+			review: provider === "poyo" ? 16 : 13,
+			queue: provider === "poyo" ? 16 : 13,
+			partialOptions: provider === "poyo" ? 16 : 13,
+			addedSinceBaseline: provider === "poyo" ? 14 : 11,
 		});
 	},
 );

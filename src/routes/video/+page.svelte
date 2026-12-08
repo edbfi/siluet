@@ -333,7 +333,7 @@ let reviewed = $state<{
 	acceptance?: string;
 	/** A transfer acknowledgement Queue needs beside the price consent (G11c). */
 	terms?: string;
-	evidence?: { url: string; date: string };
+	evidence?: { url: string; date: string; title?: string };
 } | null>(null);
 // A derived row's acknowledgement belongs to one Review token; a fresh token clears it.
 let acknowledgedToken = $state<string | null>(null);
@@ -598,7 +598,7 @@ type DerivedWording = {
 	price: string | null;
 	acceptance?: string;
 	terms?: string;
-	evidence?: { url: string; date: string };
+	evidence?: { url: string; date: string; title?: string };
 };
 /**
  * A Review as this page shows it. A derived Review states its wording as disclosures, and a
@@ -1297,7 +1297,7 @@ const frame = css({
 				{#if reviewed.evidence}
 					<p class={style.note}>
 						<a href={reviewed.evidence.url} rel="noreferrer">
-							Seedance 2 API reference · {reviewed.evidence.date}
+							{reviewed.evidence.title ?? "Seedance 2 API reference"} · {reviewed.evidence.date}
 						</a>
 					</p>
 				{/if}

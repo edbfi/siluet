@@ -15,7 +15,7 @@ const day = 86_400_000;
  *   (`cf439b0a…`) and `video-status.md` (`4ab63b2677026a2f01d47c196003e50591c19693723598082eb759bba2d0b2a4`):
  *   "accessible for 3 days after creation".
  * - ToAPIs `tasks/image-status.md` (`b04bbdc8…`) and `tasks/video-status.md` (SHA-256
- *   `f04316b39e02d2f5735b8ab0b7a1b203a37b10f319db8241220f3337aa95efaf`, fetched 2026-12-02):
+ *   `db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7`, fetched 2026-12-08, line 561):
  *   "retained for 30 days"; "Expired videos cannot be accessed; to regenerate, submit a new task".
  *   A stored `expires_at` ends reads defensively: the video page says it is "only returned on
  *   completion", and Poyo.ai returns none.

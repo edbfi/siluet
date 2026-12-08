@@ -11,6 +11,7 @@ import {
 	klingEvidenceSetProblems,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
+import { retiredVideoPages } from "../../src/lib/server/providers/toapis/retired-video";
 import { isKlingSet, klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/derived-verified";
@@ -68,7 +69,7 @@ import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
 import { referenceFormats } from "./reference-formats";
 import { toapisQueueRows, toapisRows } from "./toapis-derive";
-import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
+import { heldTextFact, toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
 type Provider = keyof typeof ledger.providers;
@@ -1132,6 +1133,7 @@ export function coverage({
 	qualified = qualifiedClasses(),
 	toapisQualified = qualifiedClasses(undefined, "toapis"),
 	pages = toapisPages,
+	retired = retiredVideoPages,
 	toapis = [...toapisRows(), ...toapisVideoCoverageRows()],
 	klingEvidence = klingOperationEvidence,
 }: {
@@ -1145,6 +1147,8 @@ export function coverage({
 	contract?: readonly VerifiedOptions[];
 	/** The ToAPIs pages whose key verdicts settle their keys (G10a). */
 	pages?: readonly ToapisPage[];
+	/** The ToAPIs video pages whose retired IDs' keys are provider unsupported (G11a). */
+	retired?: readonly ToapisPage[];
 	/** Typed ToAPIs image and video operations. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
@@ -1155,25 +1159,32 @@ export function coverage({
 	const derived = new Map(rows.map((row) => [`poyo ${row.model}`, row]));
 	for (const row of toapis)
 		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
-	const pageOf = new Map(pages.flatMap((page) => page.models.map((model) => [model, page])));
+	const pageOf = new Map(
+		[...pages, ...retired].flatMap((page) => page.models.map((model) => [model, page])),
+	);
 	const items: CoverageItem[] = [];
 	const tag: TagItem[] = [];
 	const listed: ListedGap[] = [];
 	const untested = new Map<string, TagItem>();
 	const keys = expandKeys();
 	const aliases = operationAliases(keys, klingEvidence);
-	for (const key of keys) {
+	for (const expanded of keys) {
 		const row =
-			key.provider === "toapis"
-				? derived.get(`toapis ${key.model} ${key.operation}`)
-				: derived.get(`poyo ${key.model}`);
+			expanded.provider === "toapis"
+				? derived.get(`toapis ${expanded.model} ${expanded.operation}`)
+				: derived.get(`poyo ${expanded.model}`);
+		// A verified ToAPIs key whose count note is stale is Review-only until a review rebinds it.
+		const key = row?.countHeld ? { ...expanded, verified: false } : expanded;
 		const slice = assignment(key, row?.d4.d4);
 		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
 		const verdict =
 			klingVerdictItem(key, slice, klingEvidence) ??
 			(page && !key.verified && verdictItem(key, slice, page));
+		// A count-held row has no covered path, whichever contract options were passed in (G11a).
 		const eligible =
-			key.verified || verdict ? undefined : contract.find((entry) => sameKey(entry.key, key));
+			key.verified || verdict || row?.countHeld
+				? undefined
+				: contract.find((entry) => sameKey(entry.key, key));
 		const start = items.length;
 		// Each held cell's kind (C or D), by its item.
 		const cellKinds = new Map<CoverageItem, "C" | "D">();
@@ -1215,7 +1226,7 @@ export function coverage({
 			// Question 9 is the one output reason no slice owns: its key is unknown with it. Others
 			// (question 6, a reviewed hold, a silent page) wait for their slices and stay pending.
 			const output = row?.outputPending?.[key.operation];
-			const reasons = row ? keyReasons(row, key.operation) : [];
+			const reasons = row ? keyReasons(row, key.operation) : heldTextFact(key);
 			items.push(
 				output && /: question 9$/.test(output)
 					? { ...key, slice, state: "unknown", reason: output, question: 9 }

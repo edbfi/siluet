@@ -169,10 +169,10 @@ export function validateDerivedVideoDraft(
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
 		const given = options[field.wire];
-		// Clearing a Mini scalar removes its key. Reject an explicitly supplied empty string on that row.
+		// Clearing a ToAPIs scalar removes its key. Reject an explicitly supplied empty string there.
 		if (
 			!Object.hasOwn(options, field.wire) ||
-			(field.optional && given === "" && !isMiniTextVideo(row.key))
+			(field.optional && given === "" && row.key.provider !== "toapis")
 		) {
 			if (!field.optional) errors[field.wire] = fieldError(field, undefined) as string;
 			continue;

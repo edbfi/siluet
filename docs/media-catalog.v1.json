@@ -33,6 +33,12 @@
 			"queue": "one signed generation request under its business ID, with unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-ext-text": {
+			"addedSinceBaseline": true,
+			"review": "the Ext wire's seconds, ratio in size and fixed 720p, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count disclosure, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation under its business ID, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-image-audio-reference": {
 			"addedSinceBaseline": true,
 			"review": "one public HTTPS reference image and one public HTTP or HTTPS audio reference at 720p and 16:9, their unchecked limits, transfer acknowledgement, no-video-input token rate and Gallery limits",
@@ -3797,8 +3803,10 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "image-reference-to-video"],
+					"support": { "text-to-video": "toapis-ext-text" },
 					"contract": "documented",
 					"sources": ["seedance-2-ext"],
+					"d4": "open-absent",
 					"variant": "Up to nine reference images. Separate promo channel, no keyframes, video or audio refs, or video editing."
 				},
 				{
@@ -3875,6 +3883,7 @@
 					],
 					"contract": "documented",
 					"sources": ["seedance-2-5-ext"],
+					"d4": "open-absent",
 					"variant": "Exact ID uses a dot. Up to 30 image refs, 11–30 disallow 15s; video/audio reference mode disallows 15s, audio requires a visual input. First/last-frame, edit and extend explicitly unsupported."
 				},
 				{
@@ -3886,7 +3895,7 @@
 					"sources": ["sora2", "soraPersona", "soraPersonaStatus", "soraRemix"],
 					"variant": "Remix takes a prior provider video task ID. Character creation and polling are ancillary to persona-referenced generation.",
 					"gaps": [
-						"The current generation page enumerates only sora-2-vvip. Confirm ongoing access and which variants can create or use a persona."
+						"The current generation page documents sora-2, sora-2-pro and sora-2-official (lines 11–12 and 41–44, read 2026-12-08) and retires legacy sora-2-vvip. None is in the public catalog. Confirm ongoing access and which variants can create or use a persona."
 					],
 					"requires": {
 						"video-remix": {
@@ -3902,7 +3911,7 @@
 					"operations": [],
 					"contract": "unresolved",
 					"sources": ["earlierGuide"],
-					"variant": "These exact names appeared in an indexed older guide result, but were absent in directly fetched guide index and marketplace/pricing artifacts. Tested conventional detail slugs return a guide-not-found page. Current API docs use different exact IDs."
+					"variant": "These exact names appeared in an indexed older guide result, but were absent in directly fetched guide index and marketplace/pricing artifacts. Tested conventional detail slugs return a guide-not-found page. The ToAPIs Sora 2 generation page documents sora-2-official (lines 11 and 44, read 2026-12-08), but the public catalog does not list it, so it stays unresolved."
 				},
 				{
 					"ids": ["sora-2-vvip"],
@@ -3911,7 +3920,10 @@
 					"operations": ["text-to-video", "first-frame-to-video", "character-reference-to-video"],
 					"contract": "documented",
 					"sources": ["sora2"],
-					"variant": "VVIP generation with discrete duration tiers and character references, optional storyboard/character generation settings. Remix page enumerates standard/pro only. Duration tiers are 4, 8 and 12 seconds."
+					"variant": "VVIP generation with discrete duration tiers and character references, optional storyboard/character generation settings. Remix page enumerates standard/pro only. Duration tiers are 4, 8 and 12 seconds.",
+					"gaps": [
+						"Provider unsupported: the generation page says \"legacy `sora-2-vvip` is retired\" (line 11, read 2026-12-08), and the public catalog does not list it."
+					]
 				},
 				{
 					"ids": ["veo3.1-fast", "veo3.1-lite"],

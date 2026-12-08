@@ -598,6 +598,7 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text (−12), and
 		// model-page notes Kling 2.5 Turbo Pro and 2.6's (−8).
 		// Runway's four text ratios Runway does not size are held items (+4).
+		// The G11a admission review covers three text keys and lists eight of their options (+5).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
 		).toHaveLength(
@@ -629,7 +630,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				4 -
 				12 -
 				8 +
-				4,
+				4 +
+				5, // G11a's admission review covers three keys and lists eight of their options.
 		);
 		const elements = result.items.filter(
 			(item) =>

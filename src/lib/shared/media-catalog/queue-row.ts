@@ -216,6 +216,37 @@ export type QueuePrice = {
 	readonly count?: { readonly refunded?: true };
 };
 
+/**
+ * One documented field a ToAPIs video key leaves out, typed with its default, its domain where
+ * the page states one, and why. `line` and `quote` cite the pinned page's Markdown rendering.
+ */
+export type RecordedVideoField = {
+	readonly wire: string;
+	readonly type: "string" | "integer" | "string[]" | "object[]" | "array";
+	readonly default?: Json;
+	/** The documented values, as an enum. */
+	readonly values?: readonly Json[];
+	/** The documented inclusive integer range. */
+	readonly range?: { readonly min: number; readonly max: number };
+	/** The documented item limit of an array field. */
+	readonly maxItems?: number;
+	/**
+	 * Where `maxItems` comes from a model-wide section rather than the field's own text: that
+	 * section's line and quote on the same page.
+	 */
+	readonly cap?: { readonly line: number; readonly quote: string };
+	readonly line: number;
+	readonly quote: string;
+	readonly reason:
+		| "operation default"
+		| "another operation's media"
+		| "held"
+		| "callback"
+		| "trace"
+		| "business identifier"
+		| "alias";
+};
+
 /** The page a ToAPIs row is typed from, as Review names it. */
 export type QueuePage = {
 	readonly accessed: string;
@@ -239,6 +270,12 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	/** The page makes disable_nsfw conditional on the account and region. */
 	readonly accountRegion?: true;
 	/**
+	 * A ToAPIs video page's documented fields the body builder leaves out on this key, each typed
+	 * with why (the G11a "Request" fact). The contract digest binds them. `client_business_id` is
+	 * the exception that reaches the wire: the provider adapter assigns it at dispatch.
+	 */
+	readonly recorded?: readonly RecordedVideoField[];
+	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.
 	 */
@@ -252,6 +289,12 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	};
 	/** The count sent as `n`, or null for a one-output mode without a count field. */
 	readonly count: number | null;
+	/**
+	 * A ToAPIs video page silent on its output count: the page and status guide digests its
+	 * reviewed one-output note binds (G11a decision 1), or null where the note was dropped. A stale
+	 * or dropped note leaves the row Review-only.
+	 */
+	readonly countNote?: { readonly page: string; readonly statusGuide: string } | null;
 	readonly fields: readonly QueueField[];
 	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
 	readonly fixed?: Readonly<Record<string, Json>>;
