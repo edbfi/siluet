@@ -2625,26 +2625,26 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		);
 		for (const { key } of third(result))
 			expect(kindsOf(key.model, key.operation)).not.toContain("C");
-		// The rule reads the option, not the model: a bounded count dropping its maximum moves too.
-		// Wan 2.7 Image's one row carries its text and edit, both still C for their count until S7.
-		const unbounded = coverage({
+		// The rule reads the option, not the model. Every bounded count has its Images once S6 and
+		// S7 land, so a synthetic one stands in: flux-schnell's count given a maximum it does not
+		// offer is an incomplete composer (C), and the same count without it is gap 3 again.
+		const bounded = coverage({
 			rows: rows.map((row) =>
-				row.model === "wan-2.7-image"
+				row.model === "flux-schnell"
 					? {
 							...row,
 							options: row.options.map((option) =>
-								option.field === "n" ? { ...option, domain: { minimum: 1 } } : option,
+								option.field === "n" ? { ...option, domain: { minimum: 1, maximum: 4 } } : option,
 							),
 						}
 					: row,
 			),
 		});
-		for (const operation of ["text-to-image", "reference-image-edit"]) {
-			expect([operation, kindsOf("wan-2.7-image", operation)]).toEqual([operation, ["C"]]);
-			expect([operation, kindsOf("wan-2.7-image", operation, unbounded)]).toEqual([operation, []]);
-		}
-		expect(third(unbounded)).toHaveLength(7);
-		expect(unbounded.tagBlocking).toBe(result.tagBlocking - 2);
+		expect(kindsOf("flux-schnell", "text-to-image", bounded)).toEqual(["C"]);
+		expect(kindsOf("flux-schnell", "text-to-image")).toEqual([]);
+		expect(third(bounded).some(({ key }) => key.model === "flux-schnell")).toBe(false);
+		expect(third(bounded)).toHaveLength(4);
+		expect(bounded.tagBlocking).toBe(result.tagBlocking + 1);
 		// A family that has not qualified more than one output keeps the class B and lists no gap.
 		const unqualified = coverage({
 			rows,
