@@ -47,9 +47,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          # Paths whose changes cannot alter darwin server behaviour or what WebKit runs: prose,
-          # pricing data, Chromium-only design mockups, catalog tooling and evidence, and the
-          # generated catalog JSON. Every other path runs macOS.
+          # Paths whose changes cannot change a result that differs on darwin or in WebKit (Linux
+          # runs the same tests): prose, pricing data, Chromium-only design mockups, catalog tooling
+          # and evidence, and the generated catalog JSON. Every other path runs macOS.
           SKIPPABLE: '\A(docs/|tasks/|pricing/|design/|scripts/media-catalog/|scripts/pricing/|[^/]+\.md\z|src/lib/shared/media-catalog/.+\.json\z)'
           # Paths that can move the macOS memory budgets: every repository module the budget
           # harnesses load, the fixtures they measure, dependencies and CI. They run macOS even
