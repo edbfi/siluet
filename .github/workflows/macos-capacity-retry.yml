@@ -16,12 +16,19 @@ jobs:
     permissions: { actions: write }
     steps:
       # Retry only when every failed job is the macOS job cancelled before it had a runner or
-      # steps, plus ci-ok failing because of it.
+      # steps, plus ci-ok failing because of it, and the run still tests its PR's head. A fork
+      # PR's run lists no PR; it still retries.
       - env:
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_HEAD_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha }}
         shell: bash
         run: |
+          if [ -n "$PR_HEAD_SHA" ] && [ "$PR_HEAD_SHA" != "$HEAD_SHA" ]; then
+            echo "The PR has moved on to $PR_HEAD_SHA; leaving run $RUN_ID alone."
+            exit 0
+          fi
           jobs="$RUNNER_TEMP/jobs.json"
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" > "$jobs"
           if jq -se '
