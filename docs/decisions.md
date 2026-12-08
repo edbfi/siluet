@@ -106,10 +106,11 @@ Approved 2026-11-22 under the owner's delegation to council and orchestrator. On
 
 ### ToAPIs text-to-video admission
 
-**Delegated by the owner and approved by the agent, 2026-12-08.** Two rules for ToAPIs text-to-video pages, as the [G11a admission review](SPEC-catalog-engine.md#video-save-limits) applies them:
+**Delegated by the owner and approved by the agent, 2026-12-08.** Rules for ToAPIs text-to-video pages, as the [G11a admission review](SPEC-catalog-engine.md#video-save-limits) applies them:
 
 1. **One output.** A page with no count field, no stated count for any of its IDs and no multi-output prose counts as one output per request. A reviewed note binds the page and the status guide's `result.data[0].url` reading, `catalog:drift` reports a change to either, and the re-pin that records it drops the note until a review rebinds it. Review says the count is unstated and that a multi-clip result saves nothing while ToAPIs still charges. Why: it mirrors G7, and a paid check cannot prove a count.
-2. **Uncorrelated recovery.** A page without `client_business_id` lookup may queue only if it names or links the status route and meets every other admission fact. It uses the G10a image recovery: one POST, a lost acknowledgement stays uncertain and is never resubmitted, and Review warns that ToAPIs may charge for a clip Siluet cannot find. No page qualifies yet: none that names or links the status route states MP4 output.
+2. **Uncorrelated recovery.** A page without `client_business_id` lookup may queue only if it names or links the status route and meets every other admission fact. It uses the G10a image recovery: one POST, a lost acknowledgement stays uncertain and is never resubmitted, and Review warns that ToAPIs may charge for a clip Siluet cannot find. No page that names or links the status route states MP4 output, so the first rows come through rule 3.
+3. **Container by paid check** (added 2026-12-08 under the same delegation, for council review). When an exact ID's API page does not state its container, one paid check under [docs first](#docs-first) may settle it for that ID alone. The check is the ID's cheapest text-to-video request. It settles MP4 only when the response returns one `result.data` item with `format: "mp4"` and D6 parses the file. Any other result leaves the ID held. A check on one ID never stands for another that shares its page. Why: the status guide allows MP4 or MOV, so only a response can settle it. A sibling ID is a separately priced model whose response the page does not show. [Wan 3.0](SPEC-catalog-engine.md#video-save-limits) is the first case.
 
 ### H3 Max local reference charge risk
 
