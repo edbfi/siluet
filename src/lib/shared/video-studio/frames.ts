@@ -279,7 +279,6 @@ export const inputFollowing: readonly InputFollowing[] = [
 				both,
 				"46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919",
 			],
-
 			...["veo3.1-fast", "veo3.1-quality"].map((model) => [
 				model,
 				["first-and-last-frame-to-video"],

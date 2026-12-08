@@ -197,7 +197,7 @@ export const imagePages: Readonly<Record<string, ModelPage>> = {
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one image, `text-to-image-output.png`, a text-to-image example; the input schema has no count field, and no sentence promises several images but the example label below.",
 		reviewed: {
 			"Seedream-5.0-Pro Multiple Images:":
-				"It labels an example request that sends only `prompt`, `size`, `resolution` and `output_format`, the text example's fields: the schema has no count field, and the page prices 15 credits per image at a fixed charge per request. BytePlus documents single-image generation for Seedream 5.0 Pro and refuses `sequential_image_generation` (https://docs.byteplus.com/en/docs/ModelArk/1541523).",
+				'It labels an example request that sends only `prompt`, `size`, `resolution` and `output_format`, the text example\'s fields: the schema has no count field, the page prices 15 credits per image, and the pinned catalog (`ec73207`) bills 15 credits fixed, per request. BytePlus says of Seedream 5.0 Pro: "Single image generation: `sequential_image_generation` is not supported." (https://docs.byteplus.com/en/docs/ModelArk/1541523, read 2026-12-08).',
 		},
 	},
 };
