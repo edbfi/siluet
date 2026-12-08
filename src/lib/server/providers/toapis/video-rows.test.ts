@@ -308,8 +308,14 @@ describe("the G11a admission review's three text rows", () => {
 	);
 
 	// Each recorded field's line on the pinned page, the start of its quote and its stated domain,
-	// re-read from the three pages on 2026-12-08. A field without a domain states none.
-	const extDomains = (max: number, ratios: readonly string[], lines: readonly number[]) =>
+	// re-read from the three pages on 2026-12-08. A field without a domain states none. A shared cap
+	// cites the model-wide section that limits every image, whatever its wire.
+	const extDomains = (
+		max: number,
+		ratios: readonly string[],
+		lines: readonly number[],
+		imageCap: { maxItems: number; cap: { line: number; quote: string } },
+	) =>
 		[
 			["duration", lines[0], "from `4` to", { range: { min: 4, max } }],
 			["aspect_ratio", lines[1], "Supported: `16:9`", { values: ratios }],
@@ -320,14 +326,26 @@ describe("the G11a admission review's three text rows", () => {
 				"Array of reference image URLs",
 				{ maxItems: max === 15 ? 9 : 30 },
 			],
-			["image_with_roles", lines[3], "You can also use `image_with_roles`", {}],
+			["image_with_roles", lines[3], "You can also use `image_with_roles`", imageCap],
 		] as const;
 	test.each([
 		[
 			"seedance-2-5-flash",
 			[
 				["video_operation", 48, "Video operation:", { values: ["generate", "edit", "extend"] }],
-				["image_urls", 68, "Compatibility image URL array", {}],
+				[
+					"image_urls",
+					68,
+					"Compatibility image URL array",
+					{
+						maxItems: 10,
+						cap: {
+							line: 145,
+							quote:
+								"The combined limit is 20 reference items: up to 10 images, 5 videos, and 5 audio clips.",
+						},
+					},
+				],
 				["image_with_roles", 76, "Up to 10 images", { maxItems: 10 }],
 				["video_with_roles", 80, "Up to 5 videos", { maxItems: 5 }],
 				["audio_with_roles", 84, "Up to 5 audio clips", { maxItems: 5 }],
@@ -340,7 +358,10 @@ describe("the G11a admission review's three text rows", () => {
 		[
 			"seedance-2-ext",
 			[
-				...extDomains(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], [40, 46, 56, 60]),
+				...extDomains(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], [40, 46, 56, 60], {
+					maxItems: 9,
+					cap: { line: 79, quote: "| Reference images | Yes | Up to 9 |" },
+				}),
 				["callback_url", 64, "ToAPIs task completion callback URL.", {}],
 				["client_business_id", 68, "Your order number or business task ID.", {}],
 				["trace_id", 72, "Custom trace ID for request tracking.", {}],
@@ -349,7 +370,13 @@ describe("the G11a admission review's three text rows", () => {
 		[
 			"seedance-2.5-ext",
 			[
-				...extDomains(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], [40, 50, 60, 64]),
+				...extDomains(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], [40, 50, 60, 64], {
+					maxItems: 30,
+					cap: {
+						line: 100,
+						quote: "| 11–30 reference images | Yes | Full-feature mode; 15 seconds not supported |",
+					},
+				}),
 				["video_with_roles", 68, "Array of reference videos, up to `10`.", { maxItems: 10 }],
 				["audio_with_roles", 75, "Array of reference audios, up to `10`.", { maxItems: 10 }],
 				["callback_url", 84, "ToAPIs task completion callback URL.", {}],
@@ -366,21 +393,33 @@ describe("the G11a admission review's three text rows", () => {
 			for (const [wire, line, opening, domain] of cited) {
 				const field = byWire.get(wire);
 				if (!field) throw new Error(`Missing ${wire}.`);
-				const { values, range, maxItems } = field;
+				const { values, range, maxItems, cap } = field;
 				// The table's literal domains are narrower than the row's `Json` values.
-				const actual: unknown = { wire, line: field.line, domain: { values, range, maxItems } };
+				const actual: unknown = {
+					wire,
+					line: field.line,
+					domain: { values, range, maxItems, cap },
+				};
 				expect(actual).toEqual({
 					wire,
 					line,
-					domain: { values: undefined, range: undefined, maxItems: undefined, ...domain },
+					domain: {
+						values: undefined,
+						range: undefined,
+						maxItems: undefined,
+						cap: undefined,
+						...domain,
+					},
 				});
 				expect(field.quote.startsWith(opening)).toBe(true);
 				// The quote states the domain it records.
 				for (const value of values ?? [])
 					expect(field.quote).toContain(typeof value === "string" ? `\`${value}\`` : "`[{");
 				if (range) expect(field.quote).toContain(`\`${range.min}\` to \`${range.max}\``);
+				// A shared cap states the limit in its own section; the field's quote then states none.
 				if (maxItems !== undefined)
-					expect(field.quote).toMatch(new RegExp(`up to \`?${maxItems}\\b`, "i"));
+					expect(cap?.quote ?? field.quote).toMatch(new RegExp(`(up to \`?|–)${maxItems}\\b`, "i"));
+				if (cap) expect(cap.line).not.toBe(field.line);
 			}
 		},
 	);

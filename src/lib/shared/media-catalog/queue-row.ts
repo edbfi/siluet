@@ -230,6 +230,11 @@ export type RecordedVideoField = {
 	readonly range?: { readonly min: number; readonly max: number };
 	/** The documented item limit of an array field. */
 	readonly maxItems?: number;
+	/**
+	 * Where `maxItems` comes from a model-wide section rather than the field's own text: that
+	 * section's line and quote on the same page.
+	 */
+	readonly cap?: { readonly line: number; readonly quote: string };
 	readonly line: number;
 	readonly quote: string;
 	readonly reason:

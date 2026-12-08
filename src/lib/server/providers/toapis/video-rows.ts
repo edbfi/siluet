@@ -138,16 +138,19 @@ const extAliases = (
 		quote: ratio.quote,
 	},
 ];
+// A shared cap is the model-wide item limit that a section other than the field's own states.
 const media = (
 	wire: string,
 	type: RecordedVideoField["type"],
 	line: number,
 	quote: string,
 	maxItems?: number,
+	cap?: Cite,
 ): RecordedVideoField => ({
 	wire,
 	type,
 	...(maxItems !== undefined && { maxItems }),
+	...(cap && { cap: { line: cap[0], quote: cap[1] } }),
 	reason: "another operation's media",
 	line,
 	quote,
@@ -175,8 +178,11 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					line: 48,
 					quote: "Video operation: `generate`, `edit`, or `extend`.",
 				},
-				// The page gives `image_urls` no limit of its own.
-				media("image_urls", "string[]", 68, "Compatibility image URL array"),
+				// `image_urls` has no limit of its own; the page's combined limit caps every image.
+				media("image_urls", "string[]", 68, "Compatibility image URL array", 10, [
+					145,
+					"The combined limit is 20 reference items: up to 10 images, 5 videos, and 5 audio clips.",
+				]),
 				media("image_with_roles", "object[]", 76, "Up to 10 images may be supplied.", 10),
 				media("video_with_roles", "object[]", 80, "Up to 5 videos may be supplied.", 5),
 				media("audio_with_roles", "object[]", 84, "Up to 5 audio clips may be supplied.", 5),
@@ -222,12 +228,14 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 				),
 				media("reference_image", "string", 56, "Public URL of a single reference image"),
 				media("reference_images", "string[]", 60, "Array of reference image URLs, up to `9`.", 9),
-				// The documented alternative, with no limit of its own.
+				// The documented alternative has no limit of its own; the combination rules cap images.
 				media(
 					"image_with_roles",
 					"object[]",
 					60,
 					"You can also use `image_with_roles` with `role` set to `reference_image`.",
+					9,
+					[79, "| Reference images | Yes | Up to 9 |"],
 				),
 				...extPlatform(64, 68, 72),
 			],
@@ -263,6 +271,8 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					"object[]",
 					64,
 					"You can also use `image_with_roles` with `role` set to `reference_image`.",
+					30,
+					[100, "| 11–30 reference images | Yes | Full-feature mode; 15 seconds not supported |"],
 				),
 				media("video_with_roles", "object[]", 68, "Array of reference videos, up to `10`.", 10),
 				media("audio_with_roles", "object[]", 75, "Array of reference audios, up to `10`.", 10),
