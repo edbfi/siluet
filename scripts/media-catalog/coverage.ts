@@ -161,8 +161,8 @@ export type CoverageItem = Key & {
 	envelope?: true;
 };
 
-/** The tail of a queueing operation's count with no documented maximum (listed gap 3). */
-const noMaximumCount = "no documented maximum; above 1 is listed gap 3";
+/** A queued count with no documented maximum; queueing and qualification decide its class. */
+const noMaximumCount = "no documented maximum; counts above 1 are left out";
 
 const range = (domain: Domain) =>
 	domain.values

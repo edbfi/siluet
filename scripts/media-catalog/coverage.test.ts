@@ -2031,7 +2031,6 @@ test("the measured figure, 558, and without each G6b registration its class retu
 	expect(result.tagBlocking).toBe(558);
 	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 80, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
-	expect(result.listed.filter((gap) => gap.category === 3)).toHaveLength(5);
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -2602,6 +2601,11 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			qualified: qualifiedClasses().filter((name) => name !== untestedClasses.outputs),
 		});
 		expect(third(unqualified)).toEqual([]);
+		// Its count item claims no gap; the class decides how it counts.
+		expect(
+			unqualified.items.find((item) => item.model === "flux-schnell" && item.option === "n")
+				?.reason,
+		).not.toContain("gap");
 		expect(
 			ofKind(unqualified, "B").some(
 				(item) => item.family === "Poyo.ai image" && item.class === untestedClasses.outputs,
