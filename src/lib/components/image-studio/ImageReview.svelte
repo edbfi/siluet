@@ -248,13 +248,17 @@ const unavailable = $derived.by(() => {
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
 	) {
+		const offline = "Other formats stay available for offline Review.";
+		// Optional references: Queue requires none, so it states what it takes.
+		if (!referenceRange.min)
+			return referenceRange.max === 1
+				? `Queue takes one optional reference, a public image URL or a local JPEG or PNG file. ${offline}`
+				: `Queue takes up to ${referenceRange.max} references, each a public image URL or a local JPEG or PNG file. ${offline}`;
 		const range =
 			referenceRange.min === referenceRange.max
 				? `${referenceRange.max}`
-				: referenceRange.min
-					? `${referenceRange.min}–${referenceRange.max}`
-					: `up to ${referenceRange.max}`;
-		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. Other formats stay available for offline Review.`;
+				: `${referenceRange.min}–${referenceRange.max}`;
+		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. ${offline}`;
 	}
 	return null;
 });
