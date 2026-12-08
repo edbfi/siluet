@@ -9,7 +9,7 @@ import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
-import { largeGalleryStatement } from "../../../shared/image-studio/derived-review";
+import { seriesTypeStatement } from "../../../shared/image-studio/derived-review";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type { ImageQueueRow } from "../../../shared/media-catalog/queue-row";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -309,12 +309,13 @@ test("D2 acceptance: an 8K series quotes unknown, queues only with consent, save
 	expect(unused.quote).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 	expect(unused.requiresConsent).toBe(true);
 	expect(unused.wording.images).toEqual([
-		"A series of 4 PNG panels, in order. Gallery saves them as one set by position and refuses any other type.",
+		"A series of 4 panels, in order. Gallery saves them as one set by position.",
 		"Expected size of each image: 8192 × 8192.",
 		"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 1028 MiB for the set: 4 × 257 MiB. Save may retry a failed download.",
 		"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 	]);
-	expect(unused.wording.gallery).toBe(largeGalleryStatement);
+	// One expected-type statement: PNG only, with the 8K profile's PNG limit, never JPEG or WebP.
+	expect(unused.wording.gallery).toBe(seriesTypeStatement);
 	expect(unused.wording.priceNotes).toEqual([
 		"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
 		"The estimate assumes all 4 panels are delivered.",

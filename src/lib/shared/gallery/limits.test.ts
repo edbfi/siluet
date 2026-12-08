@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import pageReviews from "../../../../scripts/media-catalog/sources/page-reviews.json";
-import { galleryStatement, largeGalleryStatement } from "../image-studio/derived-review";
+import {
+	galleryStatement,
+	largeGalleryStatement,
+	seriesTypeStatement,
+} from "../image-studio/derived-review";
 import {
 	type GalleryProfile,
 	galleryImageLimits,
@@ -27,6 +31,11 @@ test("on the 8K profile, Review states PNG's and JPEG's and WebP's limits in who
 	expect(Math.floor(largeProfile.pixels / 1_000_000)).toBe(20);
 	expect(largeGalleryStatement).toBe(
 		"Gallery saves PNG images up to 67 megapixels and JPEG and WebP images up to 20 megapixels. A completed billable image over its limit stays with the provider.",
+	);
+	// The Kling series saves PNG only (`kling-4-0-image.md:58`), so its one statement names PNG's
+	// limit alone.
+	expect(seriesTypeStatement).toBe(
+		"PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to 67 megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.",
 	);
 });
 

@@ -85,8 +85,14 @@ const formatStatement = (profile: StatedPixels) =>
 	`Gallery saves PNG images up to ${megapixels(profile.pngPixels)} megapixels and JPEG and WebP images up to ${megapixels(profile.pixels)} megapixels. A completed billable image over its limit stays with the provider.`;
 /** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
 export const largeGalleryStatement = formatStatement(largeStatedPixels);
+/**
+ * The Kling series' one expected-type statement: it saves PNG only (`kling-4-0-image.md:58`: "Images
+ * are returned in `files` as PNG"), so it names PNG's limit on the 8K profile alone (S9).
+ */
+export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to ${megapixels(largeStatedPixels.pngPixels)} megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.`;
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: ReviewedRow) => {
+	if (isKlingSet(row.key)) return seriesTypeStatement;
 	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
@@ -484,9 +490,9 @@ function setLines(
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
-		// `kling-4-0-image.md:58`: "An image series is returned in order."
+		// `kling-4-0-image.md:58`: "An image series is returned in order." Its type is stated once.
 		isKlingSet(row.key)
-			? `A series of ${n} PNG panels, in order. Gallery saves them as one set by position and refuses any other type.`
+			? `A series of ${n} panels, in order. Gallery saves them as one set by position.`
 			: `${n} independent images, in delivery order. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider),
 		`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { Tabs } from "@ark-ui/svelte/tabs";
 import { onDestroy, tick } from "svelte";
-import { klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
+import { isKlingSet, klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
 import {
 	type DerivedDraft,
 	referenceFileByteLimit,
@@ -153,6 +153,8 @@ const maxAttempts = $derived(maximumReviewAttempts(batch));
 const selectedProvider = $derived(review?.pricing.provider ?? provider);
 const providerName = $derived(selectedProvider && providerNames[selectedProvider]);
 const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
+// The Kling series saves PNG only, so its bound Gallery line is its one expected-type statement.
+const pngSeries = $derived(!!entry && isKlingSet(entry.key));
 type FileReference = { kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
 type QueueInput = {
 	operationKey: ReleasedImageOperation["key"] | QueueKey;
@@ -907,11 +909,7 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Operation</dt>
 					<dd class={styles.detail}>
-						{entry?.key.operation === "sequential-image-set"
-							? "Image series"
-							: isEdit
-								? "Reference-guided image edit"
-								: "Text to image"}
+						{pngSeries ? "Image series" : isEdit ? "Reference-guided image edit" : "Text to image"}
 					</dd>
 				</div>
 				<div class={styles.fact}>
@@ -970,17 +968,21 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Expected type</dt>
 					<dd class={styles.detail} data-studio-expected-type>
-						{#if review?.expected}
-							<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
-						{:else if review}
-							<p>The provider's choice. This model has no output format option.</p>
+						{#if pngSeries && wording}
+							<p data-studio-gallery>{wording.gallery}</p>
 						{:else}
-							<p>Complete the request to see the expected type.</p>
+							{#if review?.expected}
+								<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
+							{:else if review}
+								<p>The provider's choice. This model has no output format option.</p>
+							{:else}
+								<p>Complete the request to see the expected type.</p>
+							{/if}
+							<p class={styles.note}>
+								Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type
+								stays in Jobs.
+							</p>
 						{/if}
-						<p class={styles.note}>
-							Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type stays
-							in Jobs.
-						</p>
 						{#if wording}
 							{#each wording.defaults ?? [] as line (line)}
 								<p class={styles.note} data-studio-default>{line}</p>
@@ -988,7 +990,9 @@ $effect(() => {
 							{#each wording.images ?? [] as line (line)}
 								<p class={styles.note} data-studio-images>{line}</p>
 							{/each}
-							<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
+							{#if !pngSeries}
+								<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
+							{/if}
 						{/if}
 					</dd>
 				</div>
@@ -1019,7 +1023,7 @@ $effect(() => {
 						{/if}
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
-							{#if entry?.key.operation === "sequential-image-set" && "images" in quote}
+							{#if pngSeries && "images" in quote}
 								<p>
 									Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
 									{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
