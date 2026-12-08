@@ -2146,7 +2146,7 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	// S2's, S4's and S5's Images each leave six count items (pending −18), S3's two Kling 4.0
 	// items (pending −2), S6's three Kling O items (pending −3) and S7's four Wan 2.7 items
-	// (pending −4). Vendor frame bounds then move twelve text keys off the frame question
+	// (pending −4). Vendor frame bounds then move eleven text keys off the frame question
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
 	// (pending −8).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
