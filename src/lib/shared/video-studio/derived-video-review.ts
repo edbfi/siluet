@@ -208,7 +208,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} This model was not tested individually.`
 			: `${row.key.model} is the verified ToAPIs representative for text-to-video with seconds, a ratio in size and a fixed 720p. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
-		...(row.countNote && { output: unstatedCountDisclosure }),
+		...(row.countNote !== undefined && { output: unstatedCountDisclosure }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};

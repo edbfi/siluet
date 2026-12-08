@@ -733,7 +733,7 @@ Each is an evidence question until the named source answers it. G2a re-derives o
 | ToAPIs | Shared page does not resolve compatible resolutions or reference modes for every official variant. Person-generation safety setting is distinct from D4. | `Veo3.1-fast-official`, `Veo3.1-lite-official`, `Veo3.1-quality-official` |
 | ToAPIs | Shared response section says model always MiniMax-H3 despite exact request variant IDs. Preserve submitted model independently. Max with disable_nsfw=true also disables prompt expansion. | `MiniMax-H3`, `MiniMax-H3-Highspeed`, `MiniMax-H3-Lite`, `MiniMax-H3-Max` |
 | ToAPIs | Standard and draft-stage parameters document D4; acceptance or effect of disable_nsfw on the final draft_task_id request is unknown. | `seedance-2-5` |
-| ToAPIs | The current generation page enumerates only sora-2-vvip. Confirm ongoing access and which variants can create or use a persona. | `sora-2`, `sora-2-pro` |
+| ToAPIs | The current generation page documents sora-2, sora-2-pro and sora-2-official (lines 11–12 and 41–44, read 2026-12-08) and retires legacy sora-2-vvip. None is in the public catalog. Confirm ongoing access and which variants can create or use a persona. | `sora-2`, `sora-2-pro` |
 | ToAPIs | Web marketplace description mentions editing but the model-specific contract excludes video input. | `gemini-omni-1.2-flash-preview` |
 
 ## Documented WebP and GIF image inputs

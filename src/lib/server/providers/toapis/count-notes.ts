@@ -38,19 +38,19 @@ export const countNotes: readonly CountNote[] = [
 ];
 
 export const countNoteBlocker =
-	"Queue waits for a review: ToAPIs does not state how many clips this model returns, and Siluet's one-output note was read against an earlier version of its pages.";
+	"Queue waits for a review: ToAPIs does not state how many clips this model returns, and Siluet has no one-output note for this model's current pages.";
 
 /**
- * Why a row bound to a count note cannot queue, or null. The note must bind the row's page digest
- * and the status guide digest Siluet watches now; otherwise the row is Review-only for its count.
+ * Why a row that needs a count note cannot queue, or null. The note must exist and bind the row's
+ * page digest and the status guide digest Siluet watches now; otherwise the row is Review-only.
  */
 export function countNoteProblem(
 	row: Pick<QueueRow, "page" | "countNote">,
 	statusGuide: string = videoStatusGuide.sha256,
 ) {
 	const note = row.countNote;
-	if (!note) return null;
-	return note.page === row.page?.sha256 && note.statusGuide === statusGuide
+	if (note === undefined) return null;
+	return note && note.page === row.page?.sha256 && note.statusGuide === statusGuide
 		? null
 		: countNoteBlocker;
 }

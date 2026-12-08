@@ -563,12 +563,12 @@ test.each([
 	},
 );
 
-test("a count note bound to a stale digest leaves the row Review-only", async () => {
+test("a count note bound to a stale digest, or dropped at a re-pin, leaves the row Review-only", async () => {
 	const stale = (statusGuide: string) => ({
 		...derivedVideoRows,
 		row: (queueKey: Parameters<typeof derivedVideoRows.row>[0]) => {
 			const row = derivedVideoRows.row(queueKey);
-			return row?.countNote && { ...row, countNote: { ...row.countNote, statusGuide } };
+			return row?.countNote ? { ...row, countNote: { ...row.countNote, statusGuide } } : row;
 		},
 	});
 	for (const draft of [extRequest, flashRequest]) {
@@ -589,7 +589,14 @@ test("a count note bound to a stale digest leaves the row Review-only", async ()
 		row: () =>
 			({ ...row, page: { ...row.page, accessed: "2027-01-01", sha256: "0".repeat(64) } }) as never,
 	});
-	const { reviewed } = await review(runtime, extRequest);
-	expect(reviewed.blockers).toEqual([countNoteBlocker]);
+	const older = await review(runtime, extRequest);
+	expect(older.reviewed.blockers).toEqual([countNoteBlocker]);
+	await runtime.close();
+	// A re-pin that drops the note holds the row too, and Review keeps the count disclosure.
+	runtime = await open({ ...derivedVideoRows, row: () => ({ ...row, countNote: null }) as never });
+	const dropped = await review(runtime, extRequest);
+	expect(dropped.reviewed.blockers).toEqual([countNoteBlocker]);
+	expect(dropped.reviewed.wording.output).toBe(unstatedCountDisclosure);
+	expect(await runtime.queue.submit("owner", dropped.click)).toMatchObject({ error: "stale" });
 	expect(requests).toEqual([]);
 });

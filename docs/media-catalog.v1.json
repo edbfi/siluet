@@ -3911,7 +3911,7 @@
 					"operations": [],
 					"contract": "unresolved",
 					"sources": ["earlierGuide"],
-					"variant": "These exact names appeared in an indexed older guide result, but were absent in directly fetched guide index and marketplace/pricing artifacts. Tested conventional detail slugs return a guide-not-found page. Current API docs use different exact IDs."
+					"variant": "These exact names appeared in an indexed older guide result, but were absent in directly fetched guide index and marketplace/pricing artifacts. Tested conventional detail slugs return a guide-not-found page. The ToAPIs Sora 2 generation page documents sora-2-official (lines 11 and 44, read 2026-12-08), but the public catalog does not list it, so it stays unresolved."
 				},
 				{
 					"ids": ["sora-2-vvip"],

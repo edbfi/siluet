@@ -9,7 +9,7 @@ import {
 } from "../../../shared/video-studio/derived-video";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { labelFrame } from "../../../shared/video-studio/frames";
-import { countNoteBlocker, countNoteProblem, countNotes } from "./count-notes";
+import { countNoteProblem } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
 import { videoStatusGuide } from "./video-status-guide";
@@ -300,19 +300,5 @@ describe("the G11a admission review's three text rows", () => {
 				frame ? frame.width * frame.height : 0;
 			expect(frames.toSorted((a, b) => area(b) - area(a))[0]).toEqual(largest);
 		}
-	});
-
-	test("a count note stales when either bound digest moves", () => {
-		const row = text("seedance-2-ext");
-		if (!row?.countNote) throw new Error("Missing note.");
-		expect(countNoteProblem(row, "0".repeat(64))).toBe(countNoteBlocker);
-		expect(
-			countNoteProblem({ ...row, page: { accessed: "2027-01-01", sha256: "1".repeat(64) } }),
-		).toBe(countNoteBlocker);
-		expect(countNotes.map(({ model }) => model)).toEqual([
-			"seedance-2-5-flash",
-			"seedance-2-ext",
-			"seedance-2.5-ext",
-		]);
 	});
 });

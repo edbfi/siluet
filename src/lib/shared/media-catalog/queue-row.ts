@@ -254,9 +254,10 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly count: number | null;
 	/**
 	 * A ToAPIs video page silent on its output count: the page and status guide digests its
-	 * reviewed one-output note binds (G11a decision 1). A stale note leaves the row Review-only.
+	 * reviewed one-output note binds (G11a decision 1), or null where the note was dropped. A stale
+	 * or dropped note leaves the row Review-only.
 	 */
-	readonly countNote?: { readonly page: string; readonly statusGuide: string };
+	readonly countNote?: { readonly page: string; readonly statusGuide: string } | null;
 	readonly fields: readonly QueueField[];
 	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
 	readonly fixed?: Readonly<Record<string, Json>>;

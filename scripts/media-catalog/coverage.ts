@@ -1171,11 +1171,13 @@ export function coverage({
 	const untested = new Map<string, TagItem>();
 	const keys = expandKeys();
 	const aliases = operationAliases(keys, klingEvidence);
-	for (const key of keys) {
+	for (const expanded of keys) {
 		const row =
-			key.provider === "toapis"
-				? derived.get(`toapis ${key.model} ${key.operation}`)
-				: derived.get(`poyo ${key.model}`);
+			expanded.provider === "toapis"
+				? derived.get(`toapis ${expanded.model} ${expanded.operation}`)
+				: derived.get(`poyo ${expanded.model}`);
+		// A verified ToAPIs key whose count note is stale is Review-only until a review rebinds it.
+		const key = row?.countHeld ? { ...expanded, verified: false } : expanded;
 		const slice = assignment(key, row?.d4.d4);
 		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
 		const verdict =

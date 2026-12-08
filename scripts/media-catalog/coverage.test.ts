@@ -3307,7 +3307,7 @@ describe("G11a admission review", () => {
 			toapis: [...toapisRows(), ...toapisVideoCoverageRows(stale)],
 			contract: contractOptions(rows, toapisVideoOptionsAt(stale)),
 		});
-		for (const model of ["seedance-2-5-flash", "seedance-2.5-ext"]) {
+		for (const model of ["seedance-2-5-flash", "seedance-2-ext", "seedance-2.5-ext"]) {
 			const item = staleResult.items.find(
 				(candidate) =>
 					candidate.model === model && candidate.operation === "text-to-video" && !candidate.option,
@@ -3316,7 +3316,16 @@ describe("G11a admission review", () => {
 			expect(item?.reason).toContain("Queue waits for a review");
 		}
 		// 2.5 flash's C and D leave with it, so A gains three keys less its C and D.
-		// The verified representative keeps its state; Review holds it at runtime (the D2 suite).
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 2);
+		expect(
+			staleResult.tag
+				.filter(
+					({ key }) =>
+						key?.provider === "toapis" &&
+						key.operation === "text-to-video" &&
+						["seedance-2-5-flash", "seedance-2-ext", "seedance-2.5-ext"].includes(key.model),
+				)
+				.map(({ kind }) => kind),
+		).toEqual(["A", "A", "A"]);
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 3);
 	});
 });

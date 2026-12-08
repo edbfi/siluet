@@ -76,7 +76,8 @@ const admitted = (
 		...(contract.accountRegion && { accountRegion: true as const }),
 		save: { ...save, basis: "provider" as const },
 		count: null,
-		...(note && { countNote: { page: note.page, statusGuide: note.statusGuide } }),
+		// The page states no count: without its reviewed note the row is held for count.
+		countNote: note ? { page: note.page, statusGuide: note.statusGuide } : null,
 		fixed: contract.fixed,
 		d4: contract.d4,
 		formats: ["mp4"],

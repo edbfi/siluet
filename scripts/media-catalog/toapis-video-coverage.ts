@@ -218,6 +218,7 @@ export function toapisVideoCoverageRows(
 			return {
 				...coverageRow(row),
 				pending: stale ? [`G11a: ${stale}`] : [],
+				...(stale && { countHeld: true as const }),
 				options: [...admitted],
 			};
 		const text = row.key.operation === "text-to-video";
