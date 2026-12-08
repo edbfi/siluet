@@ -34,13 +34,23 @@ const tables = [
 	"per-request-reference-table",
 ];
 
+/** A binding of the count alone, which only the shipped per-image tier carries (Flux 3 Klein). */
+const countOnly = (price: ReadQueueRow["price"]) =>
+	price !== undefined &&
+	price.count !== undefined &&
+	price.dims.length === 0 &&
+	Object.keys(price).length === 2;
+
 /**
- * Whether the collector prices this row: its rate, with a binding exactly when it is a table, a
- * reserve exactly on a maximum table and counted references exactly on a reference table.
+ * Whether the collector prices this row: its rate, with a binding exactly when it is a table (or a
+ * count-only one on the per-image tier), a reserve exactly on a maximum table and counted
+ * references exactly on a reference table.
  */
 function collected(row: Omit<ReadQueueRow, "contract">) {
 	const rate = row.rateKey === null ? undefined : rates[row.rateKey];
 	if (!rate || rate.kind === "unavailable") return false;
+	// The per-image tier takes no other binding.
+	if (countOnly(row.price)) return rate.kind === "per-image-by-resolution";
 	const { price } = row;
 	return (
 		tables.includes(rate.kind) === (price !== undefined) &&

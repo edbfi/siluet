@@ -305,7 +305,7 @@ export function derivedWording(
 }
 
 /** The six presets' pixels, the same in both Ideogram 4.6 guides' "## Size" sections. */
-const ideogramPresets = {
+const ideogramPresets: Readonly<Record<string, string>> = {
 	"1:1": "512 × 512",
 	"1:1 HD": "1024 × 1024",
 	"4:3": "1024 × 768",
@@ -314,32 +314,71 @@ const ideogramPresets = {
 	"9:16": "576 × 1024",
 };
 
+type Options = Readonly<Record<string, unknown>>;
+/** A value named without its pixels, where the documentation states none. */
+const unstated = (name: string, provider: string) =>
+	`${name}. ${provider} does not document its pixels`;
+
+/** A `size` value from a table of documented sizes; an omitted size is `auto`. */
+const sizeTable =
+	(table: Readonly<Record<string, string>>) => (options: Options, provider: string) => {
+		const size = String(options.size ?? "auto");
+		return table[size] ?? unstated(size, provider);
+	};
+
+const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "4K": 4096 };
 /**
- * Each image's documented size by `size` value, apart from the tier it bills at, from the guides
- * pinned in `ideogram-set.fixture.ts`. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model
- * picks a size of about 2K", then each preset's pixels. `ideogram-v4-6-edit.md:58–61`: "`auto`
- * (default) keeps the source geometry", and the same presets for regular edits without a mask.
+ * `flux-3-klein.md:51` (both modes, pinned in `per-image-sets.fixture.ts`): "For an aspect ratio,
+ * `resolution` sets the long edge to 1024, 2048, or 4096 pixels. The short edge follows the
+ * requested ratio and is rounded to the nearest multiple of 16." The resolution defaults to 1K.
  */
-const documentedSizes: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-	"ideogram-v4.6": { auto: "about 2K, which the model picks at auto", ...ideogramPresets },
-	"ideogram-v4.6-edit": {
+function kleinSize(options: Options, provider: string) {
+	const size = String(options.size ?? "1:1");
+	const edge = kleinEdges[String(options.resolution ?? "1K")];
+	const ratio = /^(\d+):(\d+)$/.exec(size);
+	if (!edge || !ratio) return unstated(size, provider);
+	const [across, down] = [Number(ratio[1]), Number(ratio[2])];
+	const short = (part: number, whole: number) => Math.round((edge * part) / whole / 16) * 16;
+	return across >= down ? `${edge} × ${short(down, across)}` : `${short(across, down)} × ${edge}`;
+}
+
+/**
+ * Each image's documented size, apart from the tier it bills at, from the guides pinned beside
+ * each row's set fixtures. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model picks a size of
+ * about 2K", then each preset's pixels; `ideogram-v4-6-edit.md:58–61`: "`auto` (default) keeps the
+ * source geometry", and the same presets. `ideogram-v4-5.md:41–45` lists exact sizes but no
+ * preset's pixels; the edit's `auto` "preserves the source size". `grok-imagine-image-2-0.md`
+ * names a ratio and a tier, never pixels.
+ */
+const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
+	"ideogram-v4.6": sizeTable({
+		auto: "about 2K, which the model picks at auto",
+		...ideogramPresets,
+	}),
+	"ideogram-v4.6-edit": sizeTable({
 		auto: "the source image's geometry, which Poyo.ai keeps at auto",
 		...ideogramPresets,
-	},
+	}),
+	"ideogram-v4.5": sizeTable({}),
+	"ideogram-v4.5-edit": sizeTable({
+		auto: "the source image's size, which Poyo.ai keeps at auto",
+	}),
+	"flux-3-klein": kleinSize,
+	"flux-3-klein-edit": kleinSize,
+	"grok-imagine-image-2.0": (options, provider) =>
+		unstated(
+			`${String(options.aspect_ratio ?? "1:1")} at the ${String(options.resolution ?? "1K")} tier`,
+			provider,
+		),
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */
-function sizeLine(row: ReviewedRow, options: Readonly<Record<string, unknown>>, provider: string) {
+function sizeLine(row: ReviewedRow, options: Options, provider: string) {
 	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
 	if (!documented) return `${provider} does not document each image's size.`;
-	// Both schemas default an omitted size to auto.
-	const size = String(options.size ?? "auto");
-	const custom = canonicalSize(size);
+	const custom = canonicalSize(options.size);
 	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
-	const stated = documented[size];
-	return stated
-		? `Expected size of each image: ${stated}.`
-		: `Expected size of each image: ${size}. ${provider} does not document its pixels.`;
+	return `Expected size of each image: ${documented(options, provider)}.`;
 }
 
 /**

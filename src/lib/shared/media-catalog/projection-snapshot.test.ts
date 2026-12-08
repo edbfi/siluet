@@ -34,12 +34,14 @@ test("the video composer rows keep today's values and property order", () => {
 
 test("the image queue rows keep today's values and property order", () => {
 	// `JSON.stringify(row.key)` is what the server stores in `image_job.contract`. Re-pinned on
-	// purpose for Ideogram 4.6's Images field and its two count bindings (`d02ebc16…` before).
+	// purpose for Ideogram 4.6's Images field and its two count bindings (`d02ebc16…` before), and
+	// again for S2's six Images fields and count bindings (`564ee45b…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"564ee45b54cdce907c153dfee8909904c5145b275dfa0de5a8fa512af5d053dc",
+		"ea9f6333247451dd9abc5302e818ba6e515e2f3a84c38a97ce369251d892f268",
 	);
-	expect(order(queueRows)).toBe("fa8bcaa97d3cb392561a14e5d5d01f810f349496f5ac0521c3ea88314692228a");
+	// S2 adds a price binding to the two Flux 3 Klein rows, so their property order changes too.
+	expect(order(queueRows)).toBe("1b38fc53cb8de61af3442bab615cc0945d3ced412fa2fe13545447d48a5c8aa9");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

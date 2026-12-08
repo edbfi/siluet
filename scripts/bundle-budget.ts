@@ -191,13 +191,17 @@ import type { Plugin } from "vite";
  * transfer bound) measured 709,163 bytes, 1,493 under it; Review reads every byte, so the budget
  * rose to 695 KiB. Round 2 (each preset's documented pixels in Review, a typed comma as the
  * Images decimal point, the model's own Images maximum in the estimate) measured 710,207 bytes,
- * 1,473 under it; the browser reads all of it, so the budget rose to 696 KiB.
+ * 1,473 under it; the browser reads all of it, so the budget rose to 696 KiB. S2's Images on six
+ * more rows (their fields and count bindings in `poyo-queue.json`, Flux 3 Klein's documented
+ * sizes, the count-only binding in the estimate and Review's reference charge beside N images)
+ * measured 712,012 bytes, 692 under it. The composer, the offline quote and Review read every
+ * byte, so the budget rose to 698 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 696 * 1024;
+export const clientBudgetBytes = 698 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

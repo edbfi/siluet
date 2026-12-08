@@ -38,12 +38,13 @@ const queued = [
 test("the image projection and its contract digests are byte-identical", () => {
 	// The client trim wrote the file in the compact format, so its bytes changed on purpose; its
 	// rows with the Kling series hash to `d02ebc16…` (projection-snapshot.test.ts). Ideogram 4.6's
-	// Images field and count bindings then changed both on purpose: `564ee45b…`.
+	// Images field and count bindings then changed both on purpose: `564ee45b…`. S2's six Images
+	// fields and count bindings changed them again: `ea9f6333…`.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"3bb97a2f063661e051af2a2abe334106cec9bc9108470e09f4810b618ff52a34",
+		"139f67dc10dfc9810310e63253c39a699026b99971061aa192dc1ddafcf120c8",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"a926284f1f5e40c09c03daf887ea22cb8149952b0616127c2bf2d12f415ca74b",
+		"27dc6629e2010e47e66e8f91cf7714f70a682a691cb0cc60c63340ace15f8ee5",
 	);
 });
 

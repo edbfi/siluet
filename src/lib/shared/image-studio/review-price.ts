@@ -3,6 +3,7 @@ import {
 	estimatePrice,
 	type PriceEstimate,
 	type PriceInput,
+	type QuotedImages,
 	type ToapisReferenceImages,
 } from "../pricing/estimate";
 import { parsePricingInstant } from "../pricing/feed";
@@ -64,6 +65,18 @@ export function quotedCredits(
 ) {
 	const credits = `${quote.perRequest} ${providerName} credits`;
 	return quote.status === "maximum" ? `At most ${credits}` : credits;
+}
+
+/**
+ * Review's line for a quote of N images: each image's credits, plus the references a per-reference
+ * charge counts once, so the line sums to the quote's total.
+ */
+export function quotedImagesLine(images: QuotedImages, providerName: string) {
+	const line = `${images.count} images × ${images.each} ${providerName} credits`;
+	const { references } = images;
+	if (!references) return line;
+	const noun = references.count === 1 ? "reference" : "references";
+	return `${line} + ${references.count} ${noun} × ${references.each} ${providerName} credits`;
 }
 
 /**

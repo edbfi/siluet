@@ -35,6 +35,7 @@ import {
 	estimateReviewPrice,
 	maximumReviewAttempts,
 	quotedCredits,
+	quotedImagesLine,
 	reviewBatchCounts,
 	reviewPriceExpiry,
 	reviewPriceReason,
@@ -1005,7 +1006,7 @@ $effect(() => {
 						{/if}
 						{#if quote && quote.status !== "unknown" && "images" in quote && quote.images}
 							<p data-studio-images-price>
-								{quote.images.count} images × {quote.images.each} {providerName} credits
+								{quotedImagesLine(quote.images, providerName ?? "Poyo.ai")}
 							</p>
 						{/if}
 						{#if quote?.status === "known"}

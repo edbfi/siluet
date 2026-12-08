@@ -15,7 +15,7 @@ import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
 import { miniVideoReferenceLimits } from "../media-catalog/toapis-video-rows";
 import { type FrameRole, readFrames } from "../video-studio/keyframes";
 import { creditUnits, formatCredits } from "./decimal";
-import type { PriceEstimate } from "./estimate";
+import type { PriceEstimate, QuotedImages } from "./estimate";
 import { isPricingClock, isPricingRecord, parsePricingInstant } from "./feed";
 import type { PricingFeeds } from "./feeds";
 import {
@@ -77,8 +77,16 @@ function tableCredits(table: PriceTable, keys: readonly unknown[]) {
 	return typeof node === "string" ? node : undefined;
 }
 
-/** A request's credits, whether they are a maximum, and with more than one image, each one's. */
-type Credits = { readonly credits: bigint; readonly maximum: boolean; readonly each?: bigint };
+/**
+ * A request's credits, whether they are a maximum, each image's credits, and the references a
+ * per-reference charge counts with each one's credits.
+ */
+type Credits = {
+	readonly credits: bigint;
+	readonly maximum: boolean;
+	readonly each?: bigint;
+	readonly references?: { readonly count: number; readonly each: bigint };
+};
 
 /**
  * The table key each bound dimension reads: a sent value, or the tier its size field bills at.
@@ -150,18 +158,22 @@ function requestCredits(
 		const each = creditUnits(cellCredits);
 		let credits = each * BigInt(count);
 		const maximum = resolved.maximum || table.kind === "per-request-maximum-table";
+		let references: Credits["references"];
 		if (table.kind === "per-request-reference-table") {
-			const references = referenceCount(price.references ?? [], input);
-			if (references === undefined) return "unsupported-input";
-			credits += BigInt(references) * creditUnits(table.perReference);
+			const counted = referenceCount(price.references ?? [], input);
+			if (counted === undefined) return "unsupported-input";
+			references = { count: counted, each: creditUnits(table.perReference) };
+			credits += BigInt(counted) * references.each;
 		}
-		if (!price.seconds) return { credits, maximum, each };
+		if (!price.seconds) return { credits, maximum, each, ...(references && { references }) };
 		const seconds = input[price.seconds];
 		if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0)
 			return "unsupported-input";
 		return { credits: credits * BigInt(seconds), maximum };
 	}
-	if (row.price) return "rate-unavailable";
+	// A shipped kind takes no binding, but the per-image tier's count (`flux-3-klein`).
+	if (row.price && !(rate.kind === "per-image-by-resolution" && countOnly(row.price)))
+		return "rate-unavailable";
 	if (isFixedRate(rate)) return { credits: creditUnits(rate.credits), maximum: false };
 	if (isTierRate(rate)) {
 		// A per-image tier charges each requested image.
@@ -172,6 +184,14 @@ function requestCredits(
 	}
 	return "rate-unavailable";
 }
+
+/** A binding of the count alone: no dimension, reference, seconds or reserve. */
+const countOnly = (price: QueuePrice) =>
+	price.count !== undefined &&
+	price.dims.length === 0 &&
+	price.references === undefined &&
+	price.seconds === undefined &&
+	price.maximum === undefined;
 
 /**
  * The images a request asks for: its `n`, or 1 without one; null for anything but a whole number
@@ -382,6 +402,15 @@ export function estimateCatalogPrice(
 		expiresAt: new Date(expiresAt).toISOString(),
 		...(count > 1 &&
 			!kling &&
-			priced.each !== undefined && { images: { count, each: formatCredits(priced.each) } }),
+			priced.each !== undefined && { images: quotedImages(count, priced.each, priced) }),
 	};
+}
+
+/** Review's line for N images: each image's credits, and each counted reference's once. */
+function quotedImages(count: number, perImage: bigint, priced: Credits): QuotedImages {
+	const each = formatCredits(perImage);
+	const { references } = priced;
+	return references?.count
+		? { count, each, references: { count: references.count, each: formatCredits(references.each) } }
+		: { count, each };
 }

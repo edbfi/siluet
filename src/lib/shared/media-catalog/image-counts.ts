@@ -1,7 +1,7 @@
 // The image operations whose `n` the composer offers as Images (multi-output image sets spec,
 // "Request and composer"). Images = 1 keeps the single-image Save contract; 2 and above save as
 // an ordered set of independent images in delivery order. The page evidence for each entry sits
-// with its fixtures (`providers/poyo/ideogram-set.fixture.ts`).
+// with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
 type CountKey = Extract<QueueKey<"text-to-image" | "reference-image-edit">, { provider: "poyo" }>;
@@ -15,6 +15,37 @@ export type ImageCount = {
 const route = "POST /api/generate/submit";
 
 export const imageCounts: readonly ImageCount[] = [
+	// `flux-3-klein.md:23, 45` (both modes): `n` is 1 through 4.
+	{ key: { provider: "poyo", model: "flux-3-klein", route, operation: "text-to-image" }, max: 4 },
+	{
+		key: { provider: "poyo", model: "flux-3-klein-edit", route, operation: "reference-image-edit" },
+		max: 4,
+	},
+	// `grok-imagine-image-2-0.md:18, 148–153`: one model ID for both, `n` is 1–4.
+	{
+		key: { provider: "poyo", model: "grok-imagine-image-2.0", route, operation: "text-to-image" },
+		max: 4,
+	},
+	{
+		key: {
+			provider: "poyo",
+			model: "grok-imagine-image-2.0",
+			route,
+			operation: "reference-image-edit",
+		},
+		max: 4,
+	},
+	// `ideogram-v4-5.md:29, 420–426`: `n` is 1–8 on both models.
+	{ key: { provider: "poyo", model: "ideogram-v4.5", route, operation: "text-to-image" }, max: 8 },
+	{
+		key: {
+			provider: "poyo",
+			model: "ideogram-v4.5-edit",
+			route,
+			operation: "reference-image-edit",
+		},
+		max: 8,
+	},
 	// `ideogram-v4-6.md:37` and `ideogram-v4-6-edit.md:52`: `n` is 1–8.
 	{ key: { provider: "poyo", model: "ideogram-v4.6", route, operation: "text-to-image" }, max: 8 },
 	{
