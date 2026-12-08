@@ -43,7 +43,7 @@ export type FrameBound = {
 	readonly area: number;
 	/** The ratios the bound covers, on a row with a ratio field; absent, every ratio. */
 	readonly ratios?: readonly string[];
-	readonly source: StatedSource;
+	readonly sources: readonly StatedSource[];
 };
 
 /** A row whose text mode reads `auto` as 16:9, in the row's own words. */
@@ -654,6 +654,12 @@ const poyoDocs = (slug: string, sha256: string, quote: string): StatedSource => 
 	quote,
 	sha256,
 });
+const runway = (quote: string): StatedSource => ({
+	url: "https://docs.dev.runwayml.com/api.md",
+	accessedAt: "2026-12-08",
+	quote,
+	sha256: "07778eb7fb75b0fd8e8a93ea91765eace51cb0a4ffc38611b95043faf1f96a28",
+});
 /** A tier's label reading as a bound: its 16:9 frame's long edge and area. */
 const labelBound = (tier: "720p" | "1080p" | "4k") =>
 	({
@@ -661,16 +667,27 @@ const labelBound = (tier: "720p" | "1080p" | "4k") =>
 		"1080p": { edge: 1920, area: 1920 * 1080 },
 		"4k": { edge: 3840, area: 3840 * 2160 },
 	})[tier];
-const klingTiers =
-	"| `settings.resolution` | string | No | `720p` | `720p`, `1080p` | The resolution of the generated video |";
+/** Kling's three text ratios, as each Kling bound's sources document them. */
+const klingRatios = ["16:9", "9:16", "1:1"];
+const klingTiers = [
+	"| `settings.resolution` | string | No | `720p` | `720p`, `1080p` | The resolution of the generated video |",
+	"| `settings.aspect_ratio` | string | No | `16:9` | `16:9`, `9:16`, `1:1` | The aspect ratio (width:height) of the generated video frames |",
+].join("\n");
 const kling30 = (quote: string) =>
 	poyoDocs("kling-3-0", "3f508f00df624226fe8688772dfeb4f6a7f5350f973106761a230571250a74c2", quote);
-const kling30Turbo: StatedSource = {
+const kling30Ratios = kling30(
+	"**Aspect Ratios**: 1:1 (square), 16:9 (landscape), and 9:16 (portrait)",
+);
+const kling30Turbo = (quote: string): StatedSource => ({
 	url: "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
 	accessedAt: "2026-12-08",
-	quote: "Standard (720p) and Pro (1080p) models available.",
+	quote,
 	sha256: "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe",
-};
+});
+const kling30TurboSources = [
+	kling30Turbo("Standard (720p) and Pro (1080p) models available."),
+	kling30Turbo('- Options: `"16:9"`, `"9:16"`, `"1:1"`'),
+];
 
 /**
  * Bounds for text rows without a ratio or tier field, each from the vendor's or Poyo.ai's own
@@ -679,39 +696,56 @@ const kling30Turbo: StatedSource = {
  * so their bodies' hashes do not reproduce.
  */
 export const frameBounds: readonly FrameBound[] = [
-	// Gen-4.5's text mode returns 1280×720 or 720×1280. Runway states no text size for the 4:3, 3:4,
-	// 1:1 and 21:9 Poyo.ai also offers, so those cells stay held.
+	// Runway's text entry for gen4.5 states 1280×720 and 720×1280 alone. Poyo.ai's six ratios match
+	// Runway's image_to_video gen4.5 set instead, so Poyo.ai's text route is not a confirmed match
+	// for either entry; the bound covers only the two ratios both state, and the other four stay held.
 	{
 		model: "runway-gen-4.5",
 		tier: null,
 		ratios: ["16:9", "9:16"],
 		...labelBound("720p"),
-		source: {
-			url: "https://docs.dev.runwayml.com/api.md",
-			accessedAt: "2026-12-08",
-			quote:
+		sources: [
+			runway(
 				"`ratio` (string, required) - one of `1280:720`, `720:1280`. The resolution of the output video.",
-			sha256: "07778eb7fb75b0fd8e8a93ea91765eace51cb0a4ffc38611b95043faf1f96a28",
-		},
+			),
+		],
 	},
-	// The "Seedance-1.0-pro" billing examples: at 720p 1248×704, 1120×832, 960×960 and 1504×640; at
-	// 1080p 1920×1088 and 2176×928, both over the caps, with 1664×1248 and 1440×1440.
+	// The "Seedance-1.0-pro" billing examples' Long side × short side rows. At 720p the largest are
+	// 1504×640 by edge and area; at 1080p, 1920×1088 and 1664×1248 are over the area cap, 2176×928 over
+	// the edge cap, and 1440×1440 is at the caps.
 	...(
 		[
-			["720p", 1504, 1504 * 640],
-			["1080p", 2176, 1920 * 1088],
+			[
+				"720p",
+				1504,
+				1504 * 640,
+				["|720p |16:9 |1248×704 |", "||4:3 |1120×832 |", "||1:1 |960×960 |", "||21:9 |1504×640 |"],
+			],
+			[
+				"1080p",
+				2176,
+				1920 * 1088,
+				[
+					"|1080p |16:9 |1920×1088 |",
+					"||4:3 |1664×1248 |",
+					"||1:1 |1440×1440 |",
+					"||21:9 |2176×928 |",
+				],
+			],
 		] as const
 	).map(
-		([tier, edge, area]): FrameBound => ({
+		([tier, edge, area, rows]): FrameBound => ({
 			model: "seedance-1.0-pro",
 			tier,
 			edge,
 			area,
-			source: {
-				url: "https://docs.byteplus.com/en/docs/modelark/model-pricing#seedance-1-0-pro-price-examples",
-				accessedAt: "2026-12-08",
-				quote: "Long side × short side (px)",
-			},
+			sources: [
+				{
+					url: "https://docs.byteplus.com/en/docs/modelark/model-pricing#seedance-1-0-pro-price-examples",
+					accessedAt: "2026-12-08",
+					quote: rows.join("\n"),
+				},
+			],
 		}),
 	),
 	...(
@@ -730,62 +764,96 @@ export const frameBounds: readonly FrameBound[] = [
 			model: "wan2.6-text-to-video",
 			tier,
 			...labelBound(tier),
-			source: {
-				url: "https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
-				accessedAt: "2026-12-08",
-				quote,
-			},
+			sources: [
+				{
+					url: "https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
+					accessedAt: "2026-12-08",
+					quote,
+				},
+			],
 		}),
 	),
-	// Kling documents 720p and 1080p alone for 2.5 Turbo and 2.6, so 1080p bounds whichever tier
-	// Poyo.ai sends.
+	// Kling documents 720p and 1080p alone for 2.5 Turbo and 2.6, at three ratios, so 1080p bounds
+	// whichever tier Poyo.ai sends. 2.5 Turbo Pro's row offers no ratio value, so its one cell has no
+	// ratio to scope and Kling's ratio row bounds what it can return.
 	{
 		model: "kling-2.5-turbo-pro",
 		tier: null,
 		...labelBound("1080p"),
-		source: kling(
-			"2-5-turbo",
-			"cb088f55877ae208ae0ddf58693b37a04d51ecfd25d1c7e847e226afe3b90030",
-			klingTiers,
-		),
+		sources: [
+			kling(
+				"2-5-turbo",
+				"cb088f55877ae208ae0ddf58693b37a04d51ecfd25d1c7e847e226afe3b90030",
+				klingTiers,
+			),
+		],
 	},
 	{
 		model: "kling-2.6",
 		tier: null,
+		ratios: klingRatios,
 		...labelBound("1080p"),
-		source: kling(
-			"2-6",
-			"8aeae18590a4857268e5c8db96c4852bc3c99cba9b537d6d5527edd64017f16b",
-			klingTiers,
-		),
+		sources: [
+			kling("2-6", "8aeae18590a4857268e5c8db96c4852bc3c99cba9b537d6d5527edd64017f16b", klingTiers),
+		],
 	},
 	// Poyo.ai states each Kling 3.0 ID's tier. Its "2K" and "1K" are those tiers' approximate widths:
-	// Kling documents 720p, 1080p and 4K alone for 3.0, and Poyo.ai sends 4K through its own `/4K` ID.
-	// Kling O3's pro and standard state only a quality, so their text keys stay frame-held.
-	{ model: "kling-3.0-turbo/pro", tier: null, ...labelBound("1080p"), source: kling30Turbo },
-	{ model: "kling-3.0-turbo/standard", tier: null, ...labelBound("720p"), source: kling30Turbo },
+	// Kling documents 720p, 1080p and 4K alone for 3.0, Poyo.ai sends 4K through its own `/4K` ID,
+	// and Runway, which hosts the same pro and standard models, sizes their text output at 1080p and
+	// 720p, not DCI 2K. Kling O3's pro and standard state only a quality, so their text keys stay
+	// frame-held.
+	{
+		model: "kling-3.0-turbo/pro",
+		tier: null,
+		ratios: klingRatios,
+		...labelBound("1080p"),
+		sources: kling30TurboSources,
+	},
+	{
+		model: "kling-3.0-turbo/standard",
+		tier: null,
+		ratios: klingRatios,
+		...labelBound("720p"),
+		sources: kling30TurboSources,
+	},
 	{
 		model: "kling-3.0/pro",
 		tier: null,
+		ratios: klingRatios,
 		...labelBound("1080p"),
-		source: kling30("Full HD resolution (1080p/2K), sharper and more detailed output"),
+		sources: [
+			kling30("Full HD resolution (1080p/2K), sharper and more detailed output"),
+			kling30Ratios,
+			runway(
+				"`ratio` (string, required) - one of `1920:1080`, `1080:1920`, `1440:1440`. The resolution of the output video.",
+			),
+		],
 	},
 	{
 		model: "kling-3.0/standard",
 		tier: null,
+		ratios: klingRatios,
 		...labelBound("720p"),
-		source: kling30("HD resolution (\\~720p/1K)"),
+		sources: [
+			kling30("HD resolution (\\~720p/1K)"),
+			kling30Ratios,
+			runway(
+				"`ratio` (string, required) - one of `1280:720`, `720:1280`, `960:960`. The resolution of the output video.",
+			),
+		],
 	},
 	// Every reading of 4K is over the caps, so its label frame only holds the cell with the envelope.
 	{
 		model: "kling-3.0/4K",
 		tier: "4k",
 		...labelBound("4k"),
-		source: poyoDocs(
-			"kling-3-0-4k",
-			"a6da2f4ea9c68ae4745d721e546a6d65aea8c7d214c3c813b4d1e59832361dfb",
-			"Native 4K resolution output",
-		),
+		sources: [
+			poyoDocs(
+				"kling-3-0-4k",
+				"a6da2f4ea9c68ae4745d721e546a6d65aea8c7d214c3c813b4d1e59832361dfb",
+				"Native 4K resolution output",
+			),
+		],
 	},
 ];
 
@@ -849,7 +917,7 @@ export type CellVerdict =
 	| { readonly state: "unknown"; readonly question: 11; readonly reason: string };
 export type FrameBasis =
 	| { readonly kind: "stated"; readonly sources: readonly FrameSource[] }
-	| { readonly kind: "bound"; readonly source: StatedSource }
+	| { readonly kind: "bound"; readonly sources: readonly StatedSource[] }
 	| { readonly kind: "explicit" }
 	| { readonly kind: "label"; readonly note?: LabelNote }
 	/** An input-following frame operation's tier, offered within its stated shape (G8). */
@@ -1034,11 +1102,11 @@ export function cellVerdict(
 		if (!bound) return unknown(`${label}: no documented frame bound`);
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };
 		return bound.edge <= labelFrameLimits.edge && bound.area <= labelFrameLimits.area
-			? { state: "offered", frame, basis: { kind: "bound", source: bound.source } }
+			? { state: "offered", frame, basis: { kind: "bound", sources: bound.sources } }
 			: {
 					state: "envelope",
 					frame,
-					basis: { kind: "bound", source: bound.source },
+					basis: { kind: "bound", sources: bound.sources },
 					reason: `${label}: bound over Gallery's video frame limits`,
 				};
 	}

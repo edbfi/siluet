@@ -206,7 +206,7 @@ describe("rows without a ratio or tier field need a recorded bound", () => {
 		tier: "720p",
 		edge: 1504,
 		area: 962_560,
-		source: { url: "https://example.test/bound", accessedAt: "2026-11-27", quote: "bound" },
+		sources: [{ url: "https://example.test/bound", accessedAt: "2026-11-27", quote: "bound" }],
 	};
 	test("without a bound the cell is unknown; with one it is offered or held", () => {
 		expect(cellVerdict("seedance-1.0-pro", { resolution: "720p" }, { bounds: [] })).toMatchObject({
@@ -275,6 +275,29 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			frame: { width: 1280, height: 720 },
 		});
 	});
+	test("Kling: a ratio its source does not document stays unknown on the bound", () => {
+		for (const model of [
+			"kling-2.6",
+			"kling-3.0-turbo/pro",
+			"kling-3.0-turbo/standard",
+			"kling-3.0/pro",
+			"kling-3.0/standard",
+		])
+			for (const aspect_ratio of ["21:9", "auto"])
+				expect([model, aspect_ratio, verdict(model, { aspect_ratio }).state]).toEqual([
+					model,
+					aspect_ratio,
+					"unknown",
+				]);
+	});
+	test("Kling 3.0's pro and standard bounds also take Runway's text sizes for the same models", () => {
+		const runway = (model: string) =>
+			frameBounds
+				.find((bound) => bound.model === model)
+				?.sources.find((source) => source.url === "https://docs.dev.runwayml.com/api.md")?.quote;
+		expect(runway("kling-3.0/pro")).toContain("`1920:1080`, `1080:1920`, `1440:1440`");
+		expect(runway("kling-3.0/standard")).toContain("`1280:720`, `720:1280`, `960:960`");
+	});
 	test("Kling's 4K IDs are held over the caps on every cell", () => {
 		expect(verdict("kling-3.0/4K")).toMatchObject({ state: "envelope", basis: { kind: "bound" } });
 		for (const aspect_ratio of ["16:9", "9:16", "1:1"])
@@ -291,15 +314,22 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			});
 	});
 	test("each bound names its page, date and words, and a digest wherever the page reproduces", () => {
-		for (const bound of frameBounds) {
-			expect(bound.source.url).toMatch(/^https:\/\//);
-			expect(bound.source.accessedAt).toMatch(/^\d{4}-\d\d-\d\d$/);
-			expect(bound.source.quote.length).toBeGreaterThan(0);
-			if (bound.source.sha256 !== undefined) expect(bound.source.sha256).toMatch(/^[0-9a-f]{64}$/);
+		for (const source of frameBounds.flatMap((bound) => bound.sources)) {
+			expect(source.url).toMatch(/^https:\/\//);
+			expect(source.accessedAt).toMatch(/^\d{4}-\d\d-\d\d$/);
+			expect(source.quote.length).toBeGreaterThan(0);
+			if (source.sha256 !== undefined) expect(source.sha256).toMatch(/^[0-9a-f]{64}$/);
 		}
 		// BytePlus and Alibaba Cloud render a per-request trace ID into each page.
-		expect(frameBounds.filter((bound) => !bound.source.sha256).map((bound) => bound.model)).toEqual(
-			["seedance-1.0-pro", "seedance-1.0-pro", "wan2.6-text-to-video", "wan2.6-text-to-video"],
-		);
+		expect(
+			frameBounds
+				.filter((bound) => bound.sources.some((source) => !source.sha256))
+				.map((bound) => bound.model),
+		).toEqual([
+			"seedance-1.0-pro",
+			"seedance-1.0-pro",
+			"wan2.6-text-to-video",
+			"wan2.6-text-to-video",
+		]);
 	});
 });

@@ -730,7 +730,7 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 
 	test("seedance-1.0-pro text 1080p is held over the caps once its bound makes it offered", () => {
 		const bound = {
-			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
+			sources: [{ url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" }],
 		};
 		const offered = queueRow(row("seedance-1.0-pro"), "text-to-video", {
 			records: {
@@ -762,7 +762,7 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 				tier: "4k",
 				edge: 3840,
 				area: 3840 * 2160,
-				source: { url: "https://example.test/bound", accessedAt: "2026-12-08", quote: "bound" },
+				sources: [{ url: "https://example.test/bound", accessedAt: "2026-12-08", quote: "bound" }],
 			},
 		];
 		expect(queueRow(stub, "text-to-video", { records: { bounds } })).toBe("no offered cell");
