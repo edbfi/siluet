@@ -25,10 +25,10 @@ test("the video composer states each cell field once for its positional values",
 test("the video composer rows keep today's values and property order", () => {
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"29169fa426d6bd64490290a9f5fa35114e9a1e6316f6bc9cd959fbed40efab1b",
+		"e9bc17720c917bbe67c587b15bc0ad374c5a295809bc81342344b2ad817fe031",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"cae2afdd0edd0fb286a34ba60aa2ef3d94320998f61b160467a42a8cbb260c92",
+		"1535b20b99428e5aeec29ea2f158121e90d19eb1dfa24b45b586df8850bc959b",
 	);
 });
 
@@ -56,17 +56,17 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// `shared.provider: "poyo"`, so every expanded row gains `provider` between `operations` and `queue`. No other field moved:
 	// the next test checks the rows without the shared provider.
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"12a5718ba302ee37f860b5b538efeed9a28b00ec9598760bffcaa9ad4aae536a",
+		"2b58ed6e48796bdf0e017fd060f71ccff9af4d7eb8a1a8ab9366bf94cee66a25",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"eb9fae6fbf02d2b12a1011b690f1feec2020dd07460aac902ccd31597e5b42ab",
+		"38bbb305093bc1cebb97848f897dd5c49a190155e85c924f57ec9cfa93873260",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"90f1f3e4488707e79504e31b8e35cf9b05752b56eb2f754fa609062197bfa86d",
+		"6df5b8668fa4a5dc1f8f0025836af415fa71301af359cb09ef42147c174da025",
 	);
-	expect(order(rows)).toBe("3b1617925aff5b40168480b24fea07dc6a367880f06858581a80059f33436c09");
+	expect(order(rows)).toBe("42f0c5b8904fa9aeac84f3c3a39c696c38679a91d8a10442389df9850e17d473");
 });

@@ -595,6 +595,7 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6),
 		// S3's two Kling 4.0 keys (−2), S5's six Seedream keys (−6), S6's three Kling O keys (−3) and
 		// S7's four Wan 2.7 keys (−4).
+		// Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text (−12).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
 		).toHaveLength(
@@ -623,7 +624,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				2 -
 				6 -
 				3 -
-				4,
+				4 -
+				12,
 		);
 		const elements = result.items.filter(
 			(item) =>

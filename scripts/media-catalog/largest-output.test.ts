@@ -144,6 +144,7 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"veo3.1-lite text-to-video": { resolution: ["720p", "1080p"] },
 	"veo3.1-quality text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.5-text-to-video text-to-video": { aspect_ratio: ["832*480", "1920*1080"] },
+	"wan2.6-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-prime-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
@@ -176,6 +177,8 @@ const unchangedVideo: Record<string, string> = {
 	"ltx-2.5-pro text-to-video": "already at its highest tier that is not held",
 	"ltx-2.5-pro first-frame-to-video": "1080p is held or not offered",
 	"ltx-2.5-pro first-and-last-frame-to-video": "1080p is held or not offered",
+	"runway-gen-4.5 text-to-video": "no tier",
+	"seedance-1.0-pro text-to-video": "already at its highest tier that is not held",
 	"seedance-2-mini text-to-video": "already at its highest tier that is not held",
 	"seedance-2-mini first-frame-to-video": "1080p is held or not offered",
 	"seedance-2-mini first-and-last-frame-to-video": "1080p is held or not offered",
@@ -334,10 +337,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 34 listed video rows change, each as listed; the 37 others keep their start", () => {
-		expect(video).toHaveLength(71);
-		expect(Object.keys(changedVideo)).toHaveLength(34);
-		expect(Object.keys(unchangedVideo)).toHaveLength(37);
+	test("exactly the 35 listed video rows change, each as listed; the 39 others keep their start", () => {
+		expect(video).toHaveLength(74);
+		expect(Object.keys(changedVideo)).toHaveLength(35);
+		expect(Object.keys(unchangedVideo)).toHaveLength(39);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

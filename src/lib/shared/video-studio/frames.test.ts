@@ -5,6 +5,7 @@ import {
 	codecReason,
 	explicitFrame,
 	type FrameBound,
+	frameBounds,
 	labelFrame,
 	labelNotes,
 	statedFrames,
@@ -208,7 +209,7 @@ describe("rows without a ratio or tier field need a recorded bound", () => {
 		source: { url: "https://example.test/bound", accessedAt: "2026-11-27", quote: "bound" },
 	};
 	test("without a bound the cell is unknown; with one it is offered or held", () => {
-		expect(cellVerdict("seedance-1.0-pro", { resolution: "720p" })).toMatchObject({
+		expect(cellVerdict("seedance-1.0-pro", { resolution: "720p" }, { bounds: [] })).toMatchObject({
 			state: "unknown",
 			question: 11,
 		});
@@ -222,8 +223,79 @@ describe("rows without a ratio or tier field need a recorded bound", () => {
 				{ bounds: [{ ...bound, tier: "1080p", edge: 2176, area: 2_088_960 }] },
 			).state,
 		).toBe("envelope");
-		expect(cellVerdict("runway-gen-4.5", { aspect_ratio: "16:9" }).state).toBe("unknown");
-		expect(cellVerdict("kling-3.0/4K", {}).state).toBe("unknown");
-		expect(cellVerdict("kling-o3/4K", { aspect_ratio: "16:9" }).state).toBe("unknown");
+		const none = { bounds: [], stated: [] };
+		expect(cellVerdict("runway-gen-4.5", { aspect_ratio: "16:9" }, none).state).toBe("unknown");
+		expect(cellVerdict("kling-3.0/4K", {}, none).state).toBe("unknown");
+		expect(cellVerdict("kling-o3/4K", { aspect_ratio: "16:9" }, none).state).toBe("unknown");
+	});
+});
+
+describe("text rows without a ratio or tier field take their vendor's documented frames", () => {
+	const verdict = (model: string, cell: Record<string, string> = {}) => cellVerdict(model, cell);
+	test("Runway Gen-4.5: every ratio is offered within the model's largest documented frame", () => {
+		for (const aspect_ratio of ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"])
+			expect(verdict("runway-gen-4.5", { aspect_ratio })).toMatchObject({
+				state: "offered",
+				basis: { kind: "bound" },
+			});
+	});
+	test("Seedance 1.0 Pro: 720p is offered, and 1080p's 1920×1088 and 2176×928 hold it over the caps", () => {
+		expect(verdict("seedance-1.0-pro", { resolution: "720p" }).state).toBe("offered");
+		expect(verdict("seedance-1.0-pro", { resolution: "1080p" })).toMatchObject({
+			state: "envelope",
+			basis: { kind: "bound" },
+		});
+	});
+	test("Wan 2.6: 720p and 1080p are offered, 1080p exactly at the caps", () => {
+		expect(verdict("wan2.6-text-to-video", { resolution: "720p" }).state).toBe("offered");
+		expect(verdict("wan2.6-text-to-video", { resolution: "1080p" })).toMatchObject({
+			state: "offered",
+			frame: { width: 1920, height: 1080 },
+		});
+	});
+	test("Kling and Grok: each stated tier is offered on every ratio", () => {
+		for (const model of [
+			"kling-2.5-turbo-pro",
+			"kling-2.6",
+			"kling-3.0-turbo/pro",
+			"kling-3.0-turbo/standard",
+			"kling-3.0/pro",
+			"kling-3.0/standard",
+			"grok-imagine",
+		])
+			for (const cell of model === "kling-2.5-turbo-pro"
+				? [{}]
+				: ["16:9", "9:16", "1:1"].map((aspect_ratio) => ({ aspect_ratio })))
+				expect([model, verdict(model, cell).state]).toEqual([model, "offered"]);
+		expect(verdict("kling-3.0-turbo/standard", { aspect_ratio: "16:9" })).toMatchObject({
+			frame: { width: 1280, height: 720 },
+		});
+	});
+	test("Kling's 4K IDs are held over the caps on every cell", () => {
+		expect(verdict("kling-3.0/4K")).toMatchObject({ state: "envelope", basis: { kind: "bound" } });
+		for (const aspect_ratio of ["16:9", "9:16", "1:1"])
+			expect(verdict("kling-o3/4K", { aspect_ratio })).toMatchObject({
+				state: "envelope",
+				basis: { kind: "stated" },
+			});
+	});
+	test("Kling O3's pro and standard stay unknown: Poyo.ai states neither one's tier", () => {
+		for (const model of ["kling-o3/pro", "kling-o3/standard"])
+			expect(verdict(model, { aspect_ratio: "16:9" })).toMatchObject({
+				state: "unknown",
+				question: 11,
+			});
+	});
+	test("each bound names its page, date and words, and a digest wherever the page reproduces", () => {
+		for (const bound of frameBounds) {
+			expect(bound.source.url).toMatch(/^https:\/\//);
+			expect(bound.source.accessedAt).toMatch(/^\d{4}-\d\d-\d\d$/);
+			expect(bound.source.quote.length).toBeGreaterThan(0);
+			if (bound.source.sha256 !== undefined) expect(bound.source.sha256).toMatch(/^[0-9a-f]{64}$/);
+		}
+		// BytePlus and Alibaba Cloud render a per-request trace ID into each page.
+		expect(frameBounds.filter((bound) => !bound.source.sha256).map((bound) => bound.model)).toEqual(
+			["seedance-1.0-pro", "seedance-1.0-pro", "wan2.6-text-to-video", "wan2.6-text-to-video"],
+		);
 	});
 });

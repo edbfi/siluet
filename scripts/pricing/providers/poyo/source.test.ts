@@ -949,11 +949,13 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 123 bundled rates and 120 digests stay byte-identical", async () => {
+	test("the 126 bundled rates and 123 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(123);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(120);
+		// Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text rates were added to the bundle at
+		// 30fb3ca when vendor frame bounds queued them; their billing there matches ec73207's.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(126);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(123);
 		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);

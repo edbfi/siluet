@@ -86,6 +86,7 @@ test("each provider's derived rows form their own family", () => {
 
 const videos = poyoPickerRows.filter((row) => row.media === "video");
 // Every firm text-to-video row whose example output is an MP4 queues: from T8, and wan2.5 from T9.
+// Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6 queue on their vendors' frame bounds.
 const projected = [
 	"flux-3-max/text-to-video",
 	"flux-3/text-to-video",
@@ -99,6 +100,8 @@ const projected = [
 	"ltx-2.5-fast",
 	"ltx-2.5-pro",
 	"pixverse-v6-max",
+	"runway-gen-4.5",
+	"seedance-1.0-pro",
 	"seedance-1.5-pro",
 	"seedance-2",
 	"seedance-2-fast",
@@ -109,6 +112,7 @@ const projected = [
 	"veo3.1-lite",
 	"veo3.1-quality",
 	"wan2.5-text-to-video",
+	"wan2.6-text-to-video",
 	"wan2.7-text-to-video",
 	"wan3.0-prime-text-to-video",
 	"wan3.0-text-to-video",
