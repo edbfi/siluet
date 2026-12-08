@@ -87,7 +87,11 @@ test("the picker lists the 41 text-to-image IDs less released Seedream 5.5 and t
 			provider: "toapis",
 			model: row.model,
 			media: "image",
-			operations: ledgerRow?.operations as string[],
+			// A key the page shows is provider-unsupported is not listed.
+			operations: (ledgerRow?.operations ?? []).filter(
+				(operation) =>
+					!(row.model === "doubao-seedream-5-0-pro" && operation === "sequential-image-set"),
+			),
 			...(queue.length && { queue }),
 			reason: expect.any(String),
 		});

@@ -760,7 +760,7 @@ function verdictItem(key: Key, slice: string, page: ToapisPage): CoverageItem | 
 			...key,
 			slice,
 			state: "unsupported",
-			reason: "provider-unsupported: ToAPIs retired the ID",
+			reason: verdict.reason,
 			...(verdict.line !== undefined &&
 				verdict.quote !== undefined && {
 					evidence: `${page.url}.md (sha256 ${page.markdownSha256}) line ${verdict.line}, observed ${verdict.observedOn}: "${verdict.quote}"`,

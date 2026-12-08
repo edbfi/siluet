@@ -44,6 +44,16 @@ export const seedream50ProPage: AdmittedPage = {
 		},
 	},
 	count: 1,
+	verdicts: {
+		"sequential-image-set": {
+			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs documents no sequential multi-image generation",
+			line: 88,
+			quote:
+				"Number of images to generate. Seedream 5.0 Pro supports `1` or omitted only (sequential multi-image generation is not supported).",
+			observedOn: "2026-12-04",
+		},
+	},
 	saveBound: {
 		mode: "pixels",
 		maxPixels: 4624220,

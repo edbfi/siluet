@@ -167,7 +167,8 @@ test("the tag-blocking count matches the ledger", () => {
 		supportKeys.sort(),
 	);
 	// Provider-unsupported pairs have evidence, and every unknown item has its question.
-	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(6);
+	// Seven: two Kling, four retired VIP and Seedream 5.0 Pro's sequential set.
+	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(7);
 	expect(result.blocking.E).toBe(0);
 	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
@@ -543,7 +544,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // Mini offers the full one-to-three-video range.
 			3 - // Seed, watermark and fixed duration leave pending.
 			2 + // The Kling pair is verified, leaving its wider series inputs and cells pending.
-			7, // G11c lists the image-and-audio key's pending options in place of its key.
+			7 - // G11c lists the image-and-audio key's pending options in place of its key.
+			1, // Seedream 5.0 Pro's sequential-image-set is provider-unsupported (T1).
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -585,7 +587,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // G14a qualifies one H3 Max text envelope item.
 			2 - // The Kling pair is verified, leaving its wider series inputs and cells pending.
 			2 + // G14b qualifies two Seedance 2 text envelope items.
-			11, // G11c verifies the image-and-audio key and lists its 12 uncovered options.
+			11 - // G11c verifies the image-and-audio key and lists its 12 uncovered options.
+			1, // Seedream 5.0 Pro's sequential-image-set leaves pending as unsupported (T1).
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -735,6 +738,46 @@ test("reviewed ToAPIs pages with no status route list exact operations with evid
 	expect(blocked.tag).toContainEqual(
 		expect.objectContaining({ kind: "A", reason: "independent submission hold" }),
 	);
+});
+
+test("Seedream 5.0 Pro's sequential-image-set is provider-unsupported with its own reason and page line", () => {
+	const key = result.items.find(
+		(item) =>
+			item.provider === "toapis" &&
+			item.model === "doubao-seedream-5-0-pro" &&
+			item.operation === "sequential-image-set" &&
+			!item.option,
+	);
+	expect(key).toMatchObject({
+		state: "unsupported",
+		reason: "provider-unsupported: ToAPIs documents no sequential multi-image generation",
+	});
+	expect(key?.evidence).toContain(
+		"https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation.md",
+	);
+	expect(key?.evidence).toContain(
+		"9cdcd224fba110feb7be886858047bb12ee953be2ff69fc74ba1a11cd6a1b316",
+	);
+	expect(key?.evidence).toContain("line 88");
+	expect(key?.evidence).toContain("observed 2026-12-04");
+	expect(key?.evidence).toContain("sequential multi-image generation is not supported");
+	// The retired VIP IDs keep their own reason, and no unsupported item has an option row.
+	const retired = result.items.filter(
+		(item) => item.state === "unsupported" && item.model.startsWith("gemini-"),
+	);
+	expect(retired).toHaveLength(4);
+	for (const item of retired)
+		expect(item.reason).toBe("provider-unsupported: ToAPIs retired the ID");
+	// The unsupported key blocks nothing: the three other sequential sets still do.
+	expect(
+		result.items.filter(
+			(item) =>
+				item.provider === "toapis" &&
+				item.operation === "sequential-image-set" &&
+				!item.option &&
+				item.state !== "unsupported",
+		),
+	).toHaveLength(3);
 });
 
 test("a provider-unsupported verdict without its evidence blocks the tag", () => {
@@ -927,8 +970,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 			"subject-and-motion-reference-to-video",
 		].map((operation) => [operation, "pending"]),
 	);
-	// G11c verifies standard Mini's image-and-audio key.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(337);
+	// G11c verifies standard Mini's image-and-audio key; T1 moves Seedream 5.0 Pro's sequential set to unsupported.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(336);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1914,7 +1957,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 566, and without each G6b registration its class returns", () => {
+test("the measured figure, 565, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -1937,18 +1980,18 @@ test("the measured figure, 566, and without each G6b registration its class retu
 	// its held cells, counts, combinations and omitted fields arrive (pending +7, envelope +1,
 	// without a path +3 for its prompt limit, adaptive ratio and Auto durations).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1301,
+		pending: 1300,
 		envelope: 43,
 		withoutPath: 644,
-		total: 1988,
+		total: 1987,
 	});
-	// Of 669 keys, 215 can queue, six are provider-unsupported and 46 are listed gaps.
+	// Of 669 keys, 215 can queue, seven are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
 	// G8d qualifies local reference images on H3 Max, so its family-level B-local item leaves.
-	expect(result.tagBlocking).toBe(566);
-	expect(result.blocking).toEqual({ A: 402, B: 13, "B-local": 6, C: 87, D: 58, E: 0 });
+	expect(result.tagBlocking).toBe(565);
+	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 87, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2006,9 +2049,9 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 43,
-		pending: 1305,
+		pending: 1304,
 		withoutPath: 644,
-		total: 1992,
+		total: 1991,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2855,13 +2898,13 @@ test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D
 test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full checked-in projection", () => {
 	const report = summary(result);
 	expect(report).toContain(
-		"Keys: verified 28, contract-covered 187, pending 337, unsupported 6, unknown 111.",
+		"Keys: verified 28, contract-covered 187, pending 336, unsupported 7, unknown 111.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	expect(report).toContain(
 		"2405 (Poyo.ai 1859, ToAPIs 546); verified 109, contract-covered 760, pending 1003, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(566);
+	expect(result.tagBlocking).toBe(565);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
