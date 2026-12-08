@@ -111,7 +111,7 @@ const unchangedImage: Record<string, string> = {
 	"ideogram-v4.6-edit reference-image-edit": "larger only through Custom",
 };
 
-/** The 29 video rows whose start G16 moves (plan §1). */
+/** The video rows whose start G16 moves (plan §1). */
 const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-max/text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"flux-3/text-to-video text-to-video": {
@@ -152,6 +152,9 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan2.7-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-prime-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
+	// Wan 3.0's reference rows queue on Alibaba Cloud's ratio, starting on 1080p.
+	"wan3.0-prime-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
+	"wan3.0-reference-to-video reference-to-video": { resolution: ["720p", "1080p"] },
 };
 
 /** The 32 video rows G16 leaves, with the reason (plan §1). */
@@ -340,9 +343,9 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 35 listed video rows change, each as listed; the 41 others keep their start", () => {
-		expect(video).toHaveLength(76);
-		expect(Object.keys(changedVideo)).toHaveLength(35);
+	test("exactly the 37 listed video rows change, each as listed; the 41 others keep their start", () => {
+		expect(video).toHaveLength(78);
+		expect(Object.keys(changedVideo)).toHaveLength(37);
 		expect(Object.keys(unchangedVideo)).toHaveLength(41);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));

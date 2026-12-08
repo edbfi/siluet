@@ -24,13 +24,14 @@ test("the video composer states each cell field once for its positional values",
 
 test("the video composer rows keep today's values and property order", () => {
 	// Re-pinned on purpose when Wan 3.0's frame rows offered adaptive at 480p and 720p
-	// (`805f4435…` and order `9481c021…` before).
+	// (`805f4435…` and order `9481c021…` before), and when its two reference rows queued
+	// (`4e3407ce…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"4e3407ce5ccd9fe23ea42b9bfec30001c5f2ccef44cf6a97448788525174cc63",
+		"9f2dcf7405130cb03e9480901b8a4c3a7ff0c9e77aafe3b5d87480ef1c2eba4b",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"61200757d3fd5e3e85345107d11de40520a75fec42800d7801598260ce3a42c7",
+		"b5b3199a0487fa6e29f47a8b0bc3a8f0a797892504623b2883346ff8c090f40c",
 	);
 });
 
@@ -61,19 +62,20 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// Re-pinned on purpose in G10a T3: `poyo-picker.json` states its one provider as
 	// `shared.provider: "poyo"`, so every expanded row gains `provider` between `operations` and `queue`. No other field moved:
 	// the next test checks the rows without the shared provider. Seedream 5.0 Pro's rows then
-	// moved to Queue (`9090f090…` before; without the provider, `5c9ac04a…`).
+	// moved to Queue (`9090f090…` before; without the provider, `5c9ac04a…`), and then Wan 3.0's
+	// reference rows (`10eca1de…`; without the provider, `16a10efa…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"10eca1de5e281fa6d94ef81122c6ce428e9968e4d9765de6ae3ca031b9373739",
+		"da2e4c70e27996d062d71f0fbbd4af80c1052ab16f95ed440dd2721afb8171a3",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"ea160db0c06d5b3c9fd0ec25006de7b236f05b04b824d20d3fef75b06f380b3e",
+		"8c613d0b63b41d57d8fc217ca4aeb9845d152425b1522cdda502455f1063cfa3",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"16a10efaf9c8962f6fb04047fdc0cfd4cd53f8bcaac1c3e30e678246564b0154",
+		"50eecbd1840c0ea7a6207e0a94d8404d8060aee86d852c072f7cf3f85cb5da71",
 	);
-	expect(order(rows)).toBe("d960c679e00cae29bc4ed98dadb7598aaa37e7d37921a8a591ce3f66e1bb9f71");
+	expect(order(rows)).toBe("a5825733031ee3071951e5b689be56879fa8195f6be3421092b03d8578332f34");
 });

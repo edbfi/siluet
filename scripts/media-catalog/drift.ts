@@ -39,6 +39,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
 import {
+	explicitRatios,
 	frameBounds,
 	inputFollowing,
 	statedFrames,
@@ -186,8 +187,8 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists">>> =
 
 /**
  * The vendor and Poyo.ai pages behind each frame bound, each stated frame with a digest and each
- * vendor quote on `auto`, one per URL without its fragment: at that digest, or, where no source has
- * one, by every quote.
+ * vendor quote on `auto` or a reference mode's ratio, one per URL without its fragment: at that
+ * digest, or, where no source has one, by every quote.
  */
 export function frameSourcePages(): WatchedPage[] {
 	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
@@ -196,6 +197,10 @@ export function frameSourcePages(): WatchedPage[] {
 		// A vendor's words that `auto` follows the starting frame (decisions, "Vendor frame evidence").
 		...inputFollowing.flatMap(({ model, autoSources = [] }) =>
 			autoSources.map((source) => ({ model, source })),
+		),
+		// A vendor's words that tie a reference mode's ratio to its output.
+		...explicitRatios.flatMap(({ model, source }) =>
+			source.kind === "vendor" ? source.sources.map((page) => ({ model, source: page })) : [],
 		),
 		...statedFrames.flatMap(({ models, sources }) =>
 			sources.flatMap((source) =>

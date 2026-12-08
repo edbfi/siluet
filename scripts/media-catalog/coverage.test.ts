@@ -121,7 +121,10 @@ const g7HeldKeys = [
 	"wan2.2-text-to-video-fast",
 ];
 
-/** G8b's Review-only reference keys whose schema is not pending: 14 of the 15 (Kling 4.0's is). */
+/**
+ * G8b's Review-only reference keys whose schema is not pending: 12 of the 13 (Kling 4.0's is).
+ * Wan 3.0's two queue on Alibaba Cloud's reference-mode ratio.
+ */
 const g8bHeldKeys = [
 	"hailuo-03",
 	"kling-o3/4K",
@@ -135,8 +138,6 @@ const g8bHeldKeys = [
 	"veo3.1-fast-official",
 	"veo3.1-quality-official",
 	"vidu-q4",
-	"wan3.0-prime-reference-to-video",
-	"wan3.0-reference-to-video",
 ];
 
 test("the tag-blocking count matches the ledger", () => {
@@ -258,7 +259,7 @@ test("the tag-blocking count matches the ledger", () => {
 				]),
 			),
 			// G8b: the reference keys held by their frame or output hold (question 11). Kling 4.0's
-			// schema keeps its key pending (R); H3 Max and the nine derived reference rows queue.
+			// schema keeps its key pending (R); H3 Max and the eleven derived reference rows queue.
 			...g8bHeldKeys.map((model) => [
 				model,
 				model.startsWith("kling-o3/") && model !== "kling-o3/4K"
@@ -573,7 +574,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 + // It covers three text keys,
 			1 - // and lists 2.5 flash's tools.
 			4 - // S9: the Kling series offers its count tail, resolution, size and references.
-			9, // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
+			9 - // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
+			10, // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -631,7 +633,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // and lists eight of their options.
 			2 - // S9: the Kling series leaves four pending items and puts two on question 11.
 			9 - // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
-			8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+			8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+			10, // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -937,10 +940,11 @@ test("disputed values are their own unknown obligations", () => {
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
 	expect(keys).toHaveLength(669);
-	// Vendor frame bounds move eleven text keys from the frame question to G7.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(431);
+	// Vendor frame bounds move eleven text keys from the frame question to G7, and Wan 3.0's two
+	// reference keys to G8b.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(433);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(154);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(84);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(82);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -2080,7 +2084,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 524, and without each G6b registration its class returns", () => {
+test("the measured figure, 526, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2113,7 +2117,9 @@ test("the measured figure, 524, and without each G6b registration its class retu
 	// size for text and Seedance its 1080p over the caps (pending +7, envelope +1, without a path
 	// −16). Model-page notes then queue Kling 2.5 Turbo Pro and 2.6's text (pending −8), and
 	// Seedream 5.0 Pro's text and edit (pending −9). Wan 3.0's frame keys offer adaptive at 480p
-	// and 720p on Alibaba Cloud's words (without a path −8).
+	// and 720p on Alibaba Cloud's words (without a path −8). Wan 3.0's reference keys queue on its
+	// reference-mode ratio, each leaving five pending options and keeping its adaptive cells held
+	// in place of its frame hold (pending −10).
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported (pending −3).
 	// It covers three text keys (pending −3) and lists 2.5 flash's tools (pending +1), MOV and last
 	// frame (envelope +2), Auto duration and adaptive ratio, and each row's prompt limit
@@ -2121,12 +2127,12 @@ test("the measured figure, 524, and without each G6b registration its class retu
 	// S9 completes the Kling series: its count tail, resolution, size and references leave
 	// pending (−4), and its 4K and 8K beyond 1:1 are question 11 (without a path +2).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1252,
+		pending: 1242,
 		envelope: 46,
 		withoutPath: 627,
-		total: 1925,
+		total: 1915,
 	});
-	// Of 669 keys, 225 can queue, ten are provider-unsupported and 44 are listed gaps.
+	// Of 669 keys, 227 can queue, ten are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2143,12 +2149,14 @@ test("the measured figure, 524, and without each G6b registration its class retu
 	// ratio undocumented. Seedream 5.0 Pro's model page queues its text and edit, which leave the
 	// listed output-count gaps (38 → 36) and block nothing. Wan 3.0's four frame keys offer adaptive
 	// at 480p and 720p on Alibaba Cloud's words and complete their composers (C −4); each keeps
-	// its 1080p cells under D.
+	// its 1080p cells under D. Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: each
+	// moves from A to one C (adaptive at 480p and 720p, and the video, audio, file and webpage
+	// references left out) and one D (1080p × adaptive) (+2).
 	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3),
 	// and admits 2.5 flash (A −1, C +1, D +1) and both Ext rows (A −2): 533 → 529, net −4.
-	// S9 completes the Kling series' composer (C −1): 524.
-	expect(result.tagBlocking).toBe(524);
-	expect(result.blocking).toEqual({ A: 390, B: 13, "B-local": 6, C: 55, D: 60, E: 0 });
+	// S9 completes the Kling series' composer (C −1): 526.
+	expect(result.tagBlocking).toBe(526);
+	expect(result.blocking).toEqual({ A: 388, B: 13, "B-local": 6, C: 57, D: 62, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2208,16 +2216,16 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// (pending −4). Vendor frame bounds then move eleven text keys off the frame question
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
 	// (pending −8) and Seedream 5.0 Pro's text and edit (pending −9). Wan 3.0's frame keys
-	// offer adaptive at 480p and 720p (without a path −8). The G11a admission review
-	// moves sora-2-vvip's three keys (pending −3) and admits three text keys (pending −2,
-	// envelope +2, without a path +5).
+	// offer adaptive at 480p and 720p (without a path −8), and Wan 3.0's reference keys queue
+	// (pending −10). The G11a admission review moves sora-2-vvip's three keys (pending −3) and
+	// admits three text keys (pending −2, envelope +2, without a path +5).
 	// S9's Kling series leaves four pending items and puts two on question 11.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 46,
-		pending: 1256,
+		pending: 1246,
 		withoutPath: 627,
-		total: 1929,
+		total: 1919,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3129,9 +3137,10 @@ test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D
 test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full checked-in projection", () => {
 	const report = summary(result);
 	// Vendor frame bounds queue three text keys and leave eight more pending on their output
-	// evidence, two of which model-page notes then queue, with Seedream 5.0 Pro's text and edit.
+	// evidence, two of which model-page notes then queue, with Seedream 5.0 Pro's text and edit,
+	// and Wan 3.0's two reference keys.
 	expect(report).toContain(
-		"Keys: verified 29, contract-covered 196, pending 334, unsupported 10, unknown 100.",
+		"Keys: verified 29, contract-covered 198, pending 334, unsupported 10, unknown 98.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3139,16 +3148,17 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 1080p cell and Runway's its four unsized ratios (+5). Seedream 5.0 Pro's text and edit
 	// cover six options, and the edit's `image_urls`, a qualified reference input on a queued
 	// edit, is no longer an obligation (−1). Wan 3.0's frame keys offer adaptive at 480p and 720p,
-	// whose eight held cells leave (−8).
+	// whose eight held cells leave (−8). Wan 3.0's reference keys cover six options each, drop
+	// their qualified reference count and hold three adaptive cells in place of two frame items (+4).
 	// The G11a admission review adds 22 option items on its three text keys: three verified on
 	// seedance-2-ext, 11 contract-covered, three pending (MOV, the last frame and tools) and five
 	// unknown.
 	// S9's Kling series verifies its count, resolution and size and offers its references: one
 	// item more, three more verified, four fewer pending and two more unknown (4K, 8K beyond 1:1).
 	expect(report).toContain(
-		"2424 (Poyo.ai 1856, ToAPIs 568); verified 116, contract-covered 821, pending 960, unsupported 0, unknown 527.",
+		"2428 (Poyo.ai 1860, ToAPIs 568); verified 116, contract-covered 833, pending 950, unsupported 0, unknown 529.",
 	);
-	expect(result.tagBlocking).toBe(524);
+	expect(result.tagBlocking).toBe(526);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3347,7 +3357,7 @@ describe("G11a admission review", () => {
 		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
 		);
-		expect(result.tagBlocking).toBe(524); // 529 on its own, S9 −1 and Wan 3.0's frame keys −4
+		expect(result.tagBlocking).toBe(526); // 529 on its own, S9 −1 and Wan 3.0's video keys −2
 	});
 
 	test("a count note bound to a stale status guide leaves its keys in A", () => {

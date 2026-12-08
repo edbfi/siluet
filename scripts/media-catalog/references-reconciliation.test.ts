@@ -23,7 +23,7 @@ const webm = [
 	11,
 ];
 
-test("the 10 queueing reference keys: H3 Max verified and 9 contract-covered", () => {
+test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", () => {
 	expect(keys["h3-max"]).toEqual(["verified", "shipped operation", null]);
 	for (const model of [
 		"grok-imagine-video-1.5",
@@ -35,11 +35,14 @@ test("the 10 queueing reference keys: H3 Max verified and 9 contract-covered", (
 		"gemini-omni-1.2-flash",
 		"kling-4.0-flash",
 		"seedance-2.5-flash",
+		// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
+		"wan3.0-reference-to-video",
+		"wan3.0-prime-reference-to-video",
 	])
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 15 Review-only reference keys, each with its reason", () => {
+test("the 13 Review-only reference keys, each with its reason", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
@@ -55,8 +58,6 @@ test("the 15 Review-only reference keys, each with its reason", () => {
 		"seedance-2-mini": keys["seedance-2-mini"],
 		"seedance-2.5": keys["seedance-2.5"],
 		"veo3.1-fast": keys["veo3.1-fast"],
-		"wan3.0-reference-to-video": keys["wan3.0-reference-to-video"],
-		"wan3.0-prime-reference-to-video": keys["wan3.0-prime-reference-to-video"],
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
@@ -71,8 +72,6 @@ test("the 15 Review-only reference keys, each with its reason", () => {
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,
 		"veo3.1-fast": frame,
-		"wan3.0-reference-to-video": frame,
-		"wan3.0-prime-reference-to-video": frame,
 		"vidu-q4": ["unknown", "Poyo.ai's example output for this model names no file", 11],
 	});
 	// Its row schema keeps Kling 4.0 pending (R).
@@ -94,7 +93,7 @@ test("the spec marks G8b delivered and records G8d after it", () => {
 	);
 });
 
-test("G8d leaves nine URL-only admissions and closes one family-level local item", () => {
+test("G8d leaves eleven URL-only admissions and closes one family-level local item", () => {
 	expect(poyoLinkOnlyVideoReferences(result.items)).toEqual([
 		"gemini-omni-1.1-flash",
 		"gemini-omni-1.2-flash",
@@ -105,6 +104,8 @@ test("G8d leaves nine URL-only admissions and closes one family-level local item
 		"seedance-2-fast",
 		"seedance-2.5-flash",
 		"wan2.7-reference-to-video",
+		"wan3.0-prime-reference-to-video",
+		"wan3.0-reference-to-video",
 	]);
 	expect(
 		result.tag.some(

@@ -89,6 +89,16 @@ export type FrameEvidence =
 			readonly field: "aspect_ratio";
 			readonly sha256: string;
 			readonly quote?: string;
+	  }
+	/**
+	 * Where Poyo.ai says nothing for the mode, the model maker's own pages (decisions, "Vendor frame
+	 * evidence"): `quote` is the sentence that names the mode, standing in one of `sources`, each of
+	 * which `catalog:drift` watches. Only a `prose` record may cite them.
+	 */
+	| {
+			readonly kind: "vendor";
+			readonly quote: string;
+			readonly sources: readonly StatedSource[];
 	  };
 
 /**
@@ -135,6 +145,8 @@ const alibabaWan3 = (page: "guide" | "api-reference", quote: string): StatedSour
 const wan3Models =
 	"wan3.0-video / wan3.0-video-prime are All-in-One models that cover all of the following task types without switching model names.";
 const wan3Adaptive = "the model automatically matches the aspect ratio of the first frame";
+const wan3ReferenceMode =
+	"Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1.";
 const wan3FrameModes = alibabaWan3(
 	"guide",
 	[
@@ -511,6 +523,37 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			quote: "### Reference to Video",
 		},
 	},
+	// Poyo.ai states no reference-mode frame for Wan 3.0. Alibaba Cloud's ratio sets "the generated
+	// video" in every mode of its one All-in-One model, its output section lists Poyo.ai's five
+	// ratios beside `adaptive`, and reference mode only recommends `adaptive`, which stays held.
+	...["wan3.0-reference-to-video", "wan3.0-prime-reference-to-video"].map(
+		(model): ExplicitRatio => ({
+			model,
+			operations: reference,
+			rule: "prose",
+			source: {
+				kind: "vendor",
+				quote: wan3ReferenceMode,
+				sources: [
+					alibabaWan3(
+						"api-reference",
+						[
+							"Wan3.0 is an All-in-One reference-based video generation model that supports Text-to-Video , Image-to-Video (first frame/first-last frame), and Reference-based Video Generation .",
+							"resolution string (Optional) Resolution tier of the generated video. Default value: 1080P . Valid values: 1080P 720P 480P ratio string (Optional) Aspect ratio of the generated video.",
+						].join("\n"),
+					),
+					alibabaWan3(
+						"guide",
+						[
+							wan3Models,
+							wan3ReferenceMode,
+							"Output video Resolution : 480P, 720P, 1080P (default). Aspect ratio : 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).",
+						].join("\n"),
+					),
+				],
+			},
+		}),
+	),
 	{
 		model: "vidu-q4",
 		operations: reference,

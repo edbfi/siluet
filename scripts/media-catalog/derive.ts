@@ -1260,6 +1260,13 @@ export function frameRecordBinds(
 	const rule = "rule" in record ? record.rule : undefined;
 	const reference = record.operations.some((operation) => referenceOperations.includes(operation));
 	if (reference && rule === "prose" && !namesReferenceMode(source.quote ?? "")) return false;
+	// A vendor's pages tie the ratio by prose alone, and the quote must stand in one of them.
+	if (source.kind === "vendor")
+		return (
+			explicit &&
+			rule === "prose" &&
+			source.sources.some((page) => page.quote.split("\n").includes(source.quote))
+		);
 	if (source.kind === "page") {
 		const page = pages[source.url];
 		if (page?.sha256 !== source.sha256) return false;

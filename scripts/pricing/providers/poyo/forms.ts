@@ -1347,6 +1347,10 @@ const frameScoped: readonly [
 	["happy-horse-1.1", reference],
 	["seedance-2-fast", reference],
 	["wan2.7-reference-to-video", reference, "wan2.7-text-to-video"],
+	// Wan 3.0's reference IDs bill as their text siblings: duration by resolution, with no input
+	// video, as G8b sends only reference images.
+	["wan3.0-reference-to-video", reference, "wan3.0-text-to-video"],
+	["wan3.0-prime-reference-to-video", reference, "wan3.0-prime-text-to-video"],
 	// The closed-absent reference rows (G8b T7), with no input video.
 	["gemini-omni-1.1-flash", reference],
 	["gemini-omni-1.2-flash", reference],

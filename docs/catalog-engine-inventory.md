@@ -3,13 +3,13 @@
 Generated on 2026-11-27 from the [ledger](media-catalog.v1.json) (observed 2026-11-22, with the Poyo.ai catalog re-pinned to `ec73207` on 2026-11-27) by expanding each documented row into its `(provider, ID, route, operation)` keys. It is a snapshot for [the catalog engine spec](SPEC-catalog-engine.md): from G2a, `bun run catalog:coverage` regenerates this inventory, with option gaps per derived row, and CI fails on any difference. **G*n*** is an engine slice, **P3** is bespoke Phase 3 work, and **Q** is an evidence question. Every item lands before the v0.1.0 tag ([D11](decisions.md#d11--v010-waits-for-full-d2-coverage)).
 
 <!-- catalog:coverage summary -->
-Expanded keys: 669, of which Poyo.ai 333 (16 verified) and ToAPIs 336 (13 verified). Engine slices hold 431, Phase 3 154 and evidence questions 84. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
+Expanded keys: 669, of which Poyo.ai 333 (16 verified) and ToAPIs 336 (13 verified). Engine slices hold 433, Phase 3 154 and evidence questions 82. Aliases add no keys. Midjourney `imagine` counts on its primary route. The two reviewed ToAPIs Kling image-reference aliases count under first-frame generation. `catalog:coverage` names each pending key's reason.
 
-Keys: verified 29, contract-covered 196, pending 334, unsupported 10, unknown 100. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2424 (Poyo.ai 1856, ToAPIs 568); verified 116, contract-covered 821, pending 960, unsupported 0, unknown 527. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
+Keys: verified 29, contract-covered 198, pending 334, unsupported 10, unknown 98. Option obligations of the derived Poyo.ai rows and the typed ToAPIs rows: 2428 (Poyo.ai 1860, ToAPIs 568); verified 116, contract-covered 833, pending 950, unsupported 0, unknown 529. Fixed values (the D4 `false`, a pinned `n: 1`, a fixed sentinel) add none.
 
 The 4 verified ToAPIs operations each add one placeholder item until their page descriptors type their options. Each is pending, and its operation counts as an incomplete composer (C).
 
-**Tag-blocking count: 524.** It counts operations, not options: Blocking operations (A) 390; untested classes (B) 13; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 55; operations that can queue with output Gallery cannot save yet (D) 60; items a guard catches (E) 0.
+**Tag-blocking count: 526.** It counts operations, not options: Blocking operations (A) 388; untested classes (B) 13; local-file kinds (B-local) 6; operations that can queue with an incomplete composer (C) 57; operations that can queue with output Gallery cannot save yet (D) 62; items a guard catches (E) 0.
 
 Untested classes: Poyo.ai image: oneOf, elements, anyOf, nested object; Poyo.ai video: reference video, reference audio, frames beside references, elements; ToAPIs image: more than one output, nested object, number, free text; ToAPIs video: nested object. Local-file kinds: Poyo.ai image: local GIF; ToAPIs image: local WebP, local GIF; ToAPIs video: local audio (WAV), local source video (MP4), local reference video (MP4).
 
@@ -34,7 +34,7 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G7 | Poyo.ai | `text-to-video` | 40 | 3 |
 | G8 | Poyo.ai | `first-frame-to-video` | 21 | 1 |
 | G8 | Poyo.ai | `first-and-last-frame-to-video` | 20 | 1 |
-| G8b | Poyo.ai | `reference-to-video` | 11 | 1 |
+| G8b | Poyo.ai | `reference-to-video` | 13 | 1 |
 | G10a | ToAPIs | `text-to-image` | 39 | 2 |
 | G10b | ToAPIs | `reference-image-edit` | 39 | 2 |
 | G10b within G13's 20 MP, else a later slice · Q: documented output bound | ToAPIs | `reference-guided-ecommerce-image` | 1 |  |
@@ -55,8 +55,8 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | Q · documented Save bound | Poyo.ai | `text-to-video` | 1 |  |
 | Q · documented frame size | Poyo.ai | `first-frame-to-video` | 29 |  |
 | Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 13 |  |
-| Q · documented frame size | Poyo.ai | `reference-to-video` | 8 |  |
 | Q · documented frame size | Poyo.ai | `text-to-video` | 7 |  |
+| Q · documented frame size | Poyo.ai | `reference-to-video` | 6 |  |
 | Q · documented frame size | Poyo.ai | `image-reference-to-video` | 2 |  |
 | Q · documented one output | ToAPIs | `reference-image-edit` | 2 |  |
 | Q · documented one output | ToAPIs | `text-to-image` | 2 |  |
@@ -258,6 +258,8 @@ These Poyo.ai `reference-to-video` keys take public links. H3 Max is the local J
 - `seedance-2-fast`
 - `seedance-2.5-flash`
 - `wan2.7-reference-to-video`
+- `wan3.0-prime-reference-to-video`
+- `wan3.0-reference-to-video`
 <!-- /catalog:coverage -->
 
 ## Discovery-only IDs
@@ -511,9 +513,9 @@ Generated by `catalog:coverage` from the derived rows (`poyo-rows.json`) and the
 | Poyo.ai `wan2.7-reference-to-video` | `reference_image_urls`: question 11: Poyo.ai does not document how many references this model accepts |
 | Poyo.ai `wan3.0-image-to-video` | `aspect_ratio × resolution`: question 11: 1080p × adaptive: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 16:9: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 4:3: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 1:1: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 3:4: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 9:16: no starting-frame shape fits Gallery's limits at this tier |
 | Poyo.ai `wan3.0-prime-image-to-video` | `aspect_ratio × resolution`: question 11: 1080p × adaptive: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 16:9: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 4:3: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 1:1: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 3:4: no starting-frame shape fits Gallery's limits at this tier; `aspect_ratio × resolution`: question 11: 1080p × 9:16: no starting-frame shape fits Gallery's limits at this tier |
-| Poyo.ai `wan3.0-prime-reference-to-video` | `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `reference_file_urls`, `reference_link_urls`: question file and webpage references (accepted types, who fetches): Q · file and webpage references (accepted types, who fetches) |
+| Poyo.ai `wan3.0-prime-reference-to-video` | `reference_file_urls`, `reference_link_urls`: question file and webpage references (accepted types, who fetches): Q · file and webpage references (accepted types, who fetches); `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
 | Poyo.ai `wan3.0-prime-text-to-video` | `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
-| Poyo.ai `wan3.0-reference-to-video` | `aspect_ratio`, `resolution`: question 11: Poyo.ai does not document this model's video frame size; `reference_file_urls`, `reference_link_urls`: question file and webpage references (accepted types, who fetches): Q · file and webpage references (accepted types, who fetches) |
+| Poyo.ai `wan3.0-reference-to-video` | `reference_file_urls`, `reference_link_urls`: question file and webpage references (accepted types, who fetches): Q · file and webpage references (accepted types, who fetches); `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
 | Poyo.ai `wan3.0-text-to-video` | `aspect_ratio × resolution`: question 11: 480p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 720p × adaptive: no stated frame; `aspect_ratio × resolution`: question 11: 1080p × adaptive: no stated frame |
 | ToAPIs `doubao-seedream-4-0` | `prompt`: question 10: prompt limit not documented; `metadata.resolution`, `size`: question 11: 4K: output size not documented; Review states Gallery's limit; `n`: P3 · multi-output and image sets; `metadata.optimize_prompt_options`: uses nested object |
 | ToAPIs `doubao-seedream-4-5` | `prompt`: question 10: prompt limit not documented; `n`: P3 · multi-output and image sets; `metadata.optimize_prompt_options`: uses nested object |

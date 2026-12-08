@@ -7,7 +7,11 @@ import {
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
-import { frameBounds, inputFollowing } from "../../src/lib/shared/video-studio/frames";
+import {
+	explicitRatios,
+	frameBounds,
+	inputFollowing,
+} from "../../src/lib/shared/video-studio/frames";
 import { failingModelPages, imageModelPage, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
@@ -1242,9 +1246,11 @@ describe("Poyo.ai model pages (G7)", () => {
 			expect(() => mirrorPath(url)).toThrow("Refusing unsafe page URL");
 	});
 	test("a changed body is a finding, and so is each failed condition at an unchanged hash", () => {
-		if (!page) throw new Error("no wan-3-0 page");
+		if (!page?.verdict) throw new Error("no wan-3-0 page");
+		// Wan 3.0's review reads one sentence by hand, which the fixture body lacks.
+		const watched = { ...page, verdict: { ...page.verdict, reviewed: [] } };
 		const findings = (text: string, recorded = page.sha256) =>
-			drift({ ...baseline, pages: [{ ...page, sha256: recorded }] }, (path) =>
+			drift({ ...baseline, pages: [{ ...watched, sha256: recorded }] }, (path) =>
 				path === mirrorPath(page.url) ? text : undefined,
 			).findings.filter((finding) => finding.subject === page.url);
 		expect(findings(body, sha256(body))).toEqual([]);
@@ -1323,10 +1329,12 @@ describe("Poyo.ai model pages (G7)", () => {
 		expect(verdict("vidu-q4")?.problems).toContain(
 			"the example response's files array holds other than one video",
 		);
+		// Wan 3.0's one reference-mode sentence that counts videos counts the input's, read by hand.
 		for (const slug of ["wan-3-0", "wan-3-0-video-prime"])
-			expect(verdict(slug)?.references?.[0]).toStartWith(
-				"reference-mode prose promises several outputs:",
-			);
+			expect(verdict(slug)).toMatchObject({
+				references: [],
+				reviewed: ["Reference or source videos for reference-to-video, up to 5 videos."],
+			});
 		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
 	});
 });
@@ -1344,9 +1352,13 @@ describe("frame source pages", () => {
 			"https://docs.byteplus.com/en/docs/modelark/model-pricing",
 			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
 			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide",
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference",
 		]);
-		// A vendor's words on `auto` are watched like a bound's.
-		for (const { url } of inputFollowing.flatMap(({ autoSources = [] }) => autoSources))
+		// A vendor's words on `auto` or a reference mode's ratio are watched like a bound's.
+		for (const { url } of [
+			...inputFollowing.flatMap(({ autoSources = [] }) => autoSources),
+			...explicitRatios.flatMap(({ source }) => (source.kind === "vendor" ? source.sources : [])),
+		])
 			expect(pages.map((page) => page.url)).toContain(url);
 		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
 		expect(runway?.note).toBe(
@@ -1430,12 +1442,14 @@ describe("frame source pages", () => {
 				findings(url, page.replace("<p><code>wan2.6-t2v</code> : Default", "<p>Default")),
 			).toEqual([`quote not found: ${tie}`]);
 		});
-		test("Alibaba Cloud's Wan 3.0 guide: the model names and each frame mode's adaptive sentence", () => {
+		test("Alibaba Cloud's Wan 3.0 guide: the model names, each frame mode's adaptive sentence and the reference-mode ratio", () => {
 			const url = "https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
 			const page = [
 				"<p><code>wan3.0-video</code> / <code>wan3.0-video-prime</code> are All-in-One models that cover all of the following task types without switching model names.</p>",
 				"<table><tr><td>First frame to video</td><td>Set <code>type</code> to <code>first_frame</code></td><td>It is recommended to set <code>ratio</code> to <code>adaptive</code>; the model automatically matches the aspect ratio of the first frame</td></tr>",
 				"<tr><td>First and last frames to video</td><td>Set <code>type</code> to <code>first_frame</code> and <code>last_frame</code></td><td>It is recommended to set <code>ratio</code> to <code>adaptive</code>; the model automatically matches the aspect ratio of the first frame</td></tr></table>",
+				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
+				"<h3>Output video</h3><ul><li><b>Resolution</b>: 480P, 720P, 1080P (default).</li><li><b>Aspect ratio</b>: 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).</li></ul>",
 			].join("\n");
 			expect(findings(url, page)).toEqual([]);
 			const changed = page.replace(

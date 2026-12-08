@@ -614,11 +614,12 @@
 				"sha256": "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b",
 				"problems": [],
 				"frames": [],
-				"references": [
-					"reference-mode prose promises several outputs: \"Reference or source videos for reference-to-video, up to 5 videos.\""
-				]
+				"references": [],
+				"reviewed": {
+					"Reference or source videos for reference-to-video, up to 5 videos.": "It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video."
+				}
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's."
 		},
 		{
 			"url": "https://poyo.ai/models/wan-3-0-video-prime/llms.txt",
@@ -641,11 +642,12 @@
 				"sha256": "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce",
 				"problems": [],
 				"frames": [],
-				"references": [
-					"reference-mode prose promises several outputs: \"Reference or source videos for reference-to-video, up to 5 videos.\""
-				]
+				"references": [],
+				"reviewed": {
+					"Reference or source videos for reference-to-video, up to 5 videos.": "It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video."
+				}
 			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs."
+			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's."
 		},
 		{
 			"url": "https://poyo.ai/models/flux-3/llms.txt",

@@ -62,7 +62,11 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	},
 	"wan-3-0": {
 		models: ["wan3.0-text-to-video", "wan3.0-image-to-video", "wan3.0-reference-to-video"],
-		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's.",
+		reviewed: {
+			"Reference or source videos for reference-to-video, up to 5 videos.":
+				"It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video.",
+		},
 	},
 	"wan-3-0-video-prime": {
 		models: [
@@ -70,7 +74,11 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 			"wan3.0-prime-image-to-video",
 			"wan3.0-prime-reference-to-video",
 		],
-		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs.",
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's.",
+		reviewed: {
+			"Reference or source videos for reference-to-video, up to 5 videos.":
+				"It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video.",
+		},
 	},
 	"flux-3": {
 		models: ["flux-3/text-to-video", "flux-3/image-to-video", "flux-3/first-last-frame-to-video"],

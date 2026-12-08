@@ -232,7 +232,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				5 -
 				2 - // S9: the Kling series' four pending items leave and two join question 11.
 				9 - // Seedream 5.0 Pro's model page queues its text and edit.
-				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				10, // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio.
 		);
 	});
 });
@@ -446,7 +447,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				5 -
 				2 - // S9: the Kling series' four pending items leave and two join question 11.
 				9 - // Seedream 5.0 Pro's model page queues its text and edit.
-				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				10, // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio.
 		);
 	});
 });
@@ -470,7 +472,18 @@ describe("each frame record and ratio note stales with its source", () => {
 			}
 		}
 		for (const note of explicitRatios) {
-			const moved = { ...note, source: { ...note.source, sha256: "0".repeat(64) } };
+			// A vendor's pages do not reproduce, so its record stales when its words leave them.
+			const { source } = note;
+			const moved =
+				source.kind === "vendor"
+					? {
+							...note,
+							source: {
+								...source,
+								sources: source.sources.map((page) => ({ ...page, quote: "changed" })),
+							},
+						}
+					: { ...note, source: { ...source, sha256: "0".repeat(64) } };
 			expect(
 				staleBindings(rows, [], [], [], [], pinned.pages, [], [], [], [moved as never]),
 			).toEqual([`${note.model} ${note.operations.join(", ")} (ratio note)`]);
@@ -621,7 +634,8 @@ describe("T7: the explicit-ratio rows", () => {
 				5 -
 				2 -
 				9 - // Seedream 5.0 Pro's model page queues its text and edit.
-				8, // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
+				10, // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio.
 		);
 	});
 });

@@ -33,6 +33,9 @@ const queued = [
 	"gemini-omni-1.2-flash",
 	"kling-4.0-flash",
 	"seedance-2.5-flash",
+	// On Alibaba Cloud's reference-mode ratio (decisions, "Vendor frame evidence").
+	"wan3.0-reference-to-video",
+	"wan3.0-prime-reference-to-video",
 ];
 
 test("the image projection and its contract digests are byte-identical", () => {
@@ -89,6 +92,8 @@ test("the reference rows that queue, and what the browser reads of them", () => 
 		"gemini-omni-1.2-flash",
 		"happy-horse-1.1",
 		"wan2.7-reference-to-video",
+		"wan3.0-prime-reference-to-video",
+		"wan3.0-reference-to-video",
 	]);
 	// The server keeps every row's order.
 	for (const row of references) expect(row.references).toHaveProperty("order");
