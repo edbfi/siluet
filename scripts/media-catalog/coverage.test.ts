@@ -1071,7 +1071,7 @@ test("each key has an assignment and the inventory regenerates unchanged", () =>
 	for (const key of expandKeys()) expect(assignment(key)).toBeTruthy();
 	const inventory = readFileSync(inventoryPath, "utf8");
 	expect(renderInventory(inventory, result)).toBe(inventory);
-	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(9);
+	expect(inventory.match(/<!-- catalog:coverage \S+ -->/g)).toHaveLength(10);
 });
 
 test("Mini's local Starting frame admission keeps public links and other slots independent", () => {
@@ -1992,7 +1992,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 563, and without each G6b registration its class returns", () => {
+test("the measured figure, 558, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2027,9 +2027,11 @@ test("the measured figure, 563, and without each G6b registration its class retu
 	// G11c moves the image-and-audio key from A to one C and one D.
 	// G8d qualifies local reference images on H3 Max, so its family-level B-local item leaves.
 	// Images completes Ideogram 4.6's text and edit composers (C −2).
-	expect(result.tagBlocking).toBe(563);
-	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 85, D: 58, E: 0 });
+	// S8 lists the five no-maximum count tails as gap 3 (C −5).
+	expect(result.tagBlocking).toBe(558);
+	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 80, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
+	expect(result.listed.filter((gap) => gap.category === 3)).toHaveLength(5);
 	const unqualified = coverage({
 		rows,
 		qualified: qualifiedClasses().filter((name) => name !== secondRoleClass),
@@ -2540,7 +2542,9 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				item.state !== "contract-covered" &&
 				item.state !== "unsupported",
 		);
-		expect(ofKind(result, "A").length + result.listed.length).toBe(blocked.length);
+		// Gap 3 is a value on an operation that can queue, so it is not one of them.
+		const operations = result.listed.filter(({ category }) => category !== 3);
+		expect(ofKind(result, "A").length + operations.length).toBe(blocked.length);
 		// A video operation without output evidence is Blocking, and so is a file reference key.
 		expect(kindsOf("grok-imagine", "text-to-video")).toEqual(["A"]);
 		expect(kindsOf("wan3.0-video", "file-reference-to-video", result, "toapis")).toEqual(["A"]);
@@ -2557,6 +2561,60 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(
 			gaps.filter(({ reason }) => reason.endsWith("question 6")).map(({ key }) => key.model),
 		).toEqual(["qwen-image-3", "qwen-image-3", "qwen-image-3-pro", "qwen-image-3-pro"]);
+	});
+
+	test("listed gap 3: a queued operation's count with no documented maximum leaves out 2 and above", () => {
+		const third = (from: typeof result) => from.listed.filter(({ category }) => category === 3);
+		// The five no-maximum rows queue with `n: 1`; each lists its count tail, not C.
+		expect(
+			third(result).map(({ key, reason }) => `${key.model} ${key.operation}: ${reason}`),
+		).toEqual(
+			[
+				["flux-dev", "text-to-image"],
+				["flux-dev", "reference-image-edit"],
+				["flux-schnell", "text-to-image"],
+				["grok-imagine-image-quality", "text-to-image"],
+				["grok-imagine-image-quality", "reference-image-edit"],
+			].map(([model, operation]) => `${model} ${operation}: \`n\` 2–…: no documented maximum`),
+		);
+		for (const { key } of third(result))
+			expect(kindsOf(key.model, key.operation)).not.toContain("C");
+		// The rule reads the option, not the model: a bounded count dropping its maximum moves too.
+		const unbounded = coverage({
+			rows: rows.map((row) =>
+				row.model === "ideogram-v4.5"
+					? {
+							...row,
+							options: row.options.map((option) =>
+								option.field === "n" ? { ...option, domain: { minimum: 1 } } : option,
+							),
+						}
+					: row,
+			),
+		});
+		expect(kindsOf("ideogram-v4.5", "text-to-image")).toEqual(["C"]);
+		expect(kindsOf("ideogram-v4.5", "text-to-image", unbounded)).toEqual([]);
+		expect(third(unbounded)).toHaveLength(6);
+		expect(unbounded.tagBlocking).toBe(result.tagBlocking - 1);
+		// A family that has not qualified more than one output keeps the class B and lists no gap.
+		const unqualified = coverage({
+			rows,
+			qualified: qualifiedClasses().filter((name) => name !== untestedClasses.outputs),
+		});
+		expect(third(unqualified)).toEqual([]);
+		expect(
+			ofKind(unqualified, "B").some(
+				(item) => item.family === "Poyo.ai image" && item.class === untestedClasses.outputs,
+			),
+		).toBe(true);
+		// An operation that cannot queue stays Blocking: its count is no gap.
+		const held = coverage({
+			rows: rows.map((row) =>
+				row.model === "flux-schnell" ? { ...row, pending: ["schema uses oneOf"] } : row,
+			),
+		});
+		expect(kindsOf("flux-schnell", "text-to-image", held)).toEqual(["A"]);
+		expect(third(held).some(({ key }) => key.model === "flux-schnell")).toBe(false);
 	});
 
 	test("Blocking wins over a listed gap: a second hold falls through to its own state", () => {
@@ -2715,7 +2773,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			),
 		).toHaveLength(3);
 		expect(kindsOf("wan2.5-text-to-video", "text-to-video")).toEqual([]);
-		expect(result.listed.filter(({ category }) => category === 3)).toEqual([]);
 	});
 
 	test("D: output Gallery cannot save yet, on operations that can queue; never A and D", () => {
@@ -2941,7 +2998,7 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	expect(report).toContain(
 		"2405 (Poyo.ai 1859, ToAPIs 546); verified 110, contract-covered 761, pending 1001, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(563);
+	expect(result.tagBlocking).toBe(558);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
