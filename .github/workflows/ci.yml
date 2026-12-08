@@ -5,19 +5,23 @@
 # ignores --bun there, oven-sh/bun#44584).
 name: CI
 on:
-  pull_request:
+  # `edited` re-runs CI when a PR's base changes, onto the new merge commit. A title or body
+  # edit runs no job and names its skipped gate apart from the required ci-ok.
+  pull_request: { types: [opened, synchronize, reopened, edited] }
   push: { branches: [main] }
   workflow_dispatch:
   schedule: [{ cron: "43 6 * * 2" }]   # weekly audit + main revalidation; minute unique per repo
 permissions: {}
 # The head SHA keeps a re-run from cancelling a newer head; main runs never cancel each other.
+# A retarget cancels the run on the old base; a title or body edit cancels nothing.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) || format('ci-{0}', github.sha) }}
+  group: ${{ github.event_name != 'pull_request' && format('ci-{0}', github.sha) || github.event.action == 'edited' && !github.event.changes.base && format('ci-pr-edit-{0}', github.run_id) || format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # Decides whether a PR needs the macOS job. A job-level `if:` gates that job, because a
   # workflow `paths:` filter would leave ci-ok pending. Anything unexpected runs macOS.
   changes:
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: { contents: read, pull-requests: read }
@@ -98,6 +102,7 @@ jobs:
           [ "$macos" = true ] && reason="A changed file is outside the macOS skip list." || reason="Every changed file is on the macOS skip list."
           decide "$macos" "$budgets" "$reason"$'\n\n````text\n'"${verdict#*$'\n'}"$'\n````'
   checks:
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions: { contents: read }
@@ -123,6 +128,7 @@ jobs:
         with: { extra-args: "--all-files --hook-stage manual" }
   smoke:
     name: Smoke (${{ matrix.browser }}, ${{ matrix.lane }})
+    if: github.event.action != 'edited' || github.event.changes.base
     strategy:
       fail-fast: false
       matrix:
@@ -266,6 +272,7 @@ jobs:
           retention-days: 7
   media-cleanup:
     name: Media cleanup (${{ matrix.runner }})
+    if: github.event.action != 'edited' || github.event.changes.base
     strategy:
       fail-fast: false
       matrix: { runner: [ubuntu-24.04, ubuntu-24.04-arm] }
@@ -302,7 +309,8 @@ jobs:
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
   ci-ok:
-    if: always()
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'ci-ok (no base change)' || 'ci-ok' }}
+    if: always() && (github.event.action != 'edited' || github.event.changes.base)
     needs: [changes, checks, smoke, macos, media-cleanup]
     runs-on: ubuntu-latest
     timeout-minutes: 5
