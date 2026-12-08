@@ -35,9 +35,10 @@ const modeNames = { text: "text", frames: "frame", reference: "reference" } as c
 const several =
 	/\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:videos|outputs|files)\b|\bbatch of\b/i;
 // An image page's modes. Its input lists count images too ("1-10 images"), so a count above one
-// reads as an output only after a verb that makes one, or as "multiple images", "image sets".
+// reads as an output only after a verb that makes one, per request ("Output count: up to 4 images
+// per request"), or as "multiple images", "image sets".
 const severalImages =
-	/\b(?:returns?|generates?|produces?|outputs?|creates?|makes?)\b[^.:]*?\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:images|outputs|files)\b|\b(?:multiple|several)\s+(?:images|outputs)\b|\bbatch of\b|\bimage sets?\b/i;
+	/\b(?:returns?|generates?|produces?|outputs?|creates?|makes?)\b[^.:]*?\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:images|outputs|files)\b|\b(?:up to\s+)?(?:[2-9]|\d{2,}|two|three|four|five|multiple|several)\s+(?:images|outputs|files)\s+(?:per|each|for every)\s+(?:request|call|task|generation|run)\b|\b(?:multiple|several)\s+(?:images|outputs)\b|\bbatch of\b|\bimage sets?\b/i;
 const textImageMode = /text[- ]to[- ]image|from text|text input|text prompt/i;
 const editMode = /\bedit|reference|image[- ]to[- ]image/i;
 /**
@@ -50,12 +51,21 @@ const imageModes = {
 } as const;
 export type OutputMode = "text" | "frames" | "reference" | keyof typeof imageModes;
 
-/** Whether the section's first example response lists exactly one file of this type in `data.files`. */
+/**
+ * Whether the section's first example response lists exactly one file of this type in `data.files`,
+ * and names it.
+ */
 function oneFile(section: string, type: "video" | "image") {
 	const example = /```json\n([\s\S]*?)```/.exec(section)?.[1];
 	try {
 		const files = example === undefined ? undefined : JSON.parse(example)?.data?.files;
-		return Array.isArray(files) && files.length === 1 && files[0]?.file_type === type;
+		return (
+			Array.isArray(files) &&
+			files.length === 1 &&
+			files[0]?.file_type === type &&
+			typeof files[0]?.file_url === "string" &&
+			files[0].file_url !== ""
+		);
 	} catch {
 		return false;
 	}

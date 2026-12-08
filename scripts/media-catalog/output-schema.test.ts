@@ -108,6 +108,19 @@ test("an image page's modes read one image and their own prose: text-to-image an
 	expect(outputSchemaProblems(edit, "edit", [label])).toEqual([
 		'edit prose promises several outputs: "Editing generates multiple images from your references."',
 	]);
+	// A labelled output count reads as an output, with no verb before it.
+	const labelled = imageModelPage.replace(
+		"Generate or edit still images.",
+		"Output count: up to 4 images per request.",
+	);
+	expect(outputSchemaProblems(labelled, "image", [label])).toEqual([
+		'text-to-image prose promises several outputs: "Output count: up to 4 images per request."',
+	]);
+	// An example image that names no file is no evidence of one.
+	const unnamed = imageModelPage.replace("https://storage.example.test/still.png?v=1", "");
+	expect(outputSchemaProblems(unnamed, "image", [label])).toEqual([
+		"the example response's files array holds other than one image",
+	]);
 	const two = imageModelPage.replace(
 		/"files": \[[\s\S]*?\n {4}\]/,
 		'"files": [{"file_url": "https://storage.example.test/a.png", "file_type": "image"}, {"file_url": "https://storage.example.test/b.png", "file_type": "image"}]',

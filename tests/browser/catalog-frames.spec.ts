@@ -284,7 +284,10 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await expect(
-			review.getByText("Framing follows the starting frame.", { exact: false }),
+			review.getByText(
+				"The model maker's documentation says this value follows the starting frame; Poyo.ai does not say so.",
+				{ exact: false },
+			),
 		).toBeVisible();
 		await review
 			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })

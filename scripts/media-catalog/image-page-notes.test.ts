@@ -2,6 +2,7 @@
 // one image and the response shape, under the image modes' prose (catalog engine spec, "A model
 // page's result example").
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import ledger from "../../docs/media-catalog.v1.json";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
 import { imageModelPage } from "../../tests/fixtures/poyo-model-page";
@@ -29,7 +30,7 @@ const apiPage = "https://docs.poyo.ai/api-manual/image-series/seedream-5-0-pro.m
 
 describe("Seedream 5.0 Pro's model page", () => {
 	test("binds one note per row, each quoting the one example image and the response shape", () => {
-		expect(Object.keys(imagePages)).toEqual(["seedream-5-0-pro"]);
+		expect(imagePages["seedream-5-0-pro"]?.reviewedSha256).toBe(pages[url]?.sha256);
 		expect(imageOperationsOf("seedream-5.0-pro")).toEqual(["text-to-image"]);
 		expect(imageOperationsOf("seedream-5.0-pro-edit")).toEqual([edit]);
 		const notes = outputNotes.filter(
@@ -108,6 +109,7 @@ describe("binding an image page", () => {
 		models: ["example-image", "example-image-edit"],
 		note: "Output Schema read by hand: a fixture.",
 		reviewed: { "Example Image Multiple Images:": "It labels a request that sends no count." },
+		reviewedSha256: createHash("sha256").update(imageModelPage).digest("hex"),
 	};
 	const operationsOf = (model: string) => (model.endsWith("-edit") ? [edit] : ["text-to-image"]);
 	test("records both modes' verdicts, the image marker and the reviewed sentences", () => {
@@ -129,5 +131,15 @@ describe("binding an image page", () => {
 		expect(() =>
 			bindImagePage("example-image", stale, imageModelPage, "2026-12-08", operationsOf),
 		).toThrow("no longer carries");
+		// A request that now sends a count under the reviewed label is new text: the review must be
+		// read again before the page binds.
+		const counted = imageModelPage.replace(
+			'{"prompt": "A poster"}',
+			'{"prompt": "A poster", "number_of_images": 4}',
+		);
+		expect(counted).not.toBe(imageModelPage);
+		expect(() =>
+			bindImagePage("example-image", entry, counted, "2026-12-08", operationsOf),
+		).toThrow("changed since its sentences were reviewed");
 	});
 });

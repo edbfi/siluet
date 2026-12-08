@@ -93,12 +93,15 @@ export type FrameEvidence =
 	/**
 	 * Where Poyo.ai says nothing for the mode, the model maker's own pages (decisions, "Vendor frame
 	 * evidence"): `quote` is the sentence that names the mode, standing in one of `sources`, each of
-	 * which `catalog:drift` watches. Only a `prose` record may cite them.
+	 * which `catalog:drift` watches. Only a `prose` record may cite them, and only for the `tiers`
+	 * and `ratios` those quotes state: a cell outside them stays held.
 	 */
 	| {
 			readonly kind: "vendor";
 			readonly quote: string;
 			readonly sources: readonly StatedSource[];
+			readonly tiers: readonly string[];
+			readonly ratios: readonly string[];
 	  };
 
 /**
@@ -534,6 +537,8 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			source: {
 				kind: "vendor",
 				quote: wan3ReferenceMode,
+				tiers: ["480p", "720p", "1080p"],
+				ratios: ["16:9", "4:3", "1:1", "3:4", "9:16"],
 				sources: [
 					alibabaWan3(
 						"api-reference",
@@ -1164,12 +1169,24 @@ export function cellVerdict(
 		if (!ratioNote) return unknown("no documented frame bound for image mode");
 	}
 	// A reference mode reads its cells as text does only through a record that ties its ratio to
-	// reference mode (G8b); without one it fails closed.
+	// reference mode (G8b); without one it fails closed. A vendor's record covers only the tiers
+	// and ratios its pages state.
 	if (referenceOperations.includes(operation)) {
-		const ratioNote = ratioNotes.some(
+		const ratioNote = ratioNotes.find(
 			(entry) => entry.model === model && entry.operations.includes(operation),
 		);
 		if (!ratioNote) return unknown("no documented frame bound for reference mode");
+		const { source } = ratioNote;
+		const tier = typeof cell.resolution === "string" ? cell.resolution.toLowerCase() : undefined;
+		const ratio = cell.aspect_ratio === undefined ? undefined : String(cell.aspect_ratio);
+		if (
+			source.kind === "vendor" &&
+			((tier !== undefined && !source.tiers.includes(tier)) ||
+				(ratio !== undefined && ratioOf(ratio) && !source.ratios.includes(ratio)))
+		)
+			return unknown(
+				`${tier ?? "no tier"} × ${ratio ?? "no ratio"}: outside the tiers and ratios the vendor documents`,
+			);
 	}
 	const tier =
 		typeof cell.resolution === "string"

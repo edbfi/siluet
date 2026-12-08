@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { toapisVideoQueueRowFor } from "../../server/providers/toapis/video-rows";
-import { derivedVideoWording } from "./derived-video-review";
+import { derivedVideoWording, framingStatement } from "./derived-video-review";
 
 const key = {
 	provider: "toapis",
@@ -135,4 +135,27 @@ test("Mini text scalar Review binds exact representative evidence and conditiona
 	expect(chosen.scalarOptions?.join(" ")).toContain("Seed -1 selected");
 	expect(chosen.scalarOptions?.join(" ")).toContain("no special meaning");
 	expect(chosen.scalarOptions?.join(" ")).not.toContain("watermark style");
+});
+
+test("Wan 3.0's adaptive framing is the model maker's claim; a Poyo.ai-quoted auto stays plain", () => {
+	const row = (model: string) => ({
+		following: true as const,
+		key: {
+			provider: "poyo" as const,
+			model,
+			route: "POST /api/generate/submit" as const,
+			operation: "first-frame-to-video" as const,
+		},
+	});
+	expect(
+		framingStatement(row("wan3.0-image-to-video"), {
+			resolution: "720p",
+			aspect_ratio: "adaptive",
+		}),
+	).toStartWith(
+		"The model maker's documentation says this value follows the starting frame; Poyo.ai does not say so. Gallery saves clips",
+	);
+	expect(
+		framingStatement(row("ltx-2.5-fast"), { resolution: "720p", aspect_ratio: "auto" }),
+	).toStartWith("Framing follows the starting frame.");
 });

@@ -24,6 +24,11 @@ export type ModelPage = {
 	readonly models: readonly string[];
 	readonly note: string;
 	readonly reviewed?: Readonly<Record<string, string>>;
+	/**
+	 * The page SHA-256 the reviewed sentences were read at. A changed body refuses to bind until a
+	 * review reads it again, so a rebind never carries a review onto new text.
+	 */
+	readonly reviewedSha256?: string;
 };
 
 /** Each slug, the rows its page covers and its hand-read note; `h3-max` keeps its shipped path and takes no note. */
@@ -63,6 +68,7 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 	"wan-3-0": {
 		models: ["wan3.0-text-to-video", "wan3.0-image-to-video", "wan3.0-reference-to-video"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output-v1.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's.",
+		reviewedSha256: "9549a87f00787dd8c5ac05bd0d370c8b5ed81346e4b66ce2c1859a7a55fd2e7b",
 		reviewed: {
 			"Reference or source videos for reference-to-video, up to 5 videos.":
 				"It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video.",
@@ -75,6 +81,7 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 			"wan3.0-prime-reference-to-video",
 		],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `default-text-to-video-output.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input's.",
+		reviewedSha256: "fb3d992f73051fd0ad9ad2aab5c50ef8fccf14a341d4ba18698ca0659d4ca4ce",
 		reviewed: {
 			"Reference or source videos for reference-to-video, up to 5 videos.":
 				"It describes the input: `reference_video_urls` takes up to 5 source videos, each 1-15 seconds and 15 seconds in all, and the page's one example response holds one video.",
@@ -186,6 +193,7 @@ export const heldPages: Readonly<Record<string, ModelPage>> = {
 export const imagePages: Readonly<Record<string, ModelPage>> = {
 	"seedream-5-0-pro": {
 		models: ["seedream-5.0-pro", "seedream-5.0-pro-edit"],
+		reviewedSha256: "1a9056c4cffc541bb6322239eab6a0d42bbe10fb40f686a79788edd7ea89daef",
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one image, `text-to-image-output.png`, a text-to-image example; the input schema has no count field, and no sentence promises several images but the example label below.",
 		reviewed: {
 			"Seedream-5.0-Pro Multiple Images:":
@@ -274,6 +282,8 @@ export function bindPage(
 	for (const sentence of reviewed)
 		if (!body.includes(sentence)) throw new Error(`${url} no longer carries ${sentence}`);
 	const sha256 = createHash("sha256").update(body).digest("hex");
+	if (reviewed.length && entry.reviewedSha256 !== sha256)
+		throw new Error(`${url} changed since its sentences were reviewed: read it again.`);
 	const section = outputSchemaSection(body) ?? "";
 	return {
 		url,

@@ -1260,13 +1260,20 @@ export function frameRecordBinds(
 	const rule = "rule" in record ? record.rule : undefined;
 	const reference = record.operations.some((operation) => referenceOperations.includes(operation));
 	if (reference && rule === "prose" && !namesReferenceMode(source.quote ?? "")) return false;
-	// A vendor's pages tie the ratio by prose alone, and the quote must stand in one of them.
-	if (source.kind === "vendor")
+	// A vendor's pages tie the ratio by prose alone: the quote must stand in one of them, and so
+	// must each tier and ratio the record covers.
+	if (source.kind === "vendor") {
+		const words = source.sources.map((page) => page.quote).join("\n");
+		const stated = (value: string) => words.toLowerCase().includes(value.toLowerCase());
 		return (
 			explicit &&
 			rule === "prose" &&
-			source.sources.some((page) => page.quote.split("\n").includes(source.quote))
+			source.sources.some((page) => page.quote.split("\n").includes(source.quote)) &&
+			source.tiers.length > 0 &&
+			source.ratios.length > 0 &&
+			[...source.tiers, ...source.ratios].every(stated)
 		);
+	}
 	if (source.kind === "page") {
 		const page = pages[source.url];
 		if (page?.sha256 !== source.sha256) return false;

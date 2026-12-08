@@ -140,6 +140,24 @@ describe("reference-mode ratio records (G8b)", () => {
 				r2v,
 			),
 		).toMatchObject({ state: "unknown", reason: "720p × adaptive: no stated frame" });
+		// A tier or ratio the vendor's pages do not state stays held, even where it would fit.
+		for (const cell of [
+			{ resolution: "960p", aspect_ratio: "16:9" },
+			{ resolution: "720p", aspect_ratio: "5:4" },
+		])
+			expect(cellVerdict("wan3.0-reference-to-video", cell, {}, r2v)).toMatchObject({
+				state: "unknown",
+				reason: `${cell.resolution} × ${cell.aspect_ratio}: outside the tiers and ratios the vendor documents`,
+			});
+		// Without the pages that state its tiers and ratios, the record no longer binds.
+		const modeOnly = {
+			...wan,
+			source: {
+				...wan.source,
+				sources: [{ ...wan.source.sources[1], quote: wan.source.quote }],
+			},
+		};
+		expect(frameRecordBinds(modeOnly, true, rows, pages)).toBe(false);
 	});
 
 	test("rule (a): H3 Max's page prose binds by quote and hash, and a missing quote is refused", () => {
