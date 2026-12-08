@@ -390,3 +390,15 @@ Owner correction on 2026-11-22. Leave the Dependabot PR open, failing if necessa
 Review identifies the selected provider, model, inputs and price. Keep applicable pricing consent, including ToAPIs upload and fallback pricing, D4 acknowledgements, and frame and Save acceptances. Show operational facts such as a file upload with no subsequent edit, redacted request previews, the preparation applied to an attachment and retry actions. Keep redaction, input validation, local file preparation, signed Review binding and replay protections. A claimed request still replays its original job, while an unused Review whose signed wording changed requires a fresh Review.
 
 Provider policy pages and README edits are outside the signed request. Changing README wording alone does not invalidate a Review. Changing signed request wording in the application does. On both providers, check URL and file inputs in Image and Video Studio, Review, Jobs and Settings for recurring provider policy notices and privacy-acceptance controls. Confirm the README exposes the four direct links. Exercise an unused signed Review from before the wording change and a previously claimed job for representative URL and file requests. The first requires fresh Review before transfer and the second returns its original job ID. Upload limits, asset-review timing, result-expiry status, tracking stop reasons and local cleaning controls remain actionable.
+
+## Diagnostics
+
+**Owner decisions, 2026-12-08,** for [diagnostics](SPEC-diagnostics.md) only; Jobs is unchanged.
+
+- **Prompt in the report.** Optional and off by default. Siluet stores no prompt, so the report dialog's **Add prompt** disclosure takes text the creator pastes, keeps it in the browser and appends it, redacted, to the copied and downloaded text only.
+- **Provider messages.** Kept, labeled as provider text, after allowlist extraction and redaction, within a bounded excerpt. This narrows the "no provider error detail in diagnostics" rule of [G8d](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d), [Image Studio](SPEC-image-studio.md) and the [first saved image](SPEC-first-saved-image.md). Messages from a call whose free text Siluet no longer holds are withheld.
+
+**Delegated by the owner to the council, answered unanimously on 2026-12-08:**
+
+- **Retention.** 30 days, within 16 MiB for `diagnostics.db`, `-wal` and `-shm` combined. "Clear diagnostics" lives only in Settings › Diagnostics; signing out keeps the events. Reopen if Siluet becomes multi-user, if unredacted content is ever stored, or if measured events average over 2 KiB (then raise the cap).
+- **Placement.** Settings › Diagnostics, with no rail entry. Each failed or uncertain upload and job in Jobs links to it, filtered to that job with the report open, and so does a "writes paused" state. Reopen if diagnostics becomes a live monitoring view.
