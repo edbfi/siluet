@@ -160,12 +160,16 @@ jobs:
           echo "$RUNNER_TEMP/bun-only" >> "$GITHUB_PATH"
       - run: bun ci
       - run: bun run --bun build
+      # A stalled Ubuntu mirror once held this step for the whole 20-minute job. Bound apt's
+      # waits and give the install two tries of seven minutes before the job gives up.
+      - name: Bound apt waits
+        run: printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts >/dev/null
       - name: Install Chromium headless shell
         if: matrix.browser == 'chromium'
-        run: bunx --bun --no-install playwright install --with-deps --only-shell chromium
+        run: for try in 1 2; do timeout 420 bunx --bun --no-install playwright install --with-deps --only-shell chromium && exit 0; echo "::warning::Chromium install try $try failed or timed out"; done; exit 1
       - name: Install Firefox
         if: matrix.browser == 'firefox'
-        run: bunx --bun --no-install playwright install --with-deps firefox
+        run: for try in 1 2; do timeout 420 bunx --bun --no-install playwright install --with-deps firefox && exit 0; echo "::warning::Firefox install try $try failed or timed out"; done; exit 1
       # Gallery shares large fixtures and includes real-time transfers. Give it a dedicated runner.
       - name: Run Gallery limits
         if: matrix.lane == 'gallery'
