@@ -746,6 +746,28 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 			{ cell: { resolution: "1080p" }, state: "pending", envelope: true },
 		]);
 	});
+
+	test("a row with no frame field whose only cell is over the caps never queues", () => {
+		// kling-3.0/4K's text key sends no frame field: its one empty cell takes the 4K bound. With
+		// one output recorded, nothing else refuses it, so Gallery could not save what it charges for.
+		const kling = row("kling-3.0/4K");
+		const { "text-to-video": _, ...outputPending } = kling.outputPending ?? {};
+		const stub: DerivedRow = {
+			...kling,
+			outputPending,
+			counts: { ...kling.counts, "text-to-video": null },
+		};
+		const bounds = [
+			{
+				model: "kling-3.0/4K",
+				tier: "4k",
+				edge: 3840,
+				area: 3840 * 2160,
+				source: { url: "https://example.test/bound", accessedAt: "2026-12-08", quote: "bound" },
+			},
+		];
+		expect(queueRow(stub, "text-to-video", { records: { bounds } })).toBe("no offered cell");
+	});
 });
 
 test("the LTX rows queue their text-to-video once booleans qualify, named by their frame operations", () => {
