@@ -296,6 +296,89 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 		);
 	});
 
+	describe("a count is a billed quantity (multi-output image sets spec)", () => {
+		const sized = [{ tier: "size" }, "quality"] as const;
+		const refunded = { wire: "n", refunded: true } as const;
+		const text = priced("ideogram-v4.6", { dims: [...sized], count: refunded }, [
+			size(ideogramTier),
+		]);
+		const images = (status: string, perRequest: string, count: number, each: string) => ({
+			...priceOf(status, perRequest),
+			images: { count, each },
+		});
+
+		test("Ideogram 4.6 quotes N × its cell as at most, since undelivered images are refunded", () => {
+			expect<unknown>(quoteOf(text, { size: "1:1", quality: "medium", n: 1 })).toEqual(
+				priceOf("known", "12"),
+			);
+			expect<unknown>(quoteOf(text, { size: "1:1", quality: "medium" })).toEqual(
+				priceOf("known", "12"),
+			);
+			expect<unknown>(quoteOf(text, { size: "1:1", quality: "medium", n: 3 })).toEqual(
+				images("maximum", "36", 3, "12"),
+			);
+			expect<unknown>(quoteOf(text, { size: "2560x2048", quality: "high", n: 8 })).toEqual(
+				images("maximum", "320", 8, "40"),
+			);
+			// The edit's auto is already a maximum; N multiplies it.
+			const edit = priced(
+				"ideogram-v4.6-edit:reference-image-edit",
+				{ dims: [...sized], count: refunded },
+				[size(ideogramEditTier)],
+			);
+			expect<unknown>(quoteOf(edit, { size: "auto", quality: "high", n: 2 })).toEqual(
+				images("maximum", "240", 2, "120"),
+			);
+		});
+
+		test("a count binding without a refund quotes N as known", () => {
+			const plain = priced("ideogram-v4.6", { dims: [...sized], count: { wire: "n" } }, [
+				size(ideogramTier),
+			]);
+			expect<unknown>(quoteOf(plain, { size: "1:1", quality: "low", n: 4 })).toEqual(
+				images("known", "24", 4, "6"),
+			);
+		});
+
+		test("a rate that does not read n quotes one image and is unknown above it", () => {
+			const unbound = priced("ideogram-v4.6", { dims: [...sized] }, [size(ideogramTier)]);
+			expect<unknown>(quoteOf(unbound, { size: "1:1", quality: "medium", n: 1 })).toEqual(
+				priceOf("known", "12"),
+			);
+			expect<unknown>(quoteOf(unbound, { size: "1:1", quality: "medium", n: 2 })).toEqual(
+				unknown("count-unpriced"),
+			);
+			// A fixed per-request rate never reads n.
+			expect<unknown>(quote(row("gpt-4o-image"), { n: 2 })).toEqual(unknown("count-unpriced"));
+		});
+
+		test("the shipped per-image kind reads n", () => {
+			expect<unknown>(quote(row("flux-3-klein"), { resolution: "1K", n: 2 })).toEqual({
+				...known("3.6"),
+				images: { count: 2, each: "1.8" },
+			});
+		});
+
+		test("references are charged once: n × cell + refs × perReference", () => {
+			const grok = priced("grok-imagine-image-2.0:reference-image-edit", {
+				dims: ["resolution", "quality"],
+				references: ["image_urls"],
+				count: { wire: "n" },
+			});
+			expect<unknown>(
+				quoteOf(grok, { resolution: "2K", quality: "medium", image_urls: urls(2), n: 3 }),
+			).toEqual(images("known", "52", 3, "16"));
+		});
+
+		test("a count that is not a whole number from 1 is unsupported", () => {
+			for (const n of [0, -1, 1.5, "2", null, 16])
+				expect<unknown>([n, quoteOf(text, { size: "1:1", quality: "medium", n })]).toEqual([
+					n,
+					unknown("unsupported-input"),
+				]);
+		});
+	});
+
 	test("a binding that disagrees with its rate's kind is unavailable", () => {
 		const input = { size: "1:1", resolution: "1K", quality: "high", image_urls: urls(1) };
 		const cases: PricedRow[] = [

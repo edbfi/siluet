@@ -1,6 +1,8 @@
 // The price of a derived Poyo.ai request (catalog engine spec, Pricing). A rate applies only on an
 // exact fit: the selected feed, a basis paired with it, the row's own digest in that basis, and
 // a built request body whose values match a published tier or table cell.
+
+import { setBounds } from "../gallery/image-set";
 import {
 	isKlingSet,
 	klingSetOptions,
@@ -74,7 +76,8 @@ function tableCredits(table: PriceTable, keys: readonly unknown[]) {
 	return typeof node === "string" ? node : undefined;
 }
 
-type Credits = { readonly credits: bigint; readonly maximum: boolean };
+/** A request's credits, whether they are a maximum, and with more than one image, each one's. */
+type Credits = { readonly credits: bigint; readonly maximum: boolean; readonly each?: bigint };
 
 /**
  * The table key each bound dimension reads: a sent value, or the tier its size field bills at.
@@ -115,11 +118,16 @@ function referenceCount(wires: readonly string[], input: Readonly<Record<string,
 	return count;
 }
 
-/** The credits one request costs at its rate, and whether they are a maximum, or why unknown. */
+/**
+ * The credits one request for `count` images costs at its rate, and whether they are a maximum, or
+ * why unknown. A table's cell and a per-image tier are charged per image; references once:
+ * `n × cell + refs × perReference` (multi-output image sets spec, "Price and Review").
+ */
 function requestCredits(
 	rate: PoyoRate,
 	row: PricedRow,
 	input: Readonly<Record<string, unknown>>,
+	count: number,
 ): Credits | Reason {
 	// A row's price binding and its rate's kind must agree: a table needs one, other kinds none; a
 	// maximum table needs `maximum`, and a reference table its counted arrays.
@@ -138,14 +146,15 @@ function requestCredits(
 		if (typeof resolved === "string") return resolved;
 		const cellCredits = tableCredits(table.table, resolved.keys);
 		if (cellCredits === undefined) return "unsupported-input";
-		let credits = creditUnits(cellCredits);
+		const each = creditUnits(cellCredits);
+		let credits = each * BigInt(count);
 		const maximum = resolved.maximum || table.kind === "per-request-maximum-table";
 		if (table.kind === "per-request-reference-table") {
-			const count = referenceCount(price.references ?? [], input);
-			if (count === undefined) return "unsupported-input";
-			credits += BigInt(count) * creditUnits(table.perReference);
+			const references = referenceCount(price.references ?? [], input);
+			if (references === undefined) return "unsupported-input";
+			credits += BigInt(references) * creditUnits(table.perReference);
 		}
-		if (!price.seconds) return { credits, maximum };
+		if (!price.seconds) return { credits, maximum, each };
 		const seconds = input[price.seconds];
 		if (typeof seconds !== "number" || !Number.isSafeInteger(seconds) || seconds <= 0)
 			return "unsupported-input";
@@ -154,15 +163,29 @@ function requestCredits(
 	if (row.price) return "rate-unavailable";
 	if (isFixedRate(rate)) return { credits: creditUnits(rate.credits), maximum: false };
 	if (isTierRate(rate)) {
-		// A derived row queues one image per request (`n: 1` or no count field), so a per-image
-		// tier charges once.
+		// A per-image tier charges each requested image.
 		const credits = cell(rate.resolutions, input.resolution);
-		return credits === undefined
-			? "unsupported-input"
-			: { credits: creditUnits(credits), maximum: false };
+		if (credits === undefined) return "unsupported-input";
+		const each = creditUnits(credits);
+		return { credits: each * BigInt(count), maximum: false, each };
 	}
 	return "rate-unavailable";
 }
+
+/**
+ * The images a request asks for: its `n`, or 1 without one; null for anything but a whole number
+ * from 1 to a set's maximum.
+ */
+function requestedImages(input: Readonly<Record<string, unknown>>) {
+	const n = Object.hasOwn(input, "n") ? input.n : 1;
+	return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= setBounds.max
+		? n
+		: null;
+}
+
+/** Whether a rate reads `n`: a bound count, or the shipped per-image kind. */
+const readsCount = (rate: PoyoRate, row: PricedRow) =>
+	row.price?.count !== undefined || rate.kind === "per-image-by-resolution";
 
 function toapisQuote(
 	feed: ToapisPricingFeed | undefined,
@@ -300,7 +323,15 @@ export function estimateCatalogPrice(
 	nowMs: number,
 ): PriceEstimate {
 	if (!isPricingClock(nowMs)) return unknown("invalid-clock");
-	if (row.key.provider === "toapis") return toapisQuote(toapis, row.key.model, input, nowMs);
+	if (row.key.provider === "toapis") {
+		// G10c quotes one image per request; a count or a sequential set is not priced (spec).
+		const count = requestedImages(input);
+		if (count === null) return unknown("unsupported-input");
+		const metadata = isPricingRecord(input.metadata) ? input.metadata : {};
+		if (count > 1 || metadata.sequential_image_generation === "auto")
+			return unknown("count-unpriced");
+		return toapisQuote(toapis, row.key.model, input, nowMs);
+	}
 	if (!feed) return unknown("missing-feed");
 	if (nowMs < parsePricingInstant(feed.sourceDate)) return unknown("invalid-clock");
 	const expiresAt = poyoFeedExpiryMs(feed, nowMs);
@@ -317,8 +348,8 @@ export function estimateCatalogPrice(
 	)
 		return unknown("rate-unavailable");
 	const rate = feed.rates[rateKey];
-	let count = 1;
-	if (isKlingSet(row.key)) {
+	const kling = isKlingSet(row.key);
+	if (kling) {
 		if (rateKey !== klingSetRate || rate.kind !== "per-image-by-resolution")
 			return unknown("rate-unavailable");
 		if (
@@ -326,13 +357,18 @@ export function estimateCatalogPrice(
 			!Object.entries(klingSetOptions).every(([key, value]) => input[key] === value)
 		)
 			return unknown("unsupported-input");
-		count = input.n;
 	}
-	const priced = requestCredits(rate, row, input);
+	const count = requestedImages(input);
+	if (count === null) return unknown("unsupported-input");
+	// A count is a billed quantity: only a rate that reads `n` quotes more than one image.
+	if (count > 1 && !readsCount(rate, row)) return unknown("count-unpriced");
+	const priced = requestCredits(rate, row, input, count);
 	if (typeof priced === "string") return unknown(priced);
-	const perRequest = formatCredits(priced.credits * BigInt(count));
+	const perRequest = formatCredits(priced.credits);
+	// Where undelivered images are refunded, N images is the most a request is charged.
+	const refunded = count > 1 && row.price?.count?.refunded === true;
 	return {
-		status: priced.maximum ? "maximum" : "known",
+		status: priced.maximum || refunded ? "maximum" : "known",
 		unit: "poyo_credit",
 		perRequest,
 		batch: perRequest,
@@ -340,5 +376,8 @@ export function estimateCatalogPrice(
 		sourceDate: feed.sourceDate,
 		revision: feed.revision,
 		expiresAt: new Date(expiresAt).toISOString(),
+		...(count > 1 &&
+			!kling &&
+			priced.each !== undefined && { images: { count, each: formatCredits(priced.each) } }),
 	};
 }

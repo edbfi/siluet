@@ -208,6 +208,12 @@ export type QueuePrice = {
 	readonly seconds?: string;
 	readonly references?: readonly string[];
 	readonly maximum?: "reserve";
+	/**
+	 * On a row that offers Images, the count its form's formula multiplies by (multi-output image
+	 * sets spec, "Price and Review"), and whether its `n` text refunds undelivered images. Without
+	 * it, more than one image has no known price.
+	 */
+	readonly count?: { readonly wire: "n"; readonly refunded?: true };
 };
 
 /** The page a ToAPIs row is typed from, as Review names it. */

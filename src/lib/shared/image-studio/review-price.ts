@@ -38,6 +38,7 @@ const priceReasons = {
 	"invalid-clock": "The current time does not match the local rate evidence.",
 	"rate-unavailable": "No local rate is available for this request.",
 	"token-usage-unknown": "The total depends on token usage.",
+	"count-unpriced": "Billing for more than one image is not documented.",
 } satisfies Record<Extract<PriceEstimate, { status: "unknown" }>["reason"], string>;
 
 export function reviewPriceReason(estimate: PriceEstimate): string | undefined {

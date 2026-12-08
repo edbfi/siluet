@@ -77,3 +77,14 @@ test("Gemini quotes the image tier from metadata and keeps grounding totals unkn
 		else expect(quote).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 	}
 });
+
+test("a ToAPIs quote prices one image: n above 1 or a sequential set is unknown, never the per-request rate", () => {
+	const { row, input } = generation("gpt-image-2.5-flare", { resolution: "2K" });
+	const quote = (changes: Record<string, unknown>) =>
+		estimateDerivedPrice({ toapis: feed }, row, { ...input, ...changes }, now);
+	expect(quote({ n: 1 })).toMatchObject({ status: "known", usd: { perRequest: "0.03" } });
+	expect(quote({ n: 2 })).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+	expect(
+		quote({ metadata: { resolution: "2K", sequential_image_generation: "auto" } }),
+	).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+});
