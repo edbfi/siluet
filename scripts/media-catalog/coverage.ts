@@ -375,7 +375,8 @@ export function optionObligations(
 				: null;
 	if (option.kind === "count") {
 		// `n: 1` is pinned. Shared counts above one are Phase 3 multi-output; a count with no
-		// documented maximum is unknown, and on an operation that can queue its tail is listed gap 3.
+		// documented maximum is unknown, and on an operation that can queue its tail is listed gap 3
+		// once the family qualifies more than one output (otherwise B).
 		// Values only one source documents are unknown. An option's gap or its row's pending reasons
 		// come first.
 		const numbers = domain.values?.filter((value): value is number => typeof value === "number");
@@ -1036,8 +1037,8 @@ const guarded = (item: CoverageItem) =>
  * prompt limit, a seed, a reference count past its documented values or a domain not documented:
  * today's shipped cap applies, or the field is refused. With no bound on a field that sets the
  * saved file's duration, frame or size, it is C until a paid check settles it or it becomes listed
- * gap 3. So does a count with no documented maximum once its family qualifies more than one output:
- * the operation sends `n: 1`. A class the family's registry does not qualify is B.
+ * gap 3. A count with no documented maximum becomes listed gap 3 once its family qualifies more
+ * than one output: the operation sends `n: 1`. A class the family's registry does not qualify is B.
  */
 export function itemKind(
 	item: CoverageItem,
