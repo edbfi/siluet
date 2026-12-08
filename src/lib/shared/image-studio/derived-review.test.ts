@@ -365,6 +365,29 @@ test("Kling O Images above 1 names each ratio at its tier without pixels, the st
 		);
 });
 
+test("Wan 2.7 Images above 1 state the default size every request takes, the standard bound and no refund (S7)", () => {
+	const route = "POST /api/generate/submit";
+	const of = (model: string, operation: "text-to-image" | "reference-image-edit") =>
+		queueRowFor({ provider: "poyo", model, route, operation }) as ImageQueueRow;
+	for (const model of ["wan-2.7-image", "wan-2.7-image-pro"])
+		for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+			const row = of(model, operation);
+			// The composer offers no size: every request takes `wan-2-7-image.md:47`'s default.
+			expect(row.fields.map(({ wire }) => wire)).toEqual(["seed", "n"]);
+			expect(derivedWording(row, { n: 1 }).images).toBeUndefined();
+			expect(derivedWording(row, { n: 5 }).images).toBeUndefined();
+			const wording = derivedWording(row, { n: 4 }, operation === "text-to-image" ? 0 : 4);
+			expect(wording.images).toEqual([
+				"4 independent images, in delivery order. Gallery saves them as one set by position.",
+				"Expected size of each image: 1024 × 1024, the default Poyo.ai documents when no size is sent.",
+				"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+				"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
+			]);
+			// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
+			expect(wording.priceNotes).toBeUndefined();
+		}
+});
+
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {
 	const size = (model: string) => {
 		const { input } = (openapi.models as Record<string, { input: string }>)[model];

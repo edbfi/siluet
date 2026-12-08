@@ -156,9 +156,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
 		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
-		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's and Kling O's (S6), changed it on purpose.
+		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) and Wan 2.7's (S7), changed it on purpose.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"daa83bfd34113711aae7c341246498c4dc79c21d86afa4c3ba5725380da73130",
+			"96b931794b10c9726dc0ac79e40af65ca1c3a67ef97092a38afe94851231f0a0",
 		);
 	});
 
@@ -173,7 +173,7 @@ describe("T5: the input-following rows without a ratio", () => {
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6), S3 Kling 4.0's (−2),
-		// S5's six (−6) and S6 Kling O's (−3).
+		// S5's six (−6), S6 Kling O's (−3) and S7 Wan 2.7's (−4).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
@@ -202,7 +202,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				6 -
 				2 -
 				6 -
-				3,
+				3 -
+				4,
 		);
 	});
 });
@@ -360,7 +361,7 @@ describe("T6: the input-following rows with a ratio", () => {
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6), S3 Kling 4.0's (−2),
-		// S5's six (−6) and S6 Kling O's (−3).
+		// S5's six (−6), S6 Kling O's (−3) and S7 Wan 2.7's (−4).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
@@ -388,7 +389,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				6 -
 				2 -
 				6 -
-				3,
+				3 -
+				4,
 		);
 	});
 });
@@ -524,14 +526,35 @@ describe("T7: the explicit-ratio rows", () => {
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6), S3 Kling 4.0's (−2),
-		// S5's six (−6) and S6 Kling O's (−3).
+		// S5's six (−6), S6 Kling O's (−3) and S7 Wan 2.7's (−4).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(
-			1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2 - 6 - 6 - 2 - 6 - 3,
+			1831 -
+				10 +
+				59 -
+				30 -
+				16 +
+				120 +
+				6 +
+				12 +
+				20 -
+				2 -
+				2 -
+				1 -
+				2 -
+				2 +
+				11 -
+				2 -
+				6 -
+				6 -
+				2 -
+				6 -
+				3 -
+				4,
 		);
 	});
 });

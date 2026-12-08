@@ -593,7 +593,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 		// Kling removes two pending items. G14b qualifies Seedance 2 text at 1080p 4:3 and 3:4 (−2).
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6),
-		// S3's two Kling 4.0 keys (−2), S5's six Seedream keys (−6) and S6's three Kling O keys (−3).
+		// S3's two Kling 4.0 keys (−2), S5's six Seedream keys (−6), S6's three Kling O keys (−3) and
+		// S7's four Wan 2.7 keys (−4).
 		expect(
 			result.items.filter((item) => item.state !== "verified" && item.state !== "contract-covered"),
 		).toHaveLength(
@@ -621,7 +622,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				6 -
 				2 -
 				6 -
-				3,
+				3 -
+				4,
 		);
 		const elements = result.items.filter(
 			(item) =>

@@ -37,17 +37,18 @@ test("the image queue rows keep today's values and property order", () => {
 	// purpose for Ideogram 4.6's Images field and its two count bindings (`d02ebc16…` before), and
 	// again for S2's six Images fields and count bindings (`564ee45b…` before), S4's six GPT
 	// Images fields (`ea9f6333…` before), Kling 4.0's Images on text and edit (S3, `cada7388…`
-	// before), S5's six Seedream Images fields (`114e9b7e…` before) and Kling O1's and O3's three
-	// Images fields (S6, `0facc06a…` before).
+	// before), S5's six Seedream Images fields (`114e9b7e…` before), Kling O1's and O3's three
+	// Images fields (S6, `0facc06a…` before) and Wan 2.7's four Images fields (S7, `e665561e…`
+	// before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"e665561e87c11ae49b0219c9f31f8a1523127d8fe23f314c453475f0effcf9c8",
+		"37033df40711bf98b5c11bf31810d0f054553f8b09fd74b844dcec3a82955103",
 	);
-	// S2 adds a price binding to the two Flux 3 Klein rows, and S4, S5 and S6 an integer Images
-	// field to the six GPT, six Seedream and three Kling O rows, so their property order changes
-	// too, and S3 adds a price binding to Kling 4.0's text row (`1536a554…` before, `22cf5e02…`
-	// after S3, `7242da9b…` after S5).
-	expect(order(queueRows)).toBe("5b5b7e91e021a7cb535e8e660847f6447c3b64d5f28d8e6b3cc1741a6c259d37");
+	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
+	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
+	// changes too, and S3 adds a price binding to Kling 4.0's text row (`1536a554…` before,
+	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6).
+	expect(order(queueRows)).toBe("351e53dfab6f44b998adf53d70f8ed006bba3a2392c2f5433b149cf94ab9a248");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

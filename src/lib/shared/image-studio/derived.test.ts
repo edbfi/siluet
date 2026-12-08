@@ -460,7 +460,7 @@ test("a count with no documented maximum keeps one image: `n: 1` on the wire and
 	}
 });
 
-test("S2's, S4's and S6's Images rows start on one image, send `n` before the D4 field, and refuse values outside their documented range", () => {
+test("S2's, S4's, S6's and S7's Images rows start on one image, send `n` before the D4 field, and refuse values outside their documented range", () => {
 	const cases = [
 		["flux-3-klein", "text-to-image", 4],
 		["flux-3-klein-edit", "reference-image-edit", 4],
@@ -477,6 +477,10 @@ test("S2's, S4's and S6's Images rows start on one image, send `n` before the D4
 		["kling-o1-image-edit", "reference-image-edit", 9],
 		["kling-o3-image", "text-to-image", 9],
 		["kling-o3-image-edit", "reference-image-edit", 9],
+		["wan-2.7-image", "text-to-image", 4],
+		["wan-2.7-image", "reference-image-edit", 4],
+		["wan-2.7-image-pro", "text-to-image", 4],
+		["wan-2.7-image-pro", "reference-image-edit", 4],
 	] as const;
 	for (const [model, operation, max] of cases) {
 		const target = row(model, operation);

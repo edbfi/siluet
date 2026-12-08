@@ -3,7 +3,7 @@
 // an ordered set of independent images in delivery order. The page evidence for each entry sits
 // with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`,
 // `gpt-image-sets.fixture.ts`, `kling-images.fixture.ts`, `seedream-sets.fixture.ts`,
-// `kling-o-images.fixture.ts`).
+// `kling-o-images.fixture.ts`, `wan-image-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
 type CountKey = Extract<QueueKey<"text-to-image" | "reference-image-edit">, { provider: "poyo" }>;
@@ -164,6 +164,15 @@ export const imageCounts: readonly ImageCount[] = [
 		},
 		max: 9,
 	},
+	// `wan-2-7-image.md:32` and `wan-2-7-image-pro.md:32`: `n` is 1–4, one model ID each for text
+	// and edit. Their rates are fixed per request while the schema says "charged by image count",
+	// so more than one image has no known price.
+	...(["wan-2.7-image", "wan-2.7-image-pro"] as const).flatMap((model) =>
+		(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+			key: { provider: "poyo" as const, model, route, operation },
+			max: 4,
+		})),
+	),
 ];
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */
