@@ -22,6 +22,7 @@ import { saveIntentStore } from "../../db/save-intent";
 import { createGallery } from "./gallery";
 import { memberName } from "./image-set";
 import { galleryStorage } from "./storage";
+import { UnsupportedGalleryFormat, UnsupportedGalleryImage } from "./verify-image";
 
 const jobId = "1de7b3ff-83f4-4a46-8825-f4af84972a1e";
 const setPositions = [1, 2] as const;
@@ -129,6 +130,21 @@ test("a failed first stage leaves no tile or files", async () => {
 	}
 	expect(await files()).toEqual([]);
 	expect(await gallery.get(jobId)).toBeNull();
+});
+
+test("a JPEG staged into the PNG-only series is refused as a type, and an oversized PNG as a profile", async () => {
+	const save = await attempt();
+	try {
+		await expect(save.stage(1, first, { ...png, mime: "image/jpeg" })).rejects.toBeInstanceOf(
+			UnsupportedGalleryFormat,
+		);
+		const wide = save.stage(1, first, { ...png, width: 16_384 });
+		await expect(wide).rejects.toBeInstanceOf(UnsupportedGalleryImage);
+		await expect(wide).rejects.not.toBeInstanceOf(UnsupportedGalleryFormat);
+	} finally {
+		await save.cleanup();
+	}
+	expect(await files()).toEqual([]);
 });
 
 test("an error between the first rename and commit cannot publish, and its delayed cleanup leaves a later winner intact", async () => {

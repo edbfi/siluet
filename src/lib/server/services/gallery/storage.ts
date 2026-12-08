@@ -467,7 +467,9 @@ export function galleryStorage(installation: Installation) {
 		setHeader: sets.header,
 		/**
 		 * The saved members of the job's unavailable set whose final files still pass their size and
-		 * SHA-256 check, each checked within `slot`. Download again carries them forward.
+		 * SHA-256 check, each checked within `slot`. Download again carries them forward. Only a
+		 * missing or mismatched file is left out; any other check error rejects, so the try
+		 * publishes nothing and retires no predecessor file it could not check.
 		 */
 		async intactMembers(
 			id: string,
@@ -486,9 +488,9 @@ export function galleryStorage(installation: Installation) {
 				if (member.position > contract.count || !contract.mimes.includes(member.mime)) continue;
 				const path = pathOf(id, member);
 				const unchanged = await slot(async () => {
-					const file = await checkMember(path, member, limit, false, signal).catch(() => null);
+					const file = await checkMember(path, member, limit, false, signal);
 					signal.throwIfAborted();
-					return Boolean(file && (await file.unchanged().catch(() => false)));
+					return Boolean(file && (await file.unchanged()));
 				});
 				if (unchanged) intact.push(member);
 			}

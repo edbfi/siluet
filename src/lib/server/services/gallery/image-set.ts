@@ -19,7 +19,7 @@ import {
 	writeRevision,
 } from "../../db/gallery-set";
 import type { Installation, InstallationTransaction } from "../../db/installation";
-import { UnsupportedGalleryImage } from "./verify-image";
+import { UnsupportedGalleryFormat, UnsupportedGalleryImage } from "./verify-image";
 
 const uuid = "[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}";
 const token = new RegExp(`^${uuid}$`);
@@ -108,12 +108,8 @@ export function imageSetAttempt(
 			const { width, height } = info;
 			const mime = info.mime as SetMime;
 			const pixels = mime === "image/png" ? profile.pngPixels : profile.pixels;
-			if (
-				!contract.mimes.includes(mime) ||
-				width > profile.edge ||
-				height > profile.edge ||
-				width * height > pixels
-			)
+			if (!contract.mimes.includes(mime)) throw new UnsupportedGalleryFormat();
+			if (width > profile.edge || height > profile.edge || width * height > pixels)
 				throw new UnsupportedGalleryImage();
 			if (!bytes.length || bytes.length > profile.bytes)
 				throw new Error("Invalid image set member length.");

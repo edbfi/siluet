@@ -5,6 +5,9 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	depends("studio:jobs");
 	// Listing Gallery first records any missing file, so the jobs show it.
 	await locals.studio.gallery.list();
+	// A retry that finishes during the history read may have committed after it: one more reload
+	// shows its saved count.
+	const retriedBefore = locals.studio.autoSave.missingRetries();
 	const history = await locals.studio.jobs.history();
 	// "Saving k of N" for each set whose try is running.
 	const saving: Record<string, { saved: number; requested: number }> = {};
@@ -13,7 +16,8 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	for (const job of history.jobs) {
 		const progress = locals.studio.autoSave.progress(job.id);
 		if (progress) saving[job.id] = progress;
-		if (locals.studio.autoSave.retryingMissing(job.id)) retrying[job.id] = true;
+		if (retriedBefore.has(job.id) || locals.studio.autoSave.retryingMissing(job.id))
+			retrying[job.id] = true;
 	}
 	return { ...history, saving, retrying, now: Date.now() };
 };

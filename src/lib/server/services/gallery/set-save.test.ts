@@ -1032,3 +1032,121 @@ test("retained bytes stay charged until a failed finalization has unlinked them"
 	expect(await staged()).toEqual([]);
 	await sets.close();
 });
+
+test("a JPEG member of the PNG-only Kling series is refused as a type outside the contract", async () => {
+	const jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#808080" } })
+		.jpeg()
+		.toBuffer();
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		transferImage: async (url) => (url === link("jpeg") ? jpeg : pngs[0]),
+	});
+	await series("jpeg", [{ url: link("0") }, { url: link("jpeg") }]);
+	await run();
+	expect(await members("jpeg")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "refused", reason: "mime" },
+	]);
+});
+
+/** A saved two-panel series whose first file is damaged, so the set is unavailable. */
+async function damagedFirst(id: string) {
+	const storage = galleryStorage(install);
+	await series(id, [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	const first = await storage.setHeader(id);
+	if (!first) throw new Error("Missing the first revision.");
+	const [one, two] = (await storage.setMembers(id, first.setAttempt)) as {
+		writingAttempt: string;
+		position: number;
+	}[];
+	await Bun.write(memberPath(directory, id, one), Buffer.alloc(pngs[0].length));
+	expect(await storage.read(id, undefined, 1)).toBeNull();
+	expect(await storage.setHeader(id)).toBeUndefined();
+	transfers = [];
+	reads = [];
+	return { storage, second: memberPath(directory, id, two) };
+}
+
+test("Download again keeps an intact file whose check failed for a reason other than a mismatch", async () => {
+	const { second } = await damagedFirst("busy");
+	failing.add(link("1"));
+	// The intact second file cannot be opened while Download again checks it.
+	const original = fs.open;
+	const opened = spyOn(fs, "open").mockImplementation(async (...args) => {
+		if (args[0] === second)
+			throw Object.assign(new Error("Fixture permission error"), { code: "EACCES" });
+		return original(...args);
+	});
+	try {
+		expect(await saves.retry("busy")).toBe(true);
+		await run();
+		for (const delay of [30_000, 120_000]) {
+			time += delay;
+			await run();
+		}
+	} finally {
+		opened.mockRestore();
+	}
+	// No revision replaced the unavailable one, so its intact file was never retired.
+	expect(await Bun.file(second).bytes()).toEqual(new Uint8Array(pngs[1]));
+	expect(transfers.filter((url) => url === link("1"))).toEqual([]);
+});
+
+test("a Refresh with no usable link for a position keeps its earlier link", async () => {
+	failing.add(link("1"));
+	await series("nulled", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await job("nulled")).toMatchObject({ save_tries: 1 });
+	failing.delete(link("1"));
+	// Refresh during the backoff reads no usable link for the second panel.
+	saves.deliver("nulled", { set: [{ url: link("0") }, { url: null }] });
+	await saves.idle();
+	time += 30_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("1")]);
+	expect(await members("nulled")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+});
+
+test("Download again counts a carried member as delivered when the new read omits it", async () => {
+	await damagedFirst("carried");
+	// The fresh read lists only the first panel; the intact second file carries forward.
+	deliveries.set("carried", [{ url: link("0") }]);
+	expect(await saves.retry("carried")).toBe(true);
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await createGallery(install).get("carried")).toMatchObject({
+		available: true,
+		set: { requested: 2, delivered: 2, saved: 2 },
+	});
+	// A read that delivers nothing usable still publishes the carried member as delivered.
+	await damagedFirst("failed");
+	deliveries.set("failed", [{ failed: true }]);
+	expect(await saves.retry("failed")).toBe(true);
+	await run();
+	expect(transfers).toEqual([]);
+	expect(await members("failed")).toMatchObject([
+		{ position: 1, state: "failed", reason: "provider" },
+		{ position: 2, state: "saved" },
+	]);
+	expect(await createGallery(install).get("failed")).toMatchObject({
+		set: { requested: 2, delivered: 1, saved: 1 },
+	});
+});
+
+test("two simultaneous Retry missing positions requests queue one", async () => {
+	await partial("race");
+	expect(await Promise.all([saves.retryMissing("race"), saves.retryMissing("race")])).toEqual([
+		true,
+		false,
+	]);
+	await run();
+	expect(reads).toEqual(["race"]);
+	expect(transfers).toEqual([link("1")]);
+});

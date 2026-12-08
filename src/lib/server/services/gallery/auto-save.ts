@@ -352,9 +352,11 @@ export function createAutoSave(
 				capped = true;
 				break;
 			}
-			missing.delete(id);
 			const job = await jobs.get(id);
-			if (job) begin(job, request);
+			// The request stays queued until it becomes active, so no second one starts meanwhile.
+			if (missing.get(id) !== request) continue;
+			missing.delete(id);
+			if (job && !shutdown.signal.aborted) begin(job, request);
 		}
 		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
 		// Retained members of a set that Remove, a new key or a hold stopped are dropped. The rest
@@ -437,12 +439,21 @@ export function createAutoSave(
 				!(await saves.missingRetryable(id, now()))
 			)
 				return false;
-			missing.set(id, { due: now(), revision: (await storage.setHeader(id))?.setAttempt });
+			const header = await storage.setHeader(id);
+			// Another request may have queued, or shutdown begun, while this one awaited.
+			if (!header || shutdown.signal.aborted || missing.has(id) || active.has(id)) return false;
+			missing.set(id, { due: now(), revision: header.setAttempt });
 			wake();
 			return true;
 		},
 		/** Whether a Retry missing positions request is queued or running, so Jobs keeps refreshing. */
 		retryingMissing: (id: string) => missing.has(id) || !!active.get(id)?.missing,
+		/** Every job whose Retry missing positions is queued or running now. */
+		missingRetries: () =>
+			new Set([
+				...missing.keys(),
+				...[...active].filter(([, entry]) => entry.missing).map(([id]) => id),
+			]),
 		/** Whether a set's provider links have expired, so Download again cannot recover it. */
 		async linksExpired(id: string) {
 			const job = await jobs.get(id);

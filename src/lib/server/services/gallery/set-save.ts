@@ -60,7 +60,7 @@ export type SetTry =
 function finalReason(error: unknown): MemberReason | null {
 	if (error instanceof DeliveryPolicyError) return "link";
 	if (error instanceof DamagedGalleryImage) return "decode";
-	// A GIF, HEIF or TIFF is a type no set saves.
+	// A GIF, HEIF or TIFF is a type no set saves; staging refuses one outside the contract.
 	if (error instanceof UnsupportedGalleryFormat) return "mime";
 	if (error instanceof UnsupportedGalleryImage) return "profile";
 	return null;
@@ -69,16 +69,44 @@ function finalReason(error: unknown): MemberReason | null {
 /** Rolls back a Retry missing positions publication whose links expired during it. */
 class LinksExpired extends Error {}
 
-const delivered = (delivery: SetDelivery) =>
-	delivery.set.filter((entry) => entry !== null && !("failed" in entry)).length;
+type Entry = SetDelivery["set"][number];
+const usable = (entry: Entry) => entry !== null && !("failed" in entry) && entry.url !== null;
 
 /**
- * A later read (such as Refresh) during the backoff may list fewer positions. A position it omits
- * keeps the link observed earlier, so nothing delivered becomes undelivered.
+ * Positions the links deliver, together with those a member saved from an earlier read or a
+ * carried file holds, so a revision never lists more saved than delivered.
+ */
+function delivered(
+	links: SetDelivery,
+	contract: SetSave,
+	save: ReturnType<ReturnType<typeof galleryStorage>["imageSetAttempt"]>,
+) {
+	const gaps = new Set(save.gaps().map((outcome) => outcome.position));
+	let count = 0;
+	for (let position = 1; position <= contract.count; position++) {
+		const entry = links.set[position - 1] ?? null;
+		const saved = save.has(position) && !gaps.has(position);
+		if (saved || (entry !== null && !("failed" in entry))) count++;
+	}
+	return count;
+}
+
+/**
+ * A later read (such as Refresh) during the backoff may list fewer positions or no usable link
+ * for one. Such a position keeps the link observed earlier, so nothing delivered becomes
+ * undelivered and no usable link becomes unavailable.
  */
 function observed(earlier: SetDelivery, later: SetDelivery): SetDelivery {
 	const length = Math.max(earlier.set.length, later.set.length);
-	return { set: Array.from({ length }, (_, at) => later.set[at] ?? earlier.set[at] ?? null) };
+	return {
+		set: Array.from({ length }, (_, at): Entry => {
+			const before = earlier.set[at] ?? null;
+			const after = later.set[at] ?? null;
+			if (after === null || (!("failed" in after) && after.url === null && usable(before)))
+				return before;
+			return after;
+		}),
+	};
 }
 
 export function createSetSave({
@@ -219,8 +247,7 @@ export function createSetSave({
 							const bytes = await transferImage(item.url, transport, signal, profile);
 							const info = await verification.run(signal, () => verify(bytes, profile));
 							signal.throwIfAborted();
-							if (!contract.mimes.includes(info.mime)) save.settle(gap(position, "mime"));
-							else await save.stage(position, bytes, info);
+							await save.stage(position, bytes, info);
 							progress.saved = save.saved();
 						} catch (error) {
 							signal.throwIfAborted();
@@ -240,7 +267,6 @@ export function createSetSave({
 				}
 				// Links that expired before any member saved expire the intent; no try counts.
 				if (expired && !save.saved()) return { kind: "expired" };
-				const count = delivered(links);
 				if (transient.length && !lastTry) {
 					// Admit verified members in position order within the shared budget.
 					let total = charged();
@@ -261,6 +287,7 @@ export function createSetSave({
 					return { kind: "retry" };
 				}
 				for (const position of transient) save.settle(gap(position, "transfer"));
+				const count = delivered(links, contract, save);
 				if (!save.saved())
 					return { kind: "failed", outcome: outcomeOf(contract, count, save.gaps()) };
 				return { kind: "published", publication: await save.publish(count, stopping) };
@@ -290,7 +317,10 @@ export function createSetSave({
 				signal.throwIfAborted();
 				return {
 					kind: "published",
-					publication: await save.publish(delivered(entry.delivery), stopping),
+					publication: await save.publish(
+						delivered(entry.delivery, entry.contract, save),
+						stopping,
+					),
 				};
 			} finally {
 				// The members stay charged until cleanup has unlinked any it did not publish.
@@ -335,8 +365,7 @@ export function createSetSave({
 							const bytes = await transferImage(url, transport, signal, profile);
 							const info = await verification.run(signal, () => verify(bytes, profile));
 							signal.throwIfAborted();
-							if (!contract.mimes.includes(info.mime)) save.settle(gap(member.position, "mime"));
-							else await save.stage(member.position, bytes, info);
+							await save.stage(member.position, bytes, info);
 							changed = true;
 						} catch (error) {
 							signal.throwIfAborted();
