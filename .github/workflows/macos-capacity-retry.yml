@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Re-runs a failed CI run once when GitHub never assigned its macOS job a runner.
+# workflow_run carries this repository's token even for fork PRs. This job checks out nothing,
+# downloads no artifact and reads only the run's job metadata, so no PR code or text runs here.
+name: macOS capacity retry
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- no checkout or artifacts; reads job metadata only
+    workflows: [CI]
+    types: [completed]
+permissions: {}
+jobs:
+  retry:
+    if: github.event.workflow_run.path == '.github/workflows/ci.yml' && github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: { actions: write }
+    steps:
+      # Retry only when every failed job is the macOS job cancelled before it had a runner or
+      # steps, plus ci-ok failing because of it.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          jobs="$RUNNER_TEMP/jobs.json"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" > "$jobs"
+          if jq -se '
+            [.[].jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] as $failed
+            | def capacity: .name == "macOS (darwin)" and .conclusion == "cancelled"
+                and (.runner_name // "") == "" and ((.steps // []) | length) == 0;
+              any($failed[]; capacity) and any($failed[]; .name == "ci-ok" and .conclusion == "failure")
+              and all($failed[]; capacity or (.name == "ci-ok" and .conclusion == "failure"))
+          ' "$jobs" > /dev/null; then
+            echo "::notice::macOS (darwin) never got a runner; re-running the failed jobs once."
+            gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/rerun-failed-jobs"
+          else
+            echo "Not a macOS capacity failure; leaving run $RUN_ID alone."
+          fi

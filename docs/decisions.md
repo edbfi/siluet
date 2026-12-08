@@ -215,7 +215,7 @@ Amended on 2026-11-28. G13 delivers 20 MP, and [G13b](#gallery-image-limits-g13b
 | Four reads of an 80 MiB file | 486 | 365 | 736 |
 | Combined worst case | 924 | 540 | 1,408 |
 
-Linux arm64 is the `Media cleanup (ubuntu-24.04-arm)` job. The macOS arm64 figures were measured in the historical `native-owner (macos-15)` job, and the current workflow records the same budget suite in `Media cleanup (macos-15)`. The combined worst case runs two transfers, one verification, two held 80 MiB reads and one D7 cleanup at once, after two finished reads. Read memory is bounded by the two server read permits, each holding one verified file buffer until its response ends, plus garbage collection: a finished read's buffer stays resident until it is collected, and the read and combined figures include those buffers.
+Linux arm64 is the `Media cleanup (ubuntu-24.04-arm)` job. The macOS arm64 figures were measured in the historical `native-owner (macos-15)` job, and the current workflow records the same budget suite in `macOS (darwin)`. The combined worst case runs two transfers, one verification, two held 80 MiB reads and one D7 cleanup at once, after two finished reads. Read memory is bounded by the two server read permits, each holding one verified file buffer until its response ends, plus garbage collection: a finished read's buffer stays resident until it is collected, and the read and combined figures include those buffers.
 
 Bun 1.4.5 drops a `Content-Length` set on a JavaScript stream body. The image GET streams its verified buffer so that the read permit spans the body, so it sends `X-Siluet-Length`, the exact length of the verified body. HEAD reads no body and keeps `Content-Length`. The tab reserves `X-Siluet-Length`, else `Content-Length`, else the kind's limit. A malformed Siluet value reserves the kind's limit, a value over it makes the file unavailable, and a body longer or shorter than declared fails as a failed read. `Blob` and `Bun.file` bodies keep `Content-Length` but give the route no point at which to release its permit. G14a applies the same streamed-length policy to video. The full `200` and ranged `206` GET responses send the exact body length in `X-Siluet-Length`. The `206` response also sends `Content-Range`. HEAD and `416` are bodyless and use `Content-Length` for the full size and zero respectively.
 
@@ -281,6 +281,8 @@ Sharp (D5) decodes and orients JPEGs in the server: no helper outlives Siluet an
 ## D8 · Linux and macOS only
 
 The server runs on Linux and macOS; the owner uses any browser. The launcher, server startup and `owner:recover` refuse any other `process.platform` with "Siluet runs on Linux and macOS only." before native bindings load or the data directory is touched; private-directory preparation also refuses, before any `mkdir`. The guard checks the OS only. Native dependencies (sharp, Turso) decide architecture and libc, and CI tests glibc Linux x64 and ARM64 and Apple Silicon macOS. No Windows code, CI or docs, and no replacement helpers.
+
+Amended on 2026-12-08: the single macOS job runs on every push to `main`, including the release commit, in the weekly run and on any PR that changes a file outside a short skip list (docs, plans, pricing data, design mockups, catalog tooling and generated catalog data). Its memory budgets run in every run outside a PR and on PRs that touch Gallery, video media, media cleanup or staging, dependencies or CI, or carry the `run-macos` label.
 
 ## D9 · Save automatically
 
