@@ -23,7 +23,13 @@ const unsupported = (quote: string) =>
 	Object.fromEntries(
 		["text-to-image", "reference-image-edit"].map((operation) => [
 			operation,
-			{ state: "unsupported" as const, line: 13, quote, observedOn: "2026-12-04" },
+			{
+				state: "unsupported" as const,
+				reason: "provider-unsupported: ToAPIs retired the ID",
+				line: 13,
+				quote,
+				observedOn: "2026-12-04",
+			},
 		]),
 	);
 
@@ -179,7 +185,10 @@ test("the 22 admitted pages type 32 IDs, each naming or linking the route and st
 	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(32);
 	for (const page of toapisAdmittedPages) {
 		expect([page.url, routeEvidenced(page.status)]).toEqual([page.url, true]);
-		expect(page.verdicts).toBeUndefined();
+		// Only Seedream 5.0 Pro carries a verdict: its sequential set is provider-unsupported (T1).
+		expect(Object.keys(page.verdicts ?? {})).toEqual(
+			page.models.includes("doubao-seedream-5-0-pro") ? ["sequential-image-set"] : [],
+		);
 		expect(page.accessed).toBe("2026-12-04");
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
 		expect(page.origin.quote).toContain("POST https://toapis.com/v1/images/generations");

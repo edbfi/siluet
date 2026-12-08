@@ -22,6 +22,7 @@ export const gemini3ProImageVipPage: ToapisPage = {
 	verdicts: {
 		"text-to-image": {
 			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs retired the ID",
 			line: 13,
 			quote:
 				"**Deprecation Notice:** `gemini-3-pro-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3-pro-image-official/generation) (`gemini-3-pro-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3-pro-image/generation) (`gemini-3-pro-image-preview`).",
@@ -29,6 +30,7 @@ export const gemini3ProImageVipPage: ToapisPage = {
 		},
 		"reference-image-edit": {
 			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs retired the ID",
 			line: 13,
 			quote:
 				"**Deprecation Notice:** `gemini-3-pro-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3-pro-image-official/generation) (`gemini-3-pro-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3-pro-image/generation) (`gemini-3-pro-image-preview`).",

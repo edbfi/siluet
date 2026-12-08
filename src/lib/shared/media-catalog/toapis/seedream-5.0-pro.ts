@@ -44,6 +44,17 @@ export const seedream50ProPage: AdmittedPage = {
 		},
 	},
 	count: 1,
+	verdicts: {
+		"sequential-image-set": {
+			state: "unsupported",
+			reason:
+				"provider-unsupported: ToAPIs says sequential multi-image generation is not supported",
+			line: 174,
+			quote:
+				"Sequential multi-image generation (`sequential_image_generation`, `sequential_image_generation_options`), streaming (`stream=true`), and web search (`tools`) are not supported.",
+			observedOn: "2026-12-04",
+		},
+	},
 	saveBound: {
 		mode: "pixels",
 		maxPixels: 4624220,

@@ -22,6 +22,7 @@ export const gemini31FlashVipPage: ToapisPage = {
 	verdicts: {
 		"text-to-image": {
 			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs retired the ID",
 			line: 13,
 			quote:
 				"**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`).",
@@ -29,6 +30,7 @@ export const gemini31FlashVipPage: ToapisPage = {
 		},
 		"reference-image-edit": {
 			state: "unsupported",
+			reason: "provider-unsupported: ToAPIs retired the ID",
 			line: 13,
 			quote:
 				"**Deprecation Notice:** `gemini-3.1-flash-image-preview-vip` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/gemini-3.1-flash-official/generation) (`gemini-3.1-flash-image-official`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/gemini-3.1-flash/generation) (`gemini-3.1-flash-image-preview`).",

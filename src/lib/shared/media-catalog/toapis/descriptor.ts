@@ -10,13 +10,15 @@ export type StatusRoute = {
 };
 
 /**
- * What a page settles for one key, for every ID it types. A provider-unsupported key quotes the
- * line that says so, read on `observedOn`; an unknown key carries its open question; a pending
- * key names what its slice still needs.
+ * What a page settles for one key, for every ID it types. A provider-unsupported key gives its
+ * reason and quotes the line that says so, read on `observedOn`; an unknown key carries its
+ * open question; a pending key names what its slice still needs.
  */
 export type KeyVerdict =
 	| {
 			readonly state: "unsupported";
+			/** Why the provider does not support the key, as the inventory shows it. */
+			readonly reason: string;
 			readonly line: number;
 			readonly quote: string;
 			readonly observedOn: string;
