@@ -154,7 +154,9 @@ const selectedProvider = $derived(review?.pricing.provider ?? provider);
 const providerName = $derived(selectedProvider && providerNames[selectedProvider]);
 const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
 // The Kling series saves PNG only, so its bound Gallery line is its one expected-type statement.
-const pngSeries = $derived(!!entry && isKlingSet(entry.key));
+// The derived row names the series before the draft validates and sets an entry.
+const seriesKey = $derived(entry?.key ?? catalogRow?.key);
+const pngSeries = $derived(!!seriesKey && isKlingSet(seriesKey));
 type FileReference = { kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
 type QueueInput = {
 	operationKey: ReleasedImageOperation["key"] | QueueKey;

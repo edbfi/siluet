@@ -58,6 +58,16 @@ test("Kling saves an ordered 2K PNG pair of a series and serves both originals p
 		await page.setViewportSize({ width: 360, height: 760 });
 		await page.getByLabel("Model", { exact: true }).selectOption("poyo:kling-4.0-image");
 		await page.getByLabel("Operation", { exact: true }).selectOption("sequential-image-set");
+		// Before any prompt the draft does not validate, and Review still names the series and its
+		// one PNG statement.
+		const operationFact = page
+			.getByRole("term")
+			.filter({ hasText: /^Operation$/ })
+			.locator("xpath=following-sibling::dd[1]");
+		await expect(operationFact).toHaveText("Image series");
+		const draftExpected = page.locator("[data-studio-expected-type]");
+		await expect(draftExpected.getByText(seriesTypeStatement, { exact: true })).toHaveCount(1);
+		await expect(draftExpected).not.toContainText("JPEG");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(seriesPrompt);
 		// A new series starts at 8K 1:1 and two panels (S9); the published rate covers 2K.
 		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("8K");
