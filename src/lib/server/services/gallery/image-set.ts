@@ -169,8 +169,11 @@ export function imageSetAttempt(
 			for (const member of keep) owned.delete(member.position);
 		},
 		staged: () => [...owned.values()],
-		/** Publish one revision once every position has a final outcome. */
-		async publish(delivered: number) {
+		/**
+		 * Publish one revision once every position has a final outcome. `proceed` runs after the
+		 * renames, just before the manifest is written; a throw rolls the publication back.
+		 */
+		async publish(delivered: number, proceed?: () => void) {
 			const listed: SetMember[] = [];
 			for (let at = 1; at <= contract.count; at++) {
 				const entry = members.get(at);
@@ -213,6 +216,7 @@ export function imageSetAttempt(
 						});
 					}
 					await sync();
+					proceed?.();
 					await writeRevision(tx, id, set);
 				},
 				set,

@@ -103,9 +103,10 @@ export function createAutoSave(
 		signal: shutdown.signal,
 		limit: retentionBytes,
 	});
-	// Jobs whose owner asked for Retry missing positions, each with the time it may run: at once,
-	// or when a cooldown its status read met ends. Each waits for a transfer slot.
-	const missing = new Map<string, number>();
+	// Jobs whose owner asked for Retry missing positions, each with the time it may run (at once,
+	// or when a cooldown its status read met ends) and the set revision it was asked for. Each
+	// waits for a transfer slot.
+	const missing = new Map<string, { due: number; revision: string | undefined }>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	// A later look after a failed outcome write; nothing else may wake the worker.
 	let recheck: ReturnType<typeof setTimeout> | undefined;
@@ -251,7 +252,7 @@ export function createAutoSave(
 	}
 
 	/** Retry missing positions: one status read, then only the unavailable positions. */
-	async function attemptMissing(id: string, token: string) {
+	async function attemptMissing(id: string, token: string, asked: string | undefined) {
 		const job = await saves.claimMissing(id, token, now());
 		if (!job) return false;
 		// The links may expire while the request waits for a slot or during its status read.
@@ -259,12 +260,14 @@ export function createAutoSave(
 		try {
 			const contract = contractSetSave(job.contract);
 			const revision = await storage.setHeader(id);
-			if (!contract || !revision || setContract(job) === null) return true;
+			// Remove and Download again retire the revision the owner asked about.
+			if (!contract || !revision || revision.setAttempt !== asked || setContract(job) === null)
+				return true;
 			if (expiry(linksExpireAt(job))()) return true;
 			const read = await readForSave(id);
 			if (shutdown.signal.aborted) return true;
 			// A cooldown or the provider gate: run again when it ends, without counting a try.
-			if (read.kind === "cooldown") missing.set(id, read.until);
+			if (read.kind === "cooldown") missing.set(id, { due: read.until, revision: asked });
 			if (read.kind !== "delivered" || !("set" in read.delivery)) return true;
 			// A ToAPIs read may record a new expiry.
 			const expired = expiry(linksExpireAt((await jobs.get(id)) ?? job));
@@ -276,10 +279,13 @@ export function createAutoSave(
 		return true;
 	}
 
-	function begin(job: ImageJob, retryMissing = false) {
+	/** `retryMissing` holds the revision a Retry missing positions request was asked for. */
+	function begin(job: ImageJob, retryMissing?: { revision: string | undefined }) {
 		const video = isVideoJob(job);
 		const token = crypto.randomUUID();
-		const done = (retryMissing ? attemptMissing(job.id, token) : attempt(job.id, token))
+		const done = (
+			retryMissing ? attemptMissing(job.id, token, retryMissing.revision) : attempt(job.id, token)
+		)
 			// A failed database write gives the claim back so the intent is claimable or retryable
 			// again; if this write fails too, the next pass clears it, or startup counts it as a try.
 			// It looks again only after a delay, so a failing database is not retried in a loop and a
@@ -327,15 +333,15 @@ export function createAutoSave(
 			}
 			begin(job);
 		}
-		for (const [id, due] of [...missing]) {
-			if (active.has(id) || due > time) continue;
+		for (const [id, request] of [...missing]) {
+			if (active.has(id) || request.due > time) continue;
 			if (running(false) >= caps.image) {
 				capped = true;
 				break;
 			}
 			missing.delete(id);
 			const job = await jobs.get(id);
-			if (job) begin(job, true);
+			if (job) begin(job, request);
 		}
 		// Retained members of a set that Remove, a new key or a hold stopped are dropped.
 		for (const id of sets.ids()) {
@@ -344,7 +350,7 @@ export function createAutoSave(
 			if (!job || job.save_hold || job.save_due === null || !readable(job)) await sets.discard(id);
 		}
 		clearTimeout(timer);
-		const waiting = [...missing.values()].filter((due) => due > time);
+		const waiting = [...missing.values()].map(({ due }) => due).filter((due) => due > time);
 		const next = Math.min((await saves.nextDue(time)) ?? Infinity, ...waiting);
 		if (next !== Infinity && !shutdown.signal.aborted)
 			// A far due time (such as a long Retry-After) wakes early and looks again.
@@ -409,7 +415,7 @@ export function createAutoSave(
 				!contractSetSave(job.contract)
 			)
 				return false;
-			missing.set(id, now());
+			missing.set(id, { due: now(), revision: (await storage.setHeader(id))?.setAttempt });
 			wake();
 			return true;
 		},

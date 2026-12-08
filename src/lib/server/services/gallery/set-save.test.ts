@@ -1,6 +1,7 @@
 // Automatic Save of an ordered set: member outcomes, retention between tries, expiry and the
 // URL policy (multi-output image sets spec, "Member outcomes", "Expiry", "Between tries").
-import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs/promises";
 import { readdir, rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
@@ -566,5 +567,155 @@ test("Retry missing positions waits out a cooldown, then runs without counting a
 	expect(await members("cooldown")).toMatchObject([
 		{ position: 1, state: "saved" },
 		{ position: 2, state: "saved" },
+	]);
+});
+
+test("the links expiring during the status read with nothing saved expire the intent without a try", async () => {
+	await series("read", [{ url: link("0") }, { url: link("1") }], start + 1_000);
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => {
+			reads.push(id);
+			time = start + 1_000;
+			return { kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } };
+		},
+		transferImage: async (url) => {
+			transfers.push(url);
+			return pngs[0];
+		},
+	});
+	await run();
+	expect(reads).toEqual(["read"]);
+	expect(transfers).toEqual([]);
+	expect(await createGallery(install).get("read")).toBeNull();
+	expect(await job("read")).toMatchObject({
+		save_due: null,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
+});
+
+/** A set worker over this installation whose transfers always succeed. */
+function setWorker(signal: AbortSignal) {
+	return createSetSave({
+		storage: galleryStorage(install),
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)],
+		verify: verifyImage,
+		signal,
+	});
+}
+/** Run `during` as the first publication rename starts. */
+function duringRename(during: () => void) {
+	const rename = fs.rename;
+	return spyOn(fs, "rename").mockImplementationOnce(async (...args) => {
+		during();
+		return rename(...args);
+	});
+}
+const setFiles = async () =>
+	(await readdir(directory)).filter((name) => name.startsWith("gallery-set-")).sort();
+
+test("Retry missing positions publishes nothing when the links expire during its rename", async () => {
+	await partial("renaming", start + 200_000);
+	const before = await members("renaming");
+	const files = await setFiles();
+	const storage = galleryStorage(install);
+	const header = await storage.setHeader("renaming");
+	const token = crypto.randomUUID();
+	expect(await saveIntentStore(install).claimMissing("renaming", token, time)).toBeDefined();
+	const sets = setWorker(new AbortController().signal);
+	const renamed = duringRename(() => {
+		time = start + 200_000;
+	});
+	try {
+		const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+		const two = orderedSetSave(2, ["image/png"], "standard");
+		const linkExpired = () => time >= start + 200_000;
+		expect(await sets.missing("renaming", token, two, header!, delivery, linkExpired)).toBeNull();
+		expect(renamed).toHaveBeenCalled();
+	} finally {
+		renamed.mockRestore();
+		await sets.close();
+	}
+	expect((await storage.setHeader("renaming"))?.setAttempt).toBe(header?.setAttempt);
+	expect(await members("renaming")).toEqual(before);
+	expect(await setFiles()).toEqual(files);
+});
+
+test("a shutdown during the publication rename publishes nothing", async () => {
+	const id = "renaming";
+	await series(id, []);
+	const stop = new AbortController();
+	const sets = setWorker(stop.signal);
+	const token = crypto.randomUUID();
+	expect(await saveIntentStore(install).claim(id, token, time)).toBeDefined();
+	const renamed = duringRename(() => stop.abort(new Error("Siluet is stopping.")));
+	try {
+		const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+		const two = orderedSetSave(2, ["image/png"], "standard");
+		await expect(sets.run(id, token, two, delivery, false, () => false)).rejects.toThrow(
+			"stopping",
+		);
+		expect(renamed).toHaveBeenCalled();
+	} finally {
+		renamed.mockRestore();
+		await sets.close();
+	}
+	expect(await createGallery(install).get(id)).toBeNull();
+	expect(await setFiles()).toEqual([]);
+});
+
+test("a Retry missing positions waiting out a cooldown is dropped once Remove retires its set", async () => {
+	await partial("replaced");
+	const storage = galleryStorage(install);
+	await saves.close();
+	let cooling = true;
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id): Promise<SaveRead> => {
+			reads.push(id);
+			if (cooling) return { kind: "cooldown", until: time + 1_000_000 };
+			return { kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } };
+		},
+		transferImage: async (url) => {
+			transfers.push(url);
+			if (failing.has(url)) throw new Error("Fixture CDN reset");
+			return pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)];
+		},
+	});
+	expect(await saves.retryMissing("replaced")).toBe(true);
+	await run();
+	expect(reads).toEqual(["replaced"]);
+	const until = time + 1_000_000;
+	// Remove, then Download again saves a new partial revision before the cooldown ends.
+	expect(await storage.remove("replaced")).toBe(true);
+	await saves.discard("replaced");
+	cooling = false;
+	failing.add(link("1"));
+	expect(await saves.retry("replaced")).toBe(true);
+	await run();
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		await run();
+	}
+	const replacement = (await storage.setHeader("replaced"))?.setAttempt;
+	expect(replacement).toBeDefined();
+	failing.delete(link("1"));
+	reads = [];
+	transfers = [];
+	time = until;
+	await run();
+	expect(reads).toEqual([]);
+	expect(transfers).toEqual([]);
+	expect((await storage.setHeader("replaced"))?.setAttempt).toBe(replacement);
+	expect(await members("replaced")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "transfer" },
 	]);
 });

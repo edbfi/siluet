@@ -285,11 +285,12 @@ export function galleryStorage(installation: Installation) {
 		}
 		// Remove or replacement may have committed while file I/O was outside the connection.
 		if (!(await sets.available(row.job_id, setAttempt))) return null;
-		const current = verified.get(row.job_id);
-		// A newer revision published since the check above keeps its own entry.
-		if (!current) verified.set(row.job_id, entry);
-		if (!current || current === entry)
-			for (const [at, identity] of fresh) entry.files.set(at, identity);
+		// A newer revision published since the check above keeps its own entry; a concurrent read
+		// of this revision may have recorded its entry first, so merge into that one.
+		const current = verified.get(row.job_id) ?? entry;
+		if (current === entry) verified.set(row.job_id, entry);
+		if (current.setAttempt === setAttempt)
+			for (const [at, identity] of fresh) current.files.set(at, identity);
 		return { mime: selected.mime, size: selected.size, bytes };
 	}
 	async function filesPresent(paths: readonly string[], sizes: readonly number[]) {

@@ -200,6 +200,40 @@ test("after a restart the same rewrite is caught on that member's first serve", 
 	expect((await gallery.get(jobId))?.available).toBe(false);
 });
 
+test("two first reads after a restart both record the members they verified", async () => {
+	const token = await firstRevision();
+	await restart();
+	// The read of member 2 waits at its first check while a read of member 1 finishes first.
+	const second = join(directory, memberName(jobId, token, 2));
+	const original = fs.lstat;
+	const started = Promise.withResolvers<void>();
+	const proceed = Promise.withResolvers<void>();
+	const paused = spyOn(fs, "lstat").mockImplementation((async (
+		...args: Parameters<typeof fs.lstat>
+	) => {
+		if (args[0] === second) {
+			started.resolve();
+			await proceed.promise;
+		}
+		return Reflect.apply(original, fs, args);
+	}) as typeof fs.lstat);
+	try {
+		const reading = read(2);
+		await started.promise;
+		expect(await read(1)).toEqual(bytes[0]);
+		proceed.resolve();
+		expect(await reading).toEqual(bytes[1]);
+	} finally {
+		proceed.resolve();
+		paused.mockRestore();
+	}
+	// A same-size rewrite of member 2 is caught by a read of the cover.
+	await Bun.sleep(20);
+	await writeFile(second, Buffer.alloc(bytes[1].length));
+	expect(await read()).toBeNull();
+	expect((await gallery.get(jobId))?.available).toBe(false);
+});
+
 test("a HEAD of a cached member reads no bytes until its identity changes", async () => {
 	const token = await firstRevision();
 	const probe = await open(join(directory, memberName(jobId, token, 1)));

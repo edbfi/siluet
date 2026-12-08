@@ -56,6 +56,9 @@ function finalReason(error: unknown): MemberReason | null {
 	return null;
 }
 
+/** Rolls back a Retry missing positions publication whose links expired during it. */
+class LinksExpired extends Error {}
+
 const delivered = (delivery: SetDelivery) =>
 	delivery.set.filter((entry) => entry !== null && !("failed" in entry)).length;
 
@@ -80,6 +83,8 @@ export function createSetSave({
 	/** Saved members so far of each set whose try is running. */
 	const running = new Map<string, { saved: number; requested: number }>();
 	const charged = () => [...retention.values()].reduce((sum, entry) => sum + entry.bytes, 0);
+	/** Checked inside a publication after its renames: a shutdown rolls the manifest back. */
+	const stopping = () => signal.throwIfAborted();
 
 	async function unlink(members: readonly StagedMember[]) {
 		for (const member of members) await rm(member.staged, { force: true }).catch(() => {});
@@ -181,8 +186,10 @@ export function createSetSave({
 				// A transfer that failed as the links expired cannot succeed on another try.
 				if (transient.length && linkExpired()) {
 					for (const position of transient.splice(0)) save.settle(gap(position, "expired"));
-					if (!save.saved()) return { kind: "expired" };
+					expired = true;
 				}
+				// Links that expired before any member saved expire the intent; no try counts.
+				if (expired && !save.saved()) return { kind: "expired" };
 				const count = entry?.delivered ?? delivered(delivery);
 				if (transient.length && !lastTry) {
 					// Admit verified members in position order within the shared budget.
@@ -206,7 +213,7 @@ export function createSetSave({
 				for (const position of transient) save.settle(gap(position, "transfer"));
 				if (!save.saved())
 					return { kind: "failed", outcome: outcomeOf(contract, count, save.gaps()) };
-				return { kind: "published", publication: await save.publish(count) };
+				return { kind: "published", publication: await save.publish(count, stopping) };
 			} finally {
 				running.delete(id);
 				await save.cleanup();
@@ -230,7 +237,10 @@ export function createSetSave({
 					if (!save.has(position)) save.settle(gap(position, "expired"));
 				if (!save.saved()) return null;
 				signal.throwIfAborted();
-				return { kind: "published", publication: await save.publish(entry.delivered) };
+				return {
+					kind: "published",
+					publication: await save.publish(entry.delivered, stopping),
+				};
 			} finally {
 				retention.delete(id);
 				await save.cleanup();
@@ -285,7 +295,15 @@ export function createSetSave({
 					}
 				}
 				signal.throwIfAborted();
-				return changed && !linkExpired() ? await save.publish(revision.delivered) : null;
+				if (!changed || linkExpired()) return null;
+				// The links may expire, or shutdown begin, while the files are renamed into place.
+				return await save.publish(revision.delivered, () => {
+					stopping();
+					if (linkExpired()) throw new LinksExpired();
+				});
+			} catch (error) {
+				if (error instanceof LinksExpired) return null;
+				throw error;
 			} finally {
 				await save.cleanup();
 			}

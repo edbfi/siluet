@@ -340,6 +340,25 @@ test("startup clears a crashed Retry missing positions claim without arming auto
 	});
 	// The set stays retryable.
 	expect(await saves.claimMissing("missing", "again", now)).toBeTruthy();
+	// A Gallery read marks the set unavailable while the claim runs; a crash still counts nothing.
+	await run(sql`UPDATE gallery_image SET state='unavailable' WHERE job_id='missing'`);
+	await saves.recoverCrashed(now);
+	expect(await row("missing")).toEqual({
+		save_due: null,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
+	// Download again arms automatic Save for the unavailable set; its crashed claim counts a try.
+	expect(await saves.retry("missing", now)).toBe(true);
+	expect(await saves.claim("missing", "automatic", now)).toBeTruthy();
+	await saves.recoverCrashed(now);
+	expect(await row("missing")).toEqual({
+		save_due: now + 30_000,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 1,
+	});
 });
 
 test("expiry needs both the attempt's token and an expired link", async () => {
