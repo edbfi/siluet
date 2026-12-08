@@ -31,12 +31,13 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
           # Paths whose changes cannot alter darwin server behaviour or what WebKit runs: prose,
           # pricing data, Chromium-only design mockups, catalog tooling and evidence, and the
           # generated catalog JSON. Every other path runs macOS.
           SKIPPABLE: '\A(docs/|tasks/|pricing/|design/|scripts/media-catalog/|scripts/pricing/|[^/]+\.md\z|src/lib/shared/media-catalog/.+\.json\z)'
-          # Paths that can move the macOS memory budgets.
-          BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z'
+          # Paths that can move the macOS memory budgets, including the fixtures they measure.
+          BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z'
         shell: bash
         run: |
           decide() {
@@ -48,8 +49,8 @@ jobs:
           [ "$EVENT_NAME" = pull_request ] || decide true true "Every $EVENT_NAME run includes macOS."
           pr="$RUNNER_TEMP/changes-pr.json" files="$RUNNER_TEMP/changes-files.json"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$pr" || decide true true "Failed closed: the PR could not be read."
-          jq -e --arg head "$HEAD_SHA" '.head.sha == $head' "$pr" > /dev/null ||
-            decide true true "Failed closed: the PR head is no longer this run's head."
+          jq -e --arg head "$HEAD_SHA" --arg base "$BASE_REF" '.head.sha == $head and .base.ref == $base' "$pr" > /dev/null ||
+            decide true true "Failed closed: the PR head or base is no longer this run's."
           # Labels come from the API, so adding run-macos and re-running all jobs takes effect.
           ! jq -e 'any(.labels[]?; .name == "run-macos")' "$pr" > /dev/null || decide true true "The run-macos label is set."
           # GitHub lists at most 3,000 files; a longer or incomplete list fails closed.
@@ -59,8 +60,8 @@ jobs:
             decide true true "Failed closed: the changed files could not be listed."
           jq -e --slurpfile pr "$pr" '(map(.[]) | length) == $pr[0].changed_files' "$files" > /dev/null ||
             decide true true "Failed closed: the file list is incomplete."
-          [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.sha)" = "$HEAD_SHA" ] ||
-            decide true true "Failed closed: the PR head moved while its files were listed."
+          [ "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"\(.head.sha) \(.base.ref)"')" = "$HEAD_SHA $BASE_REF" ] ||
+            decide true true "Failed closed: the PR head or base moved while its files were listed."
           # A rename counts both names. Names print as JSON strings with backticks escaped.
           verdict="$(jq -r --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" '
             [.[][] | .filename, (.previous_filename // empty)] | unique
@@ -195,8 +196,9 @@ jobs:
         name: Provision the pinned ExifTool for independent inspection
         run: bun scripts/media-cleanup/exiftool.ts >> "$GITHUB_ENV"
       - if: ${{ !cancelled() && steps.exiftool.outcome == 'success' }}
-        run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/db/runtime-installation.test.ts ./src/lib/server/db/recovery-lock.test.ts ./src/lib/server/db/media-cleaning.test.ts ./src/lib/server/db/file-attempt.test.ts ./src/lib/server/db/poyo-upload-window.test.ts ./src/lib/server/services/file-edit
-      # The budget test runs below, only when the budgets do.
+        run: bun test --timeout 60000 ./src/lib/server/services/media-cleanup ./src/lib/server/services/media-staging ./src/lib/server/services/file-edit
+      # Includes the database files the Linux media-cleanup legs name. The budget test runs
+      # below, only when the budgets do.
       - name: Test native owner, database and Gallery on macOS
         if: ${{ !cancelled() && steps.dependencies.outcome == 'success' }}
         run: bun test --timeout 30000 --path-ignore-patterns='**/gallery/budget.test.ts' ./src/lib/server/db ./src/lib/server/services/owner ./src/lib/server/services/gallery ./src/lib/server/services/video-media ./src/routes/settings/security ./scripts/owner-recover.test.ts

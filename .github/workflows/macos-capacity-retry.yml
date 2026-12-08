@@ -28,7 +28,9 @@ jobs:
             [.[].jobs[] | select(.conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")] as $failed
             | def capacity: .name == "macOS (darwin)" and .conclusion == "cancelled"
                 and (.runner_name // "") == "" and ((.steps // []) | length) == 0;
-              any($failed[]; capacity) and any($failed[]; .name == "ci-ok" and .conclusion == "failure")
+              # A job from a later attempt means someone already re-ran the run.
+              all(.[].jobs[]; .run_attempt == 1)
+              and any($failed[]; capacity) and any($failed[]; .name == "ci-ok" and .conclusion == "failure")
               and all($failed[]; capacity or (.name == "ci-ok" and .conclusion == "failure"))
           ' "$jobs" > /dev/null; then
             echo "::notice::macOS (darwin) never got a runner; re-running the failed jobs once."
