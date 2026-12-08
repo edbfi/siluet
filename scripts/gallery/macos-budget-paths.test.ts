@@ -6,6 +6,8 @@ import { join, relative, resolve } from "node:path";
 // On a PR, the `changes` job in CI runs macOS and its memory budgets when a changed path matches
 // BUDGETED, even a path on the skip list. Every repository module the budget harnesses load must
 // do so. The classification below is the workflow's own jq program, run by jq as CI runs it.
+// Only imports are traced: files a harness reads at run time (fixtures, evidence JSON) are listed in
+// BUDGETED by hand, and this test can't catch a new one.
 const root = resolve(import.meta.dir, "../..");
 const harnesses = [
 	"scripts/gallery/measure-video-save.ts",

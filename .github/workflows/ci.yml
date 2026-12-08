@@ -13,9 +13,9 @@ on:
   schedule: [{ cron: "43 6 * * 2" }]   # weekly audit + main revalidation; minute unique per repo
 permissions: {}
 # The head SHA keeps a new run from cancelling a newer head; main runs never cancel each other.
-# A retarget cancels the run on the old base; a title or body edit cancels nothing. GitHub
-# evaluates the group again for each attempt, so a re-run joins a group of its own and cancels
-# nothing, not even a fresh run for the same head that is still pending.
+# A retarget cancels the run on the old base; a title or body edit cancels nothing. GitHub's docs
+# don't say whether a re-run evaluates the group again. If it does, a re-run joins a group of its
+# own and cancels nothing; if not, the retry's newest-run and live-PR guards still apply.
 concurrency:
   group: ${{ github.run_attempt != '1' && format('ci-rerun-{0}', github.run_id) || github.event_name != 'pull_request' && format('ci-{0}', github.sha) || github.event.action == 'edited' && !github.event.changes.base && format('ci-pr-edit-{0}', github.run_id) || format('ci-pr-{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
