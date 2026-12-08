@@ -34,7 +34,7 @@ const tables = [
 	"per-request-reference-table",
 ];
 
-/** A binding of the count alone, which only the shipped per-image tier carries (Flux 3 Klein). */
+/** A binding of the count alone, which only the shipped per-image tier carries (Flux 3 Klein, Kling 4.0 text). */
 const countOnly = (price: ReadQueueRow["price"]) =>
 	price !== undefined &&
 	price.count !== undefined &&

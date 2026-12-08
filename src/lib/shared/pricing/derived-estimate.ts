@@ -171,7 +171,8 @@ function requestCredits(
 			return "unsupported-input";
 		return { credits: credits * BigInt(seconds), maximum };
 	}
-	// A shipped kind takes no binding, but the per-image tier's count (`flux-3-klein`).
+	// A shipped kind takes no binding, but the per-image tier's count (`flux-3-klein`,
+	// `kling-4.0-image` text).
 	if (row.price && !(rate.kind === "per-image-by-resolution" && countOnly(row.price)))
 		return "rate-unavailable";
 	if (isFixedRate(rate)) return { credits: creditUnits(rate.credits), maximum: false };

@@ -345,6 +345,25 @@ function kleinSize(options: Options, provider: string) {
 }
 
 /**
+ * `kling-4-0-image.md:50–54` (pinned in `kling-images.fixture.ts`): each tier's example output,
+ * "2048×2048 at `1:1`", "5440×3072 at `16:9`" and "8192×8192 at `1:1`". Size defaults to `auto`
+ * and resolution to 2K; any other pair names its ratio and tier.
+ */
+const klingExamples: Readonly<Record<string, string>> = {
+	"2K 1:1": "2048 × 2048",
+	"4K 16:9": "5440 × 3072",
+	"8K 1:1": "8192 × 8192",
+};
+function klingSize(options: Options, provider: string) {
+	const size = String(options.size ?? "auto");
+	const resolution = String(options.resolution ?? "2K");
+	return (
+		klingExamples[`${resolution} ${size}`] ??
+		unstated(`${size} at the ${resolution} tier`, provider)
+	);
+}
+
+/**
  * Each image's documented size, apart from the tier it bills at, from the guides pinned beside
  * each row's set fixtures. `ideogram-v4-6.md:44–55`: "`auto` (default) | The model picks a size of
  * about 2K", then each preset's pixels; `ideogram-v4-6-edit.md:58–61`: "`auto` (default) keeps the
@@ -352,6 +371,7 @@ function kleinSize(options: Options, provider: string) {
  * preset's pixels; the edit's `auto` "preserves the source size". `grok-imagine-image-2-0.md`
  * names a ratio and a tier, never pixels. `gpt-image-1.5.md:7, 23`: each `size` is the output's
  * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
+ * Kling 4.0 documents one example per tier.
  */
 const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
 	"ideogram-v4.6": sizeTable({
@@ -377,6 +397,7 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"gpt-4o-image-edit": sizeTable({}),
 	"gpt-image-1.5": sizeTable({}),
 	"gpt-image-1.5-edit": sizeTable({}),
+	"kling-4.0-image": klingSize,
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */

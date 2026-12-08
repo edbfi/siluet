@@ -364,7 +364,13 @@ function kindOf(model: string, field: string, declaration: Schema): DerivedOptio
 }
 
 /** Kinds a construct-less rule leaves as they are: it only adds its check to them. */
-const typedKinds = new Set<DerivedOption["kind"]>(["integer", "free-text", "enum", "boolean"]);
+const typedKinds = new Set<DerivedOption["kind"]>([
+	"integer",
+	"count",
+	"free-text",
+	"enum",
+	"boolean",
+]);
 
 /**
  * The quotes of a combination the sources dispute, each checked where it is bound: the schema's

@@ -397,6 +397,40 @@ test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and 
 	).toEqual({ ok: false, errors: { options: "Use only this model's options." } });
 });
 
+test("Images on Kling 4.0 text and edit sends 1–9 with enable_sequential false, and leaves 10 to the series", () => {
+	const reference = [{ kind: "url" as const, url: "https://example.com/source.png" }];
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const target = row("kling-4.0-image", operation);
+		const start = {
+			...createDerivedDraft(target),
+			prompt,
+			...(operation === "reference-image-edit" && { references: reference }),
+		};
+		expect(start.options).toEqual({ resolution: "8K", size: "1:1", n: 1 });
+		const body = (n: unknown) => {
+			const result = validateDerivedDraft(target, { ...start, options: { ...start.options, n } });
+			return result.ok ? buildDerivedRequest(target, result.draft).body : result.errors;
+		};
+		for (const n of [1, 2, 9])
+			expect(body(n)).toEqual({
+				model: "kling-4.0-image",
+				input: {
+					prompt,
+					resolution: "8K",
+					size: "1:1",
+					enable_sequential: false,
+					...(operation === "reference-image-edit" && { image_urls: [reference[0].url] }),
+					n,
+				},
+			});
+		for (const n of [0, 10, 1.5, "2", null])
+			expect([operation, body(n)]).toEqual([
+				operation,
+				{ n: "Use a whole number from 1 to 9 for images." },
+			]);
+	}
+});
+
 test("a count with no documented maximum keeps one image: `n: 1` on the wire and no Images (S8)", () => {
 	const noMaximum: [string, ImageQueueOperation][] = [
 		["flux-dev", "text-to-image"],
@@ -1062,6 +1096,7 @@ test("G16: a new draft starts on the largest verifiable tier, a link edit includ
 		expect(createDerivedDraft(row("kling-4.0-image", operation)).options).toEqual({
 			resolution: "8K",
 			size: "1:1",
+			n: 1,
 		});
 	expect(createDerivedDraft(row("seedream-4.5-edit", "reference-image-edit")).options.size).toBe(
 		"4K",

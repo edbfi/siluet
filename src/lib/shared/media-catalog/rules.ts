@@ -791,6 +791,26 @@ const klingSequential = (["catalog", "rest"] as const).map(
 				: null,
 	}),
 );
+// "When enable_sequential is false: 1–9" (`kling-4-0-image.md:46`): n = 10 belongs to the series,
+// so text and edit, which send false, offer 1–9 and sequential-image-set covers 10 (multi-output
+// image sets spec, "Combined rules").
+const klingIndependent = (["catalog", "rest"] as const).map(
+	(source): ReviewedRule => ({
+		id: `kling-4.0-image-independent-${source}`,
+		model: "kling-4.0-image",
+		operations: ["text-to-image", "reference-image-edit"],
+		source,
+		schemaSha256: klingSchema,
+		field: "n",
+		constructs: [],
+		quote: "When enable_sequential is false: 1–9, default 1.",
+		maximum: 9,
+		check: (value, body) =>
+			(body as Body).enable_sequential !== true && typeof value === "number" && value > 9
+				? "is above 9 without enable_sequential"
+				: null,
+	}),
+);
 
 /** The G6 rules, in the order their rows sort. */
 const closedAbsentRules: ReviewedRule[] = [
@@ -806,6 +826,7 @@ const closedAbsentRules: ReviewedRule[] = [
 	...ideogramRules("ideogram-v4.6"),
 	...ideogramRules("ideogram-v4.6-edit"),
 	...klingSequential,
+	...klingIndependent,
 	...maiRules("2.6"),
 	...maiRules("2.7"),
 	...minimaxRules,
