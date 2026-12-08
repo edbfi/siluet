@@ -1,9 +1,12 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { klingSeriesSave, klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
+import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 
 const setPositions = [1, 2] as const;
 
@@ -35,7 +38,11 @@ import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { acceptedBinding } from "./acknowledgement";
+import { klingPairSave } from "./contract";
 import { derivedRows, parseDerivedRequest } from "./derived";
+import { reviewBinding } from "./review-binding";
+import { reviewSigner } from "./review-signature";
 import { createSubmissionQueue } from "./submission";
 
 // The shipped two-panel 2K square series, the one cell the published series rate prices. The rest
@@ -351,6 +358,47 @@ test("D2 acceptance and replay after restart and catalog removal share the origi
 			opened?.release();
 		}
 	}
+	sentOnce();
+	expect(reads()).toHaveLength(1);
+});
+
+test("a pair claimed before S9 replays after restart and saves on its own contract, with no second POST", async () => {
+	// The pre-S9 pair sent this same body. Its claim signed a draft with `options: {}` and no
+	// `references` key, and stored the pair's standard-profile Save contract.
+	const { id, token } = await queue();
+	const [, terms] = token.split(".");
+	const draft = { model: klingSetKey.model, operation: klingSetKey.operation, prompt, options: {} };
+	const legacy = parseDerivedRequest(
+		{ ...request, draft, token: `${id}.${terms}.${"0".repeat(64)}`, acknowledgeD4: true },
+		"submit",
+	);
+	if (!legacy) throw new Error("A pre-S9 draft must still parse for its replay.");
+	const { derivedSignature, digest } = reviewBinding(
+		await reviewSigner(installation),
+		editDisclosure,
+		zImageDisclosure,
+	);
+	const signed = derivedSignature(id, terms, owner, legacy);
+	const stored = JSON.parse((await dbJob(id))?.contract ?? "null");
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET binding=${acceptedBinding(digest, signed, false, true)},
+			contract=${JSON.stringify({ ...stored, save: klingPairSave })} WHERE id=${id}`),
+	);
+	await restart();
+	expect(
+		await studio().queue.submit(owner, { ...legacy, token: [id, terms, signed].join(".") }),
+	).toEqual({ jobId: id });
+	await refresh(id);
+	expect(await studio().gallery.get(id)).toMatchObject({
+		set: { requested: 2, delivered: 2, saved: 2 },
+		members: [1, 2].map((position) => ({ position, state: "saved" })),
+	});
+	expect(
+		await installation.use((db) =>
+			db.get(sql`SELECT profile FROM gallery_image WHERE job_id=${id}`),
+		),
+	).toEqual({ profile: "standard" });
+	expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(klingPairSave);
 	sentOnce();
 	expect(reads()).toHaveLength(1);
 });
