@@ -122,10 +122,10 @@ test("an image page's modes read one image and their own prose: text-to-image an
 		"the example response's files array holds other than one image",
 	]);
 	// An example scoped to one image mode is not the page's one shape.
-	const scoped = imageModelPage.replace("Example Response:", "Text-to-image response only:");
-	expect(outputSchemaProblems(scoped, "edit", [label])).toContain(
-		"the Output Schema varies by mode or holds other than one example",
-	);
+	for (const scope of ["Text-to-image response only:", "Text to Image response only:"])
+		expect(
+			outputSchemaProblems(imageModelPage.replace("Example Response:", scope), "edit", [label]),
+		).toContain("the Output Schema varies by mode or holds other than one example");
 	const two = imageModelPage.replace(
 		/"files": \[[\s\S]*?\n {4}\]/,
 		'"files": [{"file_url": "https://storage.example.test/a.png", "file_type": "image"}, {"file_url": "https://storage.example.test/b.png", "file_type": "image"}]',

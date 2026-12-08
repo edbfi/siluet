@@ -1235,6 +1235,12 @@ function exampleSends(excerpt: string, wire: "image_urls" | "reference_image_url
 	return media && ratio && named.length === 1 && named[0] === model;
 }
 
+/** Whether a value stands whole in a vendor's words: `9:1` not in `9:16`, `80p` not in `480P`. */
+const statedWhole = (value: string, words: string) =>
+	new RegExp(`(?<![\\w:])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:])`, "i").test(
+		words,
+	);
+
 /** A reference mode's prose must name reference mode (G8b, rule (a)). */
 const namesReferenceMode = (quote: string) => /reference/i.test(quote);
 
@@ -1264,11 +1270,7 @@ export function frameRecordBinds(
 	// must each tier and ratio the record covers.
 	if (source.kind === "vendor") {
 		const words = source.sources.map((page) => page.quote).join("\n");
-		// A whole value: `9:1` does not stand in `9:16`, nor `80p` in `480P`.
-		const stated = (value: string) =>
-			new RegExp(`(?<![\\w:])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w:])`, "i").test(
-				words,
-			);
+		const stated = (value: string) => statedWhole(value, words);
 		return (
 			explicit &&
 			rule === "prose" &&
@@ -1310,7 +1312,7 @@ export function frameRecordBinds(
 			.toLowerCase();
 		const value = "autoValue" in record ? record.autoValue : undefined;
 		const tiers = "autoTiers" in record ? record.autoTiers : undefined;
-		if (!value || !tiers?.length || ![value, ...tiers].every((item) => words.includes(item)))
+		if (!value || !tiers?.length || ![value, ...tiers].every((item) => statedWhole(item, words)))
 			return false;
 	} else if (auto && !(typeof description === "string" && description.includes(auto))) return false;
 	// Only a ratio record, whose `aspect_ratio` may have no description, binds without a quote.
