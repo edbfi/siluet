@@ -211,12 +211,16 @@ import type { Plugin } from "vite";
  * Images (Kling O1 and O3, Wan 2.7 Image and Pro), whose count fields and Review lines the
  * composer and Review read, the same build measured 716,889 bytes, 1,959 under it. Nothing the
  * browser never reads was left to trim, so the budget rose to 703 KiB.
+ * G11a's three ToAPIs Seedance text-to-video rows (their composer rows, frame cells, count-note
+ * disclosure and the Ext wire's labels, all read by the composer and Review), rebased on the
+ * Poyo.ai video frame evidence, measured 717,873 bytes, 1,999 under it, so the budget rose to
+ * 704 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 703 * 1024;
+export const clientBudgetBytes = 704 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }
