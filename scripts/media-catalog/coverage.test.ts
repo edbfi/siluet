@@ -750,7 +750,7 @@ test("Seedream 5.0 Pro's sequential-image-set is provider-unsupported with its o
 	);
 	expect(key).toMatchObject({
 		state: "unsupported",
-		reason: "provider-unsupported: ToAPIs documents no sequential multi-image generation",
+		reason: "provider-unsupported: ToAPIs says sequential multi-image generation is not supported",
 	});
 	expect(key?.evidence).toContain(
 		"https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation.md",
@@ -758,9 +758,9 @@ test("Seedream 5.0 Pro's sequential-image-set is provider-unsupported with its o
 	expect(key?.evidence).toContain(
 		"9cdcd224fba110feb7be886858047bb12ee953be2ff69fc74ba1a11cd6a1b316",
 	);
-	expect(key?.evidence).toContain("line 88");
+	expect(key?.evidence).toContain("line 174");
 	expect(key?.evidence).toContain("observed 2026-12-04");
-	expect(key?.evidence).toContain("sequential multi-image generation is not supported");
+	expect(key?.evidence).toContain("`sequential_image_generation_options`), streaming");
 	// The retired VIP IDs keep their own reason, and no unsupported item has an option row.
 	const retired = result.items.filter(
 		(item) => item.state === "unsupported" && item.model.startsWith("gemini-"),
@@ -786,7 +786,11 @@ test("a provider-unsupported verdict without its evidence blocks the tag", () =>
 			? {
 					...page,
 					verdicts: {
-						"text-to-image": { state: "unsupported", observedOn: "2026-12-04" },
+						"text-to-image": {
+							state: "unsupported",
+							reason: "provider-unsupported: ToAPIs retired the ID",
+							observedOn: "2026-12-04",
+						},
 					} as unknown as ToapisPage["verdicts"],
 				}
 			: page,
