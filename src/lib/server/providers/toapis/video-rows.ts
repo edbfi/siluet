@@ -88,7 +88,8 @@ const admitted = (
 	} satisfies Omit<VideoQueueRow, "key" | "prompt" | "fields" | "combinations" | "contract">;
 };
 
-// Platform fields every admitted page documents; Siluet sets the business ID itself.
+// Platform fields every admitted page documents. The body builder leaves all three out; the provider
+// adapter then adds Siluet's own business ID at dispatch.
 const platform = [
 	{ wire: "callback_url", type: "string", reason: "callback" },
 	{ wire: "trace_id", type: "string", reason: "trace" },
@@ -142,6 +143,8 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 				...extAliases,
 				...media(["reference_image"], "string"),
 				...media(["reference_images"], "string[]"),
+				// The documented alternative with `role: "reference_image"` (60).
+				...media(["image_with_roles"], "object[]"),
 				...platform,
 			],
 		},
@@ -159,7 +162,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 				...extAliases,
 				...media(["reference_image"], "string"),
 				...media(["reference_images"], "string[]"),
-				...media(["video_with_roles", "audio_with_roles"], "object[]"),
+				...media(["image_with_roles", "video_with_roles", "audio_with_roles"], "object[]"),
 				...platform,
 			],
 		},

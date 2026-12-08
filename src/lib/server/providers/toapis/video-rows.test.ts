@@ -292,6 +292,7 @@ describe("the G11a admission review's three text rows", () => {
 							"aspect_ratio",
 							"reference_image",
 							"reference_images",
+							"image_with_roles",
 							...(model === "seedance-2.5-ext" ? ["video_with_roles", "audio_with_roles"] : []),
 							"callback_url",
 							"trace_id",

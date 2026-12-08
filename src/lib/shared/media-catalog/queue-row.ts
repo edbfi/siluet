@@ -254,8 +254,9 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	/** The page makes disable_nsfw conditional on the account and region. */
 	readonly accountRegion?: true;
 	/**
-	 * A ToAPIs video page's documented fields this key never sends, each typed with why (the G11a
-	 * "Request" fact). The contract digest binds them; the request never reads them.
+	 * A ToAPIs video page's documented fields the body builder leaves out on this key, each typed
+	 * with why (the G11a "Request" fact). The contract digest binds them. `client_business_id` is
+	 * the exception that reaches the wire: the provider adapter assigns it at dispatch.
 	 */
 	readonly recorded?: readonly RecordedVideoField[];
 	/**
