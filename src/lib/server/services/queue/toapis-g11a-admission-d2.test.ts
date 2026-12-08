@@ -311,7 +311,12 @@ test("a lost Ext acknowledgement recovers only by the matching business ID, neve
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown", canLookup: true });
 	// Another model's task under the same business ID is not this request.
 	status = () =>
-		Response.json({ ...envelope(), model: "seedance-2-5", client_business_id: business });
+		Response.json({
+			...envelope(),
+			model: "seedance-2-5",
+			client_business_id: business,
+			status: "queued",
+		});
 	now += 5000;
 	await jobs.lookup(id);
 	expect((await jobs.list())[0]).toMatchObject({ state: "unknown" });
