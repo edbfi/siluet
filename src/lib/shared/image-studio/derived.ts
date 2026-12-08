@@ -328,6 +328,13 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 					`This model does not offer ${refused} with a ${String(chosen[whenWire])} ${fieldLabel(whenWire)}.`;
 			}
 	}
+	// A documented bound on references and images together (`seedream-4.md:26`) caps Images.
+	const total = images ? imageCountFor(row.key)?.total : undefined;
+	const n = images && chosen[images.wire];
+	if (total !== undefined && references && typeof n === "number" && references.length + n > total) {
+		const sources = `${references.length} reference ${references.length === 1 ? "image" : "images"}`;
+		errors.n = `Use at most ${total - references.length} images with ${sources}. This model takes at most ${total} references and images together.`;
+	}
 	if (Object.keys(errors).length) return { ok: false, errors };
 	return {
 		ok: true,

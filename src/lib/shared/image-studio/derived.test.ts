@@ -252,8 +252,8 @@ test("a new draft starts on each field's preselected value and leaves an optiona
 		model: "seedream-4.5",
 		operation: "text-to-image",
 		prompt: "",
-		// Its largest tier (G16).
-		options: { size: "4K" },
+		// Its largest tier (G16), and one image (S5).
+		options: { size: "4K", n: 1 },
 	});
 	expect(createDerivedDraft(qwen).options).toEqual({
 		background: "opaque",
@@ -501,6 +501,71 @@ test("S2's and S4's Images rows start on one image, send `n` before the D4 field
 				{ n: `Use a whole number from 1 to ${max} for images.` },
 			]);
 	}
+});
+
+test("S5's Seedream Images rows offer 1 to their page's maximum, and Seedream 4 caps references plus images at 15", () => {
+	const cases = [
+		["seedream-4", "text-to-image", 15],
+		["seedream-4-edit", "reference-image-edit", 15],
+		["seedream-4.5", "text-to-image", 6],
+		["seedream-4.5-edit", "reference-image-edit", 6],
+		["seedream-5.0-lite", "text-to-image", 15],
+		["seedream-5.0-lite-edit", "reference-image-edit", 15],
+	] as const;
+	const body = (target: ImageQueueRow, n: unknown, references = 1) => {
+		const start = createDerivedDraft(target);
+		const result = validateDerivedDraft(target, {
+			...start,
+			prompt,
+			options: { ...start.options, n },
+			...(target.references && { references: urls(references) }),
+		});
+		return result.ok ? buildDerivedRequest(target, result.draft).body.input : result.errors;
+	};
+	for (const [model, operation, max] of cases) {
+		const target = row(model, operation);
+		expect([model, createDerivedDraft(target).options.n]).toEqual([model, 1]);
+		// With its one reference, Seedream 4's edit reaches 14 (below).
+		const most = model === "seedream-4-edit" ? max - 1 : max;
+		for (const n of [1, 2, most])
+			expect([model, (body(target, n) as Record<string, unknown>).n]).toEqual([model, n]);
+		for (const n of [0, max + 1, 2.5, "2", null])
+			expect([model, body(target, n)]).toEqual([
+				model,
+				{ n: `Use a whole number from 1 to ${max} for images.` },
+			]);
+	}
+	// `seedream-4.md:26`: "The total of `image_urls` plus `n` must not exceed `15`."
+	const seedream4 = row("seedream-4-edit", "reference-image-edit");
+	expect((body(seedream4, 5, 10) as Record<string, unknown>).n).toBe(5);
+	expect((body(seedream4, 14, 1) as Record<string, unknown>).n).toBe(14);
+	expect(body(seedream4, 6, 10)).toEqual({
+		n: "Use at most 5 images with 10 reference images. This model takes at most 15 references and images together.",
+	});
+	expect(body(seedream4, 15, 1)).toEqual({
+		n: "Use at most 14 images with 1 reference image. This model takes at most 15 references and images together.",
+	});
+	// Seedream 5.0 Lite states no combined rule: 10 references and 15 images validate.
+	const lite = row("seedream-5.0-lite-edit", "reference-image-edit");
+	expect((body(lite, 15, 10) as Record<string, unknown>).n).toBe(15);
+	expect(
+		validateBody(
+			pinned("seedream-4-edit"),
+			{
+				prompt,
+				size: "1:1",
+				resolution: "4K",
+				image_urls: urls(10).map(({ url }) => url),
+				n: 6,
+			},
+			reviewedRules,
+			{ model: "seedream-4-edit", operation: "reference-image-edit" },
+		),
+	).toEqual(
+		["catalog", "API"].map(
+			(source) => `${source}: image_urls with n exceeds the documented total of 15`,
+		),
+	);
 });
 
 test("a prompt outside its limit in code points is refused, at the 5,000 envelope where undocumented", () => {

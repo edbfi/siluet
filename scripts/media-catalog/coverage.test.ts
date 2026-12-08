@@ -549,7 +549,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
 			6 - // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
 			6 - // S4: Images offers GPT-4o Image's and GPT Image 1.5's counts, text and both edits.
-			2, // S3: Images offers Kling 4.0's 1–9 on its text and edit keys.
+			2 - // S3: Images offers Kling 4.0's 1–9 on its text and edit keys.
+			6, // S5: Images offers Seedream 4's, 4.5's and 5.0 Lite's counts, text and edit.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -596,7 +597,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
 			6 - // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
 			6 - // S4: Images offers GPT-4o Image's and GPT Image 1.5's counts, text and both edits.
-			2, // S3: Images offers Kling 4.0's 1–9 on its text and edit keys.
+			2 - // S3: Images offers Kling 4.0's 1–9 on its text and edit keys.
+			6, // S5: Images offers Seedream 4's, 4.5's and 5.0 Lite's counts, text and edit.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -877,7 +879,8 @@ test("disputed values are their own unknown obligations", () => {
 	expect(
 		of("seedream-4.5", "n").map(({ values, state, question }) => [values, state, question]),
 	).toEqual([
-		["2–6", "pending", undefined],
+		// S5 offers the page's 1–6; the catalog's 7–15 stay unknown with question 8.
+		["2–6", "contract-covered", undefined],
 		["7–15", "unknown", 8],
 	]);
 	expect(of("gpt-image-2.6-flare", "output_format")[0]).toMatchObject({
@@ -2024,7 +2027,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 544, and without each G6b registration its class returns", () => {
+test("the measured figure, 542, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2048,25 +2051,26 @@ test("the measured figure, 544, and without each G6b registration its class retu
 	// without a path +3 for its prompt limit, adaptive ratio and Auto durations).
 	// Images covers Ideogram 4.6's count on its text and edit keys (pending −2), and S2's six
 	// Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5 keys (pending −6), S4's six GPT-4o Image
-	// and GPT Image 1.5 keys (pending −6), and S3's two Kling 4.0 keys, whose 10 belongs to the
-	// series (pending −2).
+	// and GPT Image 1.5 keys (pending −6), S3's two Kling 4.0 keys, whose 10 belongs to the
+	// series (pending −2), and S5's six Seedream keys (pending −6).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1284,
+		pending: 1278,
 		envelope: 43,
 		withoutPath: 644,
-		total: 1971,
+		total: 1965,
 	});
 	// Of 669 keys, 215 can queue, seven are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
 	// G8d qualifies local reference images on H3 Max, so its family-level B-local item leaves.
-	// Images completes Ideogram 4.6's text and edit composers (C −2), S2's six (C −6) and S4's six
-	// (C −6).
+	// Images completes Ideogram 4.6's text and edit composers (C −2), S2's six (C −6), S4's six
+	// (C −6) and Seedream 4's text and edit (C −2); Seedream 4.5 and 5.0 Lite keep their
+	// custom-size C (question 11).
 	// S8 lists the five no-maximum count tails as gap 3 (C −5).
 	// S3 completes Kling 4.0's text and edit composers (C −2).
-	expect(result.tagBlocking).toBe(544);
-	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 66, D: 58, E: 0 });
+	expect(result.tagBlocking).toBe(542);
+	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 64, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2121,14 +2125,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well,
 	// and so do G8b's reference narrowings and holds, G10a T2's stub verdicts (pending −8,
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
-	// S2's and S4's Images each leave six count items (pending −12), and S3's two Kling 4.0 items
-	// (pending −2).
+	// S2's, S4's and S5's Images each leave six count items (pending −18), and S3's two Kling 4.0
+	// items (pending −2).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 43,
-		pending: 1288,
+		pending: 1282,
 		withoutPath: 644,
-		total: 1975,
+		total: 1969,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3038,11 +3042,11 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 		"Keys: verified 28, contract-covered 187, pending 336, unsupported 7, unknown 111.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
-	// S2's and S4's Images each cover six count items, and S3's Kling 4.0 Images two more.
+	// S2's, S4's and S5's Images each cover six count items, and S3's Kling 4.0 Images two more.
 	expect(report).toContain(
-		"2405 (Poyo.ai 1859, ToAPIs 546); verified 110, contract-covered 775, pending 987, unsupported 0, unknown 533.",
+		"2405 (Poyo.ai 1859, ToAPIs 546); verified 110, contract-covered 781, pending 981, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(544);
+	expect(result.tagBlocking).toBe(542);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
