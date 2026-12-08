@@ -208,3 +208,83 @@ test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it
 		"auto (default) keeps the source geometry. 1:1, 1:1 HD, 4:3, 3:4, 16:9, 9:16,",
 	);
 });
+
+test("S2's Images rows state each image's documented size, the transfer bound and no documented refund", () => {
+	const edit = (model: string) =>
+		queueRowFor({
+			provider: "poyo",
+			model,
+			route: "POST /api/generate/submit",
+			operation: "reference-image-edit",
+		}) as ImageQueueRow;
+	const grokEdit = queueRowFor({
+		provider: "poyo",
+		model: "grok-imagine-image-2.0",
+		route: "POST /api/generate/submit",
+		operation: "reference-image-edit",
+	}) as ImageQueueRow;
+	const noRefund = (n: number) =>
+		`Poyo.ai may deliver fewer than ${n} images. A refund for an image it does not deliver is not documented.`;
+	const size = (row: ImageQueueRow, options: Record<string, unknown>) =>
+		derivedWording(row, { n: 2, ...options }).images?.[1];
+	// `flux-3-klein.md:51`: the resolution sets the long edge to 1024, 2048 or 4096 pixels; the
+	// short edge follows the ratio, rounded to the nearest multiple of 16. Both modes.
+	for (const row of [poyo("flux-3-klein"), edit("flux-3-klein-edit")]) {
+		expect(derivedWording(row, { n: 4, size: "1:1", resolution: "4K" }).images).toEqual([
+			"4 independent images, in delivery order. Gallery saves them as one set by position.",
+			"Expected size of each image: 4096 × 4096.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			noRefund(4),
+		]);
+		expect(size(row, { size: "3:2", resolution: "1K" })).toBe(
+			"Expected size of each image: 1024 × 688.",
+		);
+		expect(size(row, { size: "2:3", resolution: "2K" })).toBe(
+			"Expected size of each image: 1360 × 2048.",
+		);
+		expect(size(row, { size: "4:3", resolution: "1K" })).toBe(
+			"Expected size of each image: 1024 × 768.",
+		);
+		expect(size(row, { size: "9:16", resolution: "4K" })).toBe(
+			"Expected size of each image: 2304 × 4096.",
+		);
+		expect(size(row, { size: "1536x1024", resolution: "2K" })).toBe(
+			"Expected size of each image: 1536 × 1024.",
+		);
+		expect(derivedWording(row, { n: 5, size: "1:1", resolution: "1K" }).images).toBeUndefined();
+	}
+	// Grok Imagine 2.0 names a ratio and a tier, never pixels (`grok-imagine-image-2-0.md:155–172`).
+	for (const row of [poyo("grok-imagine-image-2.0"), grokEdit]) {
+		const wording = derivedWording(row, { n: 3, aspect_ratio: "16:9", resolution: "2K" });
+		expect(wording.images).toEqual([
+			"3 independent images, in delivery order. Gallery saves them as one set by position.",
+			"Expected size of each image: 16:9 at the 2K tier. Poyo.ai does not document its pixels.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			noRefund(3),
+		]);
+		expect(wording.priceNotes).toEqual(["The estimate assumes all 3 images are delivered."]);
+	}
+	// Ideogram 4.5 lists exact sizes but no preset's pixels; the edit's auto keeps the source size
+	// (`ideogram-v4-5.md:41–45`).
+	const text = poyo("ideogram-v4.5");
+	expect(derivedWording(text, { n: 8, size: "2048x2048" }).images).toEqual([
+		"8 independent images, in delivery order. Gallery saves them as one set by position.",
+		"Expected size of each image: 2048 × 2048.",
+		"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 640 MiB for the set: 8 × 80 MiB. Save may retry a failed download.",
+		noRefund(8),
+	]);
+	expect(size(text, { size: "1:1 HD" })).toBe(
+		"Expected size of each image: 1:1 HD. Poyo.ai does not document its pixels.",
+	);
+	const ideogramEdit = edit("ideogram-v4.5-edit");
+	expect(size(ideogramEdit, { size: "auto" })).toBe(
+		"Expected size of each image: the source image's size, which Poyo.ai keeps at auto.",
+	);
+	expect(size(ideogramEdit, { size: "16:9" })).toBe(
+		"Expected size of each image: 16:9. Poyo.ai does not document its pixels.",
+	);
+	expect(size(ideogramEdit, { size: "1024x2048" })).toBe(
+		"Expected size of each image: 1024 × 2048.",
+	);
+	expect(derivedWording(ideogramEdit, { n: 9, size: "auto" }).images).toBeUndefined();
+});

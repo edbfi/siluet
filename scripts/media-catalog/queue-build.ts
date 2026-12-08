@@ -380,7 +380,7 @@ export function priceBinding(form: PriceForm, row: BindingRow): QueuePrice | str
 			(sent(wire) || row.fields.some((item) => item.wire === wire) || row.guides?.wire === wire),
 	);
 	if (other) return `Its price counts ${other}, which the row sends in another role.`;
-	const count = imagesField(row) && countBinding(form);
+	const count = imagesField(row) && countBinding(form.rule);
 	return {
 		dims,
 		...(form.seconds && { seconds: form.seconds }),
@@ -395,13 +395,29 @@ export function priceBinding(form: PriceForm, row: BindingRow): QueuePrice | str
  * `number_of_images` quotes more than one image. Its `n` text states whether undelivered images
  * are refunded.
  */
-function countBinding(form: PriceForm): QueuePrice["count"] | undefined {
-	const { formula, parameters } = form.rule;
+function countBinding(rule: PriceForm["rule"]): QueuePrice["count"] | undefined {
+	const { formula, parameters } = rule;
 	if (typeof formula !== "string" || !/(^|[^\w])(n|number_of_images) \*/.test(formula)) return;
 	const text =
 		parameters && typeof parameters === "object" && "n" in parameters ? parameters.n : undefined;
 	const refunded = typeof text === "string" && /undelivered images are refunded/.test(text);
 	return refunded ? { refunded: true as const } : {};
+}
+
+/** The pinned billing formula of the shipped per-image tier, which reads `n`. */
+const perImageTier = "n * resolution_credits[resolution]";
+
+/**
+ * The count-only binding of a row that offers Images without a reviewed form: only where its
+ * pinned billing is exactly the shipped per-image tier, `n * resolution_credits[resolution]` per
+ * image (multi-output image sets spec, "Price and Review": `flux-3-klein`, `-edit`).
+ */
+function shippedCount(row: BindingRow): QueuePrice | undefined {
+	const billing = entries.get(row.key.model)?.billing as Record<string, unknown> | undefined;
+	if (billing?.type !== "tiered" || billing.unit !== "image" || billing.formula !== perImageTier)
+		return;
+	const count = countBinding(billing as PriceForm["rule"]);
+	return count && { dims: [], count };
 }
 
 /**
@@ -424,10 +440,14 @@ function imagesOffer(
 	return { wire: "n", kind: "integer", min: 1, max: admission.max, preselect: 1 };
 }
 
-/** The price binding of a row whose operation's form reads a table; shipped kinds need none. */
-function tablePrice(row: BindingRow) {
+/**
+ * The price binding of a row whose operation's form reads a table. A shipped kind needs none,
+ * except the count a per-image tier reads on a row that offers Images.
+ */
+function rowPrice(row: BindingRow) {
 	const form = priceFormFor(row.key.model, row.key.operation);
-	if (!form || !tableKinds.includes(form.kind)) return undefined;
+	if (!form) return imagesField(row) ? shippedCount(row) : undefined;
+	if (!tableKinds.includes(form.kind)) return undefined;
 	const binding = priceBinding(form, row);
 	return typeof binding === "string" ? undefined : binding;
 }
@@ -721,7 +741,7 @@ function buildQueueRow(
 	const tiered = priceFormFor(row.model, operation)?.tier;
 	const sized = fields.find((item) => item.wire === "size");
 	if (tiered && sized) Object.assign(sized, { billedTier: tiered.rule });
-	const price = tablePrice({ key, fields, fixed, references, guides });
+	const price = rowPrice({ key, fields, fixed, references, guides });
 	const contract = {
 		key,
 		prompt: {

@@ -546,7 +546,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // The Kling pair is verified, leaving its wider series inputs and cells pending.
 			7 - // G11c lists the image-and-audio key's pending options in place of its key.
 			1 - // Seedream 5.0 Pro's sequential-image-set is provider-unsupported (T1).
-			2, // Images offers Ideogram 4.6's count on its text and edit keys.
+			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
+			6, // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -590,7 +591,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // G14b qualifies two Seedance 2 text envelope items.
 			11 - // G11c verifies the image-and-audio key and lists its 12 uncovered options.
 			1 - // Seedream 5.0 Pro's sequential-image-set leaves pending as unsupported (T1).
-			2, // Images offers Ideogram 4.6's count on its text and edit keys.
+			2 - // Images offers Ideogram 4.6's count on its text and edit keys.
+			6, // S2: Images offers Flux 3 Klein's, Grok Imagine 2.0's and Ideogram 4.5's counts.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1635,7 +1637,14 @@ test("a count passes through its option's gap and its row's pending reasons firs
 			)
 			.map(({ reason }) => reason);
 	expect(reasons("ideogram-v4.6")).toEqual(["offered in full"]);
-	expect(reasons("ideogram-v4.5")).toEqual(["P3 · multi-output and image sets"]);
+	// S2 offers each documented count in full on Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5.
+	for (const model of ["ideogram-v4.5", "flux-3-klein", "flux-3-klein-edit"])
+		expect([model, reasons(model)]).toEqual([model, ["offered in full"]]);
+	expect(reasons("grok-imagine-image-2.0")).toEqual(["offered in full", "offered in full"]);
+	expect(reasons("ideogram-v4.5-edit", "reference-image-edit")).toEqual(["offered in full"]);
+	expect(itemsOf("flux-3-klein", "n", "text-to-image")).toEqual([
+		["2–4", "contract-covered", undefined],
+	]);
 	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
 		for (const reason of reasons(model))
 			expect(reason).toStartWith(
@@ -1992,7 +2001,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 558, and without each G6b registration its class returns", () => {
+test("the measured figure, 552, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2014,22 +2023,23 @@ test("the measured figure, 558, and without each G6b registration its class retu
 	// G11c verifies Mini's image-and-audio key and lists its options: the key leaves pending, and
 	// its held cells, counts, combinations and omitted fields arrive (pending +7, envelope +1,
 	// without a path +3 for its prompt limit, adaptive ratio and Auto durations).
-	// Images covers Ideogram 4.6's count on its text and edit keys (pending −2).
+	// Images covers Ideogram 4.6's count on its text and edit keys (pending −2), and S2's six
+	// Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5 keys (pending −6).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1298,
+		pending: 1292,
 		envelope: 43,
 		withoutPath: 644,
-		total: 1985,
+		total: 1979,
 	});
 	// Of 669 keys, 215 can queue, seven are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
 	// G8d qualifies local reference images on H3 Max, so its family-level B-local item leaves.
-	// Images completes Ideogram 4.6's text and edit composers (C −2).
+	// Images completes Ideogram 4.6's text and edit composers (C −2), and S2's six (C −6).
 	// S8 lists the five no-maximum count tails as gap 3 (C −5).
-	expect(result.tagBlocking).toBe(558);
-	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 80, D: 58, E: 0 });
+	expect(result.tagBlocking).toBe(552);
+	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 74, D: 58, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2084,12 +2094,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// G8's frame narrowings, H3 Max's verified frames and the frame hold leave from here as well,
 	// and so do G8b's reference narrowings and holds, G10a T2's stub verdicts (pending −8,
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
+	// S2's Images leave six count items (pending −6).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 43,
-		pending: 1302,
+		pending: 1296,
 		withoutPath: 644,
-		total: 1989,
+		total: 1983,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2581,7 +2592,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// The rule reads the option, not the model: a bounded count dropping its maximum moves too.
 		const unbounded = coverage({
 			rows: rows.map((row) =>
-				row.model === "ideogram-v4.5"
+				row.model === "kling-o3-image"
 					? {
 							...row,
 							options: row.options.map((option) =>
@@ -2591,8 +2602,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 					: row,
 			),
 		});
-		expect(kindsOf("ideogram-v4.5", "text-to-image")).toEqual(["C"]);
-		expect(kindsOf("ideogram-v4.5", "text-to-image", unbounded)).toEqual([]);
+		expect(kindsOf("kling-o3-image", "text-to-image")).toEqual(["C"]);
+		expect(kindsOf("kling-o3-image", "text-to-image", unbounded)).toEqual([]);
 		expect(third(unbounded)).toHaveLength(6);
 		expect(unbounded.tagBlocking).toBe(result.tagBlocking - 1);
 		// A family that has not qualified more than one output keeps the class B and lists no gap.
@@ -2999,10 +3010,11 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 		"Keys: verified 28, contract-covered 187, pending 336, unsupported 7, unknown 111.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
+	// S2's Images cover six count items.
 	expect(report).toContain(
-		"2405 (Poyo.ai 1859, ToAPIs 546); verified 110, contract-covered 761, pending 1001, unsupported 0, unknown 533.",
+		"2405 (Poyo.ai 1859, ToAPIs 546); verified 110, contract-covered 767, pending 995, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(558);
+	expect(result.tagBlocking).toBe(552);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&

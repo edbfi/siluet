@@ -43,8 +43,15 @@ type UnknownReason =
 	/** More than one image on a rate that does not read the count (multi-output image sets). */
 	| "count-unpriced";
 
-/** A quote for more than one image: how many, and each one's credits before any reference charge. */
-export type QuotedImages = { count: number; each: string };
+/**
+ * A quote for more than one image: how many, each one's credits, and the references a
+ * per-reference charge counts once with each one's credits.
+ */
+export type QuotedImages = {
+	count: number;
+	each: string;
+	references?: { count: number; each: string };
+};
 
 export type ToapisReferenceImages = {
 	count: number;

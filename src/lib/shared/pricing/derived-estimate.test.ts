@@ -50,6 +50,21 @@ const known = (perRequest: string) => ({
 	expiresAt,
 });
 const unknown = (reason: string) => ({ status: "unknown", reason, maxAttempts: 1 });
+// The bundled feed and basis, which publish every queued row's rate.
+const bundled = decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed;
+const bundledFeeds: PricingFeeds = {
+	poyo: bundled,
+	poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined,
+};
+const bundledAt = Date.parse(bundled.confirmedAt) + 1000;
+const quoteBundled = (target: ImageQueueRow, changes?: Record<string, unknown>) =>
+	quote(target, changes, bundledAt, bundledFeeds);
+const knownBundled = (perRequest: string) => ({
+	...known(perRequest),
+	sourceDate: bundled.sourceDate,
+	revision: bundled.revision,
+	expiresAt: new Date(Date.parse(bundled.confirmedAt) + pricingMaxAgeMs).toISOString(),
+});
 
 test("a derived row quotes its exact rate while the basis binds the row's own digest", () => {
 	expect<unknown>(quote(row("gpt-4o-image"))).toEqual(known("4"));
@@ -350,11 +365,37 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			expect<unknown>(quote(row("gpt-4o-image"), { n: 2 })).toEqual(unknown("count-unpriced"));
 		});
 
-		test("the shipped per-image kind reads n", () => {
-			expect<unknown>(quote(row("flux-3-klein"), { resolution: "1K", n: 2 })).toEqual({
-				...known("3.6"),
-				images: { count: 2, each: "1.8" },
-			});
+		test("the shipped per-image kind reads n through Flux 3 Klein's count binding", () => {
+			// `n * resolution_credits[resolution]`, and its `n` text states no refund: known.
+			for (const model of ["flux-3-klein", "flux-3-klein-edit:reference-image-edit"]) {
+				expect(row(model).price).toEqual({ dims: [], count: {} });
+				expect<unknown>(quoteBundled(row(model), { resolution: "1K", n: 2 })).toEqual({
+					...knownBundled("3.6"),
+					images: { count: 2, each: "1.8" },
+				});
+				expect<unknown>(quoteBundled(row(model), { resolution: "4K", n: 4 })).toEqual({
+					...knownBundled("28.8"),
+					images: { count: 4, each: "7.2" },
+				});
+				expect<unknown>(quoteBundled(row(model), { resolution: "4K", n: 5 })).toEqual(
+					unknown("unsupported-input"),
+				);
+			}
+		});
+
+		test("a count-only binding reads n on the per-image tier alone", () => {
+			// On a fixed per-request rate it is no binding the rate agrees with.
+			const fixed = { ...row("gpt-4o-image"), price: { dims: [], count: {} } };
+			expect<unknown>(quote(fixed, { n: 1 })).toEqual(unknown("rate-unavailable"));
+			// A count-only binding with anything else bound is not count-only.
+			const klein = row("flux-3-klein");
+			for (const price of [
+				{ dims: ["resolution"], count: {} },
+				{ dims: [], count: {}, references: ["image_urls"] },
+			] as QueuePrice[])
+				expect<unknown>(quote({ ...klein, price }, { resolution: "1K", n: 2 })).toEqual(
+					unknown("rate-unavailable"),
+				);
 		});
 
 		test("references are charged once: n × cell + refs × perReference", () => {
@@ -365,7 +406,43 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 			});
 			expect<unknown>(
 				quoteOf(grok, { resolution: "2K", quality: "medium", image_urls: urls(2), n: 3 }),
-			).toEqual(images("known", "52", 3, "16"));
+			).toEqual({
+				...images("known", "52", 3, "16"),
+				images: { count: 3, each: "16", references: { count: 2, each: "2" } },
+			});
+			// One image states no images line; the references still charge once.
+			expect<unknown>(
+				quoteOf(grok, { resolution: "2K", quality: "medium", image_urls: urls(2), n: 1 }),
+			).toEqual(priceOf("known", "20"));
+		});
+
+		test("Grok Imagine 2.0 and Ideogram 4.5 quote N from their projected count bindings", () => {
+			const edit = row("grok-imagine-image-2.0:reference-image-edit");
+			expect(edit.price?.count).toEqual({});
+			expect<unknown>(
+				quoteBundled(edit, {
+					resolution: "1K",
+					quality: "low",
+					image_urls: urls(3),
+					n: 4,
+				}),
+			).toEqual({
+				...knownBundled("38"),
+				images: { count: 4, each: "8", references: { count: 3, each: "2" } },
+			});
+			expect<unknown>(
+				quoteBundled(row("grok-imagine-image-2.0"), { resolution: "2K", quality: "medium", n: 4 }),
+			).toEqual({ ...knownBundled("64"), images: { count: 4, each: "16" } });
+			expect<unknown>(quoteBundled(row("ideogram-v4.5"), { quality: "high", n: 8 })).toEqual({
+				...knownBundled("352"),
+				images: { count: 8, each: "44" },
+			});
+			expect<unknown>(
+				quoteBundled(row("ideogram-v4.5-edit:reference-image-edit"), { quality: "very_low", n: 3 }),
+			).toEqual({ ...knownBundled("4.8"), images: { count: 3, each: "1.6" } });
+			// Neither page documents a refund: no "At most".
+			for (const model of ["grok-imagine-image-2.0", "ideogram-v4.5"])
+				expect(row(model).price?.count?.refunded).toBeUndefined();
 		});
 
 		test("a count that is not a whole number from 1 is unsupported", () => {
@@ -400,8 +477,11 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 				max: 4,
 				preselect: 1,
 			} as QueueField;
-			const klein = row("flux-3-klein");
-			const offered = { ...klein, fields: [...klein.fields, imagesField] };
+			const { price: _count, ...klein } = row("flux-3-klein");
+			const offered = {
+				...klein,
+				fields: [...klein.fields.filter(({ wire }) => wire !== "n"), imagesField],
+			};
 			expect<unknown>(quote(offered, { resolution: "1K", n: 1 })).toEqual(known("1.8"));
 			expect<unknown>(quote(offered, { resolution: "1K", n: 2 })).toEqual(
 				unknown("count-unpriced"),

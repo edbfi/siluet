@@ -422,6 +422,47 @@ test("a count with no documented maximum keeps one image: `n: 1` on the wire and
 	}
 });
 
+test("S2's Images rows start on one image, send `n` before the D4 field, and refuse values outside their documented range", () => {
+	const cases = [
+		["flux-3-klein", "text-to-image", 4],
+		["flux-3-klein-edit", "reference-image-edit", 4],
+		["grok-imagine-image-2.0", "text-to-image", 4],
+		["grok-imagine-image-2.0", "reference-image-edit", 4],
+		["ideogram-v4.5", "text-to-image", 8],
+		["ideogram-v4.5-edit", "reference-image-edit", 8],
+	] as const;
+	for (const [model, operation, max] of cases) {
+		const target = row(model, operation);
+		const start = {
+			...createDerivedDraft(target),
+			prompt,
+			...(operation === "reference-image-edit" && {
+				references: [{ kind: "url" as const, url: "https://example.com/source.png" }],
+			}),
+		};
+		expect([model, start.options.n]).toEqual([model, 1]);
+		const body = (n: unknown) => {
+			const result = validateDerivedDraft(target, { ...start, options: { ...start.options, n } });
+			return result.ok ? buildDerivedRequest(target, result.draft).body.input : result.errors;
+		};
+		for (const n of [1, 2, max]) {
+			const input = body(n) as Record<string, unknown>;
+			expect([model, operation, input.n]).toEqual([model, operation, n]);
+			// `n` follows the references and precedes only the D4 field where the row sends it.
+			const keys = Object.keys(input);
+			expect(keys.slice(keys.indexOf("n") + 1)).toEqual(
+				target.d4.d4 === "closed-absent" ? [] : ["enable_safety_checker"],
+			);
+		}
+		for (const n of [0, max + 1, 2.5, "2", null])
+			expect([model, operation, body(n)]).toEqual([
+				model,
+				operation,
+				{ n: `Use a whole number from 1 to ${max} for images.` },
+			]);
+	}
+});
+
 test("a prompt outside its limit in code points is refused, at the 5,000 envelope where undocumented", () => {
 	const gpt = row("gpt-4o-image");
 	expect(gpt.prompt).toEqual({ min: 1, max: 1000, documented: true });

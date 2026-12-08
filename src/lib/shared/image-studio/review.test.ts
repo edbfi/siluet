@@ -20,6 +20,7 @@ import {
 	estimateReviewPrice,
 	maximumReviewAttempts,
 	quotedCredits,
+	quotedImagesLine,
 	reviewPriceExpiry,
 	reviewPriceReason,
 	reviewReferenceCharge,
@@ -431,6 +432,19 @@ test("a maximum expires like a known quote and has no unknown reason", () => {
 		reviewReserve({ status: "unknown", reason: "expired-feed", maxAttempts: 1 }, reserve),
 	).toBeUndefined();
 	expect(reviewReserve(undefined, reserve)).toBeUndefined();
+});
+
+test("Review's line for N images adds the references charged once, so it sums to the total", () => {
+	expect(quotedImagesLine({ count: 3, each: "12" }, "Poyo.ai")).toBe(
+		"3 images × 12 Poyo.ai credits",
+	);
+	// Grok Imagine 2.0's edit: 4 × 8 + 3 × 2 = 38, the quote's total.
+	expect(
+		quotedImagesLine({ count: 4, each: "8", references: { count: 3, each: "2" } }, "Poyo.ai"),
+	).toBe("4 images × 8 Poyo.ai credits + 3 references × 2 Poyo.ai credits");
+	expect(
+		quotedImagesLine({ count: 2, each: "16", references: { count: 1, each: "2" } }, "Poyo.ai"),
+	).toBe("2 images × 16 Poyo.ai credits + 1 reference × 2 Poyo.ai credits");
 });
 
 test("the open Review clock refreshes at the evidence boundary, including beyond the timer limit", () => {

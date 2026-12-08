@@ -29,6 +29,7 @@ import {
 	shippedImageRowsOf,
 } from "./queue";
 import { priceBinding, rowSchemas } from "./queue-build";
+import catalog from "./sources/poyo-ec73207.json";
 import record from "./sources/sources.json";
 
 const rows = deriveRows();
@@ -463,18 +464,32 @@ test("the pinned n: 1 and the D4 field are fixed, never options: flux-dev queues
 	expect(row("seedream-5.0-flash")?.count).toBeNull();
 });
 
-test("Ideogram 4.6 text and edit offer Images 1–8 from 1, and both ends validate against both schemas", () => {
+test("each Images row offers 1 to its documented maximum from 1, and both ends validate against both schemas", () => {
 	const admitted = projection.rows.filter((entry) => imageCountFor(entry.key));
-	expect(admitted.map(({ key }) => `${key.model} ${key.operation}`).sort()).toEqual([
-		"ideogram-v4.6 text-to-image",
-		"ideogram-v4.6-edit reference-image-edit",
-	]);
+	// S1b: Ideogram 4.6. S2: Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5, text and edit.
+	expect(
+		Object.fromEntries(
+			admitted.map((entry) => [
+				`${entry.key.model} ${entry.key.operation}`,
+				imagesField(entry)?.max,
+			]),
+		),
+	).toEqual({
+		"flux-3-klein text-to-image": 4,
+		"flux-3-klein-edit reference-image-edit": 4,
+		"grok-imagine-image-2.0 text-to-image": 4,
+		"grok-imagine-image-2.0 reference-image-edit": 4,
+		"ideogram-v4.5 text-to-image": 8,
+		"ideogram-v4.5-edit reference-image-edit": 8,
+		"ideogram-v4.6 text-to-image": 8,
+		"ideogram-v4.6-edit reference-image-edit": 8,
+	});
 	for (const entry of admitted) {
 		expect(imagesField(entry)).toEqual({
 			wire: "n",
 			kind: "integer",
 			min: 1,
-			max: 8,
+			max: imageCountFor(entry.key)?.max,
 			preselect: 1,
 		});
 		// The count is what an empty draft sends; the field overrides it.
@@ -489,6 +504,14 @@ test("Ideogram 4.6 text and edit offer Images 1–8 from 1, and both ends valida
 		),
 	};
 	expect(queueRow(wider)).toBe("the n domain 1–9 differs from the Images admission 1–8");
+	const klein = rows.find((entry) => entry.model === "flux-3-klein") as DerivedRow;
+	const narrower = {
+		...klein,
+		options: klein.options.map((option) =>
+			option.field === "n" ? { ...option, domain: { minimum: 1, maximum: 3 } } : option,
+		),
+	};
+	expect(queueRow(narrower)).toBe("the n domain 1–3 differs from the Images admission 1–4");
 });
 
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {
@@ -819,8 +842,12 @@ test("each image table row binds its own operation's form, and no other image ro
 	const sized = [{ tier: "size" }, "quality"];
 	const flare = { dims: sized, maximum: "reserve" as const };
 	expect(bound).toEqual({
-		"grok-imagine-image-2.0 text-to-image": { dims: ["resolution", "quality"] },
-		"ideogram-v4.5 text-to-image": { dims: ["quality"] },
+		// Their formulas multiply by `number_of_images` or `n`; neither `n` text refunds anything.
+		"grok-imagine-image-2.0 text-to-image": { dims: ["resolution", "quality"], count: {} },
+		"ideogram-v4.5 text-to-image": { dims: ["quality"], count: {} },
+		// No form: the shipped per-image tier, `n * resolution_credits[resolution]`, binds its count.
+		"flux-3-klein text-to-image": { dims: [], count: {} },
+		"flux-3-klein-edit reference-image-edit": { dims: [], count: {} },
 		"gpt-image-2.5-flare text-to-image": flare,
 		"gpt-image-2.5-sunburst text-to-image": flare,
 		"gpt-image-2.6-flare text-to-image": flare,
@@ -833,7 +860,7 @@ test("each image table row binds its own operation's form, and no other image ro
 			dims: sized,
 			count: { refunded: true },
 		},
-		"ideogram-v4.5-edit reference-image-edit": { dims: ["quality"] },
+		"ideogram-v4.5-edit reference-image-edit": { dims: ["quality"], count: {} },
 		"minimax-h3-image text-to-image": { dims: [{ tier: "size" }] },
 		"minimax-h3-image reference-image-edit": {
 			dims: [{ tier: "size" }],
@@ -842,6 +869,7 @@ test("each image table row binds its own operation's form, and no other image ro
 		"grok-imagine-image-2.0 reference-image-edit": {
 			dims: ["resolution", "quality"],
 			references: ["image_urls"],
+			count: {},
 		},
 		"grok-imagine-image-quality reference-image-edit": {
 			dims: ["resolution"],
@@ -856,6 +884,19 @@ test("each image table row binds its own operation's form, and no other image ro
 	for (const row of projection.rows) {
 		const form = priceFormFor(row.key.model, row.key.operation);
 		if (!row.price) continue;
+		if (!form) {
+			// A count-only binding: Images on a row whose pinned billing is the shipped per-image tier.
+			const billing = (catalog.entries.find(({ model_id }) => model_id === row.key.model)
+				?.billing ?? {}) as Record<string, unknown>;
+			expect([row.key.model, billing.type, billing.unit, billing.formula]).toEqual([
+				row.key.model,
+				"tiered",
+				"image",
+				"n * resolution_credits[resolution]",
+			]);
+			expect(imagesField(row)).toBeDefined();
+			continue;
+		}
 		expect([row.key.model, row.key.operation, row.price.dims]).toEqual([
 			row.key.model,
 			row.key.operation,
