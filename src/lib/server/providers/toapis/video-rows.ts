@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import {
 	type QueueKey,
+	type RecordedVideoField,
 	sameQueueKey,
 	type VideoQueueRow,
 } from "../../../shared/media-catalog/queue-row";
@@ -68,7 +69,7 @@ const admitted = (
 	model: string,
 	sha256: string,
 	save: { seconds: number; quote: string },
-	contract: Pick<VideoQueueRow, "fixed" | "d4"> & { accountRegion?: true },
+	contract: Pick<VideoQueueRow, "fixed" | "d4" | "recorded"> & { accountRegion?: true },
 ) => {
 	const note = countNotes.find((candidate) => candidate.model === model);
 	return {
@@ -79,12 +80,27 @@ const admitted = (
 		// The page states no count: without its reviewed note the row is held for count.
 		countNote: note ? { page: note.page, statusGuide: note.statusGuide } : null,
 		fixed: contract.fixed,
+		recorded: contract.recorded,
 		d4: contract.d4,
 		formats: ["mp4"],
 		rateKey: model,
 		basis: sha256,
 	} satisfies Omit<VideoQueueRow, "key" | "prompt" | "fields" | "combinations" | "contract">;
 };
+
+// Platform fields every admitted page documents; Siluet sets the business ID itself.
+const platform = [
+	{ wire: "callback_url", type: "string", reason: "callback" },
+	{ wire: "trace_id", type: "string", reason: "trace" },
+	{ wire: "client_business_id", type: "string", reason: "business identifier" },
+] as const satisfies readonly RecordedVideoField[];
+// The Ext pages' compatible names for `seconds` and `size` (40, 46 or 50), never sent beside them.
+const extAliases = [
+	{ wire: "duration", type: "integer", reason: "alias" },
+	{ wire: "aspect_ratio", type: "string", reason: "alias" },
+] as const satisfies readonly RecordedVideoField[];
+const media = (wires: readonly string[], type: RecordedVideoField["type"]) =>
+	wires.map((wire) => ({ wire, type, reason: "another operation's media" }) as const);
 
 const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
@@ -97,6 +113,20 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 			fixed: { output_format: "mp4", return_last_frame: false, disable_nsfw: false },
 			d4: { d4: "declared" },
 			accountRegion: true,
+			recorded: [
+				// Text-to-video is the documented default operation (46).
+				{
+					wire: "video_operation",
+					type: "string",
+					default: "generate",
+					reason: "operation default",
+				},
+				...media(["image_urls"], "string[]"),
+				...media(["image_with_roles", "video_with_roles", "audio_with_roles"], "object[]"),
+				// `[{ "type": "web_search" }]` (120) is a nested object the family has not qualified.
+				{ wire: "tools", type: "array", reason: "held" },
+				...platform,
+			],
 		},
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation
@@ -105,7 +135,16 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 		"acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6",
 		{ seconds: 15, quote: "from `4` to `15`" },
 		// "Fixed to `720p` (`24 fps`, `mp4`). Other resolutions are rejected." (52)
-		{ fixed: { resolution: "720p", disable_nsfw: false }, d4: { d4: "open-absent" } },
+		{
+			fixed: { resolution: "720p", disable_nsfw: false },
+			d4: { d4: "open-absent" },
+			recorded: [
+				...extAliases,
+				...media(["reference_image"], "string"),
+				...media(["reference_images"], "string[]"),
+				...platform,
+			],
+		},
 	),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
 	"seedance-2.5-ext": admitted(
@@ -113,7 +152,17 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 		"308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
 		{ seconds: 30, quote: "from `4` to `30`" },
 		// The same fixed 720p (56).
-		{ fixed: { resolution: "720p", disable_nsfw: false }, d4: { d4: "open-absent" } },
+		{
+			fixed: { resolution: "720p", disable_nsfw: false },
+			d4: { d4: "open-absent" },
+			recorded: [
+				...extAliases,
+				...media(["reference_image"], "string"),
+				...media(["reference_images"], "string[]"),
+				...media(["video_with_roles", "audio_with_roles"], "object[]"),
+				...platform,
+			],
+		},
 	),
 };
 

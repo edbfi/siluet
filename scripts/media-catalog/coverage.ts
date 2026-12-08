@@ -273,10 +273,7 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  * The composer choices of every Queue-eligible derived key that is not verified: each is
  * contract-covered through its family's verified adapter.
  */
-export function contractOptions(
-	rows: DerivedRow[],
-	toapisVideo: readonly VerifiedOptions[] = toapisVideoOptions,
-): readonly VerifiedOptions[] {
+export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
 	const verified = verifiedOptions(rows);
 	const poyo = queueProjection(rows)
 		.rows.filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key)))
@@ -290,7 +287,7 @@ export function contractOptions(
 		...poyo,
 		...[
 			...toapisQueueRows().map((row) => ({ key: row.key, offered: queueRowOffered(row) })),
-			...toapisVideo,
+			...toapisVideoOptions,
 		].filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key))),
 	];
 }
@@ -1183,8 +1180,11 @@ export function coverage({
 		const verdict =
 			klingVerdictItem(key, slice, klingEvidence) ??
 			(page && !key.verified && verdictItem(key, slice, page));
+		// A count-held row has no covered path, whichever contract options were passed in (G11a).
 		const eligible =
-			key.verified || verdict ? undefined : contract.find((entry) => sameKey(entry.key, key));
+			key.verified || verdict || row?.countHeld
+				? undefined
+				: contract.find((entry) => sameKey(entry.key, key));
 		const start = items.length;
 		// Each held cell's kind (C or D), by its item.
 		const cellKinds = new Map<CoverageItem, "C" | "D">();

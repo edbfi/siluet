@@ -272,6 +272,34 @@ describe("the G11a admission review's three text rows", () => {
 				statusGuide: videoStatusGuide.sha256,
 			});
 			expect(countNoteProblem(row)).toBeNull();
+			// Every documented field is typed: sent, fixed, or recorded with why it is left out.
+			const recorded = row.recorded?.map(({ wire }) => wire) ?? [];
+			expect(recorded).toEqual(
+				model === "seedance-2-5-flash"
+					? [
+							"video_operation",
+							"image_urls",
+							"image_with_roles",
+							"video_with_roles",
+							"audio_with_roles",
+							"tools",
+							"callback_url",
+							"trace_id",
+							"client_business_id",
+						]
+					: [
+							"duration",
+							"aspect_ratio",
+							"reference_image",
+							"reference_images",
+							...(model === "seedance-2.5-ext" ? ["video_with_roles", "audio_with_roles"] : []),
+							"callback_url",
+							"trace_id",
+							"client_business_id",
+						],
+			);
+			const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+			expect(recorded.filter((wire) => sent.includes(wire))).toEqual([]);
 			// The ledger records the same D4 state.
 			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
 			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe(d4);

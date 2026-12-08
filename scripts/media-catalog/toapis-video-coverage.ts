@@ -17,15 +17,12 @@ const rows = toapisVideoRows.flatMap(({ key }) => {
 });
 
 /**
- * The Queue rows' composer choices at a status guide digest: a row whose one-output count note is
- * stale there is Review-only, so it has no covered path (G11a decision 1).
+ * The Queue rows' composer choices. A row whose one-output count note is missing or stale is
+ * Review-only, so it has no covered path (G11a decision 1).
  */
-export const toapisVideoOptionsAt = (statusGuide: string): readonly VerifiedOptions[] =>
-	rows
-		.filter((row) => countNoteProblem(row, statusGuide) === null)
-		.map((row) => ({ key: row.key, offered: offeredToapisVideo(row) }));
-
-export const toapisVideoOptions = toapisVideoOptionsAt(videoStatusGuide.sha256);
+export const toapisVideoOptions: readonly VerifiedOptions[] = rows
+	.filter((row) => countNoteProblem(row) === null)
+	.map((row) => ({ key: row.key, offered: offeredToapisVideo(row) }));
 
 /**
  * Standard Seedance 2 Mini's documented options and held values, beside the exact Queue rows.

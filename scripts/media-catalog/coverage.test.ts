@@ -38,7 +38,7 @@ import { holdSentences } from "./holds";
 import { pickerRows } from "./picker";
 import { queueRow } from "./queue-build";
 import { toapisRows } from "./toapis-derive";
-import { toapisVideoCoverageRows, toapisVideoOptionsAt } from "./toapis-video-coverage";
+import { toapisVideoCoverageRows } from "./toapis-video-coverage";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
@@ -3302,10 +3302,10 @@ describe("G11a admission review", () => {
 
 	test("a count note bound to a stale status guide leaves its keys in A", () => {
 		const stale = "0".repeat(64);
+		// The default contract options still list the rows; the stale coverage rows hold them anyway.
 		const staleResult = coverage({
 			rows,
 			toapis: [...toapisRows(), ...toapisVideoCoverageRows(stale)],
-			contract: contractOptions(rows, toapisVideoOptionsAt(stale)),
 		});
 		for (const model of ["seedance-2-5-flash", "seedance-2-ext", "seedance-2.5-ext"]) {
 			const item = staleResult.items.find(

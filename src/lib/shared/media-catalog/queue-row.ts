@@ -216,6 +216,21 @@ export type QueuePrice = {
 	readonly count?: { readonly refunded?: true };
 };
 
+/** One documented field a ToAPIs video key leaves out, typed with its default and why. */
+export type RecordedVideoField = {
+	readonly wire: string;
+	readonly type: "string" | "integer" | "string[]" | "object[]" | "array";
+	readonly default?: Json;
+	readonly reason:
+		| "operation default"
+		| "another operation's media"
+		| "held"
+		| "callback"
+		| "trace"
+		| "business identifier"
+		| "alias";
+};
+
 /** The page a ToAPIs row is typed from, as Review names it. */
 export type QueuePage = {
 	readonly accessed: string;
@@ -238,6 +253,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly saveBound?: QueueSaveBound;
 	/** The page makes disable_nsfw conditional on the account and region. */
 	readonly accountRegion?: true;
+	/**
+	 * A ToAPIs video page's documented fields this key never sends, each typed with why (the G11a
+	 * "Request" fact). The contract digest binds them; the request never reads them.
+	 */
+	readonly recorded?: readonly RecordedVideoField[];
 	/**
 	 * The prompt's limits in code points; Siluet's image envelope where none is documented. An
 	 * optional prompt may be left empty, and is then omitted from the request.
