@@ -9,7 +9,7 @@
 		"catalog": {
 			"accessed": "2026-12-08",
 			"sha256": "996c6bdea14ca5f34c3f58ebe426cfd549dee47b725c9ef3938a23e4cbaf0110",
-			"note": "the public catalog checked on 2026-12-01 (sources.snapshot)"
+			"note": "the public catalog re-read on 2026-12-08 (sources.snapshot)"
 		},
 		"index": {
 			"url": "https://docs.toapis.com/docs/en.md",
