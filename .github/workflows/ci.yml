@@ -187,8 +187,8 @@ jobs:
       - run: bun ci
       - run: bun run --bun build
       # A stalled Ubuntu mirror once held this step for the whole 20-minute job. Bound apt's
-      # waits and give the install two tries of seven minutes before the job gives up. A try that
-      # timed out can leave dpkg half-configured or its lock held, so try 2 repairs dpkg first.
+      # waits and give the install two tries: seven minutes for system packages, three for the
+      # browser. A try that timed out can leave dpkg half-configured, so try 2 repairs it first.
       - name: Bound apt waits
         run: printf 'Acquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\nDPkg::Lock::Timeout "60";\n' | sudo tee /etc/apt/apt.conf.d/80-ci-timeouts >/dev/null
       - name: Install Chromium headless shell
@@ -196,7 +196,10 @@ jobs:
         run: |
           for try in 1 2; do
             [ "$try" = 1 ] || sudo dpkg --configure -a || true
-            timeout -k 30 420 bunx --bun --no-install playwright install --with-deps --only-shell chromium && exit 0
+            # Root runs this timeout, so a stalled apt-get dies with it and frees the dpkg lock
+            # for the second try, which resumes its partial downloads.
+            sudo env "PATH=$PATH" timeout -k 30 420 bunx --bun --no-install playwright install-deps chromium-headless-shell &&
+              timeout -k 30 180 bunx --bun --no-install playwright install --only-shell chromium && exit 0
             echo "::warning::Chromium install try $try failed or timed out"
           done
           exit 1
@@ -205,7 +208,10 @@ jobs:
         run: |
           for try in 1 2; do
             [ "$try" = 1 ] || sudo dpkg --configure -a || true
-            timeout -k 30 420 bunx --bun --no-install playwright install --with-deps firefox && exit 0
+            # Root runs this timeout, so a stalled apt-get dies with it and frees the dpkg lock
+            # for the second try, which resumes its partial downloads.
+            sudo env "PATH=$PATH" timeout -k 30 420 bunx --bun --no-install playwright install-deps firefox &&
+              timeout -k 30 180 bunx --bun --no-install playwright install firefox && exit 0
             echo "::warning::Firefox install try $try failed or timed out"
           done
           exit 1
