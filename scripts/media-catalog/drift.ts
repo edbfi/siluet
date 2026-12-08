@@ -35,6 +35,7 @@ import {
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
+import { frameBounds, statedFrames } from "../../src/lib/shared/video-studio/frames";
 import { outputSchemaProblems } from "./output-schema";
 import {
 	indexedSpecs,
@@ -61,9 +62,13 @@ export type WatchedPage = {
 		| "toapis-model-list"
 		| "toapis-catalog"
 		| "toapis-index"
-		| "toapis-guide";
+		| "toapis-guide"
+		| "frame-source";
 	url: string;
-	sha256: string;
+	/** The body's SHA-256; absent on a page watched by its quotes instead. */
+	sha256?: string;
+	/** A page whose body does not reproduce: the words a record quotes must still stand on it. */
+	quoted?: Quoted;
 	note: string;
 	/**
 	 * A model page's recorded Output Schema problems per mode (G8b): drift reports only a problem
@@ -78,6 +83,14 @@ export type WatchedPage = {
 	status?: { names: readonly number[]; links: readonly number[] };
 	/** Kling operation verdicts bound to this guide's exact bytes. */
 	klingEvidence?: { model: KlingModel; records: readonly KlingOperationEvidence[] };
+};
+/**
+ * Quoted words on a page, read as text with markup tags as spaces and whitespace runs as one
+ * space, and, with a section, only from its first marker to the next end marker.
+ */
+export type Quoted = {
+	quotes: readonly string[];
+	section?: { from: string; to: string };
 };
 /** What a re-pin recorded: the source record, the committed projections and the watched pages. */
 export type Baseline = {
@@ -112,7 +125,72 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"toapis-catalog": "ToAPIs public catalog",
 	"toapis-index": "ToAPIs docs index",
 	"toapis-guide": "ToAPIs model guide",
+	"frame-source": "Frame source page",
 };
+
+/**
+ * Where a frame source's quotes stand on a page whose body does not reproduce: BytePlus' pricing
+ * page repeats the Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under
+ * the 1.0 Pro heading of its embedded Markdown.
+ */
+const frameSections: Readonly<Record<string, Quoted["section"]>> = {
+	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
+		from: "#### Seedance\\\\-1.0\\\\-pro\\n",
+		to: "####",
+	},
+};
+
+/**
+ * The vendor and Poyo.ai pages behind each frame bound and each stated frame with a digest, one
+ * per URL without its fragment: at that digest, or, where no source has one, by every quote.
+ */
+export function frameSourcePages(): WatchedPage[] {
+	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
+	const sources = [
+		...frameBounds.flatMap(({ model, sources }) => sources.map((source) => ({ model, source }))),
+		...statedFrames.flatMap(({ models, sources }) =>
+			sources.flatMap((source) =>
+				"url" in source && source.sha256 ? models.map((model) => ({ model, source })) : [],
+			),
+		),
+	];
+	for (const { model, source } of sources) {
+		const url = source.url.split("#")[0];
+		const page = pages.get(url) ?? { quotes: [], models: new Set<string>() };
+		if (source.sha256 !== undefined) {
+			if (page.sha256 !== undefined && page.sha256 !== source.sha256)
+				throw new Error(`Frame sources record ${url} at two digests.`);
+			page.sha256 = source.sha256;
+		} else page.quotes.push(...source.quote.split("\n"));
+		page.models.add(model);
+		pages.set(url, page);
+	}
+	return [...pages].map(([url, { sha256, quotes, models }]): WatchedPage => {
+		const note = `frames: ${[...models].join(", ")}`;
+		if (sha256 !== undefined) return { kind: "frame-source", url, sha256, note };
+		const section = frameSections[url];
+		return {
+			kind: "frame-source",
+			url,
+			note,
+			quoted: { quotes: [...new Set(quotes)], ...(section && { section }) },
+		};
+	});
+}
+
+/** The quotes a page no longer carries, or its missing section, as finding details. */
+export function quoteProblems(text: string, { quotes, section }: Quoted) {
+	let body = text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+	if (section) {
+		const start = body.indexOf(section.from);
+		if (start < 0) return [`section not found: ${section.from}`];
+		const end = body.indexOf(section.to, start + section.from.length);
+		body = body.slice(start, end < 0 ? undefined : end);
+	}
+	return quotes
+		.filter((quote) => !body.includes(quote))
+		.map((quote) => `quote not found: ${quote}`);
+}
 
 /** The baseline the repository records today. */
 export function committedBaseline(): Baseline {
@@ -294,12 +372,20 @@ export function committedBaseline(): Baseline {
 		record: sourceRecord,
 		catalog: read(sourceRecord.catalog.file),
 		openapi: read(sourceRecord.openapi.file),
-		pages: [...rest, ...toapis],
+		pages: [...rest, ...toapis, ...frameSourcePages()],
 	};
 }
 
 const segment = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const pageHosts = new Set(["docs.poyo.ai", "docs.toapis.com"]);
+// The docs hosts, then the vendors' whose pages bound Poyo.ai's video frames.
+const pageHosts = new Set([
+	"docs.poyo.ai",
+	"docs.toapis.com",
+	"kling.ai",
+	"docs.dev.runwayml.com",
+	"docs.byteplus.com",
+	"www.alibabacloud.com",
+]);
 /** The only path a `poyo.ai` page may have: one model's agent-readable page. */
 const modelPage = /^\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/;
 const safePath = (path: string) =>
@@ -641,12 +727,20 @@ export function drift(baseline: Baseline, read: Mirror): DriftResult {
 		const digest = text === undefined ? undefined : sha256(text);
 		if (digest === undefined)
 			findings.push({ source, change: "unreadable", subject: page.url, detail: page.note });
+		else if (page.quoted)
+			for (const problem of quoteProblems(text as string, page.quoted))
+				findings.push({
+					source,
+					change: "changed",
+					subject: page.url,
+					detail: `${problem}; reviewed for ${page.note}`,
+				});
 		else if (digest !== page.sha256)
 			findings.push({
 				source,
 				change: "changed",
 				subject: page.url,
-				detail: `sha256 ${short(page.sha256)} → ${short(digest)}; reviewed for ${page.note}`,
+				detail: `sha256 ${short(page.sha256 ?? "none")} → ${short(digest)}; reviewed for ${page.note}`,
 			});
 		if (page.klingEvidence) {
 			const { model, records } = page.klingEvidence;

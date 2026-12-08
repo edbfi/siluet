@@ -7,6 +7,7 @@ import {
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { toapisPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
+import { frameBounds } from "../../src/lib/shared/video-studio/frames";
 import { failingModelPages, modelPage } from "../../tests/fixtures/poyo-model-page";
 import {
 	type Baseline,
@@ -14,6 +15,7 @@ import {
 	committedBaseline,
 	drift,
 	fetchMirror,
+	frameSourcePages,
 	headRevision,
 	mirrorPath,
 	parseArgs,
@@ -340,7 +342,7 @@ test("a changed REST page, ToAPIs descriptor page, model list, public catalog or
 			}[kind],
 		);
 		expect(result.findings[0].detail).toContain(
-			baseline.pages.find((page) => page.url === url)?.sha256.slice(0, 12) as string,
+			baseline.pages.find((page) => page.url === url)?.sha256?.slice(0, 12) as string,
 		);
 	}
 });
@@ -613,7 +615,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(toapis.accessed).toBe("2026-12-04");
 	expect(
 		baseline.pages
-			.filter((page) => page.kind !== "rest" && page.kind !== "poyo-model")
+			.filter((page) => !["rest", "poyo-model", "frame-source"].includes(page.kind))
 			.map(({ kind, url, sha256 }) => ({ kind, url, sha256 })),
 	).toEqual([
 		{
@@ -667,7 +669,10 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		names: [],
 		links: [],
 	});
-	for (const page of baseline.pages) expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);
+	// Every page but a quoted frame source is watched at its digest.
+	for (const page of baseline.pages)
+		if (page.quoted) expect(page.quoted.quotes.length).toBeGreaterThan(0);
+		else expect(page.sha256).toMatch(/^[0-9a-f]{64}$/);
 	expect(sha256(baseline.catalog)).toBe(record.catalog.projectionSha256);
 	expect(sha256(baseline.openapi)).toBe(record.openapi.projectionSha256);
 	// Every kind of page is watched, so the report names nothing as not yet covered.
@@ -1185,5 +1190,71 @@ describe("Poyo.ai model pages (G7)", () => {
 				"reference-mode prose promises several outputs:",
 			);
 		expect(verdict("minimax-h3-max")).toEqual({ problems: [], frames: [], references: [] });
+	});
+});
+
+describe("frame source pages", () => {
+	const pages = committedBaseline().pages.filter((page) => page.kind === "frame-source");
+	test("each frame bound's page is watched once, at its digest or by its quotes", () => {
+		expect(pages.map(({ url }) => url)).toEqual(frameSourcePages().map(({ url }) => url));
+		expect(new Set(pages.map(({ url }) => url)).size).toBe(pages.length);
+		for (const { url } of frameBounds.flatMap(({ sources }) => sources))
+			expect(pages.map((page) => page.url)).toContain(url.split("#")[0]);
+		const quoted = pages.filter((page) => page.quoted).map(({ url }) => url);
+		// BytePlus and Alibaba Cloud render a per-request trace ID into each page.
+		expect(quoted).toEqual([
+			"https://docs.byteplus.com/en/docs/modelark/model-pricing",
+			"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference",
+		]);
+		const runway = pages.find((page) => page.url === "https://docs.dev.runwayml.com/api.md");
+		expect(runway?.note).toBe(
+			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/4K",
+		);
+	});
+	test("a changed digest page is a finding naming the frames it bounds", () => {
+		const page = pages.find((entry) => entry.url.endsWith("/2-6/text-to-video.md"));
+		if (!page) throw new Error("no Kling 2.6 page");
+		const findings = drift({ ...committedBaseline(), pages: [page] }, (path) =>
+			path === mirrorPath(page.url) ? "changed page" : undefined,
+		).findings.filter((finding) => finding.subject === page.url);
+		expect(findings).toHaveLength(1);
+		expect(findings[0].detail).toContain("reviewed for frames: kling-2.6");
+	});
+	test("a quoted page passes while its quotes stand in its section, and names each that does not", () => {
+		const page: WatchedPage = {
+			kind: "frame-source",
+			url: "https://docs.byteplus.com/fixture",
+			note: "frames: fixture",
+			quoted: {
+				quotes: ["|720p |16:9 |1248×704 |", "1280*720 ：16:9。"],
+				section: { from: "## A", to: "##" },
+			},
+		};
+		const check = (text: string) =>
+			drift({ ...committedBaseline(), pages: [page] }, (path) =>
+				path === mirrorPath(page.url) ? text : undefined,
+			)
+				.findings.filter((finding) => finding.subject === page.url)
+				.map(({ detail }) => detail);
+		const inside = "## A\n|720p |16:9 |1248×704 |<li><code>1280*720</code>：16:9。</li>\n## B\n";
+		expect(check(inside)).toEqual([]);
+		expect(check("## B\n|720p |16:9 |1248×704 |\n## A\n1280*720 ：16:9。\n## C\n")).toEqual([
+			"quote not found: |720p |16:9 |1248×704 |; reviewed for frames: fixture",
+		]);
+		expect(check("|720p |16:9 |1248×704 | 1280*720 ：16:9。")).toEqual([
+			"section not found: ## A; reviewed for frames: fixture",
+		]);
+		expect(check(inside.replace("1248×704", "1280×720"))[0]).toStartWith("quote not found");
+	});
+	test("the vendor hosts are accepted, on plain paths only", () => {
+		expect(mirrorPath("https://kling.ai/document-api/api/video/2-6/text-to-video.md")).toBe(
+			"pages/kling.ai/document-api/api/video/2-6/text-to-video.md",
+		);
+		for (const url of [
+			"https://docs.byteplus.com/en/docs/modelark/model-pricing#seedance-1-0-pro-price-examples",
+			"https://www.kling.ai/document-api/api/video/2-6/text-to-video.md",
+			"https://docs.dev.runwayml.com/api.md?x=1",
+		])
+			expect(() => mirrorPath(url)).toThrow("Refusing unsafe page URL");
 	});
 });
