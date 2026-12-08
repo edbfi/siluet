@@ -398,6 +398,45 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 				);
 		});
 
+		test("Kling O1 Image Edit and Kling O3 Image quote their tier for one image and nothing above it (S6)", () => {
+			// Catalog `ec73207`: `resolution_credits[resolution]` per `request`, 3.5 at 1K and 2K and 7
+			// at 4K, while the `n` text and the model pages say billing follows `n`: disputed, so no
+			// count binding reads `n`.
+			const cases = [
+				["kling-o1-image-edit:reference-image-edit", { "1K": "3.5", "2K": "3.5" }],
+				["kling-o3-image", { "1K": "3.5", "2K": "3.5", "4K": "7" }],
+				["kling-o3-image-edit:reference-image-edit", { "1K": "3.5", "2K": "3.5", "4K": "7" }],
+			] as const;
+			for (const [rateKey, tiers] of cases) {
+				const target = row(rateKey);
+				expect([rateKey, target.price]).toEqual([rateKey, undefined]);
+				for (const [resolution, credits] of Object.entries(tiers)) {
+					expect<unknown>([rateKey, quoteBundled(target, { resolution, n: 1 })]).toEqual([
+						rateKey,
+						knownBundled(credits),
+					]);
+					for (const n of [2, 9])
+						expect<unknown>([rateKey, n, quoteBundled(target, { resolution, n })]).toEqual([
+							rateKey,
+							n,
+							unknown("count-unpriced"),
+						]);
+				}
+				for (const n of [0, 10, 2.5])
+					expect<unknown>([rateKey, n, quoteBundled(target, { n })]).toEqual([
+						rateKey,
+						n,
+						unknown("unsupported-input"),
+					]);
+				// No feed can price N here, so a missing or expired one never hides that reason.
+				const expired = bundledAt + pricingMaxAgeMs;
+				expect<unknown>(quote(target, { n: 2 }, expired, bundledFeeds)).toEqual(
+					unknown("count-unpriced"),
+				);
+				expect<unknown>(quote(target, { n: 2 }, bundledAt, {})).toEqual(unknown("count-unpriced"));
+			}
+		});
+
 		test("GPT-4o Image and GPT Image 1.5 quote their fixed rate for one image and nothing above it (S4)", () => {
 			const cases = [
 				["gpt-4o-image", "4"],

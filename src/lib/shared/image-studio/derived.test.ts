@@ -271,8 +271,12 @@ test("the draft takes only its own keys, its own fields and their offered values
 	expect(errors(row("kling-o3-image"), { ...ok, model: "kling-o3-image-edit" })).toEqual({
 		draft: "Choose an image model and its options again.",
 	});
-	expect(errors(row("kling-o3-image"), { ...ok, options: { ...ok.options, n: 2 } })).toEqual({
+	expect(errors(row("kling-o3-image"), { ...ok, options: { ...ok.options, seed: 2 } })).toEqual({
 		options: "Use only this model's options.",
+	});
+	// S6 offers Images 1–9; a count outside them is refused by its own field.
+	expect(errors(row("kling-o3-image"), { ...ok, options: { ...ok.options, n: 10 } })).toEqual({
+		n: "Use a whole number from 1 to 9 for images.",
 	});
 	// Every non-optional field is sent explicitly, so the draft must carry it.
 	const { size: _size, ...withoutSize } = ok.options;
@@ -456,7 +460,7 @@ test("a count with no documented maximum keeps one image: `n: 1` on the wire and
 	}
 });
 
-test("S2's and S4's Images rows start on one image, send `n` before the D4 field, and refuse values outside their documented range", () => {
+test("S2's, S4's and S6's Images rows start on one image, send `n` before the D4 field, and refuse values outside their documented range", () => {
 	const cases = [
 		["flux-3-klein", "text-to-image", 4],
 		["flux-3-klein-edit", "reference-image-edit", 4],
@@ -470,6 +474,9 @@ test("S2's and S4's Images rows start on one image, send `n` before the D4 field
 		["gpt-image-1.5", "text-to-image", 4],
 		["gpt-image-1.5", "reference-image-edit", 4],
 		["gpt-image-1.5-edit", "reference-image-edit", 4],
+		["kling-o1-image-edit", "reference-image-edit", 9],
+		["kling-o3-image", "text-to-image", 9],
+		["kling-o3-image-edit", "reference-image-edit", 9],
 	] as const;
 	for (const [model, operation, max] of cases) {
 		const target = row(model, operation);

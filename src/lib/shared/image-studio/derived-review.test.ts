@@ -4,6 +4,7 @@ import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
+import { createDerivedDraft } from "./derived";
 import { derivedWording, largeGalleryStatement, samePathSentence } from "./derived-review";
 
 const poyo = (model: string) =>
@@ -325,6 +326,35 @@ test("Seedream Images above 1 state the set without an estimate: a tier or ratio
 	expect(derivedWording(rows[0][0], { size: "16:9", resolution: "2K", n: 2 }).images?.[1]).toBe(
 		"Expected size of each image: 16:9 at the 2K tier. Poyo.ai does not document its pixels.",
 	);
+});
+
+test("Kling O Images above 1 names each ratio at its tier without pixels, the standard bound and no refund (S6)", () => {
+	const route = "POST /api/generate/submit";
+	const of = (model: string, operation: "text-to-image" | "reference-image-edit") =>
+		queueRowFor({ provider: "poyo", model, route, operation }) as ImageQueueRow;
+	const rows = [
+		[of("kling-o1-image-edit", "reference-image-edit"), "auto", "2K"],
+		[of("kling-o3-image", "text-to-image"), "16:9", "4K"],
+		[of("kling-o3-image-edit", "reference-image-edit"), "16:9", "4K"],
+	] as const;
+	for (const [row, size, resolution] of rows) {
+		const preselected = { size, resolution, output_format: "png" };
+		expect(createDerivedDraft(row).options).toEqual({ ...preselected, n: 1 });
+		expect(derivedWording(row, { ...preselected, n: 1 }).images).toBeUndefined();
+		expect(derivedWording(row, { ...preselected, n: 10 }).images).toBeUndefined();
+		const wording = derivedWording(row, { ...preselected, n: 9 });
+		expect(wording.images).toEqual([
+			"9 independent images, in delivery order. Gallery saves them as one set by position.",
+			`Expected size of each image: ${size} at the ${resolution} tier. Poyo.ai does not document its pixels.`,
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 720 MiB for the set: 9 × 80 MiB. Save may retry a failed download.",
+			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
+		]);
+		// A per-request tier rate never reads `n`: there is no estimate for N to assume anything of.
+		expect(wording.priceNotes).toBeUndefined();
+		expect(derivedWording(row, { size: "1:1", resolution: "1K", n: 2 }).images?.[1]).toBe(
+			"Expected size of each image: 1:1 at the 1K tier. Poyo.ai does not document its pixels.",
+		);
+	}
 });
 
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {

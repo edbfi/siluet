@@ -330,6 +330,13 @@ const sizeTable =
 		return table[size] ?? unstated(size, provider);
 	};
 
+/** A ratio at a `resolution` tier, where the documentation names both but no pixels. */
+const ratioAtTier = (wire: string, ratio: string) => (options: Options, provider: string) =>
+	unstated(
+		`${String(options[wire] ?? ratio)} at the ${String(options.resolution ?? "1K")} tier`,
+		provider,
+	);
+
 const kleinEdges: Readonly<Record<string, number>> = { "1K": 1024, "2K": 2048, "4K": 4096 };
 /**
  * `flux-3-klein.md:51` (both modes, pinned in `per-image-sets.fixture.ts`): "For an aspect ratio,
@@ -385,7 +392,8 @@ function seedreamSize(options: Options, provider: string) {
  * preset's pixels; the edit's `auto` "preserves the source size". `grok-imagine-image-2-0.md`
  * names a ratio and a tier, never pixels. `gpt-image-1.5.md:7, 23`: each `size` is the output's
  * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
- * Kling 4.0 documents one example per tier.
+ * Kling 4.0 documents one example per tier. `kling-o1.md:26–27` and `kling-o3.md:27–28` (pinned in
+ * `kling-o-images.fixture.ts`) name ratios and tiers, never pixels.
  */
 const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
 	"ideogram-v4.6": sizeTable({
@@ -402,11 +410,7 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	}),
 	"flux-3-klein": kleinSize,
 	"flux-3-klein-edit": kleinSize,
-	"grok-imagine-image-2.0": (options, provider) =>
-		unstated(
-			`${String(options.aspect_ratio ?? "1:1")} at the ${String(options.resolution ?? "1K")} tier`,
-			provider,
-		),
+	"grok-imagine-image-2.0": ratioAtTier("aspect_ratio", "1:1"),
 	"gpt-4o-image": sizeTable({}),
 	"gpt-4o-image-edit": sizeTable({}),
 	"gpt-image-1.5": sizeTable({}),
@@ -418,6 +422,9 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"seedream-4.5-edit": seedreamSize,
 	"seedream-5.0-lite": seedreamSize,
 	"seedream-5.0-lite-edit": seedreamSize,
+	"kling-o1-image-edit": ratioAtTier("size", "auto"),
+	"kling-o3-image": ratioAtTier("size", "16:9"),
+	"kling-o3-image-edit": ratioAtTier("size", "16:9"),
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */
