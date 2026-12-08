@@ -434,9 +434,15 @@ function imagesOffer(
 	if (!admission) return undefined;
 	const option = row.options.find((item) => item.field === "n" && item.kind === "count");
 	if (!option || count !== 1) return "no count field sent as n: 1";
-	const { minimum, maximum } = narrowedDomain(row, option, operation);
+	const domain = narrowedDomain(row, option, operation);
+	// A listed domain counts as 1–N only when it lists exactly 1 through N, as GPT Image's enum
+	// does (`gpt-4o-image.md:143–151`).
+	const listed = domain.values?.toSorted((a, b) => Number(a) - Number(b));
+	const whole = listed?.every((value, index) => value === index + 1);
+	const minimum = listed ? (whole ? 1 : undefined) : domain.minimum;
+	const maximum = listed ? (whole ? listed.length : undefined) : domain.maximum;
 	if (minimum !== 1 || maximum !== admission.max)
-		return `the n domain ${minimum ?? "…"}–${maximum ?? "…"} differs from the Images admission 1–${admission.max}`;
+		return `the n domain ${listed ? listed.join(", ") : `${minimum ?? "…"}–${maximum ?? "…"}`} differs from the Images admission 1–${admission.max}`;
 	return { wire: "n", kind: "integer", min: 1, max: admission.max, preselect: 1 };
 }
 

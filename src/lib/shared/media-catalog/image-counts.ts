@@ -1,7 +1,8 @@
 // The image operations whose `n` the composer offers as Images (multi-output image sets spec,
 // "Request and composer"). Images = 1 keeps the single-image Save contract; 2 and above save as
 // an ordered set of independent images in delivery order. The page evidence for each entry sits
-// with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`).
+// with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`,
+// `gpt-image-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
 type CountKey = Extract<QueueKey<"text-to-image" | "reference-image-edit">, { provider: "poyo" }>;
@@ -56,6 +57,31 @@ export const imageCounts: readonly ImageCount[] = [
 			operation: "reference-image-edit",
 		},
 		max: 8,
+	},
+	// `gpt-4o-image.md:143–151` and `gpt-image-1.5.md:148–156`: `n` is the enum 1–4 on both models
+	// of each page. Their rates are fixed per request, so more than one image has no known price.
+	{ key: { provider: "poyo", model: "gpt-4o-image", route, operation: "text-to-image" }, max: 4 },
+	{
+		key: { provider: "poyo", model: "gpt-4o-image", route, operation: "reference-image-edit" },
+		max: 4,
+	},
+	{
+		key: { provider: "poyo", model: "gpt-4o-image-edit", route, operation: "reference-image-edit" },
+		max: 4,
+	},
+	{ key: { provider: "poyo", model: "gpt-image-1.5", route, operation: "text-to-image" }, max: 4 },
+	{
+		key: { provider: "poyo", model: "gpt-image-1.5", route, operation: "reference-image-edit" },
+		max: 4,
+	},
+	{
+		key: {
+			provider: "poyo",
+			model: "gpt-image-1.5-edit",
+			route,
+			operation: "reference-image-edit",
+		},
+		max: 4,
 	},
 ];
 

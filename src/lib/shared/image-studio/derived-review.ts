@@ -233,7 +233,9 @@ export function derivedWording(
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
 	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
 	const images = setLines(row, options);
-	if (images) priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
+	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
+	if (images && row.price?.count)
+		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
@@ -348,7 +350,8 @@ function kleinSize(options: Options, provider: string) {
  * about 2K", then each preset's pixels; `ideogram-v4-6-edit.md:58–61`: "`auto` (default) keeps the
  * source geometry", and the same presets. `ideogram-v4-5.md:41–45` lists exact sizes but no
  * preset's pixels; the edit's `auto` "preserves the source size". `grok-imagine-image-2-0.md`
- * names a ratio and a tier, never pixels.
+ * names a ratio and a tier, never pixels. `gpt-image-1.5.md:7, 23`: each `size` is the output's
+ * own `WIDTHxHEIGHT`, which `sizeLine` reads; `gpt-4o-image.md:135–142` lists ratios without pixels.
  */
 const documentedSizes: Readonly<Record<string, (options: Options, provider: string) => string>> = {
 	"ideogram-v4.6": sizeTable({
@@ -370,6 +373,10 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 			`${String(options.aspect_ratio ?? "1:1")} at the ${String(options.resolution ?? "1K")} tier`,
 			provider,
 		),
+	"gpt-4o-image": sizeTable({}),
+	"gpt-4o-image-edit": sizeTable({}),
+	"gpt-image-1.5": sizeTable({}),
+	"gpt-image-1.5-edit": sizeTable({}),
 };
 
 /** Review's statement of each image's expected size, from the documented sizing rule. */
