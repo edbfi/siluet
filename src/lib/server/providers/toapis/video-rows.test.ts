@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import catalog from "../../../../../docs/media-catalog.v1.json";
 import { canonicalJson } from "../../../shared/media-catalog/canonical";
@@ -7,8 +7,12 @@ import {
 	buildToapisDerivedVideoBody,
 	validateDerivedVideoDraft,
 } from "../../../shared/video-studio/derived-video";
+import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
+import { labelFrame } from "../../../shared/video-studio/frames";
+import { countNoteBlocker, countNoteProblem, countNotes } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
+import { videoStatusGuide } from "./video-status-guide";
 
 test("records an admission decision and public evidence for every G11 text-to-video key", () => {
 	const byDisposition: Record<string, number> = {};
@@ -54,11 +58,11 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 25,
-		"output-count": 17,
+		"output-count": 14,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 1,
+		covered: 4,
 	});
 });
 
@@ -77,7 +81,7 @@ test("binds the standard Mini's evidence and complete server contract", () => {
 });
 
 test("offers optional seed and watermark on the exact standard Mini text row", () => {
-	for (const { key } of toapisVideoRows) {
+	for (const { key } of toapisVideoRows.filter(({ key }) => key.model === "seedance-2-mini")) {
 		const scalars = toapisVideoQueueRowFor(key)?.fields.filter(
 			({ wire }) => wire === "seed" || wire === "watermark",
 		);
@@ -224,5 +228,91 @@ test("Mini keeps the video reference count error separate from the middle slot e
 			"reference-2":
 				"Enter one public HTTP or HTTPS video URL without credentials, up to 2,048 UTF-8 bytes.",
 		},
+	});
+});
+
+describe("the G11a admission review's three text rows", () => {
+	const page = (model: string) =>
+		inventory.text.find((entry) => entry.model === model) as { sha256: string };
+	const text = (model: string) =>
+		toapisVideoQueueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+
+	test.each([
+		[
+			"seedance-2-5-flash",
+			30,
+			{ output_format: "mp4", return_last_frame: false, disable_nsfw: false },
+			"declared",
+		],
+		["seedance-2-ext", 15, { resolution: "720p", disable_nsfw: false }, "open-absent"],
+		["seedance-2.5-ext", 30, { resolution: "720p", disable_nsfw: false }, "open-absent"],
+	] as const)(
+		"binds %s's page, Save bound, fixed values, D4 state and count note",
+		(model, seconds, fixed, d4) => {
+			const row = text(model);
+			if (!row) throw new Error(`Missing ${model}.`);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-08", sha256: page(model).sha256 });
+			expect(row.basis).toBe(page(model).sha256);
+			expect(row.save).toMatchObject({ seconds, basis: "provider" });
+			expect(row.fixed).toEqual(fixed);
+			expect(row.d4).toEqual({ d4 });
+			expect(row.accountRegion).toBe(model === "seedance-2-5-flash" ? true : undefined);
+			expect(row.count).toBeNull();
+			expect(row.formats).toEqual(["mp4"]);
+			expect(row.rateKey).toBe(model);
+			expect(row.countNote).toEqual({
+				page: page(model).sha256,
+				statusGuide: videoStatusGuide.sha256,
+			});
+			expect(countNoteProblem(row)).toBeNull();
+			// The ledger records the same D4 state.
+			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
+			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe(d4);
+		},
+	);
+
+	test("every offered cell's label frame fits Gallery's D6 caps, at the spec's largest frames", () => {
+		for (const [model, largest] of [
+			["seedance-2-5-flash", { width: 1680, height: 720 }],
+			["seedance-2-ext", { width: 1680, height: 720 }],
+			["seedance-2.5-ext", { width: 1280, height: 720 }],
+		] as const) {
+			const row = text(model);
+			if (!row) throw new Error(`Missing ${model}.`);
+			const values = (wire: string) =>
+				(row.fields.find((field) => field.wire === wire)?.values ?? [
+					row.fixed?.[wire],
+				]) as string[];
+			const frames = values("resolution").flatMap((tier) =>
+				values(model === "seedance-2-5-flash" ? "aspect_ratio" : "size").map((ratio) =>
+					labelFrame(tier, ratio),
+				),
+			);
+			expect(frames.every((frame) => frame !== null && fitsLabelFrame(frame))).toBe(true);
+			const area = (frame: { width: number; height: number } | null) =>
+				frame ? frame.width * frame.height : 0;
+			expect(frames.toSorted((a, b) => area(b) - area(a))[0]).toEqual(largest);
+		}
+	});
+
+	test("a count note stales when either bound digest moves", () => {
+		const row = text("seedance-2-ext");
+		if (!row?.countNote) throw new Error("Missing note.");
+		expect(countNoteProblem(row, "0".repeat(64))).toBe(countNoteBlocker);
+		expect(
+			countNoteProblem({ ...row, page: { accessed: "2027-01-01", sha256: "1".repeat(64) } }),
+		).toBe(countNoteBlocker);
+		expect(countNotes.map(({ model }) => model)).toEqual([
+			"seedance-2-5-flash",
+			"seedance-2-ext",
+			"seedance-2.5-ext",
+		]);
 	});
 });

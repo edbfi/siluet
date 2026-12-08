@@ -3799,6 +3799,7 @@
 					"operations": ["text-to-video", "image-reference-to-video"],
 					"contract": "documented",
 					"sources": ["seedance-2-ext"],
+					"d4": "open-absent",
 					"variant": "Up to nine reference images. Separate promo channel, no keyframes, video or audio refs, or video editing."
 				},
 				{
@@ -3875,6 +3876,7 @@
 					],
 					"contract": "documented",
 					"sources": ["seedance-2-5-ext"],
+					"d4": "open-absent",
 					"variant": "Exact ID uses a dot. Up to 30 image refs, 11–30 disallow 15s; video/audio reference mode disallows 15s, audio requires a visual input. First/last-frame, edit and extend explicitly unsupported."
 				},
 				{

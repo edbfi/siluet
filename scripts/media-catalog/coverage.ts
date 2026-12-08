@@ -69,7 +69,7 @@ import { queueProjection } from "./queue";
 import { queueRow } from "./queue-build";
 import { referenceFormats } from "./reference-formats";
 import { toapisQueueRows, toapisRows } from "./toapis-derive";
-import { toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
+import { heldTextFact, toapisVideoCoverageRows, toapisVideoOptions } from "./toapis-video-coverage";
 import { type Offered, queueRowOffered, type VerifiedOptions, verifiedOptions } from "./verified";
 
 type Provider = keyof typeof ledger.providers;
@@ -273,7 +273,10 @@ function disputedTails(option: DerivedOption): { values: string }[] {
  * The composer choices of every Queue-eligible derived key that is not verified: each is
  * contract-covered through its family's verified adapter.
  */
-export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] {
+export function contractOptions(
+	rows: DerivedRow[],
+	toapisVideo: readonly VerifiedOptions[] = toapisVideoOptions,
+): readonly VerifiedOptions[] {
 	const verified = verifiedOptions(rows);
 	const poyo = queueProjection(rows)
 		.rows.filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key)))
@@ -287,7 +290,7 @@ export function contractOptions(rows: DerivedRow[]): readonly VerifiedOptions[] 
 		...poyo,
 		...[
 			...toapisQueueRows().map((row) => ({ key: row.key, offered: queueRowOffered(row) })),
-			...toapisVideoOptions,
+			...toapisVideo,
 		].filter(({ key }) => !verified.some((entry) => sameKey(entry.key, key))),
 	];
 }
@@ -1221,7 +1224,7 @@ export function coverage({
 			// Question 9 is the one output reason no slice owns: its key is unknown with it. Others
 			// (question 6, a reviewed hold, a silent page) wait for their slices and stay pending.
 			const output = row?.outputPending?.[key.operation];
-			const reasons = row ? keyReasons(row, key.operation) : [];
+			const reasons = row ? keyReasons(row, key.operation) : heldTextFact(key);
 			items.push(
 				output && /: question 9$/.test(output)
 					? { ...key, slice, state: "unknown", reason: output, question: 9 }

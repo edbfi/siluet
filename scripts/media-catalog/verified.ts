@@ -197,9 +197,13 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
  */
 export function offeredToapisVideo(row: NonNullable<ReturnType<typeof toapisVideoQueueRowFor>>) {
 	const media = row.references?.media;
+	// Each fixed value is the one offered: Mini's last-frame switch, 2.5 flash's MP4 and the Ext
+	// rows' 720p. The D4 flag adds no option.
+	const fixed = Object.entries(row.fixed ?? {}).filter(([wire]) => wire !== "disable_nsfw");
 	return {
 		...queueRowOffered(row),
 		return_last_frame: { values: [row.fixed?.return_last_frame] },
+		...Object.fromEntries(fixed.map(([wire, value]) => [wire, { values: [value] }])),
 		...(row.references &&
 			!media && {
 				[row.references.wire]: { minimum: row.references.min, maximum: row.references.max },

@@ -13,6 +13,8 @@ test("each retired page quotes the digest the G11a inventory pins for its IDs", 
 			});
 		}
 	expect(
-		inventory.text.filter(({ disposition }) => disposition === "unsupported").map(({ model }) => model),
+		inventory.text
+			.filter(({ disposition }) => disposition === "unsupported")
+			.map(({ model }) => model),
 	).toEqual(retiredVideoPages.flatMap(({ models }) => models));
 });

@@ -1,4 +1,7 @@
+import { countNoteProblem } from "../../src/lib/server/providers/toapis/count-notes";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
+import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
+import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
 import type { QueueField } from "../../src/lib/shared/media-catalog/queue-row";
 import {
 	miniDocumentedFields,
@@ -13,10 +16,16 @@ const rows = toapisVideoRows.flatMap(({ key }) => {
 	return row ? [row] : [];
 });
 
-export const toapisVideoOptions: readonly VerifiedOptions[] = rows.map((row) => ({
-	key: row.key,
-	offered: offeredToapisVideo(row),
-}));
+/**
+ * The Queue rows' composer choices at a status guide digest: a row whose one-output count note is
+ * stale there is Review-only, so it has no covered path (G11a decision 1).
+ */
+export const toapisVideoOptionsAt = (statusGuide: string): readonly VerifiedOptions[] =>
+	rows
+		.filter((row) => countNoteProblem(row, statusGuide) === null)
+		.map((row) => ({ key: row.key, offered: offeredToapisVideo(row) }));
+
+export const toapisVideoOptions = toapisVideoOptionsAt(videoStatusGuide.sha256);
 
 /**
  * Standard Seedance 2 Mini's documented options and held values, beside the exact Queue rows.
@@ -101,8 +110,114 @@ function referenceCounts(row: (typeof rows)[number]): DerivedOption[] {
 	);
 }
 
-export function toapisVideoCoverageRows(): DerivedRow[] {
+const integers = (min: number, max: number) =>
+	Array.from({ length: max - min + 1 }, (_, index) => min + index);
+const unresolved = (reason: string) => ({ state: "unresolved", reason }) as const;
+const resolved = (value: string | number | boolean) => ({ state: "resolved", value }) as const;
+const sentAlways = unresolved("the page states no default; Siluet always sends it");
+
+/** No G11a page states a prompt limit (question 10): Siluet's 4,000-byte envelope applies. */
+const envelopePrompt: DerivedOption = {
+	field: "prompt",
+	kind: "free-text",
+	domain: {},
+	default: unresolved("a prompt is required"),
+	gap: {
+		state: "unknown",
+		reason: "the page states no prompt limit; Siluet enforces its 4,000-byte envelope",
+		question: 10,
+	},
+};
+
+/**
+ * The documented text-to-video options of the G11a admission review's three rows, beside their
+ * Queue rows. Callback, trace and business IDs are platform fields, and the Ext pages' `duration`
+ * and `aspect_ratio` aliases are the same options.
+ */
+const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
+	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
+	"seedance-2-5-flash": [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(4, 30) },
+			default: resolved(5),
+			unlisted: {
+				values: "-1",
+				state: "unknown",
+				reason: "-1 lets the model choose the duration, and no output duration bound is documented",
+				question: 11,
+			},
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["480p", "720p"] },
+			default: sentAlways,
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			default: sentAlways,
+			unlisted: adaptive,
+		},
+		{
+			field: "generate_audio",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(true),
+		},
+		{
+			field: "output_format",
+			kind: "enum",
+			domain: { values: ["mp4", "mov"] },
+			default: resolved("mp4"),
+			held: {
+				values: ["mov"],
+				slice: "G11a",
+				reason: "Gallery saves only MP4",
+				envelope: true,
+			},
+		},
+		sharedOptions[0],
+		sharedOptions[1],
+		{ ...sharedOptions[2], default: resolved(false) },
+		textTools,
+	],
+	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation
+	"seedance-2-ext": extOptions(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
+	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
+	"seedance-2.5-ext": extOptions(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+};
+
+/** The Ext wire's documented text options: seconds, a ratio in `size` and the fixed 720p. */
+function extOptions(max: number, ratios: string[], seconds: number): DerivedOption[] {
+	return [
+		envelopePrompt,
+		{
+			field: "seconds",
+			kind: "integer",
+			domain: { values: integers(4, max) },
+			default: resolved(seconds),
+		},
+		{ field: "size", kind: "enum", domain: { values: ratios }, default: resolved("16:9") },
+		{ field: "resolution", kind: "enum", domain: { values: ["720p"] }, default: resolved("720p") },
+	];
+}
+
+/** The ToAPIs video coverage rows. A stale count note leaves its row's key pending (G11a). */
+export function toapisVideoCoverageRows(statusGuide = videoStatusGuide.sha256): DerivedRow[] {
 	return rows.map((row) => {
+		const admitted = admittedOptions[row.key.model];
+		const stale = countNoteProblem(row, statusGuide);
+		if (admitted)
+			return {
+				...coverageRow(row),
+				pending: stale ? [`G11a: ${stale}`] : [],
+				options: [...admitted],
+			};
 		const text = row.key.operation === "text-to-video";
 		// Text and the image-and-audio key (G11c) hold both Auto durations under question 11.
 		const autoHeld = text || row.references?.media !== undefined;
@@ -138,19 +253,7 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 				}),
 			);
 		return {
-			model: row.key.model,
-			media: "video",
-			route: row.key.route,
-			operations: [row.key.operation],
-			category: null,
-			catalog: null,
-			rest: null,
-			spec: null,
-			basis: row.basis ?? null,
-			d4: row.d4,
-			pending: [],
-			counts: { [row.key.operation]: row.count },
-			inputs: [],
+			...coverageRow(row),
 			options: [
 				{
 					field: "prompt",
@@ -171,4 +274,34 @@ export function toapisVideoCoverageRows(): DerivedRow[] {
 			],
 		};
 	});
+}
+
+/** A coverage row's frame for one ToAPIs Queue row: its key, D4 state and count. */
+function coverageRow(row: (typeof rows)[number]): Omit<DerivedRow, "options"> {
+	return {
+		model: row.key.model,
+		media: "video",
+		route: row.key.route,
+		operations: [row.key.operation],
+		category: null,
+		catalog: null,
+		rest: null,
+		spec: null,
+		basis: row.basis ?? null,
+		d4: row.d4,
+		pending: [],
+		counts: { [row.key.operation]: row.count },
+		inputs: [],
+	};
+}
+
+/**
+ * A held ToAPIs text-to-video key's first missing admission fact, in the G11a review's order
+ * (availability, request, acknowledgement, recovery, status route, count, container, frames,
+ * Save bound, D4), as its pending reason names it. None on another key.
+ */
+export function heldTextFact(key: { provider: string; model: string; operation: string }) {
+	if (key.provider !== "toapis" || key.operation !== "text-to-video") return [];
+	const entry = inventory.text.find((candidate) => candidate.model === key.model);
+	return entry && "firstMissing" in entry ? [`first missing fact: ${entry.firstMissing}`] : [];
 }

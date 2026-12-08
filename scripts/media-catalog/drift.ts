@@ -33,9 +33,9 @@ import {
 	klingGuideSources,
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
-import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import videoInventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
 import { videoStatusGuide } from "../../src/lib/server/providers/toapis/video-status-guide";
+import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisDescriptorPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import { statusRoute } from "../../src/lib/shared/media-catalog/toapis/status-route";
 import { frameBounds, statedFrames } from "../../src/lib/shared/video-studio/frames";
@@ -1036,7 +1036,9 @@ async function getRedirect(fetcher: Fetcher, url: string, deadline: AbortSignal)
 	});
 	await response.body?.cancel().catch(() => {});
 	const location = response.headers.get("location");
-	return location === null ? `${response.status}\n` : redirectText({ status: response.status, location });
+	return location === null
+		? `${response.status}\n`
+		: redirectText({ status: response.status, location });
 }
 
 /**

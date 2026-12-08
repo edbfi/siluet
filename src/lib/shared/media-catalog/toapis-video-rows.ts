@@ -81,6 +81,45 @@ const miniFrames = frameOperations.map(
 		}) satisfies VideoComposerRow,
 );
 
+const textKey = (model: string) => ({ ...mini.key, model, operation: "text-to-video" }) as const;
+// No G11a page states a prompt limit (question 10): Siluet's 4,000-byte envelope applies.
+const envelopePrompt = mini.prompt;
+
+/**
+ * Seedance 2.5 flash text-to-video (G11a admission review): the Seedance wire, both tiers, the six
+ * explicit ratios and 4–30 seconds; `adaptive` and `-1` stay held. The page's default duration is
+ * 5 s and audio is on (58, 98); the watermark is always sent from its documented default `false`.
+ */
+const flash = {
+	key: textKey("seedance-2-5-flash"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 4, max: 30, preselect: 5 },
+		{ wire: "resolution", kind: "enum", values: ["480p", "720p"], preselect: "720p" },
+		{ ...miniFields[2] },
+		{ wire: "generate_audio", kind: "boolean", preselect: true },
+		{ wire: "seed", kind: "integer", optional: true, ...miniSeedLimits },
+		{ wire: "watermark", kind: "boolean", preselect: false },
+	],
+	combinations: [],
+} as const satisfies VideoComposerRow;
+
+/** The Ext wire (G11a admission review): `seconds` and a ratio in `size` at a fixed 720p. */
+const ext = (model: string, maxSeconds: number, ratios: readonly string[], preselect: number) =>
+	({
+		key: textKey(model),
+		prompt: envelopePrompt,
+		fields: [
+			{ wire: "seconds", kind: "integer", min: 4, max: maxSeconds, preselect },
+			{ wire: "size", kind: "enum", values: ratios, preselect: "16:9" },
+		],
+		combinations: [],
+	}) as const satisfies VideoComposerRow;
+
+export const flashTextKey = flash.key;
+export const extTextKey = textKey("seedance-2-ext");
+export const ext25TextKey = textKey("seedance-2.5-ext");
+
 export const toapisVideoRows = [
 	{
 		...mini,
@@ -92,4 +131,9 @@ export const toapisVideoRows = [
 	},
 	...miniFrames,
 	...miniReferences,
+	flash,
+	// The same six ratios as Mini (46), 4–15 s from 5 s (38–40).
+	ext(extTextKey.model, 15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
+	// Five ratios (50), 4–30 s from 4 s (38–40); the 15 s refusal applies only with media (44).
+	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
 ] as const satisfies readonly VideoComposerRow[];

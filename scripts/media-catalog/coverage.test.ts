@@ -38,6 +38,7 @@ import { holdSentences } from "./holds";
 import { pickerRows } from "./picker";
 import { queueRow } from "./queue-build";
 import { toapisRows } from "./toapis-derive";
+import { toapisVideoCoverageRows, toapisVideoOptionsAt } from "./toapis-video-coverage";
 import { verifiedOptions as optionsOf } from "./verified";
 
 const rows = deriveRows();
@@ -276,7 +277,10 @@ test("the tag-blocking count matches the ledger", () => {
 	// G14a qualifies it on the text operation (−1). G14b qualifies both Seedance 2 text orientations (−2).
 	// G11c: Mini's image-and-audio key holds its returned last frame (+1). Seedance 1.0 Pro's text
 	// queues on its vendor bound and holds its 1080p over the caps (+1).
-	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1);
+	// G11a admission review: 2.5 flash holds MOV and its returned last frame (+2).
+	expect(uncovered(result.items).envelope).toBe(
+		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2,
+	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
@@ -302,6 +306,9 @@ test("the tag-blocking count matches the ledger", () => {
 		["seedance-2-mini", "image-reference-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "video-reference-to-video", "return_last_frame", "true", "G11a"],
 		["seedance-2-mini", "multimodal-reference-to-video", "return_last_frame", "true", "G11a"],
+		// The G11a admission review holds 2.5 flash's MOV and returned last frame.
+		["seedance-2-5-flash", "text-to-video", "output_format", '"mov"', "G11a"],
+		["seedance-2-5-flash", "text-to-video", "return_last_frame", "true", "G11a"],
 	]);
 	const frames = envelope.filter((item) => frameOperations.includes(item.operation));
 
@@ -407,8 +414,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G14a qualifies the separate text cell (−1). G14b qualifies two Seedance 2 text cells (−2).
 	// G11c's Mini image-and-audio key keeps its returned last frame in the envelope (+1).
 	// Seedance 1.0 Pro's vendor bound holds its text 1080p over the caps (+1).
+	// The G11a admission review holds 2.5 flash's MOV and returned last frame (+2).
 	expect(uncovered(result.items).envelope).toBe(
-		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1,
+		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -473,7 +481,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 +
 			3 -
 			20 +
-			4,
+			4 +
+			5, // G11a admission review: three prompt limits, 2.5 flash's Auto duration and adaptive ratio.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -553,7 +562,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 + // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
 			7 - // Vendor frame bounds: eight text keys wait on output evidence; three queue.
 			8 - // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
-			3, // G11a admission review: sora-2-vvip's three keys are provider unsupported.
+			3 - // G11a admission review: sora-2-vvip's three keys are provider unsupported.
+			3 + // It covers three text keys,
+			1, // and lists 2.5 flash's tools.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -606,7 +617,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 - // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
 			8 - // Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text.
 			8 - // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
-			3, // G11a admission review: sora-2-vvip's three keys are provider unsupported.
+			3 - // G11a admission review: sora-2-vvip's three keys are provider unsupported.
+			3 + // It covers three text keys
+			8, // and lists eight of their options.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -998,7 +1011,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Vendor frame bounds leave eight text keys pending on their output evidence; three more queue.
 	// Model-page notes then queue two of the eight.
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(339);
+	// It also covers the three text keys it admits.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(336);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1251,10 +1265,13 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 
 test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
 	// Poyo.ai queues 30 rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
-	// ToAPIs Mini text row is also verified after the seed and watermark slice.
+	// ToAPIs Mini text row is also verified after the seed and watermark slice. The G11a admission
+	// review adds three ToAPIs text rows.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(28);
-	expect(contractText.every(({ key }) => key.provider === "poyo")).toBe(true);
+	expect(contractText).toHaveLength(31);
+	expect(
+		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
+	).toEqual(["seedance-2-5-flash", "seedance-2-ext", "seedance-2.5-ext"]);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
 	for (const model of ["h3-max-turbo", "gemini-omni-1.2-flash", "veo3.1-fast"]) {
@@ -2039,7 +2056,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 530, and without each G6b registration its class returns", () => {
+test("the measured figure, 529, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2072,13 +2089,16 @@ test("the measured figure, 530, and without each G6b registration its class retu
 	// size for text and Seedance its 1080p over the caps (pending +7, envelope +1, without a path
 	// −16). Model-page notes then queue Kling 2.5 Turbo Pro and 2.6's text (pending −8).
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported (pending −3).
+	// It covers three text keys (pending −3) and lists 2.5 flash's tools (pending +1), MOV and last
+	// frame (envelope +2), Auto duration and adaptive ratio, and each row's prompt limit
+	// (without a path +5).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1267,
-		envelope: 44,
-		withoutPath: 628,
-		total: 1939,
+		pending: 1265,
+		envelope: 46,
+		withoutPath: 633,
+		total: 1944,
 	});
-	// Of 669 keys, 220 can queue, ten are provider-unsupported and 46 are listed gaps.
+	// Of 669 keys, 223 can queue, ten are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2093,9 +2113,10 @@ test("the measured figure, 530, and without each G6b registration its class retu
 	// unsized ratios held, and Seedance 1.0 Pro's from A to D, its 1080p over the caps. Model-page
 	// notes queue Kling 2.6's text (A −1) and move Kling 2.5 Turbo Pro's from A to C, its free-text
 	// ratio undocumented.
-	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3).
-	expect(result.tagBlocking).toBe(530);
-	expect(result.blocking).toEqual({ A: 393, B: 13, "B-local": 6, C: 59, D: 59, E: 0 });
+	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3),
+	// and admits 2.5 flash (A −1, C +1, D +1) and both Ext rows (A −2): 533 → 529, net −4.
+	expect(result.tagBlocking).toBe(529);
+	expect(result.blocking).toEqual({ A: 390, B: 13, "B-local": 6, C: 60, D: 60, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2154,13 +2175,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// items (pending −2), S6's three Kling O items (pending −3) and S7's four Wan 2.7 items
 	// (pending −4). Vendor frame bounds then move eleven text keys off the frame question
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
-	// (pending −8). The G11a admission review moves sora-2-vvip's three keys (pending −3).
+	// (pending −8). The G11a admission review moves sora-2-vvip's three keys (pending −3) and
+	// admits three text keys (pending −2, envelope +2, without a path +5).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 44,
-		pending: 1271,
-		withoutPath: 628,
-		total: 1943,
+		envelope: 46,
+		pending: 1269,
+		withoutPath: 633,
+		total: 1948,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2369,7 +2391,7 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 			}
 		const offered = new Set(
 			contractOptions(rows)
-				.filter(({ key }) => key.operation === "text-to-video")
+				.filter(({ key }) => key.provider === "poyo" && key.operation === "text-to-video")
 				.map(({ key }) => key.model),
 		);
 		for (const model of offered)
@@ -2838,7 +2860,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(28);
+		// The G11a admission review adds 2.5 flash's held Auto duration and adaptive ratio (+1).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(29);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3073,16 +3096,18 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Vendor frame bounds queue three text keys and leave eight more pending on their output
 	// evidence, two of which model-page notes then queue.
 	expect(report).toContain(
-		"Keys: verified 28, contract-covered 192, pending 339, unsupported 10, unknown 100.",
+		"Keys: verified 28, contract-covered 195, pending 336, unsupported 10, unknown 100.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
 	// S6's Kling O Images three, then S7's Wan 2.7 Images four. Seedance 1.0 Pro's text holds its
 	// 1080p cell and Runway's its four unsized ratios (+5).
+	// The G11a admission review adds 22 option items on its three text keys: 14 contract-covered,
+	// three pending (MOV, the last frame and tools) and five unknown.
 	expect(report).toContain(
-		"2410 (Poyo.ai 1864, ToAPIs 546); verified 110, contract-covered 804, pending 968, unsupported 0, unknown 528.",
+		"2432 (Poyo.ai 1864, ToAPIs 568); verified 110, contract-covered 818, pending 971, unsupported 0, unknown 533.",
 	);
-	expect(result.tagBlocking).toBe(530);
+	expect(result.tagBlocking).toBe(529);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3237,5 +3262,62 @@ describe("G11a admission review", () => {
 			// It leaves A and adds no other tag item.
 			expect(tagKinds("sora-2-vvip", operation)).toEqual([]);
 		}
+	});
+
+	test("each admitted key's transition: 2.5 flash to C and D, both Ext rows out of the tag", () => {
+		// seedance-2-5-flash leaves A for C (adaptive, -1) and D (MOV, the last frame): +1.
+		expect(keyItem("seedance-2-5-flash", "text-to-video")?.state).toBe("contract-covered");
+		expect(tagKinds("seedance-2-5-flash", "text-to-video")).toEqual(["C", "D"]);
+		// Both Ext rows leave A with complete composers and saveable cells: −1 each.
+		expect(keyItem("seedance-2-ext", "text-to-video")?.state).toMatch(
+			/^(verified|contract-covered)$/,
+		);
+		expect(keyItem("seedance-2.5-ext", "text-to-video")?.state).toBe("contract-covered");
+		expect(tagKinds("seedance-2-ext", "text-to-video")).toEqual([]);
+		expect(tagKinds("seedance-2.5-ext", "text-to-video")).toEqual([]);
+		// The three rows add no B class: the family's nested-object B already counts 2.5 flash's tools.
+		expect(
+			result.tag.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video"),
+		).toHaveLength(1);
+		// The 37 held keys stay in A.
+		const held = result.tag.filter(
+			({ kind, key }) =>
+				kind === "A" &&
+				key?.provider === "toapis" &&
+				key.operation === "text-to-video" &&
+				keyItem(key.model, key.operation)?.slice === "G11a",
+		);
+		expect(held).toHaveLength(37);
+		// Each names its first missing fact.
+		for (const { key } of held)
+			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
+				/^G11a; first missing fact: (availability|acknowledgement|status route|count|container): /,
+			);
+		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
+			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
+		);
+		expect(result.tagBlocking).toBe(529);
+	});
+
+	test("a count note bound to a stale status guide leaves its keys in A", () => {
+		const stale = "0".repeat(64);
+		const staleResult = coverage({
+			rows,
+			toapis: [...toapisRows(), ...toapisVideoCoverageRows(stale)],
+			contract: contractOptions(rows, toapisVideoOptionsAt(stale)),
+		});
+		for (const model of ["seedance-2-5-flash", "seedance-2.5-ext"]) {
+			const item = staleResult.items.find(
+				(candidate) =>
+					candidate.model === model && candidate.operation === "text-to-video" && !candidate.option,
+			);
+			expect(item).toMatchObject({ state: "pending" });
+			expect(item?.reason).toContain("Queue waits for a review");
+		}
+		// 2.5 flash's C and D leave with it, so A gains three keys less its C and D.
+		expect(staleResult.blocking.A).toBe(
+			result.blocking.A +
+				(keyItem("seedance-2-ext", "text-to-video")?.state === "verified" ? 2 : 3),
+		);
 	});
 });

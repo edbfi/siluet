@@ -12,6 +12,7 @@ import {
 	seedanceReferenceKind,
 	seedanceSlotMedium,
 } from "../../../shared/video-studio/seedance-references";
+import { countNotes } from "./count-notes";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
 const page = {
@@ -57,6 +58,64 @@ const cellsOf = (fields: readonly { wire: string; values?: readonly unknown[] }[
 	return rectangular({ aspect_ratio: values("aspect_ratio"), resolution: values("resolution") });
 };
 
+/**
+ * The G11a admission review's three text-to-video pages, read 2026-12-08. Each sends
+ * `disable_nsfw: false`: 2.5 flash documents it with the eligibility condition (132–141); the Ext
+ * pages document no D4 field, so their rows are open-absent with ToAPIs' disclosure. None states a
+ * count, so each binds its reviewed one-output note.
+ */
+const admitted = (
+	model: string,
+	sha256: string,
+	save: { seconds: number; quote: string },
+	contract: Pick<VideoQueueRow, "fixed" | "d4"> & { accountRegion?: true },
+) => {
+	const note = countNotes.find((candidate) => candidate.model === model);
+	return {
+		page: { accessed: "2026-12-08", sha256 },
+		...(contract.accountRegion && { accountRegion: true as const }),
+		save: { ...save, basis: "provider" as const },
+		count: null,
+		...(note && { countNote: { page: note.page, statusGuide: note.statusGuide } }),
+		fixed: contract.fixed,
+		d4: contract.d4,
+		formats: ["mp4"],
+		rateKey: model,
+		basis: sha256,
+	} satisfies Omit<VideoQueueRow, "key" | "prompt" | "fields" | "combinations" | "contract">;
+};
+
+const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
+	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
+	"seedance-2-5-flash": admitted(
+		"seedance-2-5-flash",
+		"e881f4f04c776f969409a667ff0df8c3d0c428e061a7a1b54b6513f93b07a88b",
+		{ seconds: 30, quote: "The official range is `4`–`30`" },
+		{
+			// MP4 is the documented default (92–94), sent explicitly; the last frame stays off.
+			fixed: { output_format: "mp4", return_last_frame: false, disable_nsfw: false },
+			d4: { d4: "declared" },
+			accountRegion: true,
+		},
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation
+	"seedance-2-ext": admitted(
+		"seedance-2-ext",
+		"acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6",
+		{ seconds: 15, quote: "from `4` to `15`" },
+		// "Fixed to `720p` (`24 fps`, `mp4`). Other resolutions are rejected." (52)
+		{ fixed: { resolution: "720p", disable_nsfw: false }, d4: { d4: "open-absent" } },
+	),
+	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
+	"seedance-2.5-ext": admitted(
+		"seedance-2.5-ext",
+		"308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
+		{ seconds: 30, quote: "from `4` to `30`" },
+		// The same fixed 720p (56).
+		{ fixed: { resolution: "720p", disable_nsfw: false }, d4: { d4: "open-absent" } },
+	),
+};
+
 const rows: readonly VideoQueueRow[] = toapisVideoRows.map((option) => {
 	// Local admission has separate signed terms. Keep the existing public-link digest.
 	const { localFrames, ...composer } = { localFrames: undefined, ...option };
@@ -86,7 +145,7 @@ const rows: readonly VideoQueueRow[] = toapisVideoRows.map((option) => {
 							order: { caveat: true },
 						},
 					}
-				: { ...composer, ...miniContract };
+				: { ...composer, ...(admittedContracts[composer.key.model] ?? miniContract) };
 	return {
 		...descriptor,
 		...(localFrames && { localFrames }),
