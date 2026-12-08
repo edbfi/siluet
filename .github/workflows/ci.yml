@@ -339,7 +339,9 @@ jobs:
       - run: bun run --bun build
       - name: Drive staging, shutdown and restart on the built server
         run: bun test --timeout 60000 ./tests/media-cleanup ./tests/installation
-  ci-ok:
+  # The required check is the display name `ci-ok`. The job ID differs, so a gate that GitHub
+  # reports by its ID can never satisfy it.
+  ci-gate:
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'ci-ok (no base change)' || 'ci-ok' }}
     if: always() && (github.event.action != 'edited' || github.event.changes.base)
     needs: [changes, checks, smoke, macos, media-cleanup]
