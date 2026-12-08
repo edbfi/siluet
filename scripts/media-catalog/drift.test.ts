@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ import {
 	headRevision,
 	mirrorPath,
 	parseArgs,
+	quoteProblems,
 	readMirror,
 	redirectText,
 	renderReport,
@@ -1401,9 +1403,11 @@ describe("frame source pages", () => {
 		expect(check(inside.replace("1248×704", "1280×720"))[0]).toStartWith("quote not found");
 	});
 	describe("a quoted vendor page is read in full: an added, removed or changed frame is drift", () => {
-		const findings = (url: string, text: string) => {
-			const page = pages.find((entry) => entry.url === url);
-			if (!page) throw new Error(`no page ${url}`);
+		// `whole: false` reads the quotes and lists alone, for a fixture that omits the watched sections.
+		const findings = (url: string, text: string, whole = true) => {
+			const found = pages.find((entry) => entry.url === url);
+			if (!found?.quoted) throw new Error(`no quoted page ${url}`);
+			const page = whole ? found : { ...found, quoted: { ...found.quoted, sections: [] } };
 			return drift({ ...committedBaseline(), pages: [page] }, (path) =>
 				path === mirrorPath(url) ? text : undefined,
 			)
@@ -1451,14 +1455,77 @@ describe("frame source pages", () => {
 				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
 				"<h3>Output video</h3><ul><li><b>Resolution</b>: 480P, 720P, 1080P (default).</li><li><b>Aspect ratio</b>: 16:9, 4:3, 1:1, 3:4, 9:16, adaptive (default, adapts to the input media).</li></ul>",
 			].join("\n");
-			expect(findings(url, page)).toEqual([]);
+			expect(findings(url, page, false)).toEqual([]);
 			const changed = page.replace(
 				"the model automatically matches the aspect ratio of the first frame</td></tr></table>",
 				"the model picks a ratio</td></tr></table>",
 			);
-			expect(findings(url, changed)).toEqual([
+			expect(findings(url, changed, false)).toEqual([
 				"quote not found: First and last frames to video Set type to first_frame and last_frame It is recommended to set ratio to adaptive ; the model automatically matches the aspect ratio of the first frame",
 			]);
+		});
+		const guideUrl =
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide";
+		const apiUrl =
+			"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-api-reference";
+		const sectionsOf = (url: string) =>
+			pages.find((page) => page.url === url)?.quoted?.sections ?? [];
+		test("Alibaba Cloud's Wan 3.0 pages are watched whole in their mode sections, not only by quote", () => {
+			// The guide's mode table and each mode's settings, where an adaptive-only or reference-mode
+			// restriction would be written; the API reference's mode rules and ratio parameter.
+			expect(sectionsOf(guideUrl).map(({ from, to }) => [from, to])).toEqual([
+				["Model Capabilities", "Prompt Tips"],
+				[
+					"I2V (First Frame / First and Last Frames)",
+					"Capability Input prompt Input first or last frame",
+				],
+				["All-Modality Reference-to-Video", "1. Reference image/video/audio"],
+				["Input media", "Billing and rate limits"],
+			]);
+			expect(sectionsOf(apiUrl).map(({ from, to }) => [from, to])).toEqual([
+				["Wan3.0 is an All-in-One", "Prerequisites"],
+				["media array (Conditionally required)", "url string (Required)"],
+				["resolution string (Optional)", "duration integer (Optional)"],
+				["Reference-based Video Generation Pass in", "curl --location"],
+			]);
+			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
+				expect(sha256).toMatch(/^[0-9a-f]{64}$/);
+		});
+		test("an added restriction under Wan 3.0's reference-mode heading is drift; a new trace ID is not", () => {
+			const watched = sectionsOf(guideUrl).find(
+				({ from }) => from === "All-Modality Reference-to-Video",
+			);
+			if (!watched) throw new Error("the reference-mode section is not watched");
+			const section = [
+				"<h2>All-Modality Reference-to-Video</h2>",
+				"<p>You can input up to 20 reference assets.</p>",
+				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
+			];
+			const page = (trace: string, lines = section) =>
+				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h4>1. Reference image/video/audio</h4></body></html>`;
+			// The section as plain text: markup as spaces, whitespace runs as one space, trimmed.
+			const text =
+				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1.";
+			const quoted = {
+				quotes: [],
+				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
+			};
+			expect(quoteProblems(page("2b6db2b217967466378134495e"), quoted)).toEqual([]);
+			expect(quoteProblems(page("2b6db29617967466533458701e"), quoted)).toEqual([]);
+			const restricted = [
+				...section,
+				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>",
+			];
+			expect(quoteProblems(page("2b6db2b217967466378134495e", restricted), quoted)).toEqual([
+				"section changed: All-Modality Reference-to-Video",
+			]);
+			expect(quoteProblems(page("2b6db2b217967466378134495e", section.slice(1)), quoted)).toEqual([
+				"section not found: All-Modality Reference-to-Video",
+			]);
+			// Against the committed page, the same restriction is a finding on the live digest's page.
+			expect(findings(guideUrl, page("2b6db2b217967466378134495e", restricted))).toContain(
+				"section changed: All-Modality Reference-to-Video",
+			);
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
 			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";
