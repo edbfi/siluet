@@ -29,12 +29,13 @@ jobs:
       macos: ${{ steps.classify.outputs.macos }}
       macos_budgets: ${{ steps.classify.outputs.macos_budgets }}
     steps:
-      # The merge commit this run tests, with its parents. Only git lists its names; no PR code runs.
+      # The merge commit this run tests, with the history of its parents but no old file contents.
+      # Only git lists its names; no PR code runs.
       - id: checkout
         if: github.event_name == 'pull_request'
         continue-on-error: true
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 2 }
+        with: { persist-credentials: false, fetch-depth: 0, filter: "blob:none" }
       - id: classify
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,6 +53,17 @@ jobs:
           # harnesses load, the fixtures they measure, dependencies and CI.
           # scripts/gallery/macos-budget-paths.test.ts fails when a loaded module is missing.
           BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/(media-catalog|pricing/providers/poyo)/|\Asrc/lib/shared/(image-studio|media-catalog|providers|video-studio)/|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job|toapis/(count-notes|video-rows|video-status-guide))\.ts\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
+          # Reads the NUL-separated names of both diffs. Prints "<macos> <budgets>", then a line per name.
+          # Names print as JSON strings with backticks escaped.
+          CLASSIFY: |
+            def names: split("\u0000") | map(select(. != "")) | unique;
+            [$merge, $own] | map(names)
+            | if any(.[]; length == 0) then error("a diff is empty") else . end
+            | add | unique
+            | any(.[]; test($skippable) | not) as $macos
+            | ($macos and any(.[]; test($budgeted))) as $budgets
+            | "\($macos) \($budgets)",
+              (.[] | (if test($skippable) then "skippable " else "macOS     " end) + (tojson | gsub("`"; "\\u0060")))
         shell: bash
         run: |
           decide() {
@@ -90,15 +102,22 @@ jobs:
           names="$RUNNER_TEMP/changes-names"
           git diff -z --name-only --no-renames "$first" "$merge" > "$names" ||
             decide true true "Failed closed: the merge commit's diff could not be listed."
-          # Names print as JSON strings with backticks escaped.
-          verdict="$(jq -Rsr --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" '
-            split("\u0000") | map(select(. != "")) | unique
-            | if length == 0 then error("empty diff") else . end
-            | any(.[]; test($skippable) | not) as $macos
-            | ($macos and any(.[]; test($budgeted))) as $budgets
-            | "\($macos) \($budgets)",
-              (.[] | (if test($skippable) then "skippable " else "macOS     " end) + (tojson | gsub("`"; "\\u0060")))
-          ' "$names")" || decide true true "Failed closed: the diff is empty or could not be classified."
+          # The PR's own commits must skip too: the ruleset accepts an out-of-date head, so this
+          # run's ci-ok can stand for a later merge commit. They are the diff from the head's one
+          # merge base with the base.
+          [ "$(git rev-parse --is-shallow-repository)" = false ] || decide true true "Failed closed: the history is shallow."
+          base="$(git merge-base --all "$first" "$head")" || base=
+          case "$base" in
+            "") decide true true "Failed closed: the PR's head has no merge base with $DEFAULT_BRANCH." ;;
+            *$'\n'*) decide true true "Failed closed: the PR's head has more than one merge base with $DEFAULT_BRANCH." ;;
+          esac
+          own="$RUNNER_TEMP/changes-own"
+          git diff -z --name-only --no-renames "$base" "$head" > "$own" ||
+            decide true true "Failed closed: the PR's own diff could not be listed."
+          errors="$RUNNER_TEMP/changes-errors"
+          verdict="$(jq -nr --rawfile merge "$names" --rawfile own "$own" \
+            --arg skippable "$SKIPPABLE" --arg budgeted "$BUDGETED" "$CLASSIFY" 2> "$errors")" ||
+            decide true true "Failed closed: the diffs could not be classified ($(head -c 200 "$errors"))."
           read -r macos budgets <<< "${verdict%%$'\n'*}"
           case "$macos $budgets" in "true true" | "true false" | "false false") ;; *) decide true true "Failed closed: unexpected verdict." ;; esac
           [ "$macos" = true ] && reason="A changed file is outside the macOS skip list." || reason="Every changed file is on the macOS skip list."
