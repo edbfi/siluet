@@ -111,11 +111,11 @@ This spec governs event names and detail keys. The [upload activity](SPEC-upload
 | --- | --- | --- |
 | `upload.started` | info | A file's first attempt starts |
 | `upload.attempt.failed` | warn | One attempt failed and another is scheduled |
-| `upload.waiting` | info | The job waits for the provider's upload slot or rate window |
+| `upload.waiting` | info | The job enters the line, or waits for the provider's rate window or a provider hold |
 | `upload.succeeded` | info | The provider returned a valid receipt |
 | `upload.failed` | error | The final attempt failed, the outcome is unknown, or a receipt expired before generation; the job stops |
 
-Detail keys: `position`, `files`, `mime`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `phase` (`connect`, `send`, `receipt`, `validate`), `outcome` (the slot outcomes `stored`, `unusable`, `unknown` and `rejected`), `reason` (a Siluet reason code, including `expired` for a receipt that expired before generation), `providerTextWithheld`, `timeoutMs`, `retryInMs` and `retryAfterMs`. Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent.
+Detail keys: `position`, `files`, `mime`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `phase` (`connect`, `send`, `receipt`, `validate`), `outcome` (the slot outcomes `stored`, `unusable`, `unknown` and `rejected`), `reason` (a Siluet reason code, including `expired` for a receipt that expired before generation), `providerTextWithheld`, `timeoutMs`, `retryInMs` and `retryAfterMs`, the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs` (non-negative integers), and `wait` (`line`, `window`, `hold` or `backoff`). Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent.
 
 ## Redaction at write time
 
