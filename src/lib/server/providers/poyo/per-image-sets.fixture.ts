@@ -30,7 +30,8 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 //   :104 "Successful responses return `files`, where generated images use `file_type: image`."
 //   Pinned catalog, both rows: "n * quality_credits[quality]". No refund is stated.
 // No page states an order or an expiry; the status guide (`task-management/status.md`,
-// 26a5e20eb2ab053d…) keeps files for 3 days. Model pages say "Failed tasks are not charged".
+// 26a5e20eb2ab053d…) keeps files for 3 days. The model pages (`poyo.ai/models/<slug>/llms.txt`) say
+// "Failed tasks are not charged".
 export const perImageTask = "per-image-set-fixture";
 export const perImagePrompt = "Four studio shots of one teapot, each from another side.";
 export const perImageSource = "https://93.184.216.34/teapot-source.png";
