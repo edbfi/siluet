@@ -27,28 +27,30 @@ export function poyoAmount(value: unknown) {
 		: null;
 }
 
-export type PoyoMedia = "image" | "video" | "ordered-png-pair";
+/** An ordered set of up to `count` images, saved by position. */
+export type PoyoSetResult = { kind: "ordered-image-set"; count: number };
+export type PoyoMedia = "image" | "video" | PoyoSetResult;
 
-// Kling's series guide documents PNGs in provider order. The shared status
-// envelope supplies the original file URLs and gives no exact expiration.
-function orderedPair(files: unknown) {
+// `data.files[]` carries `file_url` and `file_type` in delivery order (task-management/status.md).
+// k ≤ N image entries publish by position; more than N or a non-image entry holds the whole
+// result. The shared envelope gives no exact expiration.
+function orderedSet(files: unknown, count: number) {
 	if (files == null || (Array.isArray(files) && files.length === 0)) return {};
-	if (!Array.isArray(files) || files.length !== 2) return { unsupportedImageSet: true } as const;
-	const [first, second] = files as unknown[];
 	if (
-		!isRecord(first) ||
-		first.file_type !== "image" ||
-		!isRecord(second) ||
-		second.file_type !== "image"
+		!Array.isArray(files) ||
+		files.length > count ||
+		!files.every((entry) => isRecord(entry) && entry.file_type === "image")
 	)
 		return { unsupportedImageSet: true } as const;
-	const a = imageResultUrl(first.file_url);
-	const b = imageResultUrl(second.file_url);
-	return a && b ? { resultUrls: [a, b] as const } : {};
+	return {
+		resultSet: (files as Record<string, unknown>[]).map((entry) => ({
+			url: imageResultUrl(entry.file_url),
+		})),
+	};
 }
 
 // An image result is the one image among the files. A video result is the only file.
-function resultUrl(files: unknown, media: PoyoMedia) {
+function resultUrl(files: unknown, media: "image" | "video") {
 	if (!Array.isArray(files) || (media === "video" && files.length !== 1)) return null;
 	const entries = files.filter((entry) => isRecord(entry) && entry.file_type === media);
 	return entries.length === 1 ? imageResultUrl(entries[0].file_url) : null;
@@ -110,8 +112,8 @@ export async function readPoyoStatus(
 			completed &&
 			multipleImages(data.files) && { multipleImageResult: true as const }),
 		billing: credits === null ? null : { status: "reported", credits },
-		...(media === "ordered-png-pair" && completed && orderedPair(data.files)),
-		resultUrl: completed && media !== "ordered-png-pair" ? resultUrl(data.files, media) : null,
+		...(typeof media === "object" && completed && orderedSet(data.files, media.count)),
+		resultUrl: completed && typeof media === "string" ? resultUrl(data.files, media) : null,
 		expiresAt: null,
 		retryAfter,
 	};

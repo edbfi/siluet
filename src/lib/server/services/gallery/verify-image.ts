@@ -101,6 +101,15 @@ export class UnsupportedGalleryImage extends Error {
 	}
 }
 
+/** The decoder warned on a complete file: another download of it decodes the same way. */
+export class DamagedGalleryImage extends Error {
+	readonly reason = "damaged-image" as const;
+
+	constructor() {
+		super("The result is not a complete supported image.");
+	}
+}
+
 type RasterFormat = "png" | "jpeg" | "webp" | "gif" | "heif" | "tiff";
 
 // Restrict decoder selection to raster containers. A failed download can contain
@@ -151,8 +160,8 @@ export async function verifyImage(bytes: Buffer, profile: GalleryProfile = stand
 		warned = true;
 	});
 	const { format, width, height, pages = 1 } = await decoder.metadata();
-	if (warned || format !== expected || width > verificationEdge || height > verificationEdge)
-		throw invalid();
+	if (warned) throw new DamagedGalleryImage();
+	if (format !== expected || width > verificationEdge || height > verificationEdge) throw invalid();
 	// The decoder must agree with a still WebP's image chunk.
 	if (raster.width !== undefined && (width !== raster.width || height !== raster.height))
 		throw invalid();
@@ -163,7 +172,7 @@ export async function verifyImage(bytes: Buffer, profile: GalleryProfile = stand
 	// Read every pixel for decoder errors, keeping one byte a pixel of output whatever the
 	// image's bit depth and channels.
 	await decoder.extractChannel(0).raw({ depth: "uchar" }).toBuffer();
-	if (warned) throw invalid();
+	if (warned) throw new DamagedGalleryImage();
 	if (!saved) throw new UnsupportedGalleryImage();
 	return { mime: galleryMime[expected], width, height };
 }

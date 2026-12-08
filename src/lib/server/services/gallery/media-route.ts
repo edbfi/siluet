@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { mediaFileName } from "../../../shared/gallery/file-name";
-import type { SetPosition } from "../../../shared/gallery/kling-image-set";
+import type { SetPosition } from "../../../shared/gallery/image-set";
 import type { createGallery } from "./gallery";
 import { imageHead, imageResponse } from "./image-response";
 import { videoResponse } from "./video-response";

@@ -1,0 +1,288 @@
+// Automatic Save for an ordered set (multi-output image sets spec, "Result, Save and Gallery").
+// Members download serially in one image transfer slot, each verified in the shared
+// verification slot, and every position ends with a final outcome before one manifest publishes.
+
+import { rm } from "node:fs/promises";
+import type {
+	MemberOutcome,
+	MemberReason,
+	SetPosition,
+	SetSave,
+} from "../../../shared/gallery/image-set";
+import { memberReasons } from "../../../shared/gallery/image-set";
+import { namedProfile } from "../../../shared/gallery/limits";
+import type { SetDelivery } from "../jobs/tracking";
+import { DeliveryPolicyError, type downloadImage, type Transport } from "./download";
+import { type StagedMember, stagedIntact } from "./image-set";
+import type { createSlots } from "./slots";
+import type { galleryStorage } from "./storage";
+import { DamagedGalleryImage, UnsupportedGalleryImage, type verifyImage } from "./verify-image";
+
+const MiB = 1024 * 1024;
+/** Bytes all sets waiting between tries may retain together (D9 budget). */
+export const retentionLimit = 1_200 * MiB;
+
+type Gap = Exclude<MemberOutcome, { state: "saved" }>;
+const gap = (position: SetPosition, reason: MemberReason): Gap => ({
+	position,
+	state: memberReasons[reason],
+	reason,
+});
+
+/** A set's verified members and final outcomes kept between tries, in this process only. */
+type Retained = {
+	contract: SetSave;
+	delivered: number;
+	members: StagedMember[];
+	gaps: Gap[];
+	bytes: number;
+};
+
+/** What a set's try ended in. */
+export type SetTry =
+	| { kind: "published"; publication: "saved" | "fenced" }
+	/** No member saved: Download failed, with every position's outcome. */
+	| { kind: "failed"; outcome: string }
+	/** A transient failure with tries left: verified members stay for the next try. */
+	| { kind: "retry" };
+
+/** Whether a decoded or delivered member is final: another download cannot change it. */
+function finalReason(error: unknown): MemberReason | null {
+	if (error instanceof DeliveryPolicyError) return "link";
+	if (error instanceof DamagedGalleryImage) return "decode";
+	if (error instanceof UnsupportedGalleryImage) return "profile";
+	return null;
+}
+
+const delivered = (delivery: SetDelivery) =>
+	delivery.set.filter((entry) => entry !== null && !("failed" in entry)).length;
+
+export function createSetSave({
+	storage,
+	verification,
+	transport,
+	transferImage,
+	verify,
+	signal,
+	limit = retentionLimit,
+}: {
+	storage: ReturnType<typeof galleryStorage>;
+	verification: ReturnType<typeof createSlots>;
+	transport: Transport;
+	transferImage: typeof downloadImage;
+	verify: typeof verifyImage;
+	signal: AbortSignal;
+	limit?: number;
+}) {
+	const retention = new Map<string, Retained>();
+	/** Saved members so far of each set whose try is running. */
+	const running = new Map<string, { saved: number; requested: number }>();
+	const charged = () => [...retention.values()].reduce((sum, entry) => sum + entry.bytes, 0);
+
+	async function unlink(members: readonly StagedMember[]) {
+		for (const member of members) await rm(member.staged, { force: true }).catch(() => {});
+	}
+
+	/** Re-check each retained member's size and SHA-256; a mismatch is unlinked. */
+	async function intact(entry: Retained) {
+		const bytes = namedProfile(entry.contract.profile).bytes;
+		const kept: StagedMember[] = [];
+		for (const member of entry.members) {
+			if (await verification.run(signal, () => stagedIntact(member, bytes, signal)))
+				kept.push(member);
+			else await rm(member.staged, { force: true }).catch(() => {});
+		}
+		return kept;
+	}
+
+	/** A shutdown during the re-check still unlinks every retained member at once. */
+	async function intactOrUnlink(entry: Retained) {
+		try {
+			return await intact(entry);
+		} catch (error) {
+			await unlink(entry.members);
+			throw error;
+		}
+	}
+
+	function outcomeOf(contract: SetSave, count: number, gaps: readonly Gap[]) {
+		return JSON.stringify({
+			requested: contract.count,
+			delivered: count,
+			saved: 0,
+			members: [...gaps].sort((a, b) => a.position - b.position),
+		});
+	}
+
+	return {
+		retained: (id: string) => retention.has(id),
+		progress: (id: string) => running.get(id) ?? null,
+		/** Bytes retained by sets not running, for the D9 budget. */
+		charged,
+		/** Remove, key replacement, a hold or shutdown: drop the entry and unlink at once. */
+		async discard(id: string) {
+			const entry = retention.get(id);
+			retention.delete(id);
+			if (entry) await unlink(entry.members);
+		},
+		ids: () => [...retention.keys()],
+
+		/** One try under the claim; on the last, a transfer still failing is final. */
+		async run(
+			id: string,
+			token: string,
+			contract: SetSave,
+			delivery: SetDelivery,
+			lastTry: boolean,
+			linkExpired: () => boolean,
+		): Promise<SetTry> {
+			const profile = namedProfile(contract.profile);
+			// A running set is not charged against the others' retention.
+			const entry = retention.get(id);
+			retention.delete(id);
+			const save = storage.imageSetAttempt(id, token, contract);
+			const progress = { saved: 0, requested: contract.count };
+			running.set(id, progress);
+			try {
+				for (const final of entry?.gaps ?? []) save.settle(final);
+				if (entry) for (const member of await intactOrUnlink(entry)) save.adopt(member);
+				progress.saved = save.saved();
+				const transient: SetPosition[] = [];
+				let expired = false;
+				for (let position = 1; position <= contract.count; position++) {
+					if (save.has(position)) continue;
+					const item = delivery.set[position - 1];
+					// This member and every later unresolved one, with no further request.
+					if (item && !("failed" in item) && item.url !== null && !expired) expired = linkExpired();
+					if (!item) save.settle(gap(position, "undelivered"));
+					else if ("failed" in item) save.settle(gap(position, "provider"));
+					else if (item.url === null) save.settle(gap(position, "link"));
+					else if (expired) save.settle(gap(position, "expired"));
+					else {
+						try {
+							const bytes = await transferImage(item.url, transport, signal, profile);
+							const info = await verification.run(signal, () => verify(bytes, profile));
+							signal.throwIfAborted();
+							if (!contract.mimes.includes(info.mime)) save.settle(gap(position, "mime"));
+							else await save.stage(position, bytes, info);
+							progress.saved = save.saved();
+						} catch (error) {
+							signal.throwIfAborted();
+							const reason = finalReason(error);
+							if (reason) save.settle(gap(position, reason));
+							else transient.push(position);
+						}
+					}
+				}
+				const count = entry?.delivered ?? delivered(delivery);
+				if (transient.length && !lastTry) {
+					// Admit verified members in position order within the shared budget.
+					let total = charged();
+					const keep: StagedMember[] = [];
+					for (const member of save.staged().sort((a, b) => a.position - b.position)) {
+						if (total + member.size > limit) break;
+						keep.push(member);
+						total += member.size;
+					}
+					save.release(keep);
+					retention.set(id, {
+						contract,
+						delivered: count,
+						members: keep,
+						gaps: save.gaps(),
+						bytes: keep.reduce((sum, member) => sum + member.size, 0),
+					});
+					return { kind: "retry" };
+				}
+				for (const position of transient) save.settle(gap(position, "transfer"));
+				if (!save.saved())
+					return { kind: "failed", outcome: outcomeOf(contract, count, save.gaps()) };
+				return { kind: "published", publication: await save.publish(count) };
+			} finally {
+				running.delete(id);
+				await save.cleanup();
+			}
+		},
+
+		/**
+		 * The link expired before or during a try: every unresolved position is unavailable, and the
+		 * retained members that pass their re-check publish with no request and no transfer slot.
+		 * Null when nothing was retained, so the intent expires as before.
+		 */
+		async expire(id: string, token: string): Promise<SetTry | null> {
+			const entry = retention.get(id);
+			if (!entry) return null;
+			// The entry stays charged until it publishes or unlinks its members.
+			const save = storage.imageSetAttempt(id, token, entry.contract);
+			try {
+				for (const final of entry.gaps) save.settle(final);
+				for (const member of await intactOrUnlink(entry)) save.adopt(member);
+				for (let position = 1; position <= entry.contract.count; position++)
+					if (!save.has(position)) save.settle(gap(position, "expired"));
+				if (!save.saved()) return null;
+				return { kind: "published", publication: await save.publish(entry.delivered) };
+			} finally {
+				retention.delete(id);
+				await save.cleanup();
+			}
+		},
+
+		/**
+		 * Retry missing positions: fetch only the committed revision's unavailable positions and
+		 * publish a new revision if any outcome changed while `revision` is still committed.
+		 */
+		async missing(
+			id: string,
+			token: string,
+			contract: SetSave,
+			revision: { setAttempt: string; delivered: number },
+			delivery: SetDelivery,
+		) {
+			const profile = namedProfile(contract.profile);
+			const members = await storage.setMembers(id, revision.setAttempt);
+			const save = storage.missingAttempt(id, token, contract, revision.setAttempt);
+			let changed = false;
+			try {
+				for (const member of members) {
+					if (member.state === "saved") save.carry(member);
+					else if (member.state !== "unavailable") save.settle(member);
+					else {
+						const item = delivery.set[member.position - 1];
+						const url = item && !("failed" in item) ? item.url : null;
+						if (url === null) {
+							save.settle(member);
+							continue;
+						}
+						try {
+							const bytes = await transferImage(url, transport, signal, profile);
+							const info = await verification.run(signal, () => verify(bytes, profile));
+							signal.throwIfAborted();
+							if (!contract.mimes.includes(info.mime)) save.settle(gap(member.position, "mime"));
+							else await save.stage(member.position, bytes, info);
+							changed = true;
+						} catch (error) {
+							signal.throwIfAborted();
+							const reason = finalReason(error);
+							// A deterministic refusal is final; a link or transfer failure stays unavailable.
+							if (reason && reason !== "link") {
+								save.settle(gap(member.position, reason));
+								changed = true;
+							} else save.settle(member);
+						}
+					}
+				}
+				return changed ? await save.publish(revision.delivered) : null;
+			} finally {
+				await save.cleanup();
+			}
+		},
+
+		async close() {
+			for (const id of [...retention.keys()]) {
+				const entry = retention.get(id);
+				retention.delete(id);
+				if (entry) await unlink(entry.members);
+			}
+		},
+	};
+}

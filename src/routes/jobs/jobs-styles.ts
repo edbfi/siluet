@@ -38,6 +38,13 @@ export const styles = {
 		overflowWrap: "anywhere",
 	}),
 	note: css({ maxWidth: "72ch", fontSize: "0.875rem" }),
+	/** A set's outcome by position. */
+	positions: css({
+		margin: 0,
+		paddingInlineStart: "1.25rem",
+		fontSize: "0.875rem",
+		fontVariantNumeric: "tabular-nums",
+	}),
 	slots: css({
 		display: "grid",
 		gap: "0.2rem",

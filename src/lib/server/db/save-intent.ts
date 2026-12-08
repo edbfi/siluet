@@ -69,11 +69,28 @@ export function saveIntentStore({ use }: Installation) {
 		defer(id: string, token: string, until: number, tries: number) {
 			return settle(id, token, sql`save_due=MAX(save_due,${until}), save_tries=${tries}`);
 		},
-		hold(id: string, token: string, reason: SaveHold, tries?: number) {
+		/** `outcome` records a set that saved no member: its counts and each position. */
+		hold(id: string, token: string, reason: SaveHold, tries?: number, outcome?: string) {
 			return settle(
 				id,
 				token,
-				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries)`,
+				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries),
+					save_outcome=${outcome ?? null}`,
+			);
+		},
+		/**
+		 * Retry missing positions: claim a completed job whose set is saved and whose automatic
+		 * Save has nothing pending. Its failures never count a try.
+		 */
+		claimMissing(id: string, token: string, now: number) {
+			return use((db) =>
+				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}
+					WHERE id=${id} AND ${retryableSql(now)} AND ${currentCredential}
+					AND save_attempt IS NULL AND save_hold IS NULL AND save_due IS NULL
+					AND EXISTS (SELECT 1 FROM gallery_image g JOIN gallery_member m
+						ON m.job_id=g.job_id AND m.set_attempt=g.set_attempt
+						WHERE g.job_id=image_job.id AND g.state='saved' AND m.state='unavailable')
+					RETURNING *`),
 			);
 		},
 		/**

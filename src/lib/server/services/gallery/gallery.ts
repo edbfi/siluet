@@ -1,4 +1,4 @@
-import type { SetPosition } from "../../../shared/gallery/kling-image-set";
+import type { SetPosition } from "../../../shared/gallery/image-set";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import type { OpenedImage } from "./image-response";
 import { createSlots } from "./slots";

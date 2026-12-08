@@ -1,4 +1,4 @@
-import type { SetPosition } from "./kling-image-set";
+import type { SetPosition } from "./image-set";
 
 const imageExtension: Partial<Record<string, string>> = {
 	"image/png": "png",
@@ -10,5 +10,5 @@ const imageExtension: Partial<Record<string, string>> = {
 export function mediaFileName(jobId: string, mime: string, position?: SetPosition) {
 	const name = jobId.slice(0, 8).replace(/[^a-zA-Z0-9-]/g, "");
 	if (mime === "video/mp4") return `siluet-video-${name}.mp4`;
-	return `siluet-image-${name}${position === undefined ? "" : `-panel-${position}`}.${imageExtension[mime] ?? "jpg"}`;
+	return `siluet-image-${name}${position === undefined ? "" : `-${position}`}.${imageExtension[mime] ?? "jpg"}`;
 }

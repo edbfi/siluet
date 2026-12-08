@@ -35,6 +35,7 @@ const h3: ImageJob = {
 	save_hold: null,
 	save_attempt: null,
 	save_tries: 0,
+	save_outcome: null,
 	batch_id: null,
 	file_phase: null,
 	file_owner: null,

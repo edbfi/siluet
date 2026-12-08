@@ -137,3 +137,8 @@ export function statedPixels(
 ): StatedPixels {
 	return savesLarge(provider, model, operation) ? largeStatedPixels : { pixels, pngPixels: pixels };
 }
+
+/** A set's stored profile name and its bounds; the name is what the database records. */
+export function namedProfile(name: "standard" | "8k"): GalleryProfile {
+	return name === "8k" ? largeProfile : standardProfile;
+}

@@ -1,8 +1,12 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { klingSetKey, klingSetSave, setPositions } from "../../../shared/gallery/kling-image-set";
+import { klingSetKey, klingSetSave } from "../../../shared/gallery/kling-image-set";
+
+const setPositions = [1, 2] as const;
+
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { estimateDerivedPrice } from "../../../shared/pricing/derived-estimate";
 import type { PricingFeeds } from "../../../shared/pricing/feeds";
@@ -381,8 +385,8 @@ test.each([
 	],
 	["status unavailable", seriesUnavailable, { state: "waiting", pause_reason: "missing-task" }],
 	[
-		"wrong panel count",
-		() => seriesStatus("finished", [seriesFiles[0]]),
+		"an extra panel",
+		() => seriesStatus("finished", [...seriesFiles, seriesFiles[0]]),
 		{
 			state: "completed",
 			save_hold: "unsupported",
@@ -419,39 +423,158 @@ test.each([null, "application/octet-stream", "binary/octet-stream"])(
 	},
 );
 
-test.each(["expired", "mime", "corrupt"] as const)(
-	"D2 second %s download discards both staging attempts and retries the same task from panel 1",
+test("a short delivery publishes panel 1 with panel 2 undelivered and distinct counts", async () => {
+	status = () => seriesStatus("finished", [seriesFiles[0]]);
+	const { id } = await queue();
+	await refresh(id);
+	expect(await studio().gallery.get(id)).toMatchObject({
+		available: true,
+		set: { requested: 2, delivered: 1, saved: 1 },
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "undelivered", reason: "undelivered" },
+		],
+	});
+	expect(transfers).toEqual([0]);
+	expect(await setFiles()).toHaveLength(1);
+	sentOnce();
+});
+
+test.each(["expired", "corrupt", "oversized"] as const)(
+	"D2 a transient %s second download keeps panel 1 and the next try fetches only panel 2",
 	async (failure) => {
 		deliver = (position) =>
 			position === 0
 				? panelDelivery(panels[0])
 				: failure === "expired"
 					? expiredDownload()
-					: failure === "mime"
-						? panelDelivery(panels[1], "image/jpeg")
-						: panelDelivery(Buffer.from("invalid PNG"));
+					: failure === "corrupt"
+						? panelDelivery(Buffer.from("invalid PNG"))
+						: new Response("too large", {
+								headers: {
+									"content-type": "image/png",
+									"content-length": String(80 * 1024 * 1024 + 1),
+								},
+							});
 		const { id } = await queue();
 		await refresh(id);
 		expect(await dbJob(id)).toMatchObject({ save_tries: 1 });
-		expect(await setFiles()).toEqual([]);
+		// The verified panel waits privately for the next try; nothing publishes yet.
+		expect(await setFiles()).toHaveLength(1);
+		expect((await setFiles())[0]).toEndWith("-1.part");
 		expect(await studio().gallery.get(id)).toBeNull();
 		time += 30_000;
 		studio().saves.start();
 		await studio().saves.idle();
 		expect(await dbJob(id)).toMatchObject({ save_tries: 2 });
-		expect(await setFiles()).toEqual([]);
-		expect(transfers).toEqual([0, 1, 0, 1]);
+		expect(transfers).toEqual([0, 1, 1]);
 		deliver = (position) => panelDelivery(panels[position]);
 		time += 120_000;
-		await restart();
+		studio().saves.start();
 		await studio().saves.idle();
 		expect(await dbJob(id)).toMatchObject({ save_tries: 0, save_attempt: null, save_due: null });
-		expect(transfers).toEqual([0, 1, 0, 1, 0, 1]);
-		expect(reads()).toHaveLength(2);
+		expect(transfers).toEqual([0, 1, 1, 1]);
+		expect(reads()).toHaveLength(1);
 		expect(await setFiles()).toHaveLength(2);
+		for (const position of setPositions) {
+			const opened = await studio().gallery.openImage(id, new AbortController().signal, position);
+			try {
+				expect(opened?.bytes).toEqual(panels[position - 1]);
+			} finally {
+				opened?.release();
+			}
+		}
 		sentOnce();
 	},
 );
+
+test("after the last try the verified panel publishes and panel 2 is unavailable", async () => {
+	deliver = (position) => (position === 0 ? panelDelivery(panels[0]) : expiredDownload());
+	const { id } = await queue();
+	await refresh(id);
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		studio().saves.start();
+		await studio().saves.idle();
+	}
+	expect(transfers).toEqual([0, 1, 1, 1]);
+	expect(await dbJob(id)).toMatchObject({ save_tries: 0, save_hold: null, save_due: null });
+	expect(await studio().gallery.get(id)).toMatchObject({
+		available: true,
+		set: { requested: 2, delivered: 2, saved: 1 },
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "unavailable", reason: "transfer" },
+		],
+	});
+	expect(await studio().jobs.list()).toMatchObject([{ id, library: "saved" }]);
+	sentOnce();
+});
+
+test("a second panel outside the contract's PNG type is refused with its reason, and panel 1 publishes", async () => {
+	const jpeg = await sharp({
+		create: { width: 64, height: 64, channels: 3, background: "#000" },
+	})
+		.jpeg()
+		.toBuffer();
+	deliver = (position) => (position === 0 ? panelDelivery(panels[0]) : panelDelivery(jpeg));
+	const { id } = await queue();
+	await refresh(id);
+	expect(transfers).toEqual([0, 1]);
+	expect(await studio().gallery.get(id)).toMatchObject({
+		set: { requested: 2, delivered: 2, saved: 1 },
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "refused", reason: "mime" },
+		],
+	});
+	sentOnce();
+});
+
+test("a series with no saved panel shows Download failed with each position and no tile", async () => {
+	deliver = () => panelDelivery(Buffer.from("not an image at all"));
+	status = () =>
+		seriesStatus("finished", [
+			seriesFiles[0],
+			{ ...seriesFiles[1], file_url: "http://93.184.216.34/insecure.png" },
+		]);
+	const { id } = await queue();
+	await refresh(id);
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		studio().saves.start();
+		await studio().saves.idle();
+	}
+	expect(transfers).toEqual([0, 0, 0]);
+	expect(await studio().gallery.get(id)).toBeNull();
+	expect(await setFiles()).toEqual([]);
+	expect(JSON.parse((await dbJob(id))?.save_outcome ?? "null")).toEqual({
+		requested: 2,
+		delivered: 2,
+		saved: 0,
+		members: [
+			{ position: 1, state: "unavailable", reason: "transfer" },
+			{ position: 2, state: "unavailable", reason: "link" },
+		],
+	});
+	await restart();
+	expect(await studio().jobs.list()).toMatchObject([
+		{
+			id,
+			library: "failed",
+			set: {
+				requested: 2,
+				delivered: 2,
+				saved: 0,
+				members: [
+					{ position: 1, state: "unavailable", reason: "transfer" },
+					{ position: 2, state: "unavailable", reason: "link" },
+				],
+			},
+		},
+	]);
+	sentOnce();
+});
 
 test("clean shutdown interrupts panel 2, removes the staged panel and preserves the try count", async () => {
 	const { id } = await queue();
@@ -484,7 +607,7 @@ test("Retry download after unavailable delivery reads the original task and star
 	sentOnce();
 });
 
-test("three failed replacements offer Retry download and the next full pair retires the damaged one", async () => {
+test("a damaged set's Retry download replaces it with the verified panel after the last try", async () => {
 	const { id } = await queue();
 	await refresh(id);
 	const originalFiles = (await setFiles()).sort();
@@ -492,7 +615,7 @@ test("three failed replacements offer Retry download and the next full pair reti
 	if (!second) throw new Error("Missing the saved second panel.");
 	await writeFile(join(directory, second), Buffer.alloc(panels[1].length));
 	const signal = new AbortController().signal;
-	expect(await studio().gallery.headImage(id, signal)).toBeNull();
+	expect(await studio().gallery.headImage(id, signal, 2)).toBeNull();
 	expect(await studio().jobs.list()).toMatchObject([
 		{ id, library: "unavailable", retryable: true },
 	]);
@@ -500,51 +623,86 @@ test("three failed replacements offer Retry download and the next full pair reti
 	deliver = (position) => (position === 0 ? panelDelivery(panels[0]) : expiredDownload());
 	time += 20_000;
 	expect(await studio().saves.retry(id)).toBe(true);
-	for (const [index, delay] of [0, 30_000, 120_000].entries()) {
+	for (const [index, delay] of [0, 30_000].entries()) {
 		time += delay;
 		studio().saves.start();
 		await studio().saves.idle();
 		expect(await dbJob(id)).toMatchObject({ save_tries: index + 1, save_attempt: null });
-		expect((await setFiles()).sort()).toEqual(originalFiles);
 		expect(await studio().gallery.headImage(id, signal, 2)).toBeNull();
 	}
-	expect(await studio().jobs.list()).toMatchObject([{ id, library: "failed", retryable: true }]);
-	expect(transfers).toEqual([0, 1, 0, 1, 0, 1, 0, 1]);
-	expect(reads()).toHaveLength(2);
-
-	deliver = (position) => panelDelivery(panels[position]);
-	expect(await studio().saves.retry(id)).toBe(true);
+	time += 120_000;
+	studio().saves.start();
 	await studio().saves.idle();
-	expect(await dbJob(id)).toMatchObject({ save_tries: 0, save_hold: null, save_due: null });
+	expect(transfers).toEqual([0, 1, 0, 1, 1, 1]);
+	expect(reads()).toHaveLength(2);
 	expect(await studio().jobs.list()).toMatchObject([{ id, library: "saved", retryable: false }]);
+	expect(await studio().gallery.get(id)).toMatchObject({
+		set: { requested: 2, saved: 1 },
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "unavailable" },
+		],
+	});
+	// The damaged revision's files are retired.
 	const replacementFiles = await setFiles();
-	expect(replacementFiles).toHaveLength(2);
+	expect(replacementFiles).toHaveLength(1);
 	expect(replacementFiles.some((file) => originalFiles.includes(file))).toBe(false);
+	sentOnce();
+});
+
+test("Retry missing positions reads the recorded task again and fetches only the unavailable panel", async () => {
+	deliver = (position) => (position === 0 ? panelDelivery(panels[0]) : expiredDownload());
+	const { id } = await queue();
+	await refresh(id);
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		studio().saves.start();
+		await studio().saves.idle();
+	}
+	expect(await studio().gallery.get(id)).toMatchObject({ set: { saved: 1 } });
+	expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
+	deliver = (position) => panelDelivery(panels[position]);
+	time += 20_000;
+	expect(await studio().saves.retryMissing(id)).toBe(true);
+	await studio().saves.idle();
+	expect(transfers).toEqual([0, 1, 1, 1, 1]);
+	expect(reads()).toHaveLength(2);
+	expect(await studio().gallery.get(id)).toMatchObject({
+		set: { requested: 2, saved: 2 },
+		members: [
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "saved" },
+		],
+	});
+	expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: false }]);
 	for (const position of setPositions) {
-		const opened = await studio().gallery.openImage(id, signal, position);
+		const opened = await studio().gallery.openImage(id, new AbortController().signal, position);
 		try {
 			expect(opened?.bytes).toEqual(panels[position - 1]);
 		} finally {
 			opened?.release();
 		}
 	}
-	expect(transfers).toEqual([0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
-	expect(reads()).toHaveLength(3);
 	sentOnce();
 });
 
-test("a second panel that declares more than 80 MiB is refused before its body can publish", async () => {
+test("a Retry missing positions that fails again leaves the published revision untouched", async () => {
+	deliver = (position) => (position === 0 ? panelDelivery(panels[0]) : expiredDownload());
 	const { id } = await queue();
-	deliver = (position) =>
-		position === 0
-			? panelDelivery(panels[0])
-			: new Response("too large", {
-					headers: { "content-type": "image/png", "content-length": String(80 * 1024 * 1024 + 1) },
-				});
 	await refresh(id);
-	expect(await setFiles()).toEqual([]);
-	expect(await studio().gallery.get(id)).toBeNull();
-	expect(await dbJob(id)).toMatchObject({ save_tries: 1 });
-	expect(transfers).toEqual([0, 1]);
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		studio().saves.start();
+		await studio().saves.idle();
+	}
+	const before = (await setFiles()).sort();
+	const revision = await studio().gallery.get(id);
+	time += 20_000;
+	expect(await studio().saves.retryMissing(id)).toBe(true);
+	await studio().saves.idle();
+	expect(transfers).toEqual([0, 1, 1, 1, 1]);
+	expect((await setFiles()).sort()).toEqual(before);
+	expect(await studio().gallery.get(id)).toEqual(revision);
+	expect(await dbJob(id)).toMatchObject({ save_attempt: null, save_tries: 0 });
 	sentOnce();
 });

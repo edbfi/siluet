@@ -2,6 +2,7 @@
 // replay"): enough to dispatch, recover and save from storage after a re-pin removes its row.
 
 import { createHash } from "node:crypto";
+import { readSetSave, type SetSave, sameSetSave } from "../../../shared/gallery/image-set";
 import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
 import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
 import {
@@ -93,7 +94,7 @@ export function imageJobContract(
 			expected: expectedImageType(sentFormat, operationKey)?.type ?? null,
 		},
 		...(sources && { sources: { references: sources.references, guides: sources.guides } }),
-		...(isKlingSet(operationKey) && { save: klingSetSave }),
+		...(orderedSetFor(operationKey) && { save: orderedSetFor(operationKey) }),
 	});
 }
 
@@ -350,22 +351,40 @@ type StoredContract = {
 	references?: unknown;
 	mediaCounts?: unknown;
 	frameAllowance?: unknown;
-	save?: Partial<typeof klingSetSave>;
+	save?: unknown;
 };
 type JobOperation = { model: string; operation: string | null };
 
-function matchesKlingSet(contract: StoredContract) {
+type SetKey = { provider?: string; model?: string; route?: string; operation?: string | null };
+
+/** The Save contract (v2) an operation's set saves under, or null when it saves one image. */
+export function orderedSetFor(key: SetKey): SetSave | null {
+	return isKlingSet(key) ? klingSetSave : null;
+}
+
+/** A stored set contract that this operation still saves under. */
+function matchesSet(contract: StoredContract) {
 	const key = contract.operationKey;
+	const save = readSetSave(contract.save);
+	const expected = key?.route ? orderedSetFor(key) : null;
 	return Boolean(
-		key?.route &&
-			isKlingSet(key) &&
+		save &&
+			expected &&
+			sameSetSave(save, expected) &&
 			contract.statusRoute === statusRoute &&
 			contract.result?.envelope === poyoImageAdapter &&
-			contract.result.responseModel === "none" &&
-			Object.entries(klingSetSave).every(
-				([name, value]) => contract.save?.[name as keyof typeof klingSetSave] === value,
-			),
+			contract.result.responseModel === "none",
 	);
+}
+
+/** The Save contract a current set job stores; null for every other job. */
+export function contractSetSave(contract: string | null): SetSave | null {
+	if (contract === null) return null;
+	try {
+		return readSetSave((JSON.parse(contract) as StoredContract).save);
+	} catch {
+		return null;
+	}
 }
 
 function matchesToapisFrames(operation: string, stored: unknown) {
@@ -449,6 +468,7 @@ export function contractReader(
 	provider = "poyo",
 	job?: JobOperation,
 ): "shipped" | "current" | "held" {
+	// The Kling series is a set at every count; other operations are sets from N = 2.
 	const orderedSet = media === "image" && isKlingSet({ provider, ...job });
 	if (contract === null) return orderedSet ? "held" : "shipped";
 	try {
@@ -458,7 +478,12 @@ export function contractReader(
 			return matchesToapisVideo(parsed, job) ? "current" : "held";
 		const adapter = provider === "toapis" ? toapisImageAdapter : adapters[media];
 		if (orderedSet || parsed.save !== undefined)
-			return orderedSet && parsed.adapter === adapter && matchesKlingSet(parsed)
+			return media === "image" &&
+				parsed.adapter === adapter &&
+				parsed.operationKey?.provider === provider &&
+				parsed.operationKey.model === job?.model &&
+				parsed.operationKey.operation === job?.operation &&
+				matchesSet(parsed)
 				? "current"
 				: "held";
 		return parsed.adapter === adapter ? "current" : "held";

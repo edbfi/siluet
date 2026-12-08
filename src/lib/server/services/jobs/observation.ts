@@ -7,7 +7,12 @@ import {
 	type StatusNote,
 } from "../../db/image-job-store";
 import { retryTime } from "../../db/provider-gate";
-import type { TaskBilling, TaskFailureReason, TaskObservation } from "../../providers/image-job";
+import type {
+	SetEntry,
+	TaskBilling,
+	TaskFailureReason,
+	TaskObservation,
+} from "../../providers/image-job";
 import { retryDelay } from "../queue/submit-gate";
 import { mergeBilling } from "./settlement";
 import { isActive, storedBilling } from "./summary";
@@ -79,7 +84,7 @@ export function statusUpdate(
 	let billing = storedBilling(job);
 	let expiresAt = job.expires_at;
 	let resultUrl: string | null = null;
-	let resultUrls: readonly [string, string] | undefined;
+	let resultSet: readonly SetEntry[] | undefined;
 	let saveHold: SaveHold | null = null;
 
 	if (observation.kind === "paused") note = observation.reason;
@@ -109,12 +114,12 @@ export function statusUpdate(
 			if (state === "completed") {
 				const expired = expiresAt !== null && expiresAt <= now;
 				resultUrl = expired ? null : observation.resultUrl;
-				resultUrls = expired ? undefined : observation.resultUrls;
+				resultSet = expired ? undefined : observation.resultSet;
 				const unsupported =
 					observation.unsupportedVideoResult ||
 					observation.multipleImageResult ||
 					observation.unsupportedImageSet;
-				if (!resultUrl && !resultUrls)
+				if (!resultUrl && !resultSet)
 					note = observation.unsupportedVideoResult
 						? "unsupported-video-result"
 						: observation.multipleImageResult
@@ -123,8 +128,7 @@ export function statusUpdate(
 								? "unsupported-image-set"
 								: "result-unavailable";
 				// A link-less first completion shows its final state at once; the worker clears an expired one.
-				if (!resultUrl && !resultUrls && !expired)
-					saveHold = unsupported ? "unsupported" : "failed";
+				if (!resultUrl && !resultSet && !expired) saveHold = unsupported ? "unsupported" : "failed";
 			}
 		} else {
 			note = "unknown-status";
@@ -154,6 +158,6 @@ export function statusUpdate(
 			saveHold,
 		},
 		resultUrl,
-		...(resultUrls && { resultUrls }),
+		...(resultSet && { resultSet }),
 	};
 }

@@ -1,5 +1,4 @@
 import { sql } from "drizzle-orm";
-import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
@@ -23,6 +22,7 @@ import { cycleAt, nextCheckAt } from "../../db/status-cycle";
 import type { CheckFetch } from "../../providers/connection-check";
 import {
 	type ReviewedImageRequest,
+	type SetEntry,
 	statusTimeoutMs,
 	type TaskObservation,
 } from "../../providers/image-job";
@@ -31,17 +31,20 @@ import { createPoyoVideo } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
 import { createToapisVideo } from "../../providers/toapis/video";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
-import { contractReader } from "../queue/contract";
+import { contractReader, contractSetSave } from "../queue/contract";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
 import { batchHistory } from "./batch-history";
 import { retryEvidence, statusUpdate } from "./observation";
+import { savedSets } from "./set-summary";
 import { type GalleryState, isActive, summarizeJob } from "./summary";
 
 export type { JobSummary } from "./summary";
 
-export type ResultDelivery = VideoDelivery | { urls: readonly [string, string] };
+/** A set's delivered entries by position (multi-output image sets spec). */
+export type SetDelivery = { set: readonly SetEntry[] };
+export type ResultDelivery = VideoDelivery | SetDelivery;
 
 /** What a status read for automatic Save found (D9). `failed` ends in Download failed. */
 export type SaveRead =
@@ -244,14 +247,22 @@ export function createJobTracking(
 			contract === "held" ||
 			(toapisVideo &&
 				(business === null || (contract === "shipped" && model !== seedanceOperation.key.model)));
+		// Only a Poyo.ai set reads its result by position in S1.
+		const setSave =
+			!held && media === "image" && reserved.provider === "poyo"
+				? contractSetSave(reserved.contract)
+				: null;
 		const videoRead =
 			!held && toapisVideo && business !== null
 				? await video.status(key, business, reserved.task_id, model)
 				: null;
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
-			: isKlingSet(reserved)
-				? await poyo.status(key, reserved.task_id ?? "", klingSetSave.kind)
+			: setSave
+				? await poyo.status(key, reserved.task_id ?? "", {
+						kind: setSave.kind,
+						count: setSave.count,
+					})
 				: (videoRead ??
 					(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
 						key,
@@ -266,7 +277,7 @@ export function createJobTracking(
 		const limitedUntil = limited
 			? finished + Math.min(limitedBackoffMs, interval * 2 ** limitedCount[reserved.provider])
 			: 0;
-		const { update, resultUrl, resultUrls } = statusUpdate(
+		const { update, resultUrl, resultSet } = statusUpdate(
 			reserved,
 			observation,
 			finished,
@@ -295,8 +306,8 @@ export function createJobTracking(
 			return null;
 		}
 		const { job: saved, armed, pending, resumed } = recorded;
-		const delivery = resultUrls
-			? { urls: resultUrls }
+		const delivery = resultSet
+			? { set: resultSet }
 			: resultUrl
 				? { url: resultUrl, fallback: videoRead?.fallback ?? null }
 				: null;
@@ -419,6 +430,7 @@ export function createJobTracking(
 			).map((row) => [row.job_id, row.state]),
 		);
 		const slots = Map.groupBy(slotRows, (slot) => slot.job_id);
+		const sets = await savedSets(installation);
 		return rows.map((job) =>
 			summarizeJob(
 				job,
@@ -426,6 +438,7 @@ export function createJobTracking(
 				now(),
 				gallery.get(job.id) ?? null,
 				slots.get(job.id)?.map(({ position, outcome }) => ({ position, outcome })),
+				sets.get(job.id),
 			),
 		);
 	}

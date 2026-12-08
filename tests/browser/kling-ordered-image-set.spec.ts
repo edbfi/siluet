@@ -1,7 +1,7 @@
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
-import { insertSet } from "../../src/lib/server/db/gallery-set";
+import { writeRevision } from "../../src/lib/server/db/gallery-set";
 import { openRuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
 import {
 	panelDelivery,
@@ -14,7 +14,7 @@ import {
 	seriesTask,
 } from "../../src/lib/server/providers/poyo/kling-set.fixture";
 import { memberName } from "../../src/lib/server/services/gallery/image-set";
-import { klingSetSave, setPositions } from "../../src/lib/shared/gallery/kling-image-set";
+import { klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -87,22 +87,23 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 		await expect(page.getByRole("list", { name: "Saved media" }).getByRole("listitem")).toHaveCount(
 			1,
 		);
-		await page.getByRole("link", { name: /Image series/ }).click();
-		await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Panel 1", "Panel 2"]);
-		await expect(page.getByRole("img", { name: "Saved panel 1" })).toHaveJSProperty(
+		await expect(page.getByText("2 images", { exact: true })).toBeVisible();
+		await page.getByRole("link", { name: /Image set/ }).click();
+		const positions = page.getByRole("list", { name: "Images in this set" });
+		await expect(positions.getByRole("listitem")).toHaveText(["Image 1", "Image 2"]);
+		// Only the selected member loads.
+		await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Image 1"]);
+		await expect(page.getByRole("img", { name: "Saved image 1" })).toHaveJSProperty(
 			"naturalWidth",
 			2048,
 		);
-		await expect(page.getByRole("img", { name: "Saved panel 2" })).toHaveJSProperty(
-			"naturalHeight",
-			2048,
-		);
+		await expect(page.getByRole("img", { name: "Saved image 2" })).toHaveCount(0);
 		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 			360,
 		);
 		await page.getByRole("link", { name: "Remove from Gallery" }).click();
 		await expect(
-			page.getByText("This deletes both panels from this device.", { exact: false }),
+			page.getByText("This deletes all 2 saved images from this device.", { exact: false }),
 		).toBeVisible();
 		await page.getByRole("link", { name: "Cancel" }).click();
 		const media = `${origin}${path}/media`;
@@ -117,14 +118,17 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 			expect(response.headers()["cache-control"]).toBe("private, no-store");
 			expect(response.headers()["x-siluet-length"]).toBe(String(panel.length));
 			expect(response.headers()["content-type"]).toBe("image/png");
-			expect(response.headers()["content-disposition"]).toMatch(
-				new RegExp(`panel-${position}\\.png`),
-			);
+			expect(response.headers()["content-disposition"]).toMatch(new RegExp(`-${position}\\.png`));
 			expect(await response.body()).toEqual(panel);
+			await positions.getByRole("link", { name: `Image ${position}` }).click();
+			await expect(page.getByRole("img", { name: `Saved image ${position}` })).toHaveJSProperty(
+				"naturalHeight",
+				2048,
+			);
 			const downloaded = page.waitForEvent("download");
-			await page.getByRole("link", { name: `Download panel ${position}` }).click();
+			await page.getByRole("link", { name: `Download image ${position}` }).click();
 			const file = await downloaded;
-			expect(file.suggestedFilename()).toMatch(new RegExp(`panel-${position}\\.png`));
+			expect(file.suggestedFilename()).toMatch(new RegExp(`-${position}\\.png`));
 			const savedPath = await file.path();
 			expect(Buffer.from(await Bun.file(savedPath).arrayBuffer())).toEqual(panel);
 		}
@@ -134,22 +138,27 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 			(name) => name.startsWith("gallery-set-") && name.endsWith("-2"),
 		);
 		if (!file) throw new Error("Missing saved second panel.");
+		await positions.getByRole("link", { name: "Image 1" }).click();
+		await expect(page.getByRole("img", { name: "Saved image 1" })).toHaveJSProperty(
+			"naturalWidth",
+			2048,
+		);
 		await writeFile(join(directory, file), Buffer.alloc(panels[1].length));
-		// The panel 1 preview still holds a blob, but a download must check the complete manifest.
+		// The image 1 preview still holds a blob, but a download lstat-checks every verified member.
 		const staleDownloads: string[] = [];
 		page.on("download", (download) => staleDownloads.push(download.suggestedFilename()));
 		const checked = page.waitForResponse((response) => response.url() === `${media}/1?download=1`, {
 			timeout: 5000,
 		});
-		await page.getByRole("link", { name: "Download panel 1" }).click();
+		await page.getByRole("link", { name: "Download image 1" }).click();
 		expect((await checked).status()).toBe(404);
-		await expect(page.getByText("The saved image series file is unavailable.")).toBeVisible();
-		await expect(page.getByRole("link", { name: /Download panel/ })).toHaveCount(0);
+		await expect(page.getByText("The saved image set file is unavailable.")).toBeVisible();
+		await expect(page.getByRole("link", { name: /Download image/ })).toHaveCount(0);
 		expect(staleDownloads).toEqual([]);
 		for (const route of [`${media}/1`, media, `${media}/2`])
 			expect((await ownerRequest(page).get(route)).status()).toBe(404);
 		await page.reload();
-		await expect(page.getByText("The saved image series file is unavailable.")).toBeVisible();
+		await expect(page.getByText("The saved image set file is unavailable.")).toBeVisible();
 		expect(provider.requests).toHaveLength(traffic);
 	} finally {
 		await studio?.stop();
@@ -159,7 +168,7 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 	}
 });
 
-test("a late panel refusal leaves the next series open and downloadable", async ({ page }) => {
+test("a late member refusal leaves the next set open and downloadable", async ({ page }) => {
 	const directory = await createOwnerDirectory();
 	const first = crypto.randomUUID();
 	const next = crypto.randomUUID();
@@ -172,19 +181,31 @@ test("a late panel refusal leaves the next series open and downloadable", async 
 			for (const job of [first, next]) {
 				const attempt = crypto.randomUUID();
 				const members = await Promise.all(
-					setPositions.map(async (position) => {
+					[1, 2].map(async (position) => {
 						const bytes = panels[position - 1];
 						await writeFile(join(directory, memberName(job, attempt, position)), bytes);
 						return {
-							...klingSetSave,
 							position,
+							state: "saved" as const,
+							writingAttempt: attempt,
+							mime: "image/png" as const,
+							width: 2048,
+							height: 2048,
 							size: bytes.length,
 							digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
 						};
 					}),
 				);
 				await installation.use((db) =>
-					db.transaction((tx) => insertSet(tx, job, attempt, members[0], members[1])),
+					db.transaction((tx) =>
+						writeRevision(tx, job, {
+							setAttempt: attempt,
+							requested: klingSetSave.count,
+							delivered: 2,
+							profile: klingSetSave.profile,
+							members,
+						}),
+					),
 				);
 			}
 		} finally {
@@ -203,7 +224,7 @@ test("a late panel refusal leaves the next series open and downloadable", async 
 				await route.fulfill({ status: 404 });
 			},
 		);
-		const panel = page.getByRole("link", { name: "Download panel 1" });
+		const panel = page.getByRole("link", { name: "Download image 1" });
 		await panel.click();
 		await received.promise;
 		// Follow a same-route link so SvelteKit keeps the detail page mounted.
@@ -215,7 +236,7 @@ test("a late panel refusal leaves the next series open and downloadable", async 
 			link.remove();
 		}, `/gallery/${next}`);
 		await expect(
-			page.getByRole("heading", { name: `Image series ${next.slice(0, 8)}` }),
+			page.getByRole("heading", { name: `Image set ${next.slice(0, 8)}` }),
 		).toBeVisible();
 		const reply = page.waitForResponse((response) => response.url().endsWith(path));
 		release.resolve();

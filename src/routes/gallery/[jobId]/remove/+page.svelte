@@ -7,7 +7,7 @@ import type { PageProps } from "./$types";
 
 let { data, form }: PageProps = $props();
 const kind = $derived(
-	data.image.members ? "Image series" : data.image.mime === "video/mp4" ? "Video" : "Image",
+	data.image.members ? "Image set" : data.image.mime === "video/mp4" ? "Video" : "Image",
 );
 </script>
 
@@ -21,12 +21,18 @@ const kind = $derived(
 	<p>
 		This deletes
 		{data.image.members
-			? "both panels"
+			? `all ${data.image.set?.saved ?? data.image.members.length} saved images`
 			: data.image.mime === "video/mp4"
 				? "the video"
 				: "the image"}
 		from this device. You can still find the job in Jobs.
 	</p>
+	{#if data.image.members && data.linksExpired}
+		<p role="note">
+			The provider's links for this set have expired. After removal, Download again cannot recover
+			it.
+		</p>
+	{/if}
 	{#if form?.message}
 		<p role="alert">{form.message}</p>
 	{/if}

@@ -5,7 +5,14 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	depends("studio:jobs");
 	// Listing Gallery first records any missing file, so the jobs show it.
 	await locals.studio.gallery.list();
-	return { ...(await locals.studio.jobs.history()), now: Date.now() };
+	const history = await locals.studio.jobs.history();
+	// "Saving k of N" for each set whose try is running.
+	const saving: Record<string, { saved: number; requested: number }> = {};
+	for (const job of history.jobs) {
+		const progress = locals.studio.autoSave.progress(job.id);
+		if (progress) saving[job.id] = progress;
+	}
+	return { ...history, saving, now: Date.now() };
 };
 
 async function jobId({ request }: RequestEvent) {
@@ -30,5 +37,12 @@ export const actions = {
 		// Retry download and Download again arm the job; the worker downloads in the background.
 		if (await event.locals.studio.autoSave.retry(id)) return { id, message: "Download requested." };
 		return fail(409, { id, message: "This result cannot be downloaded again now." });
+	},
+	missing: async (event) => {
+		const id = await jobId(event);
+		// Reads the recorded task again and fetches only the unavailable positions; never a POST.
+		if (await event.locals.studio.autoSave.retryMissing(id))
+			return { id, message: "Retrying the missing images." };
+		return fail(409, { id, message: "The missing images cannot be retried now." });
 	},
 } satisfies Actions;

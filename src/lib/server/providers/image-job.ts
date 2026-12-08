@@ -30,6 +30,12 @@ export type TaskBilling =
 	| { status: "settled" | "refunded"; credits: string | null; usd: string | null }
 	| { status: "unknown" | "conflicting" | "pending" };
 
+/**
+ * One delivered position of an ordered set: its link (null when it fails the URL policy), a
+ * provider-reported failure, or null for a position the provider skipped.
+ */
+export type SetEntry = { url: string | null } | { failed: true } | null;
+
 export type TaskObservation = { retryAfter: string | null; queryAfter?: number } & (
 	| {
 			kind: "observed";
@@ -39,7 +45,8 @@ export type TaskObservation = { retryAfter: string | null; queryAfter?: number }
 			settlementPending?: boolean;
 			billing: TaskBilling | null;
 			resultUrl: string | null;
-			resultUrls?: readonly [string, string];
+			/** A set's delivered entries in position order; later positions were not delivered. */
+			resultSet?: readonly SetEntry[];
 			unsupportedImageSet?: true;
 			unsupportedVideoResult?: true;
 			/** A completed image task returned more than one image: held, never saved. */

@@ -72,6 +72,8 @@ export type ImageJob = {
 	/** The claimed attempt's token: the fence for its outcome and its scratch name. */
 	save_attempt: string | null;
 	save_tries: number;
+	/** A set that saved no member: its counts and each position's outcome (JSON). */
+	save_outcome: string | null;
 	created_at: number;
 	/** The image window's end, the first status-check span's (G13e); NULL ends automatic reads. */
 	poll_deadline: number | null;

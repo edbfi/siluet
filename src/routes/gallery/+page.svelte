@@ -1,5 +1,6 @@
 <script lang="ts">
 import {
+	badge,
 	caption,
 	card,
 	grid,
@@ -12,6 +13,7 @@ import PrivateDownload from "#lib/components/gallery/PrivateDownload.svelte";
 import SavedImageDetails from "#lib/components/gallery/SavedImageDetails.svelte";
 import { privateSource, readCap } from "#lib/components/media/private-media.ts";
 import { mediaFileName } from "#lib/shared/gallery/file-name.ts";
+import { setBadge } from "#lib/shared/gallery/image-set.ts";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
@@ -47,9 +49,12 @@ const unavailable = $state<Record<string, boolean>>({});
 						</div>
 						<div class={caption}>
 							<strong
-								>{image.members ? "Image series" : image.mime === "video/mp4" ? "Video" : "Image"}
+								>{image.members ? "Image set" : image.mime === "video/mp4" ? "Video" : "Image"}
 								{image.jobId.slice(0, 8)}</strong
 							>
+							{#if image.set}
+								<span class={badge}>{setBadge(image.set)}</span>
+							{/if}
 							<SavedImageDetails {...image} />
 						</div>
 					</a>

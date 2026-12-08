@@ -1,0 +1,405 @@
+// Automatic Save of an ordered set: member outcomes, retention between tries, expiry and the
+// URL policy (multi-output image sets spec, "Member outcomes", "Expiry", "Between tries").
+import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { readdir, rm } from "node:fs/promises";
+import { sql } from "drizzle-orm";
+import sharp from "sharp";
+import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { orderedSetSave } from "../../../shared/gallery/image-set";
+import { klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { namedProfile } from "../../../shared/gallery/limits";
+import { imageJobStore } from "../../db/image-job-store";
+import { providerStore } from "../../db/provider-store";
+import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
+import { saveIntentStore } from "../../db/save-intent";
+import type { SetEntry } from "../../providers/image-job";
+import type { SaveRead } from "../jobs/tracking";
+import { imageJobContract } from "../queue/contract";
+import { createAutoSave } from "./auto-save";
+import { direct, downloadImage, type Transport } from "./download";
+import { createGallery } from "./gallery";
+import { createSetSave, retentionLimit } from "./set-save";
+import { createSlots } from "./slots";
+import { galleryStorage } from "./storage";
+import { DamagedGalleryImage, verifyImage } from "./verify-image";
+
+const start = 1_800_000_000_000;
+const link = (name: string) => `https://cdn.example.net/${name}.png`;
+let time: number;
+let directory: string;
+let install: RuntimeInstallation;
+let pngs: Buffer<ArrayBuffer>[];
+let damaged: Buffer<ArrayBuffer>;
+let saves: ReturnType<typeof createAutoSave>;
+let reads: string[];
+let transfers: string[];
+let deliveries: Map<string, SetEntry[]>;
+let failing: Set<string>;
+
+beforeAll(async () => {
+	const png = (background: string) =>
+		sharp({ create: { width: 32, height: 24, channels: 3, background } })
+			.png()
+			.toBuffer();
+	pngs = [await png("#101010"), await png("#808080"), await png("#f0f0f0")];
+	damaged = Buffer.from("decoder warns on this file");
+});
+
+function autoSave(retentionBytes?: number) {
+	return createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id): Promise<SaveRead> => {
+			reads.push(id);
+			const set = deliveries.get(id);
+			return set ? { kind: "delivered", delivery: { set } } : { kind: "failed" };
+		},
+		transferImage: async (url) => {
+			transfers.push(url);
+			if (failing.has(url)) throw new Error("Fixture CDN reset");
+			if (url.endsWith("damaged.png")) return damaged;
+			return pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)];
+		},
+		verify: async (bytes, profile) => {
+			if (bytes === damaged) throw new DamagedGalleryImage();
+			return verifyImage(bytes, profile);
+		},
+		...(retentionBytes !== undefined && { retentionBytes }),
+	});
+}
+
+beforeEach(async () => {
+	time = start;
+	reads = [];
+	transfers = [];
+	deliveries = new Map();
+	failing = new Set();
+	directory = await createOwnerDirectory();
+	install = await openRuntimeInstallation(directory);
+	await providerStore(install).save("poyo", "fixture-key", 0, true, 0);
+	saves = autoSave();
+});
+afterEach(async () => {
+	await saves.close();
+	await install.close();
+	await rm(directory, { recursive: true, force: true });
+});
+
+/** A completed two-member Kling series, due to save. */
+async function series(id: string, set: SetEntry[], expiresAt: number | null = null) {
+	deliveries.set(id, set);
+	const contract = imageJobContract(klingSetKey, null, undefined);
+	await install.use((db) =>
+		db.run(sql`INSERT INTO image_job
+			(id,binding,provider,revision,quote,state,model,operation,created_at,save_due,contract,
+				task_id,submission_recorded_at,expires_at)
+			VALUES (${id},'binding','poyo',1,'{}','completed',${klingSetKey.model},${klingSetKey.operation},
+				${time},${time},${contract},'task',${time},${expiresAt})`),
+	);
+}
+async function run() {
+	saves.start();
+	saves.recheck();
+	await saves.idle();
+}
+const job = (id: string) => imageJobStore(install).get(id);
+const staged = async () =>
+	(await readdir(directory)).filter(
+		(name) => name.startsWith("gallery-set-") && name.endsWith(".part"),
+	);
+const members = async (id: string) => (await createGallery(install).get(id))?.members;
+
+test("a link that fails the URL policy is unavailable without a request, beside a saved member", async () => {
+	await series("policy", [{ url: link("0") }, { url: null }]);
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await members("policy")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "link" },
+	]);
+});
+
+test("a redirect to a blocked host retries, then becomes unavailable after the last try", async () => {
+	await saves.close();
+	const requests: string[] = [];
+	const transport: Transport = {
+		resolve: async () => "93.184.216.34",
+		request: async (target) => {
+			requests.push(target.pathname);
+			if (target.pathname === "/0.png")
+				return new Response(new Uint8Array(pngs[0]), { headers: { "content-type": "image/png" } });
+			return new Response(null, { status: 302, headers: { location: "https://10.0.0.1/x.png" } });
+		},
+	};
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		transport,
+		transferImage: downloadImage,
+	});
+	await series("redirect", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await job("redirect")).toMatchObject({ save_tries: 1 });
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		await run();
+	}
+	expect(requests).toEqual(["/0.png", "/1.png", "/1.png", "/1.png"]);
+	expect(await members("redirect")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "transfer" },
+	]);
+	// A link that fails the policy before its first request is never fetched.
+	await series("blocked", [{ url: "https://127.0.0.1/0.png" }, { url: link("0") }]);
+	await run();
+	expect(requests).toEqual(["/0.png", "/1.png", "/1.png", "/1.png", "/0.png"]);
+	expect(await members("blocked")).toMatchObject([
+		{ position: 1, state: "unavailable", reason: "link" },
+		{ position: 2, state: "saved" },
+	]);
+});
+
+test("expires_at passing mid-set saves the verified member and makes the rest unavailable with no request", async () => {
+	await series("mid", [{ url: link("0") }, { url: link("1") }], start + 1_000);
+	// The first transfer takes the clock past expiry.
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		transferImage: async (url) => {
+			transfers.push(url);
+			time += 2_000;
+			return pngs[0];
+		},
+	});
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await members("mid")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "expired" },
+	]);
+});
+
+test("expiry during D9's backoff publishes the verified member with no request or read", async () => {
+	failing.add(link("1"));
+	await series("backoff", [{ url: link("0") }, { url: link("1") }], start + 60_000);
+	await run();
+	expect(await job("backoff")).toMatchObject({ save_tries: 1 });
+	expect(await staged()).toHaveLength(1);
+	time += 60_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(reads).toEqual(["backoff"]);
+	expect(await members("backoff")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "expired" },
+	]);
+	expect(await staged()).toEqual([]);
+	expect(await job("backoff")).toMatchObject({ save_due: null, save_attempt: null });
+});
+
+test("expiry before any verified member expires the intent as before", async () => {
+	failing.add(link("0"));
+	failing.add(link("1"));
+	await series("none", [{ url: link("0") }, { url: link("1") }], start + 60_000);
+	await run();
+	time += 60_000;
+	await run();
+	expect(await createGallery(install).get("none")).toBeNull();
+	expect(await job("none")).toMatchObject({ save_due: null, save_hold: null });
+});
+
+test("a refused position, then a transient failure, then expiry during backoff keep the refusal unfetched", async () => {
+	const id = "three";
+	const three = orderedSetSave(3, ["image/png"], "standard");
+	await series(id, []);
+	const sets = createSetSave({
+		storage: galleryStorage(install),
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => {
+			transfers.push(url);
+			if (failing.has(url)) throw new Error("Fixture CDN reset");
+			return url.endsWith("damaged.png") ? damaged : pngs[1];
+		},
+		verify: async (bytes, profile) => {
+			if (bytes === damaged) throw new DamagedGalleryImage();
+			return verifyImage(bytes, profile);
+		},
+		signal: new AbortController().signal,
+	});
+	const delivery = { set: [{ url: link("damaged") }, { url: link("1") }, { url: link("2") }] };
+	failing.add(link("2"));
+	const claim = async () => {
+		const token = crypto.randomUUID();
+		await install.use((db) => db.run(sql`UPDATE image_job SET save_attempt=NULL WHERE id=${id}`));
+		expect(await saveIntentStore(install).claim(id, token, time)).toBeDefined();
+		return token;
+	};
+	expect(await sets.run(id, await claim(), three, delivery, false, () => false)).toEqual({
+		kind: "retry",
+	});
+	expect(await sets.run(id, await claim(), three, delivery, false, () => false)).toEqual({
+		kind: "retry",
+	});
+	expect(transfers).toEqual([link("damaged"), link("1"), link("2"), link("2")]);
+	expect(await sets.expire(id, await claim())).toEqual({ kind: "published", publication: "saved" });
+	expect(transfers).toHaveLength(4);
+	expect(await members(id)).toMatchObject([
+		{ position: 1, state: "refused", reason: "decode" },
+		{ position: 2, state: "saved" },
+		{ position: 3, state: "unavailable", reason: "expired" },
+	]);
+	expect(await createGallery(install).get(id)).toMatchObject({
+		set: { requested: 3, delivered: 3, saved: 1 },
+	});
+	await sets.close();
+});
+
+test("a Kling job whose stored contract is not the series is held unsupported before any transfer", async () => {
+	await series("three", [{ url: link("0") }, { url: link("1") }]);
+	const contract = JSON.parse(imageJobContract(klingSetKey, null, undefined));
+	contract.save = orderedSetSave(3, ["image/png"], "standard");
+	await install.use((db) =>
+		db.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id='three'`),
+	);
+	await run();
+	expect(await job("three")).toMatchObject({ save_hold: "unsupported" });
+	expect(transfers).toEqual([]);
+});
+
+test("a series with a refused first panel and a transient second keeps the refusal through expiry", async () => {
+	failing.add(link("1"));
+	await series("keep", [{ url: link("damaged") }, { url: link("1") }], start + 100_000);
+	await run();
+	time += 30_000;
+	failing.delete(link("1"));
+	await run();
+	expect(transfers).toEqual([link("damaged"), link("1"), link("1")]);
+	expect(await members("keep")).toMatchObject([
+		{ position: 1, state: "refused", reason: "decode" },
+		{ position: 2, state: "saved" },
+	]);
+});
+
+test("Remove during the wait unlinks retained members, and the next pass drops them", async () => {
+	failing.add(link("1"));
+	await series("removed", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await staged()).toHaveLength(1);
+	expect(saves.retainedBytes()).toBe(pngs[0].length);
+	await createGallery(install).remove("removed");
+	await run();
+	expect(await staged()).toEqual([]);
+	expect(saves.retainedBytes()).toBe(0);
+	// The runtime's Remove also drops them at once.
+	await series("discarded", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await staged()).toHaveLength(1);
+	await saves.discard("discarded");
+	expect(await staged()).toEqual([]);
+});
+
+test("with three sets in backoff, retention stays within its cap and the next try fetches the rest", async () => {
+	await saves.close();
+	const cap = pngs[0].length + pngs[1].length + pngs[0].length;
+	saves = autoSave(cap);
+	failing.add(link("2"));
+	const set = [{ url: link("0") }, { url: link("1") }];
+	// Each series' second link fails, so each try verifies only panel 1.
+	for (const id of ["a", "b", "c", "d"]) await series(id, [set[0], { url: `${link("2")}?${id}` }]);
+	for (const id of ["a", "b", "c", "d"]) failing.add(`${link("2")}?${id}`);
+	await run();
+	expect(saves.retainedBytes()).toBeLessThanOrEqual(cap);
+	expect(await staged()).toHaveLength(3);
+	for (const id of ["a", "b", "c", "d"]) failing.delete(`${link("2")}?${id}`);
+	transfers = [];
+	time += 30_000;
+	await run();
+	// Three sets re-checked their retained panel 1; the fourth fetched it again.
+	expect(transfers.filter((url) => url === link("0"))).toHaveLength(1);
+	for (const id of ["a", "b", "c", "d"])
+		expect(await members(id)).toMatchObject([
+			{ position: 1, state: "saved" },
+			{ position: 2, state: "saved" },
+		]);
+	expect(await staged()).toEqual([]);
+});
+
+test("a crash leaves retained members to startup, and the next try fetches every position", async () => {
+	failing.add(link("1"));
+	await series("crash", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await staged()).toHaveLength(1);
+	// No clean shutdown: reopen storage and run startup reconciliation.
+	await install.close();
+	install = await openRuntimeInstallation(directory);
+	await createGallery(install).recover();
+	expect(await staged()).toEqual([]);
+	saves = autoSave();
+	failing.delete(link("1"));
+	transfers = [];
+	time += 30_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1")]);
+	expect(await members("crash")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+});
+
+test("a clean shutdown unlinks retained members", async () => {
+	failing.add(link("1"));
+	await series("shutdown", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	expect(await staged()).toHaveLength(1);
+	await saves.close();
+	expect(await staged()).toEqual([]);
+});
+
+test("a retained member that changed is unlinked and fetched again", async () => {
+	failing.add(link("1"));
+	await series("changed", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	const [part] = await staged();
+	await Bun.write(`${directory}/${part}`, Buffer.alloc(pngs[0].length));
+	failing.delete(link("1"));
+	time += 30_000;
+	await run();
+	expect(transfers).toEqual([link("0"), link("1"), link("0"), link("1")]);
+	expect(await members("changed")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "saved" },
+	]);
+});
+
+test("the Save disk budget stages N × the profile limit per set and retains at most 1,200 MiB", () => {
+	const MiB = 1024 * 1024;
+	expect(15 * namedProfile("standard").bytes).toBe(1_200 * MiB);
+	expect(10 * namedProfile("8k").bytes).toBe(2_570 * MiB);
+	expect(retentionLimit).toBe(1_200 * MiB);
+	// Two concurrent 8K sets staging plus every set waiting between tries.
+	expect(2 * 10 * namedProfile("8k").bytes + retentionLimit).toBe(6_340 * MiB);
+});
+
+test("after Poyo.ai's 3-day window, Remove warns and Retry missing positions is refused", async () => {
+	failing.add(link("1"));
+	await series("window", [{ url: link("0") }, { url: link("1") }]);
+	await run();
+	for (const delay of [30_000, 120_000]) {
+		time += delay;
+		await run();
+	}
+	expect(await members("window")).toMatchObject([
+		{ position: 1, state: "saved" },
+		{ position: 2, state: "unavailable", reason: "transfer" },
+	]);
+	expect(await saves.linksExpired("window")).toBe(false);
+	time = start + 3 * 86_400_000;
+	expect(await saves.linksExpired("window")).toBe(true);
+	expect(await saves.retryMissing("window")).toBe(false);
+	await run();
+	expect(reads).toEqual(["window"]);
+});

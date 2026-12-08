@@ -1,5 +1,10 @@
 import { fail, redirect } from "@sveltejs/kit";
-import type { Actions } from "./$types";
+import type { Actions, PageServerLoad } from "./$types";
+
+export const load: PageServerLoad = async ({ locals, params }) => ({
+	// Once a set's links expire, Download again cannot bring it back.
+	linksExpired: await locals.studio.autoSave.linksExpired(params.jobId),
+});
 
 export const actions = {
 	default: async ({ locals, request, params }) => {
