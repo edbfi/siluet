@@ -110,7 +110,8 @@ jobs:
             decide true true "Failed closed: the merge commit's diff could not be listed."
           # The PR's own commits must skip too: the ruleset accepts an out-of-date head, so this
           # run's ci-ok can stand for a later merge commit. They are the diff from the head's one
-          # merge base with the base.
+          # merge base with the base, plus every path any of those commits touched, so a change
+          # reverted later in the PR still counts.
           [ "$(git rev-parse --is-shallow-repository)" = false ] || decide true true "Failed closed: the history is shallow."
           base="$(git merge-base --all "$first" "$head")" || base=
           case "$base" in
@@ -118,7 +119,8 @@ jobs:
             *$'\n'*) decide true true "Failed closed: the PR's head has more than one merge base with $DEFAULT_BRANCH." ;;
           esac
           own="$RUNNER_TEMP/changes-own"
-          git diff -z --name-only --no-renames "$base" "$head" > "$own" ||
+          { git diff -z --name-only --no-renames "$base" "$head" &&
+            git log -z --format= --name-only --no-renames --diff-merges=first-parent "$base..$head"; } > "$own" ||
             decide true true "Failed closed: the PR's own diff could not be listed."
           errors="$RUNNER_TEMP/changes-errors"
           verdict="$(jq -nr --rawfile merge "$names" --rawfile own "$own" \
