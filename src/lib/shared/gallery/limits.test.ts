@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 import pageReviews from "../../../../scripts/media-catalog/sources/page-reviews.json";
-import { galleryStatement, largeGalleryStatement } from "../image-studio/derived-review";
+import {
+	galleryStatement,
+	largeGalleryStatement,
+	seriesTypeStatement,
+} from "../image-studio/derived-review";
 import {
 	type GalleryProfile,
 	galleryImageLimits,
@@ -27,6 +31,11 @@ test("on the 8K profile, Review states PNG's and JPEG's and WebP's limits in who
 	expect(Math.floor(largeProfile.pixels / 1_000_000)).toBe(20);
 	expect(largeGalleryStatement).toBe(
 		"Gallery saves PNG images up to 67 megapixels and JPEG and WebP images up to 20 megapixels. A completed billable image over its limit stays with the provider.",
+	);
+	// The Kling series saves PNG only (`kling-4-0-image.md:58`), so its one statement names PNG's
+	// limit alone.
+	expect(seriesTypeStatement).toBe(
+		"PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to 67 megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.",
 	);
 });
 
@@ -105,18 +114,19 @@ test("each profile's deadline keeps the floor of 32 MiB in 30 s for its bytes", 
 	expect(largeProfile.headersMs).toBe(30_000);
 });
 
-test("only Poyo.ai kling-4.0-image's two operations take the 8K profile", () => {
+test("only Poyo.ai kling-4.0-image's three operations take the 8K profile, the series included (S9)", () => {
+	const operations = ["text-to-image", "reference-image-edit", "sequential-image-set"] as const;
 	expect(largeImageKeys).toEqual([
 		{ provider: "poyo", model: "kling-4.0-image", operation: "text-to-image" },
 		{ provider: "poyo", model: "kling-4.0-image", operation: "reference-image-edit" },
+		{ provider: "poyo", model: "kling-4.0-image", operation: "sequential-image-set" },
 	]);
-	for (const operation of ["text-to-image", "reference-image-edit"])
+	for (const operation of operations)
 		expect(galleryProfile("poyo", "kling-4.0-image", operation)).toBe(largeProfile);
 	for (const [provider, model, operation] of [
 		["poyo", "seedream-5.5", "text-to-image"],
 		["poyo", "seedream-5.5", null],
 		["poyo", "kling-4.0-image", null],
-		["poyo", "kling-4.0-image", "sequential-image-set"],
 		["poyo", "kling-4.0-long-image", "text-to-image"],
 		["toapis", "kling-4.0-image", "text-to-image"],
 		["toapis", "kling-image-4.0", "text-to-image"],

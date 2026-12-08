@@ -519,8 +519,14 @@ describe("the Poyo.ai price basis", () => {
 			"gpt-image-2.6-sunburst text-to-image",
 			"ideogram-v4.6-edit reference-image-edit",
 		]);
+		// The Kling series starts at 8K (G16), but its published rate covers 2K without references
+		// only, so its start quotes unknown (multi-output image sets spec, S9).
+		const series = "kling-4.0-image:sequential-image-set";
 		for (const row of bound.filter((row) => status(row) !== "maximum"))
-			expect([row.rateKey, status(row)]).toEqual([row.rateKey, "known"]);
+			expect([row.rateKey, status(row)]).toEqual([
+				row.rateKey,
+				row.rateKey === series ? "unknown" : "known",
+			]);
 		// The rest stay unknown with a named disposition (unpriced.ts). The bundle at 30fb3ca
 		// carries G8's frame rates and G8b's reference rates, so no other row waits for a publish.
 		const unquoted = derived

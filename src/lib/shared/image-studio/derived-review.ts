@@ -85,10 +85,14 @@ const formatStatement = (profile: StatedPixels) =>
 	`Gallery saves PNG images up to ${megapixels(profile.pngPixels)} megapixels and JPEG and WebP images up to ${megapixels(profile.pixels)} megapixels. A completed billable image over its limit stays with the provider.`;
 /** The 8K profile's statement, on Poyo.ai `kling-4.0-image`'s rows only (G13b). */
 export const largeGalleryStatement = formatStatement(largeStatedPixels);
+/**
+ * The Kling series' one expected-type statement: it saves PNG only (`kling-4-0-image.md:58`: "Images
+ * are returned in `files` as PNG"), so it names PNG's limit on the 8K profile alone (S9).
+ */
+export const seriesTypeStatement = `PNG. Poyo.ai returns each panel as PNG, and Gallery saves only PNG panels, each up to ${megapixels(largeStatedPixels.pngPixels)} megapixels. Any other type stays in Jobs, and a completed billable panel over the limit stays with the provider.`;
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: ReviewedRow) => {
-	if (isKlingSet(row.key))
-		return "Poyo.ai returns two ordered 2K PNG panels at 2048 × 2048. Gallery saves them together, within 20 megapixels, 80 MiB and 16,384 pixels per edge per image.";
+	if (isKlingSet(row.key)) return seriesTypeStatement;
 	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
@@ -116,13 +120,14 @@ export function referenceLimitSentence(
 		return `${name} does not document how many references this model accepts. Siluet sends ${min}–${max}.`;
 	if (documentedMax > max)
 		return `${name} documents up to ${documentedMax} references for this model. Siluet sends at most ${max} until more are qualified.`;
+	if (min === 0) return `This model takes up to ${max} references, or none.`;
 	return min === max
 		? `This model takes exactly ${min} reference${min === 1 ? "" : "s"}.`
 		: `This model takes ${min}–${max} references.`;
 }
 
 /** Limits from the model page also apply to linked references. */
-function referenceFileStatements(file: NonNullable<QueueReferences["file"]>) {
+function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, provider: string) {
 	const { maxBytes, minSide, maxSide, maxPixels, maxAspect } = file;
 	const number = (value: number) => value.toLocaleString("en-US");
 	const limits: string[] = [];
@@ -136,7 +141,7 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>) {
 		limits.push(`a long-to-short side ratio up to ${number(maxAspect)}:1`);
 	return limits.length
 		? [
-				`ToAPIs reference limits are ${new Intl.ListFormat("en-US").format(limits)}.`,
+				`${provider} reference limits are ${new Intl.ListFormat("en-US").format(limits)}.`,
 				"Siluet checks prepared local files. Check linked images against these limits before queuing.",
 			]
 		: undefined;
@@ -233,10 +238,16 @@ export function derivedWording(
 	);
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
-	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
+	const series = isKlingSet(row.key);
+	// The series rate is published for 2K without references only (S9).
+	if (series)
+		priceNotes.push(
+			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
+		);
 	const images = setLines(row, options, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
-	if (images && row.price?.count)
+	// The series' rate covers one tier only, so Review states its note beside a known quote.
+	if (images && row.price?.count && !series)
 		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
@@ -266,8 +277,10 @@ export function derivedWording(
 		!row.fields.some((field) => field.wire === "resolution" && field.values?.includes("8K"))
 			? "8K is unavailable because ToAPIs does not document its output dimensions. "
 			: "";
-	const fileLimits =
-		toapis && row.references?.file ? referenceFileStatements(row.references.file) : undefined;
+	// ToAPIs pages and the Kling series' (`kling-4-0-image.md:41`) bound each reference file.
+	const fileLimits = row.references?.file
+		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
+		: undefined;
 	const autoFollowsFirst = toapis && row.fields.some((field) => field.follows === "auto");
 	return {
 		samePath:
@@ -474,9 +487,12 @@ function setLines(
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
-		`${n} independent images, in delivery order. Gallery saves them as one set by position.`,
+		// `kling-4-0-image.md:58`: "An image series is returned in order." Its type is stated once.
+		isKlingSet(row.key)
+			? `A series of ${n} panels, in order. Gallery saves them as one set by position.`
+			: `${n} independent images, in delivery order. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider),
-		`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
+		`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded
 			? `${provider} may deliver fewer than ${n} images, and refunds each image it does not deliver.`
 			: imageCountFor(row.key)?.refund === "partial"

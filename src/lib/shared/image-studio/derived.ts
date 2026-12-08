@@ -162,7 +162,9 @@ function referencesOf(row: ComposerRow, value: unknown, extra: unknown): Checked
 			: `Add ${range.min}–${range.max} source images.`
 		: range.min === range.max
 			? `Add ${range.min} reference ${range.min === 1 ? "image" : "images"}.`
-			: `Add ${range.min}–${range.max} reference images.`;
+			: range.min === 0
+				? `Add at most ${range.max} reference images.`
+				: `Add ${range.min}–${range.max} reference images.`;
 	if (!Array.isArray(value) || value.length < range.min || value.length > range.max)
 		return { ok: false, errors: { references: count } };
 	const second = extra === undefined ? [] : extra;
@@ -257,9 +259,15 @@ function fieldError(field: QueueField, value: unknown) {
 
 /** Validates a draft for one queue row, in the browser and on the server alike. */
 export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedValidation {
-	const keys = row.references ? [...draftKeys, "references"] : draftKeys;
+	// A row whose references may be left out (the Kling series, S9) takes a draft without them.
+	const unreferenced = row.references?.min === 0;
+	const keys = row.references && !unreferenced ? [...draftKeys, "references"] : draftKeys;
 	// Only a row with a second-role input takes guides, and a draft there may leave them out.
-	const allowed = row.guides ? [...keys, "guides"] : keys;
+	const allowed = [
+		...keys,
+		...(unreferenced ? ["references"] : []),
+		...(row.guides ? ["guides"] : []),
+	];
 	if (
 		!plain(value) ||
 		keys.some((key) => !Object.hasOwn(value, key)) ||
@@ -270,13 +278,13 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
-	// A draft from before Images on an Images key omits `n`, which then meant one image; it reviews
-	// again as Images 1 (multi-output image sets spec, S1b). An explicit count is checked as typed.
+	// A missing `n` on an Images key reviews at the admission's minimum: one image, or the series'
+	// two panels (multi-output image sets spec, S1b, S9). An explicit count is checked as typed.
 	const admission = imageCountFor(row.key);
 	const images = admission && imagesField(row);
 	const options =
 		images && !Object.hasOwn(value.options, images.wire)
-			? { ...value.options, [images.wire]: 1 }
+			? { ...value.options, [images.wire]: admission.min ?? 1 }
 			: value.options;
 	const wires = row.fields.map((field) => field.wire);
 	if (Object.keys(options).some((key) => !wires.includes(key)))
@@ -295,7 +303,7 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		errors.prompt = `Use ${min.toLocaleString("en-US")}–${max.toLocaleString("en-US")} characters for this model.`;
 	let references: DerivedReference[] | undefined;
 	let guides: DerivedReference[] | undefined;
-	if (row.references) {
+	if (row.references && (!unreferenced || Object.hasOwn(value, "references"))) {
 		const checked = referencesOf(row, value.references, value.guides);
 		if (checked.ok) ({ references, guides } = checked);
 		else Object.assign(errors, checked.errors);
@@ -397,7 +405,8 @@ export function buildDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
 				...((draft.prompt || !row.prompt.optional) && { prompt: draft.prompt }),
 				...options,
 				...row.fixed,
-				...(references && { image_urls: references }),
+				// A series without references leaves `image_urls` out: text-to-image mode.
+				...(references?.length && { image_urls: references }),
 				...(guides?.length && { reference_image_urls: guides }),
 				...(count !== null && count !== undefined && { n: count }),
 				// A closed-absent row omits the field after its acknowledgement (spec, D4).

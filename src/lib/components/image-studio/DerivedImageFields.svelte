@@ -110,7 +110,7 @@ const operationNames: Record<ImageQueueOperation, string> = {
 	"text-to-image": "Create image",
 	"reference-image-edit": "Edit with references",
 	"image-background-removal": "Remove background",
-	"sequential-image-set": "Create two-panel series",
+	"sequential-image-set": "Create image series",
 };
 // A value the row's combinations refuse beside the current choices is offered but disabled.
 const refused = $derived(refusedValues(row, draft.options));
@@ -377,7 +377,11 @@ function enter(field: QueueField, text: string) {
 		<legend class={requestLegend}>Reference images</legend>
 		<p class={requestHelp} id={`${id}-reference-help`}>
 			Queue supports
-			{references.min === references.max ? references.max : `${references.min}–${references.max}`}
+			{references.min === references.max
+				? references.max
+				: references.min
+					? `${references.min}–${references.max}`
+					: `up to ${references.max}`}
 			{references.max === 1 ? "reference" : "references in order"}: public image URLs or
 			{isBriaWebpKey(row.key)
 				? "local JPEG, PNG or still WebP files (WebP up to 10 MB)"
@@ -409,7 +413,7 @@ function enter(field: QueueField, text: string) {
 {/if}
 <ImagePrompt
 	bind:prompt={draft.prompt}
-	operation={references ? "edit" : "generate"}
+	operation={references && (references.min || sources.length) ? "edit" : "generate"}
 	error={errors.prompt}
 	{hint}
 />

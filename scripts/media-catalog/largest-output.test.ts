@@ -35,7 +35,7 @@ const videoOperations = [
 const isImage = (row: { key: { operation: string } }) =>
 	!videoOperations.includes(row.key.operation);
 
-/** The 42 image rows whose start G16 moves: each moved field, from and to (plan §1). */
+/** The 43 image rows (42, and the Kling series from S9) whose start G16 moves: each moved field, from and to (plan §1). */
 const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-klein text-to-image": { resolution: ["1K", "4K"] },
 	"flux-3-klein-edit reference-image-edit": { resolution: ["1K", "4K"] },
@@ -56,6 +56,8 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"ideogram-v4.5 text-to-image": { size: ["1:1 HD", "2048x2048"] },
 	"kling-4.0-image text-to-image": { resolution: ["2K", "8K"], size: ["auto", "1:1"] },
 	"kling-4.0-image reference-image-edit": { resolution: ["2K", "8K"], size: ["auto", "1:1"] },
+	// S9 gives the series the same resolution and size, so G16 starts it at 8K 1:1 too.
+	"kling-4.0-image sequential-image-set": { resolution: ["2K", "8K"], size: ["auto", "1:1"] },
 	"kling-o1-image-edit reference-image-edit": { resolution: ["1K", "2K"] },
 	"kling-o3-image text-to-image": { resolution: ["1K", "4K"] },
 	"kling-o3-image-edit reference-image-edit": { resolution: ["1K", "4K"] },
@@ -83,7 +85,6 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 
 /** The 20 image rows G16 leaves, with the reason (plan §1). */
 const unchangedImage: Record<string, string> = {
-	"kling-4.0-image sequential-image-set": "one fixed tier, at 2K square",
 	"bria-rmbg-3.0 image-background-removal": "no tier",
 	"flux-dev text-to-image": "no tier",
 	"flux-dev reference-image-edit": "no tier",
@@ -204,10 +205,10 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 42 listed image rows change, each as listed; the 21 others keep their start", () => {
+	test("exactly the 43 listed image rows change, each as listed; the 20 others keep their start", () => {
 		expect(image).toHaveLength(63);
-		expect(Object.keys(changedImage)).toHaveLength(42);
-		expect(Object.keys(unchangedImage)).toHaveLength(21);
+		expect(Object.keys(changedImage)).toHaveLength(43);
+		expect(Object.keys(unchangedImage)).toHaveLength(20);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);
@@ -274,7 +275,7 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 		expect(pickerRows(rows).length).toBeGreaterThan(0);
 	});
 
-	test("Kling 4.0's two rows carry the verified map on resolution, and no other row carries one", () => {
+	test("Kling 4.0's three rows carry the verified map on resolution, and no other row carries one", () => {
 		const shipped = queueRows as unknown as {
 			key: { model: string; operation: string };
 			fields: (QueueField & { verified?: unknown })[];
@@ -285,14 +286,13 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 		expect(mapped).toEqual([
 			["kling-4.0-image text-to-image", "resolution", { "8K": { size: ["1:1"] } }],
 			["kling-4.0-image reference-image-edit", "resolution", { "8K": { size: ["1:1"] } }],
+			["kling-4.0-image sequential-image-set", "resolution", { "8K": { size: ["1:1"] } }],
 		]);
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { fields: object[] }[];
 		};
 		expect(server.rows.some((row) => row.fields.some((item) => "verified" in item))).toBe(false);
-		for (const row of shipped.filter(
-			(row) => row.key.model === "kling-4.0-image" && row.key.operation !== "sequential-image-set",
-		)) {
+		for (const row of shipped.filter((row) => row.key.model === "kling-4.0-image")) {
 			// The ranking and the shipped row read the same map: the default is a cell it accepts,
 			// and 8K at auto is not one.
 			expect(verifiedCell(row, preselects(row.fields))).toBe(true);
@@ -305,9 +305,7 @@ describe("G16 T3: image rows start on their largest verifiable tier", () => {
 			string,
 			string
 		>;
-		for (const row of image.filter(
-			(row) => row.key.model === "kling-4.0-image" && row.key.operation !== "sequential-image-set",
-		)) {
+		for (const row of image.filter((row) => row.key.model === "kling-4.0-image")) {
 			const shipped = shippedRow(row);
 			expect(shipped.fields.find((item) => item.wire === "resolution")?.verified).toBeDefined();
 			expect(row.fields.some((item) => "verified" in item)).toBe(false);

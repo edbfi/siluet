@@ -398,6 +398,8 @@ test("the tag-blocking count matches the ledger", () => {
 			]),
 			["kling-4.0-image", "text-to-image", "resolution", '"4K"', "unknown", 11],
 			["kling-4.0-image", "reference-image-edit", "resolution", '"4K"', "unknown", 11],
+			// S9: the series offers 4K too.
+			["kling-4.0-image", "sequential-image-set", "resolution", '"4K"', "unknown", 11],
 		].sort(byJson),
 	);
 });
@@ -448,6 +450,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G11c: Mini's image-and-audio key holds its prompt limit, adaptive ratio and Auto durations (+3).
 	// Vendor frame bounds lift eleven text keys' 20 frame items off question 11 (−20), and hold
 	// Runway's four text ratios Runway does not size (+4).
+	// S9: the Kling series offers 4K and 8K beyond 1:1, each on question 11 (+2).
 	expect(uncovered(result.items).withoutPath).toBe(
 		144 +
 			12 +
@@ -483,7 +486,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			3 -
 			20 +
 			4 +
-			5, // G11a admission review: three prompt limits, 2.5 flash's Auto duration and adaptive ratio.
+			5 + // G11a admission review: three prompt limits, 2.5 flash's Auto duration and adaptive ratio.
+			2, // S9: the Kling series offers 4K and 8K beyond 1:1, each on question 11.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -565,7 +569,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
 			3 - // G11a admission review: sora-2-vvip's three keys are provider unsupported.
 			3 + // It covers three text keys,
-			1, // and lists 2.5 flash's tools.
+			1 - // and lists 2.5 flash's tools.
+			4, // S9: the Kling series offers its count tail, resolution, size and references.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -620,7 +625,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
 			3 - // G11a admission review: sora-2-vvip's three keys are provider unsupported.
 			3 + // It covers three text keys
-			8, // and lists eight of their options.
+			8 - // and lists eight of their options.
+			2, // S9: the Kling series leaves four pending items and puts two on question 11.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -658,14 +664,25 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			],
 			["G6", '"2K"', "contract-covered", "offered in full", undefined],
 		]);
+	// S9 extends G13b to the series, which the representative verifies.
+	const series = "P3 · multi-output and image sets";
 	expect(kling("sequential-image-set")).toEqual([
+		[series, '"8K" with size "1:1"', "verified", "documented at this size", undefined],
 		[
-			"P3 · multi-output and image sets",
-			'"2K", "4K", "8K"',
-			"pending",
-			'composer omits "4K", "8K"',
+			series,
+			'"8K" with size "auto", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"',
+			"unknown",
+			"8K: output size documented only at 1:1; Review states Gallery's limit",
 			undefined,
 		],
+		[
+			series,
+			'"4K"',
+			"unknown",
+			"4K: output size not documented; Review states Gallery's limit",
+			undefined,
+		],
+		[series, '"2K"', "verified", "offered in full", undefined],
 	]);
 	const klein = result.items.filter(
 		(item) => item.model.startsWith("flux-3-klein") && item.option === "resolution",
@@ -1690,7 +1707,7 @@ test("a count passes through its option's gap and its row's pending reasons firs
 		["2–4", "contract-covered", undefined],
 	]);
 	// S3: Kling 4.0's text and edit offer 1–9 in full; the reviewed rule leaves 10 to the series,
-	// whose own count stays with its family until S9.
+	// which S9 offers from 2 to 10 in full.
 	for (const operation of ["text-to-image", "reference-image-edit"]) {
 		expect([operation, itemsOf("kling-4.0-image", "n", operation)]).toEqual([
 			operation,
@@ -1698,10 +1715,10 @@ test("a count passes through its option's gap and its row's pending reasons firs
 		]);
 		expect(reasons("kling-4.0-image", operation)).toEqual(["offered in full"]);
 	}
-	expect(reasons("kling-4.0-image", "sequential-image-set")).toEqual([
-		"two ordered PNGs verified at 2K square",
-		"P3 · multi-output and image sets",
+	expect(itemsOf("kling-4.0-image", "n", "sequential-image-set")).toEqual([
+		["2–10", "verified", undefined],
 	]);
+	expect(reasons("kling-4.0-image", "sequential-image-set")).toEqual(["offered in full"]);
 	for (const model of ["ideogram-v4.5-edit", "ideogram-v4.6-edit"])
 		for (const reason of reasons(model))
 			expect(reason).toStartWith(
@@ -2058,7 +2075,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 529, and without each G6b registration its class returns", () => {
+test("the measured figure, 528, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2094,11 +2111,13 @@ test("the measured figure, 529, and without each G6b registration its class retu
 	// It covers three text keys (pending −3) and lists 2.5 flash's tools (pending +1), MOV and last
 	// frame (envelope +2), Auto duration and adaptive ratio, and each row's prompt limit
 	// (without a path +5).
+	// S9 completes the Kling series: its count tail, resolution, size and references leave
+	// pending (−4), and its 4K and 8K beyond 1:1 are question 11 (without a path +2).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1265,
+		pending: 1261,
 		envelope: 46,
-		withoutPath: 633,
-		total: 1944,
+		withoutPath: 635,
+		total: 1942,
 	});
 	// Of 669 keys, 223 can queue, ten are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2117,8 +2136,9 @@ test("the measured figure, 529, and without each G6b registration its class retu
 	// ratio undocumented.
 	// The G11a admission review records sora-2-vvip's three keys as provider unsupported (A −3),
 	// and admits 2.5 flash (A −1, C +1, D +1) and both Ext rows (A −2): 533 → 529, net −4.
-	expect(result.tagBlocking).toBe(529);
-	expect(result.blocking).toEqual({ A: 390, B: 13, "B-local": 6, C: 60, D: 60, E: 0 });
+	// S9 completes the Kling series' composer (C −1): 528.
+	expect(result.tagBlocking).toBe(528);
+	expect(result.blocking).toEqual({ A: 390, B: 13, "B-local": 6, C: 59, D: 60, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2179,12 +2199,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
 	// (pending −8). The G11a admission review moves sora-2-vvip's three keys (pending −3) and
 	// admits three text keys (pending −2, envelope +2, without a path +5).
+	// S9's Kling series leaves four pending items and puts two on question 11.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 46,
-		pending: 1269,
-		withoutPath: 633,
-		total: 1948,
+		pending: 1265,
+		withoutPath: 635,
+		total: 1946,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2627,8 +2648,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 	});
 
 	test("A: a Blocking operation is one item, and its options add none", () => {
-		// The Kling series can queue one cell, so its remaining options count once under C.
-		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual(["C"]);
+		// The Kling series queues its whole composer (S9); only elements, a family class, remain.
+		expect(kindsOf("kling-4.0-image", "sequential-image-set")).toEqual([]);
 		// Every operation that cannot queue is A, provider-unsupported or a listed gap.
 		const blocked = result.items.filter(
 			(item) =>
@@ -3107,10 +3128,12 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The G11a admission review adds 22 option items on its three text keys: three verified on
 	// seedance-2-ext, 11 contract-covered, three pending (MOV, the last frame and tools) and five
 	// unknown.
+	// S9's Kling series verifies its count, resolution and size and offers its references: one
+	// item more, three more verified, four fewer pending and two more unknown (4K, 8K beyond 1:1).
 	expect(report).toContain(
-		"2432 (Poyo.ai 1864, ToAPIs 568); verified 113, contract-covered 815, pending 971, unsupported 0, unknown 533.",
+		"2433 (Poyo.ai 1865, ToAPIs 568); verified 116, contract-covered 815, pending 967, unsupported 0, unknown 535.",
 	);
-	expect(result.tagBlocking).toBe(529);
+	expect(result.tagBlocking).toBe(528);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3215,20 +3238,32 @@ test("G11c qualifies Mini reference counts and keeps other IDs and local files o
 	).toBe(true);
 });
 
-test("Kling verifies the two-panel cell and still counts reference series, larger sets, and other sizes", () => {
+test("the Kling series verifies 2–10 panels at every size and tier with references, and leaves elements to their family (S9)", () => {
 	const items = result.items.filter(
 		({ provider, model, operation }) =>
 			provider === "poyo" && model === "kling-4.0-image" && operation === "sequential-image-set",
 	);
 	expect(items.filter(({ option }) => option === "n")).toMatchObject([
-		{ values: "2", state: "verified", reason: "two ordered PNGs verified at 2K square" },
-		{ values: "3–10", state: "pending" },
+		{ values: "2–10", state: "verified", reason: "offered in full" },
 	]);
+	expect(
+		items
+			.filter(({ option }) => option === "resolution" || option === "size")
+			.map(({ option, values, state }) => [option, values, state]),
+	).toEqual([
+		["resolution", '"8K" with size "1:1"', "verified"],
+		[
+			"resolution",
+			'"8K" with size "auto", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"',
+			"unknown",
+		],
+		["resolution", '"4K"', "unknown"],
+		["resolution", '"2K"', "verified"],
+		["size", '"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "3:2", "2:3", "21:9"', "verified"],
+	]);
+	// The references are offered whole, so no item names them.
+	expect(items.some(({ option }) => option === "image_urls")).toBe(false);
 	expect(items.filter(({ state }) => state === "pending").map(({ option }) => option)).toEqual([
-		"n",
-		"resolution",
-		"size",
-		"image_urls",
 		"kling_elements",
 	]);
 });
@@ -3297,7 +3332,7 @@ describe("G11a admission review", () => {
 		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
 		);
-		expect(result.tagBlocking).toBe(529);
+		expect(result.tagBlocking).toBe(528); // 529 on its own, and S9 −1
 	});
 
 	test("a count note bound to a stale status guide leaves its keys in A", () => {

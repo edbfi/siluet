@@ -14,7 +14,8 @@ import {
 	seriesTask,
 } from "../../src/lib/server/providers/poyo/kling-set.fixture";
 import { memberName } from "../../src/lib/server/services/gallery/image-set";
-import { klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
+import { klingPairSave } from "../../src/lib/server/services/queue/contract";
+import { seriesTypeStatement } from "../../src/lib/shared/image-studio/derived-review";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -23,7 +24,7 @@ import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-test("Kling saves an ordered 2K PNG pair and serves both originals privately after restart", async ({
+test("Kling saves an ordered 2K PNG pair of a series and serves both originals privately after restart", async ({
 	page,
 }) => {
 	test.setTimeout(75_000);
@@ -57,11 +58,42 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 		await page.setViewportSize({ width: 360, height: 760 });
 		await page.getByLabel("Model", { exact: true }).selectOption("poyo:kling-4.0-image");
 		await page.getByLabel("Operation", { exact: true }).selectOption("sequential-image-set");
+		// Before any prompt the draft does not validate, and Review still names the series and its
+		// one PNG statement.
+		const operationFact = page
+			.getByRole("term")
+			.filter({ hasText: /^Operation$/ })
+			.locator("xpath=following-sibling::dd[1]");
+		await expect(operationFact).toHaveText("Image series");
+		const draftExpected = page.locator("[data-studio-expected-type]");
+		await expect(draftExpected.getByText(seriesTypeStatement, { exact: true })).toHaveCount(1);
+		await expect(draftExpected).not.toContainText("JPEG");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(seriesPrompt);
+		// A new series starts at 8K 1:1 and two panels (S9); the published rate covers 2K.
+		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("8K");
+		await expect(page.getByRole("spinbutton", { name: "Images", exact: true })).toHaveValue("2");
+		await page.getByLabel("Resolution", { exact: true }).selectOption("2K");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
 		await page.getByRole("button", { name: "Review request" }).click();
-		await expect(page.getByText(/two ordered 2K PNG panels at 2048 × 2048/)).toBeVisible();
+		await expect(page.locator("[data-studio-images]")).toHaveText([
+			"A series of 2 panels, in order. Gallery saves them as one set by position.",
+			"Expected size of each image: 2048 × 2048.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 514 MiB for the set: 2 × 257 MiB. Save may retry a failed download.",
+			"Poyo.ai may deliver fewer than 2 images. A refund for an image it does not deliver is not documented.",
+		]);
+		// One expected-type statement: PNG only, with no provider's choice and no JPEG or WebP.
+		const expected = page.locator("[data-studio-expected-type]");
+		await expect(expected.locator("p").first()).toHaveText(seriesTypeStatement);
+		await expect(expected).not.toContainText("provider's choice");
+		await expect(expected).not.toContainText("Save records");
+		await expect(expected).not.toContainText("JPEG");
+		await expect(expected.getByText(seriesTypeStatement, { exact: true })).toHaveCount(1);
 		await expect(page.getByText("Estimated 26 Poyo.ai credits per request")).toBeVisible();
 		await expect(page.getByText("Estimated $0.13 USD for both panels.")).toBeVisible();
+		// The delivery note goes with a known quote only.
+		await expect(page.getByText("The estimate assumes both panels are delivered.")).toBeVisible();
+		// A prompt-only series sends no link, so Review states no link requirement.
+		await expect(page.getByText(/Keep any image links reachable/)).toHaveCount(0);
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
 		await expect(queue).toBeDisabled();
 		await page.getByLabel(d4Acknowledgement("both"), { exact: true }).check();
@@ -202,9 +234,9 @@ test("a late member refusal leaves the next set open and downloadable", async ({
 					db.transaction((tx) =>
 						writeRevision(tx, job, {
 							setAttempt: attempt,
-							requested: klingSetSave.count,
+							requested: klingPairSave.count,
 							delivered: 2,
-							profile: klingSetSave.profile,
+							profile: klingPairSave.profile,
 							members,
 						}),
 					),

@@ -975,7 +975,8 @@ export const documentedTiers: readonly DocumentedTier[] = [
 		"reference-image-edit",
 		"d9cc07c5812aa2771d9804ef771e0608172db1a5acfcf77ca2883bfe5320ce57",
 	),
-	...(["text-to-image", "reference-image-edit"] as const).map(
+	// The series takes the same resolution field and 8K statement (multi-output image sets S9).
+	...(["text-to-image", "reference-image-edit", "sequential-image-set"] as const).map(
 		(operation): DocumentedTier => ({
 			model: "kling-4.0-image",
 			operation,
@@ -1115,6 +1116,16 @@ export const reviewedOverrides: readonly ReviewedOverride[] = [
 		excludes: [true],
 		quote: "When true, generate a coherent image series",
 	})),
+	// The series itself always sends true: false generates independent images, which text and
+	// edit cover.
+	{
+		model: "kling-4.0-image",
+		operation: "sequential-image-set",
+		field: "enable_sequential",
+		schemaSha256: "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c",
+		excludes: [false],
+		quote: "When false, generate n independent images.",
+	},
 	{
 		model: "h3-max",
 		operation: "text-to-video",

@@ -102,7 +102,7 @@ test("GPT Image 1.5 Images: one image quotes 2 credits, four need unknown-price 
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 1024 × 1536.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
 		await expect(

@@ -245,7 +245,7 @@ describe.each(wanRows.map((each) => [each.label, each] as const))("%s", (_label,
 		expect(unused.wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 1024 × 1024, the default Poyo.ai documents when no size is sent.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);
 		expect(unused.wording.priceNotes).toBeUndefined();

@@ -222,6 +222,41 @@ test("two concurrent 8K sets download their members serially within the two-save
 	expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB.saves67);
 }, 60_000);
 
+// D9's combined scenario (multi-output image sets spec, "Concurrency and bounds"), at full size:
+// three Kling series of three members fail their last member once and wait in backoff, retaining
+// verified members within the 1,200 MiB cap (two of them keep two 257 MiB members each, 1,028 MiB;
+// the third gets none, as the cap requires); then two series of ten 257 MiB 8K members run at once.
+// Once both hold nine members, the waiting set that kept the most finalizes on expiry with no
+// request and no transfer slot, and each series' tenth member waits until it has published, so
+// the finalization overlaps both series mid-attempt. Every staged member file is sampled every 5 ms
+// and at each member's transfer and verification. Staging that much disk fits the test's time: on
+// Linux x64 the run took 29 s and peaked at 5,654 MiB staged (18 series members beside 1,028 MiB
+// retained) and 1,221 MiB resident; without the gate, 6,168 MiB (both series whole beside 1,028
+// MiB). It has no recorded CI figures of its own, so memory is gated by the two-save ceiling
+// (`saves67`), as `sets` is.
+test("D9's combined scenario: two ten-member 8K series, three in backoff and one finalizing on expiry stay within the memory ceiling and the 6,340 MiB disk budget", async () => {
+	const { result } = await measure("backoff", "8k", [bounds.files.png67.path]);
+	// The two series saved, the expiring set published what it kept, and two still wait.
+	expect(result.outcomes).toEqual(["saved", "saved", "saved", "waiting", "waiting"]);
+	expect(result.concurrency).toEqual({ transfers: 2, verifications: 1, memberTransfers: 1 });
+	const { disk } = result;
+	expect(disk.budgetMiB).toBe(6340);
+	// Retention admitted members in position order within its cap: 4 × 257 MiB fit, a fifth does not.
+	expect(Object.values(disk.retainedMiB).sort()).toEqual([0, 514, 514]);
+	expect(disk.peakRetainedMiB).toBeLessThanOrEqual(1200);
+	// The links lapsed with 18 series members staged beside the 1,028 MiB retained, and the expiring
+	// set published while both series still held nine each.
+	expect(disk.lapsedAtMiB).toBe(18 * 257 + 1028);
+	expect(disk.runningAtExpiryMiB).toBe(18 * 257);
+	expect(disk.peakRunningMiB).toBeGreaterThanOrEqual(18 * 257);
+	expect(disk.peakRunningMiB).toBeLessThanOrEqual(2 * 2570);
+	expect(disk.peakStagedMiB).toBeLessThanOrEqual(disk.budgetMiB);
+	// The expiring set published its two retained members with zero further requests.
+	expect(disk.expiryRequests).toBe(0);
+	expect(disk.expiredSaved).toBe(2);
+	expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB.saves67);
+}, 120_000);
+
 test("four Gallery reads of a 257 MiB 8K file hold two buffers within the ceiling", async () => {
 	const { png67 } = bounds.files;
 	const { result } = await measure("reads", "8k", [png67.path]);

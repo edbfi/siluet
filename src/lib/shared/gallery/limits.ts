@@ -103,6 +103,8 @@ export const largeProfile: GalleryProfile = {
 export const largeImageKeys = [
 	{ provider: "poyo", model: "kling-4.0-image", operation: "text-to-image" },
 	{ provider: "poyo", model: "kling-4.0-image", operation: "reference-image-edit" },
+	// The series, at every tier (multi-output image sets spec, S9).
+	{ provider: "poyo", model: "kling-4.0-image", operation: "sequential-image-set" },
 ] as const;
 
 /** Whether a job saves on the 8K profile; a job without an operation does not. */

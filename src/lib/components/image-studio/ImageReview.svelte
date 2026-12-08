@@ -1,7 +1,7 @@
 <script lang="ts">
 import { Tabs } from "@ark-ui/svelte/tabs";
 import { onDestroy, tick } from "svelte";
-import { klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
+import { isKlingSet, klingCreditsPerUsd } from "#lib/shared/gallery/kling-image-set.ts";
 import {
 	type DerivedDraft,
 	referenceFileByteLimit,
@@ -153,6 +153,10 @@ const maxAttempts = $derived(maximumReviewAttempts(batch));
 const selectedProvider = $derived(review?.pricing.provider ?? provider);
 const providerName = $derived(selectedProvider && providerNames[selectedProvider]);
 const isEdit = $derived((review?.pricing.operation ?? operation) === "edit");
+// The Kling series saves PNG only, so its bound Gallery line is its one expected-type statement.
+// The derived row names the series before the draft validates and sets an entry.
+const seriesKey = $derived(entry?.key ?? catalogRow?.key);
+const pngSeries = $derived(!!seriesKey && isKlingSet(seriesKey));
 type FileReference = { kind: "url"; url: string } | { kind: "file"; stage: StageDescriptor };
 type QueueInput = {
 	operationKey: ReleasedImageOperation["key"] | QueueKey;
@@ -244,11 +248,17 @@ const unavailable = $derived.by(() => {
 			// A file that cannot be staged, in either role, never reaches the URL-only route.
 			slots.some((reference) => reference.kind !== "url"))
 	) {
+		const offline = "Other formats stay available for offline Review.";
+		// Optional references: Queue requires none, so it states what it takes.
+		if (!referenceRange.min)
+			return referenceRange.max === 1
+				? `Queue takes one optional reference, a public image URL or a local JPEG or PNG file. ${offline}`
+				: `Queue takes up to ${referenceRange.max} references, each a public image URL or a local JPEG or PNG file. ${offline}`;
 		const range =
 			referenceRange.min === referenceRange.max
 				? `${referenceRange.max}`
 				: `${referenceRange.min}–${referenceRange.max}`;
-		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. Other formats stay available for offline Review.`;
+		return `Queue requires ${range} public image ${referenceRange.max === 1 ? "URL or local JPEG or PNG file" : "URLs or local JPEG and PNG files"}. ${offline}`;
 	}
 	return null;
 });
@@ -334,7 +344,8 @@ const wording = $derived(bound && (current?.wording ?? bound));
 const disclosure = $derived.by(() => {
 	if (wording) {
 		// A derived edit shows its signed upload instructions for files and link requirements for URLs.
-		const edit = current?.editDisclosure ?? wording.edit?.disclosure ?? [];
+		// A series without references sends no link, so it shows neither.
+		const edit = current?.editDisclosure ?? (isEdit ? wording.edit?.disclosure : undefined) ?? [];
 		const lines = [...wording.d4, ...edit];
 		return lines.length ? lines : undefined;
 	}
@@ -906,7 +917,9 @@ $effect(() => {
 				{/if}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Operation</dt>
-					<dd class={styles.detail}>{isEdit ? "Reference-guided image edit" : "Text to image"}</dd>
+					<dd class={styles.detail}>
+						{pngSeries ? "Image series" : isEdit ? "Reference-guided image edit" : "Text to image"}
+					</dd>
 				</div>
 				<div class={styles.fact}>
 					<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>
@@ -964,17 +977,21 @@ $effect(() => {
 				<div class={styles.fact}>
 					<dt class={styles.term}>Expected type</dt>
 					<dd class={styles.detail} data-studio-expected-type>
-						{#if review?.expected}
-							<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
-						{:else if review}
-							<p>The provider's choice. This model has no output format option.</p>
+						{#if pngSeries && wording}
+							<p data-studio-gallery>{wording.gallery}</p>
 						{:else}
-							<p>Complete the request to see the expected type.</p>
+							{#if review?.expected}
+								<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
+							{:else if review}
+								<p>The provider's choice. This model has no output format option.</p>
+							{:else}
+								<p>Complete the request to see the expected type.</p>
+							{/if}
+							<p class={styles.note}>
+								Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type
+								stays in Jobs.
+							</p>
 						{/if}
-						<p class={styles.note}>
-							Save records the type Gallery verifies: PNG, JPEG or still WebP. Any other type stays
-							in Jobs.
-						</p>
 						{#if wording}
 							{#each wording.defaults ?? [] as line (line)}
 								<p class={styles.note} data-studio-default>{line}</p>
@@ -982,7 +999,9 @@ $effect(() => {
 							{#each wording.images ?? [] as line (line)}
 								<p class={styles.note} data-studio-images>{line}</p>
 							{/each}
-							<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
+							{#if !pngSeries}
+								<p class={styles.note} data-studio-gallery>{wording.gallery}</p>
+							{/if}
 						{/if}
 					</dd>
 				</div>
@@ -1013,10 +1032,18 @@ $effect(() => {
 						{/if}
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
-							{#if entry?.key.operation === "sequential-image-set"}
+							{#if pngSeries && "images" in quote}
 								<p>
 									Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
-									both panels.
+									{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
+								</p>
+								<!-- The series' rate covers one tier only, so this note goes with a known quote. -->
+								<p class={styles.note}>
+									The estimate assumes
+									{quote.images?.count === 2
+										? "both panels are"
+										: `all ${quote.images?.count} panels are`}
+									delivered.
 								</p>
 							{/if}
 							{#if quote.unit === "toapis_credit"}

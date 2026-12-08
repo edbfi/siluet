@@ -1,9 +1,12 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { klingSetKey, klingSetSave } from "../../../shared/gallery/kling-image-set";
+import { klingSeriesSave, klingSetKey } from "../../../shared/gallery/kling-image-set";
+import { editDisclosure } from "../../../shared/image-studio/edit-disclosure";
+import { zImageDisclosure } from "../../../shared/image-studio/z-image";
 
 const setPositions = [1, 2] as const;
 
@@ -35,30 +38,54 @@ import type { Transport } from "../gallery/download";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import { acceptedBinding } from "./acknowledgement";
+import { klingPairSave } from "./contract";
 import { derivedRows, parseDerivedRequest } from "./derived";
+import { reviewBinding } from "./review-binding";
+import { reviewSigner } from "./review-signature";
 import { createSubmissionQueue } from "./submission";
 
+// The shipped two-panel 2K square series, the one cell the published series rate prices. The rest
+// of the series (S9) is `kling-series.test.ts`.
 const prompt = "A paper boat leaves a rainy street and reaches a calm lake, in two panels.";
 const input = { prompt, enable_sequential: true, n: 2, resolution: "2K", size: "1:1" };
+const options = { resolution: "2K", size: "1:1", n: 2 };
 const request = {
-	draft: { model: klingSetKey.model, operation: klingSetKey.operation, prompt, options: {} },
+	draft: {
+		model: klingSetKey.model,
+		operation: klingSetKey.operation,
+		prompt,
+		options,
+		references: [],
+	},
 	operationKey: klingSetKey,
 	count: 1,
 	retryLimit: 0,
 	acceptUnknown: false,
 };
 
-test("Review accepts only the pinned series request without extra keys or options", () => {
+test("Review builds the pair's exact body, and refuses elements, other fields and counts", () => {
 	expect(parseDerivedRequest(request)?.request?.body).toEqual({ model: klingSetKey.model, input });
-	for (const options of [
-		{ n: 2 },
-		{ n: 3 },
-		{ size: "16:9" },
-		{ resolution: "8K" },
+	// A draft from before S9 has no references list.
+	const { references: _none, ...legacy } = request.draft;
+	expect(parseDerivedRequest({ ...request, draft: legacy })?.request?.body).toEqual({
+		model: klingSetKey.model,
+		input,
+	});
+	for (const changed of [
+		{ n: 1 },
+		{ n: 11 },
+		{ resolution: "16K" },
+		{ enable_sequential: false },
 		{ enable_safety_checker: false },
 	])
-		expect(parseDerivedRequest({ ...request, draft: { ...request.draft, options } })).toBeNull();
-	for (const key of ["references", "kling_elements", "callback", "output_format"])
+		expect(
+			parseDerivedRequest({
+				...request,
+				draft: { ...request.draft, options: { ...options, ...changed } },
+			}),
+		).toBeNull();
+	for (const key of ["kling_elements", "guides", "callback", "output_format"])
 		expect(parseDerivedRequest({ ...request, draft: { ...request.draft, [key]: [] } })).toBeNull();
 	expect(parseDerivedRequest({ ...request, count: 2 })).toBeNull();
 	expect(parseDerivedRequest({ ...request, retryLimit: 1 })).toBeNull();
@@ -103,9 +130,26 @@ test("a series prices two requested images with the operation rate and its match
 			at,
 		),
 	).toMatchObject({ status: "unknown" });
-	expect(estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n: 3 }, at)).toMatchObject({
-		status: "unknown",
-	});
+	// Per image at 2K: three panels are three times the rate, at any size.
+	expect(
+		estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n: 3, size: "16:9" }, at),
+	).toMatchObject({ status: "known", perRequest: "39", images: { count: 3, each: "13" } });
+	// The series' admission starts at 2: one panel, or none, is no series and has no price.
+	for (const n of [1, 0])
+		expect(estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n }, at)).toMatchObject({
+			status: "unknown",
+		});
+	// The rate covers 2K without references only.
+	for (const changed of [
+		{ resolution: "4K" },
+		{ resolution: "8K" },
+		{ image_urls: ["https://93.184.216.34/a.png"] },
+		{ kling_elements: [] },
+		{ enable_sequential: false },
+	])
+		expect(
+			estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, ...changed }, at),
+		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 	expect(
 		estimateDerivedPrice({ poyo, poyoBasis }, row, input, at + 365 * 86_400_000),
 	).toMatchObject({ status: "unknown" });
@@ -295,7 +339,7 @@ test("D2 acceptance and replay after restart and catalog removal share the origi
 		poll_deadline: epoch + 300_000,
 	});
 	expect(JSON.parse(accepted?.contract ?? "null")).toMatchObject({
-		save: klingSetSave,
+		save: klingSeriesSave(2),
 		operationKey: klingSetKey,
 	});
 	await refresh(id);
@@ -314,6 +358,47 @@ test("D2 acceptance and replay after restart and catalog removal share the origi
 			opened?.release();
 		}
 	}
+	sentOnce();
+	expect(reads()).toHaveLength(1);
+});
+
+test("a pair claimed before S9 replays after restart and saves on its own contract, with no second POST", async () => {
+	// The pre-S9 pair sent this same body. Its claim signed a draft with `options: {}` and no
+	// `references` key, and stored the pair's standard-profile Save contract.
+	const { id, token } = await queue();
+	const [, terms] = token.split(".");
+	const draft = { model: klingSetKey.model, operation: klingSetKey.operation, prompt, options: {} };
+	const legacy = parseDerivedRequest(
+		{ ...request, draft, token: `${id}.${terms}.${"0".repeat(64)}`, acknowledgeD4: true },
+		"submit",
+	);
+	if (!legacy) throw new Error("A pre-S9 draft must still parse for its replay.");
+	const { derivedSignature, digest } = reviewBinding(
+		await reviewSigner(installation),
+		editDisclosure,
+		zImageDisclosure,
+	);
+	const signed = derivedSignature(id, terms, owner, legacy);
+	const stored = JSON.parse((await dbJob(id))?.contract ?? "null");
+	await installation.use((db) =>
+		db.run(sql`UPDATE image_job SET binding=${acceptedBinding(digest, signed, false, true)},
+			contract=${JSON.stringify({ ...stored, save: klingPairSave })} WHERE id=${id}`),
+	);
+	await restart();
+	expect(
+		await studio().queue.submit(owner, { ...legacy, token: [id, terms, signed].join(".") }),
+	).toEqual({ jobId: id });
+	await refresh(id);
+	expect(await studio().gallery.get(id)).toMatchObject({
+		set: { requested: 2, delivered: 2, saved: 2 },
+		members: [1, 2].map((position) => ({ position, state: "saved" })),
+	});
+	expect(
+		await installation.use((db) =>
+			db.get(sql`SELECT profile FROM gallery_image WHERE job_id=${id}`),
+		),
+	).toEqual({ profile: "standard" });
+	expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(klingPairSave);
 	sentOnce();
 	expect(reads()).toHaveLength(1);
 });

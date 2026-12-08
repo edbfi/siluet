@@ -154,7 +154,7 @@ test("Images above 1 adds the set's lines: order, each image's size, per-image l
 		expect(wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
 			size,
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 3 images, and refunds each image it does not deliver.",
 		]);
 		expect(wording.priceNotes).toEqual(["The estimate assumes all 3 images are delivered."]);
@@ -219,7 +219,7 @@ test("GPT Images above 1 states the set without an estimate: ratios without pixe
 			preselected === "1:1"
 				? "Expected size of each image: 1:1. Poyo.ai does not document its pixels."
 				: "Expected size of each image: 1024 × 1536.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 		]);
 		// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
@@ -250,7 +250,7 @@ test("Kling 4.0's independent images state each tier's documented example, the 8
 		expect(wording.images).toEqual([
 			"9 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 8192 × 8192.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 2313 MiB for the set: 9 × 257 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 2313 MiB for the set: 9 × 257 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
 		]);
 		expect(wording.gallery).toBe(largeGalleryStatement);
@@ -297,7 +297,7 @@ test("Seedream Images above 1 state the set without an estimate: a tier or ratio
 		expect(wording.images).toEqual([
 			`${max} independent images, in delivery order. Gallery saves them as one set by position.`,
 			`Expected size of each image: ${size}. Poyo.ai does not document its pixels.`,
-			`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${max * 80} MiB for the set: ${max} × 80 MiB. Save may retry a failed download.`,
+			`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${max * 80} MiB for the set: ${max} × 80 MiB. Save may retry a failed download.`,
 			// `seedream-4.md:189–191`: "partially refunded if the final number of generated images is
 			// smaller". Seedream 4.5 and 5.0 Lite say only that credits "are pre-deducted".
 			row.key.model.startsWith("seedream-4.5") || row.key.model.startsWith("seedream-5")
@@ -348,7 +348,7 @@ test("Kling O Images above 1 names each ratio at its tier without pixels, the st
 			size === "auto"
 				? `Expected size of each image: an automatic ratio at the ${resolution} tier. Poyo.ai does not document its ratio or pixels.`
 				: `Expected size of each image: ${size} at the ${resolution} tier. Poyo.ai does not document its pixels.`,
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 720 MiB for the set: 9 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 720 MiB for the set: 9 × 80 MiB. Save may retry a failed download.",
 			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
 		]);
 		// A per-request tier rate never reads `n`: there is no estimate for N to assume anything of.
@@ -380,7 +380,7 @@ test("Wan 2.7 Images above 1 state the default size every request takes, the sta
 			expect(wording.images).toEqual([
 				"4 independent images, in delivery order. Gallery saves them as one set by position.",
 				"Expected size of each image: 1024 × 1024, the default Poyo.ai documents when no size is sent.",
-				"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+				"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 				"Poyo.ai may deliver fewer than 4 images. A refund for an image it does not deliver is not documented.",
 			]);
 			// A fixed per-request rate never reads `n`: there is no estimate for N to assume anything of.
@@ -426,7 +426,7 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 		expect(derivedWording(row, { n: 4, size: "1:1", resolution: "4K" }).images).toEqual([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 4096 × 4096.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 320 MiB for the set: 4 × 80 MiB. Save may retry a failed download.",
 			noRefund(4),
 		]);
 		expect(size(row, { size: "3:2", resolution: "1K" })).toBe(
@@ -452,7 +452,7 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 		expect(wording.images).toEqual([
 			"3 independent images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 16:9 at the 2K tier. Poyo.ai does not document its pixels.",
-			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
+			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
 			noRefund(3),
 		]);
 		expect(wording.priceNotes).toEqual(["The estimate assumes all 3 images are delivered."]);
@@ -463,7 +463,7 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 	expect(derivedWording(text, { n: 8, size: "2048x2048" }).images).toEqual([
 		"8 independent images, in delivery order. Gallery saves them as one set by position.",
 		"Expected size of each image: 2048 × 2048.",
-		"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 640 MiB for the set: 8 × 80 MiB. Save may retry a failed download.",
+		"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 640 MiB for the set: 8 × 80 MiB. Save may retry a failed download.",
 		noRefund(8),
 	]);
 	expect(size(text, { size: "1:1 HD" })).toBe(

@@ -1516,7 +1516,7 @@ describe("listed sizes and the Gallery envelope", () => {
 						(offeredDomain(candidate, item, operation).values ?? []).includes("8K"),
 						`${candidate.model} ${operation} ${item.field}`,
 					).toBe(candidate.model === "kling-4.0-image" && item.field === "resolution");
-		// Of the queued keys, only Kling's text-to-image and edit offer it; its image set is P3.
+		// Of the queued keys, only Kling's text-to-image, edit and series offer it (S9).
 		const eightK = (
 			queueRows as unknown as {
 				key: { model: string; operation: string };
@@ -1528,6 +1528,7 @@ describe("listed sizes and the Gallery envelope", () => {
 		expect(eightK).toEqual([
 			["kling-4.0-image", "text-to-image"],
 			["kling-4.0-image", "reference-image-edit"],
+			["kling-4.0-image", "sequential-image-set"],
 		]);
 		// Each text-to-image row and the edit row beside it.
 		for (const [model, field] of [
@@ -1551,6 +1552,7 @@ describe("listed sizes and the Gallery envelope", () => {
 			["flux-3-klein-edit", "reference-image-edit"],
 			["kling-4.0-image", "text-to-image"],
 			["kling-4.0-image", "reference-image-edit"],
+			["kling-4.0-image", "sequential-image-set"],
 		]);
 		for (const tier of documentedTiers) {
 			const kling = tier.model === "kling-4.0-image";
@@ -2304,7 +2306,8 @@ describe("the shared engine pieces G6 lands", () => {
 		const kling = row("kling-4.0-image");
 		expect(narrowedDomain(kling, sequential, "text-to-image").values).toEqual([false]);
 		expect(narrowedDomain(kling, sequential, "reference-image-edit").values).toEqual([false]);
-		expect(narrowedDomain(kling, sequential, "sequential-image-set").values).toEqual([false, true]);
+		// The series always sends true (S9).
+		expect(narrowedDomain(kling, sequential, "sequential-image-set").values).toEqual([true]);
 	});
 	test("Kling 4.0's n = 10 belongs to the series: text and edit narrow to 1–9", () => {
 		const count = option("kling-4.0-image", "n");
