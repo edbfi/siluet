@@ -202,6 +202,26 @@ test.each([
 	60_000,
 );
 
+// Multi-output image sets, S3: an 8K set downloads its members one at a time in one transfer slot
+// and collects each member's buffer before the next fetch, so two concurrent sets of 257 MiB
+// members stay within the ceiling of two concurrent 8K single saves (`saves67`) however many
+// members follow. Without the collection they peaked 1,533–1,667 MiB at three to nine members on
+// Linux x64, over that ceiling; with it, 1,215 MiB at three members and 1,241 MiB at nine. Three
+// members keep the run short and its staged disk at 1.5 GiB. The scenario has no recorded CI figures
+// of its own, so it is gated by the two-save ceiling it must not exceed.
+test("two concurrent 8K sets download their members serially within the two-save ceiling", async () => {
+	const { result } = await measure("sets", "8k", [bounds.files.png67.path]);
+	expect(result.files).toEqual(["png67"]);
+	expect(result.outcomes).toEqual(["saved", "saved"]);
+	// Both sets transferred at once, each one member at a time, and one verification ran at a time.
+	expect(result.concurrency).toEqual({ transfers: 2, verifications: 1, memberTransfers: 1 });
+	// Every member of both sets was verified: two sets of three.
+	expect(Object.keys(result.stagesMs).filter((stage) => stage.startsWith("verify"))).toHaveLength(
+		6,
+	);
+	expect(result.peakMiB).toBeLessThanOrEqual(rssCeilingsMiB.saves67);
+}, 60_000);
+
 test("four Gallery reads of a 257 MiB 8K file hold two buffers within the ceiling", async () => {
 	const { png67 } = bounds.files;
 	const { result } = await measure("reads", "8k", [png67.path]);

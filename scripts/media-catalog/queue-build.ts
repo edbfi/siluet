@@ -447,13 +447,23 @@ function imagesOffer(
 }
 
 /**
+ * The count-only binding of a row that offers Images on a per-image form: its formula multiplies
+ * the shipped tier by `n` (`kling-4.0-image` text, "n * resolution_credits[resolution] + …").
+ */
+function perImageCount(form: PriceForm): QueuePrice | undefined {
+	if (form.kind !== "per-image-by-resolution") return;
+	const count = countBinding(form.rule);
+	return count && { dims: [], count };
+}
+
+/**
  * The price binding of a row whose operation's form reads a table. A shipped kind needs none,
- * except the count a per-image tier reads on a row that offers Images.
+ * except the count a per-image tier or form reads on a row that offers Images.
  */
 function rowPrice(row: BindingRow) {
 	const form = priceFormFor(row.key.model, row.key.operation);
 	if (!form) return imagesField(row) ? shippedCount(row) : undefined;
-	if (!tableKinds.includes(form.kind)) return undefined;
+	if (!tableKinds.includes(form.kind)) return imagesField(row) ? perImageCount(form) : undefined;
 	const binding = priceBinding(form, row);
 	return typeof binding === "string" ? undefined : binding;
 }

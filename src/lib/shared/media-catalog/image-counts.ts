@@ -13,7 +13,7 @@ export type ImageCount = {
 	readonly max: number;
 };
 
-const route = "POST /api/generate/submit";
+const route = "POST /api/generate/submit" as const;
 
 export const imageCounts: readonly ImageCount[] = [
 	// `flux-3-klein.md:23, 45` (both modes): `n` is 1 through 4.
@@ -83,6 +83,12 @@ export const imageCounts: readonly ImageCount[] = [
 		},
 		max: 4,
 	},
+	// `kling-4-0-image.md:26, 45–46`: up to 9 independent images with `enable_sequential: false`,
+	// which both rows send; 10 belongs to the series. Both save on the 8K profile (G13b).
+	...(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+		key: { provider: "poyo" as const, model: "kling-4.0-image", route, operation },
+		max: 9,
+	})),
 ];
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */

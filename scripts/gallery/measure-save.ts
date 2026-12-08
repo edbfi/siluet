@@ -13,6 +13,9 @@
 // - reads <file>: four concurrent Gallery reads of one saved file through the route's two read
 //   permits and its streamed response.
 // - prepare <file>: one local preparation, in isolation.
+// - sets <file>: two ordered sets of three members each, all served from the one file, through
+//   the Save worker: each set holds one transfer slot and downloads its members one at a time, so
+//   the peak should stay that of two single saves (multi-output image sets spec, S3).
 // - combined <file> <file> <saved file> <cleanup image>: two reads finish and leave their buffers
 //   to the collector, then the two saves run while two more reads hold their buffers and the D7
 //   cleanup slot prepares the image during a verification. Nothing forces a collection between.
@@ -22,6 +25,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { RuntimeInstallation } from "../../src/lib/server/db/runtime-installation";
 import type { Transport } from "../../src/lib/server/services/gallery/download";
+import { imageJobContract } from "../../src/lib/server/services/queue/contract";
 import { galleryProfile, largeImageKeys } from "../../src/lib/shared/gallery/limits";
 
 // The calibration runs before the database, sharp and the Gallery modules load, because their
@@ -44,7 +48,9 @@ type Modules = Awaited<ReturnType<typeof load>>;
 
 const MiB = 1024 * 1024;
 export const calibrationBytes = 64 * MiB;
-export const scenarios = ["save", "saves", "reads", "combined", "prepare"] as const;
+export const scenarios = ["save", "saves", "reads", "combined", "prepare", "sets"] as const;
+/** Members per set in the `sets` scenario. */
+export const setMembers = 3;
 export type Scenario = (typeof scenarios)[number];
 /** The job each profile's saves run as: the standard profile's Seedream, or Kling's 8K (G13b). */
 export const profileJobs = {
@@ -92,11 +98,14 @@ async function due(
 	installation: RuntimeInstallation,
 	id: string,
 	job: ProfileJob = profileJobs.standard,
+	contract: string | null = null,
 ) {
 	await installation.use((db) =>
 		db.run(sql`INSERT INTO image_job
-			(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline,save_due)
-			VALUES (${id},${id},${job.provider},1,'{}','completed',${job.model},${job.operation},0,120000,0)`),
+			(id,binding,provider,revision,quote,state,model,operation,created_at,poll_deadline,save_due,
+				contract)
+			VALUES (${id},${id},${job.provider},1,'{}','completed',${job.model},${job.operation},0,120000,0,
+				${contract})`),
 	);
 }
 
@@ -212,11 +221,29 @@ async function workerSaves(
 	stages: Record<string, number>,
 	job: ProfileJob,
 	verifying: (running: { verifications: number }) => void = () => {},
+	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
-	const files = new Map(ids.map((id, i) => [`/${id}`, paths[i] ?? ""]));
-	for (const id of ids) await due(modules, installation, id, job);
+	// A set's members are `/<id>/<position>`, and each serves its set's file.
+	const files = new Map<string, string>(ids.map((id, i) => [id, paths[i] ?? ""]));
+	const setOf = (url: string | URL) => new URL(url).pathname.split("/")[1] ?? "";
+	const contract = members
+		? imageJobContract(
+				{ ...job, route: "POST /api/generate/submit", operation: job.operation ?? "" },
+				null,
+				undefined,
+				undefined,
+				members,
+			)
+		: null;
+	for (const id of ids) await due(modules, installation, id, job, contract);
 	const transfers = counter(concurrency, "transfers");
+	// The most members of one set in transfer at once: one, when they download serially.
+	const perSet = members
+		? new Map<string, ReturnType<typeof counter>>(
+				ids.map((id) => [id, counter(concurrency, "memberTransfers")]),
+			)
+		: undefined;
 	const verifications = counter(concurrency, "verifications");
 	let verified = 0;
 	const autoSave = modules.createAutoSave(installation, {
@@ -224,8 +251,11 @@ async function workerSaves(
 			throw new Error("The harness delivers every link.");
 		},
 		readability: modules.providerStore(installation).jobReadability,
-		transport: fileTransport((url) => files.get(url.pathname) ?? ""),
-		transferImage: (...args) => transfers.around(() => modules.downloadImage(...args)),
+		transport: fileTransport((url) => files.get(setOf(url)) ?? ""),
+		transferImage: (...args) => {
+			const transfer = () => transfers.around(() => modules.downloadImage(...args));
+			return perSet?.get(setOf(args[0]))?.around(transfer) ?? transfer();
+		},
 		verify: (...args) =>
 			verifications.around(() => {
 				verifying({ verifications: verifications.running });
@@ -233,7 +263,16 @@ async function workerSaves(
 			}),
 	});
 	for (const id of ids)
-		autoSave.deliver(id, { url: `https://images.example.org/${id}`, fallback: null });
+		autoSave.deliver(
+			id,
+			members
+				? {
+						set: Array.from({ length: members }, (_, position) => ({
+							url: `https://images.example.org/${id}/${position + 1}`,
+						})),
+					}
+				: { url: `https://images.example.org/${id}`, fallback: null },
+		);
 	autoSave.start();
 	// Under budget.test.ts's 60 s a test, so a slow run fails with this message (G13b).
 	const deadline = performance.now() + 55_000;
@@ -331,6 +370,24 @@ async function run(
 		if (!path || paths.length !== 1) throw new Error("The save scenario takes one file.");
 		await setup();
 		return { outcomes: [await save(modules, installation, path, stages, job)] };
+	}
+	if (scenario === "sets") {
+		const [path] = paths;
+		if (!path || paths.length !== 1) throw new Error("The sets scenario takes one file.");
+		await setup();
+		const outcomes = await timed(stages, "sets", () =>
+			workerSaves(
+				modules,
+				installation,
+				[path, path],
+				concurrency,
+				stages,
+				job,
+				undefined,
+				setMembers,
+			),
+		);
+		return { outcomes, concurrency };
 	}
 	if (scenario === "saves") {
 		if (paths.length !== 2) throw new Error("The saves scenario takes two files.");

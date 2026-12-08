@@ -195,13 +195,17 @@ import type { Plugin } from "vite";
  * more rows (their fields and count bindings in `poyo-queue.json`, Flux 3 Klein's documented
  * sizes, the count-only binding in the estimate and Review's reference charge beside N images)
  * measured 712,012 bytes, 692 under it. The composer, the offline quote and Review read every
- * byte, so the budget rose to 698 KiB.
+ * byte, so the budget rose to 698 KiB. S4's Images on six GPT rows measured 712,693 bytes.
+ * S3's Images on Kling Image 4.0 text and edit (their fields and count bindings in
+ * `poyo-queue.json`, each tier's documented example size and the 8K bound in Review) brought it
+ * to 713,137 bytes, 1,615 under it. Review and the offline quote read every byte, so the budget
+ * rose to 699 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 698 * 1024;
+export const clientBudgetBytes = 699 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

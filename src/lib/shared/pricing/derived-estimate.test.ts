@@ -487,6 +487,45 @@ describe("tier dimensions, references by role and maximums (G7c)", () => {
 				expect(row(model).price?.count?.refunded).toBeUndefined();
 		});
 
+		test("Kling 4.0 text and edit quote N from their projected count bindings, references once", () => {
+			// The bundled feed and basis publish both rows' rates: 2K 13, 4K 19, 8K 32 per image and 1
+			// per reference on the edit (`n * resolution_credits[resolution] + reference_credits * …`).
+			const poyo = decodePoyoPricingFeed(bundledFeed) as PoyoPricingFeed;
+			const from: PricingFeeds = { poyo, poyoBasis: decodePoyoBasis(bundledBasis) ?? undefined };
+			const at = Date.parse(poyo.confirmedAt) + 1000;
+			const kling = (operation: string, changes: Record<string, unknown>) => {
+				const target = queueRows.find(
+					({ key }) => key.model === "kling-4.0-image" && key.operation === operation,
+				) as ImageQueueRow;
+				return estimateDerivedPrice(from, target, options(target, changes), at);
+			};
+			const quoted = (perRequest: string, count?: number, each?: string) => ({
+				status: "known",
+				perRequest,
+				...(count && { images: { count, each } }),
+			});
+			const text = queueRows.find(({ rateKey }) => rateKey === "kling-4.0-image");
+			expect(text?.price).toEqual({ dims: [], count: {} });
+			expect<unknown>(kling("text-to-image", { n: 1 })).toMatchObject(quoted("32"));
+			expect<unknown>(kling("text-to-image", { n: 9 })).toMatchObject(quoted("288", 9, "32"));
+			expect<unknown>(kling("text-to-image", { resolution: "2K", n: 2 })).toMatchObject(
+				quoted("26", 2, "13"),
+			);
+			// One reference charges once, not once per image: 9 × 32 + 1 × 1.
+			const one = { image_urls: urls(1) };
+			expect<unknown>(kling("reference-image-edit", { ...one, n: 9 })).toMatchObject(
+				quoted("289", 9, "32"),
+			);
+			expect<unknown>(
+				kling("reference-image-edit", { resolution: "4K", image_urls: urls(3), n: 2 }),
+			).toMatchObject(quoted("41", 2, "19"));
+			// No page documents a refund: never "At most". The series' 10 is not an independent count.
+			for (const operation of ["text-to-image", "reference-image-edit"]) {
+				expect(kling(operation, { ...one, n: 4 }).status).toBe("known");
+				expect<unknown>(kling(operation, { ...one, n: 10 })).toEqual(unknown("unsupported-input"));
+			}
+		});
+
 		test("a count that is not a whole number from 1 is unsupported", () => {
 			for (const n of [0, -1, 1.5, "2", null, 16])
 				expect<unknown>([n, quoteOf(text, { size: "1:1", quality: "medium", n })]).toEqual([

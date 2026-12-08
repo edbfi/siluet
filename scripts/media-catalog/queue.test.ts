@@ -467,7 +467,7 @@ test("the pinned n: 1 and the D4 field are fixed, never options: flux-dev queues
 test("each Images row offers 1 to its documented maximum from 1, and both ends validate against both schemas", () => {
 	const admitted = projection.rows.filter((entry) => imageCountFor(entry.key));
 	// S1b: Ideogram 4.6. S2: Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5, text and edit.
-	// S4: GPT-4o Image and GPT Image 1.5, text and both edits.
+	// S4: GPT-4o Image and GPT Image 1.5, text and both edits. S3: Kling 4.0, text and edit.
 	expect(
 		Object.fromEntries(
 			admitted.map((entry) => [
@@ -490,6 +490,8 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"gpt-image-1.5-edit reference-image-edit": 4,
 		"ideogram-v4.6 text-to-image": 8,
 		"ideogram-v4.6-edit reference-image-edit": 8,
+		"kling-4.0-image text-to-image": 9,
+		"kling-4.0-image reference-image-edit": 9,
 	});
 	for (const entry of admitted) {
 		expect(imagesField(entry)).toEqual({
@@ -537,6 +539,10 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"the n domain 2, 3, 4, 5 differs from the Images admission 1–4",
 	);
 	expect(queueRow(listed([4, 3, 2, 1]))).not.toBeTypeOf("string");
+	// Kling 4.0's series keeps its own fixed pair; Images is for its independent images only.
+	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
+	const sequence = queueRow(kling, "sequential-image-set");
+	expect(typeof sequence === "string" ? sequence : imagesField(sequence)).toBeUndefined();
 });
 
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {
@@ -900,15 +906,25 @@ test("each image table row binds its own operation's form, and no other image ro
 			dims: ["resolution"],
 			references: ["image_urls"],
 		},
+		// "n * resolution_credits[resolution] + reference_credits * …": Images reads `n`, and the
+		// `n` text refunds nothing. Text's per-image form binds the count alone.
 		"kling-4.0-image reference-image-edit": {
 			dims: ["resolution"],
 			references: ["image_urls", "kling_elements"],
+			count: {},
 		},
+		"kling-4.0-image text-to-image": { dims: [], count: {} },
 	});
 	// Each binding is its operation's form, and neither of a model's forms binds the other row.
 	for (const row of projection.rows) {
 		const form = priceFormFor(row.key.model, row.key.operation);
 		if (!row.price) continue;
+		if (form?.kind === "per-image-by-resolution") {
+			// A count-only binding: Images on a per-image form, whose tier is the shipped rate's.
+			expect([row.key.model, row.price]).toEqual([row.key.model, { dims: [], count: {} }]);
+			expect(imagesField(row)).toBeDefined();
+			continue;
+		}
 		if (!form) {
 			// A count-only binding: Images on a row whose pinned billing is the shipped per-image tier.
 			const billing = (catalog.entries.find(({ model_id }) => model_id === row.key.model)

@@ -2306,6 +2306,22 @@ describe("the shared engine pieces G6 lands", () => {
 		expect(narrowedDomain(kling, sequential, "reference-image-edit").values).toEqual([false]);
 		expect(narrowedDomain(kling, sequential, "sequential-image-set").values).toEqual([false, true]);
 	});
+	test("Kling 4.0's n = 10 belongs to the series: text and edit narrow to 1–9", () => {
+		const count = option("kling-4.0-image", "n");
+		const kling = row("kling-4.0-image");
+		expect(count.domain).toEqual({ minimum: 1, maximum: 10 });
+		for (const operation of ["text-to-image", "reference-image-edit"])
+			expect([operation, narrowedDomain(kling, count, operation)]).toEqual([
+				operation,
+				{ minimum: 1, maximum: 9 },
+			]);
+		expect(narrowedDomain(kling, count, "sequential-image-set")).toEqual(count.domain);
+		// Only the reviewed rule narrows it.
+		const others = reviewedRules.filter(({ id }) => !id.startsWith("kling-4.0-image-independent"));
+		expect(narrowedDomain(kling, count, "text-to-image", reviewedOverrides, others)).toEqual(
+			count.domain,
+		);
+	});
 	test("a partial-operation exclusion keeps the field on the other operations", () => {
 		expect(fieldsOf("minimax-h3-image")).toContain("enable_prompt_expansion");
 		expect([...excludedOn(row("minimax-h3-image"), "reference-image-edit")]).toEqual([

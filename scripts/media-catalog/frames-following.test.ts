@@ -156,9 +156,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
 		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
-		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's and S4's, changed it on purpose.
+		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's and Kling 4.0's (S3), changed it on purpose.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"f8c3cc198eccacc8552e63076bb209da9e6fcb749bfce910e6456beae4b45c07",
+			"3b240d6b1807970a2fc2b0a38e66940a70e163f3afb8aeaca24adefb8904148e",
 		);
 	});
 
@@ -172,14 +172,34 @@ describe("T5: the input-following rows without a ratio", () => {
 		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
-		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6) and S4's six (−6).
+		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6) and S3 Kling 4.0's (−2).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(
-			1846 + 2 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2 - 6 - 6,
+			1846 +
+				2 -
+				17 -
+				10 +
+				59 -
+				30 -
+				16 +
+				120 +
+				6 +
+				12 +
+				20 -
+				2 -
+				2 -
+				1 -
+				2 -
+				2 +
+				11 -
+				2 -
+				6 -
+				6 -
+				2,
 		);
 	});
 });
@@ -336,14 +356,14 @@ describe("T6: the input-following rows with a ratio", () => {
 		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
-		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6) and S4's six (−6).
+		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6) and S3 Kling 4.0's (−2).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(
-			1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2 - 6 - 6,
+			1848 - 17 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2 - 6 - 6 - 2,
 		);
 	});
 });
@@ -478,14 +498,14 @@ describe("T7: the explicit-ratio rows", () => {
 		// duration, with Auto held (−2 net). G14a removes one H3 Max text envelope item.
 		// Kling removes two pending items. G14b removes two Seedance 2 text envelope items.
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
-		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6) and S4's six (−6).
+		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6) and S3 Kling 4.0's (−2).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(
-			1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2 - 6 - 6,
+			1831 - 10 + 59 - 30 - 16 + 120 + 6 + 12 + 20 - 2 - 2 - 1 - 2 - 2 + 11 - 2 - 6 - 6 - 2,
 		);
 	});
 });

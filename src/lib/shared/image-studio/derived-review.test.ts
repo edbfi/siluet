@@ -4,7 +4,7 @@ import { poyoAccessNote, toapisAccessNote } from "../media-catalog/eligibility";
 import { d4Disclosure } from "../media-catalog/filtering";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueRow } from "../media-catalog/queue-row";
-import { derivedWording, samePathSentence } from "./derived-review";
+import { derivedWording, largeGalleryStatement, samePathSentence } from "./derived-review";
 
 const poyo = (model: string) =>
 	queueRows.find(
@@ -233,6 +233,47 @@ test("GPT Images above 1 states the set without an estimate: ratios without pixe
 		expect(derivedWording(rows[0][0], { n: 2, size }).images?.[1]).toBe(
 			`Expected size of each image: ${size}. Poyo.ai does not document its pixels.`,
 		);
+});
+
+test("Kling 4.0's independent images state each tier's documented example, the 8K profile's bound and no refund", () => {
+	const key = (operation: "text-to-image" | "reference-image-edit") =>
+		({
+			provider: "poyo",
+			model: "kling-4.0-image",
+			route: "POST /api/generate/submit",
+			operation,
+		}) as const;
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const row = queueRowFor(key(operation)) as ImageQueueRow;
+		const wording = derivedWording(row, { n: 9, resolution: "8K", size: "1:1" });
+		expect(wording.images).toEqual([
+			"9 independent images, in delivery order. Gallery saves them as one set by position.",
+			"Expected size of each image: 8192 × 8192.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 2313 MiB for the set: 9 × 257 MiB. Save may retry a failed download.",
+			"Poyo.ai may deliver fewer than 9 images. A refund for an image it does not deliver is not documented.",
+		]);
+		expect(wording.gallery).toBe(largeGalleryStatement);
+		expect(wording.priceNotes).toEqual(["The estimate assumes all 9 images are delivered."]);
+		// `kling-4-0-image.md:50–54`: one example per tier; every other pair names ratio and tier.
+		for (const [options, size] of [
+			[{ resolution: "2K", size: "1:1" }, "2048 × 2048"],
+			[{ resolution: "4K", size: "16:9" }, "5440 × 3072"],
+			[
+				{ resolution: "8K", size: "16:9" },
+				"16:9 at the 8K tier. Poyo.ai does not document its pixels",
+			],
+			[
+				{ resolution: "2K", size: "auto" },
+				"auto at the 2K tier. Poyo.ai does not document its pixels",
+			],
+		] as const)
+			expect(derivedWording(row, { n: 2, ...options }).images?.[1]).toBe(
+				`Expected size of each image: ${size}.`,
+			);
+		// 10 belongs to the series: no independent set names it.
+		expect(derivedWording(row, { n: 10 }).images).toBeUndefined();
+		expect(derivedWording(row, { n: 1 }).images).toBeUndefined();
+	}
 });
 
 test("the pinned REST schema agrees with the guides on each Ideogram 4.6 size it states", () => {

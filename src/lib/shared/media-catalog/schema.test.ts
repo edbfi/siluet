@@ -1040,6 +1040,31 @@ describe("closed-absent image size rules (G6)", () => {
 		expect(check("kling-4.0-image", { enable_sequential: true, n: 4 })).toEqual([]);
 	});
 
+	test("kling-4.0-image: n = 10 belongs to the series, so text and edit stop at 9", () => {
+		const kling = row("kling-4.0-image");
+		const on = (operation: string, body: Record<string, unknown>) =>
+			validateBody(kling, { prompt: "A heron at dawn", ...body }, reviewedRules, {
+				model: "kling-4.0-image",
+				operation,
+			});
+		const image = { image_urls: ["https://media.example/a.png"] };
+		for (const [operation, extra] of [
+			["text-to-image", {}],
+			["reference-image-edit", image],
+		] as const) {
+			for (const n of [1, 9])
+				expect(on(operation, { ...extra, enable_sequential: false, n })).toEqual([]);
+			expect(on(operation, { ...extra, enable_sequential: false, n: 10 })).toEqual(
+				both("n", "is above 9 without enable_sequential"),
+			);
+			// The omitted flag defaults to false.
+			expect(on(operation, { ...extra, n: 10 })).toEqual(
+				both("n", "is above 9 without enable_sequential"),
+			);
+		}
+		expect(on("sequential-image-set", { enable_sequential: true, n: 10 })).toEqual([]);
+	});
+
 	test("a stale schema hash uncovers the construct again", () => {
 		const flare = row("gpt-image-2.5-flare");
 		const stale = reviewedRules.map((rule) =>
