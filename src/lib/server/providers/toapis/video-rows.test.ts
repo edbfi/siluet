@@ -317,8 +317,13 @@ describe("the G11a admission review's three text rows", () => {
 		imageCap: { maxItems: number; cap: { line: number; quote: string } },
 	) =>
 		[
-			["duration", lines[0], "from `4` to", { range: { min: 4, max } }],
-			["aspect_ratio", lines[1], "Supported: `16:9`", { values: ratios }],
+			[
+				"duration",
+				lines[0],
+				"from `4` to",
+				{ default: max === 15 ? 5 : 4, range: { min: 4, max } },
+			],
+			["aspect_ratio", lines[1], "Supported: `16:9`", { default: "16:9", values: ratios }],
 			["reference_image", lines[2], "Public URL of a single", {}],
 			[
 				"reference_images",
@@ -332,7 +337,12 @@ describe("the G11a admission review's three text rows", () => {
 		[
 			"seedance-2-5-flash",
 			[
-				["video_operation", 48, "Video operation:", { values: ["generate", "edit", "extend"] }],
+				[
+					"video_operation",
+					48,
+					"Video operation:",
+					{ default: "generate", values: ["generate", "edit", "extend"] },
+				],
 				[
 					"image_urls",
 					68,
@@ -393,17 +403,18 @@ describe("the G11a admission review's three text rows", () => {
 			for (const [wire, line, opening, domain] of cited) {
 				const field = byWire.get(wire);
 				if (!field) throw new Error(`Missing ${wire}.`);
-				const { values, range, maxItems, cap } = field;
+				const { default: fallback, values, range, maxItems, cap } = field;
 				// The table's literal domains are narrower than the row's `Json` values.
 				const actual: unknown = {
 					wire,
 					line: field.line,
-					domain: { values, range, maxItems, cap },
+					domain: { default: fallback, values, range, maxItems, cap },
 				};
 				expect(actual).toEqual({
 					wire,
 					line,
 					domain: {
+						default: undefined,
 						values: undefined,
 						range: undefined,
 						maxItems: undefined,
@@ -416,6 +427,8 @@ describe("the G11a admission review's three text rows", () => {
 				for (const value of values ?? [])
 					expect(field.quote).toContain(typeof value === "string" ? `\`${value}\`` : "`[{");
 				if (range) expect(field.quote).toContain(`\`${range.min}\` to \`${range.max}\``);
+				// An alias states its canonical field's default; the operation's default is its own line (46).
+				if (field.reason === "alias") expect(field.quote).toContain(`(default \`${fallback}\`)`);
 				// A shared cap states the limit in its own section; the field's quote then states none.
 				if (maxItems !== undefined)
 					expect(cap?.quote ?? field.quote).toMatch(new RegExp(`(up to \`?|–)${maxItems}\\b`, "i"));

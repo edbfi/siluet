@@ -116,14 +116,15 @@ const extPlatform = (callback: number, business: number, trace: number) =>
 		[business, "Your order number or business task ID."],
 	);
 // The Ext pages' compatible names for `seconds` and `size`, never sent beside them. Each takes the
-// domain its canonical field states on the same line.
+// domain and default its canonical field states on the same line.
 const extAliases = (
-	duration: { line: number; max: number; quote: string },
+	duration: { line: number; max: number; default: number; quote: string },
 	ratio: { line: number; values: readonly string[]; quote: string },
 ): RecordedVideoField[] => [
 	{
 		wire: "duration",
 		type: "integer",
+		default: duration.default,
 		range: { min: 4, max: duration.max },
 		reason: "alias",
 		line: duration.line,
@@ -132,6 +133,7 @@ const extAliases = (
 	{
 		wire: "aspect_ratio",
 		type: "string",
+		default: "16:9",
 		values: ratio.values,
 		reason: "alias",
 		line: ratio.line,
@@ -217,6 +219,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					{
 						line: 40,
 						max: 15,
+						default: 5,
 						quote: "from `4` to `15` (default `5`). The compatible field `duration`",
 					},
 					{
@@ -255,6 +258,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					{
 						line: 40,
 						max: 30,
+						default: 4,
 						quote: "from `4` to `30` (default `4`). The compatible field `duration`",
 					},
 					{
