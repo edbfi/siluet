@@ -257,7 +257,7 @@ test("Seedance 2.5 Flash first and last frame after the D4 acknowledgement: auto
 	}
 });
 
-test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank optional prompt: Save and offline reopen", async ({
+test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank optional prompt and adaptive framing: Save and offline reopen", async ({
 	page,
 }) => {
 	test.setTimeout(150_000);
@@ -277,17 +277,14 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 		const prompt = page.getByRole("textbox", { name: "Prompt" });
 		await expect(prompt).not.toHaveAttribute("required");
 		await page.getByRole("textbox", { name: "Starting frame" }).fill(start);
-		await page.getByRole("radio", { name: "4:3" }).check();
-		// The held adaptive value is never selectable for frames.
-		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
+		// Alibaba Cloud says adaptive matches the first frame, so it is offered at 720p.
+		await expect(page.getByRole("radio", { name: "4:3" })).toBeEnabled();
+		await page.getByRole("radio", { name: "adaptive" }).check();
 		await page.getByRole("checkbox", { name: "Audio" }).uncheck();
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await expect(
-			review.getByText(
-				"Poyo.ai does not say whether the ratio or the starting frame sets this clip's shape.",
-				{ exact: false },
-			),
+			review.getByText("Framing follows the starting frame.", { exact: false }),
 		).toBeVisible();
 		await review
 			.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
@@ -315,7 +312,7 @@ test("a frame-only model, Wan 3.0 image-to-video, animates a still with a blank 
 			{
 				model: "wan3.0-image-to-video",
 				input: {
-					aspect_ratio: "4:3",
+					aspect_ratio: "adaptive",
 					audio: false,
 					duration: 5,
 					resolution: "720p",

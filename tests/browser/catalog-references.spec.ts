@@ -265,6 +265,75 @@ test("Wan 2.7 reference-to-video with one link: one POST and a verified Save", a
 	}
 });
 
+test("Wan 3.0 reference-to-video with one link at 1080p 16:9 on Alibaba Cloud's ratio: one POST and a verified Save", async ({
+	page,
+}) => {
+	test.setTimeout(150_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, fixture.env);
+		const { origin } = server.origin;
+		await signInWithPoyo(page, server);
+		await page.goto(`${origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan3.0-reference-to-video");
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("Image1 walks through a sunlit greenhouse");
+		await page
+			.getByRole("group", { name: "Reference images" })
+			.getByRole("textbox", { name: "Reference image 1" })
+			.fill(subject);
+		// It starts on its largest tier at 16:9; adaptive follows the references and stays held.
+		await expect(page.getByRole("combobox", { name: "Resolution" })).toHaveValue("1080p");
+		await expect(page.getByRole("radio", { name: "16:9" })).toBeChecked();
+		await expect(page.getByRole("radio", { name: "adaptive" })).toBeDisabled();
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		const review = page.getByRole("region", { name: "Review", exact: true });
+		await expect(
+			review.getByText("Siluet expects a 1920 × 1080 clip, but Poyo.ai does not state", {
+				exact: false,
+			}),
+		).toBeVisible();
+		for (const box of await review.getByRole("checkbox", { name: /^I accept the / }).all())
+			await box.check();
+		await review.getByRole("button", { name: "Queue 1 request" }).press("Enter");
+		await expect(page).toHaveURL(/\/jobs#job-/);
+		await expect(
+			page.getByRole("article").getByRole("link", { name: "Open saved video" }),
+		).toBeVisible({
+			timeout: 25_000,
+		});
+		expect(sent).toEqual([
+			{
+				model: "wan3.0-reference-to-video",
+				input: expect.objectContaining({
+					prompt: "Image1 walks through a sunlit greenhouse",
+					reference_image_urls: [subject],
+					resolution: "1080p",
+					aspect_ratio: "16:9",
+					enable_safety_checker: false,
+				}),
+			},
+		]);
+		const input = (sent[0] as { input: Record<string, unknown> }).input;
+		for (const field of [
+			"reference_video_urls",
+			"reference_audio_urls",
+			"reference_file_urls",
+			"reference_link_urls",
+		])
+			expect(input[field]).toBeUndefined();
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("Seedance 2.5 Flash reference-to-video after the D4 acknowledgement: no filtering field, Save", async ({
 	page,
 }) => {

@@ -156,6 +156,37 @@ test("Qwen Image 2.1 queues once with its boolean and seed, saves the verified i
 	});
 });
 
+test("Seedream 5.0 Pro queues one image on its model page's evidence, saves and reopens offline", async ({
+	page,
+}) => {
+	test.setTimeout(90_000);
+	page.setDefaultTimeout(12_000);
+	const prompt = "A clean science magazine cover about renewable city infrastructure";
+	const body = await journey(
+		page,
+		"seedream-5.0-pro",
+		prompt,
+		async () => {
+			// It starts on its larger tier (G16) and sends one image: there is no Images field.
+			await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("2K");
+			await expect(page.getByLabel("Images", { exact: true })).toHaveCount(0);
+			await page.getByLabel("Size", { exact: true }).selectOption("16:9");
+			await page.getByLabel("Output format", { exact: true }).selectOption("png");
+		},
+		"bundled",
+	);
+	expect(body).toEqual({
+		model: "seedream-5.0-pro",
+		input: {
+			prompt,
+			output_format: "png",
+			resolution: "2K",
+			size: "16:9",
+			enable_safety_checker: false,
+		},
+	});
+});
+
 test("flux-dev queues once after its disclosure, access note and unknown-price consent, saves and reopens offline", async ({
 	page,
 }) => {
