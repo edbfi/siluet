@@ -90,21 +90,21 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 28 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 30 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(28);
+		expect(text).toHaveLength(30);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
-		// G14b, which qualifies two Seedance 2 text cells on a single row, and the three text rows
+		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
 		// vendor frame bounds queue.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("408950ba01fd3d5f1c586986f64d520d85c0ac0e5f84dff69150873862a2065b");
+		).toBe("bbe8e134425c81f111dfd8d49a430936e9836726e76f7b44fd05582e4aeb1de2");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

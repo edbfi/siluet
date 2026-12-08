@@ -1131,5 +1131,192 @@
 			"url": "https://poyo.ai/models/pixverse-v6-max/llms.txt",
 			"sha256": "bfa91fcf70271565c53af04f0c1958d349f450bd7cdeaa4bdddd1cdbe3167eae"
 		}
+	},
+	{
+		"model": "kling-2.1/standard",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-1/examples/standard-city-dawn-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-1/llms.txt",
+			"sha256": "4600ae4a367334b29b230a78689595228accc4603fb1a6be371e35b12d80ce99"
+		}
+	},
+	{
+		"model": "kling-2.1/pro",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-1/examples/standard-city-dawn-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-1/llms.txt",
+			"sha256": "4600ae4a367334b29b230a78689595228accc4603fb1a6be371e35b12d80ce99"
+		}
+	},
+	{
+		"model": "kling-2.1/pro",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-1/examples/standard-city-dawn-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-1/llms.txt",
+			"sha256": "4600ae4a367334b29b230a78689595228accc4603fb1a6be371e35b12d80ce99"
+		}
+	},
+	{
+		"model": "kling-2.5-turbo-pro",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-5-turbo-pro/examples/noble-lord-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-5-turbo-pro/llms.txt",
+			"sha256": "32a8d04237fc448a0664a2adf879772c19c90ee870d22af89cd7eed6c78c96ca"
+		}
+	},
+	{
+		"model": "kling-2.5-turbo-pro",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-5-turbo-pro/examples/noble-lord-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-5-turbo-pro/llms.txt",
+			"sha256": "32a8d04237fc448a0664a2adf879772c19c90ee870d22af89cd7eed6c78c96ca"
+		}
+	},
+	{
+		"model": "kling-2.5-turbo-pro",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-5-turbo-pro/examples/noble-lord-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-5-turbo-pro/llms.txt",
+			"sha256": "32a8d04237fc448a0664a2adf879772c19c90ee870d22af89cd7eed6c78c96ca"
+		}
+	},
+	{
+		"model": "kling-2.6",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-6/examples/train-station-reunion-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-6/llms.txt",
+			"sha256": "b03947e26eb897f1ed1e38b54a6c92893a9a23a8dbc0ec7dc3f5f3063255d6a1"
+		}
+	},
+	{
+		"model": "kling-2.6",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-6/examples/train-station-reunion-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-6/llms.txt",
+			"sha256": "b03947e26eb897f1ed1e38b54a6c92893a9a23a8dbc0ec7dc3f5f3063255d6a1"
+		}
+	},
+	{
+		"model": "kling-2.6",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-2-6/examples/train-station-reunion-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-2-6/llms.txt",
+			"sha256": "b03947e26eb897f1ed1e38b54a6c92893a9a23a8dbc0ec7dc3f5f3063255d6a1"
+		}
+	},
+	{
+		"model": "hailuo-02",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-02/examples/standard-cave-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-02/llms.txt",
+			"sha256": "7ce1b7eebb64ccd0c83ad7023d63efa3617c2b1b3e53bb64d49c0d4dea0f4897"
+		}
+	},
+	{
+		"model": "hailuo-02",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-02/examples/standard-cave-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-02/llms.txt",
+			"sha256": "7ce1b7eebb64ccd0c83ad7023d63efa3617c2b1b3e53bb64d49c0d4dea0f4897"
+		}
+	},
+	{
+		"model": "hailuo-02",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-02/examples/standard-cave-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-02/llms.txt",
+			"sha256": "7ce1b7eebb64ccd0c83ad7023d63efa3617c2b1b3e53bb64d49c0d4dea0f4897"
+		}
+	},
+	{
+		"model": "hailuo-02-pro",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-02/examples/standard-cave-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-02/llms.txt",
+			"sha256": "7ce1b7eebb64ccd0c83ad7023d63efa3617c2b1b3e53bb64d49c0d4dea0f4897"
+		}
+	},
+	{
+		"model": "hailuo-02-pro",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-02/examples/standard-cave-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-02/llms.txt",
+			"sha256": "7ce1b7eebb64ccd0c83ad7023d63efa3617c2b1b3e53bb64d49c0d4dea0f4897"
+		}
+	},
+	{
+		"model": "hailuo-02-pro",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-02/examples/standard-cave-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-02/llms.txt",
+			"sha256": "7ce1b7eebb64ccd0c83ad7023d63efa3617c2b1b3e53bb64d49c0d4dea0f4897"
+		}
+	},
+	{
+		"model": "hailuo-2.3",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-2-3/examples/standard-city-storm-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-2-3/llms.txt",
+			"sha256": "e1dfee5500347c19308bde7e347e6beddfcff6d47a631c1b35c9527ec26a04d5"
+		}
+	},
+	{
+		"model": "hailuo-2.3",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/hailuo-2-3/examples/standard-city-storm-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/hailuo-2-3/llms.txt",
+			"sha256": "e1dfee5500347c19308bde7e347e6beddfcff6d47a631c1b35c9527ec26a04d5"
+		}
 	}
 ]

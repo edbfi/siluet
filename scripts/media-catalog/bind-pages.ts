@@ -131,6 +131,26 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		models: ["pixverse-v6-max"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `image-to-video-4bf077a52907f1f1.mp4`, an image-to-video example that counts under the one model-level section; no text-mode sentence promises several outputs.",
 	},
+	"kling-2-1": {
+		models: ["kling-2.1/standard", "kling-2.1/pro"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-city-dawn-output.mp4`, a standard-model example whose name states no mode, counting for both IDs under the one model-level section; no text-mode sentence promises several outputs.",
+	},
+	"kling-2-5-turbo-pro": {
+		models: ["kling-2.5-turbo-pro"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `noble-lord-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"kling-2-6": {
+		models: ["kling-2.6"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `train-station-reunion-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
+	"hailuo-02": {
+		models: ["hailuo-02", "hailuo-02-pro"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-cave-output.mp4`, a standard-model example whose name states no mode, counting for both IDs under the one model-level section; no text-mode sentence promises several outputs.",
+	},
+	"hailuo-2-3": {
+		models: ["hailuo-2.3"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-city-storm-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
+	},
 };
 /**
  * Pages whose example names no file (G8b): recorded with their problems and that

@@ -177,6 +177,8 @@ const unchangedVideo: Record<string, string> = {
 	"ltx-2.5-pro text-to-video": "already at its highest tier that is not held",
 	"ltx-2.5-pro first-frame-to-video": "1080p is held or not offered",
 	"ltx-2.5-pro first-and-last-frame-to-video": "1080p is held or not offered",
+	"kling-2.5-turbo-pro text-to-video": "no tier",
+	"kling-2.6 text-to-video": "no tier",
 	"runway-gen-4.5 text-to-video": "no tier",
 	"seedance-1.0-pro text-to-video": "already at its highest tier that is not held",
 	"seedance-2-mini text-to-video": "already at its highest tier that is not held",
@@ -337,10 +339,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 35 listed video rows change, each as listed; the 39 others keep their start", () => {
-		expect(video).toHaveLength(74);
+	test("exactly the 35 listed video rows change, each as listed; the 41 others keep their start", () => {
+		expect(video).toHaveLength(76);
 		expect(Object.keys(changedVideo)).toHaveLength(35);
-		expect(Object.keys(unchangedVideo)).toHaveLength(39);
+		expect(Object.keys(unchangedVideo)).toHaveLength(41);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

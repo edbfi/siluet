@@ -55,15 +55,16 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("42 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
+	test("49 page entries on 32 pages, 37 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
-		expect(Object.keys(modelPages)).toHaveLength(27);
+		expect(Object.keys(modelPages)).toHaveLength(32);
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
-		// and G8b the three Wan reference IDs.
-		expect(entries).toHaveLength(42);
-		expect(notes).toHaveLength(32);
+		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
+		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only.
+		expect(entries).toHaveLength(49);
+		expect(notes).toHaveLength(37);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -168,6 +169,8 @@ describe("the video queue projection", () => {
 			"h3-max-turbo",
 			"happy-horse",
 			"happy-horse-1.1",
+			"kling-2.5-turbo-pro",
+			"kling-2.6",
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
@@ -508,7 +511,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
 	test("every queued row's bound example is an MP4", () => {
-		expect(queued).toHaveLength(28);
+		expect(queued).toHaveLength(30);
 		for (const entry of queued) {
 			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
 				entry.key.model,

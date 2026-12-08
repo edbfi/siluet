@@ -467,9 +467,9 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// G7: the 27 Poyo.ai model pages behind the text-to-video rows' one-output evidence, and G8b's
-	// held Vidu Q4 page.
-	expect(models).toHaveLength(28);
+	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, and G8b's held
+	// Vidu Q4 page.
+	expect(models).toHaveLength(33);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
