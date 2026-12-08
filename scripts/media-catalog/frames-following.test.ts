@@ -156,9 +156,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// set each image row on its largest tier. G15 T3 marked five edit size fields' follow values,
 		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
-		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) and Wan 2.7's (S7), changed it on purpose.
+		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), changed it on purpose.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"96b931794b10c9726dc0ac79e40af65ca1c3a67ef97092a38afe94851231f0a0",
+			"248feef531909a1b9c71e2b9d594b793f4d804883275d205590143f360cfdc84",
 		);
 	});
 
@@ -210,7 +210,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				12 -
 				8 +
 				4 +
-				5,
+				5 -
+				2, // S9: the Kling series' four pending items leave and two join question 11.
 		);
 	});
 });
@@ -404,7 +405,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				12 -
 				8 +
 				4 +
-				5,
+				5 -
+				2, // S9: the Kling series' four pending items leave and two join question 11.
 		);
 	});
 });
@@ -550,6 +552,7 @@ describe("T7: the explicit-ratio rows", () => {
 				(item) => item.state !== "verified" && item.state !== "contract-covered",
 			),
 		).toHaveLength(
+			// S9: the Kling series' four pending items leave and two join question 11 (−2).
 			1831 -
 				10 +
 				59 -
@@ -575,7 +578,8 @@ describe("T7: the explicit-ratio rows", () => {
 				12 -
 				8 +
 				4 +
-				5,
+				5 -
+				2,
 		);
 	});
 });

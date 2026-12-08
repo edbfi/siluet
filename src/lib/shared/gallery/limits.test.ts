@@ -105,18 +105,19 @@ test("each profile's deadline keeps the floor of 32 MiB in 30 s for its bytes", 
 	expect(largeProfile.headersMs).toBe(30_000);
 });
 
-test("only Poyo.ai kling-4.0-image's two operations take the 8K profile", () => {
+test("only Poyo.ai kling-4.0-image's three operations take the 8K profile, the series included (S9)", () => {
+	const operations = ["text-to-image", "reference-image-edit", "sequential-image-set"] as const;
 	expect(largeImageKeys).toEqual([
 		{ provider: "poyo", model: "kling-4.0-image", operation: "text-to-image" },
 		{ provider: "poyo", model: "kling-4.0-image", operation: "reference-image-edit" },
+		{ provider: "poyo", model: "kling-4.0-image", operation: "sequential-image-set" },
 	]);
-	for (const operation of ["text-to-image", "reference-image-edit"])
+	for (const operation of operations)
 		expect(galleryProfile("poyo", "kling-4.0-image", operation)).toBe(largeProfile);
 	for (const [provider, model, operation] of [
 		["poyo", "seedream-5.5", "text-to-image"],
 		["poyo", "seedream-5.5", null],
 		["poyo", "kling-4.0-image", null],
-		["poyo", "kling-4.0-image", "sequential-image-set"],
 		["poyo", "kling-4.0-long-image", "text-to-image"],
 		["toapis", "kling-4.0-image", "text-to-image"],
 		["toapis", "kling-image-4.0", "text-to-image"],

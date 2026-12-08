@@ -906,7 +906,13 @@ $effect(() => {
 				{/if}
 				<div class={styles.fact}>
 					<dt class={styles.term}>Operation</dt>
-					<dd class={styles.detail}>{isEdit ? "Reference-guided image edit" : "Text to image"}</dd>
+					<dd class={styles.detail}>
+						{entry?.key.operation === "sequential-image-set"
+							? "Image series"
+							: isEdit
+								? "Reference-guided image edit"
+								: "Text to image"}
+					</dd>
 				</div>
 				<div class={styles.fact}>
 					<dt class={styles.term}>{isEdit ? "Reference images" : "Media on submission"}</dt>
@@ -1013,10 +1019,10 @@ $effect(() => {
 						{/if}
 						{#if quote?.status === "known"}
 							<p>Estimated {quote.perRequest} {providerName} credits per request</p>
-							{#if entry?.key.operation === "sequential-image-set"}
+							{#if entry?.key.operation === "sequential-image-set" && "images" in quote}
 								<p>
 									Estimated ${(Number(quote.perRequest) / klingCreditsPerUsd).toFixed(2)} USD for
-									both panels.
+									{quote.images?.count === 2 ? "both" : `all ${quote.images?.count}`} panels.
 								</p>
 							{/if}
 							{#if quote.unit === "toapis_credit"}

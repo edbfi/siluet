@@ -10,7 +10,7 @@ import {
 	sameSetSave,
 	setBounds,
 } from "../../../shared/gallery/image-set";
-import { isKlingSet, klingSetSave } from "../../../shared/gallery/kling-image-set";
+import { isKlingSet, klingSeriesSave } from "../../../shared/gallery/kling-image-set";
 import { profileNameOf } from "../../../shared/gallery/limits";
 import type { DerivedRequest, ToapisDerivedRequest } from "../../../shared/image-studio/derived";
 import {
@@ -382,7 +382,7 @@ const setMimes: readonly SetMime[] = ["image/png", "image/jpeg", "image/webp"];
 
 /**
  * The Save contract (v2) a job of `count` images saves under, or null when it saves one image:
- * the Kling series' pair, or an Images admission's set from N = 2 (multi-output image sets spec,
+ * the Kling series' N PNGs, or an Images admission's set from N = 2 (multi-output image sets spec,
  * "Result, Save and Gallery"). Its members are the type the request asks for, or any type Gallery
  * verifies where it asks for none, on the job's own profile.
  */
@@ -391,8 +391,14 @@ export function orderedSetFor(
 	count = 1,
 	expected: string | null = null,
 ): SetSave | null {
-	if (isKlingSet(key)) return klingSetSave;
 	const admission = imageCountFor(key);
+	if (isKlingSet(key))
+		return admission &&
+			Number.isSafeInteger(count) &&
+			count >= setBounds.min &&
+			count <= admission.max
+			? klingSeriesSave(count)
+			: null;
 	if (!admission || !Number.isSafeInteger(count) || count < setBounds.min || count > admission.max)
 		return null;
 	const mimes = expected === null ? setMimes : setMimes.filter((mime) => mime === expected);
@@ -400,6 +406,12 @@ export function orderedSetFor(
 	const profile = profileNameOf(key.provider ?? "", key.model ?? "", key.operation ?? null);
 	return orderedSetSave(count, mimes, profile);
 }
+
+/**
+ * The shipped two-panel pair's contract, before S9: two PNGs on the standard profile. Jobs claimed
+ * under it keep saving and replaying under it. Server-only, so the browser never ships it.
+ */
+export const klingPairSave = orderedSetSave(2, ["image/png"], "standard");
 
 /** A stored set contract that this operation still saves under. */
 function matchesSet(contract: StoredContract) {
@@ -413,10 +425,11 @@ function matchesSet(contract: StoredContract) {
 					typeof contract.formats?.expected === "string" ? contract.formats.expected : null,
 				)
 			: null;
+	// A series claimed before S9 keeps the pair's standard-profile contract.
+	const pair = !!key && isKlingSet(key) && !!save && sameSetSave(save, klingPairSave);
 	return Boolean(
 		save &&
-			expected &&
-			sameSetSave(save, expected) &&
+			((expected && sameSetSave(save, expected)) || pair) &&
 			contract.statusRoute === statusRoute &&
 			contract.result?.envelope === poyoImageAdapter &&
 			contract.result.responseModel === "none",

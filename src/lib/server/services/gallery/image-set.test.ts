@@ -14,11 +14,11 @@ import {
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { klingSetSave } from "../../../shared/gallery/kling-image-set";
 import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
+import { klingPairSave } from "../queue/contract";
 import { createGallery } from "./gallery";
 import { memberName } from "./image-set";
 import { galleryStorage } from "./storage";
@@ -56,7 +56,7 @@ const files = async () =>
 async function attempt() {
 	const id = crypto.randomUUID();
 	expect(await saveIntentStore(install).claim(jobId, id, 0)).toBeDefined();
-	return galleryStorage(install).imageSetAttempt(jobId, id, klingSetSave);
+	return galleryStorage(install).imageSetAttempt(jobId, id, klingPairSave);
 }
 async function expectPanel(position: 1 | 2 | undefined, bytes: Buffer) {
 	const panel = await gallery.openImage(jobId, signal, position);
@@ -114,7 +114,7 @@ async function stashedPair(storage: RuntimeInstallation = install, now = 0) {
 	const id = crypto.randomUUID();
 	const saves = saveIntentStore(install);
 	expect(await saves.claim(jobId, id, now)).toBeDefined();
-	const save = galleryStorage(storage).imageSetAttempt(jobId, id, klingSetSave);
+	const save = galleryStorage(storage).imageSetAttempt(jobId, id, klingPairSave);
 	await save.stage(1, first, png);
 	await save.stage(2, second, png);
 	return { save, id, saves };

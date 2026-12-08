@@ -1,6 +1,6 @@
 import { orderedSetSave } from "./image-set";
 
-/** The two-panel Poyo.ai cell qualified for ordered, atomic Save. */
+/** Poyo.ai Kling Image 4.0's ordered image series, saved as one ordered set. */
 export const klingSetKey = {
 	provider: "poyo",
 	model: "kling-4.0-image",
@@ -22,14 +22,14 @@ export function isKlingSet(key: {
 	);
 }
 
-export const klingSetOptions = { enable_sequential: true, resolution: "2K", size: "1:1" } as const;
 export const klingSetRate = "kling-4.0-image:sequential-image-set";
 
 /** Published Kling conversion: https://poyo.ai/hub/kling-4-0-image-api-pricing */
 export const klingCreditsPerUsd = 200;
 
 /**
- * The series' Save contract (v2): two PNGs in order on the standard profile. The default stays 2
- * for spending safety (multi-output image sets spec, open question 2).
+ * The series' Save contract (v2): N PNGs in order on the 8K profile (G13b, multi-output image
+ * sets spec S9). `kling-4-0-image.md:46` and `:58`: "2–10" with `enable_sequential`, "returned in
+ * `files` as PNG".
  */
-export const klingSetSave = orderedSetSave(2, ["image/png"], "standard");
+export const klingSeriesSave = (count: number) => orderedSetSave(count, ["image/png"], "8k");

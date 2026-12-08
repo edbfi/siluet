@@ -5,7 +5,6 @@
 // rows in.
 
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
-import { isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import {
 	poyoAspectRatios,
 	poyoPromptLimits,
@@ -180,13 +179,7 @@ export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	if (!queued || typeof queued === "string") return { offered: {} };
 	// A rectangular key, such as explicit W*H frames, is its offer alone (R1.14).
 	return {
-		offered: {
-			...queueRowOffered(queued),
-			...(isKlingSet(key) &&
-				Object.fromEntries(
-					Object.entries(queued.fixed ?? {}).map(([name, value]) => [name, { values: [value] }]),
-				)),
-		},
+		offered: queueRowOffered(queued),
 		...(queued.cells?.held.length && { cells: queued.cells }),
 	};
 }

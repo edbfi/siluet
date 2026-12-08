@@ -3,7 +3,7 @@ import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { klingSetKey, klingSetSave } from "../../../shared/gallery/kling-image-set";
+import { klingSeriesSave, klingSetKey } from "../../../shared/gallery/kling-image-set";
 
 const setPositions = [1, 2] as const;
 
@@ -38,27 +38,47 @@ import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { derivedRows, parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
+// The shipped two-panel 2K square series, the one cell the published series rate prices. The rest
+// of the series (S9) is `kling-series.test.ts`.
 const prompt = "A paper boat leaves a rainy street and reaches a calm lake, in two panels.";
 const input = { prompt, enable_sequential: true, n: 2, resolution: "2K", size: "1:1" };
+const options = { resolution: "2K", size: "1:1", n: 2 };
 const request = {
-	draft: { model: klingSetKey.model, operation: klingSetKey.operation, prompt, options: {} },
+	draft: {
+		model: klingSetKey.model,
+		operation: klingSetKey.operation,
+		prompt,
+		options,
+		references: [],
+	},
 	operationKey: klingSetKey,
 	count: 1,
 	retryLimit: 0,
 	acceptUnknown: false,
 };
 
-test("Review accepts only the pinned series request without extra keys or options", () => {
+test("Review builds the pair's exact body, and refuses elements, other fields and counts", () => {
 	expect(parseDerivedRequest(request)?.request?.body).toEqual({ model: klingSetKey.model, input });
-	for (const options of [
-		{ n: 2 },
-		{ n: 3 },
-		{ size: "16:9" },
-		{ resolution: "8K" },
+	// A draft from before S9 has no references list.
+	const { references: _none, ...legacy } = request.draft;
+	expect(parseDerivedRequest({ ...request, draft: legacy })?.request?.body).toEqual({
+		model: klingSetKey.model,
+		input,
+	});
+	for (const changed of [
+		{ n: 1 },
+		{ n: 11 },
+		{ resolution: "16K" },
+		{ enable_sequential: false },
 		{ enable_safety_checker: false },
 	])
-		expect(parseDerivedRequest({ ...request, draft: { ...request.draft, options } })).toBeNull();
-	for (const key of ["references", "kling_elements", "callback", "output_format"])
+		expect(
+			parseDerivedRequest({
+				...request,
+				draft: { ...request.draft, options: { ...options, ...changed } },
+			}),
+		).toBeNull();
+	for (const key of ["kling_elements", "guides", "callback", "output_format"])
 		expect(parseDerivedRequest({ ...request, draft: { ...request.draft, [key]: [] } })).toBeNull();
 	expect(parseDerivedRequest({ ...request, count: 2 })).toBeNull();
 	expect(parseDerivedRequest({ ...request, retryLimit: 1 })).toBeNull();
@@ -103,9 +123,21 @@ test("a series prices two requested images with the operation rate and its match
 			at,
 		),
 	).toMatchObject({ status: "unknown" });
-	expect(estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n: 3 }, at)).toMatchObject({
-		status: "unknown",
-	});
+	// Per image at 2K: three panels are three times the rate, at any size.
+	expect(
+		estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n: 3, size: "16:9" }, at),
+	).toMatchObject({ status: "known", perRequest: "39", images: { count: 3, each: "13" } });
+	// The rate covers 2K without references only.
+	for (const changed of [
+		{ resolution: "4K" },
+		{ resolution: "8K" },
+		{ image_urls: ["https://93.184.216.34/a.png"] },
+		{ kling_elements: [] },
+		{ enable_sequential: false },
+	])
+		expect(
+			estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, ...changed }, at),
+		).toMatchObject({ status: "unknown", reason: "unsupported-input" });
 	expect(
 		estimateDerivedPrice({ poyo, poyoBasis }, row, input, at + 365 * 86_400_000),
 	).toMatchObject({ status: "unknown" });
@@ -295,7 +327,7 @@ test("D2 acceptance and replay after restart and catalog removal share the origi
 		poll_deadline: epoch + 300_000,
 	});
 	expect(JSON.parse(accepted?.contract ?? "null")).toMatchObject({
-		save: klingSetSave,
+		save: klingSeriesSave(2),
 		operationKey: klingSetKey,
 	});
 	await refresh(id);

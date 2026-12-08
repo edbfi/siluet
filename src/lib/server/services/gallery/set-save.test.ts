@@ -96,7 +96,7 @@ afterEach(async () => {
 /** A completed two-member Kling series, due to save. */
 async function series(id: string, set: SetEntry[], expiresAt: number | null = null) {
 	deliveries.set(id, set);
-	const contract = imageJobContract(klingSetKey, null, undefined);
+	const contract = imageJobContract(klingSetKey, null, undefined, undefined, 2);
 	await install.use((db) =>
 		db.run(sql`INSERT INTO image_job
 			(id,binding,provider,revision,quote,state,model,operation,created_at,save_due,contract,
@@ -376,7 +376,7 @@ test("a refused position, then a transient failure, then expiry during backoff k
 
 test("a Kling job whose stored contract is not the series is held unsupported before any transfer", async () => {
 	await series("three", [{ url: link("0") }, { url: link("1") }]);
-	const contract = JSON.parse(imageJobContract(klingSetKey, null, undefined));
+	const contract = JSON.parse(imageJobContract(klingSetKey, null, undefined, undefined, 2));
 	contract.save = orderedSetSave(3, ["image/png"], "standard");
 	await install.use((db) =>
 		db.run(sql`UPDATE image_job SET contract=${JSON.stringify(contract)} WHERE id='three'`),

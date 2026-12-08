@@ -3,12 +3,7 @@
 // a built request body whose values match a published tier or table cell.
 
 import { setBounds } from "../gallery/image-set";
-import {
-	isKlingSet,
-	klingSetOptions,
-	klingSetRate,
-	klingSetSave,
-} from "../gallery/kling-image-set";
+import { isKlingSet, klingSetRate } from "../gallery/kling-image-set";
 import { billedTierOf } from "../media-catalog/billed-tier";
 import { imageCountFor, imagesField } from "../media-catalog/image-counts";
 import type { QueuePrice, QueueRow } from "../media-catalog/queue-row";
@@ -205,9 +200,8 @@ function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>
 }
 
 /**
- * Whether a rate reads `n`: a bound count, or the shipped per-image kind on a row without Images,
- * such as the Kling series' fixed pair. A row that offers Images reads `n` only through its count
- * binding.
+ * Whether a rate reads `n`: a bound count, or the shipped per-image kind on a row without Images.
+ * A row that offers Images, the Kling series included, reads `n` only through its count binding.
  */
 const readsCount = (rate: PoyoRate, row: PricedRow) =>
 	row.price?.count !== undefined || (rate.kind === "per-image-by-resolution" && !imagesField(row));
@@ -376,13 +370,15 @@ export function estimateCatalogPrice(
 	)
 		return unknown("rate-unavailable");
 	const rate = feed.rates[rateKey];
-	const kling = isKlingSet(row.key);
-	if (kling) {
+	// The series rate is published per image at 2K without references (multi-output image sets
+	// spec, "Kling series"): a reference or an element, like any other tier, has no known price.
+	if (isKlingSet(row.key)) {
 		if (rateKey !== klingSetRate || rate.kind !== "per-image-by-resolution")
 			return unknown("rate-unavailable");
 		if (
-			input.n !== klingSetSave.count ||
-			!Object.entries(klingSetOptions).every(([key, value]) => input[key] === value)
+			input.enable_sequential !== true ||
+			Object.hasOwn(input, "image_urls") ||
+			Object.hasOwn(input, "kling_elements")
 		)
 			return unknown("unsupported-input");
 	}
@@ -403,7 +399,6 @@ export function estimateCatalogPrice(
 		revision: feed.revision,
 		expiresAt: new Date(expiresAt).toISOString(),
 		...(count > 1 &&
-			!kling &&
 			priced.each !== undefined && { images: quotedImages(count, priced.each, priced) }),
 	};
 }

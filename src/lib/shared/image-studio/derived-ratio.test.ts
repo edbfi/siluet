@@ -182,3 +182,33 @@ test("the link line shows on a closest-ratio row whose reference 1 is a link, un
 	const minimax = edit("minimax-h3-image");
 	expect(linkLineFor(minimax, start(minimax), link)).toBe("");
 });
+
+test("the Kling series matches a local reference 1 as the Kling edit does, and keeps its verified 1:1 at 8K (S9)", () => {
+	const series = queueRowFor({
+		provider: "poyo",
+		model: "kling-4.0-image",
+		route: "POST /api/generate/submit",
+		operation: "sequential-image-set",
+	});
+	if (!series) throw new Error("The Kling series has no row.");
+	const kling = edit("kling-4.0-image");
+	const shape = { width: 3000, height: 2000 };
+	// A new series starts on 8K at the verified 1:1, as the edit does (G16).
+	expect(start(series)).toMatchObject({ resolution: "8K", size: "1:1" });
+	for (const options of [
+		{ resolution: "8K", size: "3:2" },
+		{ resolution: "4K", size: "1:1" },
+		{ resolution: "2K", size: "auto" },
+	])
+		expect(ratioFor(series, { ...options, n: 2 }, shape)).toEqual(ratioFor(kling, options, shape));
+	expect(ratioFor(series, { resolution: "2K", size: "1:1", n: 2 }, shape)).toEqual({
+		wire: "size",
+		value: "3:2",
+		matched: true,
+	});
+	const link = { kind: "link" } as const;
+	expect(linkLineFor(series, { resolution: "4K", size: "1:1", n: 2 }, link)).toBe(
+		"Siluet does not open links, so it cannot match reference 1's shape. Choose the size yourself.",
+	);
+	expect(linkLineFor(series, { resolution: "8K", size: "1:1", n: 2 }, link)).toBe("");
+});

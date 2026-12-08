@@ -362,3 +362,42 @@ test("an Images admission stores the single-image contract at N = 1 and a v2 set
 	expect(orderedSetFor(ideogram, 2.5)).toBeNull();
 	expect(() => imageJobContract(ideogram, digest, undefined, undefined, 2.5)).toThrow();
 });
+
+test("the Kling series stores N PNGs on the 8K profile from 2 to 10, and a pair claimed before S9 still saves", () => {
+	const series = {
+		provider: "poyo",
+		model: "kling-4.0-image",
+		route: "POST /api/generate/submit",
+		operation: "sequential-image-set",
+	};
+	const job = { model: series.model, operation: series.operation };
+	const digest = "b".repeat(64);
+	const png8k = (count: number) => ({
+		version: 2,
+		kind: "ordered-image-set",
+		count,
+		mimes: ["image/png"],
+		profile: "8k",
+	});
+	for (const count of [2, 10]) {
+		const stored = imageJobContract(series, digest, undefined, undefined, count);
+		expect(JSON.parse(stored).save).toEqual(png8k(count));
+		expect(contractReader(stored, "image", "poyo", job)).toBe("current");
+	}
+	// The series always asks for a set: one image or eleven is never built.
+	for (const count of [1, 11]) expect(orderedSetFor(series, count)).toBeNull();
+	expect(() => imageJobContract(series, digest, undefined, undefined, 11)).toThrow();
+	const parsed = JSON.parse(imageJobContract(series, digest, undefined, undefined, 2));
+	const pair = { ...png8k(2), profile: "standard" };
+	expect(contractReader(JSON.stringify({ ...parsed, save: pair }), "image", "poyo", job)).toBe(
+		"current",
+	);
+	// Any other standard-profile series, or another type, is held.
+	for (const changed of [
+		{ ...pair, count: 3 },
+		{ ...png8k(2), mimes: ["image/png", "image/jpeg", "image/webp"] },
+	])
+		expect(contractReader(JSON.stringify({ ...parsed, save: changed }), "image", "poyo", job)).toBe(
+			"held",
+		);
+});

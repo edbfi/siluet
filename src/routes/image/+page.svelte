@@ -159,6 +159,13 @@ const editing = $derived(
 				composer.request.operation !== "sequential-image-set"
 		: composer.request.operation === "edit",
 );
+// The composer previews references on an edit, and on a series once it carries some (S9).
+const withReferences = $derived(
+	editing ||
+		(composer.model === "derived" &&
+			composer.request.operation === "sequential-image-set" &&
+			composer.sources.length > 0),
+);
 /** A derived row's draft for one operation, keeping the prompt and starting fresh references. */
 function derivedComposer(row: NonNullable<ReturnType<typeof queueRow>>, prompt: string) {
 	return {
@@ -301,7 +308,8 @@ const active = $derived.by(() => {
 			review: createImageReview(
 				{
 					provider: derivedRow.key.provider,
-					operation: derivedRow.references ? "edit" : "generate",
+					// A series is an edit only while it carries references (S9).
+					operation: derivedRow.references && sources.length ? "edit" : "generate",
 					references: sources,
 					...(typeof format === "string" && { outputFormat: format }),
 				},
@@ -364,7 +372,7 @@ $effect(() => {
 	locked={!!pending}
 	onModel={switchModel}
 	reviewHref={`#${reviewOnly ? reviewOnlyHeadingId : headingId}`}
-	operation={editing ? "edit" : "generate"}
+	operation={withReferences ? "edit" : "generate"}
 	{previewIndex}
 	reference={composer.model === "z-image"
 		? composer.request.references[previewIndex]
@@ -436,7 +444,7 @@ $effect(() => {
 				provider={composer.model === "seedream-5.5"
 					? (composer.request.provider ?? undefined)
 					: (derivedRow?.key.provider ?? "poyo")}
-				operation={editing ? "edit" : "generate"}
+				operation={withReferences ? "edit" : "generate"}
 				catalogRow={derivedRow ?? null}
 				{refusedAt}
 				{localCopies}

@@ -464,12 +464,12 @@ test("the pinned n: 1 and the D4 field are fixed, never options: flux-dev queues
 	expect(row("seedream-5.0-flash")?.count).toBeNull();
 });
 
-test("each Images row offers 1 to its documented maximum from 1, and both ends validate against both schemas", () => {
+test("each Images row offers its documented minimum to its maximum, and both ends validate against both schemas", () => {
 	const admitted = projection.rows.filter((entry) => imageCountFor(entry.key));
 	// S1b: Ideogram 4.6. S2: Flux 3 Klein, Grok Imagine 2.0 and Ideogram 4.5, text and edit.
 	// S4: GPT-4o Image and GPT Image 1.5, text and both edits. S3: Kling 4.0, text and edit.
 	// S5: Seedream 4, 4.5 and 5.0 Lite, text and edit. S6: Kling O1 Image Edit and Kling O3 Image,
-	// text and edit. S7: Wan 2.7 Image and Pro, text and edit.
+	// text and edit. S7: Wan 2.7 Image and Pro, text and edit. S9: the Kling series, 2–10.
 	expect(
 		Object.fromEntries(
 			admitted.map((entry) => [
@@ -500,6 +500,7 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"ideogram-v4.6-edit reference-image-edit": 8,
 		"kling-4.0-image text-to-image": 9,
 		"kling-4.0-image reference-image-edit": 9,
+		"kling-4.0-image sequential-image-set": 10,
 		"kling-o1-image-edit reference-image-edit": 9,
 		"kling-o3-image text-to-image": 9,
 		"kling-o3-image-edit reference-image-edit": 9,
@@ -509,15 +510,17 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"wan-2.7-image-pro reference-image-edit": 4,
 	});
 	for (const entry of admitted) {
+		// Every admission starts on 1, except the series' 2 (S9).
+		const min = imageCountFor(entry.key)?.min ?? 1;
 		expect(imagesField(entry)).toEqual({
 			wire: "n",
 			kind: "integer",
-			min: 1,
+			min,
 			max: imageCountFor(entry.key)?.max,
-			preselect: 1,
+			preselect: min,
 		});
 		// The count is what an empty draft sends; the field overrides it.
-		expect(entry.count).toBe(1);
+		expect(entry.count).toBe(min);
 	}
 	// A count beyond the documented maximum fails derivation with its reason.
 	const ideogram = rows.find((entry) => entry.model === "ideogram-v4.6") as DerivedRow;
@@ -554,10 +557,24 @@ test("each Images row offers 1 to its documented maximum from 1, and both ends v
 		"the n domain 2, 3, 4, 5 differs from the Images admission 1–4",
 	);
 	expect(queueRow(listed([4, 3, 2, 1]))).not.toBeTypeOf("string");
-	// Kling 4.0's series keeps its own fixed pair; Images is for its independent images only.
+	// Kling 4.0's series offers 2–10 (S9): the reviewed rule raises the schema's minimum of 1, and a
+	// wider maximum fails derivation as on any other row.
 	const kling = rows.find((entry) => entry.model === "kling-4.0-image") as DerivedRow;
 	const sequence = queueRow(kling, "sequential-image-set");
-	expect(typeof sequence === "string" ? sequence : imagesField(sequence)).toBeUndefined();
+	expect(typeof sequence === "string" ? sequence : imagesField(sequence)).toMatchObject({
+		min: 2,
+		max: 10,
+		preselect: 2,
+	});
+	const longer = {
+		...kling,
+		options: kling.options.map((option) =>
+			option.field === "n" ? { ...option, domain: { minimum: 1, maximum: 11 } } : option,
+		),
+	};
+	expect(queueRow(longer, "sequential-image-set")).toBe(
+		"the n domain 1–11 differs from the Images admission 2–10",
+	);
 });
 
 test("each row carries its prompt limits, formats, combinations, rate key and contract digest", () => {
@@ -877,6 +894,10 @@ test("G6 engine pieces: fixed booleans, rule-driven optional fields and explicit
 	expect(built("mai-image-2.7").fixed).toBeUndefined();
 	for (const entry of projection.rows)
 		if (entry.key.model !== "kling-4.0-image") expect(entry.fixed).toBeUndefined();
+	// The series always asks for a series (S9).
+	expect(
+		projection.rows.find((entry) => entry.key.operation === "sequential-image-set")?.fixed,
+	).toEqual({ enable_sequential: true });
 });
 
 test("each image table row binds its own operation's form, and no other image row is bound", () => {
@@ -929,6 +950,9 @@ test("each image table row binds its own operation's form, and no other image ro
 			count: {},
 		},
 		"kling-4.0-image text-to-image": { dims: [], count: {} },
+		// The series' per-image form binds the count alone (S9); the estimate prices it at 2K
+		// without references only.
+		"kling-4.0-image sequential-image-set": { dims: [], count: {} },
 	});
 	// Each binding is its operation's form, and neither of a model's forms binds the other row.
 	for (const row of projection.rows) {

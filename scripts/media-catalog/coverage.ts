@@ -12,7 +12,7 @@ import {
 	klingOperationEvidence,
 } from "../../src/lib/server/providers/toapis/kling-operation-evidence";
 import { retiredVideoPages } from "../../src/lib/server/providers/toapis/retired-video";
-import { isKlingSet, klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
+import { isKlingSet } from "../../src/lib/shared/gallery/kling-image-set";
 import { referenceCap } from "../../src/lib/shared/image-studio/references";
 import { multipleOutputsClass } from "../../src/lib/shared/media-catalog/derived-verified";
 import {
@@ -326,10 +326,7 @@ export function optionObligations(
 	covered: "verified" | "contract-covered" | null = key.verified ? "verified" : null,
 ): CoverageItem[] {
 	const base = { ...key, slice, option: option.field };
-	const documented =
-		isKlingSet(key) && option.field === "enable_sequential"
-			? { values: [true] }
-			: narrowedDomain(row, option, key.operation);
+	const documented = narrowedDomain(row, option, key.operation);
 	// Values held back until a later slice are one envelope item, in every key state, and leave
 	// the domain the rest of the option is judged on (G10a D2).
 	const { held } = option;
@@ -383,14 +380,14 @@ export function optionObligations(
 		const numbers = domain.values?.filter((value): value is number => typeof value === "number");
 		const max = numbers ? Math.max(1, ...numbers) : domain.maximum;
 		if (max !== undefined && max <= 1) return disputed;
-		const orderedSet = isKlingSet(key) && covered;
-		const values = `${orderedSet ? klingSetSave.count + 1 : 2}–${max ?? "…"}`;
+		const values = `2–${max ?? "…"}`;
 		const first = blocked(values);
 		if (first) return [first, ...disputed];
-		// Images on a covered key covers the counts it offers (multi-output image sets spec, S1).
-		const images = covered && !orderedSet ? offered?.[option.field] : undefined;
+		// Images on a covered key covers the counts it offers from 2 (multi-output image sets spec,
+		// S1; the Kling series starts there, S9).
+		const images = covered ? offered?.[option.field] : undefined;
 		const top =
-			images && "maximum" in images && images.minimum <= 1 && max !== undefined
+			images && "maximum" in images && images.minimum <= 2 && max !== undefined
 				? Math.min(images.maximum, max)
 				: 1;
 		if (covered && max !== undefined && top >= 2) {
@@ -417,16 +414,6 @@ export function optionObligations(
 			];
 		}
 		return [
-			...(orderedSet
-				? [
-						{
-							...base,
-							values: String(klingSetSave.count),
-							state: orderedSet,
-							reason: "two ordered PNGs verified at 2K square",
-						},
-					]
-				: []),
 			max === undefined
 				? {
 						...base,
@@ -712,7 +699,8 @@ export function inputObligations(
 	)
 		items.push(...referenceObligations(key, row, slice, covered));
 	const { references } = row;
-	if (isKlingSet(key) && references)
+	// A covered series offers its references whole (S9).
+	if (isKlingSet(key) && references && !covered)
 		items.push({
 			...key,
 			slice,

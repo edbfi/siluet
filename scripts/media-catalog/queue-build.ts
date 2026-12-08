@@ -4,11 +4,7 @@
 
 import { seedanceFrameIssuanceDigests } from "../../src/lib/server/providers/poyo/seedance-frame-calibrations";
 import { seedanceFrameSaveSeconds } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
-import {
-	klingSetKey,
-	klingSetOptions,
-	klingSetSave,
-} from "../../src/lib/shared/gallery/kling-image-set";
+import { klingSetKey } from "../../src/lib/shared/gallery/kling-image-set";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
@@ -421,9 +417,9 @@ function shippedCount(row: BindingRow): QueuePrice | undefined {
 }
 
 /**
- * The Images field of an admitted operation (multi-output image sets spec, S1): `n` from 1 to the
- * admission's maximum, which must equal the documented domain, on a row that sends `n: 1` today.
- * Undefined for every other operation.
+ * The Images field of an admitted operation (multi-output image sets spec, S1): `n` from the
+ * admission's minimum (1, or the Kling series' 2) to its maximum, which must equal the documented
+ * domain, on a row that sends that minimum today. Undefined for every other operation.
  */
 function imagesOffer(
 	row: DerivedRow,
@@ -432,8 +428,9 @@ function imagesOffer(
 ): QueueField | string | undefined {
 	const admission = imageCountFor({ provider: "poyo", model: row.model, route, operation });
 	if (!admission) return undefined;
+	const low = admission.min ?? 1;
 	const option = row.options.find((item) => item.field === "n" && item.kind === "count");
-	if (!option || count !== 1) return "no count field sent as n: 1";
+	if (!option || count !== low) return `no count field sent as n: ${low}`;
 	const domain = narrowedDomain(row, option, operation);
 	// A listed domain counts as 1–N only when it lists exactly 1 through N, as GPT Image's enum
 	// does (`gpt-4o-image.md:143–151`).
@@ -441,9 +438,10 @@ function imagesOffer(
 	const whole = listed?.every((value, index) => value === index + 1);
 	const minimum = listed ? (whole ? 1 : undefined) : domain.minimum;
 	const maximum = listed ? (whole ? listed.length : undefined) : domain.maximum;
-	if (minimum !== 1 || maximum !== admission.max)
-		return `the n domain ${listed ? listed.join(", ") : `${minimum ?? "…"}–${maximum ?? "…"}`} differs from the Images admission 1–${admission.max}`;
-	return { wire: "n", kind: "integer", min: 1, max: admission.max, preselect: 1 };
+	// A reviewed rule may raise the schema's minimum on one operation (the series' 2), never lower it.
+	if (minimum === undefined || minimum > low || maximum !== admission.max)
+		return `the n domain ${listed ? listed.join(", ") : `${minimum ?? "…"}–${maximum ?? "…"}`} differs from the Images admission ${low}–${admission.max}`;
+	return { wire: "n", kind: "integer", min: low, max: admission.max, preselect: low };
 }
 
 /**
@@ -594,7 +592,7 @@ function buildQueueRow(
 			row.rest !== klingSetSchema ||
 			row.d4.d4 !== "closed-absent")
 	)
-		return "no evidence of the qualified PNG pair";
+		return "no evidence of the qualified PNG series";
 	if (row.pending.length) return row.pending[0];
 	const own = row.operationPending?.[operation];
 	if (own?.length) return own[0];
@@ -603,17 +601,22 @@ function buildQueueRow(
 	if (hold) return hold;
 	const output = row.outputPending?.[operation];
 	if (output) return output;
-	const count = orderedSet ? klingSetSave.count : row.counts?.[operation];
+	// The series sends at least its documented minimum, where Images starts (S9).
+	const count = orderedSet
+		? (imageCountFor({ provider: "poyo", model: row.model, route, operation })?.min ?? null)
+		: row.counts?.[operation];
 	if (count === undefined) return "no evidence of one output";
 	const frame =
 		frameRefusal(row, operation, classes, records) ??
 		referenceRefusal(row, operation, classes, records);
 	if (frame) return frame;
 	// Text-to-image and text-to-video send no references, and a frame operation sends its frame
-	// slots instead; any other operation sends its own references.
-	const text = orderedSet || operation === "text-to-image" || operation === "text-to-video";
+	// slots instead; any other operation sends its own references. A series takes none or 1 to its
+	// documented maximum: "reference images" select image-to-image mode (`kling-4-0-image.md:41`).
+	const text = operation === "text-to-image" || operation === "text-to-video";
 	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
-	const references = text || slots ? undefined : row.references;
+	const sentReferences = text || slots ? undefined : row.references;
+	const references = sentReferences && orderedSet ? { ...sentReferences, min: 0 } : sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
 	const guides = operation === "reference-image-edit" ? row.guides : undefined;
@@ -632,15 +635,13 @@ function buildQueueRow(
 	// envelope, once its class is qualified.
 	const enveloped = (option: DerivedOption) =>
 		row.media === "video" && option.kind === "free-text" && option.gap?.question === 10;
-	const sent = orderedSet
-		? []
-		: row.options.filter(
-				(option) =>
-					option.field !== "prompt" &&
-					option.kind !== "count" &&
-					(!option.gap || enveloped(option)) &&
-					!excluded.has(option.field),
-			);
+	const sent = row.options.filter(
+		(option) =>
+			option.field !== "prompt" &&
+			option.kind !== "count" &&
+			(!option.gap || enveloped(option)) &&
+			!excluded.has(option.field),
+	);
 	const video = row.media === "video";
 	const unqualified = sent
 		.map((option) =>
@@ -651,14 +652,15 @@ function buildQueueRow(
 		.find((name) => !(video ? classes : qualifiedClasses()).includes(name));
 	if (unqualified) return unqualifiedClass(unqualified);
 	const fields: QueueField[] = [];
-	const fixed: Record<string, Json> = orderedSet ? { ...klingSetOptions } : {};
+	const fixed: Record<string, Json> = {};
 	for (const option of sent) {
 		const made = field(row, option, operation);
 		if (typeof made === "string") return made;
 		if ("fixed" in made) fixed[option.field] = made.fixed;
 		else fields.push(made);
 	}
-	// An Images admission offers `n` from 1 to its documented maximum, starting on 1 (spec S1).
+	// An Images admission offers `n` from its minimum to its documented maximum, starting on the
+	// minimum (spec S1, S9).
 	const images = imagesOffer(row, operation, count);
 	if (typeof images === "string") return images;
 	if (images) fields.push(images);

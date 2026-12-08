@@ -87,8 +87,6 @@ const formatStatement = (profile: StatedPixels) =>
 export const largeGalleryStatement = formatStatement(largeStatedPixels);
 /** The statement for the profile the row's jobs save on. */
 const gallerySentence = (row: ReviewedRow) => {
-	if (isKlingSet(row.key))
-		return "Poyo.ai returns two ordered 2K PNG panels at 2048 × 2048. Gallery saves them together, within 20 megapixels, 80 MiB and 16,384 pixels per edge per image.";
 	const profile = statedPixels(row.key.provider, row.key.model, row.key.operation);
 	return profile.pngPixels === profile.pixels ? galleryStatement : formatStatement(profile);
 };
@@ -116,6 +114,7 @@ export function referenceLimitSentence(
 		return `${name} does not document how many references this model accepts. Siluet sends ${min}–${max}.`;
 	if (documentedMax > max)
 		return `${name} documents up to ${documentedMax} references for this model. Siluet sends at most ${max} until more are qualified.`;
+	if (min === 0) return `This model takes up to ${max} references, or none.`;
 	return min === max
 		? `This model takes exactly ${min} reference${min === 1 ? "" : "s"}.`
 		: `This model takes ${min}–${max} references.`;
@@ -233,11 +232,20 @@ export function derivedWording(
 	);
 	const toapis = row.key.provider === "toapis";
 	const priceNotes = toapis ? toapisPriceScope(row.key.model) : [];
-	if (isKlingSet(row.key)) priceNotes.push("The estimate assumes both panels are delivered.");
+	const series = isKlingSet(row.key);
+	// The series rate is published for 2K without references only (S9).
+	if (series)
+		priceNotes.push(
+			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
+		);
 	const images = setLines(row, options, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	if (images && row.price?.count)
-		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
+		priceNotes.push(
+			series
+				? `The estimate assumes ${options.n === 2 ? "both panels are" : `all ${options.n} panels are`} delivered.`
+				: `The estimate assumes all ${options.n} images are delivered.`,
+		);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
@@ -474,7 +482,10 @@ function setLines(
 	const each = statedMiB(row.key.provider, row.key.model, row.key.operation);
 	const provider = row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai";
 	return [
-		`${n} independent images, in delivery order. Gallery saves them as one set by position.`,
+		// `kling-4-0-image.md:58`: "An image series is returned in order."
+		isKlingSet(row.key)
+			? `A series of ${n} PNG panels, in order. Gallery saves them as one set by position and refuses any other type.`
+			: `${n} independent images, in delivery order. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider),
 		`Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded

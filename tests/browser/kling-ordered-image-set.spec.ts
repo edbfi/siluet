@@ -14,7 +14,7 @@ import {
 	seriesTask,
 } from "../../src/lib/server/providers/poyo/kling-set.fixture";
 import { memberName } from "../../src/lib/server/services/gallery/image-set";
-import { klingSetSave } from "../../src/lib/shared/gallery/kling-image-set";
+import { klingPairSave } from "../../src/lib/server/services/queue/contract";
 import { d4Acknowledgement } from "../../src/lib/shared/media-catalog/filtering";
 import { bundledPricingHome } from "../fixtures/derived-pricing";
 import { createOwnerDirectory } from "../fixtures/owner-directory";
@@ -23,7 +23,7 @@ import { startStudio } from "./built-studio";
 import { claimOwner, connectProvider, ownerRequest } from "./owner-session";
 import { test } from "./studio-test";
 
-test("Kling saves an ordered 2K PNG pair and serves both originals privately after restart", async ({
+test("Kling saves an ordered 2K PNG pair of a series and serves both originals privately after restart", async ({
 	page,
 }) => {
 	test.setTimeout(75_000);
@@ -58,8 +58,18 @@ test("Kling saves an ordered 2K PNG pair and serves both originals privately aft
 		await page.getByLabel("Model", { exact: true }).selectOption("poyo:kling-4.0-image");
 		await page.getByLabel("Operation", { exact: true }).selectOption("sequential-image-set");
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(seriesPrompt);
+		// A new series starts at 8K 1:1 and two panels (S9); the published rate covers 2K.
+		await expect(page.getByLabel("Resolution", { exact: true })).toHaveValue("8K");
+		await expect(page.getByRole("spinbutton", { name: "Images", exact: true })).toHaveValue("2");
+		await page.getByLabel("Resolution", { exact: true }).selectOption("2K");
+		await expect(page.getByLabel("Size", { exact: true })).toHaveValue("1:1");
 		await page.getByRole("button", { name: "Review request" }).click();
-		await expect(page.getByText(/two ordered 2K PNG panels at 2048 × 2048/)).toBeVisible();
+		await expect(page.locator("[data-studio-images]")).toHaveText([
+			"A series of 2 PNG panels, in order. Gallery saves them as one set by position and refuses any other type.",
+			"Expected size of each image: 2048 × 2048.",
+			"Each image saves on its own within the Gallery limit below. Each Save attempt downloads at most 514 MiB for the set: 2 × 257 MiB. Save may retry a failed download.",
+			"Poyo.ai may deliver fewer than 2 images. A refund for an image it does not deliver is not documented.",
+		]);
 		await expect(page.getByText("Estimated 26 Poyo.ai credits per request")).toBeVisible();
 		await expect(page.getByText("Estimated $0.13 USD for both panels.")).toBeVisible();
 		const queue = page.getByRole("button", { name: "Queue 1 request" });
@@ -202,9 +212,9 @@ test("a late member refusal leaves the next set open and downloadable", async ({
 					db.transaction((tx) =>
 						writeRevision(tx, job, {
 							setAttempt: attempt,
-							requested: klingSetSave.count,
+							requested: klingPairSave.count,
 							delivered: 2,
-							profile: klingSetSave.profile,
+							profile: klingPairSave.profile,
 							members,
 						}),
 					),

@@ -3,12 +3,7 @@
 // the row in the current projection. A submit is parsed structurally
 // and never looks the row up: its signature is checked first, then a claimed Review replays
 // from storage, and only a new claim resolves the row and re-validates the exact body.
-import {
-	isKlingSet,
-	klingSetKey,
-	klingSetOptions,
-	klingSetSave,
-} from "../../../shared/gallery/kling-image-set";
+import { isKlingSet, klingSetKey } from "../../../shared/gallery/kling-image-set";
 import {
 	buildDerivedFor,
 	type DerivedDraft,
@@ -164,10 +159,13 @@ export function derivedShape(
 		return null;
 	const orderedSet = key.operation === klingSetKey.operation;
 	if (orderedSet && !isKlingSet(key)) return null;
-	const edit = !orderedSet && key.operation !== "text-to-image";
+	// A series may carry references like an edit (S9); one claimed before S9 carries none.
+	const edit =
+		key.operation !== "text-to-image" &&
+		(!orderedSet || (plain(draft) && Object.hasOwn(draft, "references")));
 	// An edit may carry a guides list beside its references; only its row decides whether it may.
 	const keys = edit ? [...draftKeys, "references"] : draftKeys;
-	const guided = edit && plain(draft) && Object.hasOwn(draft, "guides");
+	const guided = edit && !orderedSet && plain(draft) && Object.hasOwn(draft, "guides");
 	if (
 		!plain(draft) ||
 		!exactly(draft, guided ? [...keys, "guides"] : keys) ||
@@ -228,21 +226,15 @@ export function resolveDerived(
 	const validated = validateDerivedDraft(row, live.draft);
 	if (!validated.ok) return null;
 	const request = buildDerivedFor(row, validated.draft);
-	if (isKlingSet(live.key)) {
-		if (
-			request.url !== "https://api.poyo.ai/api/generate/submit" ||
-			request.body.model !== klingSetKey.model
-		)
-			return null;
-		const { input } = request.body;
-		if (
-			Object.keys(input).length !== 5 ||
-			input.prompt !== validated.draft.prompt ||
-			input.n !== klingSetSave.count ||
-			!Object.entries(klingSetOptions).every(([key, value]) => input[key] === value)
-		)
-			return null;
-	}
+	// A series always asks for a series and never sends elements, which stay with their family.
+	if (
+		isKlingSet(live.key) &&
+		(request.url !== "https://api.poyo.ai/api/generate/submit" ||
+			request.body.model !== klingSetKey.model ||
+			request.body.input.enable_sequential !== true ||
+			Object.hasOwn(request.body.input, "kling_elements"))
+	)
+		return null;
 	return validDerivedBody(live.key, schemas, request) ? { row, request } : null;
 }
 

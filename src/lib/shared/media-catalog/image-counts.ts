@@ -3,15 +3,20 @@
 // an ordered set of independent images in delivery order. The page evidence for each entry sits
 // with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`,
 // `gpt-image-sets.fixture.ts`, `kling-images.fixture.ts`, `seedream-sets.fixture.ts`,
-// `kling-o-images.fixture.ts`, `wan-image-sets.fixture.ts`).
+// `kling-o-images.fixture.ts`, `wan-image-sets.fixture.ts`, `kling-series.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
-type CountKey = Extract<QueueKey<"text-to-image" | "reference-image-edit">, { provider: "poyo" }>;
+type CountKey = Extract<
+	QueueKey<"text-to-image" | "reference-image-edit" | "sequential-image-set">,
+	{ provider: "poyo" }
+>;
 
 export type ImageCount = {
 	readonly key: CountKey;
-	/** The documented maximum. The minimum and the default are 1. */
+	/** The documented maximum. */
 	readonly max: number;
+	/** The documented minimum, which is also where Images starts; 1 unless stated. */
+	readonly min?: number;
 	/**
 	 * A documented bound on references plus images together, where the page states one. It counts
 	 * the `image_urls` references only: "The total of `image_urls` plus `n`" (`seedream-4.md:26`).
@@ -173,6 +178,15 @@ export const imageCounts: readonly ImageCount[] = [
 			max: 4,
 		})),
 	),
+	// `kling-4-0-image.md:45–46`: "`true` generates a coherent image series of `n` images, returned
+	// in order", and "When `enable_sequential` is `true`: 2–10, default 4". Images starts on 2, a
+	// reviewed spending-safety exception to the documented default (multi-output image sets spec,
+	// open question 2). The series saves on the 8K profile (G13b, S9).
+	{
+		key: { provider: "poyo", model: "kling-4.0-image", route, operation: "sequential-image-set" },
+		min: 2,
+		max: 10,
+	},
 ];
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */
@@ -191,7 +205,7 @@ export function imageCountFor(key: {
 	);
 }
 
-/** The composer's Images field on a row that offers it: `n`, a whole number from 1. */
+/** The composer's Images field on a row that offers it: `n`, a whole number from its minimum. */
 export function imagesField<Field extends { readonly wire: string; readonly kind: string }>(row: {
 	readonly fields: readonly Field[];
 }) {

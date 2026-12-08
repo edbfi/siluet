@@ -42,12 +42,13 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// fields and count bindings changed them again: `ea9f6333…`. S4's six GPT Images fields
 	// changed them once more: `cada7388…`, S3's Kling 4.0 Images and count
 	// bindings after that (`3b240d6b…`), S5's six Seedream Images fields again (`d40b1c95…`),
-	// S6's three Kling O Images fields (`daa83bfd…`), and S7's four Wan 2.7 Images fields last.
+	// S6's three Kling O Images fields (`daa83bfd…`), S7's four Wan 2.7 Images fields
+	// (`96b93179…`), and the Kling series' fields, references and count binding last (S9).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"96b931794b10c9726dc0ac79e40af65ca1c3a67ef97092a38afe94851231f0a0",
+		"248feef531909a1b9c71e2b9d594b793f4d804883275d205590143f360cfdc84",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"156375f67ed7b4b343e3ade8a8698ccc91c61ff2d8ca06c288beed3fcea042a2",
+		"18ee85e2ca2cb3412c66d7e315a65e2d40fff7b5d8a9c1410be8e4294e29901b",
 	);
 });
 
