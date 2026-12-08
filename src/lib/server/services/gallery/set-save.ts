@@ -94,6 +94,16 @@ function delivered(
 }
 
 /**
+ * Collects the previous member's buffer before the next fetch. Dropping it from scope frees
+ * nothing until the collector runs: without a collection, two concurrent sets of 257 MiB 8K
+ * members peaked about 600 MiB above two single 8K saves (`budget.test.ts`, multi-output image
+ * sets S3). One collection per member is small beside a member's transfer.
+ */
+function collectPrevious(fetched: boolean) {
+	if (fetched) Bun.gc(true);
+}
+
+/**
  * A later read (such as Refresh) during the backoff may list fewer positions or no usable link
  * for one. Such a position keeps the link observed earlier, so nothing delivered becomes
  * undelivered and no usable link becomes unavailable.
@@ -259,6 +269,7 @@ export function createSetSave({
 					else if (item.url === null) save.settle(gap(position, "link"));
 					else if (expired) save.settle(gap(position, "expired"));
 					else {
+						collectPrevious(fetched);
 						fetched = true;
 						try {
 							const bytes = await transferImage(item.url, transport, signal, profile);
@@ -370,6 +381,7 @@ export function createSetSave({
 			const members = await storage.setMembers(id, revision.setAttempt);
 			const save = storage.missingAttempt(id, token, contract, revision.setAttempt);
 			let changed = false;
+			let fetched = false;
 			try {
 				for (const member of members) {
 					if (member.state === "saved") save.carry(member);
@@ -382,6 +394,8 @@ export function createSetSave({
 							continue;
 						}
 						if (linkExpired()) return null;
+						collectPrevious(fetched);
+						fetched = true;
 						try {
 							const bytes = await transferImage(url, transport, signal, profile);
 							const info = await verification.run(signal, () => verify(bytes, profile));
