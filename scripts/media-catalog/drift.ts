@@ -190,9 +190,10 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{ from: "1080P tier:", to: "duration integer", separator: "*" },
 		],
 	},
-	// Wan 3.0's mode table, its frame and reference modes' settings and its output section on the
-	// guide, and its mode rules and ratio parameter on the API reference, read 2026-12-08: a mode's
-	// added restriction is drift even where every quote still stands.
+	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings through the
+	// whole reference-image subsection and its output section on the guide, and its mode rules and
+	// ratio parameter on the API reference, read 2026-12-08: a mode's added restriction is drift
+	// even where every quote still stands.
 	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
 		sections: [
 			{
@@ -207,8 +208,8 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			},
 			{
 				from: "All-Modality Reference-to-Video",
-				to: "1. Reference image/video/audio",
-				sha256: "7799ff45334fa224f7c694b9a796eb9d10e1f14bb4a89c57894c4f75667dd075",
+				to: "2. Reference file or web page",
+				sha256: "b5787eca450e696baf4ee85e66446e1228d3b7c60b54598a1ba075304507e750",
 			},
 			{
 				from: "Input media",

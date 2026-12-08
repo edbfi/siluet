@@ -1479,7 +1479,7 @@ describe("frame source pages", () => {
 					"I2V (First Frame / First and Last Frames)",
 					"Capability Input prompt Input first or last frame",
 				],
-				["All-Modality Reference-to-Video", "1. Reference image/video/audio"],
+				["All-Modality Reference-to-Video", "2. Reference file or web page"],
 				["Input media", "Billing and rate limits"],
 			]);
 			expect(sectionsOf(apiUrl).map(({ from, to }) => [from, to])).toEqual([
@@ -1491,37 +1491,45 @@ describe("frame source pages", () => {
 			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
 				expect(sha256).toMatch(/^[0-9a-f]{64}$/);
 		});
-		test("an added restriction under Wan 3.0's reference-mode heading is drift; a new trace ID is not", () => {
+		test("an added restriction in Wan 3.0's reference-image subsection is drift; a new trace ID is not", () => {
 			const watched = sectionsOf(guideUrl).find(
 				({ from }) => from === "All-Modality Reference-to-Video",
 			);
 			if (!watched) throw new Error("the reference-mode section is not watched");
-			const section = [
-				"<h2>All-Modality Reference-to-Video</h2>",
+			const intro = [
+				"<h3>All-Modality Reference-to-Video</h3>",
 				"<p>You can input up to 20 reference assets.</p>",
 				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
+				"<h5>1. Reference image/video/audio</h5>",
 			];
-			const page = (trace: string, lines = section) =>
-				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h4>1. Reference image/video/audio</h4></body></html>`;
+			const subsection = ["<p>Reference image</p>", '<pre>ratio="adaptive"</pre>'];
+			const page = (trace: string, lines = [...intro, ...subsection]) =>
+				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5></body></html>`;
 			// The section as plain text: markup as spaces, whitespace runs as one space, trimmed.
 			const text =
-				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1.";
+				'All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Reference image ratio="adaptive"';
 			const quoted = {
 				quotes: [],
 				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
 			};
 			expect(quoteProblems(page("2b6db2b217967466378134495e"), quoted)).toEqual([]);
 			expect(quoteProblems(page("2b6db29617967466533458701e"), quoted)).toEqual([]);
+			// An adaptive-only restriction written under the reference-image heading, past the mode's
+			// own settings, still falls inside the watched text.
 			const restricted = [
-				...section,
+				...intro,
 				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>",
+				...subsection,
 			];
 			expect(quoteProblems(page("2b6db2b217967466378134495e", restricted), quoted)).toEqual([
 				"section changed: All-Modality Reference-to-Video",
 			]);
-			expect(quoteProblems(page("2b6db2b217967466378134495e", section.slice(1)), quoted)).toEqual([
-				"section not found: All-Modality Reference-to-Video",
-			]);
+			expect(
+				quoteProblems(
+					page("2b6db2b217967466378134495e", [...intro, ...subsection].slice(1)),
+					quoted,
+				),
+			).toEqual(["section not found: All-Modality Reference-to-Video"]);
 			// Against the committed page, the same restriction is a finding on the live digest's page.
 			expect(findings(guideUrl, page("2b6db2b217967466378134495e", restricted))).toContain(
 				"section changed: All-Modality Reference-to-Video",
