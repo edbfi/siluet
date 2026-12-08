@@ -1275,6 +1275,12 @@ describe("frame source pages", () => {
 				"1248*1632 ： 3:4。</li><li>2176*928 ：21:9。</li>",
 			);
 			expect(findings(url, appended)).toEqual(["1080P tier: added 2176*928"]);
+			// A frame written with spaces around its separator is the same frame.
+			const spaced = page.replace(
+				"1248*1632 ： 3:4。</li>",
+				"1248*1632 ： 3:4。</li><li>2176 * 928 ：21:9。</li><li>1440 x 1440 ：1:1。</li>",
+			);
+			expect(findings(url, spaced)).toEqual(["1080P tier: added 2176*928"]);
 			expect(findings(url, page.replace("<li>960*960 ：1:1。</li>", ""))).toContainEqual(
 				"720P tier: removed 960*960",
 			);
@@ -1301,6 +1307,8 @@ describe("frame source pages", () => {
 			expect(findings(url, page)).toEqual([]);
 			const appended = page.replace("|2176×928 |", "|2176×928 |\\n||21:9 |2560×1088 |");
 			expect(findings(url, appended)).toEqual(["|1080p | added 2560×1088"]);
+			const spaced = page.replace("|2176×928 |", "|2176×928 |\\n||21:9 |2560 × 1088 |");
+			expect(findings(url, spaced)).toEqual(["|1080p | added 2560×1088"]);
 			const removed = page.replaceAll(/\|\|1:1 \|960×960 \|[^|]*\|[^|]*\|(\\n)?/g, "");
 			expect(findings(url, removed)).toContainEqual("|720p | removed 960×960");
 		});

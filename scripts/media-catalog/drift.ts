@@ -94,8 +94,11 @@ export type Quoted = {
 	/** Lists the quotes give in full: the page's items between each pair must be the quotes' own. */
 	lists?: readonly QuotedList[];
 };
-/** One list on a page, from its marker to the next end marker, with a pattern for its items. */
-export type QuotedList = { from: string; to: string; item: string };
+/**
+ * One list of frames on a page, from its marker to the next end marker. A frame is read with or
+ * without spaces around its `*`, `×` or `x` and reported with the list's own separator.
+ */
+export type QuotedList = { from: string; to: string; separator: "*" | "×" };
 /** What a re-pin recorded: the source record, the committed projections and the watched pages. */
 export type Baseline = {
 	record: SourceRecord;
@@ -142,14 +145,14 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists">>> =
 	"https://docs.byteplus.com/en/docs/modelark/model-pricing": {
 		section: { from: "#### Seedance\\\\-1.0\\\\-pro\\n", to: "####" },
 		lists: [
-			{ from: "|720p |", to: "|1080p |", item: "\\d+×\\d+" },
-			{ from: "|1080p |", to: "####", item: "\\d+×\\d+" },
+			{ from: "|720p |", to: "|1080p |", separator: "×" },
+			{ from: "|1080p |", to: "####", separator: "×" },
 		],
 	},
 	"https://www.alibabacloud.com/help/en/model-studio/legacy-wan-text-to-video-api-reference": {
 		lists: [
-			{ from: "720P tier:", to: "1080P tier:", item: "\\d+\\*\\d+" },
-			{ from: "1080P tier:", to: "duration integer", item: "\\d+\\*\\d+" },
+			{ from: "720P tier:", to: "1080P tier:", separator: "*" },
+			{ from: "1080P tier:", to: "duration integer", separator: "*" },
 		],
 	},
 };
@@ -202,9 +205,13 @@ function between(text: string, { from, to }: { from: string; to: string }) {
 	return text.slice(start, end < 0 ? undefined : end);
 }
 
-/** A list's distinct items, sorted. */
-const listItems = (text: string, item: string) =>
-	[...new Set(text.match(new RegExp(item, "g")) ?? [])].sort();
+/** A list's distinct frames, written with its separator and sorted. */
+const listItems = (text: string, separator: QuotedList["separator"]) =>
+	[
+		...new Set(
+			[...text.matchAll(/(\d+)\s*[*×x]\s*(\d+)/g)].map(([, w, h]) => `${w}${separator}${h}`),
+		),
+	].sort();
 
 /**
  * The quotes a page no longer carries, its missing section or list, and each item a list adds or
@@ -227,8 +234,8 @@ export function quoteProblems(text: string, { quotes, section, lists = [] }: Quo
 			problems.push(`list not found: ${list.from}`);
 			continue;
 		}
-		const want = listItems(between(quoted, list) ?? "", list.item);
-		const have = listItems(page, list.item);
+		const want = listItems(between(quoted, list) ?? "", list.separator);
+		const have = listItems(page, list.separator);
 		for (const item of have.filter((entry) => !want.includes(entry)))
 			problems.push(`${list.from} added ${item}`);
 		for (const item of want.filter((entry) => !have.includes(entry)))
