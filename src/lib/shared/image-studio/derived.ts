@@ -278,9 +278,8 @@ export function validateDerivedDraft(row: ComposerRow, value: unknown): DerivedV
 		!plain(value.options)
 	)
 		return { ok: false, errors: { draft: "Choose an image model and its options again." } };
-	// A draft from before Images on an Images key omits `n`, which then meant one image, or the
-	// series' two panels; it reviews again at the minimum (multi-output image sets spec, S1b, S9).
-	// An explicit count is checked as typed.
+	// A missing `n` on an Images key reviews at the admission's minimum: one image, or the series'
+	// two panels (multi-output image sets spec, S1b, S9). An explicit count is checked as typed.
 	const admission = imageCountFor(row.key);
 	const images = admission && imagesField(row);
 	const options =
