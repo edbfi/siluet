@@ -4,6 +4,7 @@ import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
 import { customClass } from "../media-catalog/eligibility";
+import { imagesField } from "../media-catalog/image-counts";
 import { queueRowFor, poyoQueueRows as queueRows } from "../media-catalog/image-queue";
 import type { ImageQueueOperation, ImageQueueRow } from "../media-catalog/queue-row";
 import { reviewedRules } from "../media-catalog/rules";
@@ -394,6 +395,31 @@ test("Images on Ideogram 4.6 sends `n` as chosen, last before nothing else, and 
 			options: { ...draft("flux-dev").options, n: 2 },
 		}),
 	).toEqual({ ok: false, errors: { options: "Use only this model's options." } });
+});
+
+test("a count with no documented maximum keeps one image: `n: 1` on the wire and no Images (S8)", () => {
+	const noMaximum: [string, ImageQueueOperation][] = [
+		["flux-dev", "text-to-image"],
+		["flux-dev", "reference-image-edit"],
+		["flux-schnell", "text-to-image"],
+		["grok-imagine-image-quality", "text-to-image"],
+		["grok-imagine-image-quality", "reference-image-edit"],
+	];
+	for (const [model, operation] of noMaximum) {
+		const target = row(model, operation);
+		expect(target.count).toBe(1);
+		expect(imagesField(target)).toBeUndefined();
+		const start =
+			operation === "text-to-image"
+				? draft(model)
+				: editDraft(target, urls(target.references?.min ?? 1));
+		const valid = validateDerivedDraft(target, start);
+		if (!valid.ok) throw new Error(JSON.stringify(valid.errors));
+		expect(buildDerivedRequest(target, valid.draft).body.input.n).toBe(1);
+		expect(validateDerivedDraft(target, { ...start, options: { ...start.options, n: 2 } })).toEqual(
+			{ ok: false, errors: { options: "Use only this model's options." } },
+		);
+	}
 });
 
 test("a prompt outside its limit in code points is refused, at the 5,000 envelope where undocumented", () => {
