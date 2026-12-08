@@ -83,7 +83,7 @@ export function createSetSave({
 	/** Saved members so far of each set whose try is running. */
 	const running = new Map<string, { saved: number; requested: number }>();
 	const charged = () => [...retention.values()].reduce((sum, entry) => sum + entry.bytes, 0);
-	/** Checked inside a publication after its renames: a shutdown rolls the manifest back. */
+	/** Checked inside a publication just before commit: a shutdown rolls the manifest back. */
 	const stopping = () => signal.throwIfAborted();
 
 	async function unlink(members: readonly StagedMember[]) {
@@ -156,6 +156,7 @@ export function createSetSave({
 				progress.saved = save.saved();
 				const transient: SetPosition[] = [];
 				let expired = false;
+				let fetched = false;
 				for (let position = 1; position <= contract.count; position++) {
 					if (save.has(position)) continue;
 					const item = delivery.set[position - 1];
@@ -166,6 +167,7 @@ export function createSetSave({
 					else if (item.url === null) save.settle(gap(position, "link"));
 					else if (expired) save.settle(gap(position, "expired"));
 					else {
+						fetched = true;
 						try {
 							const bytes = await transferImage(item.url, transport, signal, profile);
 							const info = await verification.run(signal, () => verify(bytes, profile));
@@ -183,8 +185,9 @@ export function createSetSave({
 				}
 				// A shutdown during the last member's staging publishes nothing.
 				signal.throwIfAborted();
-				// A transfer that failed as the links expired cannot succeed on another try.
-				if (transient.length && linkExpired()) {
+				// Links that expired by the end of a fetch, even one refused for good, count as expired.
+				// A transfer that failed as they expired cannot succeed on another try.
+				if (fetched && linkExpired()) {
 					for (const position of transient.splice(0)) save.settle(gap(position, "expired"));
 					expired = true;
 				}
@@ -296,7 +299,7 @@ export function createSetSave({
 				}
 				signal.throwIfAborted();
 				if (!changed || linkExpired()) return null;
-				// The links may expire, or shutdown begin, while the files are renamed into place.
+				// The links may expire, or shutdown begin, during the renames or the manifest write.
 				return await save.publish(revision.delivered, () => {
 					stopping();
 					if (linkExpired()) throw new LinksExpired();

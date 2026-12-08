@@ -9,6 +9,7 @@ import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-direct
 import { orderedSetSave } from "../../../shared/gallery/image-set";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { imageJobStore } from "../../db/image-job-store";
+import type { InstallationTransaction, StudioDatabase } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import { openRuntimeInstallation, type RuntimeInstallation } from "../../db/runtime-installation";
 import { saveIntentStore } from "../../db/save-intent";
@@ -21,7 +22,7 @@ import { createGallery } from "./gallery";
 import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
-import { DamagedGalleryImage, verifyImage } from "./verify-image";
+import { DamagedGalleryImage, UnsupportedGalleryImage, verifyImage } from "./verify-image";
 
 const start = 1_800_000_000_000;
 const link = (name: string) => `https://cdn.example.net/${name}.png`;
@@ -225,6 +226,33 @@ test("a transfer failing as the links expire with nothing verified expires the i
 	expect(transfers).toEqual([link("0")]);
 	expect(await createGallery(install).get("lost")).toBeNull();
 	expect(await job("lost")).toMatchObject({ save_due: null, save_hold: null, save_attempt: null });
+});
+
+test("the only member refused as the links expire expires the intent without a try", async () => {
+	await series("short", [{ url: link("0") }], start + 1_000);
+	await saves.close();
+	saves = createAutoSave(install, {
+		now: () => time,
+		readability: async () => () => true,
+		readForSave: async (id) => ({ kind: "delivered", delivery: { set: deliveries.get(id) ?? [] } }),
+		transferImage: async (url) => {
+			transfers.push(url);
+			return pngs[0];
+		},
+		verify: async () => {
+			time += 2_000;
+			throw new UnsupportedGalleryImage();
+		},
+	});
+	await run();
+	expect(transfers).toEqual([link("0")]);
+	expect(await createGallery(install).get("short")).toBeNull();
+	expect(await job("short")).toMatchObject({
+		save_due: null,
+		save_hold: null,
+		save_attempt: null,
+		save_tries: 0,
+	});
 });
 
 test("a shutdown during the last staging write publishes nothing", async () => {
@@ -664,6 +692,101 @@ test("a shutdown during the publication rename publishes nothing", async () => {
 		expect(renamed).toHaveBeenCalled();
 	} finally {
 		renamed.mockRestore();
+		await sets.close();
+	}
+	expect(await createGallery(install).get(id)).toBeNull();
+	expect(await setFiles()).toEqual([]);
+});
+
+/** Storage whose publication runs `during` once its manifest write starts. */
+function duringManifestWrite(during: () => void) {
+	const forward = <T extends object>(target: T, prop: string | symbol) => {
+		const value = Reflect.get(target, prop);
+		return typeof value === "function" ? value.bind(target) : value;
+	};
+	const watched = (tx: InstallationTransaction) => {
+		let fired = false;
+		return new Proxy(tx, {
+			get(target, prop) {
+				if (prop !== "run") return forward(target, prop);
+				return async (...args: Parameters<InstallationTransaction["run"]>) => {
+					const result = await target.run(...args);
+					if (!fired) {
+						fired = true;
+						during();
+					}
+					return result;
+				};
+			},
+		});
+	};
+	const connection = (db: StudioDatabase) =>
+		new Proxy(db, {
+			get(target, prop) {
+				if (prop !== "transaction") return forward(target, prop);
+				return ((work, options) =>
+					target.transaction((tx) => work(watched(tx)), options)) as StudioDatabase["transaction"];
+			},
+		});
+	return galleryStorage({ ...install, use: (work) => install.use((db) => work(connection(db))) });
+}
+
+test("Retry missing positions publishes nothing when the links expire during its manifest write", async () => {
+	await partial("writing", start + 200_000);
+	const before = await members("writing");
+	const files = await setFiles();
+	const header = await galleryStorage(install).setHeader("writing");
+	if (!header) throw new Error("The partial set has no committed revision.");
+	const token = crypto.randomUUID();
+	expect(await saveIntentStore(install).claimMissing("writing", token, time)).toBeDefined();
+	const storage = duringManifestWrite(() => {
+		time = start + 200_000;
+	});
+	const sets = createSetSave({
+		storage,
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)],
+		verify: verifyImage,
+		signal: new AbortController().signal,
+	});
+	try {
+		const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+		const two = orderedSetSave(2, ["image/png"], "standard");
+		const linkExpired = () => time >= start + 200_000;
+		expect(await sets.missing("writing", token, two, header, delivery, linkExpired)).toBeNull();
+		expect(time).toBe(start + 200_000);
+	} finally {
+		await sets.close();
+	}
+	expect((await storage.setHeader("writing"))?.setAttempt).toBe(header.setAttempt);
+	expect(await members("writing")).toEqual(before);
+	expect(await setFiles()).toEqual(files);
+});
+
+test("a shutdown during the manifest write publishes nothing", async () => {
+	const id = "writing";
+	await series(id, []);
+	const stop = new AbortController();
+	const storage = duringManifestWrite(() => stop.abort(new Error("Siluet is stopping.")));
+	const sets = createSetSave({
+		storage,
+		verification: createSlots(1),
+		transport: direct,
+		transferImage: async (url) => pngs[Number(url.match(/(\d)\.png$/)?.[1] ?? 0)],
+		verify: verifyImage,
+		signal: stop.signal,
+	});
+	const token = crypto.randomUUID();
+	expect(await saveIntentStore(install).claim(id, token, time)).toBeDefined();
+	try {
+		const delivery = { set: [{ url: link("0") }, { url: link("1") }] };
+		const two = orderedSetSave(2, ["image/png"], "standard");
+		await expect(sets.run(id, token, two, delivery, false, () => false)).rejects.toThrow(
+			"stopping",
+		);
+		expect(stop.signal.aborted).toBe(true);
+	} finally {
 		await sets.close();
 	}
 	expect(await createGallery(install).get(id)).toBeNull();

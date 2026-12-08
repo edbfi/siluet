@@ -171,7 +171,7 @@ export function imageSetAttempt(
 		staged: () => [...owned.values()],
 		/**
 		 * Publish one revision once every position has a final outcome. `proceed` runs after the
-		 * renames, just before the manifest is written; a throw rolls the publication back.
+		 * renames and the manifest write, just before commit; a throw rolls the publication back.
 		 */
 		async publish(delivered: number, proceed?: () => void) {
 			const listed: SetMember[] = [];
@@ -216,8 +216,8 @@ export function imageSetAttempt(
 						});
 					}
 					await sync();
-					proceed?.();
 					await writeRevision(tx, id, set);
+					proceed?.();
 				},
 				set,
 				seeds,
