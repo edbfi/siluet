@@ -46,6 +46,15 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 - **Robustness.** Siluet respects each provider's limits and pushes timeouts as far as the evidence allows, since ToAPIs uploads can be very slow. It retries a failed upload up to five times without hammering the provider, and records each failure so it can be reported to the provider's support. The submission is still sent once.
 - **More scope.** A [log view](SPEC-diagnostics.md) and local video ([Uploads 2](SPEC-uploads-2.md)) are specified separately, and each goes through council.
 
+**Council answers, round 1 (2026-12-08, unanimous).** The owner's open questions went to the council, which answered them as follows.
+
+- **Leave the line.** A waiting job can leave the line, in slice 4 and only while `waiting`. It is one fenced transaction to `unsent` with stop `cancelled`, releases the claimed stages and sends nothing; a job whose upload already started answers so. It is the way out after a key change or when scratch is full. Other cancellation stays uncommitted.
+- **ToAPIs bounds.** Keep 120 s stall and 300 s receipt, with the receipt widened for the buffered tail. Raise them only on diagnostics evidence of real uploads going over.
+- **Order.** Strict first in, first out per provider, paired with Leave the line, and first in, first out across providers for the shared dispatch buffer.
+- **Event names.** The diagnostics registry's `upload.*` names govern; upload activity defines when each fires.
+
+**For the owner.** Poyo.ai does not document uploads as free, so an uncertain Poyo.ai upload keeps the existing wallet rule: one transient 429 withholds later wallet comparisons indefinitely. Recommendation: keep it until Poyo.ai documents an upload price. Accepting uploads as free would withhold only the affected job's comparison.
+
 **How it fits the stack.**
 
 - **Leg A** (tab to server). The tab sends each file with `XMLHttpRequest` for `upload.onprogress`. Over Siluet's plain HTTP/1.1 loopback listener, `fetch` has no upload progress, and Chrome rejects a streaming request body. The XHR sender shares the sign-in wrapper's session core, so the browser-key bearer rules exist once.
