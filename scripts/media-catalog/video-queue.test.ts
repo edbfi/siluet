@@ -343,7 +343,11 @@ describe("the video queue projection", () => {
 			{ resolution: "720p" },
 			{ resolution: "1080p" },
 		]);
-		expect(cells("runway-gen-4.5")?.offered).toHaveLength(6);
+		// Runway sizes only 16:9 and 9:16 for text; Poyo.ai's four other ratios stay held.
+		expect(cells("runway-gen-4.5")?.offered).toEqual([
+			{ aspect_ratio: "16:9" },
+			{ aspect_ratio: "9:16" },
+		]);
 	});
 	test("the projection is written byte for byte and stays out of client chunks", () => {
 		expect(readFileSync(videoQueuePath, "utf8")).toBe(renderVideoQueue(rows));

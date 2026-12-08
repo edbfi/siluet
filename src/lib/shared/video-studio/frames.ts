@@ -41,6 +41,8 @@ export type FrameBound = {
 	readonly tier: string | null;
 	readonly edge: number;
 	readonly area: number;
+	/** The ratios the bound covers, on a row with a ratio field; absent, every ratio. */
+	readonly ratios?: readonly string[];
 	readonly source: StatedSource;
 };
 
@@ -594,13 +596,12 @@ export const statedFrames: readonly StatedFrame[] = [
 		height: 2560,
 		sources: [{ ...ltx, quote: "1440x2560" }],
 	},
-	// Every reading of 4K is over the caps, so its label frames only hold Kling O3 4K's cells with
-	// the envelope.
+	// Kling O3 4K's stated sizes are over the caps, so they hold its cells with the envelope.
 	...(
 		[
 			["16:9", 3840, 2160],
 			["9:16", 2160, 3840],
-			["1:1", 2160, 2160],
+			["1:1", 2880, 2880],
 		] as const
 	).map(([ratio, width, height]) => ({
 		models: ["kling-o3/4K"],
@@ -614,6 +615,14 @@ export const statedFrames: readonly StatedFrame[] = [
 				accessedAt: "2026-12-08",
 				quote: "Native 4K resolution output",
 				sha256: "143c760c05d3c3080420933240f3c9573f26a12410dde51d8636b661095eaa3b",
+			},
+			// Runway hosts the same model and states its three 4K text sizes.
+			{
+				url: "https://docs.dev.runwayml.com/api.md",
+				accessedAt: "2026-12-08",
+				quote:
+					"`ratio` (string, required) - one of `3840:2160`, `2160:3840`, `2880:2880`. The resolution of the output video.",
+				sha256: "07778eb7fb75b0fd8e8a93ea91765eace51cb0a4ffc38611b95043faf1f96a28",
 			},
 		],
 	})),
@@ -665,23 +674,23 @@ const kling30Turbo: StatedSource = {
 
 /**
  * Bounds for text rows without a ratio or tier field, each from the vendor's or Poyo.ai's own
- * page (docs first). A bound covers every frame the row's tier can return, so a ratio Poyo.ai
- * offers but the vendor does not document stays within it. BytePlus and Alibaba Cloud render a
- * per-request trace ID into each page, so their bodies' hashes do not reproduce.
+ * page (docs first). A bound covers every frame the row's tier can return at the ratios the vendor
+ * documents for that mode. BytePlus and Alibaba Cloud render a per-request trace ID into each page,
+ * so their bodies' hashes do not reproduce.
  */
 export const frameBounds: readonly FrameBound[] = [
-	// Gen-4.5 returns one of six sizes, 1584×672 the widest and largest; its text mode takes the
-	// first two. Poyo.ai's 4:3, 3:4, 1:1 and 21:9 on text are its own, and stay within them.
+	// Gen-4.5's text mode returns 1280×720 or 720×1280. Runway states no text size for the 4:3, 3:4,
+	// 1:1 and 21:9 Poyo.ai also offers, so those cells stay held.
 	{
 		model: "runway-gen-4.5",
 		tier: null,
-		edge: 1584,
-		area: 1584 * 672,
+		ratios: ["16:9", "9:16"],
+		...labelBound("720p"),
 		source: {
 			url: "https://docs.dev.runwayml.com/api.md",
 			accessedAt: "2026-12-08",
 			quote:
-				"`ratio` (string, required) - one of `1280:720`, `720:1280`, `1104:832`, `960:960`, `832:1104`, `1584:672`. The resolution of the output video.",
+				"`ratio` (string, required) - one of `1280:720`, `720:1280`. The resolution of the output video.",
 			sha256: "07778eb7fb75b0fd8e8a93ea91765eace51cb0a4ffc38611b95043faf1f96a28",
 		},
 	},
@@ -777,19 +786,6 @@ export const frameBounds: readonly FrameBound[] = [
 			"a6da2f4ea9c68ae4745d721e546a6d65aea8c7d214c3c813b4d1e59832361dfb",
 			"Native 4K resolution output",
 		),
-	},
-	// Poyo.ai does not say which xAI model `grok-imagine` is; none of them renders above 1080p.
-	{
-		model: "grok-imagine",
-		tier: null,
-		...labelBound("1080p"),
-		source: {
-			url: "https://docs.grok.com/developers/model-capabilities/video/overview.md",
-			accessedAt: "2026-12-08",
-			quote:
-				"| [Resolution](/developers/model-capabilities/video/generation#resolution) | Yes: 480p, 720p, 1080p | Yes: 480p, 720p, 1080p | Yes: 480p, 720p |",
-			sha256: "85730c347b84376471cc62f344e7fd3058b2ebc9f66f8782c25cfe039d181792",
-		},
 	},
 ];
 
@@ -1032,7 +1028,8 @@ export function cellVerdict(
 		const bound = bounds.find(
 			(entry) =>
 				entry.model === model &&
-				(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)),
+				(entry.tier === null ? tier === undefined : lower(entry.tier) === lower(tier)) &&
+				(!entry.ratios || entry.ratios.includes(String(rawRatio))),
 		);
 		if (!bound) return unknown(`${label}: no documented frame bound`);
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };

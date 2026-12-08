@@ -82,7 +82,7 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// Held text keys name their hold, never the output reason.
 	expect(reason("hailuo-02")).toBe("Poyo.ai does not document this model's video frame size");
 	// Once a vendor bound lifts the hold, the output reason comes next.
-	expect(reason("grok-imagine")).toBe("Poyo.ai does not document that it returns one video");
+	expect(reason("kling-3.0/pro")).toBe("Poyo.ai does not document that it returns one video");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("wan2.2-text-to-video-fast")).toBe(
 		"Poyo.ai documents no maximum duration for Save",

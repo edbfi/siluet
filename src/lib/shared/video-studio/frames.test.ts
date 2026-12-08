@@ -232,11 +232,16 @@ describe("rows without a ratio or tier field need a recorded bound", () => {
 
 describe("text rows without a ratio or tier field take their vendor's documented frames", () => {
 	const verdict = (model: string, cell: Record<string, string> = {}) => cellVerdict(model, cell);
-	test("Runway Gen-4.5: every ratio is offered within the model's largest documented frame", () => {
-		for (const aspect_ratio of ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"])
+	test("Runway Gen-4.5: the two documented text ratios are offered, and Poyo.ai's other four held", () => {
+		for (const aspect_ratio of ["16:9", "9:16"])
 			expect(verdict("runway-gen-4.5", { aspect_ratio })).toMatchObject({
 				state: "offered",
 				basis: { kind: "bound" },
+			});
+		for (const aspect_ratio of ["4:3", "3:4", "1:1", "21:9"])
+			expect(verdict("runway-gen-4.5", { aspect_ratio })).toMatchObject({
+				state: "unknown",
+				question: 11,
 			});
 	});
 	test("Seedance 1.0 Pro: 720p is offered, and 1080p's 1920×1088 and 2176×928 hold it over the caps", () => {
@@ -253,7 +258,7 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			frame: { width: 1920, height: 1080 },
 		});
 	});
-	test("Kling and Grok: each stated tier is offered on every ratio", () => {
+	test("Kling: each stated tier is offered on every ratio", () => {
 		for (const model of [
 			"kling-2.5-turbo-pro",
 			"kling-2.6",
@@ -261,7 +266,6 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			"kling-3.0-turbo/standard",
 			"kling-3.0/pro",
 			"kling-3.0/standard",
-			"grok-imagine",
 		])
 			for (const cell of model === "kling-2.5-turbo-pro"
 				? [{}]
@@ -279,8 +283,8 @@ describe("text rows without a ratio or tier field take their vendor's documented
 				basis: { kind: "stated" },
 			});
 	});
-	test("Kling O3's pro and standard stay unknown: Poyo.ai states neither one's tier", () => {
-		for (const model of ["kling-o3/pro", "kling-o3/standard"])
+	test("Kling O3's pro and standard and Grok Imagine stay unknown: Poyo.ai states no tier", () => {
+		for (const model of ["kling-o3/pro", "kling-o3/standard", "grok-imagine"])
 			expect(verdict(model, { aspect_ratio: "16:9" })).toMatchObject({
 				state: "unknown",
 				question: 11,

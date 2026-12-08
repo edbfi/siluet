@@ -56,10 +56,10 @@ test("pin the 30 text and 36 frame video rows on the server and in the composer"
 	// on vendor frame bounds.
 	expect(others(server.rows)).toHaveLength(66);
 	expect(digest(others(server.rows))).toBe(
-		"b470cc5195ae9815a8e4ff5a2548ba5530efe3e2c5d66dd9b3113c9f9c16b904",
+		"8826602d50884587a3c16bfe9062c2239d201c2fc56d40f13fd0b61124be750c",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"b86a5c1ae3b021d60d7931a0029fe1abf3dd37ac72e45743e0d38ac4bb8989c8",
+		"3424d0948f64a1c6d3a5ef1801465ac37358be388cee9cc451d030a223349644",
 	);
 });
 
