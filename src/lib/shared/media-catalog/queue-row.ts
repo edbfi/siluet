@@ -216,11 +216,22 @@ export type QueuePrice = {
 	readonly count?: { readonly refunded?: true };
 };
 
-/** One documented field a ToAPIs video key leaves out, typed with its default and why. */
+/**
+ * One documented field a ToAPIs video key leaves out, typed with its default, its domain where
+ * the page states one, and why. `line` and `quote` cite the pinned page's Markdown rendering.
+ */
 export type RecordedVideoField = {
 	readonly wire: string;
 	readonly type: "string" | "integer" | "string[]" | "object[]" | "array";
 	readonly default?: Json;
+	/** The documented values, as an enum. */
+	readonly values?: readonly Json[];
+	/** The documented inclusive integer range. */
+	readonly range?: { readonly min: number; readonly max: number };
+	/** The documented item limit of an array field. */
+	readonly maxItems?: number;
+	readonly line: number;
+	readonly quote: string;
 	readonly reason:
 		| "operation default"
 		| "another operation's media"

@@ -307,6 +307,84 @@ describe("the G11a admission review's three text rows", () => {
 		},
 	);
 
+	// Each recorded field's line on the pinned page, the start of its quote and its stated domain,
+	// re-read from the three pages on 2026-12-08. A field without a domain states none.
+	const extDomains = (max: number, ratios: readonly string[], lines: readonly number[]) =>
+		[
+			["duration", lines[0], "from `4` to", { range: { min: 4, max } }],
+			["aspect_ratio", lines[1], "Supported: `16:9`", { values: ratios }],
+			["reference_image", lines[2], "Public URL of a single", {}],
+			[
+				"reference_images",
+				lines[3],
+				"Array of reference image URLs",
+				{ maxItems: max === 15 ? 9 : 30 },
+			],
+			["image_with_roles", lines[3], "You can also use `image_with_roles`", {}],
+		] as const;
+	test.each([
+		[
+			"seedance-2-5-flash",
+			[
+				["video_operation", 48, "Video operation:", { values: ["generate", "edit", "extend"] }],
+				["image_urls", 68, "Compatibility image URL array", {}],
+				["image_with_roles", 76, "Up to 10 images", { maxItems: 10 }],
+				["video_with_roles", 80, "Up to 5 videos", { maxItems: 5 }],
+				["audio_with_roles", 84, "Up to 5 audio clips", { maxItems: 5 }],
+				["tools", 120, "The supported value is", { values: [[{ type: "web_search" }]] }],
+				["callback_url", 126, "ToAPIs task-completion callback URL.", {}],
+				["trace_id", 130, "A caller-supplied tracing ID.", {}],
+				["client_business_id", 52, "Your order number or internal job ID.", {}],
+			],
+		],
+		[
+			"seedance-2-ext",
+			[
+				...extDomains(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], [40, 46, 56, 60]),
+				["callback_url", 64, "ToAPIs task completion callback URL.", {}],
+				["client_business_id", 68, "Your order number or business task ID.", {}],
+				["trace_id", 72, "Custom trace ID for request tracking.", {}],
+			],
+		],
+		[
+			"seedance-2.5-ext",
+			[
+				...extDomains(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], [40, 50, 60, 64]),
+				["video_with_roles", 68, "Array of reference videos, up to `10`.", { maxItems: 10 }],
+				["audio_with_roles", 75, "Array of reference audios, up to `10`.", { maxItems: 10 }],
+				["callback_url", 84, "ToAPIs task completion callback URL.", {}],
+				["client_business_id", 88, "Your order number or business task ID.", {}],
+				["trace_id", 92, "Custom trace ID for request tracking.", {}],
+			],
+		],
+	] as const)(
+		"cites each of %s's recorded fields with its page line, quote and domain",
+		(model, cited) => {
+			const recorded = text(model)?.recorded ?? [];
+			const byWire = new Map(recorded.map((field) => [field.wire, field]));
+			expect([...byWire.keys()].sort()).toEqual(cited.map(([wire]) => wire).sort());
+			for (const [wire, line, opening, domain] of cited) {
+				const field = byWire.get(wire);
+				if (!field) throw new Error(`Missing ${wire}.`);
+				const { values, range, maxItems } = field;
+				// The table's literal domains are narrower than the row's `Json` values.
+				const actual: unknown = { wire, line: field.line, domain: { values, range, maxItems } };
+				expect(actual).toEqual({
+					wire,
+					line,
+					domain: { values: undefined, range: undefined, maxItems: undefined, ...domain },
+				});
+				expect(field.quote.startsWith(opening)).toBe(true);
+				// The quote states the domain it records.
+				for (const value of values ?? [])
+					expect(field.quote).toContain(typeof value === "string" ? `\`${value}\`` : "`[{");
+				if (range) expect(field.quote).toContain(`\`${range.min}\` to \`${range.max}\``);
+				if (maxItems !== undefined)
+					expect(field.quote).toMatch(new RegExp(`up to \`?${maxItems}\\b`, "i"));
+			}
+		},
+	);
+
 	test("every offered cell's label frame fits Gallery's D6 caps, at the spec's largest frames", () => {
 		for (const [model, largest] of [
 			["seedance-2-5-flash", { width: 1680, height: 720 }],

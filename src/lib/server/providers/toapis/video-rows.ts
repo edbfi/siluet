@@ -88,20 +88,70 @@ const admitted = (
 	} satisfies Omit<VideoQueueRow, "key" | "prompt" | "fields" | "combinations" | "contract">;
 };
 
-// Platform fields every admitted page documents. The body builder leaves all three out; the provider
-// adapter then adds Siluet's own business ID at dispatch.
-const platform = [
-	{ wire: "callback_url", type: "string", reason: "callback" },
-	{ wire: "trace_id", type: "string", reason: "trace" },
-	{ wire: "client_business_id", type: "string", reason: "business identifier" },
-] as const satisfies readonly RecordedVideoField[];
-// The Ext pages' compatible names for `seconds` and `size` (40, 46 or 50), never sent beside them.
-const extAliases = [
-	{ wire: "duration", type: "integer", reason: "alias" },
-	{ wire: "aspect_ratio", type: "string", reason: "alias" },
-] as const satisfies readonly RecordedVideoField[];
-const media = (wires: readonly string[], type: RecordedVideoField["type"]) =>
-	wires.map((wire) => ({ wire, type, reason: "another operation's media" }) as const);
+// Platform fields every admitted page documents, at the given lines. The body builder leaves all
+// three out; the provider adapter then adds Siluet's own business ID at dispatch.
+type Cite = readonly [line: number, quote: string];
+const platform = (callback: Cite, trace: Cite, business: Cite): RecordedVideoField[] => [
+	{
+		wire: "callback_url",
+		type: "string",
+		reason: "callback",
+		line: callback[0],
+		quote: callback[1],
+	},
+	{ wire: "trace_id", type: "string", reason: "trace", line: trace[0], quote: trace[1] },
+	{
+		wire: "client_business_id",
+		type: "string",
+		reason: "business identifier",
+		line: business[0],
+		quote: business[1],
+	},
+];
+// Both Ext pages word these three the same way.
+const extPlatform = (callback: number, business: number, trace: number) =>
+	platform(
+		[callback, "ToAPIs task completion callback URL."],
+		[trace, "Custom trace ID for request tracking."],
+		[business, "Your order number or business task ID."],
+	);
+// The Ext pages' compatible names for `seconds` and `size`, never sent beside them. Each takes the
+// domain its canonical field states on the same line.
+const extAliases = (
+	duration: { line: number; max: number; quote: string },
+	ratio: { line: number; values: readonly string[]; quote: string },
+): RecordedVideoField[] => [
+	{
+		wire: "duration",
+		type: "integer",
+		range: { min: 4, max: duration.max },
+		reason: "alias",
+		line: duration.line,
+		quote: duration.quote,
+	},
+	{
+		wire: "aspect_ratio",
+		type: "string",
+		values: ratio.values,
+		reason: "alias",
+		line: ratio.line,
+		quote: ratio.quote,
+	},
+];
+const media = (
+	wire: string,
+	type: RecordedVideoField["type"],
+	line: number,
+	quote: string,
+	maxItems?: number,
+): RecordedVideoField => ({
+	wire,
+	type,
+	...(maxItems !== undefined && { maxItems }),
+	reason: "another operation's media",
+	line,
+	quote,
+});
 
 const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
@@ -120,13 +170,30 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 					wire: "video_operation",
 					type: "string",
 					default: "generate",
+					values: ["generate", "edit", "extend"],
 					reason: "operation default",
+					line: 48,
+					quote: "Video operation: `generate`, `edit`, or `extend`.",
 				},
-				...media(["image_urls"], "string[]"),
-				...media(["image_with_roles", "video_with_roles", "audio_with_roles"], "object[]"),
-				// `[{ "type": "web_search" }]` (120) is a nested object the family has not qualified.
-				{ wire: "tools", type: "array", reason: "held" },
-				...platform,
+				// The page gives `image_urls` no limit of its own.
+				media("image_urls", "string[]", 68, "Compatibility image URL array"),
+				media("image_with_roles", "object[]", 76, "Up to 10 images may be supplied.", 10),
+				media("video_with_roles", "object[]", 80, "Up to 5 videos may be supplied.", 5),
+				media("audio_with_roles", "object[]", 84, "Up to 5 audio clips may be supplied.", 5),
+				// A nested object the family has not qualified.
+				{
+					wire: "tools",
+					type: "array",
+					values: [[{ type: "web_search" }]],
+					reason: "held",
+					line: 120,
+					quote: 'The supported value is `[{ "type": "web_search" }]`.',
+				},
+				...platform(
+					[126, "ToAPIs task-completion callback URL."],
+					[130, "A caller-supplied tracing ID."],
+					[52, "Your order number or internal job ID."],
+				),
 			],
 		},
 	),
@@ -140,12 +207,29 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 			fixed: { resolution: "720p", disable_nsfw: false },
 			d4: { d4: "open-absent" },
 			recorded: [
-				...extAliases,
-				...media(["reference_image"], "string"),
-				...media(["reference_images"], "string[]"),
-				// The documented alternative with `role: "reference_image"` (60).
-				...media(["image_with_roles"], "object[]"),
-				...platform,
+				...extAliases(
+					{
+						line: 40,
+						max: 15,
+						quote: "from `4` to `15` (default `5`). The compatible field `duration`",
+					},
+					{
+						line: 46,
+						values: ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"],
+						quote:
+							"Supported: `16:9`, `9:16`, `4:3`, `3:4`, `1:1`, `21:9` (default `16:9`). The compatible field `aspect_ratio`",
+					},
+				),
+				media("reference_image", "string", 56, "Public URL of a single reference image"),
+				media("reference_images", "string[]", 60, "Array of reference image URLs, up to `9`.", 9),
+				// The documented alternative, with no limit of its own.
+				media(
+					"image_with_roles",
+					"object[]",
+					60,
+					"You can also use `image_with_roles` with `role` set to `reference_image`.",
+				),
+				...extPlatform(64, 68, 72),
 			],
 		},
 	),
@@ -159,11 +243,30 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 			fixed: { resolution: "720p", disable_nsfw: false },
 			d4: { d4: "open-absent" },
 			recorded: [
-				...extAliases,
-				...media(["reference_image"], "string"),
-				...media(["reference_images"], "string[]"),
-				...media(["image_with_roles", "video_with_roles", "audio_with_roles"], "object[]"),
-				...platform,
+				...extAliases(
+					{
+						line: 40,
+						max: 30,
+						quote: "from `4` to `30` (default `4`). The compatible field `duration`",
+					},
+					{
+						line: 50,
+						values: ["16:9", "9:16", "4:3", "3:4", "1:1"],
+						quote:
+							"Supported: `16:9`, `9:16`, `4:3`, `3:4`, `1:1` (default `16:9`). The compatible field `aspect_ratio`",
+					},
+				),
+				media("reference_image", "string", 60, "Public URL of a single reference image"),
+				media("reference_images", "string[]", 64, "Array of reference image URLs, up to `30`.", 30),
+				media(
+					"image_with_roles",
+					"object[]",
+					64,
+					"You can also use `image_with_roles` with `role` set to `reference_image`.",
+				),
+				media("video_with_roles", "object[]", 68, "Array of reference videos, up to `10`.", 10),
+				media("audio_with_roles", "object[]", 75, "Array of reference audios, up to `10`.", 10),
+				...extPlatform(84, 88, 92),
 			],
 		},
 	),
