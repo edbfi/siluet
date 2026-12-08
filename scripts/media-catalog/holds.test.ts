@@ -191,7 +191,7 @@ describe("holds", () => {
 		expect(holds(row("veo3.1-fast"), "text-to-video")).toEqual({});
 		expect(holds(row("gemini-omni-1.2-flash"), "text-to-video")).toEqual({});
 		expect(holds(row("h3-max-turbo"), "text-to-video")).toEqual({});
-		expect(holds(row("grok-imagine"), "text-to-video")).toEqual({ frame: holdSentences.frame });
+		expect(holds(row("hailuo-03"), "text-to-video")).toEqual({ frame: holdSentences.frame });
 		expect(holds(row("wan2.2-text-to-video-fast"), "text-to-video")).toEqual({
 			save: holdSentences.save,
 		});
@@ -216,7 +216,7 @@ describe("holds", () => {
 	test("only options without a gap are checked for class", () => {
 		expect(countingBlockers(row("kling-2.5-turbo-pro"), "text-to-video")).toEqual([]);
 		expect(countingBlockers(row("wan2.5-text-to-video"), "text-to-video")).toEqual([]);
-		const base = withOutput("grok-imagine");
+		const base = withOutput("hailuo-03");
 		const number = {
 			field: "cfg_scale",
 			kind: "number" as const,
@@ -231,17 +231,17 @@ describe("holds", () => {
 			],
 		};
 		const clear = { ...base, options: [...base.options, number] };
-		const others = rows.filter((r) => r.model !== "grok-imagine");
+		const others = rows.filter((r) => r.model !== "hailuo-03");
 		const state = (candidate: DerivedRow) =>
-			keyItems([candidate, ...others], "grok-imagine").find((item) => !item.option);
+			keyItems([candidate, ...others], "hailuo-03").find((item) => !item.option);
 		expect(state(gapped)).toMatchObject({ state: "unknown", question: 11 });
 		expect(state(clear)).toMatchObject({ state: "pending", reason: "G7" });
 	});
 	test("a held key never reads the output reason, ahead of which the hold comes everywhere", () => {
 		for (const model of [
-			"grok-imagine",
+			"hailuo-03",
 			"wan2.2-text-to-video-fast",
-			"kling-2.6",
+			"hailuo-2.3",
 			"kling-1.6/pro",
 			"kling-1.6/standard",
 		]) {
@@ -261,13 +261,13 @@ describe("holds", () => {
 		);
 		expect(kling.find((item) => !item.option)).toMatchObject({ state: "pending", reason: "G7" });
 		// A frame-held W key: key and frame items unknown with question 11, other items "G7".
-		const grok = keyItems(rows, "grok-imagine");
-		expect(grok.find((item) => !item.option)).toMatchObject({ state: "unknown", question: 11 });
-		expect(grok.find((item) => item.option === "aspect_ratio")).toMatchObject({
+		const hailuo = keyItems(rows, "hailuo-03");
+		expect(hailuo.find((item) => !item.option)).toMatchObject({ state: "unknown", question: 11 });
+		expect(hailuo.find((item) => item.option === "aspect_ratio")).toMatchObject({
 			state: "unknown",
 			question: 11,
 		});
-		expect(grok.find((item) => item.option === "duration")).toMatchObject({
+		expect(hailuo.find((item) => item.option === "duration")).toMatchObject({
 			state: "pending",
 			reason: "G7",
 		});

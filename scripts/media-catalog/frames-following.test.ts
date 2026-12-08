@@ -174,6 +174,9 @@ describe("T5: the input-following rows without a ratio", () => {
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6), S3 Kling 4.0's (−2),
 		// S5's six (−6), S6 Kling O's (−3) and S7 Wan 2.7's (−4).
+		// Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text (−12), with
+		// Seedance's 1080p held over the caps, and model-page notes Kling 2.5 Turbo Pro and 2.6's (−8).
+		// Runway's four text ratios Runway does not size are held items (+4).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
@@ -203,6 +206,9 @@ describe("T5: the input-following rows without a ratio", () => {
 				2 -
 				6 -
 				3 -
+				4 -
+				12 -
+				8 +
 				4,
 		);
 	});
@@ -362,6 +368,9 @@ describe("T6: the input-following rows with a ratio", () => {
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6), S3 Kling 4.0's (−2),
 		// S5's six (−6), S6 Kling O's (−3) and S7 Wan 2.7's (−4).
+		// Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text (−12), with
+		// Seedance's 1080p held over the caps, and model-page notes Kling 2.5 Turbo Pro and 2.6's (−8).
+		// Runway's four text ratios Runway does not size are held items (+4).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
@@ -390,6 +399,9 @@ describe("T6: the input-following rows with a ratio", () => {
 				2 -
 				6 -
 				3 -
+				4 -
+				12 -
+				8 +
 				4,
 		);
 	});
@@ -527,6 +539,9 @@ describe("T7: the explicit-ratio rows", () => {
 		// G11c verifies Mini's image-and-audio key and lists its 12 uncovered options (+11 net).
 		// Images offers Ideogram 4.6's count on its text and edit keys (−2), S2's six keys (−6), S4's six (−6), S3 Kling 4.0's (−2),
 		// S5's six (−6), S6 Kling O's (−3) and S7 Wan 2.7's (−4).
+		// Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text (−12), with
+		// Seedance's 1080p held over the caps, and model-page notes Kling 2.5 Turbo Pro and 2.6's (−8).
+		// Runway's four text ratios Runway does not size are held items (+4).
 		const measured = coverage({ rows });
 		expect(
 			measured.items.filter(
@@ -554,6 +569,9 @@ describe("T7: the explicit-ratio rows", () => {
 				2 -
 				6 -
 				3 -
+				4 -
+				12 -
+				8 +
 				4,
 		);
 	});

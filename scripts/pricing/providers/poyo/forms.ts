@@ -862,6 +862,33 @@ const textAndEditForms: readonly PriceForm[] = [
 		prices: { field: "duration_credits", steps: [{ wire: "duration", keys: ["10", "5"] }] },
 	},
 	{
+		model: "kling-2.5-turbo-pro",
+		kind: "per-request-table",
+		rule: {
+			credits: null,
+			formula: "duration_credits[duration]",
+			input_credits: null,
+			output_credits: null,
+			type: "parameterized",
+			unit: "request",
+		},
+		prices: { field: "duration_credits", steps: [{ wire: "duration", keys: ["10", "5"] }] },
+	},
+	{
+		model: "kling-2.6",
+		kind: "per-second-table",
+		rule: {
+			credits: null,
+			formula: "duration * sound_credits[sound]",
+			input_credits: null,
+			output_credits: null,
+			type: "parameterized",
+			unit: "second",
+		},
+		prices: { field: "sound_credits", steps: [{ wire: "sound", keys: ["false", "true"] }] },
+		seconds: "duration",
+	},
+	{
 		model: "seedance-1.0-pro",
 		kind: "per-request-table",
 		rule: {

@@ -62,7 +62,7 @@ test("the video composer's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...videoQueueRows]);
-	expect(rows).toHaveLength(71);
+	expect(rows).toHaveLength(76);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.

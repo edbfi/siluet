@@ -25,7 +25,7 @@ test("the picker projection states each repeated reason and operation list once"
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
-	expect(file.tables?.reason).toHaveLength(22);
+	expect(file.tables?.reason).toHaveLength(23);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -80,7 +80,9 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	// G8 T6 queues its frame operations; its audio-to-video keeps the construct.
 	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	// Held text keys name their hold, never the output reason.
-	expect(reason("grok-imagine")).toBe("Poyo.ai does not document this model's video frame size");
+	expect(reason("hailuo-02")).toBe("Poyo.ai does not document this model's video frame size");
+	// Once a vendor bound lifts the hold, the output reason comes next.
+	expect(reason("kling-3.0/pro")).toBe("Poyo.ai does not document that it returns one video");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("wan2.2-text-to-video-fast")).toBe(
 		"Poyo.ai documents no maximum duration for Save",

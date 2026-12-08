@@ -55,15 +55,16 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("42 page entries on 27 pages, 32 text notes quoting one section verbatim", () => {
+	test("49 page entries on 32 pages, 37 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
-		expect(Object.keys(modelPages)).toHaveLength(27);
+		expect(Object.keys(modelPages)).toHaveLength(32);
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
-		// and G8b the three Wan reference IDs.
-		expect(entries).toHaveLength(42);
-		expect(notes).toHaveLength(32);
+		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
+		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only.
+		expect(entries).toHaveLength(49);
+		expect(notes).toHaveLength(37);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -168,10 +169,14 @@ describe("the video queue projection", () => {
 			"h3-max-turbo",
 			"happy-horse",
 			"happy-horse-1.1",
+			"kling-2.5-turbo-pro",
+			"kling-2.6",
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
 			"pixverse-v6-max",
+			"runway-gen-4.5",
+			"seedance-1.0-pro",
 			"seedance-1.5-pro",
 			"seedance-2",
 			"seedance-2-fast",
@@ -182,6 +187,7 @@ describe("the video queue projection", () => {
 			"veo3.1-lite",
 			"veo3.1-quality",
 			"wan2.5-text-to-video",
+			"wan2.6-text-to-video",
 			"wan2.7-text-to-video",
 			"wan3.0-prime-text-to-video",
 			"wan3.0-text-to-video",
@@ -316,39 +322,32 @@ describe("the video queue projection", () => {
 			}).negative_prompt,
 		).toEqual({ maxBytes: 4000 });
 	});
-	test("each conditional row stays frame-held without a recorded vendor bound", () => {
-		const bound = {
-			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
-		};
+	test("each conditional row queues on its recorded vendor bound, and is frame-held without one", () => {
 		for (const model of ["runway-gen-4.5", "wan2.6-text-to-video", "seedance-1.0-pro"]) {
-			expect(queueRow(row(model), "text-to-video")).toBe(holdSentences.frame);
-			expect(reviewOnlyReason(row(model))).toBe(holdSentences.frame);
-			expect(queued.some((entry) => entry.key.model === model)).toBe(false);
+			const without = queueRow(row(model), "text-to-video", { records: { bounds: [] } });
+			expect([model, without]).toEqual([model, holdSentences.frame]);
+			expect(queued.some((entry) => entry.key.model === model)).toBe(true);
 			const key = coverage({ rows }).items.find(
 				(item) => item.model === model && item.operation === "text-to-video" && !item.option,
 			);
-			expect(key).toMatchObject({ state: "unknown", question: 11 });
+			expect(key).toMatchObject({ state: "contract-covered" });
 		}
-		// With a recorded bound, each would queue once its classes qualify: seedance-1.0-pro with
-		// 1080p held over the caps, wan2.6 with its booleans and runway with its optional seed (T8).
-		const records = {
-			bounds: [
-				{ model: "seedance-1.0-pro", tier: "720p", edge: 1504, area: 962_560, ...bound },
-				{ model: "seedance-1.0-pro", tier: "1080p", edge: 2176, area: 2_088_960, ...bound },
-				{ model: "wan2.6-text-to-video", tier: "720p", edge: 1280, area: 921_600, ...bound },
-				{ model: "wan2.6-text-to-video", tier: "1080p", edge: 1920, area: 2_073_600, ...bound },
-				{ model: "runway-gen-4.5", tier: null, edge: 1584, area: 921_600, ...bound },
-			],
-		};
-		const seedance = queueRow(row("seedance-1.0-pro"), "text-to-video", { records });
-		expect(typeof seedance).toBe("object");
-		expect(
-			typeof seedance === "object" && seedance.cells?.held.map(({ cell }) => cell.resolution),
-		).toEqual(["1080p"]);
-		expect(typeof queueRow(row("wan2.6-text-to-video"), "text-to-video", { records })).toBe(
-			"object",
-		);
-		expect(typeof queueRow(row("runway-gen-4.5"), "text-to-video", { records })).toBe("object");
+		// Seedance 1.0 Pro's 1080p frames are over the caps, so its bound holds that cell with the
+		// envelope; wan2.6 sends its booleans and runway its optional seed (T8).
+		const cells = (model: string) => queued.find((entry) => entry.key.model === model)?.cells;
+		expect(cells("seedance-1.0-pro")).toMatchObject({
+			offered: [{ resolution: "720p" }],
+			held: [{ cell: { resolution: "1080p" }, state: "pending", envelope: true }],
+		});
+		expect(cells("wan2.6-text-to-video")?.offered).toEqual([
+			{ resolution: "720p" },
+			{ resolution: "1080p" },
+		]);
+		// Runway sizes only 16:9 and 9:16 for text; Poyo.ai's four other ratios stay held.
+		expect(cells("runway-gen-4.5")?.offered).toEqual([
+			{ aspect_ratio: "16:9" },
+			{ aspect_ratio: "9:16" },
+		]);
 	});
 	test("the projection is written byte for byte and stays out of client chunks", () => {
 		expect(readFileSync(videoQueuePath, "utf8")).toBe(renderVideoQueue(rows));
@@ -477,7 +476,7 @@ describe("the picker with the video composer (T7)", () => {
 		expect(reason("kling-4.0-flash")).toBe(
 			"Poyo.ai's input schema uses forms Siluet does not read yet",
 		);
-		expect(reason("grok-imagine")).toBe(holdSentences.frame);
+		expect(reason("hailuo-02")).toBe(holdSentences.frame);
 		expect(reason("wan2.2-text-to-video-fast")).toBe(holdSentences.save);
 		expect(reason("kling-1.6/pro")).toBe(holdSentences.frame);
 	});
@@ -516,7 +515,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
 	test("every queued row's bound example is an MP4", () => {
-		expect(queued).toHaveLength(25);
+		expect(queued).toHaveLength(30);
 		for (const entry of queued) {
 			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
 				entry.key.model,
@@ -731,7 +730,7 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 
 	test("seedance-1.0-pro text 1080p is held over the caps once its bound makes it offered", () => {
 		const bound = {
-			source: { url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" },
+			sources: [{ url: "https://example.test/bound", accessedAt: "2026-11-29", quote: "bound" }],
 		};
 		const offered = queueRow(row("seedance-1.0-pro"), "text-to-video", {
 			records: {
@@ -745,6 +744,28 @@ describe("G14 §8 tests 6 and 7 on the rows G7 offers (T8)", () => {
 		expect(offered.cells?.held).toMatchObject([
 			{ cell: { resolution: "1080p" }, state: "pending", envelope: true },
 		]);
+	});
+
+	test("a row with no frame field whose only cell is over the caps never queues", () => {
+		// kling-3.0/4K's text key sends no frame field: its one empty cell takes the 4K bound. With
+		// one output recorded, nothing else refuses it, so Gallery could not save what it charges for.
+		const kling = row("kling-3.0/4K");
+		const { "text-to-video": _, ...outputPending } = kling.outputPending ?? {};
+		const stub: DerivedRow = {
+			...kling,
+			outputPending,
+			counts: { ...kling.counts, "text-to-video": null },
+		};
+		const bounds = [
+			{
+				model: "kling-3.0/4K",
+				tier: "4k",
+				edge: 3840,
+				area: 3840 * 2160,
+				sources: [{ url: "https://example.test/bound", accessedAt: "2026-12-08", quote: "bound" }],
+			},
+		];
+		expect(queueRow(stub, "text-to-video", { records: { bounds } })).toBe("no offered cell");
 	});
 });
 

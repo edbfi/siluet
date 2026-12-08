@@ -203,6 +203,60 @@ test("Wan 2.5 queues an explicit 1280×720 frame with a negative prompt, saves t
 	}
 });
 
+test("Wan 2.6 queues its largest tier on Alibaba Cloud's documented frames at the bundled 240 credits, saves the video and reopens it offline", async ({
+	page,
+}) => {
+	test.setTimeout(120_000);
+	const directory = await createOwnerDirectory();
+	const bytes = h3MaxShape();
+	const sent: unknown[] = [];
+	const fixture = poyoFixtures(bytes, sent);
+	const env = await pricedEnv(fixture.env);
+	let server: Studio | undefined;
+	try {
+		server = await startStudio(directory, "0", false, env);
+		await signInWithPoyo(page, server);
+		await page.goto(`${server.origin.origin}/video`);
+		await page.getByLabel("Video model and provider").selectOption("wan2.6-text-to-video");
+		await expect(
+			page.getByRole("heading", { name: "wan2.6-text-to-video · Poyo.ai" }),
+		).toBeVisible();
+		await page
+			.getByRole("textbox", { name: "Prompt", exact: true })
+			.fill("A fox naps under a paper lantern");
+		// Both tiers fit Gallery's frame limits, and the row starts on the larger (G16).
+		const resolution = page.getByRole("combobox", { name: "Resolution" });
+		await expect(resolution).toHaveValue("1080p");
+		await expect(resolution.locator('option[value="720p"]')).toBeEnabled();
+		await page.getByRole("combobox", { name: "Duration (seconds)" }).selectOption("10");
+		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		// 1080p for 10 s in the rate bundled with the vendor bound.
+		await expect(
+			page
+				.getByRole("region", { name: "Review", exact: true })
+				.getByText(/Estimated 240 Poyo\.ai credits/),
+		).toBeVisible();
+		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, false);
+		expect(sent).toEqual([
+			{
+				model: "wan2.6-text-to-video",
+				input: {
+					prompt: "A fox naps under a paper lantern",
+					duration: 10,
+					multi_shots: false,
+					resolution: "1080p",
+					enable_safety_checker: false,
+				},
+			},
+		]);
+	} finally {
+		await server?.stop();
+		fixture.stop();
+		await rm(directory, { recursive: true, force: true });
+		await rm(env.XDG_CACHE_HOME, { recursive: true, force: true });
+	}
+});
+
 test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgement, saves the video and reopens it offline", async ({
 	page,
 }) => {

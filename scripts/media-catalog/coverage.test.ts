@@ -36,6 +36,7 @@ import { type DerivedOption, type DerivedRow, deriveRows } from "./derive";
 import { narrowedDomain } from "./domains";
 import { holdSentences } from "./holds";
 import { pickerRows } from "./picker";
+import { queueRow } from "./queue-build";
 import { toapisRows } from "./toapis-derive";
 import { verifiedOptions as optionsOf } from "./verified";
 
@@ -110,24 +111,13 @@ const g7HeldKeys = [
 	"hailuo-02-pro",
 	"hailuo-03",
 	"hailuo-2.3",
-	"kling-2.5-turbo-pro",
-	"kling-2.6",
-	"kling-3.0-turbo/pro",
-	"kling-3.0-turbo/standard",
-	"kling-3.0/4K",
-	"kling-3.0/pro",
-	"kling-3.0/standard",
-	"kling-o3/4K",
 	"kling-o3/pro",
 	"kling-o3/standard",
 	"omni-flash",
-	"runway-gen-4.5",
-	"seedance-1.0-pro",
 	"veo3.1-fast-official",
 	"veo3.1-quality-official",
 	"veo3.1-lite-official",
 	"wan2.2-text-to-video-fast",
-	"wan2.6-text-to-video",
 ];
 
 /** G8b's Review-only reference keys whose schema is not pending: 14 of the 15 (Kling 4.0's is). */
@@ -283,8 +273,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// frame reads its stated frames as text, three of them over the caps (+3).
 	// G8b T5: H3 Max's verified reference mode holds the same stated 1080p 21:9 frame (+1).
 	// G14a qualifies it on the text operation (−1). G14b qualifies both Seedance 2 text orientations (−2).
-	// G11c: Mini's image-and-audio key holds its returned last frame (+1).
-	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1);
+	// G11c: Mini's image-and-audio key holds its returned last frame (+1). Seedance 1.0 Pro's text
+	// queues on its vendor bound and holds its 1080p over the caps (+1).
+	expect(uncovered(result.items).envelope).toBe(15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
 	expect(heldReferences.map(({ model, values }) => [model, values])).toEqual([
@@ -351,6 +342,7 @@ test("the tag-blocking count matches the ledger", () => {
 			'"9:16" × "1440p"',
 			'"9:16" × "4k"',
 		],
+		"seedance-1.0-pro": ['"1080p"'],
 		"seedance-2": ['"21:9" × "1080p"'],
 		"veo3.1-lite": ['"16:9" × "4k"'],
 	});
@@ -413,8 +405,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G8b T5: H3 Max's reference mode holds its stated 1080p 21:9 frame over the caps (+1).
 	// G14a qualifies the separate text cell (−1). G14b qualifies two Seedance 2 text cells (−2).
 	// G11c's Mini image-and-audio key keeps its returned last frame in the envelope (+1).
+	// Seedance 1.0 Pro's vendor bound holds its text 1080p over the caps (+1).
 	expect(uncovered(result.items).envelope).toBe(
-		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1,
+		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -443,6 +436,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// G11a records Mini seed and watermark as pending omitted options (pending +2, withoutPath −2).
 	// The scalar slice verifies them and fixed duration, with one held Auto item (withoutPath +1).
 	// G11c: Mini's image-and-audio key holds its prompt limit, adaptive ratio and Auto durations (+3).
+	// Vendor frame bounds lift eleven text keys' 20 frame items off question 11 (−20), and hold
+	// Runway's four text ratios Runway does not size (+4).
 	expect(uncovered(result.items).withoutPath).toBe(
 		144 +
 			12 +
@@ -475,7 +470,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 +
 			4 +
 			1 +
-			3,
+			3 -
+			20 +
+			4,
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -552,7 +549,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // S3: Images offers Kling 4.0's 1–9 on its text and edit keys.
 			6 - // S5: Images offers Seedream 4's, 4.5's and 5.0 Lite's counts, text and edit.
 			3 - // S6: Images offers Kling O1 Image Edit's and Kling O3 Image's 1–9, text and edit.
-			4, // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
+			4 + // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
+			7 - // Vendor frame bounds: eight text keys wait on output evidence; three queue.
+			8, // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -602,7 +601,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // S3: Images offers Kling 4.0's 1–9 on its text and edit keys.
 			6 - // S5: Images offers Seedream 4's, 4.5's and 5.0 Lite's counts, text and edit.
 			3 - // S6: Images offers Kling O1 Image Edit's and Kling O3 Image's 1–9, text and edit.
-			4, // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
+			4 - // S7: Images offers Wan 2.7 Image's and Pro's 1–4, text and edit.
+			8 - // Vendor frame bounds queue Runway Gen-4.5, Seedance 1.0 Pro and Wan 2.6's text.
+			8, // Model-page notes queue Kling 2.5 Turbo Pro and 2.6's text.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -897,9 +898,10 @@ test("disputed values are their own unknown obligations", () => {
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
 	expect(keys).toHaveLength(669);
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(420);
+	// Vendor frame bounds move eleven text keys from the frame question to G7.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(431);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(154);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(95);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(84);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -990,7 +992,9 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 		].map((operation) => [operation, "pending"]),
 	);
 	// G11c verifies standard Mini's image-and-audio key; T1 moves Seedream 5.0 Pro's sequential set to unsupported.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(336);
+	// Vendor frame bounds leave eight text keys pending on their output evidence; three more queue.
+	// Model-page notes then queue two of the eight.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(342);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1242,10 +1246,10 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 });
 
 test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
-	// Poyo.ai queues 25 rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
+	// Poyo.ai queues 30 rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
 	// ToAPIs Mini text row is also verified after the seed and watermark slice.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(23);
+	expect(contractText).toHaveLength(28);
 	expect(contractText.every(({ key }) => key.provider === "poyo")).toBe(true);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
@@ -2031,7 +2035,7 @@ test("mai-image-2.7 text-to-image is verified for custom sizes, and the released
 	);
 });
 
-test("the measured figure, 535, and without each G6b registration its class returns", () => {
+test("the measured figure, 533, and without each G6b registration its class returns", () => {
 	// T5 registers minimax-h3-image's edit for more than 10 references: its tail and Pro's leave.
 	// T8 registers ideogram-v4.6-edit for second-role references: both Ideogram edits' items leave.
 	// G13b holds it: Kling's two 8K items leave the envelope for question 11.
@@ -2058,13 +2062,18 @@ test("the measured figure, 535, and without each G6b registration its class retu
 	// and GPT Image 1.5 keys (pending −6), S3's two Kling 4.0 keys, whose 10 belongs to the
 	// series (pending −2), S5's six Seedream keys (pending −6), S6's three Kling O1 and O3 keys
 	// (pending −3) and S7's four Wan 2.7 keys (pending −4).
+	// Vendor frame bounds lift the frame hold on eleven text keys: their 20 frame items leave
+	// question 11. Eight keep their key and options pending on their output evidence, and Runway
+	// Gen-4.5, Seedance 1.0 Pro and Wan 2.6 queue, Runway holding the four ratios Runway does not
+	// size for text and Seedance its 1080p over the caps (pending +7, envelope +1, without a path
+	// −16). Model-page notes then queue Kling 2.5 Turbo Pro and 2.6's text (pending −8).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1271,
-		envelope: 43,
-		withoutPath: 644,
-		total: 1958,
+		pending: 1270,
+		envelope: 44,
+		withoutPath: 628,
+		total: 1942,
 	});
-	// Of 669 keys, 215 can queue, seven are provider-unsupported and 46 are listed gaps.
+	// Of 669 keys, 220 can queue, seven are provider-unsupported and 46 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2075,8 +2084,12 @@ test("the measured figure, 535, and without each G6b registration its class retu
 	// S8 lists the five no-maximum count tails as gap 3 (C −5).
 	// S3 completes Kling 4.0's text and edit composers (C −2), S6 Kling O1's edit and Kling O3's
 	// text and edit (C −3), and S7 Wan 2.7 Image's and Pro's text and edit (C −4).
-	expect(result.tagBlocking).toBe(535);
-	expect(result.blocking).toEqual({ A: 401, B: 13, "B-local": 6, C: 57, D: 58, E: 0 });
+	// Vendor frame bounds queue Wan 2.6's text (A −1), move Runway Gen-4.5's from A to C, its four
+	// unsized ratios held, and Seedance 1.0 Pro's from A to D, its 1080p over the caps. Model-page
+	// notes queue Kling 2.6's text (A −1) and move Kling 2.5 Turbo Pro's from A to C, its free-text
+	// ratio undocumented.
+	expect(result.tagBlocking).toBe(533);
+	expect(result.blocking).toEqual({ A: 396, B: 13, "B-local": 6, C: 59, D: 59, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(38);
 	const unqualified = coverage({
 		rows,
@@ -2133,13 +2146,15 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +4) and T4's typed ToAPIs rows (pending +170, envelope +1, without a path +33).
 	// S2's, S4's and S5's Images each leave six count items (pending −18), S3's two Kling 4.0
 	// items (pending −2), S6's three Kling O items (pending −3) and S7's four Wan 2.7 items
-	// (pending −4).
+	// (pending −4). Vendor frame bounds then move eleven text keys off the frame question
+	// (pending +7, envelope +1, without a path −16), and model-page notes queue two of them
+	// (pending −8).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 43,
-		pending: 1275,
-		withoutPath: 644,
-		total: 1962,
+		envelope: 44,
+		pending: 1274,
+		withoutPath: 628,
+		total: 1946,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2279,17 +2294,23 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 			]);
 			expect(bucket(text(model).find((item) => !item.option))).toBe("W");
 		}
-		// Line 14: the 4K rows have no documented frame: a key-level unknown and the ratio item.
-		for (const model of ["kling-3.0/4K", "kling-o3/4K"])
+		// Line 14: Poyo.ai documents the 4K rows' native 4K, over the caps on every cell, so their key
+		// reads its output evidence, and with one output it would still never queue (no offered cell).
+		for (const model of ["kling-3.0/4K", "kling-o3/4K"]) {
 			expect(text(model).find((item) => !item.option)).toMatchObject({
-				state: "unknown",
-				question: 11,
+				state: "pending",
+				reason: "G7; no evidence of one output",
 			});
-		expect(bucket(text("kling-o3/4K").find((item) => item.option === "aspect_ratio"))).toBe("W");
+			const derived = rows.find((candidate) => candidate.model === model) as DerivedRow;
+			const { "text-to-video": _, ...outputPending } = derived.outputPending ?? {};
+			const counted = { ...derived, outputPending, counts: { "text-to-video": null } };
+			expect([model, queueRow(counted, "text-to-video")]).toEqual([model, "no offered cell"]);
+		}
+		expect(bucket(text("kling-o3/4K").find((item) => item.option === "aspect_ratio"))).toBe("R");
 		// Line 15: hailuo-03's 2K is not found.
 		expect(bucket(text("hailuo-03").find((item) => item.option === "resolution"))).toBe("W");
-		// Line 17a: without its recorded 1.0-series bound, seedance-1.0-pro's text key is frame-held.
-		expect(bucket(text("seedance-1.0-pro").find((item) => item.option === "resolution"))).toBe("W");
+		// Line 17a: seedance-1.0-pro's recorded 1.0-series bound holds its text 1080p over the caps.
+		expect(cells("seedance-1.0-pro", [[null, "1080p"]])).toEqual(["E"]);
 		// Lines 18 to 20: no stated frame.
 		expect(cells("flux-3-max/text-to-video", every(["21:9", "2:1"], ["1080p"]))).toEqual([
 			"W",
@@ -2330,12 +2351,7 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 	});
 
 	test("held keys: W only when the hold is the only blocker, R for kling-1.6, and no offered key holds", () => {
-		for (const model of [
-			"grok-imagine",
-			"kling-2.6",
-			"wan2.2-text-to-video-fast",
-			"kling-2.5-turbo-pro",
-		])
+		for (const model of ["hailuo-02", "hailuo-2.3", "wan2.2-text-to-video-fast", "kling-o3/pro"])
 			expect(text(model).find((item) => !item.option)).toMatchObject({
 				state: "unknown",
 				question: 11,
@@ -3048,16 +3064,19 @@ test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D
 
 test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full checked-in projection", () => {
 	const report = summary(result);
+	// Vendor frame bounds queue three text keys and leave eight more pending on their output
+	// evidence, two of which model-page notes then queue.
 	expect(report).toContain(
-		"Keys: verified 28, contract-covered 187, pending 336, unsupported 7, unknown 111.",
+		"Keys: verified 28, contract-covered 192, pending 342, unsupported 7, unknown 100.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
-	// S6's Kling O Images three, then S7's Wan 2.7 Images four.
+	// S6's Kling O Images three, then S7's Wan 2.7 Images four. Seedance 1.0 Pro's text holds its
+	// 1080p cell and Runway's its four unsized ratios (+5).
 	expect(report).toContain(
-		"2405 (Poyo.ai 1859, ToAPIs 546); verified 110, contract-covered 788, pending 974, unsupported 0, unknown 533.",
+		"2410 (Poyo.ai 1864, ToAPIs 546); verified 110, contract-covered 804, pending 968, unsupported 0, unknown 528.",
 	);
-	expect(result.tagBlocking).toBe(535);
+	expect(result.tagBlocking).toBe(533);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&

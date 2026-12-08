@@ -27,6 +27,13 @@ const klingSetRate = {
 		resolutions: { "2K": "13" },
 	},
 };
+// Kling 2.5 Turbo Pro and 2.6 queue their text once their model pages show one output. Their
+// pinned billing: `duration_credits` {"5": 42, "10": 84}, and `duration * sound_credits[sound]`
+// with {"false": 13, "true": 24}.
+const klingTextRates = {
+	"kling-2.5-turbo-pro": { kind: "per-request-table", table: { "5": "42", "10": "84" } },
+	"kling-2.6": { kind: "per-second-table", table: { false: "13", true: "24" } },
+};
 const revision = "1234567890abcdef1234567890abcdef12345678";
 const sourceDate = "2026-11-18T14:43:22Z";
 // One pinned clock dates the history check, floored to the second.
@@ -730,6 +737,7 @@ test("rates each queued operation whose billing fits a kind exactly and binds th
 	expect(derived).toEqual({
 		...formed,
 		...klingSetRate,
+		...klingTextRates,
 		"flux-3-klein": {
 			kind: "per-image-by-resolution",
 			resolutions: { "1K": "1.8", "2K": "2.8", "4K": "7.2" },
@@ -902,10 +910,11 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 100 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
-		// G8b T6 and T7 add four reference-to-video forms each.
-		expect(formOperations).toHaveLength(100);
-		expect(new Set(formKeys).size).toBe(100);
+	test("each of the 102 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
+		// text forms.
+		expect(formOperations).toHaveLength(102);
+		expect(new Set(formKeys).size).toBe(102);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -914,6 +923,7 @@ describe("reviewed price forms", () => {
 		expect(derivedRates(feed.rates)).toEqual({
 			...derivedRates(fixtureRates),
 			...klingSetRate,
+			...klingTextRates,
 			...g7cForms,
 			...g8Rates,
 		});
@@ -949,11 +959,13 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 123 bundled rates and 120 digests stay byte-identical", async () => {
+	test("the 128 bundled rates and 125 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(123);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(120);
+		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
+		// were added to the bundle at 30fb3ca when they queued; their billing there matches ec73207's.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(128);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(125);
 		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);

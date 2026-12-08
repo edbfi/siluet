@@ -1,5 +1,5 @@
 // G8b: queueing a reference key changes no other projection. Pin the image rows and their
-// contract digests, and the 25 text and 36 frame video rows with the G14b Seedance text cells.
+// contract digests, and the 30 text and 36 frame video rows with the G14b Seedance text cells.
 // The browser's composer rows carry no unknown-price reason and no quote.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -51,13 +51,15 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("pin the 25 text and 36 frame video rows on the server and in the composer", () => {
-	expect(others(server.rows)).toHaveLength(61);
+test("pin the 30 text and 36 frame video rows on the server and in the composer", () => {
+	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
+	// on vendor frame bounds.
+	expect(others(server.rows)).toHaveLength(66);
 	expect(digest(others(server.rows))).toBe(
-		"a4c0122b3d5d082be3fa14ff1ae2e2c8925a8af224c8935dea90304e0f2aa139",
+		"8826602d50884587a3c16bfe9062c2239d201c2fc56d40f13fd0b61124be750c",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"0393ca3482c8edf20d9d7509c367644e649e0f582decc3efb20b666371266001",
+		"3424d0948f64a1c6d3a5ef1801465ac37358be388cee9cc451d030a223349644",
 	);
 });
 

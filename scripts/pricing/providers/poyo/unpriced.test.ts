@@ -76,12 +76,14 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// T6 queues five more: four priced by forms and Grok, whose formula is unstated.
 	// T7 queues four more, each priced by its form.
 	// The Kling ordered pair adds one operation with its own per-image rate.
-	expect(queued.length).toBe(134);
-	expect(derivedOperations).toHaveLength(134);
+	// Vendor frame bounds queue three text keys, each priced by its form: Runway Gen-4.5, Seedance
+	// 1.0 Pro and Wan 2.6. Model-page one-output notes then queue Kling 2.5 Turbo Pro and 2.6.
+	expect(queued.length).toBe(139);
+	expect(derivedOperations).toHaveLength(139);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(120);
+	expect(queued.filter(collected)).toHaveLength(125);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(14);
 });
 

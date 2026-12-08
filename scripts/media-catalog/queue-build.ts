@@ -495,8 +495,8 @@ export function referenceRefusal(
 
 /**
  * Why a frame operation cannot queue, before its references are read, or null (G8): a role its
- * notes do not quote, the `frames` class not yet qualified, or a row with no frame field whose one
- * empty cell is not offered. Text-to-video and image operations take none of these.
+ * notes do not quote, the `frames` class not yet qualified, or no offered cell. Text-to-video and
+ * image operations take none of these.
  */
 export function frameRefusal(
 	row: DerivedRow,
@@ -511,8 +511,7 @@ export function frameRefusal(
 			? "role not quoted: one image"
 			: "role not quoted";
 	if (!classes.includes(framesClass)) return unqualifiedClass(framesClass);
-	const cells = videoCells(row, operation, records);
-	if (!cells.fields.length && !cells.offered.length) return "no offered cell";
+	if (!videoCells(row, operation, records).offered.length) return "no offered cell";
 	return null;
 }
 
@@ -667,8 +666,10 @@ function buildQueueRow(
 	// preselected, so its frame fields are sent explicitly (decision 12). A row with a tier field
 	// then starts on its largest offered tier (G16) below; this cell is the fallback.
 	const cells = video ? videoCells(row, operation, records, includeSeedanceCandidate) : undefined;
+	// Whatever its field count: a row with no frame field has one empty cell, which a bound over the
+	// caps holds with the envelope.
+	if (cells && !cells.offered.length) return "no offered cell";
 	if (cells?.fields.length) {
-		if (!cells.offered.length) return "no offered cell";
 		const start = startingCell(cells, fields);
 		for (const item of fields)
 			if (cells.fields.includes(item.wire))
