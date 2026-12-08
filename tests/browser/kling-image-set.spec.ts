@@ -41,7 +41,7 @@ test("Kling Image 4.0 edit Images: 1–9 at 8K, the reference charged once, 3 of
 		}
 		// Four requested, three delivered: the fourth is undelivered, and no refund is documented.
 		if (path === `/poyo/status/${klingImagesTask}`)
-			return klingImagesStatus("finished", klingImagesFiles.slice(0, 3), klingImagesTask, 97);
+			return klingImagesStatus("finished", klingImagesFiles.slice(0, 3), klingImagesTask, 129);
 		const position = klingImagesPaths.indexOf(path as (typeof klingImagesPaths)[number]);
 		if (position !== -1)
 			return request.headers.has("authorization") || request.headers.has("cookie")

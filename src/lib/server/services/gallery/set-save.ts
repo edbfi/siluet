@@ -94,13 +94,14 @@ function delivered(
 }
 
 /**
- * Collects the previous member's buffer before the next fetch. Dropping it from scope frees
- * nothing until the collector runs: without a collection, two concurrent sets of 257 MiB 8K
- * members peaked about 600 MiB above two single 8K saves (`budget.test.ts`, multi-output image
- * sets S3). One collection per member is small beside a member's transfer.
+ * Collects before every member's fetch, so neither this set's previous member nor a buffer left
+ * by the slot's last save is still held. Dropping a buffer from scope frees nothing until the
+ * collector runs: without a collection, two concurrent sets of 257 MiB 8K members peaked about
+ * 600 MiB above two single 8K saves (`budget.test.ts`, multi-output image sets S3). One
+ * collection per member is small beside a member's transfer.
  */
-function collectPrevious(fetched: boolean) {
-	if (fetched) Bun.gc(true);
+function collectBeforeFetch() {
+	Bun.gc(true);
 }
 
 /**
@@ -269,7 +270,7 @@ export function createSetSave({
 					else if (item.url === null) save.settle(gap(position, "link"));
 					else if (expired) save.settle(gap(position, "expired"));
 					else {
-						collectPrevious(fetched);
+						collectBeforeFetch();
 						fetched = true;
 						try {
 							const bytes = await transferImage(item.url, transport, signal, profile);
@@ -381,7 +382,6 @@ export function createSetSave({
 			const members = await storage.setMembers(id, revision.setAttempt);
 			const save = storage.missingAttempt(id, token, contract, revision.setAttempt);
 			let changed = false;
-			let fetched = false;
 			try {
 				for (const member of members) {
 					if (member.state === "saved") save.carry(member);
@@ -394,8 +394,7 @@ export function createSetSave({
 							continue;
 						}
 						if (linkExpired()) return null;
-						collectPrevious(fetched);
-						fetched = true;
+						collectBeforeFetch();
 						try {
 							const bytes = await transferImage(url, transport, signal, profile);
 							const info = await verification.run(signal, () => verify(bytes, profile));

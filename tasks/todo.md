@@ -22,6 +22,7 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
 - [ ] Each Phase 3 module has a council-confirmed spec and merges with verified Save in the built app.
 - [ ] `catalog:coverage` reports a tag-blocking count of zero: no Blocking operation, untested class, local-file kind, incomplete composer, Gallery capability or guard item remains, unless the owner approves a scope change; a D4 exception does not stop a row from counting.
 - [ ] At each family's documented maximum image and video output, Gallery saves, reopens and downloads.
+- [ ] Before multi-output slice S9, `budget.test.ts` runs the [D9 combined scenario](../docs/SPEC-multi-output-image-sets.md): two maximum-size sets, three more in backoff and one finalizing on expiry, against the memory and 6,340 MiB disk budget. S3 measures two concurrent three-member 8K sets only.
 - [ ] Each new video family's Save is verified from fixtures when its output fits the D6 profile; a structure outside it was qualified by a suitable real sample, and any new sample came from an owner-approved live call.
 - [ ] The Impeccable and workflow-skill artifact cleanup merges before the tag, with its scope confirmed by the owner.
 - [ ] Short release notes name each listed gap, the provider-unsupported pairs and the families with real-clip evidence, and say Safari is untested beyond Playwright WebKit.
