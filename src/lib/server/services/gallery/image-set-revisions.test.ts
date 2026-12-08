@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { type FileHandle, open, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { orderedSetSave } from "../../../shared/gallery/image-set";
@@ -13,6 +13,11 @@ import { saveIntentStore } from "../../db/save-intent";
 import { createGallery } from "./gallery";
 import { memberName } from "./image-set";
 import { galleryStorage } from "./storage";
+
+/** Gallery paths sit under the installation's realpath (macOS adds /private), so compare names. */
+function sameFile(path: unknown, expected: string) {
+	return typeof path === "string" && basename(path) === basename(expected);
+}
 
 const jobId = "7a0c2f4e-5b1d-4c3e-9f80-2d6a1b3c4e5f";
 const three = orderedSetSave(3, ["image/png", "image/jpeg"], "standard");
@@ -211,7 +216,7 @@ test("two first reads after a restart both record the members they verified", as
 	const paused = spyOn(fs, "lstat").mockImplementation((async (
 		...args: Parameters<typeof fs.lstat>
 	) => {
-		if (args[0] === second) {
+		if (sameFile(args[0], second)) {
 			started.resolve();
 			await proceed.promise;
 		}
@@ -298,7 +303,7 @@ test("a delayed read of a retired revision keeps the replacement's verified cach
 	const paused = spyOn(fs, "lstat").mockImplementation((async (
 		...args: Parameters<typeof fs.lstat>
 	) => {
-		if (args[0] === retired) {
+		if (sameFile(args[0], retired)) {
 			started.resolve();
 			await proceed.promise;
 		}

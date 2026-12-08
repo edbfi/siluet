@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs/promises";
 import { readdir, rm } from "node:fs/promises";
+import { basename } from "node:path";
 import { sql } from "drizzle-orm";
 import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -24,6 +25,11 @@ import { createSetSave } from "./set-save";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
 import { DamagedGalleryImage, UnsupportedGalleryImage, verifyImage } from "./verify-image";
+
+/** Gallery paths sit under the installation's realpath (macOS adds /private), so compare names. */
+function sameFile(path: unknown, expected: string) {
+	return typeof path === "string" && basename(path) === basename(expected);
+}
 
 const start = 1_800_000_000_000;
 const link = (name: string) => `https://cdn.example.net/${name}.png`;
@@ -1077,7 +1083,7 @@ test("Download again keeps an intact file whose check failed for a reason other 
 	// The intact second file cannot be opened while Download again checks it.
 	const original = fs.open;
 	const opened = spyOn(fs, "open").mockImplementation(async (...args) => {
-		if (args[0] === second)
+		if (sameFile(args[0], second))
 			throw Object.assign(new Error("Fixture permission error"), { code: "EACCES" });
 		return original(...args);
 	});
@@ -1155,7 +1161,7 @@ test("two simultaneous Retry missing positions requests queue one", async () => 
 function deniedOpen(path: string) {
 	const original = fs.open;
 	return spyOn(fs, "open").mockImplementation(async (...args) => {
-		if (args[0] === path)
+		if (sameFile(args[0], path))
 			throw Object.assign(new Error("Fixture permission error"), { code: "EACCES" });
 		return original(...args);
 	});
@@ -1288,7 +1294,7 @@ test("Download again retires nothing when a copy replaces an intact file during 
 	const statted = spyOn(fs, "lstat").mockImplementation((async (
 		...args: Parameters<typeof original>
 	) => {
-		if (args[0] === second) {
+		if (sameFile(args[0], second)) {
 			await fs.copyFile(second, `${second}.copy`);
 			await fs.rename(`${second}.copy`, second);
 		}
