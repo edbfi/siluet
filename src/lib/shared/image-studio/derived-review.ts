@@ -121,7 +121,7 @@ export function referenceLimitSentence(
 }
 
 /** Limits from the model page also apply to linked references. */
-function referenceFileStatements(file: NonNullable<QueueReferences["file"]>) {
+function referenceFileStatements(file: NonNullable<QueueReferences["file"]>, provider: string) {
 	const { maxBytes, minSide, maxSide, maxPixels, maxAspect } = file;
 	const number = (value: number) => value.toLocaleString("en-US");
 	const limits: string[] = [];
@@ -135,7 +135,7 @@ function referenceFileStatements(file: NonNullable<QueueReferences["file"]>) {
 		limits.push(`a long-to-short side ratio up to ${number(maxAspect)}:1`);
 	return limits.length
 		? [
-				`ToAPIs reference limits are ${new Intl.ListFormat("en-US").format(limits)}.`,
+				`${provider} reference limits are ${new Intl.ListFormat("en-US").format(limits)}.`,
 				"Siluet checks prepared local files. Check linked images against these limits before queuing.",
 			]
 		: undefined;
@@ -274,8 +274,10 @@ export function derivedWording(
 		!row.fields.some((field) => field.wire === "resolution" && field.values?.includes("8K"))
 			? "8K is unavailable because ToAPIs does not document its output dimensions. "
 			: "";
-	const fileLimits =
-		toapis && row.references?.file ? referenceFileStatements(row.references.file) : undefined;
+	// ToAPIs pages and the Kling series' (`kling-4-0-image.md:41`) bound each reference file.
+	const fileLimits = row.references?.file
+		? referenceFileStatements(row.references.file, toapis ? "ToAPIs" : "Poyo.ai")
+		: undefined;
 	const autoFollowsFirst = toapis && row.fields.some((field) => field.follows === "auto");
 	return {
 		samePath:

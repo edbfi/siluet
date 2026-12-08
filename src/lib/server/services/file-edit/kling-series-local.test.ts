@@ -1,12 +1,13 @@
 // D2 fixtures for a Kling Image 4.0 series from local references (multi-output image sets spec, S9):
 // the derived file path (/image/file-review, /image/file-queue) uploads each staged file once in
 // slot order, then sends one series with `image_urls` in slot order, and the series saves in order
-// on the 8K profile. A reference-driven series quotes unknown. Offline fixtures only.
+// on the 8K profile. A reference-driven series quotes unknown. A local reference outside the page's
+// bounds is refused before any upload. Offline fixtures only.
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { rm } from "node:fs/promises";
+import sharp from "sharp";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { referencePng } from "../../../../../tests/fixtures/reference-image";
 import { klingSetKey } from "../../../shared/gallery/kling-image-set";
 import { createDerivedDraft } from "../../../shared/image-studio/derived";
 import type { StageDescriptor } from "../../../shared/image-studio/file-edit";
@@ -182,11 +183,22 @@ async function open(rows = derivedRows) {
 }
 const summary = async (id: string) => (await runtime?.jobs.list())?.find((job) => job.id === id);
 
-/** The file path: a staged PNG in slot 1, then a public URL, for a two-panel series at 8K 1:1. */
-async function queueLocal() {
+/**
+ * `kling-4-0-image.md:41`: each reference is "at least 300 pixels wide and high, with an aspect ratio
+ * (width / height) between 0.4 and 2.5". 600 × 400 is within both.
+ */
+const conforming = { width: 600, height: 400 };
+
+/** A staged PNG of this shape, as the stage registry records it once prepared. */
+async function stagePng({ width, height }: { width: number; height: number }) {
 	if (!runtime) throw new Error("No runtime.");
-	const bytes = new Uint8Array(referencePng);
-	const stage = await runtime.stages.put(scope, {
+	const png = await sharp({
+		create: { width, height, channels: 3, background: { r: 40, g: 90, b: 160 } },
+	})
+		.png()
+		.toBuffer();
+	const bytes = new Uint8Array(png);
+	return runtime.stages.put(scope, {
 		bytes,
 		digest: createHash("sha256").update(bytes).digest("hex"),
 		size: bytes.length,
@@ -194,29 +206,37 @@ async function queueLocal() {
 		transform: "none",
 		revision: 0,
 		rotated: false,
-		width: 1,
-		height: 1,
+		width,
+		height,
 	});
-	const body = (slot: StageDescriptor, extra: Record<string, unknown> = {}) => ({
-		draft: {
-			...createDerivedDraft(row, klingSeriesPrompt),
-			references: [
-				{ kind: "file", stage: slot },
-				{ kind: "url", url: klingSeriesReferences[1] },
-			],
-		},
-		operationKey: klingSetKey,
-		count: 1,
-		retryLimit: 0,
-		acceptUnknown: false,
-		...extra,
-	});
-	const parse = (value: unknown, action: "review" | "submit" = "review") => {
-		const live = parseFileRequest(value, action);
-		if (!live || "error" in live || !("derived" in live))
-			throw new Error("Expected a derived file request.");
-		return live;
-	};
+}
+
+/** The file Review body: a staged PNG in slot 1, then a public URL, for two panels at 8K 1:1. */
+const body = (slot: StageDescriptor, extra: Record<string, unknown> = {}) => ({
+	draft: {
+		...createDerivedDraft(row, klingSeriesPrompt),
+		references: [
+			{ kind: "file", stage: slot },
+			{ kind: "url", url: klingSeriesReferences[1] },
+		],
+	},
+	operationKey: klingSetKey,
+	count: 1,
+	retryLimit: 0,
+	acceptUnknown: false,
+	...extra,
+});
+const parse = (value: unknown, action: "review" | "submit" = "review") => {
+	const live = parseFileRequest(value, action);
+	if (!live || "error" in live || !("derived" in live))
+		throw new Error("Expected a derived file request.");
+	return live;
+};
+
+/** The file path for a conforming local reference 1, through Review, consent and the claim. */
+async function queueLocal() {
+	if (!runtime) throw new Error("No runtime.");
+	const stage = await stagePng(conforming);
 	const review = await runtime.files.review(scope, parse(body(stage)));
 	if (!("token" in review)) throw new Error(`No file Review: ${JSON.stringify(review)}`);
 	const click = (acceptUnknown: boolean) =>
@@ -286,3 +306,21 @@ test("an uncertain series submission is never re-uploaded or resent", async () =
 	expect(uploads).toBe(1);
 	expect(reads).toBe(0);
 });
+
+test.each([
+	["too small", { width: 299, height: 600 }],
+	["too elongated", { width: 1000, height: 399 }],
+	["too tall", { width: 399, height: 1000 }],
+])(
+	"a local reference %s for the page's bounds is refused before any upload",
+	async (_label, shape) => {
+		runtime = await open();
+		const stage = await stagePng(shape);
+		expect(await runtime.files.review(scope, parse(body(stage)))).toMatchObject({
+			error: "invalid",
+			position: 1,
+		});
+		expect(uploads).toBe(0);
+		expect(posts).toEqual([]);
+	},
+);

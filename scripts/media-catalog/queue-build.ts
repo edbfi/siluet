@@ -64,6 +64,12 @@ export const imagePromptEnvelope = 5000;
 const route = "POST /api/generate/submit";
 // The two pinned Kling input schemas in SPEC-kling-ordered-image-set.md.
 const klingSetSchema = "245cf06e3d0ac84782f58c351d3dbacdc23ea132d3c6944f9069df8b24d5d42c";
+/**
+ * The series' reference bounds, `kling-4-0-image.md:41` (a6728387…, re-read 2026-12-08): "Each
+ * image can be up to 30 MB, at least 300 pixels wide and high, with an aspect ratio (width / height)
+ * between 0.4 and 2.5." Siluet checks prepared local files and states them for links.
+ */
+const klingSeriesReferenceFile = { maxBytes: 30_000_000, minSide: 300, maxAspect: 2.5 } as const;
 const isSchema = (value: unknown): value is Schema =>
 	!!value && typeof value === "object" && !Array.isArray(value);
 const entries = new Map(catalog.entries.map((entry) => [entry.model_id, entry]));
@@ -616,7 +622,10 @@ function buildQueueRow(
 	const text = operation === "text-to-image" || operation === "text-to-video";
 	const slots = isFrameOperation(operation) ? row.frames?.[operation] : undefined;
 	const sentReferences = text || slots ? undefined : row.references;
-	const references = sentReferences && orderedSet ? { ...sentReferences, min: 0 } : sentReferences;
+	const references =
+		sentReferences && orderedSet
+			? { ...sentReferences, min: 0, file: klingSeriesReferenceFile }
+			: sentReferences;
 	if (!text && !slots && !references) return "no reference input";
 	// A second-role input, where a reviewed role note binds it, follows the references (G6b).
 	const guides = operation === "reference-image-edit" ? row.guides : undefined;

@@ -39,17 +39,18 @@ test("the image queue rows keep today's values and property order", () => {
 	// Images fields (`ea9f6333…` before), Kling 4.0's Images on text and edit (S3, `cada7388…`
 	// before), S5's six Seedream Images fields (`114e9b7e…` before), Kling O1's and O3's three
 	// Images fields (S6, `0facc06a…` before), Wan 2.7's four Images fields (S7, `e665561e…`
-	// before) and the Kling series' fields, references and count binding (S9, `37033df4…` before).
+	// before) and the Kling series' fields, references, count binding and reference file bounds (S9,
+	// `37033df4…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"350522eb68262048a179ce5eda042b028a48dfe51fbedf593a60ffe0b64020cb",
+		"ef26c5b591eb7448bd21982cc7890d9fcd3e1a201a25ff39ae14fcb16dc16d2d",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
 	// changes too, and S3 adds a price binding to Kling 4.0's text row (`1536a554…` before,
 	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6). S9 gives the Kling
-	// series fields, references and a price binding (`351e53df…` before).
-	expect(order(queueRows)).toBe("7a08462bffa8611cadde6cefa172dbc01659284ffde5a5de95e60b8bb157631e");
+	// series fields, references with their file bounds and a price binding (`351e53df…` before).
+	expect(order(queueRows)).toBe("9f965b981dbb4d380accb4d6089664d98a628bbe94f31a62fb56796c0486b9d0");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
