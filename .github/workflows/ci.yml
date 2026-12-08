@@ -50,22 +50,23 @@ jobs:
           # generated catalog JSON. Every other path runs macOS.
           SKIPPABLE: '\A(docs/|tasks/|pricing/|design/|scripts/media-catalog/|scripts/pricing/|[^/]+\.md\z|src/lib/shared/media-catalog/.+\.json\z)'
           # Paths that can move the macOS memory budgets: every repository module the budget
-          # harnesses load, the fixtures they measure, dependencies and CI.
-          # scripts/gallery/macos-budget-paths.test.ts fails when a loaded module is missing.
-          BUDGETED: 'gallery|video-media|media-cleanup|media-staging|seedance-frame|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/(media-catalog|pricing/providers/poyo)/|\Asrc/lib/shared/(image-studio|media-catalog|providers|video-studio)/|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job|toapis/(count-notes|video-rows|video-status-guide))\.ts\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
+          # harnesses load, the fixtures they measure, dependencies and CI. They run macOS even
+          # when they are on the skip list. scripts/gallery/macos-budget-paths.test.ts fails when
+          # a loaded module would skip macOS or its budgets.
+          BUDGETED: '\A(src|scripts|tests)/.*(gallery|video-media|media-cleanup|media-staging|seedance-frame)|\Atests/fixtures/(video/|bria-webp|webp\.ts\z)|\A(package\.json|bun\.lock|\.github/workflows/ci\.yml)\z|\Adocs/media-catalog\.v1\.json\z|\Ascripts/(media-catalog|pricing/providers/poyo)/|\Asrc/lib/shared/(image-studio|media-catalog|providers|video-studio)/|\Asrc/lib/server/(db/|http/|platform\.ts\z|providers/(image-job|toapis/(count-notes|video-rows|video-status-guide))\.ts\z|services/(image-media/webp-container|jobs/result-window|queue/contract)\.ts\z)'
           # Reads the NUL-separated names of both diffs. An empty diff or one over 3,000 paths fails
-          # closed. Prints "<macos> <budgets>", then a line per name.
+          # closed. Prints "<macos> <budgets>", then each name with its kind.
           # Names print as JSON strings with backticks escaped.
           CLASSIFY: |
             def names: split("\u0000") | map(select(. != "")) | unique;
+            def kind: if test($budgeted) then "budgets" elif test($skippable) then "skippable" else "macOS" end;
             [$merge, $own] | map(names)
             | if any(.[]; length == 0) then error("a diff is empty") else . end
             | if any(.[]; length > 3000) then error("a diff lists more than 3,000 paths") else . end
-            | add | unique
-            | any(.[]; test($skippable) | not) as $macos
-            | ($macos and any(.[]; test($budgeted))) as $budgets
-            | "\($macos) \($budgets)",
-              (.[] | (if test($skippable) then "skippable " else "macOS     " end) + (tojson | gsub("`"; "\\u0060")))
+            | add | unique | map({kind: kind, name: .})
+            | any(.[]; .kind != "skippable") as $macos
+            | any(.[]; .kind == "budgets") as $budgets
+            | "\($macos) \($budgets)", (.[] | "\(.kind) \(.name | tojson | gsub("`"; "\\u0060"))")
         shell: bash
         run: |
           decide() {
@@ -122,7 +123,8 @@ jobs:
             decide true true "Failed closed: $(sed 's/^jq: error[^:]*: //' "$errors" | head -c 200)."
           read -r macos budgets <<< "${verdict%%$'\n'*}"
           case "$macos $budgets" in "true true" | "true false" | "false false") ;; *) decide true true "Failed closed: unexpected verdict." ;; esac
-          [ "$macos" = true ] && reason="A changed file is outside the macOS skip list." || reason="Every changed file is on the macOS skip list."
+          [ "$macos" = true ] && reason="A changed file is outside the macOS skip list or loaded by its budgets." ||
+            reason="Every changed file is on the macOS skip list."
           decide "$macos" "$budgets" "$reason"$'\n\n````text\n'"${verdict#*$'\n'}"$'\n````'
   checks:
     if: github.event.action != 'edited' || github.event.changes.base
