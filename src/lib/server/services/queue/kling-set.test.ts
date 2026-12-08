@@ -127,6 +127,11 @@ test("a series prices two requested images with the operation rate and its match
 	expect(
 		estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n: 3, size: "16:9" }, at),
 	).toMatchObject({ status: "known", perRequest: "39", images: { count: 3, each: "13" } });
+	// The series' admission starts at 2: one panel, or none, is no series and has no price.
+	for (const n of [1, 0])
+		expect(estimateDerivedPrice({ poyo, poyoBasis }, row, { ...input, n }, at)).toMatchObject({
+			status: "unknown",
+		});
 	// The rate covers 2K without references only.
 	for (const changed of [
 		{ resolution: "4K" },

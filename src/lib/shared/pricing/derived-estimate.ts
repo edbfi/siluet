@@ -191,12 +191,14 @@ const countOnly = (price: QueuePrice) =>
 
 /**
  * The images a request asks for: its `n`, or 1 without one; null for anything but a whole number
- * from 1 to the model's Images maximum, or a set's maximum where it has no Images admission.
+ * from the model's Images minimum (1, or the Kling series' 2) to its maximum, or a set's maximum
+ * where it has no Images admission.
  */
 function requestedImages(row: PricedRow, input: Readonly<Record<string, unknown>>) {
 	const n = Object.hasOwn(input, "n") ? input.n : 1;
-	const max = imageCountFor(row.key)?.max ?? setBounds.max;
-	return typeof n === "number" && Number.isSafeInteger(n) && n >= 1 && n <= max ? n : null;
+	const admission = imageCountFor(row.key);
+	const [min, max] = [admission?.min ?? 1, admission?.max ?? setBounds.max];
+	return typeof n === "number" && Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
 }
 
 /**
