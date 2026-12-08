@@ -64,7 +64,15 @@ jobs:
           jq -e --arg base "$BASE_REF" '.base.ref == $base' "$pr" > /dev/null ||
             decide true true "Failed closed: the PR no longer targets this run's base."
           # Labels come from the API, so adding run-macos and re-running all jobs takes effect.
-          ! jq -e 'any(.labels[]?; .name == "run-macos")' "$pr" > /dev/null || decide true true "The run-macos label is set."
+          # jq -e exits 0 when the label is set and 1 when it is absent; anything else fails closed.
+          label=0
+          jq -e 'if (.labels | type) == "array" and all(.labels[]; (.name | type) == "string")
+            then any(.labels[]; .name == "run-macos") else error("unreadable labels") end' "$pr" > /dev/null || label=$?
+          case "$label" in
+            0) decide true true "The run-macos label is set." ;;
+            1) ;;
+            *) decide true true "Failed closed: the PR's labels could not be read." ;;
+          esac
           # Classify what this run tests: the merge commit against its first parent, which must
           # be on the default branch. A rename counts both names.
           parents="$(git rev-list --parents -n 1 HEAD)" || decide true true "Failed closed: the merge commit could not be read."
