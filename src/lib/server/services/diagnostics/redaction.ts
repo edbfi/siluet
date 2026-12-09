@@ -1,3 +1,4 @@
+import { domainToUnicode } from "node:url";
 import {
 	type DetailValue,
 	type DiagnosticProvider,
@@ -192,6 +193,17 @@ function spellings(value: string) {
 
 type Known = { value: string; label: string; boundary: Boundary };
 
+/** The host as `raw` spells it, before the URL parser punycodes or lowercases it. */
+function rawHost(raw: string, hostname: string) {
+	const host =
+		/^(?:[a-z][a-z\d+.-]*:)?(?:\/\/)?(?:[^/?#@]*@)?(\[[^\]]*\]|[^/?#:]*)/iu.exec(raw)?.[1] ?? "";
+	try {
+		return new URL(`https://${host}`).hostname === hostname ? host : "";
+	} catch {
+		return "";
+	}
+}
+
 function urlParts(raw: string): Known[] {
 	let url: URL;
 	try {
@@ -207,6 +219,9 @@ function urlParts(raw: string): Known[] {
 		{ value: raw, label: "[URL hidden]", boundary: "none" },
 		{ value: url.hostname, label: "[host hidden]", boundary: "none" },
 		{ value: url.host, label: "[host hidden]", boundary: "none" },
+		// A non-Latin host also counts as Unicode and as the raw URL spells it.
+		{ value: domainToUnicode(url.hostname), label: "[host hidden]", boundary: "none" },
+		{ value: rawHost(raw, url.hostname), label: "[host hidden]", boundary: "none" },
 	];
 	const path = url.pathname;
 	if (path !== "/") {

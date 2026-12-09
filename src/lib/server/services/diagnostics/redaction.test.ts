@@ -585,6 +585,14 @@ describe("caps", () => {
 });
 
 describe("known values", () => {
+	const message = (text: string, extra: Sensitive) =>
+		event(
+			upload({
+				sensitive: extra,
+				response: { body: JSON.stringify({ success: false, message: text }) },
+			}),
+		).excerpt?.message;
+
 	test("a query value shorter than 8 characters is no search term; a longer one is", () => {
 		const stored = event(
 			upload({
@@ -612,5 +620,17 @@ describe("known values", () => {
 			}),
 		);
 		expect(ray.ids.providerRequest).toEqual({ from: "cf-ray", id: "8f1a0b2c3d" });
+	});
+
+	test("a non-Latin host echoed alone is hidden in its Unicode and raw spellings", () => {
+		const urls = ["https://ПРИМЕР.рф/u/obj.png"];
+		expect(message("host пример.рф failed", { urls })).toBe("host [host hidden] failed");
+		expect(message("host ПРИМЕР.рф failed", { urls })).toBe("host [host hidden] failed");
+		expect(message("host xn--e1afmkfd.xn--p1ai failed", { urls })).toBe(
+			"host [host hidden] failed",
+		);
+		expect(message("host пример.рф failed", { urls: ["пример.рф/u/obj.png"] })).toBe(
+			"host [host hidden] failed",
+		);
 	});
 });
