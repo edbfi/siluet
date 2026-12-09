@@ -273,6 +273,21 @@ export function contractRecovery(contract: string | null) {
 	}
 }
 
+/**
+ * Whether a current ToAPIs video contract rests its container on a paid check (rule 3), with
+ * business-ID or uncorrelated recovery: its reads then hold a completed `format` other than MP4.
+ * False on any other contract, never throwing.
+ */
+export function contractContainerChecked(contract: string | null) {
+	if (contract === null) return false;
+	try {
+		const stored = JSON.parse(contract) as StoredContract | null;
+		return stored?.container === "checked" && matchesToapisRecovery(stored);
+	} catch {
+		return false;
+	}
+}
+
 /** Whether the exact key is the built-in H3 Max text operation, independent of the catalog. */
 export function isH3MaxText(key: Partial<OperationKey> | undefined) {
 	return (

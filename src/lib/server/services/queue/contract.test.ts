@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	contractContainerChecked,
 	contractFrameAllowance,
 	contractFrames,
 	contractMediaCounts,
@@ -468,4 +469,34 @@ test("each image contract stores the revision its provider's rows had on main, w
 	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
 		"31c3c39f90dbe5c9582efff0b1a8d0c068384140",
 	);
+});
+
+test("a business-ID ToAPIs video contract may rest its container on a paid check too (rule 3)", () => {
+	const operationKey = {
+		provider: "toapis",
+		model: "MiniMax-H3-Lite",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const contract = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		containerChecked: true,
+	});
+	expect(JSON.parse(contract)).toMatchObject({ container: "checked" });
+	expect(JSON.parse(contract)).not.toHaveProperty("recovery");
+	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
+	// It keeps business-ID recovery, and its reads still hold a non-MP4 format.
+	expect(contractRecovery(contract)).toBeNull();
+	expect(contractContainerChecked(contract)).toBe(true);
+	const uncorrelated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		submitObjects: ["generation.task"],
+		containerChecked: true,
+	});
+	expect(contractContainerChecked(uncorrelated)).toBe(true);
+	for (const other of [
+		toapisVideoJobContract(operationKey, "f".repeat(64), "revision"),
+		JSON.stringify({ ...JSON.parse(contract), container: "assumed" }),
+		null,
+		"{",
+	])
+		expect(contractContainerChecked(other)).toBe(false);
 });
