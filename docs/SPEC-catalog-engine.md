@@ -919,7 +919,7 @@ Slices merge in table order, which is a dependency order: G6 lands before G7, wh
 - positioned, last-frame-only and multi keyframes; draft and draft-to-final chains; multi-shot
 - source-video work on Poyo.ai: edit, video-to-video, motion, character replacement, upscaling, background removal, translation (Review-only at 360 s)
 - video extension, the ToAPIs `/v1/videos` envelope and remix routes, and Midjourney actions
-- masks, markup and localized edits; multi-output and image sets; image upscaling (ToAPIs `gemini-nano-banana-3-official` `task: "upscale"`); GIF and SVG output
+- masks, markup and localized edits; multi-output and image sets; image upscaling (ToAPIs `gemini-nano-banana-3-official` `task: "upscale"`: 1–14 outputs per request in input order; depends on multi-output Save and a documented 8K output bound); GIF and SVG output
 - music-task prerequisites (`generate-music-cover`, `create-music-video`)
 - local MP4, WAV and other formats (Uploads 1 and 2)
 
