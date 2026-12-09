@@ -3,14 +3,14 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Seedream 5.0 Pro page, typed in full (G10a). Each quote is its line on the page. */
 export const seedream50ProPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "9cdcd224fba110feb7be886858047bb12ee953be2ff69fc74ba1a11cd6a1b316",
+	accessed: "2026-12-09",
+	markdownSha256: "23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b",
 	models: ["doubao-seedream-5-0-pro"],
 	status: {
 		names: [
 			{
 				line: 181,
-				quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\',
+				quote: 'curl "https://api.toapis.com/v1/images/generations/TASK_ID" \\',
 			},
 		],
 		links: [],
@@ -27,7 +27,7 @@ export const seedream50ProPage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 88,

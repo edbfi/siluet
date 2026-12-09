@@ -3,8 +3,8 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Vidu Image page, typed in full (G10a). Each quote is its line on the page. */
 export const viduImagePage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/vidu-image/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "8890732d135ba109ae207d17d7c900926f048ab647ef6cb1236737a9e934a1df",
+	accessed: "2026-12-09",
+	markdownSha256: "76175119f4212b1662a60c1ccde0f2409619eed9ae92bfe8cba37c12bb8d95fb",
 	models: ["vidu-image", "viduq2-fast", "viduq2-pro", "viduq3-fast"],
 	status: {
 		names: [
@@ -37,7 +37,7 @@ export const viduImagePage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 76,

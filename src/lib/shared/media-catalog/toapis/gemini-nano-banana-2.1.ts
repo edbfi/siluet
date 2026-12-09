@@ -3,8 +3,8 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Gemini Nano Banana 2.1 page, typed in full (G10a). Each quote is its line on the page. */
 export const geminiNanoBanana21Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-2.1/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "4250697404b0b1d28e0812fb383138b576e3085ef2c0eacf6225fa155a839737",
+	accessed: "2026-12-09",
+	markdownSha256: "92f1317cd52498bf658c2698e1a8606a83946bd1f5afabd38cf5fe6a39869175",
 	models: ["gemini-nano-banana-2.1"],
 	status: {
 		names: [],
@@ -31,7 +31,7 @@ export const geminiNanoBanana21Page: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 66,

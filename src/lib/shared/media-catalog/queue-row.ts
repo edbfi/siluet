@@ -304,6 +304,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 		readonly record: string;
 		readonly page: string;
 		readonly statusGuide: string;
+		/** The digests the record ran under, where a review proved only the host changed since. */
+		readonly recordRanUnder?: { readonly page: string; readonly statusGuide: string };
 	} | null;
 	/**
 	 * A ToAPIs video page without business-ID lookup (G11a decision 2): one POST, reads only by the

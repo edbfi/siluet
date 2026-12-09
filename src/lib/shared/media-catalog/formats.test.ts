@@ -61,9 +61,9 @@ test("Review's expected type follows the format the request sends, or is the pro
 
 test("the ToAPIs Seedream 5.5 page records its formats with the quote and page digest", () => {
 	expect(seedream55Page.models).toEqual(["doubao-seedream-5-5"]);
-	expect(seedream55Page.accessed).toBe("2026-12-04");
+	expect(seedream55Page.accessed).toBe("2026-12-09");
 	expect(seedream55Page.markdownSha256).toBe(
-		"baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+		"fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 	);
 	expect(seedream55Page.outputFormat.quote).toContain(
 		"Accepts `png` or `jpeg`, defaulting to `png`",

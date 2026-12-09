@@ -109,14 +109,21 @@ test("GPT-Image 2.6 Auto size follows the first reference", () => {
 	);
 });
 
-test("ToAPIs Review states observed billing only when the creator selects grounding", () => {
+const geminiRow = (model: string) => {
 	const row = queueRowFor({
 		provider: "toapis",
-		model: "gemini-3.1-flash-image-preview",
+		model,
 		route: "POST /v1/images/generations",
 		operation: "text-to-image",
 	});
-	if (!row) throw new Error("Missing the ToAPIs Gemini row");
+	if (!row) throw new Error(`Missing the ToAPIs ${model} row`);
+	return row;
+};
+const groundingDeposit =
+	"It reserves a deposit for up to 4 queries at submission and refunds unused queries at settlement.";
+
+test("ToAPIs Review states observed billing only when the creator selects grounding", () => {
+	const row = geminiRow("gemini-3.1-flash-image-official");
 	expect(derivedWording(row).priceNotes).toEqual([
 		"When available, estimates use ToAPIs’ advertised global-site rate.",
 	]);
@@ -124,8 +131,18 @@ test("ToAPIs Review states observed billing only when the creator selects ground
 		derivedWording(row).priceNotes,
 	);
 	expect(derivedWording(row, { "metadata.grounding": "web" }).priceNotes).toContain(
-		"ToAPIs bills $0.014 per executed search query. It reserves a deposit for up to 4 queries at submission and refunds unused queries at settlement.",
+		`ToAPIs' public model guide lists $0.014 per executed search query; your account's rate may differ. ${groundingDeposit}`,
 	);
+});
+
+test("Gemini 3.1 Flash preview grounding names no rate: since 2026-12-09 no public source states one", () => {
+	const notes = derivedWording(geminiRow("gemini-3.1-flash-image-preview"), {
+		"metadata.grounding": "web",
+	}).priceNotes;
+	expect(notes).toContain(
+		`ToAPIs bills each executed search query but publishes no rate for this model. ${groundingDeposit}`,
+	);
+	expect(notes?.join(" ")).not.toContain("$");
 });
 
 test("Images above 1 adds the set's lines: order, each image's size, per-image limit, per-attempt transfer bound, short delivery and its refund", () => {

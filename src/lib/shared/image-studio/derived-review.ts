@@ -35,7 +35,10 @@ type ReviewedRow = Omit<ReadQueueRow, "contract">;
 import { canonicalSize } from "../media-catalog/custom-size";
 import type { BilledTier } from "../media-catalog/schema";
 import { toapisPriceScope } from "../pricing/toapis-estimate";
-import { toapisGroundingBillingTerms } from "../pricing/toapis-grounding-evidence";
+import {
+	toapisGroundingDepositQueries,
+	toapisGroundingUsdPerQuery,
+} from "../pricing/toapis-grounding-rate";
 import { localWebpClass } from "./bria-webp";
 import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
@@ -258,9 +261,15 @@ export function derivedWording(
 			(field) => field.wire === "metadata.grounding" && field.values?.includes(grounding),
 		)
 	) {
-		const { usdPerExecutedQuery, depositQueries } = toapisGroundingBillingTerms;
+		// The public model guide's rate, where it lists one (toapis-grounding-rate.ts).
+		const usd = Object.hasOwn(toapisGroundingUsdPerQuery, row.key.model)
+			? toapisGroundingUsdPerQuery[row.key.model]
+			: undefined;
+		const rate = usd
+			? `ToAPIs' public model guide lists $${usd} per executed search query; your account's rate may differ.`
+			: "ToAPIs bills each executed search query but publishes no rate for this model.";
 		priceNotes.push(
-			`ToAPIs bills $${usdPerExecutedQuery} per executed search query. It reserves a deposit for up to ${depositQueries} queries at submission and refunds unused queries at settlement.`,
+			`${rate} It reserves a deposit for up to ${toapisGroundingDepositQueries} queries at submission and refunds unused queries at settlement.`,
 		);
 	}
 	const explicitPixels = row.fields.some(

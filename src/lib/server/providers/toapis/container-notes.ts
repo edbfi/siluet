@@ -39,23 +39,39 @@ export type ContainerNote = {
 	readonly record: string;
 	readonly page: string;
 	readonly statusGuide: string;
+	/**
+	 * The page and status guide digests the record ran under, when a later review rebound the note
+	 * to pages it proved differ from those only by ToAPIs' API host. Absent, the record ran under
+	 * `page` and `statusGuide`.
+	 */
+	readonly recordRanUnder?: { readonly page: string; readonly statusGuide: string };
 };
 
-const wanPage = "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0";
+const wanPage = "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89";
+const guide = "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63";
+// Both checks ran under the 2026-12-08 pins. On 2026-12-09 ToAPIs changed only its API host on
+// both pages, from toapis.com to api.toapis.com (and toapis.cn to api.toapis.cn); the review that
+// day rebound both notes to the new digests.
+const ranUnder = {
+	page: "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+	statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+};
 export const containerNotes: readonly ContainerNote[] = [
 	{
 		model: "wan3.0-video",
-		reviewed: "2026-12-08",
+		reviewed: "2026-12-09",
 		record: "200132052915298a4d0ee22f6788d7e9a93e8f00a5c9bae874be7cf2a65bff84",
 		page: wanPage,
-		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+		statusGuide: guide,
+		recordRanUnder: ranUnder,
 	},
 	{
 		model: "wan3.0-video-prime",
-		reviewed: "2026-12-08",
+		reviewed: "2026-12-09",
 		record: "d3b47f069b704c0f09aea48f6bc5f3d5e20208e16b3523466e526c80a46bc0a3",
 		page: wanPage,
-		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+		statusGuide: guide,
+		recordRanUnder: ranUnder,
 	},
 ];
 
@@ -65,7 +81,8 @@ export const containerNoteBlocker =
 /**
  * Why a row whose container rests on a paid check cannot queue, or null. Its note must bind the
  * row's page digest, the status guide digest Siluet watches now and the digest of a committed MP4
- * record for the same ID; otherwise the row is Review-only.
+ * record for the same ID, which ran under the digests the note names; otherwise the row is
+ * Review-only.
  */
 export function containerNoteProblem(
 	row: Pick<QueueRow, "key" | "page" | "containerNote">,
@@ -75,13 +92,15 @@ export function containerNoteProblem(
 	const note = row.containerNote;
 	if (note === undefined) return null;
 	const record = records.find((candidate) => candidate.model === row.key.model);
+	const ranUnder = note?.recordRanUnder ?? note;
 	return note &&
+		ranUnder &&
 		record?.outcome === "mp4" &&
 		note.record === containerRecordDigest(record) &&
 		note.page === row.page?.sha256 &&
-		record.page.sha256 === note.page &&
+		record.page.sha256 === ranUnder.page &&
 		note.statusGuide === statusGuide &&
-		record.statusGuide.sha256 === note.statusGuide
+		record.statusGuide.sha256 === ranUnder.statusGuide
 		? null
 		: containerNoteBlocker;
 }

@@ -19,28 +19,30 @@ export type CountNote = {
 export const countNotes: readonly CountNote[] = [
 	{
 		model: "seedance-2-5-flash",
-		reviewed: "2026-12-08",
-		page: "e881f4f04c776f969409a667ff0df8c3d0c428e061a7a1b54b6513f93b07a88b",
-		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+		reviewed: "2026-12-09",
+		page: "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
 	{
 		model: "seedance-2-ext",
-		reviewed: "2026-12-08",
-		page: "acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6",
-		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+		reviewed: "2026-12-09",
+		page: "eb54633fa5b94f7897084716bcbb15f4a9dca06615fdd680c1672b8d3c7ffeab",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
 	{
 		model: "seedance-2.5-ext",
-		reviewed: "2026-12-08",
-		page: "308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
-		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+		reviewed: "2026-12-09",
+		page: "d2e508dff1dd0961c22fbaf3df124ced76c153bcef965d5816aad1028238a5e6",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
-	// One page for both Wan 3.0 IDs (11, 49), read again for the Wan 3.0 amendment.
+	// One page for both Wan 3.0 IDs (11, 49), read again for the Wan 3.0 amendment. Every note was
+	// rebound on 2026-12-09, after a review proved that its page and the status guide changed only
+	// ToAPIs' API host.
 	...["wan3.0-video", "wan3.0-video-prime"].map((model) => ({
 		model,
-		reviewed: "2026-12-08",
-		page: "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
-		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+		reviewed: "2026-12-09",
+		page: "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	})),
 ];
 

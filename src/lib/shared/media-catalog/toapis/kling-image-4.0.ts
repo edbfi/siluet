@@ -1,23 +1,27 @@
 import type { AdmittedPage } from "./descriptor";
 
-/** ToAPIs' Kling Image 4.0 page, typed in full (G10a). Each quote is its line on the page. */
+/**
+ * ToAPIs' Kling Image 4.0 page, typed in full (G10a). Each quote is its line on the page.
+ * Reviewed 2026-12-09: `n` now accepts 1 to 9, defaults to 1 and results read `result.data[]`.
+ * Siluet still pins `n: 1` (`count`), so one output per request stands; more is multi-output.
+ */
 export const klingImage40Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "c0a951648d85d92763fc189881a8b5a7a46d382b3f1aafd800111a07618faf08",
+	accessed: "2026-12-09",
+	markdownSha256: "46a2bf71ee5f1bc521ee6400737bd494cefe0b16abab85d49168fa338e59c89c",
 	models: ["kling-image-4.0"],
 	status: {
 		names: [
 			{
 				line: 90,
-				quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\',
+				quote: 'curl "https://api.toapis.com/v1/images/generations/TASK_ID" \\',
 			},
 		],
 		links: [
 			{
 				line: 87,
 				quote:
-					"Use the returned `id` and the same API key to [query the image task](/docs/en/api-reference/tasks/image-status). Keep polling while the status is `queued` or `in_progress`. On `completed`, read the image URL from `result.data[0].url`. On `failed`, check `error`.",
+					"Use the returned `id` and the same API key to [query the image task](/docs/en/api-reference/tasks/image-status). Keep polling while the status is `queued` or `in_progress`. On `completed`, read the generated image URLs from `result.data[].url`. On `failed`, check `error`.",
 			},
 		],
 	},
@@ -47,12 +51,12 @@ export const klingImage40Page: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 65,
 		quote:
-			"Number of images to generate. This is fixed at `1`. Omit this field or set it to the integer `1`.",
+			"Number of images to generate. Accepts an integer from `1` to `9` (default `1`). Omit this field to generate 1 image; values outside `1`-`9` or non-integers are rejected.",
 	},
 	d4: {
 		state: "open-absent",
@@ -109,10 +113,10 @@ export const klingImage40Page: AdmittedPage = {
 			quote: {
 				line: 65,
 				quote:
-					"Number of images to generate. This is fixed at `1`. Omit this field or set it to the integer `1`.",
+					"Number of images to generate. Accepts an integer from `1` to `9` (default `1`). Omit this field to generate 1 image; values outside `1`-`9` or non-integers are rejected.",
 			},
 			min: 1,
-			max: 1,
+			max: 9,
 			default: 1,
 		},
 	],

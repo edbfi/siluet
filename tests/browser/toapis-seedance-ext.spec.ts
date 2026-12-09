@@ -129,7 +129,7 @@ test("ToAPIs seedance-2-ext queues one text-to-video task and reopens its saved 
 		await expect(panel.getByText(/H\.264\/AAC MP4 files up to 15 seconds.+1 second/)).toBeVisible();
 		await expect(panel.getByText(/1,920 px per edge and 2,073,600 total pixels/)).toBeVisible();
 		await expect(
-			page.getByRole("link", { name: "seedance-2-ext API reference · 2026-12-08" }),
+			page.getByRole("link", { name: "seedance-2-ext API reference · 2026-12-09" }),
 		).toHaveAttribute(
 			"href",
 			"https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",

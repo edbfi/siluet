@@ -6,8 +6,8 @@ import type { ToapisPage } from "./descriptor";
  */
 export const fluxKontextPage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/flux-kontext/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "594b359c80cd7ad01056c816d924e6ffff084a7cfcd37da18cfe220aca446c25",
+	accessed: "2026-12-09",
+	markdownSha256: "b5f10c8e006d933a22d3529fd6b8777d8f8518da1e0d8415dda6268e4b4e83e4",
 	models: ["flux-kontext-max", "flux-kontext-pro"],
 	status: {
 		names: [],

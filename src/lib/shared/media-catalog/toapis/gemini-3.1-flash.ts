@@ -1,10 +1,15 @@
 import type { AdmittedPage } from "./descriptor";
 
-/** ToAPIs' Gemini 3.1 Flash page, typed in full (G10a). Each quote is its line on the page. */
+/**
+ * ToAPIs' Gemini 3.1 Flash page, typed in full (G10a). Each quote is its line on the page.
+ * Reviewed 2026-12-09: every cited line stands apart from the API host. The grounding price
+ * left this page, and no public source states it for this ID
+ * (`server/providers/toapis/grounding-evidence.ts`).
+ */
 export const gemini31FlashPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "9187dfa3b654cb503804b826e4f4478ff01a3e69eb9eca7f798635e628cfe831",
+	accessed: "2026-12-09",
+	markdownSha256: "2e4fa2bc388b84d2b87e582b207c7e5b165ad2c089923b8a0e497f0ddbde54f9",
 	models: ["gemini-3.1-flash-image-preview"],
 	status: {
 		names: [],
@@ -28,7 +33,7 @@ export const gemini31FlashPage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 75,

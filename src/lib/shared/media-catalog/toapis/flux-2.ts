@@ -3,8 +3,8 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Flux 2.0 page, typed in full (G10a). Each quote is its line on the page. */
 export const flux2Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/flux-2/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "c682d21c8fc02a998cdba88b6dda79b14a8d964c6d671773d10d460443e58bd1",
+	accessed: "2026-12-09",
+	markdownSha256: "3df7deccb427d7328800b118d003119d8b4cae19f74180e1e8a50d4ef9aab9ec",
 	models: ["flux-2-flex", "flux-2-pro"],
 	status: {
 		names: [],
@@ -28,7 +28,7 @@ export const flux2Page: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 88,

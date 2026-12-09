@@ -6,8 +6,8 @@ import type { ToapisPage } from "./descriptor";
  */
 export const gpt4oPage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gpt-4o/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "c9144dad7cc7291e6fc160b0cf68a3654e5c5a4c0cf9db942b06c6188c75d129",
+	accessed: "2026-12-09",
+	markdownSha256: "ec3fef138809bba4070d3c0ece054eb5e56a8a4edc361d6ff7ade80bf3b7a919",
 	models: ["gpt-4o-image"],
 	status: {
 		names: [],

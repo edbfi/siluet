@@ -619,8 +619,8 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
-	expect(toapis.accessed).toBe("2026-12-04");
-	expect(toapis.pages.catalog.accessed).toBe("2026-12-08");
+	expect(toapis.accessed).toBe("2026-12-09");
+	expect(toapis.pages.catalog.accessed).toBe("2026-12-09");
 	// G11a: each inventory page on the docs host not watched above, once, at its pinned digest. The
 	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides.
 	// Model guides on toapis.com embed their fetch time and are not watched.
@@ -629,11 +629,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
 	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(30);
 	expect(inventoryWatched.find(({ url }) => url.includes("/minimax-h3/"))).toMatchObject({
-		sha256: "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+		sha256: "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 		note: "G11a inventory: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max, MiniMax-H3-Max-Turbo",
 	});
 	expect(inventoryWatched.find(({ url }) => url.includes("/wan3.0/"))?.sha256).toBe(
-		"2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+		"1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
 	);
 	// The 308 is pinned as its status and Location, and drift never follows it.
 	const redirect = {
@@ -663,48 +663,48 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-model-list",
 			url: `${ledger.keyList}.md`,
-			sha256: "d8289762f5971ab8d264b53f55389cf7e61f0ab670e719be5c0275cc3cb775a7",
+			sha256: "143a9bf1686d6438a2787b9ac86334c2b6aa8180c7ff4229d97972ad1c64bd1b",
 		},
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "996c6bdea14ca5f34c3f58ebe426cfd549dee47b725c9ef3938a23e4cbaf0110",
+			sha256: "c42a4c22e78140a7bb6710307d74e6685cd0a092b03f6d638768379f969b75ab",
 		},
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/docs/en.md",
-			sha256: "0cc0d98eddce24f7ee8eb5ca0971eff0f7a1d52d7e5901f2edf4455db6f51449",
+			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
 		// G11a admission review, read 2026-12-08: lines 98–99 list only the 2.5 and 2 Ext pages.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "8cf92163ddbc87a0c51f64712e566488c85ffaeeec4e9a0851a33e1db52178a1",
+			sha256: "fefe660ef0b0ce7191b80b7ed9b5da885932f9d191dc38122e0b1f1a66c5c076",
 		},
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",
-			sha256: "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+			sha256: "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 		},
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
-			sha256: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+			sha256: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 		},
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md",
-			sha256: "af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
+			sha256: "891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
 		},
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md",
-			sha256: "1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
+			sha256: "ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
 		},
 		{
 			kind: "toapis-descriptor",
 			url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation.md",
-			sha256: "baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+			sha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 		},
 		...toapisPages.map((page) => ({
 			kind: "toapis-descriptor" as const,

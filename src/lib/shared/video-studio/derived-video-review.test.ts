@@ -85,7 +85,7 @@ test.each([
 	expect(wording.samePath).toContain(`verified ToAPIs representative for ${mode}`);
 	expect(wording.evidence).toEqual({
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
-		date: "2026-12-06",
+		date: "2026-12-09",
 	});
 	expect(wording.routing).toContain("refund only when billing confirms it");
 	expect(wording.references?.join(" ")).toContain(formats);

@@ -227,13 +227,19 @@ import type { Plugin } from "vite";
  * rose to 706 KiB. ToAPIs Wan 3.0 and Prime text-to-video (two composer rows on the `ratio` wire,
  * their held 1080p cells with the reasons the composer shows, and the provider-named seed hint)
  * measured 721,875 bytes on 2026-12-09, 1,069 under it. The composer reads every byte they add,
- * so the budget rose to 707 KiB.
+ * so the budget rose to 707 KiB. The ToAPIs docs re-pin of 2026-12-09 moved Gemini grounding's
+ * rate to each public model guide: Review now reads a per-model rate map and states that the
+ * preview ID has no published rate. Shipped with the evidence, that measured 722,249 bytes, 1,719
+ * under it. The evidence then moved to the server-only `providers/toapis/grounding-evidence.ts`,
+ * leaving the browser the deposit count and the rate map (`pricing/toapis-grounding-rate.ts`):
+ * 722,066 bytes, 1,902 under it. Review reads every byte that remains, so the budget rose to
+ * 708 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 707 * 1024;
+export const clientBudgetBytes = 708 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

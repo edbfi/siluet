@@ -3,14 +3,14 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' GPT-Image-2.6 page, typed in full (G10a). Each quote is its line on the page. */
 export const gptImage26Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gpt-image-2.6/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "99665905d089930e742f03eac93f971a01401f5ce875b854e043d00974ccf78b",
+	accessed: "2026-12-09",
+	markdownSha256: "34f7772dc349e59db1cd510125504507d94010849d19f8c0ba96d7caa32a5e0e",
 	models: ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst"],
 	status: {
 		names: [
 			{
 				line: 59,
-				quote: "--url https://toapis.com/v1/images/generations/TASK_ID \\",
+				quote: "--url https://api.toapis.com/v1/images/generations/TASK_ID \\",
 			},
 		],
 		links: [
@@ -45,7 +45,7 @@ export const gptImage26Page: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 107,

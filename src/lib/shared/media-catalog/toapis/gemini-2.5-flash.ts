@@ -3,8 +3,8 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Gemini 2.5 Flash page, typed in full (G10a). Each quote is its line on the page. */
 export const gemini25FlashPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-2.5-flash/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "1b5cfa5c06e45058fd363d3e623f79f0ceb78fd7eb2502d900321d210267d0ba",
+	accessed: "2026-12-09",
+	markdownSha256: "815159bb06500248008e8e2c5f80372f1ac67095ba150dd427fbb14b2884994e",
 	models: ["gemini-2.5-flash-image-preview"],
 	status: {
 		names: [],
@@ -27,7 +27,7 @@ export const gemini25FlashPage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 68,

@@ -6,8 +6,8 @@ import type { ToapisPage } from "./descriptor";
  */
 export const gemini3ProImageVipPage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f",
+	accessed: "2026-12-09",
+	markdownSha256: "2b33d623a5244aa603cc77fc0e10e889864efd6cb8bb14b0ec6e38166fc84c4e",
 	models: ["gemini-3-pro-image-preview-vip"],
 	status: {
 		names: [],

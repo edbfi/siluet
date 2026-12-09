@@ -3,14 +3,14 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Grok Image page, typed in full (G10a). Each quote is its line on the page. */
 export const grokImagePage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/grok-image/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "c55db123cdda60f51c189d1fde3e18420910078d3cbbf45d38f40bf7a04b8f51",
+	accessed: "2026-12-09",
+	markdownSha256: "a746145ffb6486867aa1ca13f72d70ef31b2461f012e5bb66f4ed4da2aec0bae",
 	models: ["grok-image", "grok-image-2.0"],
 	status: {
 		names: [
 			{
 				line: 302,
-				quote: "--url https://toapis.com/v1/images/generations/tsk_img_abc123def456 \\",
+				quote: "--url https://api.toapis.com/v1/images/generations/tsk_img_abc123def456 \\",
 			},
 		],
 		links: [
@@ -32,7 +32,7 @@ export const grokImagePage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 99,

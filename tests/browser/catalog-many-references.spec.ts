@@ -657,31 +657,43 @@ test("ideogram-v4.6-edit queues a local guide, saves, reopens offline, and Jobs 
 	);
 });
 
-test("ToAPIs Gemini Review explains search billing and still requires unknown-cost consent", async ({
-	page,
-}) => {
-	const model = "gemini-3.1-flash-image-preview";
-	await withEditStudio(
+// Since 2026-12-09 the rate comes from each public model guide; the preview's lists none.
+for (const [model, rate] of [
+	[
+		"gemini-3-pro-image-official",
+		"ToAPIs' public model guide lists $0.014 per executed search query",
+	],
+	[
+		"gemini-3.1-flash-image-preview",
+		"ToAPIs bills each executed search query but publishes no rate",
+	],
+] as const)
+	test(`ToAPIs ${model} Review explains search billing and still requires unknown-cost consent`, async ({
 		page,
-		"toapis",
-		"completed",
-		async ({ origin, fixtures }) => {
-			const before = fixtures.requests.length;
-			await page.goto(`${origin}/image`);
-			await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
-			await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
-			await page.getByLabel(/^grounding$/i).selectOption("web");
-			const review = page.getByRole("region", { name: "Review request", exact: true });
-			await review.getByRole("button", { name: "Review request", exact: true }).click();
-			const price = review.locator("[data-studio-price]");
-			await expect(price).toContainText("$0.014 per executed search query");
-			await expect(price).toContainText("up to 4 queries at submission");
-			await expect(price).toContainText("refunds unused queries at settlement");
-			await expect(review.getByRole("checkbox", { name: /accept the unknown cost/ })).toBeVisible();
-			await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
-			expect(fixtures.requests.length).toBe(before);
-		},
-		undefined,
-		[model, "doubao-seedream-5-5"],
-	);
-});
+	}) => {
+		await withEditStudio(
+			page,
+			"toapis",
+			"completed",
+			async ({ origin, fixtures }) => {
+				const before = fixtures.requests.length;
+				await page.goto(`${origin}/image`);
+				await page.getByLabel("Model", { exact: true }).selectOption(`toapis:${model}`);
+				await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(prompt);
+				await page.getByLabel(/^grounding$/i).selectOption("web");
+				const review = page.getByRole("region", { name: "Review request", exact: true });
+				await review.getByRole("button", { name: "Review request", exact: true }).click();
+				const price = review.locator("[data-studio-price]");
+				await expect(price).toContainText(rate);
+				await expect(price).toContainText("up to 4 queries at submission");
+				await expect(price).toContainText("refunds unused queries at settlement");
+				await expect(
+					review.getByRole("checkbox", { name: /accept the unknown cost/ }),
+				).toBeVisible();
+				await expect(review.getByRole("button", { name: "Queue 1 request" })).toBeDisabled();
+				expect(fixtures.requests.length).toBe(before);
+			},
+			undefined,
+			[model, "doubao-seedream-5-5"],
+		);
+	});

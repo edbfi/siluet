@@ -4,8 +4,9 @@ import { type CheckFetch, isRecord, readJson } from "../connection-check";
  * ToAPIs' per-key model list, the inventory snapshot's only source.
  *
  * https://docs.toapis.com/docs/en/api-reference/chat/list-models (Markdown SHA-256
- * `d8289762…`, read 2026-12-04, scripts/media-catalog/sources/toapis-pages.json):
- * - `GET https://toapis.com/v1/models?type=text|chat|image|video|audio|all`, default `text`.
+ * `143a9bf1…`, read 2026-12-09, scripts/media-catalog/sources/toapis-pages.json):
+ * - `GET https://api.toapis.com/v1/models?type=text|chat|image|video|audio|all`, default `text`.
+ *   Until 2026-12-09 the page named `toapis.com`, which Siluet still calls and which still answers.
  *   Siluet reads only `type=<scope>` for the operation's output media, never the union.
  * - The envelope is `{success, object: "list", data: [{id, object: "model", created, owned_by,
  *   supported_endpoint_types}]}`.
