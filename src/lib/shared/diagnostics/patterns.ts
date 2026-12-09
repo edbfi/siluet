@@ -97,8 +97,7 @@ export const placeholder =
 // Also a quoted header name, as in a JSON-formatted header set.
 // A forward match from the header name, not a lookbehind: V8 would re-run a lookbehind's `\s*`
 // at every position, while this pattern only starts where "authorization" does.
-const authorizationHeader =
-	/\bauthorization["']?\s*[:=]\s*["']?((?:[A-Za-z]+\s+)?[^\s"',;]+)/dgiu;
+const authorizationHeader = /\bauthorization["']?\s*[:=]\s*["']?((?:[A-Za-z]+\s+)?[^\s"',;]+)/dgiu;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
