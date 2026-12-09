@@ -9,8 +9,8 @@ export const seedream55Formats = { values: ["png", "jpeg"], default: "png" } as 
  */
 export const seedream55Page = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+	accessed: "2026-12-09",
+	markdownSha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 	models: ["doubao-seedream-5-5"],
 	outputFormat: {
 		field: "metadata.output_format",
@@ -26,17 +26,20 @@ export const seedream55Page = {
  * Its `disable_nsfw` (lines 39–48) is declared, and `false` is subject to account and regional
  * eligibility. The page documents no fallback, so the fallback wording shipped Seedream 5.5 shows
  * is Siluet's D4 policy text, not the page's (G10a D12, D14).
+ * Reviewed 2026-12-09: the page now refuses `n` other than 1 and `size="auto"`, `max_images` or
+ * layer options outside layer mode, and bills every reference (`free_input_image_count=0`, line
+ * 162). Shipped Seedream sends none of those and its feed already charges each reference.
  */
 export const seedream55Descriptor: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "baecf4584812ede41e2c0a8f6a9ca452249733a90c9636d8686286aa37f7935e",
+	accessed: "2026-12-09",
+	markdownSha256: "fe5805e163b2e64116a9965e191eb59ce389980086dd89f973bd6f3c7c903226",
 	models: ["doubao-seedream-5-5"],
 	status: {
 		names: [
 			{
-				line: 148,
-				quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\',
+				line: 154,
+				quote: 'curl "https://api.toapis.com/v1/images/generations/TASK_ID" \\',
 			},
 		],
 		links: [],
@@ -53,12 +56,12 @@ export const seedream55Descriptor: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 74,
 		quote:
-			"Use `1` or omit it for one ordinary output image. This is not the layer count; omit it or use `1` for layer decomposition as well.",
+			'Strictly `1` or omitted for one ordinary output image. Passing `n > 1` or any value other than `1` returns a `400` parameter error (sequential multi-image generation such as `sequential_image_generation="auto"` is also unsupported). Multi-image output is supported only with `layer_decomposition=true` and is controlled by `max_images`, not `n`; keep `n` omitted or `1` in layer mode as well.',
 	},
 	d4: {
 		state: "declared",
@@ -76,7 +79,7 @@ export const seedream55Descriptor: AdmittedPage = {
 		quote: {
 			line: 56,
 			quote:
-				"Accepts `1K`, `1.5K`, `2K`, `3K`, preset ratios (e.g. `16:9`, defaulting to `2K`), or explicit `WxH` pixels (`921600-8294400` px, ratio `1/16`-`16`; `>4624220` px bills as `3K`). `1K`/`1.5K`/`2K` alone do not fix ratio; `3K` is for ordinary generation/editing only and defaults to `2880x2880` (`1:1`) unless paired with `aspect_ratio`. Ordinary default: model config (or `2K`). Layer mode (`layer_decomposition=true`) defaults to `auto` and accepts only `auto`, `1K`, `1.5K`, `2K`, not `3K`, ratios, or explicit pixels. Examples using `2K`/`3K` are not layer defaults.",
+				'Accepts `1K`, `1.5K`, `2K`, `3K`, preset ratios (e.g. `16:9`, defaulting to `2K`), or explicit `WxH` pixels (`921600-8294400` px, ratio `1/16`-`16`; `>4624220` px bills as `3K`). `1K`/`1.5K`/`2K` alone do not fix ratio; `3K` is for ordinary generation/editing only and defaults to `2880x2880` (`1:1`) unless paired with `aspect_ratio`. Ordinary default: model config (or `2K`); **`size="auto"` is not allowed unless `layer_decomposition=true`**. Layer mode (`layer_decomposition=true`) accepts only `auto`, `1K`, `1.5K`, `2K` (not `3K`, ratios, or explicit pixels) and defaults to `size="auto"` when `size`, `resolution`, and `aspect_ratio` are omitted. Examples using `2K`/`3K` are not layer defaults.',
 		},
 	},
 	fields: [
@@ -100,7 +103,7 @@ export const seedream55Descriptor: AdmittedPage = {
 			quote: {
 				line: 56,
 				quote:
-					"Accepts `1K`, `1.5K`, `2K`, `3K`, preset ratios (e.g. `16:9`, defaulting to `2K`), or explicit `WxH` pixels (`921600-8294400` px, ratio `1/16`-`16`; `>4624220` px bills as `3K`). `1K`/`1.5K`/`2K` alone do not fix ratio; `3K` is for ordinary generation/editing only and defaults to `2880x2880` (`1:1`) unless paired with `aspect_ratio`. Ordinary default: model config (or `2K`). Layer mode (`layer_decomposition=true`) defaults to `auto` and accepts only `auto`, `1K`, `1.5K`, `2K`, not `3K`, ratios, or explicit pixels. Examples using `2K`/`3K` are not layer defaults.",
+					'Accepts `1K`, `1.5K`, `2K`, `3K`, preset ratios (e.g. `16:9`, defaulting to `2K`), or explicit `WxH` pixels (`921600-8294400` px, ratio `1/16`-`16`; `>4624220` px bills as `3K`). `1K`/`1.5K`/`2K` alone do not fix ratio; `3K` is for ordinary generation/editing only and defaults to `2880x2880` (`1:1`) unless paired with `aspect_ratio`. Ordinary default: model config (or `2K`); **`size="auto"` is not allowed unless `layer_decomposition=true`**. Layer mode (`layer_decomposition=true`) accepts only `auto`, `1K`, `1.5K`, `2K` (not `3K`, ratios, or explicit pixels) and defaults to `size="auto"` when `size`, `resolution`, and `aspect_ratio` are omitted. Examples using `2K`/`3K` are not layer defaults.',
 			},
 			values: ["1K", "1.5K", "2K", "3K", "1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3", "21:9"],
 			custom: {
@@ -138,7 +141,7 @@ export const seedream55Descriptor: AdmittedPage = {
 			wire: "optimize_prompt_options",
 			kind: "construct",
 			quote: {
-				line: 105,
+				line: 111,
 				quote:
 					'Prompt optimization options. Use `{"mode": "standard"}`. Seedream 5.5 rejects `fast`.',
 			},
@@ -151,7 +154,7 @@ export const seedream55Descriptor: AdmittedPage = {
 			wire: "metadata.output_format",
 			kind: "enum",
 			quote: {
-				line: 117,
+				line: 123,
 				quote:
 					"Accepts `png` or `jpeg`, defaulting to `png`. Transparency requires PNG and rejects JPEG. In layer mode, this controls only the base image; other layers are always transparent PNG.",
 			},
@@ -162,7 +165,7 @@ export const seedream55Descriptor: AdmittedPage = {
 			wire: "metadata.background",
 			kind: "enum",
 			quote: {
-				line: 123,
+				line: 129,
 				quote:
 					"Accepts `auto`, `opaque`, or `transparent`. A transparent background cannot be combined with `output_format=jpeg`. With `transparent` and no format, PNG is selected.",
 			},
@@ -172,7 +175,7 @@ export const seedream55Descriptor: AdmittedPage = {
 			wire: "metadata.watermark",
 			kind: "boolean",
 			quote: {
-				line: 131,
+				line: 137,
 				quote:
 					"Controls the visible `AI generated` watermark. Set `false` to disable it or `true` to enable it. This does not imply removal of provenance metadata or invisible markers.",
 			},
