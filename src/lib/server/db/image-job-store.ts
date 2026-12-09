@@ -234,7 +234,7 @@ export const jobsNeedCredential = (provider: ProviderId, now: number) => sql`(EX
 	SELECT 1 FROM image_job WHERE provider=${provider} AND ${currentCredential}
 	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
 		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
-		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR save_hold='failed')
+		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}))
 	))
 ))`;
 

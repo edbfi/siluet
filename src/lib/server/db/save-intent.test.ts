@@ -465,6 +465,47 @@ test("jobs need the credential while an unexpired completed result is pending or
 	expect(await providers.remove("poyo", true, now)).toBeUndefined();
 });
 
+test("a failed set needs the credential only while a position can still download", async () => {
+	const store = imageJobStore(installation);
+	const providers = providerStore(installation);
+	const outcome = (...states: string[]) =>
+		JSON.stringify({
+			requested: states.length,
+			delivered: 0,
+			saved: 0,
+			members: states.map((state, index) => ({
+				position: index + 1,
+				state,
+				reason:
+					state === "failed"
+						? "provider"
+						: state === "refused"
+							? "profile"
+							: state === "undelivered"
+								? "undelivered"
+								: "transfer",
+			})),
+		});
+	// Every position final, as when H3 reports each image failed: Retry download refuses it.
+	await insert(
+		"final",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_outcome=${outcome("failed", "refused", "undelivered")} WHERE id='final'`,
+	);
+	expect(await store.needsCredential("poyo", now)).toBe(false);
+	// An unavailable position may still download, so the guard warns and keeps the key.
+	await insert(
+		"open",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_outcome=${outcome("failed", "unavailable")} WHERE id='open'`,
+	);
+	expect(await store.needsCredential("poyo", now)).toBe(true);
+	expect(await providers.remove("poyo", true, now)).toBe("job-warning");
+	// Once that set's links expire, only the final set is left: removing the key stops nothing.
+	await run(sql`UPDATE image_job SET expires_at=${now} WHERE id='open'`);
+	expect(await providers.remove("poyo", true, now)).toBeUndefined();
+});
+
 test("Download again and a crash that ends in Download failed clear a set's recorded outcome", async () => {
 	const saves = saveIntentStore(installation);
 	const member = (position: number, state: string, reason: string) => ({ position, state, reason });
