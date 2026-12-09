@@ -1,0 +1,209 @@
+{
+	"model": "veo3.1-lite-official",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "14.4",
+		"basis": "billing.price_table 720p, sound false = 3.6 credits / s × 4 s, pinned catalog poyo-31c3c39 (revision 31c3c39f90dbe5c9582efff0b1a8d0c068384140), read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.poyo.ai/api-manual/video-series/veo-3-1-official.md",
+		"sha256": "e73e8c3d5e7d073b2be127dd706bd45dae8abd209d45bbf077e4422a897e4fc5"
+	},
+	"statusGuide": {
+		"url": "https://docs.poyo.ai/api-manual/task-management/video-status.md",
+		"sha256": "4ab63b2677026a2f01d47c196003e50591c19693723598082eb759bba2d0b2a4"
+	},
+	"redaction": "The one acknowledged task ID reads TASK_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "cdd0451b970493c734f9091eeb0a55f54560751c2df9253c8e7370f3c83b1948",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:15:00.499Z",
+		"url": "https://api.poyo.ai/api/generate/submit",
+		"body": {
+			"model": "veo3.1-lite-official",
+			"input": {
+				"prompt": "A paper boat drifts across a still pond at dawn.",
+				"duration": 4,
+				"aspect_ratio": "16:9",
+				"resolution": "720p",
+				"sound": false
+			}
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:15:01.229Z",
+		"status": 200,
+		"body": {
+			"code": 200,
+			"data": {
+				"task_id": "TASK_REDACTED",
+				"status": "not_started",
+				"created_time": "2026-12-09T23:15:01"
+			}
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The check was meant to fetch a real WebM sample for D6. Poyo.ai returned an MP4 instead (download content type video/mp4, a .mp4 file name, ftyp isom), so this check yields no WebM sample. The clip is an H.264/no-audio MP4 that D6 already parses."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The account balance fell by 14.4 credits across the check, matching credits_amount 14.4."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:15:11.415Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 0,
+					"credits_amount": 14.4
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:15:21.604Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 0,
+					"credits_amount": 14.4
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:15:31.788Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 50,
+					"credits_amount": 14.4
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:15:41.971Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 50,
+					"credits_amount": 14.4
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:15:52.162Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 50,
+					"credits_amount": 14.4
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:16:02.349Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "running",
+					"files": [],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 50,
+					"credits_amount": 14.4
+				}
+			}
+		},
+		{
+			"at": "2026-12-09T23:16:12.524Z",
+			"status": 200,
+			"body": {
+				"code": 200,
+				"data": {
+					"task_id": "TASK_REDACTED",
+					"status": "finished",
+					"files": [
+						{
+							"file_url": "https://REDACTED",
+							"file_type": "video"
+						}
+					],
+					"created_time": "2026-12-09T23:15:01",
+					"progress": 100,
+					"credits_amount": 14.4
+				}
+			}
+		}
+	],
+	"balanceMovement": {
+		"from": "2026-12-09T23:15:01.028Z",
+		"to": "2026-12-09T23:16:23.296Z",
+		"credits": "14.4",
+		"note": "account-wide; whole credits only"
+	},
+	"billing": {
+		"status": "reported",
+		"credits": "14.4",
+		"note": "provider-reported data.credits_amount; settlement finality unverified (SPEC-poyo-first-video)"
+	},
+	"download": {
+		"at": "2026-12-09T23:16:13.122Z",
+		"status": 200,
+		"bytes": 782396,
+		"sha256": "1b4cab7eff70c6e341d3932ca7027399951ed319080aee60100edcd41d47543f",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "1b4cab7eff70c6e341d3932ca7027399951ed319080aee60100edcd41d47543f",
+		"bytes": 782396,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 3.917,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 94
+			}
+		],
+		"container": "MP4 (ftyp isom), not WebM",
+		"codecs": {
+			"video": "H.264 High, level 3.1, 8-bit yuv420p, limited range, BT.709 primaries, SMPTE 170M matrix, sRGB (IEC 61966-2-1) transfer, 24 fps, 94 frames",
+			"audio": "none (sound false)"
+		}
+	},
+	"outcome": "mp4"
+}
