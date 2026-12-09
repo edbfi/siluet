@@ -130,6 +130,18 @@ describe("patternSpans", () => {
 		);
 	});
 
+	test("a quote after an even run of backslashes closes the value", () => {
+		// `secret\\` ends in one literal backslash, written escaped; its quote closes the value.
+		expect(hide('{"Authorization": "secret\\\\", "Accept": "x"}')).toBe(
+			'{"Authorization": "Bearer [hidden]", "Accept": "x"}',
+		);
+		// An odd run escapes the quote, so the value runs on to the real closing quote.
+		expect(hide('{"Authorization": "a\\\\\\"b", "Accept": "x"}')).toBe(
+			'{"Authorization": "Bearer [hidden]", "Accept": "x"}',
+		);
+		expect(fastestRun(() => hide(`"Authorization": "${"\\".repeat(60_000)}"`))).toBeLessThan(50);
+	});
+
 	test("hides a credential in a serialized header pair that starts with an auth scheme", () => {
 		for (const scheme of [
 			"Basic dXNlcjpwYXNz",

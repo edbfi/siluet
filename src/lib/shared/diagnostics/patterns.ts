@@ -185,12 +185,18 @@ function withoutTrailingPunctuation(value: string) {
 function authorizationSpans(text: string): Span[] {
 	const names = [...text.matchAll(authorizationName), ...text.matchAll(authorizationPair)];
 	if (names.length === 0) return [];
+	// A quote is escaped when an odd run of backslashes comes right before it.
+	const escapedAt = new Uint8Array(text.length);
+	for (let i = 0, run = 0; i < text.length; i++) {
+		escapedAt[i] = run % 2;
+		run = text[i] === "\\" ? run + 1 : 0;
+	}
 	const line = new Int32Array(text.length + 1).fill(text.length);
 	const double = new Int32Array(text.length + 1).fill(text.length);
 	const single = new Int32Array(text.length + 1).fill(text.length);
 	for (let i = text.length - 1; i >= 0; i--) {
 		const c = text[i];
-		const escaped = text[i - 1] === "\\";
+		const escaped = escapedAt[i] === 1;
 		line[i] = c === "\n" || c === "\r" ? i : line[i + 1];
 		double[i] = c === '"' && !escaped ? i : double[i + 1];
 		single[i] = c === "'" && !escaped ? i : single[i + 1];
