@@ -220,7 +220,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b",
 			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"firstMissing": "frames: the page documents no aspect_ratio and no output dimensions, so no cell has a label reading; its paid check settled MP4 and measured 1366 × 768 at 768P, evidence for that cell alone"
 		},
 		{
 			"model": "seedance-2",

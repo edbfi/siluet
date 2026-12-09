@@ -3644,7 +3644,7 @@ describe("G11a admission review", () => {
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
-				/^G11a; first missing fact: (availability|request|acknowledgement|status route|count|container): /,
+				/^G11a; first missing fact: (availability|request|acknowledgement|status route|count|container|frames): /,
 			);
 		for (const model of ["happywan", "happywan-prime"])
 			expect(keyItem(model, "text-to-video")?.reason).toBe(
