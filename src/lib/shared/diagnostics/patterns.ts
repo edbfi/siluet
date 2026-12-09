@@ -109,6 +109,11 @@ export const placeholder =
 // A forward match from the header name, not a lookbehind: V8 would re-run a lookbehind's `\s*`
 // at every position, while this pattern only starts where "authorization" does.
 const authorizationName = /\bauthorization["']?\s*[:=]\s*["']?/giu;
+// A serialized header pair, as Headers entries (`["authorization","Basic …"]`) or flat
+// rawHeaders (`"Authorization","Basic …"`) print it: a quoted name, a comma, then a quoted
+// value that opens with an auth scheme. A list of header names alone never matches.
+const authorizationPair =
+	/(["'])authorization\1\s*,\s*(["'])(?=(?:basic|bearer|digest|token|aws4-hmac-sha256|negotiate)(?![\w-]))/giu;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
@@ -172,12 +177,13 @@ function withoutTrailingPunctuation(value: string) {
  * Everything after each Authorization header name, however far it is padded, to the header's
  * end: the unescaped quote that closes a quoted value, as in a JSON or repr header set, or
  * else the line break. Any scheme, parameter list or header-like text inside goes with it.
- * Every name is a candidate of its own, so a value that runs past another name never hides
- * that name's own value, and the spans merge later. Each end is read from arrays built in
- * one backward pass, so the scan stays linear.
+ * A serialized header pair's value is hidden through its closing quote. Every name is a
+ * candidate of its own, so a value that runs past another name never hides that name's own
+ * value, and the spans merge later. Each end is read from arrays built in one backward pass,
+ * so the scan stays linear.
  */
 function authorizationSpans(text: string): Span[] {
-	const names = [...text.matchAll(authorizationName)];
+	const names = [...text.matchAll(authorizationName), ...text.matchAll(authorizationPair)];
 	if (names.length === 0) return [];
 	const line = new Int32Array(text.length + 1).fill(text.length);
 	const double = new Int32Array(text.length + 1).fill(text.length);

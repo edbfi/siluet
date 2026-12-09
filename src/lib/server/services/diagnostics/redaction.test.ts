@@ -274,6 +274,23 @@ describe("excerpts", () => {
 		}
 	});
 
+	test("a credential in a serialized header pair never reaches the excerpt", () => {
+		const stored = (message: string) =>
+			event(upload({ response: { body: JSON.stringify({ success: false, message }) } })).excerpt
+				?.message;
+		// Headers entries, as in [...headers].
+		expect(stored('headers: [["authorization","Basic dXNlcjpwYXNz"],["accept","*/*"]]')).toBe(
+			'headers: [["authorization","Bearer [hidden]"],["accept","*/*"]]',
+		);
+		// Flat rawHeaders, name then value.
+		expect(
+			stored("rawHeaders: ['Host', 'x', 'Authorization', 'Token abc123', 'Accept', '*/*']"),
+		).toBe("rawHeaders: ['Host', 'x', 'Authorization', 'Bearer [hidden]', 'Accept', '*/*']");
+		// A list of header names holds no credential.
+		const names = 'vary: ["Authorization", "Content-Type"]';
+		expect(stored(names)).toBe(names);
+	});
+
 	test("a quoted field ending in an Authorization name never hides the next header", () => {
 		const message =
 			"{ message: 'see Authorization:', headers: { Authorization: 'Basic dXNlcjpwYXNz' } }";

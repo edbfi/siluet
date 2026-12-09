@@ -130,6 +130,30 @@ describe("patternSpans", () => {
 		);
 	});
 
+	test("hides a credential in a serialized header pair that starts with an auth scheme", () => {
+		for (const scheme of [
+			"Basic dXNlcjpwYXNz",
+			"bearer abc",
+			"DIGEST username=x",
+			"Token abc123",
+			"AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/x",
+			"Negotiate YIIBhgYGKwYB",
+		]) {
+			expect(hide(`["authorization","${scheme}"]`)).toBe('["authorization","Bearer [hidden]"]');
+			expect(hide(`'Authorization' , '${scheme}', 'Host'`)).toBe(
+				"'Authorization' , 'Bearer [hidden]', 'Host'",
+			);
+		}
+		for (const text of [
+			'["Authorization", "Content-Type"]',
+			'["authorization","Basically fine"]',
+			'["authorization", "x-token"]',
+		])
+			expect(hide(text)).toBe(text);
+		expect(fastestRun(() => hide('"authorization","Basic '.repeat(5_000)))).toBeLessThan(50);
+		expect(fastestRun(() => hide(`"authorization",${" ".repeat(60_000)}x`))).toBeLessThan(50);
+	});
+
 	test("keeps many registered endpoints beside many spans in linear time", () => {
 		const endpoint = "https://toapis.com/v1/uploads/images";
 		const keep = (url: string) => url === endpoint;
