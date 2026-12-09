@@ -47,13 +47,14 @@ const active = (now: number, columns: SQL) =>
 		sql` UNION ALL `,
 	);
 /**
- * When the job entered its phase. A due-less Save claim is Retry missing positions, which records
- * no time so that one publishing nothing leaves the set's ending as it was: it starts now.
+ * When the job entered its phase. A due-less Save claim is Retry missing positions, which leaves
+ * the phase time alone so that one publishing nothing keeps the set's ending: it starts when
+ * claimed.
  */
-const since = (now: number) => sql`CASE
+const since = sql.raw(`CASE
 	WHEN image_job.state='completed' AND image_job.save_due IS NULL AND image_job.save_attempt IS NOT NULL
-		THEN ${now}
-	ELSE COALESCE(image_job.phase_changed_at, image_job.created_at) END`;
+		THEN COALESCE(image_job.save_claimed_at, image_job.phase_changed_at, image_job.created_at)
+	ELSE COALESCE(image_job.phase_changed_at, image_job.created_at) END`);
 /**
  * A job that ended its active work: refused or lost, or completed with Save settled. A Gallery
  * removal is no ending; another hold is Save's failure.
@@ -96,7 +97,7 @@ export function activityRows({ use }: Installation, now: number, windowMs: numbe
 					now,
 					sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
 						image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
-						${since(now)} AS time, image_job.created_at`,
+						${since} AS time, image_job.created_at`,
 				)}) ORDER BY created_at, id LIMIT ${limit}`);
 		const total =
 			items.length < limit

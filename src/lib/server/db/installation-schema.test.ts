@@ -509,14 +509,14 @@ test("startup and recovery refuse the v3, v2, v1 and bare-UUID predecessors befo
 		const client = await connect(join(predecessor, "studio.db"));
 		try {
 			const db = drizzle({ client });
-			// v3 had no phase_changed_at column and no activity or tracking indexes.
+			// v3 had no phase_changed_at or save_claimed_at column and no activity or tracking indexes.
 			for (const entry of ddl)
 				if (!entry.name.startsWith("image_job_"))
 					await db.run(
 						sql.raw(
 							entry.sql
 								.replace("version=4", "version=3")
-								.replace(/\n\tphase_changed_at INTEGER,/, ""),
+								.replace(/\n\tphase_changed_at INTEGER,\n\tsave_claimed_at INTEGER,/, ""),
 						),
 					);
 			expect(await schemaFingerprint(db)).not.toBe(currentSchema);

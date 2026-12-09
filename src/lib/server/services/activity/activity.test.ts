@@ -341,13 +341,16 @@ test("Retry missing positions that publishes nothing leaves an old saved set out
 				('set',${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
 	});
 	const saves = saveIntentStore(db);
-	const activity = createActivity(db, createUploadProgress(), () => now);
-	// The claim is active work that starts now; it never rewrites the set's ending.
+	let clock = now;
+	const activity = createActivity(db, createUploadProgress(), () => clock);
+	// The claim is active work from the time it was taken, poll after poll; it never rewrites the
+	// set's ending.
 	expect(await saves.claimMissing("set", "manual", now - 1000)).toBeTruthy();
-	expect(await activity.read()).toMatchObject({
-		items: [{ job: "set", phase: "saving", since: now }],
-		recent: [],
-	});
+	const claimed = { items: [{ job: "set", phase: "saving", since: now - 1000 }], recent: [] };
+	expect(await activity.read()).toMatchObject(claimed);
+	clock = now + 5000;
+	expect(await activity.read()).toMatchObject(claimed);
+	clock = now;
 	// A cooldown, a paused or failed read, expired links or nothing recovered: no publication.
 	expect(await saves.release("set", "manual")).toBe("done");
 	expect(await activity.read()).toEqual({ items: [], overflow: 0, recent: [] });

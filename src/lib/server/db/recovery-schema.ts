@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import type { StudioDatabase } from "./installation";
-export const currentSchema = "c1f0ef8c06c547f93ff4628f8245bee0a4fbab6218ce7f8d02e7cf61c12b8863";
+export const currentSchema = "08513d6e3e8d2bb97419a6ee770c53a9dc2c67f0a1b2c5fc8662c747b99eeac8";
 
 /** SHA-256 of the installation's non-internal DDL. */
 export async function schemaFingerprint(db: StudioDatabase) {

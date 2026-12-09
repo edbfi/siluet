@@ -161,6 +161,7 @@ const schema = [
 	file_other_slot INTEGER CHECK(file_other_slot BETWEEN 1 AND 16),
 	poll_deadline INTEGER CHECK(poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000, (CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)),
 	phase_changed_at INTEGER,
+	save_claimed_at INTEGER,
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
 )`,
 	`CREATE TABLE image_review_key (
