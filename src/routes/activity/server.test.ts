@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { idleMs } from "#lib/server/db/access-store.ts";
 import { openInstallation } from "#lib/server/db/installation.ts";
 import { claimOwner } from "#lib/server/db/owner-session.fixture.ts";
+import { checkRequestSecurity } from "#lib/server/db/security-state.ts";
 import { admit } from "#lib/server/http/admission.ts";
 import { cacheControl } from "#lib/server/http/cache-control.ts";
 import { createActivity } from "#lib/server/services/activity/activity.ts";
@@ -37,7 +38,8 @@ async function studio() {
 		origin,
 		installationId: install.id,
 		hasOwner: install.hasOwner,
-		checkAccess: async () => {},
+		// The real request gate: a poll passes it like any other request.
+		checkAccess: () => checkRequestSecurity(install),
 		access,
 		activity: createActivity(install, createUploadProgress(), clock),
 	} as unknown as StudioRuntime;
@@ -65,6 +67,7 @@ async function studio() {
 	return {
 		poll,
 		dump,
+		run: (statement: ReturnType<typeof sql>) => install.use((c) => c.run(statement)),
 		bearer: () => {
 			monotonic += 1;
 			return bearers.issue("digest");
@@ -111,4 +114,19 @@ test("an unauthenticated poll gets 401 and no activity data", async () => {
 		const body = await response.json();
 		expect(Object.keys(body).sort()).toEqual(["location", "message"]);
 	}
+});
+
+test("a poll's only possible write is the gate closing on an inconsistent security state", async () => {
+	const s = await studio();
+	expect((await s.poll(s.bearer())).status).toBe(200);
+	// Authentication is on with no factor: the gate fails closed and records it.
+	await s.run(sql`UPDATE owner_security SET enabled=1 WHERE singleton=1`);
+	const before = await s.dump();
+	const refused = await s.poll(s.bearer());
+	expect(refused.status).toBe(503);
+	expect(Object.keys(await refused.json())).not.toContain("items");
+	const after = await s.dump();
+	expect(after).not.toEqual(before);
+	await s.run(sql`UPDATE owner_security SET recovery_required=0 WHERE singleton=1`);
+	expect(await s.dump()).toEqual(before);
 });

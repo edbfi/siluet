@@ -116,8 +116,10 @@ The terms leave out each file's digest, size, MIME, handle, deadline and preview
 
 **Transport: polling a small endpoint.** `GET /activity` returns this installation's active work from the progress map and one query bounded to 20 rows. It reads no Gallery list or history, unlike the Jobs load.
 
-- **Authentication.** The hook admits it with the read-only `studio.access.peek(bearer)`, as it does `/owner/session` (`admission.ts:118-121`). A poll never refreshes `last_activity` or writes to the database, so the 7-day idle timeout still ends an unattended session. An unauthenticated request gets the ordinary 401 and no activity data.
-- **Caching.** `/activity` joins the `private, no-store` branch of `hooks.server.ts:44-46`.
+- **Authentication.** The hook admits it with the read-only `studio.access.peek(bearer)`, as it does `/owner/session` (`admission.ts:118-121`). A poll never refreshes `last_activity`, so the 7-day idle timeout still ends an unattended session. An unauthenticated request gets the ordinary 401 and no activity data.
+- **Writes.** A poll writes nothing of its own. It passes the request gate every request passes, which fails closed on an inconsistent security state by recording `recovery_required`. If the gate was closed at startup, the first request it admits, a poll included, also starts the deferred startup recovery.
+- **Caching.** `/activity` gets `private, no-store` from the hook's `cacheControl` (`cache-control.ts`), its only source.
+- **Active.** An item is work Siluet is doing now: a submission, an upload, a status read due in the job's current read span, or a Save that is due, claimed or in backoff. A tracked job that is resting between spans, paused or manual is not an item, or it would hold the 1 s cadence through each 5-minute pause. Jobs still lists it. `since` and each recent time are when the job entered that phase or ending, not its last status read. A Save that fails is a recent `failed`. A Gallery removal is no ending.
 - **One poller per tab.** A shared poller serves the strip and Jobs, and pauses while the tab is hidden.
 
 | Tab state | Poll |
