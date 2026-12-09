@@ -454,16 +454,22 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 		sentOnce();
 	});
 
-	test("a failed download at the last position retries only it, then publishes the rest after the last try", async () => {
+	test("a failed download at the last position retries only it, publishes the rest, and Retry missing positions fetches just that position", async () => {
+		// Reversed in `result.data[]`: H3 still places each image by `image_index`, so a retry read
+		// through the single-image parser or in delivery order would fetch the wrong position.
+		const result = delivered(each, 3);
+		if (each.indexed) result.data.reverse();
+		status = () => statusOf(result);
+		let failing = true;
 		deliver = (position) =>
-			position === 2
+			position === 2 && failing
 				? new Response(null, { status: 503 })
 				: toapisSetDelivery(images[each.mime][position].bytes, each.mime);
 		const { id } = await queue();
 		await refresh(id);
 		expect(await studio().gallery.get(id)).toBeNull();
 		await settle();
-		expect(transfers).toEqual([0, 1, 2, 2, 2]);
+		expect(transfers.toSorted()).toEqual([0, 1, 2, 2, 2]);
 		expect(await studio().gallery.get(id)).toMatchObject({
 			set: { requested: 3, delivered: 3, saved: 2 },
 			members: [
@@ -474,6 +480,28 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 		});
 		expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: true }]);
 		expect(reads()).toHaveLength(1);
+
+		// Retry missing positions reads the recorded task once and fetches only position 3.
+		failing = false;
+		transfers = [];
+		time += 20_000;
+		expect(await studio().saves.retryMissing(id)).toBe(true);
+		await studio().saves.idle();
+		expect(transfers).toEqual([2]);
+		expect(reads()).toHaveLength(2);
+		expect(await studio().gallery.get(id)).toMatchObject({
+			set: { requested: 3, delivered: 3, saved: 3 },
+			members: [1, 2, 3].map((position) => ({ position, state: "saved" })),
+		});
+		for (const position of [1, 2, 3]) {
+			const opened = await studio().gallery.openImage(id, new AbortController().signal, position);
+			try {
+				expect(opened?.bytes).toEqual(images[each.mime][position - 1].bytes);
+			} finally {
+				opened?.release();
+			}
+		}
+		expect(await studio().jobs.list()).toMatchObject([{ id, missingRetryable: false }]);
 		sentOnce();
 	});
 
@@ -618,15 +646,20 @@ describe("H3 Image places images by image_index and records failed_images", () =
 		sentOnce();
 	});
 
-	test.each([
-		["a duplicated image_index", [toapisSetItem(0, 1), toapisSetItem(1, 1)], []],
-		["an image_index outside 0…N−1", [toapisSetItem(0, 0), toapisSetItem(1, 3)], []],
-		["an index both delivered and failed", [toapisSetItem(0, 0)], [{ image_index: 0 }]],
-	])("%s holds the whole result", async (_label, data, failed_images) => {
-		status = () => statusOf({ type: "image", data, failed_images });
+	test("a duplicated image_index holds the whole result, and Jobs says why", async () => {
+		// The adapter test covers every other structural refusal of an indexed set.
+		status = () => statusOf({ type: "image", data: [toapisSetItem(0, 1), toapisSetItem(1, 1)] });
 		const { id } = await queue();
 		await refresh(id);
 		expect(await dbJob(id)).toMatchObject({ state: "completed", save_hold: "unsupported" });
+		expect(await studio().jobs.list()).toMatchObject([
+			{
+				id,
+				state: "completed",
+				message:
+					"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
+			},
+		]);
 		expect(transfers).toEqual([]);
 		expect(await setFiles()).toEqual([]);
 		sentOnce();
