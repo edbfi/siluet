@@ -249,6 +249,20 @@ const admittedText: Readonly<
 		verifiedFor:
 			"text-to-video with an action, a video acknowledgement and no request lookup, reading the clip by its task ID",
 	},
+	// HappyHorse's acknowledgement and recovery on a plain tier and ratio wire (rule 3); each page
+	// states one output.
+	"gemini-omni-flash-preview-official": {
+		page: `${toapisVideoPage}/gemini-omni-flash-preview-official/generation`,
+		title: "Gemini Omni Flash API reference",
+		representative: "happyhorse-1.1",
+		ownCheck,
+	},
+	"gemini-omni-1.1-flash-preview-official": {
+		page: `${toapisVideoPage}/gemini-omni-1.1-flash-preview-official/generation`,
+		title: "Gemini Omni 1.1 API reference",
+		representative: "happyhorse-1.1",
+		ownCheck,
+	},
 	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
 	...Object.fromEntries(
 		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [

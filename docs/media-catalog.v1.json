@@ -3440,6 +3440,7 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-1.1-flash-preview-official"],
+					"d4": "open-absent",
 					"variant": "Official 1.1 Interactions channel. metadata.task selects five operations; 3–10s, 360p/720p/1080p/4K, max 10 images/3 videos. Edit and extend need video_list and omit ratio; extend disallows previous_interaction_id and duration means continuation length."
 				},
 				{
@@ -3486,6 +3487,7 @@
 					],
 					"contract": "documented",
 					"sources": ["gemini-omni-flash-preview-official"],
+					"d4": "open-absent",
 					"variant": "Official Interactions channel. metadata.task can select five operations; up to 10 images/3 videos, 720p only, maximum 10s. Extend requires source video with no previous_interaction_id, and ratio is omitted for edit/extend."
 				},
 				{

@@ -229,6 +229,10 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"MiniMax-H3-Highspeed": h3Options(4, ["480P", "768P"], "768P", true),
 	"MiniMax-H3-Lite": h3Options(4, ["480P", "768P"], "768P", true),
 	"MiniMax-H3-Max": h3Options(5, ["480P", "768P", "1080P"], "480P", false),
+	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation
+	"gemini-omni-flash-preview-official": geminiOptions(["720p"], null),
+	// https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation
+	"gemini-omni-1.1-flash-preview-official": geminiOptions(["360p", "720p", "1080p", "4K"], 6),
 	// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
 	"happyhorse-1.1": [
 		{
@@ -384,6 +388,59 @@ function wanOptions(): DerivedOption[] {
 			domain: {},
 			default: unresolved("optional negative prompt may be omitted"),
 			gap: { state: "unknown", reason: "free text: question 6", question: 6 },
+		},
+	];
+}
+
+/**
+ * A Gemini Omni Official page's text options (rule 3): 3–10 s, its tiers and 16:9 or 9:16, and in
+ * `metadata` the numbers `temperature` (0–2) and `topP` (0–1) and the task mode. Gemini Omni Flash
+ * states no default duration: left out, the model chooses about 10 s, with no stated bound. 1.1
+ * defaults to 6 s.
+ */
+function geminiOptions(tiers: string[], seconds: number | null): DerivedOption[] {
+	const metadataNumber = (field: string, maximum: number): DerivedOption => ({
+		field,
+		kind: "number",
+		domain: { minimum: 0, maximum },
+		default: unresolved("optional; omitted when unset"),
+	});
+	return [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(3, 10) },
+			...(seconds === null
+				? {
+						default: unresolved("omitted, the model chooses about 10 seconds"),
+						unlisted: {
+							values: "omitted",
+							state: "unknown",
+							reason:
+								"left out, the model chooses the duration, about 10 seconds, and no output bound is documented",
+							question: 11,
+						},
+					}
+				: { default: resolved(seconds) }),
+		},
+		{ field: "resolution", kind: "enum", domain: { values: tiers }, default: resolved("720p") },
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["16:9", "9:16"] },
+			default: resolved("16:9"),
+		},
+		metadataNumber("metadata.temperature", 2),
+		metadataNumber("metadata.topP", 1),
+		{
+			field: "metadata.task",
+			kind: "construct",
+			domain: {
+				values: ["text_to_video", "image_to_video", "reference_to_video", "edit", "extend"],
+			},
+			default: unresolved("left out, the model infers the task from the prompt and media"),
+			gap: { state: "pending", reason: "uses nested object" },
 		},
 	];
 }

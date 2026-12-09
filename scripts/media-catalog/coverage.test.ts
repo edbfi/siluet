@@ -301,9 +301,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// G11a admission review: 2.5 flash holds MOV and its returned last frame (+2).
 	// The Wan 3.0 amendment: each Wan text key holds 1080p at 21:9, 16:9 and 9:16 (+6).
 	// Rule 3: grok-video-1.5 holds 1080p at 21:9 (+1), and MiniMax-H3-Max 1080P at 21:9, 4:3 and
-	// 3:4 (+3), and happyhorse-1.1 1080P at 9:21 and 21:9 (+2).
+	// 3:4 (+3), happyhorse-1.1 1080P at 9:21 and 21:9 (+2), and Gemini Omni 1.1 4K (+2).
 	expect(uncovered(result.items).envelope).toBe(
-		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2,
+		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2,
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -324,7 +324,15 @@ test("the tag-blocking count matches the ledger", () => {
 	).toEqual([
 		["kling-image-4.0", "text-to-image", "resolution", '"8K"', "G13d"],
 		["kling-image-4.0", "reference-image-edit", "resolution", '"8K"', "G13d"],
-		// Rule 3 holds grok-video-1.5's 1080p at 21:9, and MiniMax-H3-Max's 1080P at 21:9, 4:3 and 3:4.
+		// Rule 3 holds Gemini Omni 1.1's 4K, grok-video-1.5's 1080p at 21:9, and MiniMax-H3-Max's
+		// 1080P at 21:9, 4:3 and 3:4,
+		...['"4K" × "16:9"', '"4K" × "9:16"'].map((values) => [
+			"gemini-omni-1.1-flash-preview-official",
+			"text-to-video",
+			"resolution × aspect_ratio",
+			values,
+			"G11a",
+		]),
 		["grok-video-1.5", "text-to-video", "resolution × aspect_ratio", '"1080p" × "21:9"', "G11a"],
 		// and happyhorse-1.1's 1080P at 9:21 and 21:9.
 		...['"1080P" × "9:21"', '"1080P" × "21:9"'].map((values) => [
@@ -470,9 +478,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// The G11a admission review holds 2.5 flash's MOV and returned last frame (+2).
 	// The Wan 3.0 amendment holds each Wan text key's 1080p at 21:9, 16:9 and 9:16 (+6).
 	// Rule 3 holds grok-video-1.5's 1080p at 21:9 (+1) and MiniMax-H3-Max's 1080P at 21:9, 4:3 and
-	// 3:4 (+3), and happyhorse-1.1's 1080P at 9:21 and 21:9 (+2).
+	// 3:4 (+3), happyhorse-1.1's 1080P at 9:21 and 21:9 (+2), and Gemini Omni 1.1's 4K (+2).
 	expect(uncovered(result.items).envelope).toBe(
-		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2,
+		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2 + 2,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -549,7 +557,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 + // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
 			1 + // Rule 3: grok-video-1.5's prompt limit,
 			9 + // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
-			1, // happyhorse-1.1's top-level seed 0, which the page passes only in metadata.
+			1 + // happyhorse-1.1's top-level seed 0, which the page passes only in metadata.
+			3, // Both Gemini Omni prompt limits, and Gemini Omni Flash's omitted duration.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -643,7 +652,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 - // T2: Images offers H3 Image's 1–10 and Flare and Sunburst Official's 1–4, text and edit.
 			1 - // Rule 3: grok-video-1.5's text key is verified,
 			3 - // and the four H3 text keys are covered, MiniMax-H3-Max listing its expansion mode.
-			1, // happyhorse-1.1's text key is verified.
+			1 + // happyhorse-1.1's text key is verified.
+			4, // Both Gemini Omni keys are covered (−2), each listing temperature, topP and task (+6).
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -711,7 +721,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 			1 + // Rule 3: grok-video-1.5's key leaves; its held cell and prompt limit join.
 			9 + // The four H3 keys leave; Max's three held cells and expansion mode and the 12 items above join.
-			2, // happyhorse-1.1's key leaves; its two held cells and seed 0 join.
+			2 + // happyhorse-1.1's key leaves; its two held cells and seed 0 join.
+			9, // Both Gemini Omni keys leave; 1.1's two 4K cells and the eleven items above join.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1156,8 +1167,9 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// and MAGI-2's text. Seedance 1.5 Pro's three were never pending. Its review adds HappyWan's
 	// eight held keys, which its anyOf duration keeps pending. The ToAPIs ledger's 20 new HappyWan
 	// and Nano Banana 3 keys are pending until the owner admits them. Rule 3 verifies
-	// grok-video-1.5's and happyhorse-1.1's text keys and covers the four MiniMax H3 text keys.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(364);
+	// grok-video-1.5's and happyhorse-1.1's text keys and covers the four MiniMax H3 and both
+	// Gemini Omni Official text keys.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(362);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1413,9 +1425,10 @@ test("from T7 the projected text-to-video keys and their offered options are con
 	// ToAPIs Mini text row is also verified after the seed and watermark slice. The G11a admission
 	// review adds three ToAPIs text rows, of which seedance-2-ext is the Ext wire's verified
 	// representative. The Wan 3.0 amendment adds two, of which wan3.0-video is verified.
-	// Seedance 1.5 Pro's row left at its retirement (31c3c39). Rule 3 adds the four MiniMax H3 rows.
+	// Seedance 1.5 Pro's row left at its retirement (31c3c39). Rule 3 adds the four MiniMax H3 rows
+	// and both Gemini Omni Official rows.
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(34);
+	expect(contractText).toHaveLength(36);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual([
@@ -1426,6 +1439,8 @@ test("from T7 the projected text-to-video keys and their offered options are con
 		"MiniMax-H3-Highspeed",
 		"MiniMax-H3-Lite",
 		"MiniMax-H3-Max",
+		"gemini-omni-flash-preview-official",
+		"gemini-omni-1.1-flash-preview-official",
 	]);
 	const items = (model: string) =>
 		result.items.filter((item) => item.model === model && item.operation === "text-to-video");
@@ -2270,12 +2285,14 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// (pending −4), lists Max's expansion mode (pending +1) and holds its 1080P at 21:9, 4:3 and 3:4
 	// (envelope +3), and leaves H3's six 2K cells and three seed bounds without a path (+9). It
 	// verifies happyhorse-1.1's text key (pending −1), holds its 1080P at 9:21 and 21:9 (envelope
-	// +2) and leaves its top-level seed 0 without a path (+1).
+	// +2) and leaves its top-level seed 0 without a path (+1). It covers both Gemini Omni Official
+	// text keys (pending −2), lists their temperature, topP and task (pending +6), holds 1.1's 4K
+	// (envelope +2) and leaves both prompt limits and Flash's omitted duration without a path (+3).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1433,
-		envelope: 58,
-		withoutPath: 668,
-		total: 2159,
+		pending: 1437,
+		envelope: 60,
+		withoutPath: 671,
+		total: 2168,
 	});
 	// Of 710 keys, 224 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2315,9 +2332,11 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Rule 3 admits grok-video-1.5's text key, from A to one D (1080p at 21:9): net 0. It admits
 	// the four MiniMax H3 text keys (A −4): MiniMax-H3 holds its 2K tier (C +1) and Max its three
 	// 1080P cells (D +1), and Highspeed and Lite leave the tag: 574 → 572, net −2. It admits
-	// happyhorse-1.1's text key, from A to one D (1080P at 9:21 and 21:9): net 0.
-	expect(result.tagBlocking).toBe(572);
-	expect(result.blocking).toEqual({ A: 421, B: 13, "B-local": 6, C: 68, D: 64, E: 0 });
+	// happyhorse-1.1's text key, from A to one D (1080P at 9:21 and 21:9): net 0. It admits both
+	// Gemini Omni Official text keys (A −2): Flash's omitted duration has no bound (C +1), 1.1's 4K
+	// is over the caps (D +1), and their metadata numbers are the family's first (B +1): 572 → 573.
+	expect(result.tagBlocking).toBe(573);
+	expect(result.blocking).toEqual({ A: 419, B: 14, "B-local": 6, C: 69, D: 65, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2389,13 +2408,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// Rule 3 admits grok-video-1.5's text key
 	// (pending −1, envelope +1, without a path +1) and the four MiniMax H3 text keys (pending −3,
 	// envelope +3, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
-	// path +1).
+	// path +1), and both Gemini Omni Official keys' (pending +4, envelope +2, without a path +3).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 58,
-		pending: 1437,
-		withoutPath: 668,
-		total: 2163,
+		envelope: 60,
+		pending: 1441,
+		withoutPath: 671,
+		total: 2172,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2975,6 +2994,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				"ToAPIs image: number",
 				"ToAPIs video: free text",
 				"ToAPIs video: nested object",
+				// Rule 3: Gemini Omni's `metadata.temperature` and `topP`.
+				"ToAPIs video: number",
 			].sort(),
 		);
 		// Without G6b's registration, more than 10 references is one B item for both edits.
@@ -3077,8 +3098,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// The G11a admission review adds 2.5 flash's held Auto duration and adaptive ratio (+1), and
 		// the Wan 3.0 amendment each Wan text key's smart duration and adaptive cells (+2). T2 qualifies
 		// ToAPIs' more than one output, so each held `n` is C (+8; see the T2 test below). Rule 3 adds
-		// MiniMax-H3's 2K tier (+1).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(40);
+		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(41);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3315,12 +3336,14 @@ test("G11 admits standard Seedance 2 Mini text and frame keys with their documen
 			key.model === "seedance-2-mini" &&
 			key.operation === "text-to-video",
 	);
-	// The family's nested-object class counts once, on the first key that sends it: from rule 3,
-	// MiniMax-H3-Max's `metadata.extra`, so Mini's `tools` adds no B of its own.
+	// The family's nested-object class counts once, on the first key that sends it: from rule 3, a
+	// Gemini Omni or MiniMax H3 Max `metadata` field, so Mini's `tools` adds no B of its own.
 	expect(tag.map(({ kind }) => kind).sort()).toEqual(["C", "D"]);
-	expect(
-		result.tag.find(({ kind, family }) => kind === "B" && family === "ToAPIs video"),
-	).toMatchObject({ class: "nested object", key: { model: "MiniMax-H3-Max" } });
+	const nested = result.tag.filter(
+		(item) => item.kind === "B" && item.family === "ToAPIs video" && item.class === "nested object",
+	);
+	expect(nested).toHaveLength(1);
+	expect(nested[0].key?.model).not.toBe("seedance-2-mini");
 });
 
 test("G11c promotes only Mini's image-and-audio key and keeps its tails, C and D visible", () => {
@@ -3384,9 +3407,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The 31c3c39 re-pin adds 21 keys (18 pending, three unknown), and retired Seedance 1.5 Pro's
 	// three contract-covered keys are provider unsupported. The ToAPIs ledger adds 20 pending
 	// HappyWan and Nano Banana 3 keys. Rule 3 verifies grok-video-1.5's text key and covers the four
-	// MiniMax H3 text keys, and verifies happyhorse-1.1's.
+	// MiniMax H3 text keys, verifies happyhorse-1.1's and covers both Gemini Omni Official keys.
 	expect(report).toContain(
-		"Keys: verified 32, contract-covered 200, pending 364, unsupported 13, unknown 101.",
+		"Keys: verified 32, contract-covered 202, pending 362, unsupported 13, unknown 101.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3415,13 +3438,15 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// prompt limit unknown. The four MiniMax H3 text keys add 32: 19 contract-covered, Max's
 	// expansion mode pending, its three held cells pending, and nine unknown (H3's 2K cells and three
 	// seed bounds). happyhorse-1.1 adds nine: six verified, its two held cells pending and its
-	// top-level seed 0 unknown.
+	// top-level seed 0 unknown. Both Gemini Omni keys add 17: six contract-covered, eight pending
+	// (temperature, topP and task each, and 1.1's two 4K cells) and three unknown (both prompt limits
+	// and Flash's omitted duration).
 	expect(report).toContain(
-		"2665 (Poyo.ai 2019, ToAPIs 646); verified 132, contract-covered 843, pending 1123, unsupported 0, unknown 567.",
+		"2682 (Poyo.ai 2019, ToAPIs 663); verified 132, contract-covered 849, pending 1131, unsupported 0, unknown 570.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C.
-	expect(result.tagBlocking).toBe(572);
+	expect(result.tagBlocking).toBe(573);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3600,13 +3625,14 @@ describe("G11a admission review", () => {
 		expect(tagKinds("seedance-2-ext", "text-to-video")).toEqual([]);
 		expect(tagKinds("seedance-2.5-ext", "text-to-video")).toEqual([]);
 		// The three rows add no B class: the family's nested-object B already counts 2.5 flash's tools.
-		// The Wan 3.0 amendment's free text is the second.
+		// The Wan 3.0 amendment's free text is the second, and rule 3's Gemini Omni numbers the third.
 		expect(
 			result.tag.filter(({ kind, family }) => kind === "B" && family === "ToAPIs video"),
-		).toHaveLength(2);
+		).toHaveLength(3);
 		// The 37 held keys stay in A, less the two Wan 3.0 keys its amendment admits, with HappyWan's
 		// two text keys, which the ToAPIs ledger adds until the owner admits them, and less those
-		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs and happyhorse-1.1.
+		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs, happyhorse-1.1 and both Gemini Omni
+		// Official IDs.
 		const held = result.tag.filter(
 			({ kind, key }) =>
 				kind === "A" &&
@@ -3614,7 +3640,7 @@ describe("G11a admission review", () => {
 				key.operation === "text-to-video" &&
 				keyItem(key.model, key.operation)?.slice === "G11a",
 		);
-		expect(held).toHaveLength(31);
+		expect(held).toHaveLength(29);
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
@@ -3629,8 +3655,8 @@ describe("G11a admission review", () => {
 		);
 		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3; the 31c3c39
 		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
-		// measured-figure test), and rule 3's admissions −2.
-		expect(result.tagBlocking).toBe(572);
+		// measured-figure test), and rule 3's admissions −1.
+		expect(result.tagBlocking).toBe(573);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {
@@ -3713,9 +3739,9 @@ describe("G11a admission review", () => {
 				)
 				.map(({ kind }) => kind),
 		).toEqual(["A", "A", "A"]);
-		// Both Wan 3.0 text keys and the rule 3 keys with a count note bind the same status guide,
-		// so they join A too.
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 11);
+		// Both Wan 3.0 text keys and the eight rule 3 keys bind the same status guide through their
+		// count or container notes, so they join A too.
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 13);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

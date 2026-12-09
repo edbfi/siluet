@@ -320,6 +320,42 @@ const happyhorse = {
 	]),
 } as const satisfies VideoComposerRow;
 
+/**
+ * Gemini Omni Flash Official text-to-video (rule 3): 3–10 s (51), 16:9 or 9:16 (55–60), and 720p
+ * alone (62–69), which the server fixes. The page states no default duration: omitted, the model
+ * chooses about 10 s (51), so the composer starts on 10 s and always sends it.
+ */
+const geminiRatios = ["16:9", "9:16"] as const;
+const geminiOmni = {
+	key: textKey("gemini-omni-flash-preview-official"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 10, preselect: 10 },
+		{ wire: "aspect_ratio", kind: "enum", values: geminiRatios, preselect: "16:9" },
+	],
+	combinations: [],
+} as const satisfies VideoComposerRow;
+/**
+ * Gemini Omni 1.1 Flash Official text-to-video (rule 3): 3–10 s from 6 s (46–48), 16:9 or 9:16
+ * (52–57) and four tiers (63–70). 4K is over Gallery's limits by label; its check measured 640 × 360
+ * at 360p 16:9, the label reading, so 1080p at 16:9 starts the composer (G16).
+ */
+const geminiOmni11Tiers = ["360p", "720p", "1080p", "4K"] as const;
+const geminiOmni11 = {
+	key: textKey("gemini-omni-1.1-flash-preview-official"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 10, preselect: 6 },
+		{ wire: "resolution", kind: "enum", values: geminiOmni11Tiers, preselect: "1080p" },
+		{ wire: "aspect_ratio", kind: "enum", values: geminiRatios, preselect: "16:9" },
+	],
+	combinations: [],
+	cells: aspectCells(geminiOmni11Tiers, geminiRatios, [
+		overLabel("4K", "16:9", "3,840 × 2,160"),
+		overLabel("4K", "9:16", "2,160 × 3,840"),
+	]),
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
@@ -329,6 +365,8 @@ export const grokTextKey = grok.key;
 export const h3TextKey = h3Standard.key;
 export const h3MaxTextKey = h3Max.key;
 export const happyhorseTextKey = happyhorse.key;
+export const geminiOmniTextKey = geminiOmni.key;
+export const geminiOmni11TextKey = geminiOmni11.key;
 
 export const toapisVideoRows = [
 	{
@@ -354,4 +392,6 @@ export const toapisVideoRows = [
 	h3("MiniMax-H3-Lite", ["480P", "768P"], 4),
 	h3Max,
 	happyhorse,
+	geminiOmni,
+	geminiOmni11,
 ] as const satisfies readonly VideoComposerRow[];

@@ -647,7 +647,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
-				2, // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
+				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
+				9, // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 		);
 		const elements = result.items.filter(
 			(item) =>

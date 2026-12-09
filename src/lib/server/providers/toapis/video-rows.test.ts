@@ -58,12 +58,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 23,
+		correlation: 21,
 		"output-count": 10,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 12,
+		covered: 14,
 	});
 });
 
@@ -730,5 +730,67 @@ describe("the rule 3 text rows", () => {
 			entry.ids.includes("happyhorse-1.1"),
 		);
 		expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
+	});
+
+	test.each([
+		[
+			"gemini-omni-flash-preview-official",
+			{ resolution: "720p", disable_nsfw: false },
+			[73, 77, 81],
+		],
+		["gemini-omni-1.1-flash-preview-official", { disable_nsfw: false }, [74, 78, 82]],
+	] as const)(
+		"%s binds its page, decision 2, the video acknowledgement, its stated count and open-absent D4",
+		(model, fixed, lines) => {
+			const row = text(model);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin(model) });
+			expect(row.save).toMatchObject({ seconds: 10, basis: "provider" });
+			expect(row.fixed).toEqual(fixed);
+			expect(row.d4).toEqual({ d4: "open-absent" });
+			expect(row.recovery).toBe("uncorrelated");
+			expect(row.submitObjects).toEqual(["video"]);
+			// "Only a single candidate video is generated": no one-output note binds the row.
+			expect(row).not.toHaveProperty("countNote");
+			expect(countNoteProblem(row)).toBeNull();
+			expect(containerNoteProblem(row)).toBeNull();
+			expect(row.count).toBeNull();
+			expect(row.prompt).toMatchObject({ maxBytes: 4000, documented: false });
+			expect(
+				row.recorded?.map(({ wire, line, reason, maxItems }) => [wire, line, reason, maxItems]),
+			).toEqual([
+				["image_urls", lines[0], "another operation's media", 10],
+				["video_list", lines[1], "another operation's media", 3],
+				["metadata", lines[2], "held", undefined],
+			]);
+			const ledgerRow = catalog.providers.toapis.rows.find((entry) => entry.ids.includes(model));
+			expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
+		},
+	);
+
+	test("Gemini Omni 1.1 holds 4K, over Gallery's limits by label, and starts at 1080p 16:9, 6 s", () => {
+		const row = text("gemini-omni-1.1-flash-preview-official");
+		expect(row.cells?.offered).toHaveLength(6);
+		expect(row.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "4K", aspect_ratio: "16:9" },
+			{ resolution: "4K", aspect_ratio: "9:16" },
+		]);
+		for (const cell of row.cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		expect(row.fields.map(({ wire, preselect }) => [wire, preselect])).toEqual([
+			["duration", 6],
+			["resolution", "1080p"],
+			["aspect_ratio", "16:9"],
+		]);
+		// Gemini Omni Flash's only tier is fixed, and both its ratios fit at 720p.
+		const flash = text("gemini-omni-flash-preview-official");
+		expect(flash.cells).toBeUndefined();
+		expect(flash.fields.map(({ wire, preselect }) => [wire, preselect])).toEqual([
+			["duration", 10],
+			["aspect_ratio", "16:9"],
+		]);
 	});
 });
