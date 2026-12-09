@@ -1,0 +1,216 @@
+/**
+ * The pattern pass for diagnostics and the report's pasted prompt (SPEC-diagnostics,
+ * "Redaction at write time", item 4). It only finds spans; the caller merges them with
+ * its own and replaces them once.
+ */
+export type Span = { start: number; end: number; label: string };
+
+export type PatternOptions = {
+	/** Keep a URL equal to a registered endpoint; no pattern span inside it applies. */
+	keep?: (url: string) => boolean;
+};
+
+const schemeOrSlashes =
+	/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/|(?:https?|blob|file|data|mailto):|\/\//u;
+const host =
+	/(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z\d-]+|(?:\p{L}\p{M}*){2,})\.?|\d{1,3}(?:\.\d{1,3}){3}|localhost\.?|\[[a-f\d:.%]+\]/u;
+const bareHost = new RegExp(
+	String.raw`(?<![\p{L}\p{N}_.-])(?:www\.|(?:${host.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))`,
+	"iu",
+);
+const sentencePunctuation = /[.,;:!?'"…\p{Pe}\p{Pf}]/u;
+const authorityPunctuation = /[.,;:!?'"…*\p{Pe}\p{Pf}\p{Pd}]/u;
+const literalHandleSuffix = /^\p{Pc}[\p{L}\p{M}\p{N}\p{Pc}-]*[.,;!'"…*\p{Pe}\p{Pf}]*$/u;
+const authority = new RegExp(
+	String.raw`^(?:(?:${host.source})(?::\d+)?|\p{L}[\p{L}\p{N}_-]*:\d+)(?=$|[\p{P}\p{S}])`,
+	"iu",
+);
+const closingWrapper = new Map([
+	['"', '"'],
+	["'", "'"],
+	["(", ")"],
+	["<", ">"],
+	["[", "]"],
+	["{", "}"],
+	["“", "”"],
+	["‘", "’"],
+	["«", "»"],
+	["‹", "›"],
+	["「", "」"],
+]);
+const ipv6Authority = /^(?:(?:[a-z][a-z\d+.-]*:)?\/\/(?:[^/?#]*@)?)?\[[a-f\d:.%]+\]/iu;
+const linkStart = new RegExp(`(?:${schemeOrSlashes.source}|${bareHost.source})`, "iu");
+
+/** Where a link starts and ends inside one whitespace-free token, or null. */
+function linkSpan(token: string): { start: number; end: number } | null {
+	let start = token.search(linkStart);
+	const closingPunctuation = start < 0 ? authorityPunctuation : sentencePunctuation;
+	if (start < 0) {
+		const at = token.lastIndexOf("@");
+		const colon = token.indexOf(":");
+		if (colon < 0 || at <= colon) return null;
+		const address = token.slice(at + 1);
+		const match = authority.exec(address);
+		if (!match) return null;
+		// An empty password has the same spelling as a credit label before a handle.
+		if (at === colon + 1 && literalHandleSuffix.test(address.slice(match[0].length))) return null;
+		start = at + 1;
+	}
+	let prefix = token.slice(0, start);
+	// A bare host can have user:password@ in front of it. Keep only its opening punctuation.
+	if (prefix.endsWith("@")) prefix = /^[<'"*\p{Ps}\p{Pi}]*/u.exec(prefix)?.[0] ?? "";
+	// In a bracketed IPv6 authority, the closing bracket belongs to the address.
+	const hostEnd = start + (ipv6Authority.exec(token.slice(start))?.[0].length ?? 0);
+	let end = token.length;
+	while (
+		end > hostEnd &&
+		(closingPunctuation.test(token[end - 1]) || (token[end - 1] === ">" && prefix.endsWith("<")))
+	)
+		end--;
+	// Trailing punctuation can itself be a private query value. Only a paired wrapper
+	// provides a boundary between a query or fragment and the surrounding prose.
+	if (end < token.length && /[?#]/u.test(token.slice(start))) {
+		const closer = closingWrapper.get(prefix.slice(-1));
+		const boundary = closer ? token.lastIndexOf(closer) : -1;
+		end = boundary >= end ? boundary : token.length;
+	}
+	return { start: prefix.length, end };
+}
+
+/**
+ * Links in free text, including schemeless, bare-host and `user:pass@` forms, through
+ * their query and fragment. Spans are in order and never overlap.
+ */
+export function urlSpans(text: string): { start: number; end: number }[] {
+	const spans: { start: number; end: number }[] = [];
+	for (const token of text.matchAll(/\S+/gu)) {
+		const span = linkSpan(token[0]);
+		if (span) spans.push({ start: token.index + span.start, end: token.index + span.end });
+	}
+	return spans;
+}
+
+/** A placeholder this pass or the diagnostics redactor wrote. */
+export const placeholder =
+	/\[(?:URL|host|path|key|prompt|file name|token|email|number) hidden\]|Bearer \[hidden\]/gu;
+
+const authorizationValue = /(?<=\bauthorization\s*[:=]\s*"?)(?:[A-Za-z]+\s+)?[^\s"',;]+/giu;
+// Also its percent-encoded and re-encoded spellings.
+const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
+const path =
+	/(?<![\p{L}\p{N}_.~/:@-])(?:~\/[^\s"'<>()]*|\/[^\s/"'<>()]+(?:\/[^\s/"'<>()]*)+|file:[^\s"'<>()]+)/gu;
+const tokenRun =
+	/(?<![A-Za-z0-9+/=_-])(?:sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9+/=_-]{24,})(?![A-Za-z0-9+/=_-])/gu;
+const email = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// A digit run inside a hyphenated identifier, such as a UUID, is not a phone number.
+const phone =
+	/(?<![\p{L}\p{N}_.,]|[\p{L}\p{N}]-)\+?\(?\d[\d\s().-]{5,}\d(?![\p{L}\p{N}_]|-[\p{L}\p{N}])/gu;
+
+const secretSegment = (run: string) =>
+	run.startsWith("sk-") ||
+	run
+		.split(/[-_]/u)
+		.some((part) => part.length >= 16 && /\d/u.test(part) && /[A-Za-z]/u.test(part));
+
+function collect(
+	text: string,
+	pattern: RegExp,
+	label: string,
+	accept?: (match: string) => boolean,
+) {
+	const spans: Span[] = [];
+	for (const match of text.matchAll(pattern)) {
+		let value = match[0];
+		if (label === "[path hidden]") value = value.replace(/[.,;:!?]+$/u, "");
+		if (accept && !accept(value)) continue;
+		spans.push({ start: match.index, end: match.index + value.length, label });
+	}
+	return spans;
+}
+
+const digitCount = (value: string) => value.replace(/\D/gu, "").length;
+
+/** Every pattern span in `text`, unmerged, in no particular order. */
+export function findPatternSpans(text: string, { keep }: PatternOptions = {}): Span[] {
+	const kept: { start: number; end: number }[] = [];
+	const links: Span[] = [];
+	for (const span of urlSpans(text)) {
+		if (keep?.(text.slice(span.start, span.end))) kept.push(span);
+		else links.push({ ...span, label: "[URL hidden]" });
+	}
+	// Ties keep the earlier kind's label, so `file:` reads as a path.
+	const spans = [
+		...collect(text, authorizationValue, "Bearer [hidden]"),
+		...collect(text, bearer, "Bearer [hidden]"),
+		...collect(text, path, "[path hidden]"),
+		...links,
+		...collect(text, tokenRun, "[token hidden]", secretSegment),
+		...collect(text, email, "[email hidden]"),
+		...collect(text, phone, "[number hidden]", (value) => {
+			const digits = digitCount(value);
+			return digits >= 7 && digits <= 15;
+		}),
+	];
+	return spans.filter(
+		(span) =>
+			span.label === "[URL hidden]" ||
+			!kept.some((link) => span.start < link.end && span.end > link.start),
+	);
+}
+
+/**
+ * Merge overlapping or touching spans into one, labeled by its longest member. A span
+ * inside a placeholder already in the text is dropped; one that overlaps it takes it in.
+ */
+export function mergeSpans(text: string, spans: readonly Span[]): Span[] {
+	const placeholders = [...text.matchAll(placeholder)].map((match) => ({
+		start: match.index,
+		end: match.index + match[0].length,
+	}));
+	const adjusted: (Span & { order: number; length: number })[] = [];
+	spans.forEach((span, order) => {
+		let { start, end } = span;
+		for (const held of placeholders) {
+			if (start >= held.start && end <= held.end) return;
+			if (start < held.end && end > held.start) {
+				start = Math.min(start, held.start);
+				end = Math.max(end, held.end);
+			}
+		}
+		if (end > start)
+			adjusted.push({ start, end, label: span.label, order, length: span.end - span.start });
+	});
+	adjusted.sort((a, b) => a.start - b.start || b.end - a.end);
+	const merged: (Span & { order: number; length: number })[] = [];
+	for (const span of adjusted) {
+		const last = merged.at(-1);
+		if (last && span.start <= last.end) {
+			last.end = Math.max(last.end, span.end);
+			if (span.length > last.length || (span.length === last.length && span.order < last.order)) {
+				last.label = span.label;
+				last.length = span.length;
+				last.order = span.order;
+			}
+		} else merged.push({ ...span });
+	}
+	return merged.map(({ start, end, label }) => ({ start, end, label }));
+}
+
+/** Replace merged spans with their labels. */
+export function applySpans(text: string, spans: readonly Span[]) {
+	let out = "";
+	let at = 0;
+	for (const span of spans) {
+		out += text.slice(at, span.start) + span.label;
+		at = span.end;
+	}
+	return out + text.slice(at);
+}
+
+/** Merged pattern spans of `text`. */
+export const patternSpans = (text: string, options?: PatternOptions) =>
+	mergeSpans(text, findPatternSpans(text, options));
+
+/** The pattern pass alone, as the browser runs it on a pasted prompt. */
+export const redactPatterns = (text: string, options?: PatternOptions) =>
+	applySpans(text, patternSpans(text, options));

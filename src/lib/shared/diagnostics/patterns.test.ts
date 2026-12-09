@@ -1,0 +1,90 @@
+import { describe, expect, test } from "bun:test";
+import { redactPrompt } from "../image-studio/review";
+import { patternSpans, redactPatterns, urlSpans } from "./patterns";
+
+const hide = (text: string) => redactPatterns(text);
+
+describe("urlSpans", () => {
+	test("returns the spans redactPrompt replaces", () => {
+		const text =
+			"see https://a.example.test/x?y=1, and user:pw@host.example.test/p then www.example.org.";
+		const spans = urlSpans(text);
+		expect(spans.map(({ start, end }) => text.slice(start, end))).toEqual([
+			"https://a.example.test/x?y=1,",
+			"user:pw@host.example.test/p",
+			"www.example.org",
+		]);
+		expect(redactPrompt(text)).toBe("see [URL hidden] and [URL hidden] then [URL hidden].");
+	});
+
+	test("keeps redactPrompt's wrapper and punctuation handling", () => {
+		expect(redactPrompt('("https://x.example.test/a")')).toBe('("[URL hidden]")');
+		expect(redactPrompt("<https://x.example.test/a>")).toBe("<[URL hidden]>");
+		expect(redactPrompt("credit: @artist_name")).toBe("credit: @artist_name");
+		expect(redactPrompt("[::1]:80/x")).toBe("[URL hidden]");
+		expect(redactPrompt("http://[::1]:80/x.")).toBe("[URL hidden].");
+	});
+});
+
+describe("patternSpans", () => {
+	test("hides bearers and authorization values", () => {
+		expect(hide("Authorization: Bearer abc.def-ghi")).toBe("Authorization: Bearer [hidden]");
+		expect(hide("authorization=Basic dXNlcjpwYXNz")).toBe("authorization=Bearer [hidden]");
+		expect(hide("sent bearer sk-live-123 again")).toBe("sent Bearer [hidden] again");
+	});
+
+	test("hides URLs except a registered endpoint", () => {
+		const keep = (url: string) => url === "https://toapis.com/v1/uploads/images";
+		expect(redactPatterns("POST https://toapis.com/v1/uploads/images failed", { keep })).toBe(
+			"POST https://toapis.com/v1/uploads/images failed",
+		);
+		expect(redactPatterns("see https://toapis.com/v1/uploads/abc", { keep })).toBe(
+			"see [URL hidden]",
+		);
+		expect(redactPatterns("see https://toapis.com/v1/uploads/images?sig=1", { keep })).toBe(
+			"see [URL hidden]",
+		);
+	});
+
+	test("hides absolute paths", () => {
+		expect(hide("at /home/creator/art.png now")).toBe("at [path hidden] now");
+		expect(hide("at ~/art.png")).toBe("at [path hidden]");
+		expect(hide("open file:secret.png")).toBe("open [path hidden]");
+		expect(hide("route /tmp only")).toBe("route /tmp only");
+		expect(hide("image/png stays")).toBe("image/png stays");
+	});
+
+	test("hides tokens but keeps codes, model IDs and UUIDs", () => {
+		expect(hide("key sk-abcdef1234567890")).toBe("key [token hidden]");
+		expect(hide("sig AbC123dEf456GhI789jKl0mN")).toBe("sig [token hidden]");
+		expect(hide("x_ab12cd34ef56gh78ij90kl")).toBe("[token hidden]");
+		for (const kept of [
+			"provider_capability_not_supported",
+			"content_policy_violation",
+			"first-and-last-frame-to-video",
+			"doubao-seedream-5-5",
+			"0b8e7d0c-3a5f-4e7b-9c1d-2f3a4b5c6d7e",
+		])
+			expect(hide(kept)).toBe(kept);
+	});
+
+	test("hides emails and phone numbers", () => {
+		expect(hide("mail nora.vale+x@example.test now")).toBe("mail [email hidden] now");
+		expect(hide("call +1 (555) 010-9999.")).toBe("call [number hidden].");
+		expect(hide("took 56.0 s, 18,204,331 bytes, HTTP 504")).toBe(
+			"took 56.0 s, 18,204,331 bytes, HTTP 504",
+		);
+	});
+
+	test("spans carry labels and never overlap", () => {
+		const spans = patternSpans("x https://u:p@h.example.test/a?b=c y");
+		expect(spans).toEqual([{ start: 2, end: 34, label: "[URL hidden]" }]);
+	});
+
+	test("is idempotent", () => {
+		const once = hide(
+			"Bearer abc https://a.example.test/x /home/a/b sk-abcdefghij123456 me@example.test +1 555 010 9999",
+		);
+		expect(hide(once)).toBe(once);
+	});
+});
