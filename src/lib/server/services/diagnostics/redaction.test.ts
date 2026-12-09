@@ -959,14 +959,27 @@ describe("JSON Unicode escapes", () => {
 		}
 	});
 
-	test("escapes inside a hidden known value or a link as written keep the field", () => {
+	test("escapes inside a hidden known value keep the field; any other escape withholds it", () => {
 		const url = "https://files.hosted.test/u/a%20b/upload-object.png";
 		const extra = { urls: [url], filenames: ["C:\\new\\é.png"] };
 		expect(message(`fetch ${url} failed`, extra)).toBe("fetch [URL hidden] failed");
+		// A link is a pattern, not a known value: a name glued after it could hide inside it.
 		expect(message("bad size, see https://docs.example.test/errors%23size for limits", extra)).toBe(
+			"withheld",
+		);
+		expect(message("bad size, see https://docs.example.test/errors for limits", extra)).toBe(
 			"bad size, see [URL hidden] for limits",
 		);
 		expect(message("bad size 100%25", extra)).toBe("withheld");
+	});
+
+	test("a matching name glued after a provider-written link is withheld", () => {
+		const filenames = ["www\\u002ex SAMPLE MARKER.png"];
+		const stored = message(
+			"refused https://x.test/%2577\\u0077%77%5c\\u0075\\u0030\\u0030%32e%2578 SAMPLE MARKER.png here",
+			{ filenames },
+		);
+		expect(stored).toBe("withheld");
 	});
 
 	test("a name without a backslash or percent sign keeps its escapes hidden, not withheld", () => {

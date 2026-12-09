@@ -602,7 +602,7 @@ export function redactText(
 	const projected = projections(text);
 	if (!projected) return { withheld: true };
 	const spans: Span[] = [];
-	// Spans that account for an escape: a complete known value, or a link as written.
+	// Spans that account for an escape: only a complete known value.
 	const accounted: Span[] = [];
 	for (const projection of projected) {
 		const back = (start: number, end: number, label: string) => ({
@@ -610,11 +610,8 @@ export function redactText(
 			end: projection.to[end - 1],
 			label,
 		});
-		for (const span of findPatternSpans(projection.text, { keep: isRegisteredEndpoint })) {
+		for (const span of findPatternSpans(projection.text, { keep: isRegisteredEndpoint }))
 			spans.push(back(span.start, span.end, span.label));
-			if (projection === projected[0] && span.label === "[URL hidden]")
-				accounted.push(spans[spans.length - 1]);
-		}
 		const view = normalize(projection.text);
 		for (const found of knownSpans(view, secret)) {
 			if (found === "ambiguous") return { withheld: true };
@@ -628,9 +625,9 @@ export function redactText(
 	}
 	// A known value holding `\` or `%` can read as an escape itself, so a projection that
 	// decodes another character also decodes its own text. An escape sequence outside every
-	// complete known value and every link as written may then belong to an occurrence no
-	// projection matched, so the field is withheld. Other pattern spans, such as a number,
-	// can cover part of that occurrence and leave the rest visible, so they do not count.
+	// complete known value may then belong to an occurrence no projection matched, so the
+	// field is withheld. Pattern spans, a link included, can cover part of that occurrence
+	// and leave the rest visible, so they do not count.
 	if (
 		secret.escapable &&
 		anyEscape.test(applySpans(text, mergeSpans(text, accounted)).replace(/\p{Cc}/gu, ""))
