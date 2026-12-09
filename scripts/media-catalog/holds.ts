@@ -1,5 +1,5 @@
-// The key-level holds of a G7 text-to-video key: no documented frame, no Save bound, or an example
-// output Gallery cannot save. Coverage, the queue rows and the picker read this one resolver, so
+// The key-level holds of a G7 text-to-video key: no documented frame, no Save bound or one Siluet
+// cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker read this one resolver, so
 // they cannot disagree on which reason a person reads first. A held cell on a key that offers
 // other cells is a cell item, not a hold.
 import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
@@ -24,6 +24,8 @@ const containerNames: Record<string, string> = { webm: "WebM" };
 export const holdSentences = {
 	frame: "Poyo.ai does not document this model's video frame size",
 	save: "Poyo.ai documents no maximum duration for Save",
+	/** A duration Poyo.ai documents in a schema form Siluet does not read (31c3c39: HappyWan's anyOf). */
+	duration: "Poyo.ai's duration schema uses a form Siluet does not read yet",
 	/**
 	 * Gallery saves MP4 alone (D6), so a model page's example in another container holds the key, and
 	 * so does an example that names no file (G8b: `vidu-q4`'s held page).
@@ -154,6 +156,18 @@ export function videoCells(
 	};
 }
 
+/**
+ * The duration option one operation would send but cannot, because its schema uses a construct
+ * Siluet does not read, or undefined. Its bound is documented, so it is no Save hold's absence.
+ */
+const unreadDuration = (row: DerivedRow, operation: string) =>
+	row.options.find(
+		(option) =>
+			option.field === "duration" &&
+			option.kind === "construct" &&
+			!excludedOn(row, operation).has(option.field),
+	);
+
 /** The longest output one operation documents, in whole seconds, or null without one. */
 export function saveSeconds(row: DerivedRow, operation: string) {
 	const duration = sentOptions(row, operation).find((option) => option.field === "duration");
@@ -197,7 +211,9 @@ export function holds(row: DerivedRow, operation: string, records?: FrameRecords
 	const container = row.examples?.[operation];
 	return {
 		...(undocumented && { frame: holdSentences.frame }),
-		...(saveSeconds(row, operation) === null && { save: holdSentences.save }),
+		...(saveSeconds(row, operation) === null && {
+			save: unreadDuration(row, operation) ? holdSentences.duration : holdSentences.save,
+		}),
 		...(container && container !== "mp4" && { output: holdSentences.output(container) }),
 	};
 }
@@ -210,12 +226,15 @@ export const firstHold = (held: Holds) => held.output ?? held.frame ?? held.save
 
 /**
  * The blockers that keep a held key R rather than W: the row's or the operation's own pending
- * reasons, or a class G7 never qualifies among the options the request would send.
+ * reasons, a duration in a schema form Siluet does not read, or a class G7 never qualifies among
+ * the options the request would send.
  */
 export function countingBlockers(row: DerivedRow, operation: string) {
+	const duration = unreadDuration(row, operation);
 	return [
 		...row.pending,
 		...(row.operationPending?.[operation] ?? []),
+		...(duration?.gap ? [`duration ${duration.gap.reason}`] : []),
 		...sentOptions(row, operation)
 			.filter((option) => option.field !== "prompt")
 			.map((option) => videoClass(option, row, operation))

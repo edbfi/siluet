@@ -195,6 +195,12 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-1.6/standard", "pending"],
 			["kling-4.0", "pending"],
 			["kling-4.0", "pending"],
+			// HappyWan's anyOf duration keeps its frame keys pending (R), with the frame hold (31c3c39
+			// review).
+			["happywan", "pending"],
+			["happywan", "pending"],
+			["happywan-prime", "pending"],
+			["happywan-prime", "pending"],
 			["kling-4.0-flash", "contract-covered"],
 			["pixverse-v6-max", "contract-covered"],
 			// Retired at 31c3c39.
@@ -274,10 +280,9 @@ test("the tag-blocking count matches the ledger", () => {
 					: "reference-to-video",
 				11,
 			]),
-			// 31c3c39: HappyWan's text keys have no documented Save bound, and its and MAGI-2's
-			// reference keys no documented frame size (question 11).
-			...["happywan", "happywan-prime"].map((model) => [model, "text-to-video", 11]),
-			...["happywan", "happywan-prime", "magi-2"].map((model) => [model, "reference-to-video", 11]),
+			// 31c3c39: MAGI-2's reference key has no documented frame size (question 11). HappyWan's
+			// documents its 2–45 s in an anyOf, which keeps its text and reference keys pending.
+			["magi-2", "reference-to-video", 11],
 		].sort(byJson),
 	);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
@@ -516,7 +521,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 + // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 			10 + // Wan 3.0's two reference keys hold 1080p at each of five ratios: no stated frame.
 			8 + // Wan 3.0's two text keys: prompt limit, smart duration, seed bounds, negative prompt.
-			32, // 31c3c39: HappyWan ×2 (10 each), MAGI-2 (6) and LTX 2.5 Pro's question-8 disputes (9), less Seedance 1.5 Pro's three held cells.
+			32 - // 31c3c39: HappyWan ×2 (10 each), MAGI-2 (6) and LTX 2.5 Pro's question-8 disputes (9), less Seedance 1.5 Pro's three held cells.
+			20, // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -604,7 +610,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each.
 			4 + // Wan 3.0's two text keys queue (−2), each listing three adaptive cells (+6).
 			2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
-			156, // 31c3c39: HappyWan ×2 (56 each), MAGI-2 (22) and Nano Banana 3 (22).
+			156 + // 31c3c39: HappyWan ×2 (56 each), MAGI-2 (22) and Nano Banana 3 (22).
+			20, // 31c3c39 review: HappyWan's eight held keys and twelve frame items, kept pending on its anyOf duration.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -975,10 +982,11 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	expect(keys).toHaveLength(690);
 	// Vendor frame bounds move eleven text keys from the frame question to G7, and Wan 3.0's two
 	// reference keys to G8b. 31c3c39's 21 keys add three to the slices (Nano Banana 3's two G6 and
-	// MAGI-2's G7 text), seven to Phase 3 and eleven to questions.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(436);
+	// MAGI-2's G7 text), seven to Phase 3 and eleven to questions. Its review moves HappyWan's eight
+	// held keys from their questions to their slices: a blocker keeps each pending.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(444);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(161);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(93);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(85);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1074,8 +1082,9 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported.
 	// It also covers the three text keys it admits, and the Wan 3.0 amendment both Wan text keys.
 	// 31c3c39 adds ten: Nano Banana 3's three, HappyWan's last frame, edit and extension on both IDs,
-	// and MAGI-2's text. Seedance 1.5 Pro's three were never pending.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(342);
+	// and MAGI-2's text. Seedance 1.5 Pro's three were never pending. Its review adds HappyWan's
+	// eight held keys, which its anyOf duration keeps pending.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(350);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2171,11 +2180,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// The 31c3c39 re-pin adds HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3 (pending +156,
 	// without a path +23), and LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and
 	// resolution (without a path +9). Retired Seedance 1.5 Pro's three held cells leave (without a
-	// path −3); its keys are provider unsupported with evidence.
+	// path −3); its keys are provider unsupported with evidence. Its review keeps HappyWan's eight
+	// held keys and their twelve frame items pending, on its anyOf duration (20).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1404,
+		pending: 1424,
 		envelope: 52,
-		withoutPath: 677,
+		withoutPath: 657,
 		total: 2133,
 	});
 	// Of 690 keys, 224 can queue, 13 are provider-unsupported and 44 are listed gaps.
@@ -2276,12 +2286,12 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// S9's Kling series leaves four pending items and puts two on question 11. The Wan 3.0
 	// amendment admits two text keys (pending +4, envelope +6, without a path +8). Kling Image
 	// 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2). The 31c3c39 re-pin
-	// (pending +156, without a path +32) follows the test above.
+	// (pending +176, without a path +12) follows the test above.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 52,
-		pending: 1408,
-		withoutPath: 677,
+		pending: 1428,
+		withoutPath: 657,
 		total: 2137,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -3200,10 +3210,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// evidence, two of which model-page notes then queue, with Seedream 5.0 Pro's text and edit,
 	// and Wan 3.0's two reference keys.
 	// The Wan 3.0 amendment verifies wan3.0-video's text key and covers Prime's.
-	// The 31c3c39 re-pin adds 21 keys (ten pending, eleven unknown), and retired Seedance 1.5 Pro's
+	// The 31c3c39 re-pin adds 21 keys (18 pending, three unknown), and retired Seedance 1.5 Pro's
 	// three contract-covered keys are provider unsupported.
 	expect(report).toContain(
-		"Keys: verified 30, contract-covered 196, pending 342, unsupported 13, unknown 109.",
+		"Keys: verified 30, contract-covered 196, pending 350, unsupported 13, unknown 101.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3223,12 +3233,12 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// wan3.0-video, five contract-covered on Prime, twelve pending cells (three adaptive and three
 	// held 1080p each) and eight unknown (prompt limit, smart duration, seed bounds, negative prompt).
 	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: two more pending items.
-	// The 31c3c39 re-pin adds 170 option items: HappyWan and Prime 59 each (53 pending, six
-	// unknown), MAGI-2 24 (21 and three), Nano Banana 3 19 pending, and LTX 2.5 Pro's nine
+	// The 31c3c39 re-pin adds 170 option items: HappyWan and Prime 59 each, all pending while their
+	// keys are, MAGI-2 24 (21 and three), Nano Banana 3 19 pending, and LTX 2.5 Pro's nine
 	// question-8 disputes. Retired Seedance 1.5 Pro's 18 contract-covered options and three held
 	// cells leave (−21): 2470 → 2619.
 	expect(report).toContain(
-		"2619 (Poyo.ai 2019, ToAPIs 600); verified 121, contract-covered 820, pending 1110, unsupported 0, unknown 568.",
+		"2619 (Poyo.ai 2019, ToAPIs 600); verified 121, contract-covered 820, pending 1122, unsupported 0, unknown 556.",
 	);
 	expect(result.tagBlocking).toBe(547);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>

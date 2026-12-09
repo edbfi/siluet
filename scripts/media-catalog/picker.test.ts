@@ -25,7 +25,7 @@ test("the picker projection states each repeated reason and operation list once"
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
-	expect(file.tables?.reason).toHaveLength(24);
+	expect(file.tables?.reason).toHaveLength(25);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -35,6 +35,16 @@ test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () 
 	const row = picker.find((entry) => entry.model === "seedance-1.5-pro");
 	expect(row).toMatchObject({ media: "video", reason: "Poyo.ai retired this model" });
 	expect(row?.queue).toBeUndefined();
+});
+
+test("the models added at 31c3c39 stay Review-only on their first unverified requirement", () => {
+	for (const model of ["happywan", "happywan-prime", "magi-2", "nano-banana-3"])
+		expect(picker.find((row) => row.model === model)?.queue).toBeUndefined();
+	// HappyWan documents 2–45 s (`happywan.md` lines 51 and 66), but its duration schema puts that
+	// range in an anyOf branch, so the duration schema holds it, not a missing maximum.
+	for (const model of ["happywan", "happywan-prime"]) {
+		expect(reason(model)).toBe("Poyo.ai's duration schema uses a form Siluet does not read yet");
+	}
 });
 
 test("each row lists exactly its Queue-eligible operations", () => {

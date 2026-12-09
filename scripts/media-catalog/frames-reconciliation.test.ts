@@ -97,10 +97,10 @@ const reviewOnly = {
 		...both("kling-o3/pro"),
 		...both("kling-o3/standard"),
 		// Added at 31c3c39.
-		...both("happywan"),
-		...both("happywan-prime"),
 		...both("magi-2"),
 	],
+	// Frame-held too, but its 2–45 s in an anyOf keeps it pending (31c3c39 review).
+	unread: [...both("happywan"), ...both("happywan-prime")],
 	// Poyo.ai documents no maximum duration for Save.
 	noSave: [...both("hailuo-02-pro"), `wan2.2-image-to-video-fast ${ff}`],
 	// Its `cfg_scale` is a number, a class no representative qualifies (question 3).
@@ -134,8 +134,9 @@ describe("every Poyo.ai frame key by name", () => {
 			schema: 2,
 			noTier: 8,
 			autoNotQuoted: 2,
-			noFrame: 33,
+			noFrame: 29,
 			noSave: 3,
+			unread: 4,
 			number: 3,
 		});
 	});
@@ -210,6 +211,12 @@ describe("every Poyo.ai frame key by name", () => {
 			expect(frame(key).save).toBe(holdSentences.save);
 			// Their frame size is undocumented too, and that hold names the key's state.
 			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", question: 11 });
+		}
+		for (const key of reviewOnly.unread) {
+			const [model, operation] = split(key);
+			expect(frame(key)).toEqual({ frame: holdSentences.frame, save: holdSentences.duration });
+			expect(countingBlockers(row(model), operation)).toEqual(["duration uses anyOf"]);
+			expect(keyItem(model, operation)?.state).toBe("pending");
 		}
 		for (const key of reviewOnly.number) {
 			const [model, operation] = split(key);

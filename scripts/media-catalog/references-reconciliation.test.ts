@@ -46,7 +46,8 @@ test("the 16 Review-only reference keys, each with its reason", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
-		// Added at 31c3c39: no reviewed frame size yet (q11).
+		// Added at 31c3c39: no reviewed frame size yet (q11). HappyWan's anyOf duration keeps its
+		// keys pending (R) behind that hold.
 		happywan: keys.happywan,
 		"happywan-prime": keys["happywan-prime"],
 		"magi-2": keys["magi-2"],
@@ -66,8 +67,8 @@ test("the 16 Review-only reference keys, each with its reason", () => {
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
 		"hailuo-03": frame,
-		happywan: frame,
-		"happywan-prime": frame,
+		happywan: ["pending", "G8b", null],
+		"happywan-prime": ["pending", "G8b", null],
 		"magi-2": frame,
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
