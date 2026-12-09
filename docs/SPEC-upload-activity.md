@@ -162,11 +162,11 @@ Queue no longer refuses because an upload is running. A claim that cannot start 
   - Poyo.ai: the slot keeps its fixed 10-upload window usable by one sequence.
   - ToAPIs: it documents no upload limit (see [§5](#rate-limits)). Its route can be slow, and parallel uploads would share one uplink, so a second slot would lengthen each upload without finishing sooner.
 - **Durable phase.** The claim inserts the job with the new `file_phase` value `waiting`. Jobs shows "Waiting for the upload slot · 1 job ahead".
-- **Order.** Each provider's line is strict first in, first out, ordered by claim time and then row ID. The head moves `waiting → claimed` only when it holds both its provider slot and the shared 32,000,000-byte dispatch buffer, in one transaction that checks the runtime owner's nonce.
+- **Order.** Each provider's line is strict first in, first out, ordered by claim time and then row ID. The head moves `waiting → claimed` only when it holds both its provider slot and the shared 32,000,000-byte dispatch buffer (a streamed Uploads 2 stage needs only the slot, [amended by Uploads 2](#8-amendments)), in one transaction that checks the runtime owner's nonce.
 - **Buffer.** Slot first, then buffer. Only a head whose provider slot is free and whose submit gate is open joins the shared buffer queue. That queue is first in, first out across providers, in claim-time order, and sized for each head's largest file. Releasing buffer wakes the waiters. A large waiting job is never overtaken by a stream of smaller jobs from the other provider, and a ToAPIs job still runs beside a Poyo.ai upload when the buffer has room. Every single image file fits the buffer, so the line cannot starve. Uploads 2 must stream large clips from scratch or define its own buffer bound.
 - **Cooldown.** A head in a provider submit cooldown waits for it to end before it joins the buffer queue or moves `waiting → claimed`. An upload attempt that meets one waits like a [hold](#delays-and-holds), subject to the receipt-expiry and 90-minute checks. A claimed submission still never waits through a cooldown: the edit boundary keeps its stop.
 - **Wallet.** The Poyo.ai starting-balance read and wallet interval begin at the grant, not at the claim, because nothing is sent while waiting.
-- **Custody.** At claim, each file is hashed by streaming it in bounded chunks, without the dispatch buffer. A waiting job's claimed stages, file 1 included, stay on disk in the 128 MiB scratch pool and are exempt from idle expiry. That pool bounds the line's length. At grant, every claimed file is verified again in bounded chunks before the first upload, and a changed digest stops the job as `stage-changed` with zero POSTs. Each file is verified once more as it enters the dispatch buffer. If a later file has changed by then, the job stops as `stage-changed` and the earlier files keep their outcomes. The dispatcher keeps the reviewed key in memory while the job waits. Settings' warning about work in progress now covers waiting jobs.
+- **Custody.** At claim, each file is hashed by streaming it in bounded chunks, without the dispatch buffer. A waiting job's claimed stages, file 1 included, stay on disk in the 128 MiB scratch pool, or a streamed stage in Uploads 2's audio and video pool, and are exempt from idle expiry. That pool bounds the line's length. At grant, every claimed file is verified again in bounded chunks before the first upload, and a changed digest stops the job as `stage-changed` with zero POSTs. Each file is verified once more as it enters the dispatch buffer. If a later file has changed by then, the job stops as `stage-changed` and the earlier files keep their outcomes. The dispatcher keeps the reviewed key in memory while the job waits. Settings' warning about work in progress now covers waiting jobs.
 - **Scratch full.** The message becomes "Local scratch full. Remove a staged file, wait for idle expiry, or leave the line on a waiting job in Jobs."
 - **Leave the line.** A waiting job offers **Leave the line**. It is one fenced transaction, `waiting → unsent` with stop `cancelled`, that releases the claimed stages and sends nothing. If the grant won the race, the answer is "The upload already started" and the job continues.
 - **Key change.** Removing a provider's key, or changing its revision, moves that provider's waiting jobs to `unsent` with stop `key-changed`. Jobs already uploading keep today's rule.
@@ -206,7 +206,7 @@ The owner asked whether 120 s and 300 s are enough for slow ToAPIs uploads. They
 
 ### Retries
 
-The dispatcher retries an upload only for the outcomes below. Each retry recreates the body from the same verified buffer. An attempt is **not sent** only when the transport proves no request byte left. Anything else after the pin is **uncertain**: the provider may have stored a copy.
+The dispatcher retries an upload only for the outcomes below. Each retry recreates the body from the same verified buffer, or for a streamed stage from the same file, verified again ([amended by Uploads 2](#8-amendments)). An attempt is **not sent** only when the transport proves no request byte left. Anything else after the pin is **uncertain**: the provider may have stored a copy.
 
 Classification runs in this order. The first matching row wins.
 
@@ -312,7 +312,7 @@ Slice 3 ships after the diagnostics store's first slice. If it ships first, even
 ## 7. Credentials, media access, retention and redaction
 
 - **Credentials.** The dispatcher holds the reviewed key in memory from claim to the job's last POST, now including time in the line, a hold and backoff, and uses it for every attempt. The key never enters the progress map, `/activity`, events, Jobs or the browser. Leg A authenticates with the browser-key bearer through the shared core.
-- **Media access.** Staged copies stay bound to owner, session and draft. Claimed copies are exempt from idle expiry until they are read for upload or the job stops. `/activity` and events carry no media, original names, prompts, hosted URLs or upload IDs. The progress map holds only numbers and phases.
+- **Media access.** Staged copies stay bound to owner, session and draft. Claimed copies are exempt from idle expiry until they are read for upload or the job stops; a streamed stage stays until its attempts end ([amended by Uploads 2](#8-amendments)). `/activity` and events carry no media, original names, prompts, hosted URLs or upload IDs. The progress map holds only numbers and phases.
 - **Retention in Siluet.** Progress entries live only until the job's terminal phase. Records add only `waiting`, `retrying`, `attempts`, `uncertain`, `uncertain_from`, `uncertain_until`, the stops `cancelled` and `key-changed`, and the `upload_after` hold. Event retention is set by the diagnostics spec. Intents live only in tab memory.
 - **Retention at the provider.**
   - Poyo.ai uploads are deleted 72 hours after upload.
@@ -322,7 +322,7 @@ Slice 3 ships after the diagnostics store's first slice. If it ships first, even
 
 ## 8. Amendments
 
-This spec amends each rule below. Line numbers are as of this branch, and each file carries a dated note pointing here.
+This spec amends each rule below. Line numbers are as of this branch, and each file carries a dated note pointing here. The rows marked **Uploads 2, 2026-12-09** are amendments to this spec by [Uploads 2](SPEC-uploads-2.md#c-staging-memory-and-disk), for its streamed audio and video stages only.
 
 | Spec and line | Rule | Becomes |
 | --- | --- | --- |
@@ -352,6 +352,9 @@ This spec amends each rule below. Line numbers are as of this branch, and each f
 | [Attachment pricing](SPEC-poyo-attachment-pricing.md) :17, :23 | Queue authorizes "the reviewed transfer"; busy rules unchanged | The transfer may take up to 6 sent attempts per file. Busy becomes the line. |
 | Derived-file and G8c consent text (`file-edit.ts:172`) | A throttled upload stops the remaining uploads and the model request | Siluet waits and tries again ([§5](#what-a-retry-means)). |
 | Local-file edit :32, ordered file edit :31, attachment pricing :21, and `markWalletOverlap` (`image-batch-store.ts:45-51`) | An unresolved upload keeps its wallet interval open and suppresses later comparisons indefinitely | An uncertain Poyo.ai upload withholds its own comparison and those of jobs whose interval overlaps its uncertain window ([§5](#what-a-retry-means)). An uncertain submission keeps the indefinite rule. |
+| **Uploads 2, 2026-12-09.** This spec §4 :165–:166 (order and buffer) | The head needs the shared 32,000,000-byte dispatch buffer, sized for its largest file | A streamed audio or video stage reserves 0 bytes of the buffer. Its head is granted on its provider slot and submit gate alone, and joins no buffer queue. |
+| **Uploads 2, 2026-12-09.** This spec §4 :169 (custody), §7 :315 | Claimed stages wait in the 128 MiB pool, exempt from idle expiry until read for upload; each file is verified at grant and again as it enters the buffer | A streamed stage waits in the audio and video pool, exempt from idle expiry across every attempt until its attempts end or the job stops. It is verified by file identity and SHA-256 at grant, and on each attempt by identity before the first pull and by hashing while it streams. A mismatch settles `stage-changed` before submission. |
+| **Uploads 2, 2026-12-09.** This spec §5 :209 (retries) | Each retry recreates the body from the same verified buffer | A streamed stage's retry reopens and streams the same file under the checks above. |
 
 ## 9. Acceptance and slices
 

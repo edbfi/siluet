@@ -1,6 +1,6 @@
 # Clean local media before provider upload
 
-**Image Studio capability · Approved 2026-11-22 for JPEG and PNG (Uploads 1). Bria still WebP passed fixture and hosted resource qualification. Local WAV and MP4 are specified in [Uploads 2](SPEC-uploads-2.md), proposed 2026-12-08; the council approved its amendments below the same day.** Staging a local file for a provider automatically prepares a clean copy. The creator keeps the original. Start with JPEG and PNG reference images. Qualify basic MP4 and MKV when a provider operation accepts them. The [Seedream URL edit](SPEC-seedream-reference-edit.md) sends a remote URL directly.
+**Image Studio capability · Approved 2026-11-22 for JPEG and PNG (Uploads 1). Bria still WebP passed fixture and hosted resource qualification. Local WAV and MP4 are specified in [Uploads 2](SPEC-uploads-2.md). The council approved its C2PA removal and `EXT_FILL` amendments below on 2026-12-08, and its WAV, receive-permit and audio and video scratch amendments in round 2 on 2026-12-09.** Staging a local file for a provider automatically prepares a clean copy. The creator keeps the original. Start with JPEG and PNG reference images. Qualify basic MP4 and MKV when a provider operation accepts them. The [Seedream URL edit](SPEC-seedream-reference-edit.md) sends a remote URL directly.
 
 ## From staging to submission
 

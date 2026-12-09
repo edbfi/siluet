@@ -71,9 +71,13 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 
 - **No charge observed.** Poyo.ai stayed at 3,526 credits. ToAPIs stayed at 9,816.48 remaining and 193.52 used, which matches the recorded spend. Poyo.ai reports whole credits only, so a charge under 1 credit per upload would not show.
 - **Repeats are separate files.** Both providers stored the repeated JPEG as a second file with its own ID.
-- **Receipts.** Both reported `audio/wav` for the WAV. Poyo.ai returned `expires_at` 72 hours out and served files from `storage.tempfile.dev`. ToAPIs returned no expiry and served files from `files.toapis.xyz`.
+- **Receipts.** Both reported `audio/wav` for the WAV and `video/mp4` for the MP4. Poyo.ai returned `expires_at` 72 hours out and served files from `storage.tempfile.dev`. ToAPIs returned no expiry and served files from `files.toapis.xyz`.
 - **Request IDs.** Every ToAPIs upload carried `x-request-id`. Poyo.ai carried `cf-ray` and no rate-limit headers.
 - **Evidence.** The raw record is kept privately on the owner's machine, outside Git, in `~/.local/share/siluet-evidence/uploads-2026-12-09/`. The ToAPIs balance needs a System Access Token, which Siluet never stores.
+
+### Uploads 2 pulled forward
+
+**Owner decision, 2026-12-08.** Local WAV and MP4 inputs ([Uploads 2](SPEC-uploads-2.md)) move ahead in the roadmap: a local WAV on ToAPIs Seedance 2 Mini first, then a local MP4 source for the Seedance 2.5 edit. Each still pairs its cleaner and upload route with one reviewed Video Studio operation.
 
 ## D2 · Full image and video model coverage
 

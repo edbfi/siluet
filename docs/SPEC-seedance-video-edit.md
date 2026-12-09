@@ -14,7 +14,7 @@ Key `(toapis, seedance-2-5, POST /v1/videos/generations, video-edit)`, profile `
 
 Queue sends one Bearer-authenticated JSON POST to `https://toapis.com/v1/videos/generations` with `model: "seedance-2-5"`, the trimmed prompt (1–4,000 UTF-8 bytes), `video_operation: "edit"`, `duration: -1` and `aspect_ratio: "adaptive"` (both required for edits), `resolution` 480p or 720p (default 720p), boolean `generate_audio` (default on), `output_format: "mp4"`, `return_last_frame: false`, top-level `disable_nsfw: false`, the reserved `client_business_id` and `video_with_roles: [{url, role: "reference_video"}]`.
 
-An edit draft carries exactly prompt, resolution, generate_audio and one source slot. Studio shows "Edit length and framing follow the source clip." Siluet sends no `image_with_roles`, other media, web search, draft/final or 1080p; other operations' bytes are unchanged. Each Queue with a public source makes zero uploads, zero retries and one potentially billable POST; a local source adds one upload ([Uploads 2 M1b](SPEC-uploads-2.md#f-slices-and-acceptance)).
+An edit draft carries exactly prompt, resolution, generate_audio and one source slot. Studio shows "Edit length and framing follow the source clip." Siluet sends no `image_with_roles`, other media, web search, draft/final or 1080p; other operations' bytes are unchanged. Each Queue with a public source makes zero uploads, zero retries and one potentially billable POST; a local source adds one upload of up to 6 sent attempts, and the edit POST is still sent once ([Uploads 2 M1b](SPEC-uploads-2.md#f-slices-and-acceptance)).
 
 ## Source URL
 
