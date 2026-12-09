@@ -444,6 +444,37 @@ describe("excerpts", () => {
 		expect(stored.detail.providerTextWithheld).toBe(true);
 	});
 
+	test("without the prompt, a verified ID or recognized code still passes the known-value and pattern checks", () => {
+		const credential = "task_abcdef1234567890";
+		const phone = "4155550123";
+		const result = redact(
+			upload({
+				type: "upload.failed",
+				http: { method: "GET", endpoint: toapisTask, status: 400, ms: 5 },
+				ids: { job, request, providerTask: credential },
+				sensitive: {
+					credential,
+					filenames: ["failed"],
+					textHeld: false,
+					verifiedIds: new Set([credential, phone, "sk-verifiedtoken123"]),
+				},
+				response: {
+					headers: { "x-request-id": phone },
+					body: JSON.stringify({
+						id: credential,
+						request_id: "sk-verifiedtoken123",
+						status: "failed",
+						error: { type: "content_policy_violation" },
+					}),
+				},
+			}),
+		);
+		expect(result.event?.ids.providerTask).toBeNull();
+		expect(result.event?.ids.providerRequest).toBeNull();
+		expect(result.event?.excerpt).toEqual({ "error.type": "content_policy_violation" });
+		expect(JSON.stringify(result.event)).not.toMatch(/abcdef1234567890|4155550123|verifiedtoken/u);
+	});
+
 	test("registered endpoints survive while other provider-origin URLs are hidden", () => {
 		const stored = event(
 			upload({

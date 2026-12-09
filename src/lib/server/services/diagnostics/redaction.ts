@@ -597,13 +597,10 @@ function providerValue(value: unknown, kind: "id" | "code", secret: Secrets, exc
 	const text = typeof value === "number" && Number.isSafeInteger(value) ? String(value) : value;
 	if (typeof text !== "string") return null;
 	if (kind === "id" ? !isTaskId(text) : !codeShape.test(text)) return null;
-	if (!secret.held) {
-		const kept = kind === "id" ? secret.verified.has(text) : recognizedCodes.has(text);
-		return kept ? text : null;
-	}
+	// A verified ID or recognized code still passes the known-value and pattern checks.
 	const view = normalize(text);
 	if (knownSpans(view, secret).length > 0) return null;
-	if (echoSpans(view, secret, excerpts).length > 0) return null;
+	if (secret.held && echoSpans(view, secret, excerpts).length > 0) return null;
 	const leaks = findPatternSpans(text).some(
 		(span) =>
 			span.label === "Bearer [hidden]" ||
@@ -611,7 +608,10 @@ function providerValue(value: unknown, kind: "id" | "code", secret: Secrets, exc
 			span.label === "[number hidden]" ||
 			(span.label === "[token hidden]" && text.slice(span.start, span.end).startsWith("sk-")),
 	);
-	return leaks ? null : text;
+	if (leaks) return null;
+	if (secret.held) return text;
+	const kept = kind === "id" ? secret.verified.has(text) : recognizedCodes.has(text);
+	return kept ? text : null;
 }
 
 // ---------------------------------------------------------------------------------------------
