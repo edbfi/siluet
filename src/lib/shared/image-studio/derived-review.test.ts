@@ -498,3 +498,27 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 	);
 	expect(derivedWording(ideogramEdit, { n: 9, size: "auto" }).images).toBeUndefined();
 });
+
+test("a ToAPIs set with an explicit pixel size states it; without one, the size is undocumented", () => {
+	for (const model of [
+		"minimax-h3-image",
+		"gpt-image-2.6-flare-official",
+		"gpt-image-2.6-sunburst-official",
+	]) {
+		const row = queueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		});
+		if (!row) throw new Error(model);
+		const start = createDerivedDraft(row, "Lanterns").options;
+		expect([model, derivedWording(row, { ...start, n: 3, size: "1536x1024" }).images?.[1]]).toEqual(
+			[model, "Expected size of each image: 1536 × 1024."],
+		);
+		expect([model, derivedWording(row, { ...start, n: 3 }).images?.[1]]).toEqual([
+			model,
+			"ToAPIs does not document each image's size.",
+		]);
+	}
+});

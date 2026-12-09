@@ -465,12 +465,15 @@ const documentedSizes: Readonly<Record<string, (options: Options, provider: stri
 	"wan-2.7-image-pro": wanSize,
 };
 
-/** Review's statement of each image's expected size, from the documented sizing rule. */
+/**
+ * Review's statement of each image's expected size: an explicit pixel size the request sends,
+ * else the documented sizing rule.
+ */
 function sizeLine(row: ReviewedRow, options: Options, provider: string) {
-	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
-	if (!documented) return `${provider} does not document each image's size.`;
 	const custom = canonicalSize(options.size);
 	if (custom) return `Expected size of each image: ${custom.width} × ${custom.height}.`;
+	const documented = row.key.provider === "poyo" ? documentedSizes[row.key.model] : undefined;
+	if (!documented) return `${provider} does not document each image's size.`;
 	return `Expected size of each image: ${documented(options, provider)}.`;
 }
 
