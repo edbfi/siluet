@@ -3,13 +3,11 @@
 // an ordered set of independent images in delivery order. The page evidence for each entry sits
 // with its fixtures (`providers/poyo/ideogram-set.fixture.ts`, `per-image-sets.fixture.ts`,
 // `gpt-image-sets.fixture.ts`, `kling-images.fixture.ts`, `seedream-sets.fixture.ts`,
-// `kling-o-images.fixture.ts`, `wan-image-sets.fixture.ts`, `kling-series.fixture.ts`).
+// `kling-o-images.fixture.ts`, `wan-image-sets.fixture.ts`, `kling-series.fixture.ts`, and ToAPIs'
+// `providers/toapis/image-sets.fixture.ts`).
 import type { QueueKey } from "./queue-row";
 
-type CountKey = Extract<
-	QueueKey<"text-to-image" | "reference-image-edit" | "sequential-image-set">,
-	{ provider: "poyo" }
->;
+type CountKey = QueueKey<"text-to-image" | "reference-image-edit" | "sequential-image-set">;
 
 export type ImageCount = {
 	readonly key: CountKey;
@@ -27,9 +25,16 @@ export type ImageCount = {
 	 * are "partially refunded if the final number of generated images is smaller".
 	 */
 	readonly refund?: "partial";
+	/**
+	 * "position" where the result places each image at its request position: H3 Image's
+	 * `image_index`, "the zero-based index of the original request" (`minimax-h3-image/
+	 * generation.md:165`). Otherwise the result's order is its delivery order.
+	 */
+	readonly order?: "position";
 };
 
 const route = "POST /api/generate/submit" as const;
+const toapisRoute = "POST /v1/images/generations" as const;
 
 export const imageCounts: readonly ImageCount[] = [
 	// `flux-3-klein.md:23, 45` (both modes): `n` is 1 through 4.
@@ -187,6 +192,27 @@ export const imageCounts: readonly ImageCount[] = [
 		min: 2,
 		max: 10,
 	},
+	// ToAPIs (multi-output image sets spec, T2): top-level `n` only. `minimax-h3-image/
+	// generation.md:37`: "range 1-10 (defaults to `1` when omitted …). The actual number of
+	// successful images may be lower than requested." Each image keeps its request position (:165).
+	...(["text-to-image", "reference-image-edit"] as const).map(
+		(operation): ImageCount => ({
+			key: { provider: "toapis", model: "minimax-h3-image", route: toapisRoute, operation },
+			max: 10,
+			order: "position",
+		}),
+	),
+	// `gpt-image-2.6-official.md:95`: "Generates 1 to 4 images per request", for both IDs; `n` must
+	// be 1 only for SVG, which Siluet does not offer.
+	...(["gpt-image-2.6-flare-official", "gpt-image-2.6-sunburst-official"] as const).flatMap(
+		(model) =>
+			(["text-to-image", "reference-image-edit"] as const).map(
+				(operation): ImageCount => ({
+					key: { provider: "toapis", model, route: toapisRoute, operation },
+					max: 4,
+				}),
+			),
+	),
 ];
 
 /** The Images admission of an exact operation, or undefined when it queues one image. */

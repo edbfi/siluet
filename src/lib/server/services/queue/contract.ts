@@ -481,11 +481,13 @@ function matchesSet(contract: StoredContract) {
 			: null;
 	// A series claimed before S9 keeps the pair's standard-profile contract.
 	const pair = !!key && isKlingSet(key) && !!save && sameSetSave(save, klingPairSave);
+	// A ToAPIs set reads its own status route and envelope (spec, T2).
+	const toapis = key?.provider === "toapis";
 	return Boolean(
 		save &&
 			((expected && sameSetSave(save, expected)) || pair) &&
-			contract.statusRoute === statusRoute &&
-			contract.result?.envelope === poyoImageAdapter &&
+			contract.statusRoute === (toapis ? toapisStatusRoute : statusRoute) &&
+			contract.result?.envelope === (toapis ? toapisImageAdapter : poyoImageAdapter) &&
 			contract.result.responseModel === "none",
 	);
 }

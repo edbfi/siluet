@@ -332,7 +332,11 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		expect(bodyErrors("minimax-h3-image", { ...body, model: "gpt-image-2.5-flare" })).not.toEqual(
 			[],
 		);
-		expect(bodyErrors("minimax-h3-image", { ...body, n: 2 })).not.toEqual([]);
+		// Images offers H3's documented 1–10 (multi-output image sets spec, T2); a row without an
+		// Images admission keeps `n: 1`.
+		expect(bodyErrors("minimax-h3-image", { ...body, n: 10 })).toEqual([]);
+		for (const n of [0, 11, 1.5, "2"])
+			expect(bodyErrors("minimax-h3-image", { ...body, n })).not.toEqual([]);
 		const flux = {
 			model: "flux-2-pro",
 			prompt,
@@ -356,6 +360,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			disable_nsfw: false,
 		};
 		expect(bodyErrors("kling-image-4.0", kling)).toEqual([]);
+		expect(bodyErrors("kling-image-4.0", { ...kling, n: 2 })).not.toEqual([]);
 		for (const resolution of ["8K", "8k"])
 			expect(bodyErrors("kling-image-4.0", { ...kling, resolution })).not.toEqual([]);
 	});

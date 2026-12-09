@@ -499,7 +499,9 @@ function setLines(
 		// `kling-4-0-image.md:58`: "An image series is returned in order." Its type is stated once.
 		isKlingSet(row.key)
 			? `A series of ${n} panels, in order. Gallery saves them as one set by position.`
-			: `${n} independent images, in delivery order. Gallery saves them as one set by position.`,
+			: imageCountFor(row.key)?.order === "position"
+				? `${n} independent images, each at its request position. Gallery saves them as one set by position.`
+				: `${n} independent images, in delivery order. Gallery saves them as one set by position.`,
 		sizeLine(row, options, provider),
 		`Each image saves on its own within the Gallery limit. Each Save attempt downloads at most ${n * each} MiB for the set: ${n} × ${each} MiB. Save may retry a failed download.`,
 		row.price?.count?.refunded

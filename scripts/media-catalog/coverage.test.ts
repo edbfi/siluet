@@ -614,7 +614,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
 			156 + // 31c3c39: HappyWan ×2 (56 each), MAGI-2 (22) and Nano Banana 3 (22).
 			20 + // 31c3c39 review: HappyWan's eight held keys and twelve frame items, kept pending on its anyOf duration.
-			20, // ToAPIs ledger: HappyWan and HappyWan Prime's seven keys each and both Nano Banana 3 pages' six, all pending.
+			20 - // ToAPIs ledger: HappyWan and HappyWan Prime's seven keys each and both Nano Banana 3 pages' six, all pending.
+			6, // T2: Images offers H3 Image's 1–10 and Flare and Sunburst Official's 1–4, text and edit.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -678,7 +679,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			18 + // Wan 3.0's two text keys queue (−2) and list ten uncovered options and cells each.
 			2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
 			188 + // 31c3c39: the 156 pending and 32 without a path above.
-			20, // ToAPIs ledger: the 20 pending HappyWan and Nano Banana 3 keys above.
+			20 - // ToAPIs ledger: the 20 pending HappyWan and Nano Banana 3 keys above.
+			6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2222,11 +2224,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// path −3); its keys are provider unsupported with evidence. Its review keeps HappyWan's eight
 	// held keys and their twelve frame items pending, on its anyOf duration (20). The ToAPIs ledger
 	// adds HappyWan, HappyWan Prime and both Nano Banana 3 pages' 20 keys, each pending (+20).
+	// T2: Images offers H3 Image's and both Official IDs' counts, text and edit (pending −6).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1444,
+		pending: 1438,
 		envelope: 52,
 		withoutPath: 657,
-		total: 2153,
+		total: 2147,
 	});
 	// Of 710 keys, 224 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2260,8 +2263,11 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// cells, become provider unsupported (D −3): 529 → 547, net +18.
 	// The ToAPIs ledger adds HappyWan, HappyWan Prime and both Nano Banana 3 pages' 20 keys, each
 	// Blocking until the owner admits it (A +20): 547 → 567.
-	expect(result.tagBlocking).toBe(567);
-	expect(result.blocking).toEqual({ A: 427, B: 14, "B-local": 6, C: 59, D: 61, E: 0 });
+	// T2 qualifies ToAPIs' more than one output on H3 Image (B −1) and offers Images on H3 Image
+	// and both GPT-Image-2.6 Official IDs. The six Seedream 4.0, 4.5 and 5.0 `n` items, held for T3,
+	// and Kling Image 4.0's two, opened on its page on 2026-12-09, turn from B into C (C +8): 574.
+	expect(result.tagBlocking).toBe(574);
+	expect(result.blocking).toEqual({ A: 427, B: 13, "B-local": 6, C: 67, D: 61, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2329,13 +2335,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// amendment admits two text keys (pending +4, envelope +6, without a path +8). Kling Image
 	// 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2). The 31c3c39 re-pin
 	// (pending +176, without a path +12) follows the test above, and so do the ToAPIs ledger's 20
-	// HappyWan and Nano Banana 3 keys (pending +20).
+	// HappyWan and Nano Banana 3 keys (pending +20). T2's six ToAPIs Images keys (pending −6).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 52,
-		pending: 1448,
+		pending: 1442,
 		withoutPath: 657,
-		total: 2157,
+		total: 2151,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2911,7 +2917,6 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				"Poyo.ai video: reference audio",
 				"Poyo.ai video: reference video",
 				"ToAPIs image: free text",
-				"ToAPIs image: more than one output",
 				"ToAPIs image: nested object",
 				"ToAPIs image: number",
 				"ToAPIs video: free text",
@@ -3016,8 +3021,9 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 
 	test("C: an operation that can queue but leaves out a documented value counts once", () => {
 		// The G11a admission review adds 2.5 flash's held Auto duration and adaptive ratio (+1), and
-		// the Wan 3.0 amendment each Wan text key's smart duration and adaptive cells (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(31);
+		// the Wan 3.0 amendment each Wan text key's smart duration and adaptive cells (+2). T2 qualifies
+		// ToAPIs' more than one output, so each held `n` is C (+8; see the T2 test below).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(39);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3031,6 +3037,69 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 			),
 		).toHaveLength(3);
 		expect(kindsOf("wan2.5-text-to-video", "text-to-video")).toEqual([]);
+	});
+
+	test("T2: ToAPIs qualifies more than one output, so each `n` still held counts as C", () => {
+		const outputs = "P3 · multi-output and image sets";
+		const nOf = (model: string, operation: string) =>
+			result.items.find(
+				(item) =>
+					item.provider === "toapis" &&
+					item.model === model &&
+					item.operation === operation &&
+					item.option === "n",
+			);
+		// H3 Image's and both Official IDs' counts are offered in full, so `n` adds no item.
+		for (const [model, max, state] of [
+			["minimax-h3-image", 10, "verified"],
+			["gpt-image-2.6-flare-official", 4, "contract-covered"],
+			["gpt-image-2.6-sunburst-official", 4, "contract-covered"],
+		] as const)
+			for (const operation of ["text-to-image", "reference-image-edit"]) {
+				expect(nOf(model, operation)).toMatchObject({ values: `2–${max}`, state });
+				expect(kindsOf(model, operation, result, "toapis")).not.toContain("C");
+			}
+		// Seedream 4.0, 4.5 and 5.0 pin `n: 1` until T3's sequential sets; Kling Image 4.0's page
+		// opened `n` to 1–9 on 2026-12-09, after the spec counted twelve operations. Each stays C,
+		// counted by the tag while held, and none is B.
+		const held = [
+			["doubao-seedream-4-0", "2–15"],
+			["doubao-seedream-4-5", "2–15"],
+			["doubao-seedream-5-0", "2–15"],
+			["kling-image-4.0", "2–9"],
+		] as const;
+		for (const [model, values] of held)
+			for (const operation of ["text-to-image", "reference-image-edit"]) {
+				expect(nOf(model, operation)).toMatchObject({ values, state: "pending", reason: outputs });
+				expect(
+					ofKind(result, "C").filter(
+						(item) =>
+							item.key?.provider === "toapis" &&
+							item.key.model === model &&
+							item.key.operation === operation &&
+							item.reason === outputs,
+					),
+				).toHaveLength(1);
+			}
+		expect(ofKind(result, "C").filter((item) => item.reason === outputs)).toHaveLength(8);
+		expect(ofKind(result, "B").filter((item) => item.class === untestedClasses.outputs)).toEqual(
+			[],
+		);
+		// Without H3's registration the class is one B item for the family again, and the held and
+		// offered counts are B with it: T2's delta is −1 B and +8 C.
+		const unregistered = coverage({
+			rows,
+			toapisQualified: qualifiedClasses(undefined, "toapis").filter(
+				(name) => name !== untestedClasses.outputs,
+			),
+		});
+		expect(
+			ofKind(unregistered, "B")
+				.filter((item) => item.class === untestedClasses.outputs)
+				.map((item) => item.family),
+		).toEqual(["ToAPIs image"]);
+		expect(ofKind(unregistered, "C").length).toBe(ofKind(result, "C").length - 8);
+		expect(unregistered.tagBlocking).toBe(result.tagBlocking - 7);
 	});
 
 	test("D: output Gallery cannot save yet, on operations that can queue; never A and D", () => {
@@ -3281,12 +3350,13 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// keys are, MAGI-2 24 (21 and three), Nano Banana 3 19 pending, and LTX 2.5 Pro's nine
 	// question-8 disputes. Retired Seedance 1.5 Pro's 18 contract-covered options and three held
 	// cells leave (−21): 2470 → 2619.
+	// T2 offers H3 Image's `n` (verified +2) and both Official IDs' (contract-covered +4).
 	expect(report).toContain(
-		"2619 (Poyo.ai 2019, ToAPIs 600); verified 121, contract-covered 820, pending 1122, unsupported 0, unknown 556.",
+		"2619 (Poyo.ai 2019, ToAPIs 600); verified 123, contract-covered 824, pending 1116, unsupported 0, unknown 556.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
-	// types them yet.
-	expect(result.tagBlocking).toBe(567);
+	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C.
+	expect(result.tagBlocking).toBe(574);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3492,9 +3562,9 @@ describe("G11a admission review", () => {
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
 		);
 		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3; the 31c3c39
-		// re-pin +18 and the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 (coverage's
+		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
 		// measured-figure test).
-		expect(result.tagBlocking).toBe(567);
+		expect(result.tagBlocking).toBe(574);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {
