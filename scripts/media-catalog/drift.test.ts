@@ -619,7 +619,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
 	const ledger = read("../../docs/media-catalog.v1.json").providers.toapis.sources;
 	const toapis = read("./sources/toapis-pages.json");
-	expect(toapis.accessed).toBe("2026-12-04");
+	expect(toapis.accessed).toBe("2026-12-09");
 	expect(toapis.pages.catalog.accessed).toBe("2026-12-09");
 	// G11a: each inventory page on the docs host not watched above, once, at its pinned digest. The
 	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides.

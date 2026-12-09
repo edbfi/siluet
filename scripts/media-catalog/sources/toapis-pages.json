@@ -1,5 +1,5 @@
 {
-	"accessed": "2026-12-04",
+	"accessed": "2026-12-09",
 	"note": "Markdown digests of the ToAPIs pages behind the ledger and every ToAPIs descriptor: the model list (sources.keyList), the public catalog (sources.snapshot), the docs index and llms.txt, read anonymously on the access date. G10a re-read the first three on 2026-12-04. The model list changed from G9's 79dcc852… (2026-11-28). The docs index is new to the baseline: it states the one origin, https://toapis.com/v1, that each descriptor's page also states. The G11a admission review re-read the catalog and llms.txt on 2026-12-08: the catalog changed from 5060d57c… and now lists seedance-2-5-flash (line 213), seedance-2-ext (216) and seedance-2.5-ext (222), and llms.txt lists only the 2.5 and 2 Ext pages (98–99). On 2026-12-09 ToAPIs moved its documented API host from toapis.com to api.toapis.com (and toapis.cn to api.toapis.cn), and all four were re-read that day. The model list and docs index differ from their pins only by that host; the catalog also relinks suno to the ai-music page (line 247), and llms.txt also renames the Suno pages to AI Music and rewords the Kling Image 4.0 and GPT-Image-2.5 Official summaries. The lines cited above are unchanged.",
 	"pages": {
 		"modelList": {
