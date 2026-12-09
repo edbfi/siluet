@@ -20,6 +20,32 @@ export const pageRoutes: ReadonlySet<string> = new Set([
 	"/sign-in",
 	"/video",
 ]);
+/** Every route with a `+server.ts`. A test keeps this equal to the route tree. */
+export const endpointRoutes: ReadonlySet<string> = new Set([
+	"/activity",
+	"/gallery/[jobId]/media",
+	"/gallery/[jobId]/media/[position]",
+	"/healthz",
+	"/image/file-queue",
+	"/image/file-review",
+	"/image/files/[draft]",
+	"/image/files/[draft]/[handle]",
+	"/image/queue",
+	"/image/review",
+	"/owner/challenge",
+	"/owner/claim",
+	"/owner/factor",
+	"/owner/resume",
+	"/owner/session",
+	"/owner/sign-in",
+	"/owner/sign-out",
+	"/providers/inventory",
+	"/settings/files/state",
+	"/video/file-queue",
+	"/video/file-review",
+	"/video/queue",
+	"/video/review",
+]);
 /** Browser-key endpoints. They verify their own signature, then check access. */
 export const signedRoutes: ReadonlySet<string> = new Set([
 	"/owner/challenge",

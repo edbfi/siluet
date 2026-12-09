@@ -126,6 +126,19 @@ Detail keys and the values each accepts:
 
 Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent.
 
+### App events
+
+| Type | Level | When |
+| --- | --- | --- |
+| `app.request.failed` | error | `handleError` gets an unknown error, or the outer `catch` in `handle` runs |
+| `app.setup.announced` | info | The console shows the setup link and a new claim token; the token stays there |
+| `app.storage.check-failed` | error | Storage could not be checked while waiting for setup |
+| `app.runtime.close-failed` | error | The runtime failed to close, at shutdown or on a dev reload |
+| `app.scratch.unremoved` | warn | A leftover video scratch file could not be removed; its name stays on the console |
+| `app.batch.interrupted` | error | An image batch's dispatch stopped, with `provider` and `ids.job` |
+
+Only `app.request.failed` has detail keys, and it carries `ids.request`: `hook` (`handleError`, `handle`), `route` (a page or endpoint route ID from `src/lib/server/http/admission.ts`, absent when unmatched), `method` (the methods above or `OTHER`), `status` (500 from both hooks), and the error's class name `error` and its `code`. A code-like detail value is kept only when it matches `^[A-Za-z0-9_.-]{1,64}$` and redaction leaves it unchanged. The route stays out of the summary, where the path pattern would hide it.
+
 ## Redaction at write time
 
 Redaction runs before an event is queued, in `src/lib/server/services/diagnostics/redaction.ts`. The pattern pass lives in `src/lib/shared/diagnostics/patterns.ts`, so the browser can run it on a pasted prompt. The store, view and report only ever see redacted data.

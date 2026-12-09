@@ -868,8 +868,13 @@ function excerptOf(
 // ---------------------------------------------------------------------------------------------
 // The event.
 
-function checkDetail(value: DetailValue, rule: DetailRule) {
+function checkDetail(value: DetailValue, rule: DetailRule, secret: Secrets) {
 	if (rule.kind === "bool") return typeof value === "boolean";
+	if (rule.kind === "code") {
+		if (typeof value !== "string" || !codeShape.test(value)) return false;
+		const checked = redactText(value, secret, { excerpts: false });
+		return !checked.withheld && checked.text === value;
+	}
 	if (rule.kind === "set") return typeof value === "string" && rule.values.includes(value);
 	return (
 		Number.isSafeInteger(value) && (value as number) >= rule.min && (value as number) <= rule.max
@@ -951,7 +956,7 @@ export function redactEvent(input: RecordInput, context: RedactionContext): Reda
 	const detail: Record<string, DetailValue> = {};
 	for (const [key, value] of Object.entries(input.detail ?? {})) {
 		const rule = type.detail[key];
-		if (rule && checkDetail(value, rule)) detail[key] = value;
+		if (rule && checkDetail(value, rule, secret)) detail[key] = value;
 		else rejected++;
 	}
 

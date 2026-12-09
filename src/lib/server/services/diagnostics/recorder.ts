@@ -329,3 +329,5 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 	};
 }
 export type Diagnostics = Awaited<ReturnType<typeof createDiagnostics>>;
+/** What a service is given to record events; it never throws. */
+export type RecordEvent = (input: RecordInput) => void;

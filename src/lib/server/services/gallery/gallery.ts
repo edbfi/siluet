@@ -1,5 +1,6 @@
 import type { SetPosition } from "../../../shared/gallery/image-set";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
+import type { RecordEvent } from "../diagnostics/recorder";
 import type { OpenedImage } from "./image-response";
 import { createSlots } from "./slots";
 import { galleryStorage } from "./storage";
@@ -8,8 +9,11 @@ import { galleryStorage } from "./storage";
 const imageReads = 2;
 
 /** The owner's view of the local Gallery. Automatic Save (auto-save.ts) publishes into it. */
-export function createGallery(installation: RuntimeInstallation) {
-	const storage = galleryStorage(installation);
+export function createGallery(
+	installation: RuntimeInstallation,
+	{ record }: { record?: RecordEvent } = {},
+) {
+	const storage = galleryStorage(installation, record);
 	const reads = createSlots(imageReads);
 	return {
 		/** Startup: finish interrupted removal, drop unindexed files and leftover video scratch. */

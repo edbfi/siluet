@@ -12,6 +12,7 @@ import { requireSupportedPlatform } from "../../platform";
 import { checkPoyoConnection } from "../../providers/poyo/connection";
 import { checkToapisConnection } from "../../providers/toapis/connection";
 import { createActivity } from "../activity/activity";
+import { createDiagnostics } from "../diagnostics/recorder";
 import { fileDispatcher } from "../file-edit/dispatch";
 import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
@@ -72,6 +73,13 @@ async function openOwner(dev: boolean) {
 	if (!dev && !lifecycle.listenerCount("siluet:ready"))
 		throw new Error("Start Siluet with bun run start.");
 	const installation = await openRuntimeInstallation(ownerDirectory(dev));
+	// Diagnostics open after the installation and close after it. A store that cannot open
+	// leaves them unavailable rather than throwing; this only keeps the lock from leaking.
+	const diagnostics = await createDiagnostics(installation.directory).catch(async (e) => {
+		await installation.close();
+		throw e;
+	});
+	const { record } = diagnostics;
 	try {
 		// Only this runtime holds the registry entry and Turso's lock, so leftovers
 		// from an interrupted process can be reclaimed before any staging.
@@ -122,6 +130,7 @@ async function openOwner(dev: boolean) {
 		const autoSave = createAutoSave(installation, {
 			readForSave: jobs.readForSave,
 			readability: store.jobReadability,
+			record,
 		});
 		const inventory = createInventory(installation, store);
 		const videoAccess = createVideoAccess(installation, store);
@@ -139,7 +148,7 @@ async function openOwner(dev: boolean) {
 			jobs.dispatchVideo,
 			{ inventory },
 		);
-		const galleryItems = createGallery(installation);
+		const galleryItems = createGallery(installation, { record });
 		const gallery: typeof galleryItems = {
 			...galleryItems,
 			async remove(id) {
@@ -157,7 +166,7 @@ async function openOwner(dev: boolean) {
 			undefined,
 			undefined,
 			undefined,
-			{ inventory },
+			{ inventory, record },
 		);
 		const refusals = modelRefusals(installation);
 		// File attempts carry this runtime's nonce, so a later runtime never sends for them.
@@ -198,17 +207,19 @@ async function openOwner(dev: boolean) {
 		}
 
 		let rotation: ReturnType<typeof setTimeout> | undefined;
+		// The claim token stays on the console; the event says only that setup is waiting.
 		async function announce() {
 			if (await installation.hasOwner()) return;
 			console.info("Setup URL:", new URL("/setup", origin).href);
 			console.info("Claim token:", access.rotate());
-			rotation = setTimeout(
-				() => void announce().catch(() => console.error("Unable to verify studio storage.")),
-				rotationMs,
-			).unref();
+			record({ type: "app.setup.announced" });
+			rotation = setTimeout(() => void announce().catch(unverified), rotationMs).unref();
 		}
-		const ready = () =>
-			void announce().catch(() => console.error("Unable to verify studio storage."));
+		function unverified() {
+			console.error("Unable to verify studio storage.");
+			record({ type: "app.storage.check-failed" });
+		}
+		const ready = () => void announce().catch(unverified);
 		let closing: Promise<void> | undefined;
 		// Stop admission, let the held preparation and its stage write settle, then
 		// remove staged copies before storage closes and the registry entry is released.
@@ -224,7 +235,13 @@ async function openOwner(dev: boolean) {
 					// Active saves give their claims back before storage closes.
 					await autoSave.close();
 					await installation.close();
+				} catch (e) {
+					// Each caller prints its own line; the event flushes as diagnostics close.
+					record({ type: "app.runtime.close-failed" });
+					throw e;
 				} finally {
+					// Last, so the events of the closes above still flush.
+					await diagnostics.close().catch(() => {});
 					// A later dev reload need not wait on this close again.
 					const state = host[devRuntime];
 					if (state?.close === close) state.close = undefined;
@@ -277,9 +294,14 @@ async function openOwner(dev: boolean) {
 			providers,
 			hasOwner: installation.hasOwner,
 			installationId: installation.id,
+			diagnostics,
 		};
 	} catch (e) {
-		await installation.close();
+		try {
+			await installation.close();
+		} finally {
+			await diagnostics.close().catch(() => {});
+		}
 		throw e;
 	}
 }

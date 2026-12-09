@@ -9,6 +9,8 @@ declare global {
 			session: OwnerSession | null;
 			/** The session's owner username. */
 			owner: string | null;
+			/** A random UUID the server hook gives each inbound request, for diagnostics. */
+			requestId: string;
 		}
 		interface Error {
 			message: string;
