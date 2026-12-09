@@ -1,7 +1,7 @@
 // The key-level holds of a G7 text-to-video key: no documented frame, no Save bound or one Siluet
-// cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker read this one resolver, so
-// they cannot disagree on which reason a person reads first. A held cell on a key that offers
-// other cells is a cell item, not a hold.
+// cannot read, or an example output Gallery cannot save. Coverage, the queue rows and the picker
+// read this one resolver, so they cannot disagree on which reason a person reads first. A held
+// cell on a key that offers other cells is a cell item, not a hold.
 import { seedanceFrameCell } from "../../src/lib/server/providers/poyo/seedance-frame-qualification";
 import { optionClass, videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";

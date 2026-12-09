@@ -315,7 +315,7 @@ G9 re-read the ToAPIs model list and public catalog anonymously on 2026-11-28. B
 
 ## Re-pin to `31c3c39`
 
-On 2026-12-09 `catalog:drift` reported 52 findings against `ec73207`, and every Poyo.ai source was re-read anonymously that day. The re-pin moved both projections and the ledger to [`31c3c39`](https://github.com/PoyoAPI/poyo-devtools/blob/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json) (2026-12-09, sha256 `b3b8dbe…`), the upstream head. The catalog grew from 266 to 275 entries and its in-scope entries from 173 to 176. The docs index (`d9f2929…`) lists 173 specs; the OpenAPI projection is dated 2026-12-09 and holds 107 schemas for 171 IDs (253 KB).
+On 2026-12-09 `catalog:drift` reported 52 findings against `ec73207`: 49 on Poyo.ai sources, two on ToAPIs pages and one on the Runway API reference. Every Poyo.ai source was re-read anonymously that day. The re-pin moved both projections and the ledger to [`31c3c39`](https://github.com/PoyoAPI/poyo-devtools/blob/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json) (2026-12-09, sha256 `b3b8dbe…`), the upstream head. The catalog grew from 266 to 275 entries and its in-scope entries from 173 to 176. The docs index (`d9f2929…`) lists 173 specs; the OpenAPI projection is dated 2026-12-09 and holds 107 schemas for 171 IDs (253 KB).
 
 - Added in scope (4), each closed-absent and Review-only:
   - `happywan`, `happywan-prime`: text-to-video (G7), first frame, first and last frames (G8) and reference-to-video (G8b), held because its 2–45 s duration is an `anyOf` Siluet does not read and its `output_format` (MP4 or MOV) is a video class not yet qualified, the three image modes also on no documented frame size; and last frame, edit and extension (P3).
