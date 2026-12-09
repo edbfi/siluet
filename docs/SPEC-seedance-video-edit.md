@@ -14,7 +14,7 @@ Key `(toapis, seedance-2-5, POST /v1/videos/generations, video-edit)`, profile `
 
 Queue sends one Bearer-authenticated JSON POST to `https://toapis.com/v1/videos/generations` with `model: "seedance-2-5"`, the trimmed prompt (1–4,000 UTF-8 bytes), `video_operation: "edit"`, `duration: -1` and `aspect_ratio: "adaptive"` (both required for edits), `resolution` 480p or 720p (default 720p), boolean `generate_audio` (default on), `output_format: "mp4"`, `return_last_frame: false`, top-level `disable_nsfw: false`, the reserved `client_business_id` and `video_with_roles: [{url, role: "reference_video"}]`.
 
-An edit draft carries exactly prompt, resolution, generate_audio and one source slot. Studio shows "Edit length and framing follow the source clip." Siluet sends no `image_with_roles`, other media, web search, draft/final or 1080p; other operations' bytes are unchanged. Each Queue makes zero uploads, zero retries and one potentially billable POST.
+An edit draft carries exactly prompt, resolution, generate_audio and one source slot. Studio shows "Edit length and framing follow the source clip." Siluet sends no `image_with_roles`, other media, web search, draft/final or 1080p; other operations' bytes are unchanged. Each Queue with a public source makes zero uploads, zero retries and one potentially billable POST; a local source adds one upload of up to 6 sent attempts, and the edit POST is still sent once ([Uploads 2 M1b](SPEC-uploads-2.md#f-slices-and-acceptance)).
 
 ## Source URL
 
@@ -47,7 +47,7 @@ Submission, authorization, throttling and recovery follow [First saved video](SP
 
 **Save limit.** 15 s, basis `provider` ([per-mode Save limits](SPEC-video-save-limits.md)). ToAPIs says "Editing accepts only `-1`, and the output length matches the input video" and its `video_with_roles` field allows 2–15 seconds per clip. The model guide says editing reaches 30 seconds and upstream BytePlus says "The input video to be edited must be [4, 30] seconds long." Those wider sources remain disclosed as an unresolved conflict. Queue stores 15 with a new job. Siluet never fetches or measures a public source URL. A future local-file path uses the 4–15-second measured intersection.
 
-A submit HTTP 400 is confirmed only with a consistent envelope and no task attributes. For `invalid_private_assets`, Jobs shows: "ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials." `invalid_request` and `unsupported_value` are validation and `content_policy_violation` is filtering. A task-type mismatch has no documented code; undocumented codes stay uncertain. The read-only business-ID lookup with the original credential revision attaches a task only when envelope, business ID, model and task ID match; otherwise Jobs shows **May have been submitted**, with zero further POSTs.
+A submit HTTP 400 is confirmed only with a consistent envelope and no task attributes. For `invalid_private_assets`, Jobs shows: "ToAPIs refused the source clip before creating a task. Check that the URL is publicly reachable, points to a readable MP4 or MOV video that is 2–15 seconds and within the official 50 MB per-file limit (100 MiB platform preparation ceiling), and has no credentials." A local source shows the [Uploads 2](SPEC-uploads-2.md) wording instead, without the URL advice. `invalid_request` and `unsupported_value` are validation and `content_policy_violation` is filtering. A task-type mismatch has no documented code; undocumented codes stay uncertain. The read-only business-ID lookup with the original credential revision attaches a task only when envelope, business ID, model and task ID match; otherwise Jobs shows **May have been submitted**, with zero further POSTs.
 
 A verified failed task with `error.reason: "reference_media_unreadable"` shows "The provider could not read the source clip." Any other edit failure shows the generic message and "Check the source clip against the limits shown at Review." Raw messages and codes are discarded, nothing more is stored and reported billing is kept.
 
@@ -60,7 +60,7 @@ Completion saves automatically (D9) under the full [First saved video Save contr
 
 ## Poyo.ai and out of scope
 
-Poyo.ai Seedance 2.5 edit stays unavailable under D4 until slice G. Also out of scope: local clips (R5b), more than one source, extension, references or audio with a source, draft/final, 1080p, MOV output and returned last frames.
+Poyo.ai Seedance 2.5 edit stays unavailable under D4 until slice G. Also out of scope here: local clips, specified in [Uploads 2 M1b](SPEC-uploads-2.md#f-slices-and-acceptance), more than one source, extension, references or audio with a source, draft/final, 1080p, MOV output and returned last frames.
 
 ## Acceptance
 

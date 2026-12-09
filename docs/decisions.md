@@ -44,7 +44,7 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 - **Where it shows.** An always-visible studio activity strip, plus per-file progress on Jobs.
 - **Waiting in line.** A second job waits for its provider's upload slot ("Waiting for the upload slot") instead of "Upload busy · nothing sent".
 - **Robustness.** Siluet respects each provider's limits and pushes timeouts as far as the evidence allows, since ToAPIs uploads can be very slow. It retries a failed upload up to five times without hammering the provider, and records each failure so it can be reported to the provider's support. The submission is still sent once.
-- **More scope.** A [log view](SPEC-diagnostics.md) and local video (Uploads 2) are specified separately, and each goes through council.
+- **More scope.** A [log view](SPEC-diagnostics.md) and [local video](SPEC-uploads-2.md) (Uploads 2) are specified separately, and each goes through council.
 
 **Council answers, round 1 (2026-12-08, unanimous).** The owner's open questions went to the council, which answered them as follows.
 
@@ -71,7 +71,7 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 
 - **No charge observed.** Poyo.ai stayed at 3,526 credits. ToAPIs stayed at 9,816.48 remaining and 193.52 used, which matches the recorded spend. Poyo.ai reports whole credits only, so a charge under 1 credit per upload would not show.
 - **Repeats are separate files.** Both providers stored the repeated JPEG as a second file with its own ID.
-- **Receipts.** Both reported `audio/wav` for the WAV. Poyo.ai returned `expires_at` 72 hours out and served files from `storage.tempfile.dev`. ToAPIs returned no expiry and served files from `files.toapis.xyz`.
+- **Receipts.** Both reported `audio/wav` for the WAV and `video/mp4` for the MP4. Poyo.ai returned `expires_at` 72 hours out and served files from `storage.tempfile.dev`. ToAPIs returned no expiry and served files from `files.toapis.xyz`.
 - **Request IDs.** Every ToAPIs upload carried `x-request-id`. Poyo.ai carried `cf-ray` and no rate-limit headers.
 - **Evidence.** The raw record is kept privately on the owner's machine, outside Git, in `~/.local/share/siluet-evidence/uploads-2026-12-09/`. The ToAPIs balance needs a System Access Token, which Siluet never stores.
 
@@ -182,6 +182,10 @@ Agreed with the council on 2026-12-04 (client trim). D2's coverage grows the der
 The reader expands each row once, at module load, with today's values and property order, so consumers and the stored `image_job.contract` key bytes are unchanged. [`projection-tables.ts`](../src/lib/shared/media-catalog/projection-tables.ts) defines the format. New browser projections use it from their first commit.
 
 For the Poyo video composer, `poyo-video-queue.json` stores the field names once per cell table and each offered combination as values in field order. The browser calls `expandVideoComposerRows` to restore the cell objects before expanding the rows. This reduced the H3 widescreen build’s emitted JavaScript and CSS from 667,222 to 659,478 bytes under the existing 653 KiB budget. [Video composer encoder and reader](../src/lib/shared/media-catalog/video-cells-projection.ts)
+
+### Uploads 2 pulled forward
+
+**Owner decision, 2026-12-08.** Local WAV and MP4 inputs ([Uploads 2](SPEC-uploads-2.md)) move ahead in the roadmap: a local WAV on ToAPIs Seedance 2 Mini first, then a local MP4 source for the Seedance 2.5 edit. Each still pairs its cleaner and upload route with one reviewed Video Studio operation.
 
 ## D3 · Local persistence with embedded Turso and Drizzle
 
