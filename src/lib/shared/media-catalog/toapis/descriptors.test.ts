@@ -250,11 +250,39 @@ test("the 22 admitted pages type 32 IDs, each naming or linking the route and st
 			...page.fields.map((field) => field.quote),
 			...page.combinations.map((combination) => combination.quote),
 			...page.recorded.map((field) => field.quote),
+			...(page.sequential
+				? [
+						page.sequential.countAlone,
+						page.sequential.auto,
+						page.sequential.maxImages,
+						page.sequential.totalQuote,
+					]
+				: []),
 		];
 		for (const { line, quote } of quotes) {
 			expect(line).toBeGreaterThan(0);
 			expect(quote.trim()).toBe(quote);
 			expect(quote.length).toBeGreaterThan(0);
 		}
+	}
+});
+
+test("T3: Seedream 4.0, 4.5 and 5.0 type their sequential set; 5.0 Pro's is provider unsupported", () => {
+	const sequential = toapisAdmittedPages.filter((page) => page.sequential);
+	expect(sequential.flatMap((page) => page.models)).toEqual([
+		"doubao-seedream-4-0",
+		"doubao-seedream-4-5",
+		"doubao-seedream-5-0",
+	]);
+	for (const page of sequential) {
+		const set = page.sequential as NonNullable<typeof page.sequential>;
+		expect([set.max, set.references, set.total]).toEqual([15, 13, 15]);
+		expect(set.countAlone.quote).toContain("Passing `n > 1` alone does not automatically enable");
+		expect(set.auto.quote).toBe("- `auto`: Enable sequential mode, can generate multiple images");
+		expect(set.maxImages.quote).toContain("maximum number of images to generate, Range: 1-15");
+		expect(set.totalQuote.quote).toBe("- Total reference images + generated images must be ≤ 15");
+		// The page's `n` runs 1–15, and its edit takes 14, the total less one image.
+		expect(page.fields.find((field) => field.wire === "n")).toMatchObject({ min: 1, max: 15 });
+		expect(page.edit?.max).toBe(set.total - 1);
 	}
 });
