@@ -94,7 +94,7 @@ test("Review builds the pair's exact body, and refuses elements, other fields an
 test("a series prices two requested images with the operation rate and its matching basis only", () => {
 	const row = queueRowFor(klingSetKey);
 	if (!row?.rateKey) throw new Error("Missing series rate key.");
-	const at = Date.parse("2026-12-07T10:00:00Z");
+	const at = Date.parse("2026-12-10T10:00:00Z");
 	const rate = { kind: "per-image-by-resolution", resolutions: { "2K": "13" } } as const;
 	const poyo = {
 		provider: "poyo" as const,
@@ -156,7 +156,7 @@ test("a series prices two requested images with the operation rate and its match
 });
 
 type Studio = Awaited<ReturnType<typeof start>>;
-const epoch = Date.parse("2026-12-07T10:00:00Z");
+const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 let time: number;
 let feeds: PricingFeeds;

@@ -73,7 +73,7 @@ test("Review builds the exact body at one image and at both ends of a set, and r
 	).toBeNull();
 });
 
-const epoch = Date.parse("2026-12-07T10:00:00Z");
+const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 let time: number;
 let feeds: PricingFeeds;
