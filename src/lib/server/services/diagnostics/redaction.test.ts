@@ -238,6 +238,16 @@ describe("sentinels", () => {
 });
 
 describe("excerpts", () => {
+	test("a link directly after an emoji variation selector never reaches the excerpt", () => {
+		for (const link of ["studio:8080/private", "www.example.org", "localhost:8080/admin"]) {
+			const message = `upload failed ⚠️${link} retry`;
+			const stored = event(
+				upload({ response: { body: JSON.stringify({ success: false, message }) } }),
+			);
+			expect(stored.excerpt?.message).toBe("upload failed ⚠️[URL hidden] retry");
+		}
+	});
+
 	test("a ToAPIs refusal keeps its documented fields", () => {
 		const stored = event(
 			upload({

@@ -29,7 +29,13 @@ describe("urlSpans", () => {
 
 describe("a link after an emoji variation selector", () => {
 	test("is hidden, as before the combining-mark guard", () => {
-		for (const link of ["www.example.org", "localhost:8080/admin", "10.0.0.1/admin", "[::1]:80/x"])
+		for (const link of [
+			"www.example.org",
+			"localhost:8080/admin",
+			"10.0.0.1/admin",
+			"[::1]:80/x",
+			"studio:8080/private",
+		])
 			expect(hide(`see 😀\uFE0F${link} now`)).toBe("see 😀\uFE0F[URL hidden] now");
 	});
 
@@ -39,6 +45,9 @@ describe("a link after an emoji variation selector", () => {
 			`${"\uFE0F".repeat(40_000)}localhost:80/x`,
 			"\uFE0Fwww.".repeat(10_000),
 			"\u0301localhost/".repeat(8_000),
+			`${"\uFE0F".repeat(40_000)}studio:8080/x`,
+			`\uFE0F${"a".repeat(40_000)}:8080/x`,
+			"\u0301a".repeat(20_000),
 		])
 			expect(fastestRun(() => hide(text))).toBeLessThan(50);
 	});
