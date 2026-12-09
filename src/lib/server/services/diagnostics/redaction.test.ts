@@ -683,6 +683,49 @@ describe("control characters and percent-encoding", () => {
 	});
 });
 
+describe("characters outside the Basic Multilingual Plane", () => {
+	// Each is two UTF-16 code units; a run of them shifts any offset counted by code point.
+	const prefixes = ["😀", "𠮷", "😀".repeat(8), "𠮷".repeat(6)];
+	const name = "Portrait of Nora Vale standing beside the old harbor crane at sunset";
+	const cases: { secret: string; marker: RegExp; sensitive?: Sensitive }[] = [
+		{ secret: key, marker: /keymarker/iu, sensitive: { credential: key } },
+		{ secret: "sk-TOKMARKER0123456789AB", marker: /tokmarker/iu },
+		{ secret: "emailmarker@example.test", marker: /emailmarker/iu },
+		{ secret: "files.hosted.test", marker: /files\.hosted/iu, sensitive: { urls: [hosted] } },
+		{ secret: signed, marker: /sigmarker|cdn\.private/iu, sensitive: { urls: [signed] } },
+		{ secret: `sig=${signature}`, marker: /sigmarker/iu, sensitive: { urls: [signed] } },
+		{ secret: prompt, marker: /promptmarker|nora/iu, sensitive: { texts: [prompt] } },
+		{ secret: "Nora Vale", marker: /nora/iu, sensitive: { texts: [name] } },
+		{ secret: "sk-%00NULKEYMARKER12345678", marker: /nulkeymarker/iu },
+	];
+
+	test("an astral character before a secret never shifts its span off the secret", () => {
+		const leaked: string[] = [];
+		for (const { secret, marker, sensitive: values } of cases) {
+			const held = secrets(values);
+			for (const prefix of prefixes)
+				for (const text of [
+					`${prefix} ${secret}`,
+					`${prefix} ${secret} ok`,
+					`${prefix} failed: ${encodeURIComponent(secret)}`,
+					encodeURIComponent(`${prefix} ${secret}`),
+				]) {
+					const result = redactText(text, held, { excerpts: true });
+					if (result.withheld || marker.test(result.text)) leaked.push(text);
+				}
+		}
+		expect(leaked).toEqual([]);
+	});
+
+	test("the astral characters themselves survive intact", () => {
+		expect(redactText("😀 mail alice@example.test 𠮷", secrets(), { excerpts: true })).toEqual({
+			text: "😀 mail [email hidden] 𠮷",
+			withheld: false,
+			cut: false,
+		});
+	});
+});
+
 describe("excerpt paths", () => {
 	test("a literal key holding a dot or a star never matches a nested path", () => {
 		const stored = event(

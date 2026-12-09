@@ -460,10 +460,11 @@ function percentDecoded(source: Projection): Projection {
  * as words.
  */
 function projections(text: string): Projection[] {
+	// One entry per UTF-16 code unit, as every offset here counts them.
 	const identity: Projection = {
 		text,
-		from: Array.from(text, (_, i) => i),
-		to: Array.from(text, (_, i) => i + 1),
+		from: Array.from({ length: text.length }, (_, i) => i),
+		to: Array.from({ length: text.length }, (_, i) => i + 1),
 	};
 	const stages = [without(identity, strippable)];
 	if (text.includes("%")) {

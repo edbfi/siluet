@@ -557,4 +557,53 @@ describe("sentinels on the raw database bytes", () => {
 		await diagnostics.close();
 		for (const marker of markers) expect(lines.join("\n")).not.toContain(marker);
 	});
+
+	test("no marker after an astral character reaches diagnostics.db or its WAL", async () => {
+		const diagnostics = await start();
+		const sensitive = {
+			credential: key,
+			texts: [prompt, "Ilse NAMEMARKER"],
+			urls: [hosted],
+		};
+		const secrets = [
+			key,
+			"sk-TOKMARKER0123456789AB",
+			"EMAILMARKER@example.test",
+			"files.hosted.test",
+			hosted,
+			"sig=SIGMARKER123456",
+			prompt,
+			"Ilse NAMEMARKER",
+			"sk-%00NULKEYMARKER12345678",
+		];
+		const astral = ["KEYMARKER", "TOKMARKER", "EMAILMARKER", "files.hosted.test", "HOSTPATHMARKER"];
+		astral.push("SIGMARKER", "PROMPTMARKER", "NAMEMARKER", "NULKEYMARKER");
+		let recorded = 0;
+		for (const prefix of ["😀", "𠮷", "😀".repeat(8)])
+			for (const secret of secrets)
+				for (const text of [
+					`${prefix} ${secret}`,
+					`${prefix} ${secret} ok`,
+					`${prefix} failed: ${encodeURIComponent(secret)}`,
+					encodeURIComponent(`${prefix} ${secret}`),
+				]) {
+					diagnostics.record(
+						failed({
+							sensitive,
+							response: {
+								body: JSON.stringify({ msg: text, message: text, error: { message: text } }),
+							},
+						}),
+					);
+					// A flush writes at most one insert batch.
+					if (++recorded % 32 === 0) await diagnostics.flush();
+				}
+		for (let i = 0; i < 4; i++) await diagnostics.flush();
+		expect((await types(diagnostics)).filter((type) => type === "upload.failed")).toHaveLength(
+			recorded,
+		);
+		const flushed = raw();
+		expect(astral.filter((marker) => flushed.includes(marker))).toEqual([]);
+		await diagnostics.close();
+	});
 });
