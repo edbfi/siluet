@@ -180,6 +180,25 @@ describe("retention", () => {
 		expect(await types(diagnostics)).toEqual(["upload.attempt.failed"]);
 		await diagnostics.close();
 	});
+
+	test("a failed age prune is retried after the pause, not an hour later", async () => {
+		const fault = measuring();
+		const diagnostics = await start({ wrap: fault.wrap });
+		diagnostics.record(started());
+		await diagnostics.flush();
+		clock.t += storeLimits.retentionMs + 1;
+		let failures = 1;
+		fault.state.fault = (step) =>
+			step === "prune" && failures-- > 0 ? "database is locked" : null;
+		await diagnostics.flush();
+		expect(diagnostics.state()).toBe("paused");
+		expect(await types(diagnostics)).toEqual(["upload.started"]);
+		clock.t += recorderLimits.pauseMs;
+		await diagnostics.flush();
+		expect(diagnostics.state()).toBe("available");
+		expect(await types(diagnostics)).toEqual([]);
+		await diagnostics.close();
+	});
 });
 
 describe("queue and rate", () => {

@@ -213,9 +213,10 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		}
 		if (epoch !== started) return;
 		if (now >= nextAgePrune) {
-			nextAgePrune = now + recorderLimits.agePruneMs;
-			// Events older than 30 days go at startup and hourly, in the same batches.
+			// Events older than 30 days go at startup and hourly, in the same batches. A prune
+			// that fails is retried at the next flush after the pause.
 			if (!(await pruneWhile(ops, async () => true, now - storeLimits.retentionMs))) return;
+			nextAgePrune = now + recorderLimits.agePruneMs;
 		}
 		if (epoch !== started) return;
 		// With nothing else to write, a flush can still record what was dropped.
