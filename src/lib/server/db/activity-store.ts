@@ -6,64 +6,87 @@ import type { Installation } from "./installation";
 import { cycleOpenSql } from "./status-cycle";
 
 /**
- * Work still running for an `image_job` row: its submission, automatic status reads as the
- * status reader selects them, or a claimed save. A paused, resting or manual job is not active.
+ * Jobs that may be active, as the `image_job_activity` index holds them: a submission, a tracked
+ * job, or a completed job whose Save is pending, claimed or in backoff. The index keeps the poll
+ * off the finished history.
  */
-const active = (now: number) => sql`(image_job.state='submitting'
-	OR (image_job.state IN ('waiting','running') AND ${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)})
-	OR (image_job.state='completed' AND image_job.save_attempt IS NOT NULL))`;
-/** When a job left active work: a save's own time, else its last state change. */
-const endedAt = sql.raw(
-	"CASE WHEN g.state='saved' THEN g.saved_at ELSE COALESCE(image_job.updated_at, image_job.created_at) END",
-);
+const candidate = sql.raw(`(image_job.state IN ('submitting','waiting','running')
+	OR (image_job.state='completed' AND image_job.save_hold IS NULL
+		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))`);
+/** Of the candidates, a paused, resting or manual tracked job is not active. */
+const active = (now: number) => sql`${candidate} AND (image_job.state NOT IN ('waiting','running')
+	OR (${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}))`;
+/**
+ * A job that ended its active work: refused or lost, or completed with Save settled. A Gallery
+ * removal is no ending; another hold is Save's failure.
+ */
+const ended = sql.raw(`(image_job.state IN ('failed','rejected','unknown')
+	OR (image_job.state='completed' AND image_job.save_due IS NULL AND image_job.save_attempt IS NULL
+		AND (image_job.save_hold IS NULL OR image_job.save_hold<>'removed')))`);
 
-type ActivityRow = {
-	part: "active" | "recent";
+type Job = {
 	id: string;
 	provider: ProviderId;
 	model: string;
 	operation: string | null;
 	state: JobState;
-	/** The file phase of an active row; how a recent row ended. */
-	phase: FilePhase | "saved" | "completed" | "failed" | null;
 	video: 0 | 1;
+	/** When the job entered its current phase. */
 	time: number;
-	files: number;
-	/** File slots of an active row not yet uploaded. */
-	unsent: number;
-	total: number;
 };
+type ActiveRow = Job & { phase: FilePhase | null };
+type SlotCount = {
+	job_id: string;
+	files: number;
+	/** File slots not yet uploaded. */
+	unsent: number;
+};
+type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: number };
 
 /**
  * One read for `/activity`: the oldest `limit` active jobs with the total active count, and the
- * `limit` latest endings in the `windowMs` before `now`. A save hold, including a Gallery removal,
- * records no time of its own, so it is not an ending here. It selects no prompt, link, key or
- * provider text, and writes nothing.
+ * `limit` latest endings in the `windowMs` before `now`. Each part reads its own index, and file
+ * slots are counted only for the jobs returned. It selects no prompt, link, key or provider text,
+ * and writes nothing.
  */
 export function activityRows({ use }: Installation, now: number, windowMs: number, limit: number) {
-	return use((db) =>
-		db.all<ActivityRow>(sql`SELECT * FROM (
-				SELECT 'active' AS part, image_job.id, image_job.provider, image_job.model,
-					image_job.operation, image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
-					COALESCE(image_job.updated_at, image_job.created_at) AS time,
-					(SELECT COUNT(*) FROM file_slot s WHERE s.job_id=image_job.id) AS files,
-					(SELECT COUNT(*) FROM file_slot s WHERE s.job_id=image_job.id
-						AND s.outcome IN ('unsent','uploading')) AS unsent,
-					(SELECT COUNT(*) FROM image_job WHERE ${active(now)}) AS total
-				FROM image_job WHERE ${active(now)}
-				ORDER BY image_job.created_at, image_job.id LIMIT ${limit})
-			UNION ALL
-			SELECT * FROM (
-				SELECT 'recent' AS part, image_job.id, image_job.provider, image_job.model,
-					image_job.operation, image_job.state,
-					CASE WHEN g.state='saved' THEN 'saved' WHEN image_job.state='completed' THEN 'completed'
-						ELSE 'failed' END AS phase,
-					0 AS video, ${endedAt} AS time, 0 AS files, 0 AS unsent, 0 AS total
-				FROM image_job LEFT JOIN gallery_image g ON g.job_id=image_job.id
-				WHERE (image_job.state IN ('failed','rejected','unknown')
-						OR (image_job.state='completed' AND image_job.save_attempt IS NULL
-							AND image_job.save_hold IS NULL))
-					AND ${endedAt}>${now - windowMs}
-				ORDER BY time DESC, image_job.id LIMIT ${limit})`),
-	);
+	return use(async (db) => {
+		// The planner keeps the partial index only when told to, for the count as for the list.
+		const items = await db.all<ActiveRow>(sql`SELECT image_job.id, image_job.provider,
+				image_job.model, image_job.operation, image_job.state, image_job.file_phase AS phase,
+				${videoJobSql} AS video, COALESCE(image_job.phase_changed_at, image_job.created_at) AS time
+			FROM image_job INDEXED BY image_job_activity WHERE ${active(now)}
+			ORDER BY image_job.created_at, image_job.id LIMIT ${limit}`);
+		const total =
+			items.length < limit
+				? items.length
+				: ((
+						await db.get<{ total: number }>(
+							sql`SELECT COUNT(*) AS total FROM image_job INDEXED BY image_job_activity WHERE ${active(now)}`,
+						)
+					)?.total ?? items.length);
+		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);
+		const slots = files.length
+			? await db.all<SlotCount>(sql`SELECT job_id, COUNT(*) AS files,
+					TOTAL(outcome IN ('unsent','uploading')) AS unsent
+				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
+			: [];
+		const recent = await db.all<RecentRow>(sql`SELECT image_job.id,
+				CASE WHEN image_job.state<>'completed' OR image_job.save_hold IS NOT NULL THEN 'failed'
+					WHEN (SELECT g.state FROM gallery_image g WHERE g.job_id=image_job.id)='saved' THEN 'saved'
+					ELSE 'completed' END AS phase,
+				image_job.phase_changed_at AS time
+			FROM image_job WHERE image_job.phase_changed_at>${now - windowMs} AND ${ended}
+			ORDER BY image_job.phase_changed_at DESC, image_job.id LIMIT ${limit}`);
+		const counts = new Map(slots.map((slot) => [slot.job_id, slot]));
+		return {
+			items: items.map((item) => ({
+				...item,
+				files: counts.get(item.id)?.files ?? 0,
+				unsent: counts.get(item.id)?.unsent ?? 0,
+			})),
+			total,
+			recent,
+		};
+	});
 }

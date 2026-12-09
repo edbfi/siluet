@@ -2,8 +2,16 @@ import { afterEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
-import { claimFileSlots } from "../../db/file-attempt";
+import {
+	claimFileSlots,
+	fileAttemptStore,
+	startFileUpload,
+	undoFileUpload,
+} from "../../db/file-attempt";
+import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
+import { providerStore } from "../../db/provider-store";
+import { saveIntentStore } from "../../db/save-intent";
 import { createUploadProgress } from "../file-edit/upload-progress";
 import { createActivity } from "./activity";
 
@@ -34,7 +42,8 @@ type Row = {
 	operation?: string | null;
 	state: string;
 	created?: number;
-	updated?: number | null;
+	/** When the job's phase last changed; null leaves it unset. */
+	changed?: number | null;
 	phase?: string | null;
 	slots?: number[];
 	video?: boolean;
@@ -48,11 +57,11 @@ async function seed(db: Installation, rows: Row[]) {
 		c.transaction(async (tx) => {
 			for (const row of rows) {
 				const provider = row.provider ?? "poyo";
-				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,updated_at,
+				await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,operation,created_at,phase_changed_at,
 					poll_deadline,submission_recorded_at,pause_reason,file_owner,file_phase,task_id,read_token,rejection,video_terms,contract,save_attempt,save_hold,save_due)
 					VALUES(${row.id},${`{"prompt":"${markers.prompt}","name":"${markers.filename}"}`},${provider},1,
 					${`{"url":"${markers.url}"}`},${row.state},${row.model ?? "seedream-5.5"},${row.operation ?? null},
-					${row.created ?? now - 1000},${row.updated === undefined ? now - 500 : row.updated},${(row.created ?? now - 1000) + 120000},${row.created ?? now - 1000},${row.pause ?? null},
+					${row.created ?? now - 1000},${row.changed === undefined ? now - 500 : row.changed},${(row.created ?? now - 1000) + 120000},${row.created ?? now - 1000},${row.pause ?? null},
 					${row.phase ? "runtime" : null},${row.phase ?? null},${markers.upload},${markers.key},${markers.url},
 					${row.video ? `{"prompt":"${markers.prompt}"}` : null},${`{"file":"${markers.filename}","key":"${markers.key}"}`},
 					${row.saveAttempt ? markers.key : null},${row.saveHold ?? null},${row.saveAttempt ? now : null})`);
@@ -80,10 +89,10 @@ test("active work comes from the jobs and the progress map, with only the listed
 			phase: "uploading",
 			slots: [1, 3],
 			created: now - 8000,
-			updated: now - 100,
+			changed: now - 100,
 		},
 		{ id: "editing", state: "submitting", phase: "editing", slots: [1], created: now - 7000 },
-		{ id: "plain", state: "submitting", created: now - 6000, updated: null },
+		{ id: "plain", state: "submitting", created: now - 6000, changed: null },
 		{ id: "tracked", state: "running", model: "unlisted-model", created: now - 5000 },
 		{
 			id: "clip",
@@ -205,7 +214,7 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 		...Array.from({ length: 22 }, (_, i) => ({
 			id: `r${String(i).padStart(2, "0")}`,
 			state: "failed",
-			updated: now - 1000 - i,
+			changed: now - 1000 - i,
 		})),
 	]);
 	const read = await createActivity(db, createUploadProgress(), () => now).read();
@@ -217,20 +226,20 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 	expect(read.recent[0]).toEqual({ job: "r00", phase: "failed", time: now - 1000 });
 });
 
-test("recent endings name how each job left active work", async () => {
+test("recent endings name how each job left active work, at its phase change", async () => {
 	const db = await installation();
 	await seed(db, [
-		{ id: "saved", state: "completed", updated: now - 700_000 },
-		// A save hold, including a Gallery removal, has no time of its own: no ending to announce.
-		{ id: "held", state: "completed", saveHold: "failed", updated: now - 2000 },
-		{ id: "removed", state: "completed", saveHold: "removed", updated: now - 2500 },
-		{ id: "unsaved", state: "completed", updated: now - 3000 },
-		{ id: "refused", state: "rejected", updated: now - 4000 },
-		{ id: "lost", state: "unknown", updated: now - 5000 },
-		{ id: "stopped", state: "rejected", phase: "unsent", slots: [1], updated: now - 6000 },
-		{ id: "old", state: "failed", updated: now - 600_001 },
+		// Save published at its phase change; the job completed long before.
+		{ id: "saved", state: "completed", created: now - 900_000, changed: now - 1000 },
+		// Save's failure is an ending; a Gallery removal is not.
+		{ id: "held", state: "completed", saveHold: "failed", changed: now - 2000 },
+		{ id: "removed", state: "completed", saveHold: "removed", changed: now - 2500 },
+		{ id: "unsaved", state: "completed", changed: now - 3000 },
+		{ id: "refused", state: "rejected", changed: now - 4000 },
+		{ id: "lost", state: "unknown", changed: now - 5000 },
+		{ id: "stopped", state: "rejected", phase: "unsent", slots: [1], changed: now - 6000 },
+		{ id: "old", state: "failed", changed: now - 600_001 },
 	]);
-	// A save records its own time, later than the job's last state change.
 	await db.use((c) =>
 		c.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
 			VALUES('saved','saved','image/png',1,1,1,${"0".repeat(64)},${now - 1000})`),
@@ -239,11 +248,38 @@ test("recent endings name how each job left active work", async () => {
 	expect(read.items).toEqual([]);
 	expect(read.recent).toEqual([
 		{ job: "saved", phase: "saved", time: now - 1000 },
+		{ job: "held", phase: "failed", time: now - 2000 },
 		{ job: "unsaved", phase: "completed", time: now - 3000 },
 		{ job: "refused", phase: "failed", time: now - 4000 },
 		{ job: "lost", phase: "failed", time: now - 5000 },
 		{ job: "stopped", phase: "failed", time: now - 6000 },
 	]);
+});
+
+test("a completed job is saving while its Save is due, claimed or in backoff, and fails when Save does", async () => {
+	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	await seed(db, [{ id: "job", state: "completed", created: now - 60_000, changed: now - 30_000 }]);
+	const saves = saveIntentStore(db);
+	const activity = createActivity(db, createUploadProgress(), () => now);
+	const saving = { items: [{ job: "job", phase: "saving", since: now - 30_000 }], recent: [] };
+	// Due with no claim yet.
+	await db.use((c) => c.run(sql`UPDATE image_job SET save_due=${now - 30_000} WHERE id='job'`));
+	expect(await activity.read()).toMatchObject(saving);
+	// Claimed, then deferred to its backoff after a failed try.
+	expect(await saves.claim("job", "first", now - 20_000)).toBeTruthy();
+	expect(await activity.read()).toMatchObject(saving);
+	expect(await saves.defer("job", "first", now + 30_000, 1)).toBe("done");
+	expect(await activity.read()).toMatchObject(saving);
+	// The last try fails: Save's hold is the ending, at the time it was recorded.
+	await db.use((c) => c.run(sql`UPDATE image_job SET save_due=${now - 10_000} WHERE id='job'`));
+	expect(await saves.claim("job", "last", now - 10_000)).toBeTruthy();
+	expect(await saves.hold("job", "last", "failed", now - 5000, 3)).toBe("done");
+	expect(await activity.read()).toEqual({
+		items: [],
+		overflow: 0,
+		recent: [{ job: "job", phase: "failed", time: now - 5000 }],
+	});
 });
 
 test("a file job uploads until no file is left, and paused or resting tracking is not active", async () => {
@@ -275,4 +311,72 @@ test("a file job uploads until no file is left, and paused or resting tracking i
 	);
 	expect((await activity.read()).items).toMatchObject([{ job: "between", phase: "submitting" }]);
 	expect((await activity.read()).overflow).toBe(0);
+});
+
+test("since and recent times come from phase changes, not from status reads", async () => {
+	const db = await installation();
+	await seed(db, [
+		{ id: "tracked", state: "running", created: now - 90_000, changed: now - 60_000 },
+		{ id: "old", state: "failed", created: now - 900_000, changed: now - 700_000 },
+		{ id: "ending", state: "running", created: now - 80_000, changed: now - 50_000 },
+	]);
+	const jobs = imageJobStore(db);
+	const read = async (id: string, state: "running" | "failed") => {
+		const job = await jobs.get(id);
+		if (!job) throw new Error(id);
+		await jobs.recordStatus(job, markers.key, now - 10, {
+			state,
+			completedObservation: false,
+			transientFailure: null,
+			retry: null,
+			queryAfter: 0,
+			nextReadAt: now + 5000,
+			failures: 0,
+			note: null,
+			failureReason: null,
+			billing: null,
+			expiresAt: null,
+			saveHold: null,
+		});
+		await db.use((c) => c.run(sql`UPDATE image_job SET read_token=${markers.key} WHERE id=${id}`));
+	};
+	// A read that finds the same state changes no phase; a Refresh of an old failure stays old.
+	await read("tracked", "running");
+	await read("old", "failed");
+	await read("ending", "failed");
+	const activity = await createActivity(db, createUploadProgress(), () => now).read();
+	expect(activity.items).toMatchObject([
+		{ job: "tracked", phase: "tracking", since: now - 60_000 },
+	]);
+	expect(activity.recent).toEqual([{ job: "ending", phase: "failed", time: now - 10 }]);
+});
+
+test("an upload's phase starts at its first file and submission at its last receipt", async () => {
+	const db = await installation();
+	await seed(db, [
+		{
+			id: "job",
+			state: "submitting",
+			phase: "claimed",
+			slots: [1, 2],
+			created: now - 9000,
+			changed: null,
+		},
+	]);
+	const start = (position: number, time: number) =>
+		db.use((c) => c.transaction((tx) => startFileUpload(tx, "job", "runtime", position, time)));
+	const files = fileAttemptStore(db, "runtime");
+	const activity = createActivity(db, createUploadProgress(), () => now);
+	const since = async () => (await activity.read()).items[0];
+	expect(await since()).toMatchObject({ phase: "queued", since: now - 9000 });
+	// A send that never left undoes its start.
+	expect(await start(1, now - 8000)).toBe(true);
+	await db.use((c) => c.transaction((tx) => undoFileUpload(tx, "job", "runtime", 1, now - 8000)));
+	expect(await since()).toMatchObject({ phase: "queued", since: now - 9000 });
+	expect(await start(1, now - 7000)).toBe(true);
+	expect(await files.stored("job", 1, now - 6000)).toBe(true);
+	expect(await start(2, now - 5000)).toBe(true);
+	expect(await since()).toMatchObject({ phase: "uploading", since: now - 7000 });
+	expect(await files.stored("job", 2, now - 4000)).toBe(true);
+	expect(await since()).toMatchObject({ phase: "submitting", since: now - 4000 });
 });

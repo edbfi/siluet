@@ -2,7 +2,6 @@ import {
 	type Activity,
 	type ActivityItem,
 	activityLimit,
-	type RecentPhase,
 	recentWindowMs,
 	type UploadPhase,
 } from "../../../shared/activity/activity";
@@ -43,15 +42,7 @@ export function createActivity(
 	return {
 		async read(): Promise<Activity> {
 			const rows = await activityRows(db, now(), recentWindowMs, activityLimit);
-			const items: ActivityItem[] = [];
-			const recent: Activity["recent"] = [];
-			let total = 0;
-			for (const row of rows) {
-				if (row.part === "recent") {
-					recent.push({ job: row.id, phase: row.phase as RecentPhase, time: row.time });
-					continue;
-				}
-				total = row.total;
+			const items: ActivityItem[] = rows.items.map((row) => {
 				const base = {
 					job: row.id,
 					provider: row.provider,
@@ -60,21 +51,9 @@ export function createActivity(
 					since: row.time,
 				} as const;
 				const upload =
-					row.state === "submitting" && row.phase
-						? uploadPhase(row.phase as FilePhase, row.unsent)
-						: undefined;
-				if (upload) {
-					// Between files the last entry still shows its receipt pending: only an upload in flight reads it.
-					const file = row.phase === "uploading" ? progress.read(row.id) : undefined;
-					items.push({
-						...base,
-						phase: upload,
-						files: row.files,
-						ahead: null,
-						...(file ?? idle),
-					});
-				} else
-					items.push({
+					row.state === "submitting" && row.phase ? uploadPhase(row.phase, row.unsent) : undefined;
+				if (!upload)
+					return {
 						...base,
 						phase:
 							row.state === "submitting"
@@ -82,8 +61,19 @@ export function createActivity(
 								: row.state === "completed"
 									? "saving"
 									: "tracking",
-					});
-			}
+					};
+				// Only the file in flight reads the map, and only its own entry.
+				const file = row.phase === "uploading" ? progress.read(row.id) : undefined;
+				return {
+					...base,
+					phase: upload,
+					files: row.files,
+					ahead: null,
+					...(file ?? idle),
+				};
+			});
+			const recent = rows.recent.map(({ id, phase, time }) => ({ job: id, phase, time }));
+			const total = rows.total;
 			return { items, overflow: Math.max(0, total - items.length), recent };
 		},
 	};
