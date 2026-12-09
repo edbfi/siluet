@@ -251,6 +251,36 @@ describe("excerpts", () => {
 		expect(stored.truncated).toBeUndefined();
 	});
 
+	test("a ToAPIs audio or video upload keeps its HTTP metadata, refusal and MIME type", () => {
+		for (const [endpoint, mime] of [
+			["https://toapis.com/v1/uploads/audios", "audio/wav"],
+			["https://toapis.com/v1/uploads/videos", "video/mp4"],
+		]) {
+			const result = redact(
+				upload({
+					http: { method: "POST", endpoint, status: 400, ms: 120 },
+					detail: { position: 1, files: 1, mime },
+					response: {
+						body: JSON.stringify({
+							success: false,
+							message: `File too large for ${endpoint}`,
+							error: "file_too_large",
+						}),
+					},
+				}),
+			);
+			expect(result.rejected).toBe(0);
+			expect(result.event?.http).toEqual({ method: "POST", endpoint, status: 400, ms: 120 });
+			expect(result.event?.detail.mime).toBe(mime);
+			expect(result.event?.excerpt).toEqual({
+				success: false,
+				message: `File too large for ${endpoint}`,
+				error: "file_too_large",
+			});
+			expect(result.event?.providerCode).toBe("file_too_large");
+		}
+	});
+
 	test("a Poyo.ai upload 429 keeps detail and the general envelope's error.type", () => {
 		const upload429 = event(
 			upload({

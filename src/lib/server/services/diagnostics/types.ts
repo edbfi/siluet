@@ -31,7 +31,7 @@ const seconds = (value: number) => `${(value / 1000).toFixed(1)} s`;
 
 // SPEC-diagnostics "Upload events"; SPEC-upload-activity §6 owns when they fire.
 const uploadDetail = {
-	mime: set("image/jpeg", "image/png", "image/webp"),
+	mime: set("image/jpeg", "image/png", "image/webp", "audio/wav", "video/mp4"),
 	phase: set("connect", "send", "receipt", "validate"),
 	outcome: set("stored", "unusable", "unknown", "rejected"),
 	reason: set(

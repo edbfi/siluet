@@ -36,8 +36,9 @@ const poyoTask: Allowlist = {
 	"error.message": "text",
 	"data.error_message": "text",
 };
-// https://docs.toapis.com/docs/en/api-reference/uploads/images (accessed 2026-12-08).
-// A string `error` that fails the code charset is text instead.
+// https://docs.toapis.com/docs/en/api-reference/uploads/images (accessed 2026-12-08); the
+// audios (`0c6b6743d330`) and videos (`1871ab28f956`) pages, accessed 2026-12-08, document
+// the same refusal envelope. A string `error` that fails the code charset is text instead.
 const toapisUpload: Allowlist = {
 	code: "code",
 	"error.code": "code",
@@ -67,6 +68,8 @@ export const endpoints: ReadonlyMap<string, Endpoint> = new Map([
 	[poyoVideoSubmitUrl, { provider: "poyo", excerpt: poyoTask }],
 	["https://api.poyo.ai/api/generate/status/{task_id}", { provider: "poyo", excerpt: poyoTask }],
 	[fileUploadRoutes.toapis, { provider: "toapis", excerpt: toapisUpload }],
+	["https://toapis.com/v1/uploads/audios", { provider: "toapis", excerpt: toapisUpload }],
+	["https://toapis.com/v1/uploads/videos", { provider: "toapis", excerpt: toapisUpload }],
 	["https://toapis.com/v1/images/generations", { provider: "toapis", excerpt: toapisTask }],
 	[
 		"https://toapis.com/v1/images/generations/{task_id}",
