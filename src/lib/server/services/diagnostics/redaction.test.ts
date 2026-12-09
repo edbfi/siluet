@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fastestRun } from "../../../../../tests/linear-time";
 import { placeholder } from "../../../shared/diagnostics/patterns";
 import { queuedVideoChoices } from "../../../shared/media-catalog/picker";
 import { releasedOperations } from "../../../shared/media-catalog/registry";
@@ -997,9 +998,7 @@ describe("JSON Unicode escapes", () => {
 	test("a long backslash run decodes in linear time", () => {
 		const held = secrets({});
 		for (const text of [`${"\\".repeat(48_000)}u12`, `\\u12 ${"\\".repeat(48_000)}`]) {
-			const start = performance.now();
-			redactText(text, held, { excerpts: false });
-			expect(performance.now() - start).toBeLessThan(50);
+			expect(fastestRun(() => redactText(text, held, { excerpts: false }))).toBeLessThan(50);
 		}
 	});
 
