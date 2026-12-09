@@ -437,15 +437,8 @@ const simpleEscapes = new Map([
 	["t", "\t"],
 ]);
 
-/**
- * Decode the JSON string escape at `at`, a surrogate pair as one character, or return null.
- * A backslash pair is one backslash, so it never starts an escape; a re-escaped `\\u00e9`
- * decodes over the two passes. A lone surrogate stays as written.
- */
-function jsonEscape(text: string, at: number) {
-	if (text[at] !== "\\") return null;
-	const simple = simpleEscapes.get(text[at + 1]);
-	if (simple !== undefined) return { value: simple, end: at + 2 };
+/** Decode the `\uXXXX` escape at `at`, a surrogate pair as one character, or return null. */
+function unicodeEscape(text: string, at: number) {
 	const unit = unitAt(text, at);
 	if (unit < 0 || (unit >= 0xdc00 && unit <= 0xdfff)) return null;
 	if (unit < 0xd800 || unit > 0xdbff) return { value: String.fromCharCode(unit), end: at + 6 };
@@ -455,13 +448,26 @@ function jsonEscape(text: string, at: number) {
 }
 
 /**
+ * Decode the JSON string escape at `at`, or return null. A backslash pair is one backslash,
+ * so it never starts an escape; a re-escaped `\\u00e9` decodes over the two passes. A lone
+ * surrogate stays as written.
+ */
+function jsonEscape(text: string, at: number) {
+	if (text[at] !== "\\") return null;
+	const simple = simpleEscapes.get(text[at + 1]);
+	return simple === undefined ? unicodeEscape(text, at) : { value: simple, end: at + 2 };
+}
+
+/**
  * Decode, left to right, each `%XX` sequence that forms one UTF-8 character and each JSON
  * string escape, mapped to its own sequence. Each step reads a fixed width, so a long
  * backslash run is consumed in pairs, once. A byte that starts or continues no valid
  * character stays as written, so one invalid byte never keeps the valid sequences around
- * it encoded.
+ * it encoded. A `literal` decoding reads only `\uXXXX` escapes and keeps every other
+ * backslash as written, so a known value's literal `\n` still matches beside an encoded
+ * character.
  */
-function decoded(source: Projection): Projection {
+function decoded(source: Projection, literal = false): Projection {
 	const out: Projection = { text: "", from: [], to: [] };
 	const push = (value: string, from: number, to: number) => {
 		out.text += value;
@@ -471,7 +477,7 @@ function decoded(source: Projection): Projection {
 		}
 	};
 	for (let i = 0; i < source.text.length; ) {
-		const unit = jsonEscape(source.text, i);
+		const unit = (literal ? unicodeEscape : jsonEscape)(source.text, i);
 		if (unit) {
 			push(unit.value, source.from[i], source.to[unit.end - 1]);
 			i = unit.end;
@@ -510,7 +516,10 @@ function decoded(source: Projection): Projection {
  * neither a raw nor a decoded control character splits a match or an escape, while words it
  * separates still read as words. That is at most 2, 4 and 8 projections per stage. Null
  * when a third pass would still decode something new, so a value encoded past the budget
- * is withheld rather than kept.
+ * is withheld rather than kept. Within the same two passes, either pass can instead decode
+ * percent and `\uXXXX` escapes alone, keeping other backslash sequences as written, so a
+ * literal `\n` in a known value still matches beside an encoded character. Those
+ * projections are added only where they differ, which needs a backslash sequence.
  */
 function projections(text: string): Projection[] | null {
 	// One entry per UTF-16 code unit, as every offset here counts them.
@@ -537,9 +546,20 @@ function projections(text: string): Projection[] | null {
 	};
 	const pending = (stage: Projection[]) =>
 		stage.some(({ text }) => text.includes("%") || escapeStart.test(text));
-	let stage = add([identity]);
-	for (let pass = 0; pass < 2 && pending(stage); pass++) stage = add(stage.map(decoded));
-	if (pending(stage) && fresh(stage.map(decoded)).length > 0) return null;
+	const full = (projection: Projection) => decoded(projection);
+	const literal = (projection: Projection) => decoded(projection, true);
+	const stages = [add([identity])];
+	for (let pass = 0; pass < 2 && pending(stages[pass]); pass++)
+		stages.push(add(stages[pass].map(full)));
+	const last = stages[stages.length - 1];
+	if (pending(last) && fresh(last.map(full)).length > 0) return null;
+	if (stages.length > 1) {
+		const once = add(stages[0].map(literal));
+		add([
+			...once.flatMap((projection) => [literal(projection), full(projection)]),
+			...stages[1].map(literal),
+		]);
+	}
 	return all;
 }
 
