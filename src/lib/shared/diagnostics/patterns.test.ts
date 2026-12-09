@@ -111,6 +111,24 @@ describe("patternSpans", () => {
 		}
 	});
 
+	test("hides a quoted path's punctuation up to its quote, and a long run in linear time", () => {
+		expect(hide("open '/tmp/a b/c.png...' now")).toBe("open '[path hidden]' now");
+		expect(hide('open "/tmp/a b/c.png.')).toBe('open "[path hidden]');
+		expect(hide("at /tmp/a/c.png...")).toBe("at [path hidden]...");
+		for (const size of [32_000, 64_000]) {
+			const run = ".,;:!?".repeat(size / 6);
+			for (const text of [
+				`open "/a/b ${run}x" failed`,
+				`open '/a/b ${run}x`,
+				`at /a/b${run}x now`,
+			]) {
+				const start = performance.now();
+				hide(text);
+				expect(performance.now() - start).toBeLessThan(50);
+			}
+		}
+	});
+
 	test("leaves ordinary quoted prose alone", () => {
 		for (const text of [
 			"he said \"hello world\" and 'fine then'",

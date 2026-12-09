@@ -106,8 +106,9 @@ const pathOpening = /^(?:~\/|\/[^\s/"'<>()]|file:[^\s"'])/iu;
 /**
  * Quoted absolute paths and `file:` URLs, which can hold spaces, through the closing quote:
  * one no word character follows, so an apostrophe inside a single-quoted path never ends it.
- * An unclosed one runs to the line break or the end of the text. A `/` path needs a second
- * slash before its end. Each position's end is found once, so the scan is linear.
+ * An unclosed one runs to the line break or the end of the text. Punctuation before that end
+ * stays inside the span. A `/` path needs a second slash before its end. Each position's end
+ * is found once, so the scan is linear.
  */
 function quotedPathSpans(text: string, quote: string): Span[] {
 	// The end of a path opening at each position: its closing quote, line break or the text end.
@@ -128,8 +129,7 @@ function quotedPathSpans(text: string, quote: string): Span[] {
 		if (!opening) continue;
 		const end = ends[start];
 		if (text[start] === "/" && slashes[start + 1] >= end) continue;
-		const value = text.slice(start, end).replace(/[.,;:!?]+$/u, "");
-		if (value.length > 0) spans.push({ start, end: start + value.length, label: "[path hidden]" });
+		spans.push({ start, end, label: "[path hidden]" });
 		i = end;
 	}
 	return spans;
@@ -148,6 +148,13 @@ const secretSegment = (run: string) =>
 		.split(/[-_]/u)
 		.some((part) => part.length >= 16 && /\d/u.test(part) && /[A-Za-z]/u.test(part));
 
+/** `value` without its trailing sentence punctuation, found in one backward step. */
+function withoutTrailingPunctuation(value: string) {
+	let end = value.length;
+	while (end > 0 && ".,;:!?".includes(value[end - 1])) end--;
+	return value.slice(0, end);
+}
+
 function collect(
 	text: string,
 	pattern: RegExp,
@@ -156,8 +163,7 @@ function collect(
 ) {
 	const spans: Span[] = [];
 	for (const match of text.matchAll(pattern)) {
-		let value = match[0];
-		if (label === "[path hidden]") value = value.replace(/[.,;:!?]+$/u, "");
+		const value = label === "[path hidden]" ? withoutTrailingPunctuation(match[0]) : match[0];
 		if (accept && !accept(value)) continue;
 		spans.push({ start: match.index, end: match.index + value.length, label });
 	}
