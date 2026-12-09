@@ -73,7 +73,10 @@ function libraryText(job: Job) {
 		case "unavailable":
 			return "File missing from Gallery";
 		case "unsupported":
-			return `Not saved · this ${kind} is outside the Gallery profile`;
+			// A set the provider returned out of shape: the status note says why.
+			return job.unsupportedSet
+				? "Not saved"
+				: `Not saved · this ${kind} is outside the Gallery profile`;
 		case "webm":
 			return "Not saved · WebM or Matroska. Gallery keeps MP4 files only.";
 		case "expired":

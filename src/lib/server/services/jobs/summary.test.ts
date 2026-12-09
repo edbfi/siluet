@@ -99,11 +99,17 @@ test("a set Gallery cannot save keeps the Kling series' panel wording and names 
 	const ideogram = { ...held, id: "ideogram", model: "ideogram-v4.6", operation: "text-to-image" };
 	expect(summarizeJob(kling, true, now)).toMatchObject({
 		library: "unsupported",
+		unsupportedSet: true,
 		message:
 			"The provider returned an unexpected set of panels. Gallery could not save the series.",
 	});
+	// A single image outside the Gallery profile is no set: Jobs names the profile instead.
+	const profile = summarizeJob({ ...ideogram, pause_reason: null }, true, now);
+	expect(profile).toMatchObject({ library: "unsupported" });
+	expect(profile).not.toHaveProperty("unsupportedSet");
 	expect(summarizeJob(ideogram, true, now)).toMatchObject({
 		library: "unsupported",
+		unsupportedSet: true,
 		message:
 			"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	});

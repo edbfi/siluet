@@ -119,6 +119,8 @@ export type JobSummary = {
 	canLookup: boolean;
 	progress: number | null;
 	library: LibraryState;
+	/** A held set whose result does not match the request: its status note explains why. */
+	unsupportedSet?: true;
 	/** Retry download or Download again may arm this job now. */
 	retryable: boolean;
 	/** An ordered set's requested, delivered and saved counts with each position's outcome. */
@@ -614,6 +616,8 @@ export function summarizeJob(
 			// A set whose every recorded position is final has nothing left to download.
 			!(library === "failed" && set?.members.every((member) => member.state !== "unavailable")),
 		...(set && { set }),
+		...(library === "unsupported" &&
+			job.pause_reason === "unsupported-image-set" && { unsupportedSet: true as const }),
 		missingRetryable:
 			library === "saved" &&
 			!!set?.members.some((member) => member.state === "unavailable") &&
