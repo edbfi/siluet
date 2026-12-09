@@ -27,7 +27,7 @@ On 2026-11-26 the owner moved v0.1.0 from a scoped preview to the complete featu
 11. Layer decomposition, stored as private files with a database manifest (D3).
 12. Happy Horse, extension (after its spec is re-reviewed) and the remaining documented operations.
 
-Upload activity, diagnostics and multi-output T2 and T3 proceed alongside, from their approved specs.
+Diagnostics and multi-output T2 and T3 proceed alongside, from their approved specs. Upload activity proceeds once the council confirms the batch revisions the owner's choice of the batch mockup (option D2) needs ([tasks](todo.md#v010-the-complete-feature-set)).
 
 ## Phase 4 · coverage closure
 
@@ -51,5 +51,5 @@ Deferred: the capability map's [not-committed list](../docs/SPEC.md#design-and-o
 | A provider changes a contract during the long run to the tag | Re-date the baseline and record the drift in the ledger. The catalog drift check fails on schema changes. |
 | Price feeds approach expiry between releases | The weekly backstop warns. Refresh the published and bundled feeds before the tag. |
 | A new mode produces a structure the verifier refuses | Fix the verifier or the mode's limits; never ship the family as verified. |
-| Paid checks spend credits | The owner's standing approval caps them at 500 credits total per provider, with a heads-up before each call ([D2](../docs/decisions.md#docs-first)). |
+| Paid checks spend credits | The owner's standing approval caps them at 2,000 credits total per provider (500 until 2026-12-09), with a grouped plan first and a heads-up before each call ([D2](../docs/decisions.md#docs-first)). |
 | The release clips become unavailable | Keep the [approved replacement clips](../docs/decisions.md#release-clips) outside Git with their recorded hashes. Regeneration needs express owner approval. |

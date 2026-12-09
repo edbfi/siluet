@@ -1,6 +1,6 @@
 # Upload activity · V1
 
-**Approved after council round 3 (2026-12-09), amended 2026-12-09 by Uploads 2 ([§8](#8-amendments)).** The owner's decisions of 2026-12-08 and 2026-12-09 and the council's answers to the round-1 questions are recorded in [D1](decisions.md#uploads-in-the-background). This spec is for whoever implements or reviews a change to local files on their way to a provider. It amends the specs listed in [§8](#8-amendments).
+**Approved after council round 3 (2026-12-09), amended 2026-12-09 by Uploads 2 ([§8](#8-amendments)).** The owner's decisions of 2026-12-08 and 2026-12-09 and the council's answers to the round-1 questions are recorded in [D1](decisions.md#uploads-in-the-background). Later on 2026-12-09 the owner chose the batch mockup (option D2), which conflicts with this spec's ban on reusing a hosted copy across jobs; slices 2–6 wait for the council-confirmed revision ([owner decisions](decisions.md#owner-decisions-2026-12-09)). This spec is for whoever implements or reviews a change to local files on their way to a provider. It amends the specs listed in [§8](#8-amendments).
 
 A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
 

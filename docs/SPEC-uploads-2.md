@@ -225,7 +225,7 @@ Later rows (Wan 3.0, Kling 4.0, Seedance 2.5 references, Poyo.ai routes) follow 
 
 ## Open questions
 
-1. Follow-up, not fixed here: today's image staging route already runs its 30 s preparation silently under Bun's 10 s idle default.
+1. *Settled 2026-12-09, no change on Bun 1.4.5:* the image staging route reads the whole body before it prepares the file, and a bare `Bun.serve` with the Studio's default options that had read a 16 MB body and then worked for 32 s still answered 200 ([tasks](../tasks/todo.md#v010-the-complete-feature-set)). S2's raised timeout is still needed, because it allows a receive to pause for up to 30 s, and W1 keeps its own as a safeguard.
 2. Whether ToAPIs accepts 24-bit or extensible WAV, or a 60 fps source, is unverified. A paid generation would prove only one combination, so none is proposed.
 
 ## Out of scope (deferred)
