@@ -493,6 +493,15 @@ test("a failed set needs the credential only while a position can still download
 		sql`UPDATE image_job SET save_hold='failed', save_outcome=${outcome("failed", "refused", "undelivered")} WHERE id='final'`,
 	);
 	expect(await store.needsCredential("poyo", now)).toBe(false);
+	// An outcome without members is no final set: it still needs the key until its links expire.
+	await insert(
+		"memberless",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_outcome='{}' WHERE id='memberless'`,
+	);
+	expect(await store.needsCredential("poyo", now)).toBe(true);
+	await run(sql`UPDATE image_job SET expires_at=${now} WHERE id='memberless'`);
+	expect(await store.needsCredential("poyo", now)).toBe(false);
 	// An unavailable position may still download, so the guard warns and keeps the key.
 	await insert(
 		"open",
@@ -555,6 +564,13 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 			WHERE id='unparsed'`,
 	);
 	expect(await saves.retry("unparsed", now)).toBe(true);
+	// So is an outcome without members: not final, so Retry download runs.
+	await insert(
+		"memberless",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome='{}' WHERE id='memberless'`,
+	);
+	expect(await saves.retry("memberless", now)).toBe(true);
 	await insert(
 		"crashed",
 		"completed",
