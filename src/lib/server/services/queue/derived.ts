@@ -10,8 +10,8 @@ import {
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
 import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
-import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
+import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
 	ContractedImageRow,
 	ImageQueueOperation,

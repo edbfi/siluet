@@ -600,7 +600,7 @@ describe("derived file edits", () => {
 			if (!("jobId" in claim)) throw new Error(`Expected a claim, got ${JSON.stringify(claim)}`);
 			const { job } = await h.settled(claim.jobId);
 			expect(h.uploads).toEqual([1]);
-			expect(h.posts.map((post) => post.body)).toEqual([
+			expect<unknown[]>(h.posts.map((post) => post.body)).toEqual([
 				{
 					model: "doubao-seedream-5-0",
 					prompt,

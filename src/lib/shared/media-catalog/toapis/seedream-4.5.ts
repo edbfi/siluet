@@ -215,7 +215,7 @@ export const seedream45Page: AdmittedPage = {
 		countAlone: {
 			line: 92,
 			quote:
-				"- To generate multiple images in one request, you must also set `metadata.sequential_image_generation: \"auto\"` and `metadata.sequential_image_generation_options: {\"max_images\": <count>}`. Passing `n > 1` alone does not automatically enable sequential mode",
+				'- To generate multiple images in one request, you must also set `metadata.sequential_image_generation: "auto"` and `metadata.sequential_image_generation_options: {"max_images": <count>}`. Passing `n > 1` alone does not automatically enable sequential mode',
 		},
 		auto: { line: 164, quote: "- `auto`: Enable sequential mode, can generate multiple images" },
 		maxImages: {

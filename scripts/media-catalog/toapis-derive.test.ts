@@ -450,7 +450,7 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 			expect(row.fixed).toBeUndefined();
 			// The text row's other fields, unchanged, and its count pinned to one.
 			const text = rowOf(model, "text-to-image");
-			expect(row.fields.filter((field) => field.wire !== "n")).toEqual(text.fields);
+			expect(row.fields.filter((field) => field.wire !== "n")).toEqual([...text.fields]);
 			expect(text.count).toBe(1);
 			expect(text.fields.some((field) => field.wire === "n")).toBe(false);
 			expect(rowOf(model, "reference-image-edit").fields.some((field) => field.wire === "n")).toBe(
