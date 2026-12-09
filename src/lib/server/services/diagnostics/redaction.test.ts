@@ -744,3 +744,18 @@ describe("catalog", () => {
 			expect(event(upload({ operation })).operation).toBe(operation);
 	});
 });
+
+describe("paths", () => {
+	test("a path after a colon label is hidden; URLs and endpoints behave as before", () => {
+		const message = (text: string) =>
+			event(upload({ response: { body: JSON.stringify({ success: false, message: text }) } }))
+				.excerpt?.message;
+		expect(message("open:/home/creator/secret.png and dir:~/secret.png")).toBe(
+			"open:[path hidden] and dir:[path hidden]",
+		);
+		expect(message(`retry ${toapisUpload} or https://other.test/a/b`)).toBe(
+			`retry ${toapisUpload} or [URL hidden]`,
+		);
+		expect(message("see http://[::1]:8080/a/b now")).toBe("see [URL hidden] now");
+	});
+});

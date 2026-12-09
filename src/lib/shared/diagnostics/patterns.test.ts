@@ -53,6 +53,8 @@ describe("patternSpans", () => {
 		expect(hide("at /home/creator/art.png now")).toBe("at [path hidden] now");
 		expect(hide("at ~/art.png")).toBe("at [path hidden]");
 		expect(hide("open file:secret.png")).toBe("open [path hidden]");
+		expect(hide("open:/home/creator/secret.png")).toBe("open:[path hidden]");
+		expect(hide("dir:~/secret.png")).toBe("dir:[path hidden]");
 		expect(hide("route /tmp only")).toBe("route /tmp only");
 		expect(hide("image/png stays")).toBe("image/png stays");
 	});

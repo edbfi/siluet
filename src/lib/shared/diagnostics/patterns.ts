@@ -99,7 +99,7 @@ const authorizationValue = /(?<=\bauthorization["']?\s*[:=]\s*["']?)(?:[A-Za-z]+
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
-	/(?<![\p{L}\p{N}_.~/:@-])(?:~\/[^\s"'<>()]*|\/[^\s/"'<>()]+(?:\/[^\s/"'<>()]*)+|file:[^\s"'<>()]+)/gu;
+	/(?<![\p{L}\p{N}_.~/@-])(?:~\/[^\s"'<>()]*|\/[^\s/"'<>()]+(?:\/[^\s/"'<>()]*)+|file:[^\s"'<>()]+)/gu;
 const tokenRun =
 	/(?<![A-Za-z0-9+/=_-])(?:sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9+/=_-]{24,})(?![A-Za-z0-9+/=_-])/gu;
 // Anchored at the start of a run, so a long word is scanned once.
