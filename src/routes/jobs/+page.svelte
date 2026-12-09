@@ -4,9 +4,8 @@ import { memberReasonText } from "#lib/shared/gallery/image-set.ts";
 import { capitalised } from "#lib/shared/image-studio/references.ts";
 import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/review-price.ts";
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
-import { modelName } from "#lib/shared/media-catalog/model-name.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
-import { releasedOperations } from "#lib/shared/media-catalog/registry.ts";
+import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
 import type { PageProps } from "./$types";
@@ -183,7 +182,9 @@ function submit(id: string, action: Action): SubmitFunction {
 						class={styles.heading}
 						id={`job-${job.id}-title`}
 					>
-						{job.batchId ? `Attempt ${job.attempt}` : `${modelName(job)} · ${provider}`}
+						{job.batchId
+							? `Attempt ${job.attempt}`
+							: `${releasedModels.find((model) => model.id === entry?.modelId)?.label ?? job.model} · ${provider}`}
 					</svelte:element>
 					<span class={styles.state} data-state={job.state} aria-live="polite"
 						>{job.throttled && job.batchId
