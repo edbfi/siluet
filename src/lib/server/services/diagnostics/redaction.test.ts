@@ -10,6 +10,7 @@ import {
 	type Sensitive,
 	secrets,
 	truncate,
+	wordAutomaton,
 } from "./redaction";
 import { eventTypes } from "./types";
 
@@ -529,6 +530,45 @@ describe("echoed input", () => {
 			cut: false,
 		});
 		expect(status(message, [long])).toBe(message);
+	});
+
+	test("word runs over a long, repetitive prompt and message take linear time", () => {
+		// Every text word starts a run at every input position holding the same word.
+		for (const unit of ["word ", "nora vale "]) {
+			const held = secrets({ texts: [unit.repeat(600)] });
+			const text = unit.repeat(2400);
+			let result: ReturnType<typeof redactText> | undefined;
+			expect(
+				fastestRun(() => {
+					result = redactText(text, held, { excerpts: true });
+				}),
+			).toBeLessThan(150);
+			expect(result).toEqual({ text: "[prompt hidden]", withheld: false, cut: false });
+		}
+	});
+
+	test("each text word's longest input run equals the nested scan's", () => {
+		// The scan the automaton replaced: every input position holding the word, extended.
+		const scan = (text: string[], input: string[]) =>
+			text.map((_, i) => {
+				let best = 0;
+				for (let j = 0; j < input.length; j++) {
+					let k = 0;
+					while (i + k < text.length && j + k < input.length && text[i + k] === input[j + k]) k++;
+					best = Math.max(best, k);
+				}
+				return best;
+			});
+		let seed = 7;
+		const pick = () => {
+			seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+			return ["a", "b", "c"][seed % 3];
+		};
+		for (let trial = 0; trial < 500; trial++) {
+			const input = Array.from({ length: trial % 23 }, pick);
+			const text = Array.from({ length: (trial * 7) % 31 }, pick);
+			expect(wordAutomaton(input).runs(text)).toEqual(scan(text, input));
+		}
 	});
 
 	test("an ambiguous mapping withholds the field", () => {

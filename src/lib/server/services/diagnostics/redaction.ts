@@ -308,14 +308,78 @@ const words = (text: string): Word[] =>
 const run = 24;
 
 /**
- * One folded spelling of a free-text input. Its 24-character runs and its word index are
+ * One folded spelling of a free-text input. Its 24-character runs and its word automaton are
  * built on first use and kept for the rest of the event.
  */
 type Input = {
 	input: string;
 	runs?: ReadonlySet<string>;
-	index?: { words: Word[]; at: ReadonlyMap<string, readonly number[]> };
+	automaton?: WordAutomaton;
 };
+
+export type WordAutomaton = { runs(text: readonly string[]): number[] };
+
+/**
+ * A suffix automaton of the input's words, added in reverse, so one backward walk over a text's
+ * words gives, for each word, the longest run of consecutive input words that starts there.
+ * Building and walking take time linear in the word counts, however repetitive either is.
+ */
+export function wordAutomaton(input: readonly string[]): WordAutomaton {
+	const next: Map<string, number>[] = [new Map()];
+	const link = [-1];
+	const length = [0];
+	let last = 0;
+	for (let i = input.length - 1; i >= 0; i--) {
+		const word = input[i];
+		const state = next.push(new Map()) - 1;
+		length.push(length[last] + 1);
+		link.push(0);
+		let p = last;
+		while (p >= 0 && !next[p].has(word)) {
+			next[p].set(word, state);
+			p = link[p];
+		}
+		if (p >= 0) {
+			const q = next[p].get(word) as number;
+			if (length[p] + 1 === length[q]) link[state] = q;
+			else {
+				const clone = next.push(new Map(next[q])) - 1;
+				length.push(length[p] + 1);
+				link.push(link[q]);
+				while (p >= 0 && next[p].get(word) === q) {
+					next[p].set(word, clone);
+					p = link[p];
+				}
+				link[q] = clone;
+				link[state] = clone;
+			}
+		}
+		last = state;
+	}
+	return {
+		runs(text) {
+			const runs: number[] = new Array(text.length).fill(0);
+			let state = 0;
+			let matched = 0;
+			for (let i = text.length - 1; i >= 0; i--) {
+				while (state > 0 && !next[state].has(text[i])) {
+					state = link[state];
+					matched = length[state];
+				}
+				const to = next[state].get(text[i]);
+				if (to === undefined) {
+					state = 0;
+					matched = 0;
+				} else {
+					state = to;
+					matched++;
+				}
+				runs[i] = matched;
+			}
+			return runs;
+		},
+	};
+}
 
 function runsOf(entry: Input) {
 	if (!entry.runs) {
@@ -326,18 +390,9 @@ function runsOf(entry: Input) {
 	return entry.runs;
 }
 
-function indexOf(entry: Input) {
-	if (!entry.index) {
-		const inputWords = words(entry.input);
-		const at = new Map<string, number[]>();
-		inputWords.forEach(({ word }, j) => {
-			const list = at.get(word);
-			if (list) list.push(j);
-			else at.set(word, [j]);
-		});
-		entry.index = { words: inputWords, at };
-	}
-	return entry.index;
+function automatonOf(entry: Input) {
+	entry.automaton ??= wordAutomaton(words(entry.input).map(({ word }) => word));
+	return entry.automaton;
 }
 
 /** Echoed input (item 5): 24-character runs, whole short inputs and, optionally, word runs. */
@@ -345,6 +400,10 @@ function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
 	const found: Found[] = [];
 	const label = "[prompt hidden]";
 	const textWords = excerpts ? words(view.text) : [];
+	const sequence = textWords.map(({ word }) => word);
+	// Characters in the text's words before each word, so a run's length is one subtraction.
+	const before = [0];
+	for (const { word } of textWords) before.push(before[before.length - 1] + word.length);
 	for (const entry of secret.inputs) {
 		const { input } = entry;
 		if (input.length < run)
@@ -365,24 +424,13 @@ function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
 			if (start >= 0) found.push(original(view, start, end, label));
 		}
 		if (textWords.length < 2) continue;
-		const index = indexOf(entry);
+		// A run's characters grow with its words, so the longest run from a word qualifies
+		// whenever any run from it does.
+		const runs = automatonOf(entry).runs(sequence);
 		for (let i = 0; i < textWords.length; i++) {
-			let best = 0;
-			// Only input positions that hold the same word can start a run.
-			for (const j of index.at.get(textWords[i].word) ?? []) {
-				let k = 0;
-				let chars = 0;
-				while (
-					i + k < textWords.length &&
-					j + k < index.words.length &&
-					textWords[i + k].word === index.words[j + k].word
-				) {
-					chars += textWords[i + k].word.length;
-					k++;
-				}
-				if (k >= 2 && chars >= 8) best = Math.max(best, k);
-			}
-			if (best) found.push(original(view, textWords[i].start, textWords[i + best - 1].end, label));
+			const k = runs[i];
+			if (k >= 2 && before[i + k] - before[i] >= 8)
+				found.push(original(view, textWords[i].start, textWords[i + k - 1].end, label));
 		}
 	}
 	return found;
