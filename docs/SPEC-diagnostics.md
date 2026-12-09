@@ -135,7 +135,7 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
    1. read at most 64 KiB of the body;
    2. parse it as JSON; a body that is not JSON keeps only its content type and length;
    3. extract the endpoint's allowlisted fields (item 6);
-   4. project each text field with its control characters stripped, keeping an offset map to the original; find the spans of known values, echoed input and patterns on that projection, map them back, merge them and replace them (items 3–5), then remove the remaining control characters. The projections also percent-decode twice; a field a third pass would still decode is withheld and `providerTextWithheld` set;
+   4. project each text field with its control characters stripped, keeping an offset map to the original; find the spans of known values, echoed input and patterns on that projection, map them back, merge them and replace them (items 3–5), then remove the remaining control characters. The projections also decode percent and JSON `\uXXXX` escapes (surrogate pairs as one character) twice; a field a third pass would still decode is withheld and `providerTextWithheld` set;
    5. truncate at a UTF-8 code-point boundary, never inside a placeholder.
 
    Nothing is truncated before it is redacted. Envelope text written by Siluet takes steps 4 and 5.

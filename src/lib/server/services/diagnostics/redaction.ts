@@ -418,12 +418,38 @@ function byteAt(text: string, at: number) {
 const sequenceLength = (lead: number) =>
 	lead < 0x80 ? 1 : lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0;
 
+/** The UTF-16 unit a `\uXXXX` escape at `at` spells, after any run of backslashes, or null. */
+function escapeAt(text: string, at: number) {
+	if (text[at] !== "\\") return null;
+	let u = at;
+	while (text[u] === "\\") u++;
+	const hex = text.slice(u + 1, u + 5);
+	if (text[u] !== "u" || !/^[0-9a-f]{4}$/iu.test(hex)) return null;
+	return { unit: Number.parseInt(hex, 16), end: u + 5 };
+}
+
 /**
- * Decode each `%XX` sequence that forms one UTF-8 character, mapped to its own sequence. A
- * byte that starts or continues no valid character stays as written, so one invalid byte
- * never keeps the valid sequences around it encoded.
+ * Decode a JSON `\uXXXX` escape at `at`, a surrogate pair as one character, or return null.
+ * A backslash run before the `u` counts as one escape, so a re-escaped `\\u00e9` decodes in
+ * the same pass. A lone surrogate stays as written.
  */
-function percentDecoded(source: Projection): Projection {
+function unicodeEscape(text: string, at: number) {
+	const first = escapeAt(text, at);
+	if (!first) return null;
+	const { unit, end } = first;
+	if (unit >= 0xdc00 && unit <= 0xdfff) return null;
+	if (unit < 0xd800 || unit > 0xdbff) return { value: String.fromCharCode(unit), end };
+	const second = escapeAt(text, end);
+	if (!second || second.unit < 0xdc00 || second.unit > 0xdfff) return null;
+	return { value: String.fromCharCode(unit, second.unit), end: second.end };
+}
+
+/**
+ * Decode each `%XX` sequence that forms one UTF-8 character and each JSON `\uXXXX` escape,
+ * mapped to its own sequence. A byte that starts or continues no valid character stays as
+ * written, so one invalid byte never keeps the valid sequences around it encoded.
+ */
+function decoded(source: Projection): Projection {
 	const out: Projection = { text: "", from: [], to: [] };
 	const push = (value: string, from: number, to: number) => {
 		out.text += value;
@@ -433,6 +459,12 @@ function percentDecoded(source: Projection): Projection {
 		}
 	};
 	for (let i = 0; i < source.text.length; ) {
+		const unit = unicodeEscape(source.text, i);
+		if (unit) {
+			push(unit.value, source.from[i], source.to[unit.end - 1]);
+			i = unit.end;
+			continue;
+		}
 		const lead = byteAt(source.text, i);
 		const size = lead < 0 ? 0 : sequenceLength(lead);
 		const bytes = size ? [lead] : [];
@@ -460,12 +492,13 @@ function percentDecoded(source: Projection): Projection {
 }
 
 /**
- * The text with its control characters stripped, then percent-decoded once and twice. A
- * stage holding a tab, newline or other line control also counts without it, and each
- * decoding pass starts from both, so neither a raw nor a decoded control character splits
- * a match or a percent escape, while words it separates still read as words. That is at
- * most 2, 4 and 8 projections per stage. Null when a third pass would still decode
- * something new, so a value encoded past the budget is withheld rather than kept.
+ * The text with its control characters stripped, then decoded once and twice, each pass
+ * decoding percent and JSON Unicode escapes together. A stage holding a tab, newline or
+ * other line control also counts without it, and each decoding pass starts from both, so
+ * neither a raw nor a decoded control character splits a match or an escape, while words it
+ * separates still read as words. That is at most 2, 4 and 8 projections per stage. Null
+ * when a third pass would still decode something new, so a value encoded past the budget
+ * is withheld rather than kept.
  */
 function projections(text: string): Projection[] | null {
 	// One entry per UTF-16 code unit, as every offset here counts them.
@@ -490,10 +523,11 @@ function projections(text: string): Projection[] | null {
 		all.push(...added);
 		return added;
 	};
-	const pending = (stage: Projection[]) => stage.some(({ text }) => text.includes("%"));
+	const pending = (stage: Projection[]) =>
+		stage.some(({ text }) => text.includes("%") || text.includes("\\u"));
 	let stage = add([identity]);
-	for (let pass = 0; pass < 2 && pending(stage); pass++) stage = add(stage.map(percentDecoded));
-	if (pending(stage) && fresh(stage.map(percentDecoded)).length > 0) return null;
+	for (let pass = 0; pass < 2 && pending(stage); pass++) stage = add(stage.map(decoded));
+	if (pending(stage) && fresh(stage.map(decoded)).length > 0) return null;
 	return all;
 }
 
@@ -528,7 +562,7 @@ export function redactText(
 	{ excerpts, bytes, chars }: { excerpts: boolean; bytes?: number; chars?: number },
 ): TextResult {
 	// Every pass runs on the text with control characters stripped, and again on it
-	// percent-decoded twice, each mapped back to the original.
+	// decoded twice, each mapped back to the original.
 	const projected = projections(text);
 	if (!projected) return { withheld: true };
 	const spans: Span[] = [];

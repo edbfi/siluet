@@ -498,7 +498,13 @@ describe("sentinels on the raw database bytes", () => {
 		"NULKEYMARKER",
 		"NULBEARERMARKER",
 		"NULEMAILMARKER",
+		"CLAIRMARK",
 	];
+	// A non-ASCII file name, as written and as a provider quotes it with JSON escapes.
+	const accented = "ÉCLAIRMARKÉ.png";
+	const escapedName = [...accented]
+		.map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`)
+		.join("");
 	const planted = [
 		key,
 		prompt,
@@ -512,7 +518,19 @@ describe("sentinels on the raw database bytes", () => {
 		"sk-%00NULKEYMARKER12345678",
 		"Bea%00rer NULBEARERMARKERxxxx",
 		"NULEMAILMARKER@ex%00ample.test",
+		accented,
+		"\\u00c9CLAIRMARK\\u00c9.png",
+		escapedName,
 	];
+	// The name's UTF-8 bytes and its fully escaped spelling, as the raw bytes would hold them.
+	const rawForms = [Buffer.from(accented).toString("latin1"), escapedName.replaceAll("\\", "")];
+	const leaked = (bytes: string) => {
+		const bare = bytes.replaceAll("\\", "");
+		return [
+			...markers.filter((marker) => bytes.includes(marker)),
+			...rawForms.filter((form) => bare.includes(form)),
+		];
+	};
 
 	test("no marker reaches diagnostics.db or its WAL after a flush and after Clear, or the console", async () => {
 		const diagnostics = await start();
@@ -520,7 +538,7 @@ describe("sentinels on the raw database bytes", () => {
 			credential: key,
 			texts: [prompt],
 			urls: [hosted],
-			filenames: ["FILEMARKER.png"],
+			filenames: ["FILEMARKER.png", accented],
 		};
 		for (const value of planted) {
 			diagnostics.record(
@@ -548,14 +566,13 @@ describe("sentinels on the raw database bytes", () => {
 		for (let i = 0; i < 4; i++) await diagnostics.flush();
 		const flushed = raw();
 		expect(flushed).toContain("upload.failed");
-		for (const marker of markers) expect(flushed).not.toContain(marker);
+		expect(leaked(flushed)).toEqual([]);
 		expect(flushed).not.toContain(directory);
 		await diagnostics.clear();
 		await diagnostics.flush();
-		const cleared = raw();
-		for (const marker of markers) expect(cleared).not.toContain(marker);
+		expect(leaked(raw())).toEqual([]);
 		await diagnostics.close();
-		for (const marker of markers) expect(lines.join("\n")).not.toContain(marker);
+		expect(leaked(lines.join("\n"))).toEqual([]);
 	});
 
 	test("a key encoded past the decoding budget never reaches diagnostics.db", async () => {

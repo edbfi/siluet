@@ -723,6 +723,58 @@ describe("control characters and percent-encoding", () => {
 	});
 });
 
+describe("JSON Unicode escapes", () => {
+	const message = (text: string, extra: Sensitive = {}) => {
+		const stored = event(
+			upload({
+				sensitive: extra,
+				response: { body: JSON.stringify({ success: false, message: text }) },
+			}),
+		);
+		return stored.excerpt?.message ?? (stored.detail.providerTextWithheld ? "withheld" : "");
+	};
+	const escaped = (value: string) =>
+		[...value].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+
+	test("a file name quoted with Unicode escapes is hidden in every spelling", () => {
+		const filenames = ["café-portrait.png"];
+		for (const text of [
+			'bad file "caf\\u00e9-portrait.png" here',
+			'bad file "caf\\u00E9-portrait.png" here',
+			'bad file "caf\\\\u00e9-portrait.png" here',
+			`bad file "${escaped("café-portrait.png")}" here`,
+		])
+			expect(message(text, { filenames })).toBe('bad file "[file name hidden]" here');
+		expect(
+			message("bad file \\ud83d\\ude00-portrait.png", { filenames: ["😀-portrait.png"] }),
+		).toBe("bad file [file name hidden]");
+		expect(
+			message("key \\u0041BCplainlettersecretvalue", { credential: "ABCplainlettersecretvalue" }),
+		).toBe("key [key hidden]");
+	});
+
+	test("text that is no escape keeps the field as written", () => {
+		for (const text of [
+			"see \\u12 and \\uZZZZ",
+			"lone \\ud83d here",
+			"path C:\\\\users\\\\x",
+			"\\\\\\",
+		])
+			expect(message(text)).toBe(text);
+	});
+
+	test("mixed escapes decode within the budget and withhold past it", () => {
+		const credential = "plainlettersecretvalue";
+		expect(message("key plainletter%5Cu0073ecretvalue", { credential })).toBe("key [key hidden]");
+		expect(message("key plainletter\\u002573ecretvalue", { credential })).toBe("key [key hidden]");
+		for (const text of [
+			"key plainletter%255Cu0073ecretvalue",
+			"key plainletter\\u00255Cu0073ecretvalue",
+		])
+			expect(message(text, { credential })).toBe("withheld");
+	});
+});
+
 describe("characters outside the Basic Multilingual Plane", () => {
 	// Each is two UTF-16 code units; a run of them shifts any offset counted by code point.
 	const prefixes = ["😀", "𠮷", "😀".repeat(8), "𠮷".repeat(6)];
