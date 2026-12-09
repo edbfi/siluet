@@ -41,6 +41,7 @@ import {
 	contractReferences,
 	contractReferenceUploads,
 	contractSeedanceReferenceKind,
+	contractSetSave,
 	contractShared,
 	contractSources,
 } from "../queue/contract";
@@ -432,8 +433,15 @@ export function summarizeJob(
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
-	const note =
-		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
+	// A completed set held as unsupported, read from its stored set contract and Save hold, which
+	// no later read or key change overwrites. No read can change it, so its reason comes first.
+	const unsupportedSet =
+		library === "unsupported" && (isKlingSet(job) || contractSetSave(job.contract) !== null);
+	const note: StatusNote | null = unsupportedSet
+		? "unsupported-image-set"
+		: (job.task_id || lookupPending) && !readable
+			? "credential-changed"
+			: job.pause_reason;
 	let message =
 		note === "unsupported-image-set" && isKlingSet(job)
 			? klingSeriesNote
@@ -616,8 +624,7 @@ export function summarizeJob(
 			// A set whose every recorded position is final has nothing left to download.
 			!(library === "failed" && set?.members.every((member) => member.state !== "unavailable")),
 		...(set && { set }),
-		...(library === "unsupported" &&
-			job.pause_reason === "unsupported-image-set" && { unsupportedSet: true as const }),
+		...(unsupportedSet && { unsupportedSet: true as const }),
 		missingRetryable:
 			library === "saved" &&
 			!!set?.members.some((member) => member.state === "unavailable") &&
