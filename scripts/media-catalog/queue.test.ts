@@ -113,15 +113,15 @@ test("the shipped rows leave out the schema digests, the order quote, the contra
 	expect(JSON.stringify(shipped)).toBe(canonicalJson(shippedImageRowsOf(projected)));
 	expect(shipped).toHaveLength(projection.rows.length);
 	for (const [index, built] of projection.rows.entries()) {
-		// The browser reads none of `formats`, `gallery` or `expected`: Review takes the format from
-		// the sent field and the Gallery statement from the stated pixels.
+		// The browser reads neither `formats` nor `gallery`: Review takes the format from the sent
+		// field and the Gallery statement from the stated pixels. It reads `expected`, the type a row
+		// without a format option documents.
 		const {
 			schemas,
 			references,
 			contract: _contract,
 			formats: _formats,
 			gallery: _gallery,
-			expected: _expected,
 			...rest
 		} = built;
 		const order =
@@ -151,6 +151,11 @@ test("the shipped rows leave out the schema digests, the order quote, the contra
 		});
 		expect(schemas.catalog).toMatch(/^[0-9a-f]{64}$/);
 	}
+	// Recraft's three raster models return WebP, so Review expects it without an output format.
+	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"])
+		expect(shipped.find((entry) => (entry.key as { model: string }).model === model)).toMatchObject(
+			{ expected: "webp" },
+		);
 	// The contract still changes with the order quote and the schema digests.
 	const klein = row("flux-3-klein-edit", edit);
 	expect(klein?.references?.order).toEqual({

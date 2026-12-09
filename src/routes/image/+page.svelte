@@ -312,6 +312,7 @@ const active = $derived.by(() => {
 					operation: derivedRow.references && sources.length ? "edit" : "generate",
 					references: sources,
 					...(typeof format === "string" && { outputFormat: format }),
+					...(derivedRow.expected && { stated: derivedRow.expected }),
 				},
 				request,
 			),

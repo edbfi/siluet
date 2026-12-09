@@ -90,7 +90,7 @@ export function queueProjection(rows: DerivedRow[] = deriveRows(), largest = tru
 /**
  * A queue projection's image rows as the browser reads them, whole: without their contract
  * digests, which only the server reads (`image-contracts.json`), and the output fields the
- * browser never reads.
+ * browser never reads (`formats`, `gallery`).
  */
 export function shippedImageRowsOf({ rows }: { rows: readonly BuiltQueueRow[] }): ImageQueueRow[] {
 	return rows
@@ -100,7 +100,6 @@ export function shippedImageRowsOf({ rows }: { rows: readonly BuiltQueueRow[] })
 				contract: _contract,
 				formats: _formats,
 				gallery: _gallery,
-				expected: _expected,
 				...shipped
 			} = shippedRow(row);
 			return shipped as ImageQueueRow;

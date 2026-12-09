@@ -47,10 +47,11 @@ test("the image queue rows keep today's values and property order", () => {
 	// before) and the Kling series' fields, references, count binding and reference file bounds (S9,
 	// `37033df4…` before). Seedream 5.0 Pro's two rows then queue on their model page (`ef26c5b5…`
 	// before). The 31c3c39 re-pin moves the revision and reads Recraft V4.1's D4 from both
-	// schemas (`12659742…` before).
+	// schemas (`12659742…` before). Rows then ship their `expected` type, and Recraft V4.1's three
+	// rows their spec's WebP (`438a17a8…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"438a17a86624d026b9eadd02f134fa49e79c6324b6d3fc83e6ed75eb2c0825e4",
+		"54d5f7a2a52c0a06f7b9de575f8aa2ab9ca3437a6e0f1663bbd06da5fb97137b",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -58,8 +59,8 @@ test("the image queue rows keep today's values and property order", () => {
 	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6). S9 gives the Kling
 	// series fields, references with their file bounds and a price binding (`351e53df…` before),
 	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before), then Recraft V4.1's D4 at
-	// 31c3c39 (`e8554c34…` before).
-	expect(order(queueRows)).toBe("3853287d0bf481586d9b362de805e52ce254640d96dee0883c8426388f7e9def");
+	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before).
+	expect(order(queueRows)).toBe("f88a284ddb89c038155c024e3bd72bef38a5a6ee52593132a7dd97d6d845dc90");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {

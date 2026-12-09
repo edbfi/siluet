@@ -1362,9 +1362,11 @@ test("closed-absent image rows carry their own one-output evidence per operation
 	for (const model of ["mai-image-2.6", "mai-image-2.6-flash"])
 		expect(row(model)?.expected).toEqual({ "text-to-image": "png", [edit]: "png" });
 	expect(row("mai-image-2.7")?.expected).toBeUndefined();
-	// Recraft's catalog billing statement, bound by its price basis.
-	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"])
+	// Recraft's spec: one raster image, and the three raster models return WebP.
+	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"]) {
 		expect(row(model)?.counts).toEqual({ "text-to-image": null });
+		expect(row(model)?.expected).toEqual({ "text-to-image": "webp" });
+	}
 	// Nano Banana 2.1's page was read and is silent on the count of both modes.
 	const silent = "no evidence of one output (page reviewed, silent)";
 	expect(row("nano-banana-2.1")?.outputPending).toEqual({

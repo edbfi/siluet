@@ -49,12 +49,13 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// (`96b93179…`), the Kling series' fields, references, count binding and reference file
 	// bounds (S9, `c04d9626…`), and Seedream 5.0 Pro's two rows from their model page (`1f4eba6c…`).
 	// At 31c3c39 Recraft V4.1's three rows gained an OpenAPI spec, so their D4 evidence reads
-	// both schemas and their contracts move (`48c8c8a0…` before).
+	// both schemas and their contracts move (`48c8c8a0…` before). The rows then ship their
+	// `expected` type, and Recraft's spec binds its WebP (`96a2081c…` and `6eb52515…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"96a2081c1fdeabc5a2a6a2a6361d0bf3c8da3461d7221fb8c831df0f6a3b018b",
+		"2d1ce86a7e879fef3045f6db0061dfac54e789fea57e4ae7ef98f002dbff6513",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"6eb52515b932342e14265c49514ce73af77c90d36a9373bf3ddf07ab049f41b7",
+		"c4afed2a2e1f1c0ff731af793bcb978f69ccb44274c5a595ce54cdb855578383",
 	);
 });
 

@@ -5,7 +5,7 @@ import { galleryImageLimits } from "../gallery/limits";
 import { type ReferenceHint, referenceOperations } from "../video-studio/poyo-references";
 import { type CustomRange, canonicalSize, customSizeError, rangePixels } from "./custom-size";
 import imageNotes from "./image-output-notes.json";
-import type { ValueMatch } from "./queue-row";
+import type { StatedType, ValueMatch } from "./queue-row";
 import { videoReferenceNotes } from "./reference-notes";
 import type { Body, DisputedCombination, ReviewedRule } from "./schema";
 import videoNotes from "./video-output-notes.json";
@@ -1848,8 +1848,11 @@ export type OutputNote = {
 	readonly operation: string;
 	readonly quote: string;
 	readonly source: OutputSource;
-	/** The output type the quote states, for a mode with no `output_format` option. */
-	readonly expected?: "png";
+	/**
+	 * The output type the quote, or the spec at the source's digest, states for a mode with no
+	 * `output_format` option.
+	 */
+	readonly expected?: StatedType;
 	/**
 	 * The sentence that states the page's one response shape, from the same Output Schema section
 	 * as `quote`. A note bound to a Poyo.ai model page (`poyo.ai/models/<slug>/llms.txt`) needs it.
@@ -1928,13 +1931,15 @@ const bothModes = [
 		"4ab98e193bcad111713bbdff46e8a7f75997bcf885d9a1f624626abde28f3d7f",
 	],
 ] as const;
-// Recraft V4.1 has no OpenAPI spec; each catalog entry's billing statement says so, at its basis.
-const recraftOne = "each request returns exactly one image";
-const recraft = [
-	["recraft-v4.1", "8721ab133d0dc5fd5637a2b8bf0751527279434969e5b6acfdc400aa8691c976"],
-	["recraft-v4.1-flash", "ab417b04f644f556fb11c3d197aac2ddf8c52ee2e46a97054bf312db2df88f5b"],
-	["recraft-v4.1-pro", "6708afc6e5e8743309f4d211f13b9e0b11c8f5d1592a9209404e547a7d52d2d3"],
-] as const;
+// Recraft V4.1's spec states one raster image. At this digest its `model` description also says
+// "recraft-v4.1-flash, recraft-v4.1, and recraft-v4.1-pro return a WebP raster image", so a
+// changed spec drops both the count and the type.
+const recraftOne = "generates one raster image";
+const recraftSpec = openapiInfo(
+	"recraft-v4-1",
+	"3ded48d0820e5b0df4ef3bbd8b9bb9191de72fa30adcc548ca9e6168a3db5912",
+);
+const recraft = ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"] as const;
 
 /**
  * G7: each derived text-to-video row's own model page shows one `files` item and states the one
@@ -1978,11 +1983,12 @@ export const outputNotes: readonly OutputNote[] = [
 			...(quote.includes("PNG") && { expected: "png" as const }),
 		})),
 	),
-	...recraft.map(([model, sha256]) => ({
+	...recraft.map((model) => ({
 		model,
 		operation: "text-to-image",
 		quote: recraftOne,
-		source: { kind: "billing", sha256 } as const,
+		expected: "webp" as const,
+		source: recraftSpec,
 	})),
 	...(
 		[

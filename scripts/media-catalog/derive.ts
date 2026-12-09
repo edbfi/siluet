@@ -26,7 +26,7 @@ import {
 	isFrameOperation,
 	slotsFor,
 } from "../../src/lib/shared/media-catalog/frame-roles";
-import type { ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
+import type { StatedType, ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
 	documentedTiers,
@@ -257,9 +257,9 @@ export type DerivedRow = {
 	outputPending?: Record<string, string>;
 	/**
 	 * The output type a mode without an `output_format` option states it returns, by operation:
-	 * bria-rmbg-3.0's "transparent PNG". Gallery still verifies what arrives.
+	 * bria-rmbg-3.0's "transparent PNG", Recraft V4.1's WebP. Gallery still verifies what arrives.
 	 */
-	expected?: Record<string, "png">;
+	expected?: Record<string, StatedType>;
 	/**
 	 * The container of the example output a bound Poyo.ai model page shows, by operation: the
 	 * lowercase extension of its file name (`mp4`, `webm`). Absent where no page note binds one.
@@ -1096,7 +1096,7 @@ export function deriveRow(
 	// its own reason, so an edit without evidence never holds back the row's text-to-image.
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
-	const expected: Record<string, "png"> = {};
+	const expected: Record<string, StatedType> = {};
 	const examples: Record<string, string> = {};
 	if (row.media === "image" || row.media === "video") {
 		const field = options.find((option) => option.kind === "count");

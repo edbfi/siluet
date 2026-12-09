@@ -523,6 +523,16 @@ test("Review shows the type the request's output format asks for, or none when i
 	expect(createImageReview(toapisInput, toapisWire).expected).toBeNull();
 });
 
+test("Review shows the type a row without a format option documents, and a sent format wins", () => {
+	const stated = createImageReview({ ...input, stated: "webp" }, poyoWire);
+	expect(stated.expected).toBeNull();
+	expect(stated.stated).toEqual({ type: "image/webp", name: "WebP" });
+	expect(createImageReview(input, poyoWire).stated).toBeNull();
+	const sent = createImageReview({ ...input, outputFormat: "jpeg", stated: "webp" }, poyoWire);
+	expect(sent.expected).toMatchObject({ format: "jpeg" });
+	expect(sent.stated).toBeNull();
+});
+
 describe("derived text-to-image Review", () => {
 	const rows = queueRows;
 	const row = (model: string, operation = "text-to-image") =>
