@@ -75,10 +75,6 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 - **Request IDs.** Every ToAPIs upload carried `x-request-id`. Poyo.ai carried `cf-ray` and no rate-limit headers.
 - **Evidence.** The raw record is kept privately on the owner's machine, outside Git, in `~/.local/share/siluet-evidence/uploads-2026-12-09/`. The ToAPIs balance needs a System Access Token, which Siluet never stores.
 
-### Uploads 2 pulled forward
-
-**Owner decision, 2026-12-08.** Local WAV and MP4 inputs ([Uploads 2](SPEC-uploads-2.md)) move ahead in the roadmap: a local WAV on ToAPIs Seedance 2 Mini first, then a local MP4 source for the Seedance 2.5 edit. Each still pairs its cleaner and upload route with one reviewed Video Studio operation.
-
 ## D2 · Full image and video model coverage
 
 Approved by the owner on 2026-11-21. Siluet aims to support the image and video models of ToAPIs and Poyo.ai, including the operations and input options each exposes. A creator can use either platform independently. Text prompts, captions and other documented inputs belong to the image or video operation that accepts them. Standalone text models and other non-media model catalogs are outside this scope.
@@ -186,6 +182,10 @@ Agreed with the council on 2026-12-04 (client trim). D2's coverage grows the der
 The reader expands each row once, at module load, with today's values and property order, so consumers and the stored `image_job.contract` key bytes are unchanged. [`projection-tables.ts`](../src/lib/shared/media-catalog/projection-tables.ts) defines the format. New browser projections use it from their first commit.
 
 For the Poyo video composer, `poyo-video-queue.json` stores the field names once per cell table and each offered combination as values in field order. The browser calls `expandVideoComposerRows` to restore the cell objects before expanding the rows. This reduced the H3 widescreen build’s emitted JavaScript and CSS from 667,222 to 659,478 bytes under the existing 653 KiB budget. [Video composer encoder and reader](../src/lib/shared/media-catalog/video-cells-projection.ts)
+
+### Uploads 2 pulled forward
+
+**Owner decision, 2026-12-08.** Local WAV and MP4 inputs ([Uploads 2](SPEC-uploads-2.md)) move ahead in the roadmap: a local WAV on ToAPIs Seedance 2 Mini first, then a local MP4 source for the Seedance 2.5 edit. Each still pairs its cleaner and upload route with one reviewed Video Studio operation.
 
 ## D3 · Local persistence with embedded Turso and Drizzle
 
