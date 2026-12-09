@@ -114,7 +114,7 @@ The terms leave out each file's digest, size, MIME, handle, deadline and preview
 
 ## 3. Activity
 
-**Transport: polling a small endpoint.** `GET /activity` returns this installation's active work from the progress map and one query bounded to 20 rows. It reads no Gallery list or history, unlike the Jobs load.
+**Transport: polling a small endpoint.** `GET /activity` returns this installation's active work from the progress map and one bounded read of the jobs. It reads no Gallery list or history, unlike the Jobs load.
 
 - **Authentication.** The hook admits it with the read-only `studio.access.peek(bearer)`, as it does `/owner/session` (`admission.ts:118-121`). A poll never refreshes `last_activity`, so the 7-day idle timeout still ends an unattended session. An unauthenticated request gets the ordinary 401 and no activity data.
 - **Writes.** A poll writes nothing of its own. It passes the request gate every request passes, which fails closed on an inconsistent security state by recording `recovery_required`. If the gate was closed at startup, the first request it admits, a poll included, also starts the deferred startup recovery.
