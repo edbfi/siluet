@@ -3,8 +3,9 @@ import { readFileSync } from "node:fs";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
-import { deriveRows } from "./derive";
-import { pickerPath, pickerRows, renderPicker, reviewOnlyReason } from "./picker";
+import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
+import { deriveRows, pinned, recordedOnly } from "./derive";
+import { pickerPath, pickerRows, recordedCount, renderPicker, reviewOnlyReason } from "./picker";
 
 const committed = readFileSync(pickerPath, "utf8");
 const rows = deriveRows();
@@ -25,7 +26,7 @@ test("the picker projection states each repeated reason and operation list once"
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
-	expect(file.tables?.reason).toHaveLength(25);
+	expect(file.tables?.reason).toHaveLength(26);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -49,6 +50,52 @@ test("the models added at 31c3c39 stay Review-only on their first unverified req
 		const format = derived(model)?.options.find(({ field }) => field === "output_format");
 		expect(format?.gap).toBeUndefined();
 	}
+});
+
+test("MAGI-2 and Nano Banana 3 quote one output yet stay Review-only until Siluet records the count", () => {
+	// `magi-2.md` line 57 and `nano-banana-3.md` line 58 each state one output; page-reviews.json
+	// records those sentences, and no output note binds them, so neither row queues.
+	const operations = {
+		"magi-2": [
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"reference-to-video",
+		],
+		"nano-banana-3": ["text-to-image", "reference-image-edit"],
+	};
+	const quotes = {
+		"magi-2": "A finished task returns one MP4 file",
+		"nano-banana-3": "Each request returns one image",
+	};
+	for (const [model, evaluated] of Object.entries(operations) as [
+		keyof typeof quotes,
+		string[],
+	][]) {
+		const row = picker.find((entry) => entry.model === model);
+		expect(row?.reason).toBe("Siluet has yet to record the output count for Queue");
+		expect(row?.reason).toBe(recordedCount);
+		expect(row?.queue).toBeUndefined();
+		const derived = rows.find((entry) => entry.model === model);
+		for (const operation of evaluated) {
+			expect(derived?.outputPending?.[operation]).toBe(
+				`no evidence of one output: ${recordedOnly}`,
+			);
+			expect(
+				Object.values(pinned.pages ?? {}).some((page) =>
+					page.outputs[model]?.[operation]?.includes(quotes[model]),
+				),
+			).toBe(true);
+			expect(outputNotes.some((note) => note.model === model && note.operation === operation)).toBe(
+				false,
+			);
+		}
+	}
+	// No other row reads this reason.
+	expect(picker.filter((row) => row.reason === recordedCount).map(({ model }) => model)).toEqual([
+		"magi-2",
+		"nano-banana-3",
+	]);
 });
 
 test("each row lists exactly its Queue-eligible operations", () => {

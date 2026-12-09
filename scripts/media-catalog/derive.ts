@@ -711,6 +711,12 @@ function noted(
 	});
 }
 
+/**
+ * The pending reason of an operation whose page review quotes one output while no output note
+ * names it: the quote is evidence, but the output count for Queue is not recorded yet.
+ */
+export const recordedOnly = "page quote recorded, no output note";
+
 /** The image operations a model page's one-output note may bind. */
 const imageOperations = ["text-to-image", "reference-image-edit"];
 
@@ -1126,7 +1132,17 @@ export function deriveRow(
 						? "no evidence of one output (page reviewed, silent)"
 						: pageCondition(model, operation, sources)
 							? `no evidence of one output: ${pageCondition(model, operation, sources)}`
-							: "no evidence of one output";
+							: // A page review records the page's one-output sentence, but no output note names it.
+								!(sources.outputNotes ?? []).some(
+										(entry) => entry.model === model && entry.operation === operation,
+									) &&
+									Object.values(sources.pages ?? {}).some(
+										(page) =>
+											typeof page.outputs[model]?.[operation] === "string" &&
+											page.outputs[model]?.[operation] !== "silent",
+									)
+								? `no evidence of one output: ${recordedOnly}`
+								: "no evidence of one output";
 		}
 	}
 

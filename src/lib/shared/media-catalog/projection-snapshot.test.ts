@@ -71,19 +71,21 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// four Review-only rows and retires Seedance 1.5 Pro's (`da2e4c70…` and order `8c613d0b…`
 	// before; without the provider, `50eecbd1…` and `a5825733…`). Its review names HappyWan's
 	// anyOf duration as its reason (`60535baf…` and order `73693d00…` before; without the
-	// provider, `16ea32f3…` and `8cf834a3…`).
+	// provider, `16ea32f3…` and `8cf834a3…`). MAGI-2 and Nano Banana 3 then say Siluet has yet to
+	// record their output count (`bcfa3f28…` and order `2f26e04b…` before; without the provider,
+	// `d105adad…` and `37a24e4b…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"bcfa3f28d4ac96a2475d36c536e419d5a3b404e5657d010447a7082e0ac7487b",
+		"882eb7dd7d6d1b2789dcda014e61b24303c8b5a3239ab0f9499772f95b32f87e",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"2f26e04b619f9caeaee669116c1b17f928b94a394fc5880591904dc0d4737a45",
+		"38bdd9badeaf5995ec71f1db0c085fc013e3d77d0dda61f42191066daa61b2b7",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"d105adad0da9c2f0dce89e6320b0b19dd108237369827dba3541315f292a38c2",
+		"b1f15ffc3b8ce2743b1ce74c7b48e1315ac1345db9a9e06b1be4824d79b34121",
 	);
-	expect(order(rows)).toBe("37a24e4b78da80b92f4b7e372b02daef59fcd2ce3a5935769bd191214b92210f");
+	expect(order(rows)).toBe("cfd5cf4ee222fa471b8cc42adee71c93d55b890d852ed8201acc2a72b6daa80f");
 });

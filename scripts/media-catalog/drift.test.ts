@@ -624,6 +624,32 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
 			note: "references: happy-horse reference_image_urls",
 		},
+		// 31c3c39: MAGI-2's and Nano Banana 3's one-output sentences, recorded with no output note.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
+			sha256: "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
+			note: `one output: ${[
+				"text-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+				"reference-to-video",
+			]
+				.map(
+					(operation) =>
+						`magi-2 ${operation} ${JSON.stringify("A finished task returns one MP4 file: H.264 video at 25 fps with an AAC stereo audio track when `generate_audio` is `true`.")}`,
+				)
+				.join(", ")}`,
+		},
+		{
+			url: `${image}/nano-banana-3.md`,
+			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+			note: `one output: ${["text-to-image", "reference-image-edit"]
+				.map(
+					(operation) =>
+						`nano-banana-3 ${operation} ${JSON.stringify('Each request returns one image with `file_url` and `file_type: "image"` once the task status reaches `finished`.')}`,
+				)
+				.join(", ")}`,
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
