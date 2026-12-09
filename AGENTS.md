@@ -40,7 +40,7 @@ Use signed-off Conventional Commits (`git commit -s`). File PRs with `file-pr` a
 Codex discovers the locked workflow skills in `.agents/skills/`. Claude Code loads them through project-local links in `.claude/skills/`. Use the installers to upgrade and leave their output untouched. To reproduce the selection, run these commands from the repository root in a POSIX shell.
 
 ```sh
-DO_NOT_TRACK=1 bunx --bun skills@1.9.0 add 'addyosmani/agent-skills#0.6.17' \
+DO_NOT_TRACK=1 bunx --bun skills@1.9.0 add 'addyosmani/agent-skills#0.6.19' \
   -a codex -a claude-code -s $(jq -r '.skills | keys[]' skills-lock.json) -y
 DO_NOT_TRACK=1 bunx --bun impeccable@4.10.0 install \
   --providers=codex,claude --scope=project --no-hooks --yes
