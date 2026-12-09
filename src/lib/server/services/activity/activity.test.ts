@@ -79,6 +79,8 @@ async function seed(db: Installation, rows: Row[]) {
 
 test("active work comes from the jobs and the progress map, with only the listed fields", async () => {
 	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	await providerStore(db).save("toapis", "fixture-key", now, false, 0);
 	await seed(db, [
 		{
 			id: "queued",
@@ -216,6 +218,7 @@ test("active work comes from the jobs and the progress map, with only the listed
 
 test("at most 20 active items with an overflow count, and 20 recent endings from the last 10 minutes", async () => {
 	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
 	await seed(db, [
 		...Array.from({ length: 23 }, (_, i) => ({
 			id: `a${String(i).padStart(2, "0")}`,
@@ -494,8 +497,45 @@ test("a tracked job whose next read falls past its span rests, as Jobs shows it"
 	}
 });
 
+test("a tracked job whose key was replaced is paused, as Jobs shows it, and not counted", async () => {
+	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	const tracked = Array.from({ length: 21 }, (_, i) => ({
+		id: `tracked${String(i).padStart(2, "0")}`,
+		state: "running",
+		created: now - 9000 + i,
+	}));
+	await seed(db, [...tracked, { id: "claimed", state: "completed", saveAttempt: true }]);
+	let readability = 0;
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		() => {
+			readability += 1;
+			return providerStore(db).jobReadability();
+		},
+		() => now,
+	);
+	const before = await activity.read();
+	expect(before.items.map((item) => item.job)).toEqual(tracked.slice(0, 20).map((row) => row.id));
+	expect(before.overflow).toBe(2);
+	expect(readability).toBe(1);
+	// The worker records the pause on its next read; Jobs and /activity see it at once.
+	await providerStore(db).save("poyo", "replacement-key", now, true, 1);
+	const after = await activity.read();
+	expect(after.items.map((item) => item.job)).toEqual(["claimed"]);
+	expect(after.overflow).toBe(0);
+	expect(readability).toBe(2);
+	const job = await imageJobStore(db).get("tracked00");
+	if (!job) throw new Error("tracked00");
+	const readable = (await providerStore(db).jobReadability())(job);
+	expect(summarizeJob(job, readable, now).tracking).toBe("paused");
+});
+
 test("tracked work ends at each provider's retention, and a poll seeks past jobs beyond it", async () => {
 	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	await providerStore(db).save("toapis", "fixture-key", now, false, 0);
 	const day = 86_400_000;
 	// One millisecond inside retention a read span is open at `now`; at retention reads end.
 	const rows = [
@@ -553,6 +593,7 @@ test("tracked work ends at each provider's retention, and a poll seeks past jobs
 
 test("since and recent times come from phase changes, not from status reads", async () => {
 	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
 	await seed(db, [
 		{ id: "tracked", state: "running", created: now - 90_000, changed: now - 60_000 },
 		{ id: "old", state: "failed", created: now - 900_000, changed: now - 700_000 },

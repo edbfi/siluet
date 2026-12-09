@@ -22,6 +22,9 @@ type Scope = Pick<JobCredentialScope, "provider" | "revision" | "model"> & { vid
 const scopeSql = (scope: Scope) => sql`(image_job.provider=${scope.provider}
 	AND image_job.revision=${scope.revision} AND image_job.model=${scope.model}
 	AND ${videoJobSql}=${scope.video})`;
+/** Leaves out the jobs in an `unreadable` scope. */
+const readableSql = (unreadable: readonly Scope[]) =>
+	unreadable.length ? sql` AND NOT (${sql.join(unreadable.map(scopeSql), sql` OR `)})` : sql``;
 /**
  * Untracked work that may be active, as the `image_job_activity` index holds it: a submission, or
  * a completed job whose Save is pending, claimed or in backoff. The index keeps the poll off the
@@ -33,27 +36,25 @@ const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
 	AND (image_job.state<>'completed' OR image_job.save_attempt IS NOT NULL
 		OR (image_job.expires_at IS NOT NULL AND image_job.expires_at<=${now})
-		OR (${unpausedSql} AND ${currentCredential}${
-			unreadable.length ? sql` AND NOT (${sql.join(unreadable.map(scopeSql), sql` OR `)})` : sql``
-		}))`;
+		OR (${unpausedSql} AND ${currentCredential}${readableSql(unreadable)}))`;
 /**
  * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those
  * acknowledged within the provider's retention are read, so jobs past it cost the poll nothing.
- * Of these, a paused, resting or manual job is not active: as on Jobs, a job whose next read
- * falls past its open span rests.
+ * Of these, a paused, resting or manual job is not active. As on Jobs, a job whose next read
+ * falls past its open span rests, and one in an `unreadable` scope is paused.
  */
-const tracked = (now: number) =>
+const tracked = (now: number, unreadable: readonly Scope[]) =>
 	(Object.keys(statusCycle.endMs) as ProviderId[]).map(
 		(provider) => sql`image_job.state IN ('waiting','running') AND image_job.provider=${provider}
 			AND image_job.submission_recorded_at>${now - statusCycle.endMs[provider]}
-			AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}`,
+			AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}${readableSql(unreadable)}`,
 	);
 /** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
 const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
 	sql.join(
 		[
 			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, unreadable)}`,
-			...tracked(now).map(
+			...tracked(now, unreadable).map(
 				(where) =>
 					sql`SELECT ${columns} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
 			),
@@ -101,8 +102,8 @@ type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: nu
 /**
  * One read for `/activity`: the oldest `limit` active jobs with the total active count, and the
  * `limit` latest endings in the `windowMs` before `now`. Each part reads its own index, and file
- * slots are counted only for the jobs returned. Waiting Saves first pass AutoSave's own
- * `readability` check, once per credential scope. It selects no prompt, link, key or provider
+ * slots are counted only for the jobs returned. Waiting Saves and tracked jobs first pass the
+ * `readability` check AutoSave and Jobs use, called once for all their credential scopes. It selects no prompt, link, key or provider
  * text, and writes nothing.
  */
 export async function activityRows(
@@ -112,10 +113,21 @@ export async function activityRows(
 	limit: number,
 	readability: () => Promise<(job: JobCredentialScope) => boolean>,
 ) {
+	const scope = sql`image_job.provider, image_job.revision, image_job.model, ${videoJobSql} AS video`;
 	const scopes = await use((db) =>
-		db.all<Scope>(sql`SELECT DISTINCT image_job.provider, image_job.revision, image_job.model,
-			${videoJobSql} AS video FROM image_job INDEXED BY image_job_activity
-			WHERE ${untracked(now, [])} AND ${waitingSave(now)}`),
+		db.all<Scope>(
+			sql.join(
+				[
+					sql`SELECT ${scope} FROM image_job INDEXED BY image_job_activity
+						WHERE ${untracked(now, [])} AND ${waitingSave(now)}`,
+					...tracked(now, []).map(
+						(where) =>
+							sql`SELECT ${scope} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
+					),
+				],
+				sql` UNION `,
+			),
+		),
 	);
 	const readable = scopes.length ? await readability() : () => true;
 	const unreadable = scopes.filter(
