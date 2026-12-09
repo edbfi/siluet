@@ -183,13 +183,7 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-const heldAtG10a = [
-	"kling-image-4.0",
-	"gemini-3-pro-image-official",
-	"gemini-3.1-flash",
-	"gemini-3.1-flash-official",
-	"gemini-nano-banana-2.1-official",
-].map((slug) => `${base}${slug}/generation`);
+const heldAtG10a = ["kling-image-4.0"].map((slug) => `${base}${slug}/generation`);
 
 test("the 22 admitted pages type 32 IDs, each naming or linking the route and stating one output", () => {
 	expect(toapisAdmittedPages).toHaveLength(22);

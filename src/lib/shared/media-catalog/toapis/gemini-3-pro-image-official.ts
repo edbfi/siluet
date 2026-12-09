@@ -1,10 +1,14 @@
 import type { AdmittedPage } from "./descriptor";
 
-/** ToAPIs' Gemini 3 Pro Image Official page, typed in full (G10a). Each quote is its line on the page. */
+/**
+ * ToAPIs' Gemini 3 Pro Image Official page, typed in full (G10a). Each quote is its line on the page.
+ * Reviewed 2026-12-09: every cited line stands apart from the API host. The grounding price
+ * moved off this page to the model guide (`toapis-grounding-evidence.ts`).
+ */
 export const gemini3ProImageOfficialPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-official/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "c556f4cb574c6e80ce9bf52e851f931f1c436d1ed4298854e736a0ec08ed1887",
+	accessed: "2026-12-09",
+	markdownSha256: "0135fb6feaa60c4b1724d98299e374d95836c2d8033a467d17d511b55485097e",
 	models: ["gemini-3-pro-image-official"],
 	status: {
 		names: [],
@@ -28,7 +32,7 @@ export const gemini3ProImageOfficialPage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 79,

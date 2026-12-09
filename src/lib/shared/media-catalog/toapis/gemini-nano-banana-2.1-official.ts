@@ -1,10 +1,14 @@
 import type { AdmittedPage } from "./descriptor";
 
-/** ToAPIs' Gemini Nano Banana 2.1 Official page, typed in full (G10a). Each quote is its line on the page. */
+/**
+ * ToAPIs' Gemini Nano Banana 2.1 Official page, typed in full (G10a). Each quote is its line on the page.
+ * Reviewed 2026-12-09: every cited line stands apart from the API host. The grounding price
+ * moved off this page to the model guide (`toapis-grounding-evidence.ts`).
+ */
 export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-2.1-official/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "ef02ebfc15a894967633a164cb6f229c7c59e2c09439a7b72caf33fc70bd4534",
+	accessed: "2026-12-09",
+	markdownSha256: "0c3ea44e12d130484c9970d174178580fc6354153af44f074d663b47a3b0657f",
 	models: ["gemini-nano-banana-2.1-official"],
 	status: {
 		names: [],
@@ -28,7 +32,7 @@ export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 80,
