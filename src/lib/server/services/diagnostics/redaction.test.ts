@@ -258,6 +258,22 @@ describe("excerpts", () => {
 		}
 	});
 
+	test("an unquoted Authorization header ends at its line, so the next line's reason stays", () => {
+		for (const credential of [
+			"Basic dXNlcjpwYXNz",
+			'Digest username="alice", response="6629fae4"',
+		]) {
+			const message = `Authorization: ${credential}\nreason: file too large`;
+			const stored = event(
+				upload({ response: { body: JSON.stringify({ success: false, message }) } }),
+			);
+			expect({ credential, message: stored.excerpt?.message }).toEqual({
+				credential,
+				message: "Authorization: Bearer [hidden] reason: file too large",
+			});
+		}
+	});
+
 	test("a quoted field ending in an Authorization name never hides the next header", () => {
 		const message =
 			"{ message: 'see Authorization:', headers: { Authorization: 'Basic dXNlcjpwYXNz' } }";

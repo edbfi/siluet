@@ -652,14 +652,28 @@ export function redactText(
 	const spans: Span[] = [];
 	// Spans that account for an escape: only a complete known value.
 	const accounted: Span[] = [];
+	// A projection without line controls joins lines, so a header value ends at the original
+	// text's next line break: the next line's text is not part of the credential.
+	let breaks: Int32Array | undefined;
+	const lineBreak = (at: number) => {
+		if (!breaks) {
+			breaks = new Int32Array(text.length + 1).fill(text.length);
+			for (let i = text.length - 1; i >= 0; i--)
+				breaks[i] = text[i] === "\n" || text[i] === "\r" ? i : breaks[i + 1];
+		}
+		return breaks[at];
+	};
 	for (const projection of projected) {
 		const back = (start: number, end: number, label: string) => ({
 			start: projection.from[start],
 			end: projection.to[end - 1],
 			label,
 		});
-		for (const span of findPatternSpans(projection.text, { keep: isRegisteredEndpoint }))
-			spans.push(back(span.start, span.end, span.label));
+		for (const span of findPatternSpans(projection.text, { keep: isRegisteredEndpoint })) {
+			const mapped = back(span.start, span.end, span.label);
+			if (span.lineEnd) mapped.end = Math.min(mapped.end, lineBreak(mapped.start));
+			if (mapped.end > mapped.start) spans.push(mapped);
+		}
 		const view = normalize(projection.text);
 		for (const found of knownSpans(view, secret)) {
 			if (found === "ambiguous") return { withheld: true };

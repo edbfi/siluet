@@ -3,7 +3,13 @@
  * "Redaction at write time", item 4). It only finds spans; the caller merges them with
  * its own and replaces them once.
  */
-export type Span = { start: number; end: number; label: string };
+export type Span = {
+	start: number;
+	end: number;
+	label: string;
+	/** A header value, which ends at a line break of the text the caller holds. */
+	lineEnd?: true;
+};
 
 export type PatternOptions = {
 	/** Keep a URL equal to a registered endpoint; no pattern span inside it applies. */
@@ -188,7 +194,7 @@ function authorizationSpans(text: string): Span[] {
 		const quote = name[0].at(-1);
 		const closing = quote === '"' ? double[start] : quote === "'" ? single[start] : text.length;
 		const end = Math.min(line[start], closing);
-		return end > start ? [{ start, end, label: "Bearer [hidden]" }] : [];
+		return end > start ? [{ start, end, label: "Bearer [hidden]", lineEnd: true as const }] : [];
 	});
 }
 
