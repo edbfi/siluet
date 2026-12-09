@@ -932,6 +932,43 @@ describe("JSON Unicode escapes", () => {
 		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
 	});
 
+	test("a number pattern over a name's escapes still withholds the field in both envelopes", () => {
+		// The name holds the six characters \u0035 as written. With its `-` percent-encoded,
+		// only the decoded spelling `555-010-9999` remains, a phone number in either envelope.
+		const name = "\\u003555-010-9999 SAMPLE MARKER.png";
+		const text = "refused \\u003555%2D010-9999 SAMPLE MARKER.png here";
+		const envelopes = [
+			{ provider: "toapis", endpoint: toapisUpload, body: { success: false, message: text } },
+			{ provider: "poyo", endpoint: poyoUpload, body: { code: 422, msg: text } },
+		] as const;
+		for (const { provider, endpoint, body } of envelopes) {
+			const bytes = new TextEncoder().encode(JSON.stringify(body));
+			const stored = event(
+				upload({
+					provider,
+					http: { method: "POST", endpoint, status: 422, ms: 1 },
+					sensitive: { filenames: [name] },
+					response: { body: bytes },
+				}),
+			);
+			expect({ provider, withheld: stored.detail.providerTextWithheld }).toEqual({
+				provider,
+				withheld: true,
+			});
+			expect(JSON.stringify(stored)).not.toMatch(/sample|marker/iu);
+		}
+	});
+
+	test("escapes inside a hidden known value or a link as written keep the field", () => {
+		const url = "https://files.hosted.test/u/a%20b/upload-object.png";
+		const extra = { urls: [url], filenames: ["C:\\new\\é.png"] };
+		expect(message(`fetch ${url} failed`, extra)).toBe("fetch [URL hidden] failed");
+		expect(message("bad size, see https://docs.example.test/errors%23size for limits", extra)).toBe(
+			"bad size, see [URL hidden] for limits",
+		);
+		expect(message("bad size 100%25", extra)).toBe("withheld");
+	});
+
 	test("a name without a backslash or percent sign keeps its escapes hidden, not withheld", () => {
 		const filenames = ["café portrait.png"];
 		for (const text of [
