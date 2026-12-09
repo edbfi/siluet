@@ -1,6 +1,6 @@
 # Diagnostics
 
-**Revised after council round 2**, 2026-12-08; awaiting re-review. Requested by the owner on 2026-12-08 alongside upload retries ([upload activity](SPEC-upload-activity.md)). [Roadmap](SPEC.md) · [Diagnostics decision](decisions.md#diagnostics) · [D1](decisions.md#d1--one-creator-on-one-machine) · [D3](decisions.md#d3--local-persistence-with-embedded-turso-and-drizzle) · [No native tools](decisions.md#no-native-tools)
+**Approved after council round 3 (2026-12-09).** Requested by the owner on 2026-12-08 alongside upload retries ([upload activity](SPEC-upload-activity.md)). [Roadmap](SPEC.md) · [Diagnostics decision](decisions.md#diagnostics) · [D1](decisions.md#d1--one-creator-on-one-machine) · [D3](decisions.md#d3--local-persistence-with-embedded-turso-and-drizzle) · [No native tools](decisions.md#no-native-tools)
 
 When an upload or another provider call keeps failing, the creator needs to see what happened and hand the provider's support a report they can trust to hold no secrets. Siluet records structured events in a private local store, shows them in Settings and builds a copyable report. Siluet never sends either anywhere.
 
@@ -31,20 +31,22 @@ When an upload or another provider call keeps failing, the creator needs to see 
 
 **Shape.** One append-only `event` table and a one-row `store` table holding a random `generation`, made when the file is created. Code inserts and pruning deletes; nothing updates a row. Columns: `id INTEGER PRIMARY KEY AUTOINCREMENT` (cursor), `at` (ms UTC), `level` (integer severity: 10 info, 20 warn, 30 error), `category`, `type`, `provider`, `job_id`, `body` (the redacted envelope as JSON). Index `(category, id)`, `(level, id)`, `(provider, id)`, `(job_id, id)` and `(at, id)`. `user_version = 1` identifies the schema.
 
-**Caps and retention** ([decision](decisions.md#diagnostics)). The 16 MiB cap is the combined size of `diagnostics.db` and `-wal` (and `-shm` if a later driver makes one).
+**Caps and retention** ([decision](decisions.md#diagnostics)). The 16 MiB cap is the combined size of `diagnostics.db` and every `diagnostics.db-*` sidecar (`-wal`, and `-shm` or any other a later driver makes).
 
 | Bound | Value |
 | --- | --- |
 | Pages | `max_page_count` 3,840 × 4 KiB = 15 MiB, set on every open |
-| WAL | 1 MiB of headroom beside the pages. Before each write or prune transaction, `diagnostics.db` plus `-wal` plus that headroom must fit in 16 MiB. The writer runs `wal_checkpoint(TRUNCATE)` at open and after every transaction, and one flush writes at most 64 events |
-| Prune | After each flush, when used pages (`page_count − freelist_count`) pass 12 MiB, delete the oldest events in transactions of 100 rows, checkpointing between them, until 10 MiB |
+| WAL | 1 MiB of headroom beside the pages. Before each write or prune transaction, `diagnostics.db` plus every sidecar plus that headroom must fit in 16 MiB. The writer runs `wal_checkpoint(TRUNCATE)` at open and after every transaction, and one flush writes at most 64 events |
+| Prune | After each flush, when used pages (`page_count − freelist_count`) pass 12 MiB, delete the oldest events in batches sized to the WAL bound below, checkpointing between them, until 10 MiB |
 | Age | Delete events older than 30 days at startup and hourly, in the same batches |
 | One event | 4 KiB serialized; summary 200 characters; each excerpt text field 512 bytes. Longer fields are cut and the event marked `truncated` |
 | Rate | 100 events per category burst, 20 per second sustained. `info` goes first, then `warn`, then `error`. Only `upload` errors (and later provider categories) and `diagnostics.*` are exempt; `app` errors are limited |
 
 Pruning reuses freed pages, so the file stops growing at the cap. That is the rotation: the oldest events go first, and there is one file. Since Turso cannot vacuum, pruned bytes may stay in free pages until reused; they were redacted before they were written.
 
-A checkpoint counts as complete only when it returns `busy 0, log 0` and `-wal` is empty. Otherwise, or when the size check fails, writes pause, as for a full store below, and resume once a checkpoint retried after the pause completes. The 100-row prune batch follows the probe: 500 rows wrote 2.1 MiB of WAL, more than the headroom.
+A checkpoint counts as complete only when it returns `busy 0, log 0` and `-wal` is empty. After a failed transaction, the writer checkpoints before the size check, so recovery prunes instead of pausing. Otherwise, or when the size check fails, writes pause, as for a full store below, and resume once a checkpoint retried after the pause completes.
+
+The batch follows a conservative WAL-frame bound for the schema, not one measured sample: each deleted row may dirty its table leaf and overflow pages, one leaf in each of the five indexes and a freelist trunk page, and each transaction adds the interior pages on every B-tree path. Each dirty page is one 4 KiB frame plus its header. The batch is the largest that keeps this bound within the headroom. The probe's 571 KiB for 100 contiguous rows is a floor, not the bound: rows with dispersed job IDs touch more index leaves.
 
 **Writes.** `record(event)` is synchronous for the caller and never throws. It redacts, validates and queues the event in memory. The queue holds 512 events. When full, a new event evicts the oldest `info`, then, if it is a `warn` or higher, the oldest `warn`. If nothing can be evicted, a new `info` or `warn` is dropped. Only `error` and `diagnostics.*` events take the queue past 512, up to a hard bound of 1,024, past which they are dropped too. A writer flushes up to 64 events per transaction every 250 ms. Evictions and drops are counted, and the next successful flush records `diagnostics.dropped` with the counts by level and the time span.
 
@@ -57,7 +59,7 @@ A checkpoint counts as complete only when it returns `busy 0, log 0` and `-wal` 
 - A second failure after a reset also leaves diagnostics unavailable. The studio never waits on, or fails because of, diagnostics. `owner:recover` never opens this database.
 - A test pins the driver's messages above, so an upgrade that changes them fails CI rather than resetting or keeping a store by mistake.
 
-**Full store.** On "database or disk is full", prune once and retry the batch; the probe shows deletes succeed at the page cap. If the retry fails, as on a full disk, return the batch's `error` events to the front of the queue within the 1,024 bound, drop and count the rest, and pause writes for 60 s. A failed prune takes the same pause and accounting. A disk that stays full therefore drops and counts `error` events too. The console gets one fixed line per change of state, and the log view shows a banner while writes are paused or unavailable. Any other place that shows writes as paused links to the view.
+**Full store.** On "database or disk is full", checkpoint, prune once and retry the batch; the probe shows deletes succeed at the page cap. If the retry fails, as on a full disk, return the batch's `error` events to the front of the queue within the 1,024 bound, drop and count the rest, and pause writes for 60 s. A failed prune takes the same pause and accounting. A disk that stays full therefore drops and counts `error` events too. The console gets one fixed line per change of state, and the log view shows a banner while writes are paused or unavailable. Any other place that shows writes as paused links to the view.
 
 **Clear** runs on the queue, between transactions. It discards events queued before the Clear, closes the store, unlinks the three files as in a reset, recreates the store with a new `generation` and records `diagnostics.cleared`. Clear is disabled while diagnostics are unavailable. A lock or permission error during Clear never unlinks; diagnostics become unavailable instead.
 
@@ -98,10 +100,10 @@ type DiagnosticEvent = {
 - **Levels.** `error`: the operation stopped and the creator must act. `warn`: something failed but Siluet continues or retries. `info`: lifecycle facts worth keeping, such as an upload that started or succeeded. Debug output is not recorded in this version.
 - **Categories.** `upload` ships first. `app` covers request failures from `handleError` and the outer `catch` in `handle`, and the existing console sites. `diagnostics` covers the store itself. `submission`, `status`, `save` and `staging` are reserved for later slices.
 - **Correlation.** Each inbound request gets a random UUID in the server hook (`locals.requestId`). Each outbound provider call gets its own. `http.endpoint` is the registered origin and path template, such as `https://toapis.com/v1/uploads/images`, with no method, query or fragment.
-- **Siluet's typed fields are validated, not redacted.** `type`, route IDs, `http.endpoint`, `model`, `operation` and detail `reason` must match their registry: the type registry, `pageRoutes` and the route tree, the provider endpoint table, the model catalog, and Siluet's reason codes. `http.method` must be one of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, else it becomes `OTHER`. Other code-like values Siluet produces, such as `handleError`'s `code`, must match `^[A-Za-z0-9_.-]{1,64}$`.
-- **Provider IDs and codes are untrusted.** `ids.providerRequest`, `ids.providerTask`, `providerCode` and the excerpt's ID and code keys come from the provider. Each must pass its shape check (`isTaskId` for IDs; `^[A-Za-z0-9_.-]{1,64}$` for codes, which fits ToAPIs' 33-character `provider_capability_not_supported`) and must not contain a known value ([redaction](#redaction-at-write-time), item 3) or match the `sk-` or bearer pattern. Integer codes become decimal strings first.
+- **Siluet's typed fields are validated, not redacted.** `type`, route IDs, `http.endpoint`, `model`, `operation` and each detail value must match their registry: the type registry, `pageRoutes` and the route tree, the provider endpoint table, the model catalog, and the detail key's closed set or integer range ([Upload events](#upload-events)). `http.method` must be one of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` and `OPTIONS`, else it becomes `OTHER`. Other code-like values Siluet produces, such as `handleError`'s `code`, must match `^[A-Za-z0-9_.-]{1,64}$`.
+- **Provider IDs and codes are untrusted.** `ids.providerRequest`, `ids.providerTask`, `providerCode` and the excerpt's ID and code keys come from the provider. Each must pass its shape check (`isTaskId` for IDs; `^[A-Za-z0-9_.-]{1,64}$` for codes, which fits ToAPIs' 33-character `provider_capability_not_supported`) and must not contain a known value ([redaction](#redaction-at-write-time), item 3) or match the `sk-`, bearer, email or phone-number pattern (item 4). Integer codes become decimal strings first. These checks run before storage and before `providerCode` is chosen, so a failing candidate passes the choice to the next.
 - A typed or provider value that fails is dropped and counted.
-- **Registry.** Each `type` declares its level, category, summary template and detail allowlist in `src/lib/server/services/diagnostics/types.ts`. An unregistered type, or a detail key outside the allowlist, is dropped and counted.
+- **Registry.** Each `type` declares its level, category, summary template and detail allowlist, with each key's closed set or integer range, in `src/lib/server/services/diagnostics/types.ts`. An unregistered type, or a detail key outside the allowlist, is dropped and counted.
 
 ### Upload events
 
@@ -115,7 +117,13 @@ This spec governs event names and detail keys. The [upload activity](SPEC-upload
 | `upload.succeeded` | info | The provider returned a valid receipt |
 | `upload.failed` | error | The final attempt failed, the outcome is unknown, or a receipt expired before generation; the job stops |
 
-Detail keys: `position`, `files`, `mime`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `phase` (`connect`, `send`, `receipt`, `validate`), `outcome` (the slot outcomes `stored`, `unusable`, `unknown` and `rejected`), `reason` (a Siluet reason code, including `expired` for a receipt that expired before generation), `providerTextWithheld`, `timeoutMs`, `retryInMs` and `retryAfterMs`, the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs` (non-negative integers), and `wait` (`line`, `window`, `hold` or `backoff`). Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent.
+Detail keys and the values each accepts:
+
+- Text: `mime` (a staging MIME type, `image/jpeg`, `image/png` or `image/webp`, `src/lib/shared/media-staging/descriptor.ts:6-8`), `phase` (`connect`, `send`, `receipt`, `validate`), `outcome` (the slot outcomes `stored`, `unusable`, `unknown` and `rejected`), `reason` (a Siluet reason code, including `expired` for a receipt that expired before generation) and `wait` (`line`, `window`, `hold` or `backoff`).
+- Non-negative integers: `position`, `files`, `bytes`, `bytesRead` (bytes the transfer read from the file), `width`, `height`, `timeoutMs`, `retryInMs`, `retryAfterMs` and the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs`.
+- Boolean: `providerTextWithheld`.
+
+Every `upload.*` event carries `ids.job`, `ids.request`, `attempt` and `http` when a request was sent.
 
 ## Redaction at write time
 
@@ -126,40 +134,39 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
    1. read at most 64 KiB of the body;
    2. parse it as JSON; a body that is not JSON keeps only its content type and length;
    3. extract the endpoint's allowlisted fields (item 6);
-   4. find the spans of known values, echoed input and patterns in each text field's original text, merge them and replace them (items 3–5);
+   4. project each text field with its control characters stripped, keeping an offset map to the original; find the spans of known values, echoed input and patterns on that projection, map them back, merge them and replace them (items 3–5), then remove the remaining control characters;
    5. truncate at a UTF-8 code-point boundary, never inside a placeholder.
 
    Nothing is truncated before it is redacted. Envelope text written by Siluet takes steps 4 and 5.
-3. **Known values.** The caller passes the call's sensitive values: the credential; every free-text input (prompt, negative prompt and any other text field); every user, hosted and result URL; original filenames; and the data directory. Each URL adds its host, `[host hidden]`, and its path when it is not `/`, `[path hidden]`; the path also counts without its leading slash when that differs and is not a registered endpoint path, matched only where no path character (`[A-Za-z0-9._~%/-]`) touches it. Each exact occurrence is found, including its JSON-escaped and percent-encoded spellings: `[key hidden]`, `[prompt hidden]`, `[URL hidden]`, `[file name hidden]`, `[path hidden]`.
+3. **Known values.** The caller passes the call's sensitive values: the credential; every free-text input (prompt, negative prompt and any other text field); every user, hosted and result URL; original filenames; and the data directory. Each URL adds its host, `[host hidden]`, and its path when it is not `/`, `[path hidden]`; the path also counts without its leading slash when that differs and is not a registered endpoint path, matched only where no path character (`[A-Za-z0-9._~%/-]`) touches it. A `.` touches only when another path character follows it, as in `redactPrompt`, so a sentence-ending period does not block the match. Each URL also adds the parts that carry credentials, `[URL hidden]`: its userinfo, each query parameter value and its fragment of at least 8 characters, and each path segment of at least 16 characters, so a signature echoed alone is caught. Each exact occurrence is found, including its decoded, JSON-escaped and percent-encoded spellings: `[key hidden]`, `[prompt hidden]`, `[URL hidden]`, `[file name hidden]`, `[path hidden]`.
 4. **Patterns,** on text fields only:
    - `Authorization` values and `Bearer <token>` become `Bearer [hidden]`.
-   - URLs, using `redactPrompt`'s matcher so schemeless, bare-host and `user:pass@` forms are caught, through their query and fragment. A URL equal to a registered endpoint (origin and fixed path, no query, fragment or user info) is kept, and no pattern span inside it applies; known values still do. Every other URL, including other paths on provider origins, becomes `[URL hidden]`.
+   - URLs, using `redactPrompt`'s matcher so schemeless, bare-host and `user:pass@` forms are caught, through their query and fragment. A URL equal to a registered endpoint (origin and fixed path, no query, fragment or user info) is kept, and no pattern span inside it applies; known values still do. Every other URL, including other paths on provider origins, becomes `[URL hidden]`. Slice 1 moves the matcher into `patterns.ts` as an exported function that returns match spans, and `redactPrompt` wraps it.
    - Absolute paths (`/…` with two or more segments, `~/…`, `file:`) become `[path hidden]`.
    - Tokens become `[token hidden]`: `sk-`-style keys, and runs of 24 or more `[A-Za-z0-9+/=_-]` characters that hold a segment of 16 or more characters, between `-` or `_`, mixing letters and digits. Lowercase snake_case and kebab-case codes, model IDs and UUIDs pass.
    - Email addresses become `[email hidden]`, phone-number-like runs `[number hidden]`.
-   - Control characters are removed.
-5. **Echoed input and spans.** A provider may echo part of the input. Each free-text input and the provider text are normalized (NFC, case-folded, whitespace collapsed) with an offset map back to the original text, since case-folding can change length (ß becomes ss). In the normalized text, any 24-character run of an input matches, and so does a whole input shorter than 24 characters when it has at least 8 characters or is bounded by non-word characters. Each match maps back to an original span, `[prompt hidden]`; if the mapping is ambiguous, the whole field is withheld and `providerTextWithheld` set. All spans from items 3–5 are found on the original text before anything is replaced. Overlapping or touching spans merge into one, labeled by its longest member, so no part of a query, fragment or path survives. If the call sent free text the redactor no longer holds, such as a status read after the prompt left memory, the provider's text fields are withheld, codes and IDs kept, and `providerTextWithheld` set. Uploads send no prompt, so upload messages are kept.
-6. **Provider error excerpts.** Keep only documented fields, per endpoint, as flat paths. Arrays flatten by index, such as `detail.0.loc.1`, at most 5 items each, and every segment must be an allowlisted key or an index. Keys past the allowlist, the item limit or the 4 KiB event cap are dropped and the event marked `truncated`. ID and code fields are provider fields (Event envelope): integer codes become decimal strings, and a value that fails its checks is dropped and counted. Text fields take items 3–5.
-   - **Poyo.ai upload** ([upload stream](https://docs.poyo.ai/api-manual/file-series/upload-stream.md), [error codes](https://docs.poyo.ai/api-manual/error-codes.md), accessed 2026-12-08; `src/lib/server/providers/poyo/upload.ts:52-69`): `code`, `success` and `msg`; `detail` as a string, or `detail[].msg`, `detail[].loc` and `detail[].type`; and the general envelope's `message`, `error.type`, `error.code` and `error.message`.
-   - **Poyo.ai task and status** (`src/lib/server/providers/poyo/status.ts:127-140`): `code`, `message`, `error.type`, `error.code`, `error.param`, `error.message`, `data.status`, `data.task_id` and `data.error_message`.
-   - **ToAPIs upload** ([upload image](https://docs.toapis.com/docs/en/api-reference/uploads/images), accessed 2026-12-08; `src/lib/server/providers/toapis/upload.ts:24-28`): `success`, `code`, `message`, a string `error`, and `error.code`, `error.type` and `error.message`. The documented refusals are `{"success":false,"message":"…"}`, and the page documents no request ID. A string `error` that fails the code charset is text.
-   - **ToAPIs task:** `error.code`, `error.type`, `error.param`, `error.reason`, `error.message`, `request_id`, `id` and `status`.
+5. **Echoed input and spans.** A provider may echo part of the input. Each free-text input and the provider text are normalized (NFC, case-folded, whitespace collapsed) with an offset map back to the original text, since case-folding can change length (ß becomes ss). In the normalized text, any 24-character run of an input matches, and so does a whole input shorter than 24 characters when it has at least 8 characters or is bounded by non-word characters. In generation and status messages, so do short excerpts: any run of at least 2 consecutive whole input words, bounded by non-word characters, whose words total at least 8 characters, such as a private name quoted from a longer prompt. Over-redacting a provider message is acceptable; leaking a private name is not. Each match maps back to an original span, `[prompt hidden]`; if the mapping is ambiguous or spans overlap ambiguously, the whole field is withheld and `providerTextWithheld` set. All spans from items 3–5 are found on the original text before anything is replaced. Overlapping or touching spans merge into one, labeled by its longest member, so no part of a query, fragment or path survives. If the call sent free text the redactor no longer holds, such as a status read after the prompt left memory, the provider's text fields are withheld, codes and IDs kept, and `providerTextWithheld` set. Uploads send no prompt, so upload messages are kept and the short-excerpt rule does not apply to them.
+6. **Provider error excerpts.** Keep only documented fields, per endpoint, as flat paths. Arrays flatten by index, such as `detail.0.loc.1`, at most 5 items each, and every segment must be an allowlisted key or an index. Keys past the allowlist, the item limit or the 4 KiB event cap are dropped and the event marked `truncated`. Each key below is labeled ID, code, boolean or text, and an unlabeled key is text. ID and code fields are provider fields ([Event envelope](#event-envelope)): integer codes and integer `loc` items become decimal strings, and a value that fails its checks is dropped and counted. Text fields take items 3–5.
+   - **Poyo.ai upload** ([upload stream](https://docs.poyo.ai/api-manual/file-series/upload-stream.md), [error codes](https://docs.poyo.ai/api-manual/error-codes.md), accessed 2026-12-08; `src/lib/server/providers/poyo/upload.ts:52-69`): codes `code`, `detail[].loc`, `detail[].type`, `error.type` and `error.code`; boolean `success`; text `msg`, `detail` as a string, `detail[].msg`, the general envelope's `message` and `error.message`.
+   - **Poyo.ai task and status** (`src/lib/server/providers/poyo/status.ts:127-140`): codes `code`, `error.type`, `error.code`, `error.param` and `data.status`; ID `data.task_id`; text `message`, `error.message` and `data.error_message`.
+   - **ToAPIs upload** ([upload image](https://docs.toapis.com/docs/en/api-reference/uploads/images), accessed 2026-12-08; `src/lib/server/providers/toapis/upload.ts:24-28`): codes `code`, `error.code`, `error.type` and a string `error`; boolean `success`; text `message` and `error.message`. The documented refusals are `{"success":false,"message":"…"}`, and the page documents no request ID. A string `error` that fails the code charset is text instead.
+   - **ToAPIs task:** codes `error.code`, `error.type`, `error.param`, `error.reason` and `status`; IDs `request_id` and `id`; text `error.message`.
 
    `providerCode` takes `error.code`, then `error.type`, then a string `error` that passes the code charset, then `code`. Provider messages are kept, labeled as provider text ([decision](decisions.md#diagnostics)); this amends the "no provider error detail" rule for diagnostics only, and Jobs is unchanged.
 7. **Prompts are never stored.** Details may carry `promptChars`. The report can include a prompt only when the creator pastes one (below).
 
 **Tests** (`redaction.test.ts`, `diagnostic-store.test.ts`, `tests/browser/diagnostics.spec.ts`):
 
-- Plant sentinel markers through every registered type and every string field: a key, a bearer, a prompt, a negative prompt, a signed URL with a signature query, a hosted upload URL, its bare host, its path alone with and without the leading slash, a single-segment path, a schemeless URL, a `user:pass@` URL, a filename, an absolute path, the data directory and an email. Also plant them inside provider error bodies (each allowlisted text field, nested fields and array items, ID and code fields, HTML 502 pages), wrapped in quotes and punctuation, JSON-escaped, percent-encoded, re-encoded, re-cased and re-spaced.
+- Plant sentinel markers through every registered type and every string field: a key, a bearer, a prompt, a negative prompt, a signed URL with a signature query, that signature echoed alone, a hosted upload URL, its bare host, its path alone with and without the leading slash and followed by a sentence-ending period, a single-segment path, a schemeless URL, a `user:pass@` URL, a filename, an absolute path, the data directory, an email and a phone number. Also plant them inside provider error bodies (each allowlisted text field, nested fields and array items, ID and code fields, HTML 502 pages), wrapped in quotes and punctuation, JSON-escaped, percent-encoded, re-encoded, re-cased, re-spaced and split by an escaped NUL (`\u0000`).
 - Assert no marker appears in:
   - the raw bytes of `diagnostics.db` and `-wal` after a flush, and again after Clear;
   - the view's data response and rendered HTML;
   - the copied report and the downloaded file;
   - the console output, including the fixed diagnostics lines.
-- Golden tests from the adapters' fixtures and the documented examples: each endpoint's excerpt keeps exactly its allowlist, flattened by index; a Poyo.ai upload 429 keeps `detail` in the upload page's shape and `error.type` `rate_limit_error` in the general envelope's; integer codes become strings; `content_policy_violation`, `provider_capability_not_supported`, `first-and-last-frame-to-video`, model IDs, UUIDs and valid task and request IDs survive; an ID or code holding a known value is dropped; registered endpoints survive while other provider-origin URLs are hidden.
+- Golden tests from the adapters' fixtures and the documented examples: each endpoint's excerpt keeps exactly its allowlist, flattened by index; a Poyo.ai upload 429 keeps `detail` in the upload page's shape and `error.type` `rate_limit_error` in the general envelope's; integer codes become strings; `content_policy_violation`, `provider_capability_not_supported`, `first-and-last-frame-to-video`, model IDs, UUIDs and valid task and request IDs survive; an ID or code holding a known value, an email or a phone number is dropped and `providerCode` falls to the next candidate; registered endpoints survive while other provider-origin URLs are hidden.
 - A sentinel that straddles the truncation boundary never leaks a fragment, and no placeholder is cut.
-- A provider message echoing a 24-character slice of the prompt, a short prompt whole, or either re-cased, re-spaced or holding `ß` stores `[prompt hidden]` over the original span; an ambiguous mapping and a status read without the prompt store `providerTextWithheld`.
-- Unknown detail keys, invalid typed fields, excess excerpt items and unregistered types are dropped; an unknown `http.method` becomes `OTHER`; caps truncate and mark the event; the claim token never reaches the store; the redactor is idempotent.
+- A provider message echoing a 24-character slice of the prompt, a short prompt whole, a private name such as "Nora Vale" from a longer prompt, or any of them re-cased, re-spaced or holding `ß` stores `[prompt hidden]` over the original span; an ambiguous mapping and a status read without the prompt store `providerTextWithheld`.
+- `mime` `image/png` survives; unknown detail keys, detail values outside their closed set or range, invalid typed fields, excess excerpt items and unregistered types are dropped; an unknown `http.method` becomes `OTHER`; caps truncate and mark the event; the claim token never reaches the store; the redactor is idempotent.
 
 ## Log view
 
@@ -182,7 +189,7 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
 
 ## Provider support report
 
-"Report problem" builds the report on the server from stored events (`src/lib/server/services/diagnostics/report.ts`, with an injected clock for tests) and returns it in the page data. `report=<generation>.<eventId>` opens it for that event, and `report=latest` for the job's newest `warn` or `error`. The server checks that the event is in the current generation, matches the `job` filter and has a provider. Otherwise, as for a pruned or cleared event, the view says "This event's report is no longer available." When the job has no events left, it says "No diagnostic events remain for this job. They are kept for 30 days, or until diagnostics are cleared."
+"Report problem" builds the report on the server from stored events (`src/lib/server/services/diagnostics/report.ts`, with an injected clock for tests) and returns it in the page data. `report=<generation>.<eventId>` opens it for that event, and `report=latest` for the job's newest `warn` or `error`. The server checks that the event is in the current generation, matches the `job` filter and has a provider. Otherwise, as for a pruned or cleared event, the view says "This event's report is no longer available." When the job has no events left, it says "No diagnostic events remain for this job. They are kept for 30 days, or until diagnostics are cleared." When it has events but no `warn` or `error`, `report=latest` says "No warning or error has been recorded for this job."
 
 - **Related events.** Anchor to the selected event's upload, by job and file `position`, with its attempts; without a position, the job; without a job, the request. Take the selected event plus the closest earlier events, up to 20 and at most 16 KiB, always keeping the first (start) event and the upload's terminal event, even when it is later than the one selected. "N earlier events omitted" counts what both limits left out.
 - **Add prompt.** A disclosure in the report dialog, closed by default, holds a textarea that stays in the browser: it is never sent to the server, persisted or put in the URL. Text the creator pastes is run through the shared pattern pass, capped at 16 KiB and appended under "Prompt (included by you)" in the copied and downloaded text only. While it holds text, a read-only preview shows the exact text Copy and Download will produce, with "Siluet hides keys, links and paths it recognizes, but can miss a secret with no recognizable shape. Read this before you send it." Closing the disclosure or the dialog, clearing the box, switching reports or a session change removes the prompt from the export. It states that ToAPIs asks not to receive full prompts: "Do not send API Keys, signed URLs, full prompts, or private media" ([errors](https://docs.toapis.com/docs/en/api-reference/errors), accessed 2026-12-08).
@@ -190,7 +197,7 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
 - **Download.** A plain button saves `siluet-report-<provider>-<UTC yyyymmddThhmmssZ>.txt` from the same text through an object URL revoked after 60 s. Ark's DownloadTrigger revokes after 0 ms and does not expose the timeout (`@ark-ui/svelte` 5.25.2 `use-download.svelte.js`).
 - **Never sent, never kept in the browser.** The report and the pasted prompt are never stored in the browser. Siluet makes no network call with them.
 
-The template is plain text. Times are UTC, so the creator's time zone is not disclosed. It covers the fields ToAPIs support asks for: "request time and timezone, model, endpoint, HTTP status, request ID, available task ID, code/reason". Absent values print `not reported`. Each event's text fields take the pattern pass again before output; typed fields do not.
+The template is plain text. Times are UTC, so the creator's time zone is not disclosed. It covers the fields ToAPIs support asks for: "request time and timezone, model, endpoint, HTTP status, request ID, available task ID, code/reason". The provider's `error.reason` prints as "Provider reason" and the detail `reason` as "Siluet reason". Absent values print `not reported`. Each event's text fields take the pattern pass again before output; typed fields do not.
 
 ```text
 Siluet provider support report
@@ -198,16 +205,17 @@ Generated: 2026-12-08T21:40:05Z (UTC)
 Siluet 0.1.0 · Bun 1.4.5 · linux x64
 
 Problem
-  Summary: File 1 of 2 could not be uploaded after 5 attempts.
+  Summary: File 1 of 2 could not be uploaded after 6 attempts.
   Provider: ToAPIs
   Method: POST · Endpoint: https://toapis.com/v1/uploads/images
   Model: doubao-seedream-5-5 · Operation: edit
-  Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:34:44.520Z
-  Attempts: 5 of 5 · Timeout per attempt: 60 s
+  Started: 2026-12-08T21:31:02.120Z · Last attempt: 2026-12-08T21:36:12.520Z
+  Attempts: 6 of 6 · Timeout per attempt: 60 s
   Last HTTP status: 504 · Last attempt took 56.0 s
   Provider request ID: not reported
   Provider task ID: not reported
-  Error code: service_error · Reason: not reported
+  Error code: service_error · Provider reason: not reported
+  Siluet reason: http-5xx
   File: image/png · 4096 × 4096 · 18,204,331 bytes · 18,204,331 read by the transfer
 
 Provider response (excerpt, redacted)
@@ -217,16 +225,18 @@ Provider response (excerpt, redacted)
 
 Related events (UTC, oldest first; none omitted)
   2026-12-08 21:31:02.120  info   upload.started         File 1 of 2 · image/png · 18,204,331 bytes
-  2026-12-08 21:32:02.120  warn   upload.attempt.failed  Attempt 1 of 5 timed out after 60.0 s · retry in 2 s
-  2026-12-08 21:33:04.120  warn   upload.attempt.failed  Attempt 2 of 5 timed out after 60.0 s · retry in 4 s
-  2026-12-08 21:33:20.520  warn   upload.attempt.failed  Attempt 3 of 5 · HTTP 502 after 12.4 s · retry in 8 s
-  2026-12-08 21:34:28.520  warn   upload.attempt.failed  Attempt 4 of 5 timed out after 60.0 s · retry in 16 s
-  2026-12-08 21:35:40.520  error  upload.failed          Attempt 5 of 5 · HTTP 504 after 56.0 s · upload stopped
+  2026-12-08 21:32:02.120  warn   upload.attempt.failed  Attempt 1 of 6 timed out after 60.0 s · retry in 2 s
+  2026-12-08 21:33:04.120  warn   upload.attempt.failed  Attempt 2 of 6 timed out after 60.0 s · retry in 4 s
+  2026-12-08 21:33:20.520  warn   upload.attempt.failed  Attempt 3 of 6 · HTTP 502 after 12.4 s · retry in 8 s
+  2026-12-08 21:34:28.520  warn   upload.attempt.failed  Attempt 4 of 6 timed out after 60.0 s · retry in 16 s
+  2026-12-08 21:35:40.520  warn   upload.attempt.failed  Attempt 5 of 6 · HTTP 504 after 56.0 s · retry in 32 s
+  2026-12-08 21:37:08.520  error  upload.failed          Attempt 6 of 6 · HTTP 504 after 56.0 s · upload stopped
 
 Prompt (included by you)
   not included
 
-Siluet withheld: API key, prompt (unless you included it), file names, local paths, hosts, signed and hosted URLs.
+Siluet withheld: API key, prompt text it recognized (unless you included the prompt), file names, local paths, hosts, signed and hosted URLs.
+Siluet hides keys, links and paths it recognizes, but can miss a secret with no recognizable shape.
 Read this report before you send it. Siluet has not sent it anywhere.
 ```
 
@@ -257,7 +267,8 @@ Each slice passes the [local checks](../README.md#development) and makes zero pr
 1. **Store and redaction.**
    - Store, envelope, registry, redaction and recorder, with no UI.
    - The store takes an injected clock and a connection wrapper that injects driver faults, for the retention, disk-full, lock and checkpoint tests.
-   - Insert 50,000 maximum-size events and assert the peak of `diagnostics.db` plus `-wal` stays at or under 16 MiB during inserts, during prunes and while another connection blocks the checkpoint; writes pause until the checkpoint completes. The oldest go first.
+   - Insert 50,000 maximum-size events and assert the peak of `diagnostics.db` plus every sidecar stays at or under 16 MiB during inserts, during prunes and while another connection blocks the checkpoint; writes pause until the checkpoint completes. The oldest go first.
+   - Starting near the cap with dispersed job IDs and a blocked checkpoint, a full prune batch stays within the bound. After a failed transaction, recovery checkpoints and prunes rather than pausing.
    - A 31-day-old event is gone after startup.
    - Queue overflow and a full page cap: the studio keeps serving, `error` events survive, a new `info` or `warn` with nothing to evict is dropped, and `diagnostics.dropped` records the counts. A disk that stays full drops and counts `error` events past the 1,024 bound.
    - A corrupt file and a changed `user_version` reset the store and record `diagnostics.reset`. Permission, lock and disk-full errors leave the files byte-identical and the studio running. A symlinked or foreign-owned `diagnostics.db*` leaves diagnostics unavailable and its target untouched, and Clear is disabled.
@@ -273,7 +284,7 @@ Each slice passes the [local checks](../README.md#development) and makes zero pr
    - Golden-text tests of the template for a ToAPIs upload failure and a Poyo.ai upload 429 `rate_limit_error`, both with the request ID `not reported` since neither upload documents one, and for an omitted-events count after the row and byte limits.
    - A report opened from an earlier attempt includes the upload's later terminal event. A stale-generation, pruned, other-job or provider-less `report` link shows the unavailable state.
    - In Chromium, copy and download hold the exact text. In Firefox, which Playwright cannot grant clipboard reads, the forced-failure textarea and the download hold it.
-   - A pasted prompt appears only in the preview and the copied and downloaded text, redacted, and never in a request, the URL or storage. After closing the disclosure, clearing the box or switching reports, the export holds no prompt.
+   - A pasted prompt appears only in the preview and the copied and downloaded text, redacted, and never in a request, the URL or storage. After closing the disclosure or the dialog, clearing the box, switching reports or a session change, the export holds no prompt.
    - The sentinel checks pass on both outputs.
 5. **Upload events.**
    - With upload activity, fixture providers drive a timeout, a 429 with `Retry-After`, a 5xx, a rejected receipt, an expired receipt and an unknown outcome.
