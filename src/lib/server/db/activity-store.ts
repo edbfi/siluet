@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
 import {
@@ -9,26 +9,43 @@ import {
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
-import { cycleOpenSql } from "./status-cycle";
+import { cycleOpenSql, statusCycle } from "./status-cycle";
 
 /**
- * Jobs that may be active, as the `image_job_activity` index holds them: a submission, a tracked
- * job, or a completed job whose Save is pending, claimed or in backoff. The index keeps the poll
- * off the finished history.
+ * Untracked work that may be active, as the `image_job_activity` index holds it: a submission, or
+ * a completed job whose Save is pending, claimed or in backoff. The index keeps the poll off the
+ * finished history. Of these, an unclaimed Save that AutoSave skips is not active: its reads are
+ * paused or its key is no longer current, and its links have not expired.
  */
-const candidate = sql.raw(`(image_job.state IN ('submitting','waiting','running')
+const untracked = (now: number) => sql`(image_job.state='submitting'
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
-		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))`);
-/**
- * Of the candidates, a paused, resting or manual tracked job is not active. Neither is an
- * unclaimed Save that AutoSave skips: its reads are paused or its key is no longer current, and
- * its links have not expired.
- */
-const active = (now: number) => sql`${candidate} AND (image_job.state NOT IN ('waiting','running')
-	OR (${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}))
+		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
 	AND (image_job.state<>'completed' OR image_job.save_attempt IS NOT NULL
 		OR (image_job.expires_at IS NOT NULL AND image_job.expires_at<=${now})
 		OR (${unpausedSql} AND ${currentCredential}))`;
+/**
+ * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those
+ * acknowledged within the provider's retention are read, so jobs past it cost the poll nothing.
+ * Of these, a paused, resting or manual job is not active.
+ */
+const tracked = (now: number) =>
+	(Object.keys(statusCycle.endMs) as ProviderId[]).map(
+		(provider) => sql`image_job.state IN ('waiting','running') AND image_job.provider=${provider}
+			AND image_job.submission_recorded_at>${now - statusCycle.endMs[provider]}
+			AND ${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}`,
+	);
+/** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
+const active = (now: number, columns: SQL) =>
+	sql.join(
+		[
+			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now)}`,
+			...tracked(now).map(
+				(where) =>
+					sql`SELECT ${columns} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
+			),
+		],
+		sql` UNION ALL `,
+	);
 /**
  * When the job entered its phase. A due-less Save claim is Retry missing positions, which records
  * no time so that one publishing nothing leaves the set's ending as it was: it starts now.
@@ -74,18 +91,19 @@ type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: nu
  */
 export function activityRows({ use }: Installation, now: number, windowMs: number, limit: number) {
 	return use(async (db) => {
-		// The planner keeps the partial index only when told to, for the count as for the list.
-		const items = await db.all<ActiveRow>(sql`SELECT image_job.id, image_job.provider,
-				image_job.model, image_job.operation, image_job.state, image_job.file_phase AS phase,
-				${videoJobSql} AS video, ${since(now)} AS time
-			FROM image_job INDEXED BY image_job_activity WHERE ${active(now)}
-			ORDER BY image_job.created_at, image_job.id LIMIT ${limit}`);
+		const items = await db.all<ActiveRow>(sql`SELECT id, provider, model, operation, state, phase,
+				video, time FROM (${active(
+					now,
+					sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
+						image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
+						${since(now)} AS time, image_job.created_at`,
+				)}) ORDER BY created_at, id LIMIT ${limit}`);
 		const total =
 			items.length < limit
 				? items.length
 				: ((
 						await db.get<{ total: number }>(
-							sql`SELECT COUNT(*) AS total FROM image_job INDEXED BY image_job_activity WHERE ${active(now)}`,
+							sql`SELECT COUNT(*) AS total FROM (${active(now, sql`1`)})`,
 						)
 					)?.total ?? items.length);
 		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);

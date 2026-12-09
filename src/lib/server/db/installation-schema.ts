@@ -277,9 +277,11 @@ const schema = [
 	`CREATE UNIQUE INDEX image_attempt ON image_job (batch_id, slot, attempt)`,
 	`CREATE INDEX provider_start_window ON provider_start (provider, kind, started)`,
 	`CREATE UNIQUE INDEX video_business_id ON image_job (business_id)`,
-	// GET /activity: active candidates oldest first, and recent endings by phase change.
-	`CREATE INDEX image_job_activity ON image_job (created_at, id) WHERE state IN ('submitting','waiting','running')
+	// GET /activity: untracked candidates oldest first, tracked jobs by provider from their
+	// acknowledgement, and recent endings by phase change.
+	`CREATE INDEX image_job_activity ON image_job (created_at, id) WHERE state='submitting'
 	OR (state='completed' AND save_hold IS NULL AND (save_due IS NOT NULL OR save_attempt IS NOT NULL))`,
+	`CREATE INDEX image_job_tracking ON image_job (provider, submission_recorded_at) WHERE state IN ('waiting','running')`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`INSERT INTO installation_schema VALUES (1,4)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,

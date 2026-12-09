@@ -509,7 +509,7 @@ test("startup and recovery refuse the v3, v2, v1 and bare-UUID predecessors befo
 		const client = await connect(join(predecessor, "studio.db"));
 		try {
 			const db = drizzle({ client });
-			// v3 had no phase_changed_at column and no activity indexes.
+			// v3 had no phase_changed_at column and no activity or tracking indexes.
 			for (const entry of ddl)
 				if (!entry.name.startsWith("image_job_"))
 					await db.run(

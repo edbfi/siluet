@@ -388,6 +388,58 @@ test("a file job uploads until no file is left, and paused or resting tracking i
 	expect((await activity.read()).overflow).toBe(0);
 });
 
+test("tracked work ends at each provider's retention, and a poll seeks past jobs beyond it", async () => {
+	const db = await installation();
+	const day = 86_400_000;
+	// One millisecond inside retention a read span is open at `now`; at retention reads end.
+	const rows = [
+		["poyoIn", "poyo", now - 3 * day + 1],
+		["poyoOut", "poyo", now - 3 * day],
+		["toapisIn", "toapis", now - 30 * day + 1],
+		["toapisOut", "toapis", now - 30 * day],
+	] as const;
+	for (const [id, provider, acknowledged] of rows)
+		await db.use((c) =>
+			c.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,
+				phase_changed_at,poll_deadline,submission_recorded_at,task_id)
+				VALUES(${id},'{}',${provider},1,'{}','running','seedream-5.5',${acknowledged},${acknowledged},
+				${acknowledged + 120_000},${acknowledged},'task')`),
+		);
+	const plans: string[] = [];
+	const explained: Installation = {
+		...db,
+		use: (work) =>
+			db.use((c) => {
+				type Query = Parameters<typeof c.all>[0];
+				const explain = async (query: Query) => {
+					const plan = await c.all<{ detail: string }>(sql`EXPLAIN QUERY PLAN ${query}`);
+					plans.push(plan.map((step) => step.detail).join("; "));
+				};
+				const all = (query: Query) => explain(query).then(() => c.all(query));
+				const get = (query: Query) => explain(query).then(() => c.get(query));
+				return work(
+					new Proxy(c, {
+						get: (target, key) =>
+							key === "all" ? all : key === "get" ? get : Reflect.get(target, key),
+					}),
+				);
+			}),
+	};
+	const read = await createActivity(explained, createUploadProgress(), () => now).read();
+	expect(read.items.map((item) => item.job)).toEqual(["toapisIn", "poyoIn"]);
+	// Tracked candidates are read per provider from their retention bound, never scanned.
+	const tracking = plans.filter((plan) => plan.includes("image_job_tracking"));
+	expect(tracking.length).toBeGreaterThan(0);
+	for (const plan of tracking)
+		expect(
+			plan.match(
+				/SEARCH image_job USING INDEX image_job_tracking \(provider=\? AND submission_recorded_at>\?\)/g,
+			),
+		).toHaveLength(2);
+	for (const plan of plans)
+		expect(plan).not.toMatch(/SCAN image_job USING INDEX image_job_tracking/);
+});
+
 test("since and recent times come from phase changes, not from status reads", async () => {
 	const db = await installation();
 	await seed(db, [
