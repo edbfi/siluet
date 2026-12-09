@@ -48,24 +48,25 @@ function command(directory: string) {
 	};
 	return { child, term, wait, output: () => output, prior };
 }
-test("stopped-service recovery gives recreation guidance before prompting on a development database", async () => {
-	const directory = await createOwnerDirectory();
-	try {
-		await createDevelopmentInstallation(directory);
-		const recovery = command(directory);
+for (const version of [undefined, "v3"] as const)
+	test(`stopped-service recovery gives recreation guidance before prompting on a ${version ?? "bare-UUID"} development database`, async () => {
+		const directory = await createOwnerDirectory();
 		try {
-			expect(await recovery.child.exited).toBe(1);
-			expect(recovery.output()).toContain(
-				"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.",
-			);
-			expect(recovery.output()).not.toContain("New password:");
+			await createDevelopmentInstallation(directory, version);
+			const recovery = command(directory);
+			try {
+				expect(await recovery.child.exited).toBe(1);
+				expect(recovery.output()).toContain(
+					"This installation uses the old development schema. Keep its directory as a backup and choose a new empty directory to recreate the studio.",
+				);
+				expect(recovery.output()).not.toContain("New password:");
+			} finally {
+				recovery.term.close();
+			}
 		} finally {
-			recovery.term.close();
+			await rm(directory, { recursive: true, force: true });
 		}
-	} finally {
-		await rm(directory, { recursive: true, force: true });
-	}
-});
+	});
 
 test("recovery requires an interactive terminal before inspecting storage", async () => {
 	const directory = await createOwnerDirectory();

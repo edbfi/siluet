@@ -79,13 +79,33 @@ export function nextCheckAt(
 	return cycle.open ? candidate : cycle.opensAt;
 }
 
+/**
+ * Whether automatic reads run now: a span is open and the stored next read (null counts as 0)
+ * falls inside it. Otherwise a job rests until `nextCheckAt`, or is manual when that is null.
+ */
+export function readsInSpan(span: CycleSpan, nextReadAt: number | null, now: number) {
+	const current = cycleAt(span, now);
+	return current?.open === true && (nextReadAt ?? 0) < current.closesAt;
+}
+
+// image_job.provider is CHECKed to poyo or toapis, so the ELSE branch is ToAPIs.
+const retentionSql = sql`(image_job.submission_recorded_at+CASE image_job.provider WHEN 'poyo' THEN ${statusCycle.endMs.poyo} ELSE ${statusCycle.endMs.toapis} END)`;
+const endSql = sql`MIN(${retentionSql},COALESCE(image_job.expires_at,${retentionSql}))`;
+
 /** The SQL twin of `cycleAt(span, now)?.open` over image_job, given its deadline expression. */
 export function cycleOpenSql(deadlineSql: SQL, now: number) {
-	const { activeMs, cooldownMs, endMs } = statusCycle;
-	// image_job.provider is CHECKed to poyo or toapis, so the ELSE branch is ToAPIs.
-	const retention = sql`(image_job.submission_recorded_at+CASE image_job.provider WHEN 'poyo' THEN ${endMs.poyo} ELSE ${endMs.toapis} END)`;
+	const { activeMs, cooldownMs } = statusCycle;
 	return sql`(${deadlineSql} IS NOT NULL AND image_job.submission_recorded_at IS NOT NULL
-		AND ${now}<MIN(${retention},COALESCE(image_job.expires_at,${retention}))
+		AND ${now}<${endSql}
 		AND (${now}<${deadlineSql} OR (${now}>=${deadlineSql}+${cooldownMs}
 			AND (${now}-${deadlineSql}-${cooldownMs})%${activeMs + cooldownMs}<${activeMs})))`;
+}
+
+/** The SQL twin of `readsInSpan(span, image_job.next_read_at, now)`, given its deadline expression. */
+export function readsInSpanSql(deadlineSql: SQL, now: number) {
+	const { activeMs, cooldownMs } = statusCycle;
+	// An open span closes at d0 before the first pause, or `activeMs` after its own start.
+	const closesAt = sql`MIN(${endSql}, CASE WHEN ${now}<${deadlineSql} THEN ${deadlineSql}
+		ELSE ${now}-(${now}-${deadlineSql}-${cooldownMs})%${activeMs + cooldownMs}+${activeMs} END)`;
+	return sql`(${cycleOpenSql(deadlineSql, now)} AND COALESCE(image_job.next_read_at,0)<${closesAt})`;
 }

@@ -16,6 +16,7 @@ import type { FileRequest } from "./request";
 import { orderedBody, parsedRequest } from "./request.fixture";
 import { heldBytes } from "./stages.fixture";
 import { sendFileEdit, uploadFile } from "./transfer";
+import { createUploadProgress } from "./upload-progress";
 
 async function claimedFile(
 	db: Awaited<ReturnType<typeof openInstallation>>,
@@ -893,3 +894,48 @@ describe("a derived template dispatch", () => {
 		);
 	});
 });
+
+test.each(["ready", "unknown"] as const)(
+	"the progress map follows the upload in flight and clears when uploads end (%s)",
+	async (kind) => {
+		const dir = await createOwnerDirectory();
+		const db = await openInstallation(dir);
+		try {
+			const live = await claimedFile(db, "toapis");
+			const progress = createUploadProgress();
+			const seen: unknown[] = [];
+			const dispatch = fileDispatcher(db, "runtime", () => {}, {
+				now: () => 10,
+				progress,
+				pin: async () => async () => {
+					throw new Error("unexpected transport");
+				},
+				async upload(_provider, _key, _file, _bytes, _read, sink) {
+					seen.push(progress.read("file"));
+					sink?.onSent?.(1);
+					sink?.onProduced?.();
+					seen.push(progress.read("file"));
+					return kind === "ready"
+						? { kind, url: "https://storage.example.org/reference" }
+						: { kind };
+				},
+				async edit() {
+					// Uploads have ended: nothing of the file is in flight.
+					seen.push(progress.read("file"));
+					return { kind: "unknown" };
+				},
+			});
+			await dispatch("file", "fixture", live, heldBytes(new Uint8Array(1)));
+			const fresh = { position: 1, total: 1, attempt: 1, wait: null, waitUntil: null };
+			expect(seen).toEqual([
+				{ ...fresh, sent: 0, confirming: false },
+				{ ...fresh, sent: 1, confirming: true },
+				...(kind === "ready" ? [undefined] : []),
+			]);
+			expect(progress.read("file")).toBeUndefined();
+		} finally {
+			await db.close();
+			await rm(dir, { recursive: true, force: true });
+		}
+	},
+);

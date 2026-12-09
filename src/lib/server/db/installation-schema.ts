@@ -5,7 +5,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=3)
+	version INTEGER NOT NULL CHECK (version=4)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -160,6 +160,8 @@ const schema = [
 	save_outcome TEXT CHECK(save_outcome IS NULL OR COALESCE(CASE WHEN json_valid(save_outcome) THEN json_type(save_outcome)='object' END, 0)),
 	file_other_slot INTEGER CHECK(file_other_slot BETWEEN 1 AND 16),
 	poll_deadline INTEGER CHECK(poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000, (CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)),
+	phase_changed_at INTEGER,
+	save_claimed_at INTEGER,
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
 )`,
 	`CREATE TABLE image_review_key (
@@ -276,7 +278,13 @@ const schema = [
 	`CREATE UNIQUE INDEX image_attempt ON image_job (batch_id, slot, attempt)`,
 	`CREATE INDEX provider_start_window ON provider_start (provider, kind, started)`,
 	`CREATE UNIQUE INDEX video_business_id ON image_job (business_id)`,
-	`INSERT INTO installation_schema VALUES (1,3)`,
+	// GET /activity: untracked candidates oldest first, tracked jobs by provider from their
+	// acknowledgement, and recent endings by phase change.
+	`CREATE INDEX image_job_activity ON image_job (created_at, id) WHERE state='submitting'
+	OR (state='completed' AND save_hold IS NULL AND (save_due IS NOT NULL OR save_attempt IS NOT NULL))`,
+	`CREATE INDEX image_job_tracking ON image_job (provider, submission_recorded_at) WHERE state IN ('waiting','running')`,
+	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
+	`INSERT INTO installation_schema VALUES (1,4)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,

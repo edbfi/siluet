@@ -151,7 +151,7 @@ test("every outcome is fenced by its attempt token", async () => {
 	);
 	for (const outcome of [
 		() => saves.defer("job", "second", now + 60_000, 2),
-		() => saves.hold("job", "second", "failed"),
+		() => saves.hold("job", "second", "failed", 0),
 		() => saves.expire("job", "second", now),
 		() => saves.release("job", "second"),
 	])
@@ -193,9 +193,9 @@ test("a pass with no running attempt clears every claim and keeps its intent, tr
 	});
 	await saves.claim("job", "next", now);
 	expect(await saves.release("job", "next")).toBe("done");
-	expect(await saves.hold("job", "next", "webm")).toBe("fenced");
+	expect(await saves.hold("job", "next", "webm", 0)).toBe("fenced");
 	await saves.claim("job", "last", now);
-	expect(await saves.hold("job", "last", "webm")).toBe("done");
+	expect(await saves.hold("job", "last", "webm", 0)).toBe("done");
 	expect(await row("job")).toEqual({
 		save_due: null,
 		save_hold: "webm",

@@ -30,6 +30,12 @@ export const signedRoutes: ReadonlySet<string> = new Set([
 	"/owner/sign-out",
 ]);
 
+/**
+ * Routes that read their session without marking activity: polling them never keeps an idle
+ * session alive.
+ */
+export const peekRoutes: ReadonlySet<string> = new Set(["/owner/session", "/activity"]);
+
 export type Admission = "document" | "health" | "signed" | "public-data" | "private";
 /**
  * Which row of the admission matrix a request falls in. Documents are public shells with no
@@ -114,9 +120,8 @@ export async function admit(
 		return response;
 	}
 	const bearer = bearerOf(request);
-	// GET /owner/session reads its session without marking activity.
 	const session =
-		route.id === "/owner/session"
+		route.id !== null && peekRoutes.has(route.id)
 			? await studio.access.peek(bearer)
 			: await studio.access.session(bearer);
 	locals.session = session;

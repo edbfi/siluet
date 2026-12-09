@@ -168,6 +168,20 @@ describe("admit", () => {
 		expect(calls.filter((c) => c.startsWith("session:"))).toEqual(["session:live"]);
 	});
 
+	test("an activity poll reads its session without marking activity, and a dead bearer gets no data", async () => {
+		const { request, calls } = harness({ session: { username: "owner" } });
+		const polled = await request("GET", "/activity", { bearer: "live" });
+		expect(polled.response.status).toBe(200);
+		expect(calls).toEqual(["checkAccess", "peek:live"]);
+		const dead = await request("GET", "/activity", { bearer: "dead" });
+		expect(dead.response.status).toBe(401);
+		expect(await dead.response.json()).toEqual({
+			message: "Sign in to open the studio.",
+			location: "/sign-in",
+		});
+		expect(calls.filter((c) => c.startsWith("session:"))).toEqual([]);
+	});
+
 	test("signed endpoints and health skip the hook's access and bearer checks", async () => {
 		const { request, calls } = harness({ failure: new AccessError(recoverMessage, 503) });
 		expect((await request("POST", "/owner/resume")).response.status).toBe(200);

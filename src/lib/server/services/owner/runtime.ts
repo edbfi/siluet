@@ -11,8 +11,10 @@ import { closeRequestlessOnStop } from "../../http/stop-connections";
 import { requireSupportedPlatform } from "../../platform";
 import { checkPoyoConnection } from "../../providers/poyo/connection";
 import { checkToapisConnection } from "../../providers/toapis/connection";
+import { createActivity } from "../activity/activity";
 import { fileDispatcher } from "../file-edit/dispatch";
 import { createFileQueue } from "../file-edit/queue";
+import { createUploadProgress } from "../file-edit/upload-progress";
 import { createAutoSave } from "../gallery/auto-save";
 import { createGallery } from "../gallery/gallery";
 import { createJobTracking } from "../jobs/tracking";
@@ -160,12 +162,14 @@ async function openOwner(dev: boolean) {
 		const refusals = modelRefusals(installation);
 		// File attempts carry this runtime's nonce, so a later runtime never sends for them.
 		const nonce = crypto.randomUUID();
+		// Leg B progress for this installation, in memory only.
+		const uploadProgress = createUploadProgress();
 		const files = await createFileQueue(
 			installation,
 			nonce,
 			stages,
 			store.credential,
-			fileDispatcher(installation, nonce, jobs.schedule),
+			fileDispatcher(installation, nonce, jobs.schedule, { progress: uploadProgress }),
 			{ readCleaning: cleaning.read, shutdown: shutdown.signal, inventory },
 		);
 		let workers: Promise<void> | undefined;
@@ -268,6 +272,7 @@ async function openOwner(dev: boolean) {
 			queue,
 			refusals,
 			files,
+			activity: createActivity(installation, uploadProgress, store.jobReadability),
 			access,
 			providers,
 			hasOwner: installation.hasOwner,

@@ -24,6 +24,16 @@ import {
 const chunkBytes = 65_536;
 
 /**
+ * Leg B progress. `onSent` reports the file bytes the transport has pulled so far, never the
+ * multipart framing, and ends at the file size. Pulls lead the wire by the socket buffer, so this
+ * is "read by the transfer", not "received". `onProduced` fires once the whole body is produced.
+ */
+export type UploadProgress = {
+	readonly onSent?: (bytes: number) => void;
+	readonly onProduced?: () => void;
+};
+
+/**
  * Upload one staged file from the dispatcher's buffer. The body copies the buffer out in
  * small chunks as transport pulls them and stops producing once the request settles, so
  * this resolves only after the body has drained or stopped: the next file can then reuse
@@ -35,6 +45,7 @@ export async function uploadFile(
 	file: Pick<StageDescriptor, "mime" | "size">,
 	bytes: Uint8Array<ArrayBuffer>,
 	read: CheckFetch = filePost(fileUploadRoutes[provider], 60_000),
+	progress: UploadProgress = {},
 ): Promise<UploadOutcome> {
 	const url = fileUploadRoutes[provider];
 	const boundary = `siluet-${crypto.randomUUID()}`;
@@ -43,28 +54,34 @@ export async function uploadFile(
 	);
 	const suffix = Buffer.from(`\r\n--${boundary}--\r\n`);
 	let offset = 0;
+	let started = false;
 	let stopped = false;
 	// The producer reached the end of the multipart body.
 	let produced = false;
 	const body = new ReadableStream<Uint8Array>(
 		{
-			start(controller) {
-				controller.enqueue(prefix);
-			},
+			// Nothing is produced before the transport asks: the prefix is the first pull.
 			pull(controller) {
 				if (stopped) {
 					controller.error(new Error("Upload settled."));
+					return;
+				}
+				if (!started) {
+					started = true;
+					controller.enqueue(prefix);
 					return;
 				}
 				if (offset < bytes.length) {
 					const end = Math.min(offset + chunkBytes, bytes.length);
 					controller.enqueue(bytes.slice(offset, end));
 					offset = end;
+					progress.onSent?.(offset);
 					return;
 				}
 				controller.enqueue(suffix);
 				controller.close();
 				produced = true;
+				progress.onProduced?.();
 			},
 			cancel() {
 				stopped = true;

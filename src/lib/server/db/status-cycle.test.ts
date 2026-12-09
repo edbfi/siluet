@@ -10,6 +10,8 @@ import {
 	cycleOpenSql,
 	endOf,
 	nextCheckAt,
+	readsInSpan,
+	readsInSpanSql,
 	statusCycle,
 } from "./status-cycle";
 
@@ -239,6 +241,52 @@ test("in a real installation the SQL twin agrees with cycleAt on every row, more
 				rows: expected,
 			});
 		}
+	} finally {
+		await installation.close();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("readsInSpan: reads run only when the stored next read falls inside the open span", () => {
+	const span = image();
+	const d0 = span.d0 ?? 0;
+	expect(readsInSpan(span, null, d0 - 10)).toBe(true);
+	expect(readsInSpan(span, d0 - 1, d0 - 10)).toBe(true);
+	// A provider hold to the span's close or past it rests the job.
+	expect(readsInSpan(span, d0, d0 - 10)).toBe(false);
+	expect(readsInSpan(span, d0 + C + 1, d0 - 10)).toBe(false);
+	expect(readsInSpan(span, null, d0)).toBe(false);
+	expect(readsInSpan(span, null, d0 + C)).toBe(true);
+	expect(readsInSpan(span, d0 + C + A - 1, d0 + C)).toBe(true);
+	expect(readsInSpan(span, d0 + C + A, d0 + C)).toBe(false);
+	expect(readsInSpan({ ...span, expiresAt: d0 + C + 60_000 }, d0 + C + 60_000, d0 + C)).toBe(false);
+	expect(readsInSpan({ ...span, d0: null }, null, ack)).toBe(false);
+});
+
+test("in a real installation readsInSpanSql agrees with readsInSpan for every row and next read", async () => {
+	const directory = await createOwnerDirectory();
+	const installation = await openRuntimeInstallation(directory);
+	try {
+		await installation.use((db) => seed((statement) => db.run(statement)));
+		const times = [ack, ack + 119_999, ack + 299_999, ack + 300_000, ack + 600_000, ack + 899_999];
+		for (let step = 0; step < 12; step++) times.push(ack + step * 137_000 + 11);
+		times.push(ack + 3 * day - 1, ack + 3 * day - C - 1, ack + 30 * day - 60_000);
+		const offsets = [null, -1_000_000, 0, 1, 59_999, 60_000, 119_999, 120_000, 299_999, 300_001];
+		for (const at of times)
+			for (const offset of offsets) {
+				const next = offset === null ? null : at + offset;
+				await installation.use((db) => db.run(sql`UPDATE image_job SET next_read_at=${next}`));
+				const jobs = await installation.use((db) =>
+					db.all<ImageJob & { reads: number }>(
+						sql`SELECT *, ${readsInSpanSql(pollDeadlineSql, at)} AS reads FROM image_job ORDER BY id`,
+					),
+				);
+				expect({ at, next, rows: jobs.map((job) => [job.id, Number(job.reads)]) }).toEqual({
+					at,
+					next,
+					rows: jobs.map((job) => [job.id, Number(readsInSpan(cycleSpan(job), next, at))]),
+				});
+			}
 	} finally {
 		await installation.close();
 		await rm(directory, { recursive: true, force: true });

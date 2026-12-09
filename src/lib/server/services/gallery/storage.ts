@@ -107,11 +107,12 @@ async function syncDirectory(path: string) {
 	}
 }
 
-// Clear the claimed attempt and the intent it carried out. Remove's hold, a newer claim or a
-// replaced key make this miss, so the attempt publishes nothing.
+// Clear the claimed attempt and the intent it carried out, ending Save's phase. Remove's hold, a
+// newer claim or a replaced key make this miss, so the attempt publishes nothing.
 async function fence(tx: Write, id: string, token: string) {
 	return Boolean(
-		await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_due=NULL, save_tries=0, save_outcome=NULL
+		await tx.get(sql`UPDATE image_job SET save_attempt=NULL, save_claimed_at=NULL, save_due=NULL, save_tries=0,
+			save_outcome=NULL, phase_changed_at=${Date.now()}
 			WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL AND ${currentCredential} RETURNING id`),
 	);
 }
@@ -686,7 +687,8 @@ export function galleryStorage(installation: Installation) {
 			// Commit deletion intent before unlink. Recovery completes either remaining step.
 			// The hold keeps automatic Save from restoring the item; it fences any active attempt.
 			await locked(async (tx) => {
-				await tx.run(sql`UPDATE image_job SET save_hold='removed', save_due=NULL, save_attempt=NULL
+				await tx.run(sql`UPDATE image_job SET save_hold='removed', save_due=NULL, save_attempt=NULL,
+					save_claimed_at=NULL
 					WHERE id=${id}`);
 				await tx.run(sql`UPDATE gallery_image SET state='deleting' WHERE job_id=${id}`);
 			});

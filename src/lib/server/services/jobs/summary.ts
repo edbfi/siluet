@@ -33,7 +33,7 @@ import {
 	type JobState,
 	type StatusNote,
 } from "../../db/image-job-store";
-import { type CycleEnd, cycleAt, endOf, nextCheckAt } from "../../db/status-cycle";
+import { type CycleEnd, endOf, nextCheckAt, readsInSpan } from "../../db/status-cycle";
 import type { Rejection, TaskBilling } from "../../providers/image-job";
 import {
 	contractFrames,
@@ -362,10 +362,9 @@ function trackingCycle(
 	const next = nextCheckAt(span, job.next_read_at, now, 0);
 	if (next === null)
 		return { tracking: "manual", checksResumeAt: null, trackingEnd: endOf(span)?.kind ?? null };
-	const current = cycleAt(span, now);
-	return !current?.open || next >= current.closesAt
-		? { tracking: "resting", checksResumeAt: next, trackingEnd: null }
-		: { tracking: "automatic", ...idle };
+	return readsInSpan(span, job.next_read_at, now)
+		? { tracking: "automatic", ...idle }
+		: { tracking: "resting", checksResumeAt: next, trackingEnd: null };
 }
 
 /** A set that saved no member records its outcomes on the job (multi-output image sets spec). */

@@ -203,7 +203,7 @@ export function createAutoSave(
 					await settling(saves.defer(id, token, read.until, job.save_tries));
 				else if (read.kind === "paused") await settling(saves.release(id, token));
 				else if (read.kind === "expired") await settling(saves.expire(id, token, now()));
-				else if (read.kind === "failed") await settling(saves.hold(id, token, "failed"));
+				else if (read.kind === "failed") await settling(saves.hold(id, token, "failed", now()));
 				if (read.kind !== "delivered") return true;
 				delivery = read.delivery;
 			}
@@ -223,7 +223,7 @@ export function createAutoSave(
 				if (result.kind === "published") await settlePublication(id, token, result.publication);
 				else if (result.kind === "expired") await settling(saves.expire(id, token, now()));
 				else if (result.kind === "failed")
-					await settling(saves.hold(id, token, "failed", tries, result.outcome));
+					await settling(saves.hold(id, token, "failed", now(), tries, result.outcome));
 				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
 					keep = delivery;
 				else await sets.discard(id);
@@ -237,8 +237,8 @@ export function createAutoSave(
 			else {
 				const hold = refusal(error);
 				const tries = job.save_tries + 1;
-				if (hold) await saves.hold(id, token, hold, contract ? tries : undefined);
-				else if (tries >= saveTryLimit) await saves.hold(id, token, "failed", saveTryLimit);
+				if (hold) await saves.hold(id, token, hold, now(), contract ? tries : undefined);
+				else if (tries >= saveTryLimit) await saves.hold(id, token, "failed", now(), saveTryLimit);
 				else if ((await saves.defer(id, token, now() + backoff[tries - 1], tries)) === "done")
 					keep = delivery;
 			}
