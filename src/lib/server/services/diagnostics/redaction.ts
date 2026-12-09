@@ -253,7 +253,7 @@ function urlParts(raw: string): Known[] {
  */
 export type Secrets = {
 	known: { needle: string; label: string; boundary: Boundary }[];
-	inputs: { input: string; words: ReturnType<typeof words> }[];
+	inputs: Input[];
 	held: boolean;
 	verified: ReadonlySet<string>;
 };
@@ -274,9 +274,7 @@ export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null
 		known: known.flatMap(({ value, label, boundary }) =>
 			fold(spellings(value)).map((needle) => ({ needle, label, boundary })),
 		),
-		inputs: texts.flatMap((text) =>
-			fold(spellings(text)).map((input) => ({ input, words: words(input) })),
-		),
+		inputs: texts.flatMap((text) => fold(spellings(text)).map((input) => ({ input }))),
 		held: sensitive.textHeld ?? true,
 		verified: sensitive.verifiedIds ?? new Set(),
 	};
@@ -290,45 +288,85 @@ function knownSpans(view: View, secret: Secrets) {
 	return found;
 }
 
-const words = (text: string) =>
+type Word = { word: string; start: number; end: number };
+const words = (text: string): Word[] =>
 	[...text.matchAll(/[\p{L}\p{N}_]+/gu)].map((match) => ({
 		word: match[0],
 		start: match.index,
 		end: match.index + match[0].length,
 	}));
 
+const run = 24;
+
+/**
+ * One folded spelling of a free-text input. Its 24-character runs and its word index are
+ * built on first use and kept for the rest of the event.
+ */
+type Input = {
+	input: string;
+	runs?: ReadonlySet<string>;
+	index?: { words: Word[]; at: ReadonlyMap<string, readonly number[]> };
+};
+
+function runsOf(entry: Input) {
+	if (!entry.runs) {
+		const runs = new Set<string>();
+		for (let i = 0; i + run <= entry.input.length; i++) runs.add(entry.input.slice(i, i + run));
+		entry.runs = runs;
+	}
+	return entry.runs;
+}
+
+function indexOf(entry: Input) {
+	if (!entry.index) {
+		const inputWords = words(entry.input);
+		const at = new Map<string, number[]>();
+		inputWords.forEach(({ word }, j) => {
+			const list = at.get(word);
+			if (list) list.push(j);
+			else at.set(word, [j]);
+		});
+		entry.index = { words: inputWords, at };
+	}
+	return entry.index;
+}
+
 /** Echoed input (item 5): 24-character runs, whole short inputs and, optionally, word runs. */
 function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
 	const found: Found[] = [];
 	const label = "[prompt hidden]";
 	const textWords = excerpts ? words(view.text) : [];
-	for (const { input, words: inputWords } of secret.inputs) {
-		if (input.length >= 24) {
-			const runs = new Set<string>();
-			for (let i = 0; i + 24 <= input.length; i++) runs.add(input.slice(i, i + 24));
+	for (const entry of secret.inputs) {
+		const { input } = entry;
+		if (input.length < run)
+			found.push(...occurrences(view, input, label, input.length >= 8 ? "none" : "word"));
+		else if (view.text.length >= run) {
+			const runs = runsOf(entry);
 			let start = -1;
 			let end = -1;
-			for (let i = 0; i + 24 <= view.text.length; i++) {
-				if (!runs.has(view.text.slice(i, i + 24))) continue;
-				if (i <= end) end = i + 24;
+			for (let i = 0; i + run <= view.text.length; i++) {
+				if (!runs.has(view.text.slice(i, i + run))) continue;
+				if (i <= end) end = i + run;
 				else {
 					if (start >= 0) found.push(original(view, start, end, label));
 					start = i;
-					end = i + 24;
+					end = i + run;
 				}
 			}
 			if (start >= 0) found.push(original(view, start, end, label));
-		} else found.push(...occurrences(view, input, label, input.length >= 8 ? "none" : "word"));
-		if (!excerpts) continue;
+		}
+		if (textWords.length < 2) continue;
+		const index = indexOf(entry);
 		for (let i = 0; i < textWords.length; i++) {
 			let best = 0;
-			for (let j = 0; j < inputWords.length; j++) {
+			// Only input positions that hold the same word can start a run.
+			for (const j of index.at.get(textWords[i].word) ?? []) {
 				let k = 0;
 				let chars = 0;
 				while (
 					i + k < textWords.length &&
-					j + k < inputWords.length &&
-					textWords[i + k].word === inputWords[j + k].word
+					j + k < index.words.length &&
+					textWords[i + k].word === index.words[j + k].word
 				) {
 					chars += textWords[i + k].word.length;
 					k++;
