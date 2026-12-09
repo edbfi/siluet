@@ -16,9 +16,12 @@ export const toapisGuideUrl = (slug: string) => `https://toapis.com/model-guide/
 
 type Node = {
 	tag: string;
+	id?: string | null;
 	href?: string | null;
 	rel?: string | null;
 	role?: string | null;
+	label?: string | null;
+	pressed?: string | null;
 	children: (Node | string)[];
 };
 
@@ -33,7 +36,13 @@ function readTree(html: string): Node {
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
-				} else if (element.tagName === "p") node.role = element.getAttribute("role");
+				} else if (element.tagName === "section") node.id = element.getAttribute("id");
+				else if (element.tagName === "p") node.role = element.getAttribute("role");
+				else if (element.tagName === "div") {
+					node.role = element.getAttribute("role");
+					node.label = element.getAttribute("aria-label");
+				} else if (element.tagName === "button")
+					node.pressed = element.getAttribute("aria-pressed");
 				stack[stack.length - 1].children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
@@ -152,14 +161,25 @@ function roundsTo(usd: string, shown: string): boolean {
 
 type PriceRow = { label: string; price: string; group: string | undefined };
 
-/** The rows of the one table headed by Item / Spec, below any group headings. */
-function readPriceTable(root: Node, title: string): PriceRow[] {
+/**
+ * The rows of the one table headed by Item / Spec, below any group headings, and the one pricing
+ * card that holds it.
+ */
+function readPriceTable(root: Node, title: string): { rows: PriceRow[]; card: Node } {
 	const tables = findAll(root, byTag("table")).filter((table) => {
 		const head = findAll(table, byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 		return head[0] === "Item / Spec";
 	});
 	const changed = new Error(`Unexpected ToAPIs ${title} price table.`);
 	if (tables.length !== 1) throw changed;
+	const cards = findAll(
+		root,
+		(node) =>
+			node.tag === "section" &&
+			node.id === "module-pricing" &&
+			findAll(node, (inner) => inner === tables[0]).length === 1,
+	);
+	if (cards.length !== 1) throw changed;
 	const head = findAll(tables[0], byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 	if (
 		head.length !== 5 ||
@@ -179,7 +199,7 @@ function readPriceTable(root: Node, title: string): PriceRow[] {
 		else throw changed;
 	}
 	if (!rows.length) throw changed;
-	return rows;
+	return { rows, card: cards[0] };
 }
 
 /** The cost each Common Cost Examples card shows, by its spec line. */
@@ -199,6 +219,21 @@ function readCostExamples(root: Node): [string, string][] {
 		if (spec.length === 1 && shown.length === 1) costs.push([spec[0].toLowerCase(), shown[0]]);
 	}
 	return costs;
+}
+
+/**
+ * The "Reference images" toggle in the price table's card: absent, showing base rates with "No
+ * reference images" alone selected, or in another state.
+ */
+function readReferenceToggle(card: Node): "absent" | "none" | "other" {
+	const groups = findAll(
+		card,
+		(node) => node.tag === "div" && node.role === "group" && node.label === "Reference images",
+	);
+	if (!groups.length) return "absent";
+	const buttons = groups.length === 1 ? findAll(groups[0], byTag("button")) : [];
+	const state = buttons.map((button) => `${normalize(textOf(button))}=${button.pressed}`).join();
+	return state === "No reference images=true,With reference images=false" ? "none" : "other";
 }
 
 const referenceNote = "Includes 1 reference image.";
@@ -231,7 +266,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		throw new Error(`Unexpected ToAPIs page title for ${title}.`);
 	}
 
-	const shown = readPriceTable(main[0], title);
+	const { rows: shown, card } = readPriceTable(main[0], title);
 	const data = readQuoteData(html, root, title);
 	const changed = (what: string) =>
 		new Error(`The ToAPIs ${title} quote data has changed: ${what}.`);
@@ -248,6 +283,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 
 	const tokens = spec.unit === "million-total-tokens";
 	const costs = readCostExamples(main[0]);
+	const toggle = readReferenceToggle(card);
 	const seen = new Set<string>();
 	let counted: boolean | undefined;
 	let noted = 0;
@@ -256,12 +292,14 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (!isRecord(row) || !isRecord(row.quote)) throw changed("a row has no quote");
 		const { quote } = row;
 		if (quote.model !== model) throw changed("a row quotes another model");
+		const params = row.params ?? {};
+		if (!isRecord(params)) throw changed("unreadable parameters");
 		if (
 			tokens
 				? quote.charge_type !== "per_token" ||
 					quote.price_basis !== "total_tokens" ||
 					quote.unit !== "1m_tokens"
-				: quote.charge_type !== "per_request"
+				: !chargesPerRequest(quote, params)
 		)
 			throw changed("another charge type");
 		const usd = decimal(quote.unit_price);
@@ -270,8 +308,6 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (quote.estimated_price !== quote.unit_price) throw changed("an estimate above the rate");
 
 		// The billed parameters: the spec's tier, its fixed values, and a reference count.
-		const params = row.params ?? {};
-		if (!isRecord(params)) throw changed("unreadable parameters");
 		const tier: Record<string, string> = {};
 		const expected = new Set([...spec.tier, ...Object.keys(spec.fixed ?? {})]);
 		const count = Object.hasOwn(params, "input_image_count");
@@ -319,12 +355,21 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (note) noted++;
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
 		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
-		const visible = new RegExp(
-			`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${tokens ? "1M total tokens" : "req"}(?=~|$)`,
-		).exec(price);
+		// The table shows base rates only without references, which a per-image table must state.
+		if (quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other") {
+			throw changed("a price table not shown without reference images");
+		}
+		// A table shown without reference images prices none.
+		if (toggle === "none" && (count || note)) {
+			throw changed("a reference priced in a table shown without reference images");
+		}
+		// The page shows each rate per unit of its charge: a request, a delivered image or tokens.
+		// Only a per-request row may show "Quoting…" in place of its price.
+		const unit = tokens ? "1M total tokens" : quote.charge_type === "per_image" ? "image" : "req";
+		const visible = new RegExp(`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${unit}(?=~|$)`).exec(price);
 		if (visible) {
 			if (!roundsTo(usd, visible[1])) throw changed("a visible price the rate does not round to");
-		} else if (tokens || !quotingPrice.test(price)) {
+		} else if (unit !== "req" || !quotingPrice.test(price)) {
 			throw changed("a visible price in another form");
 		} else {
 			const example = costs.filter(([line]) =>
@@ -349,6 +394,39 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		return { rates };
 	}
 	return { rates, references: readReferences(record, referenceRates, counted === true, changed) };
+}
+
+/**
+ * Whether a quote's rate is the charge for one request: billed per request, or per delivered image
+ * with at most one result and one result rate equal to the rate. From 2026-12-09 the Seedream 5.5
+ * API page says "Billing uses the per-delivered-image mode (`per_image`)", "Each output image is
+ * billed by its resolution tier", and "Ordinary generation returns one image".
+ */
+function chargesPerRequest(
+	quote: Record<string, unknown>,
+	params: Record<string, unknown>,
+): boolean {
+	if (quote.charge_type === "per_request") return true;
+	if (
+		quote.charge_type !== "per_image" ||
+		quote.price_basis !== "results" ||
+		quote.unit !== "image" ||
+		quote.max_results !== 1
+	)
+		return false;
+	const results = quote.result_rates;
+	if (!isRecord(results) || Object.keys(results).join() !== "default") return false;
+	const result = results.default;
+	if (!isRecord(result) || Object.keys(result).sort().join() !== "conditions,unit_price")
+		return false;
+	const { conditions } = result;
+	return (
+		result.unit_price === quote.unit_price &&
+		isRecord(conditions) &&
+		Object.entries(conditions).every(
+			([key, value]) => Object.hasOwn(params, key) && params[key] === value,
+		)
+	);
 }
 
 /** What a request's reference images add, from the record's capability and its rows. */

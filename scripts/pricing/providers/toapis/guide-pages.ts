@@ -1,5 +1,5 @@
 // Authored ToAPIs model guide pages for the collector tests, in the layout the public guides used
-// on 2026-12-04: the price table nested inside the model card, Common Cost Examples above it, and
+// from 2026-12-04: the price table nested inside the model card, Common Cost Examples above it, and
 // the page's quote data embedded in its Next.js flight strings. No downloaded page is copied here.
 
 export type GuideTier = {
@@ -25,7 +25,17 @@ export type GuidePage = {
 	model: string;
 	title: string;
 	unit?: "req" | "1M total tokens";
+	/** How a per-request page's quotes bill: by request, or by delivered image from 2026-12-09. */
+	charge?: "per_request" | "per_image";
+	/** The unit the price table shows, by default the charge's: `req`, `image` or tokens. */
+	shownUnit?: string;
 	priceColumn?: "ToAPIs Price" | "Total per request";
+	/**
+	 * Which "Reference images" buttons above the price table are pressed, one state per toggle, or
+	 * `false` for no toggle. By default a per-image table shows `{ none: true, with: false }` and
+	 * others show none.
+	 */
+	referenceToggle?: ReferenceToggle | readonly ReferenceToggle[] | false;
 	tiers: GuideTier[];
 	capabilities?: Record<string, unknown>;
 	/** Common Cost Examples: the spec line and the cost shown, e.g. `["1K · 1 text-to-image", "$0.0429"]`. */
@@ -44,6 +54,13 @@ export type GuidePage = {
 	/** Extra markup at the end of the page body. */
 	tail?: string;
 };
+
+export type ReferenceToggle = { none: boolean; with: boolean };
+
+/** A "Reference images" toggle with the buttons `pressed` names pressed. */
+export function referenceToggleHtml(pressed: ReferenceToggle): string {
+	return `<div><span>Reference images</span><div role="group" aria-label="Reference images"><button type="button" aria-pressed="${pressed.none}">No reference images</button><button type="button" aria-pressed="${pressed.with}">With reference images</button></div></div>`;
+}
 
 export const guideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
 
@@ -66,13 +83,18 @@ function quoteRecord(page: GuidePage) {
 		quote: {
 			model: page.model,
 			model_name: page.model,
-			charge_type: tokens ? "per_token" : "per_request",
+			charge_type: tokens ? "per_token" : (page.charge ?? "per_request"),
 			unit_price: unitPrice,
+			...(page.charge === "per_image" && {
+				result_rates: { default: { conditions: params ?? {}, unit_price: unitPrice } },
+				max_results: 1,
+			}),
 			estimated_price: unitPrice,
 			// The flight encoding escapes a leading `$` as `$$`.
 			display_price: `$$${display ?? round4(unitPrice)}${tokens ? tokenSuffix : ""}`,
 			estimated_price_type: tokens ? "unit_price" : "normal",
 			...(tokens && { price_basis: "total_tokens", unit: "1m_tokens" }),
+			...(page.charge === "per_image" && { price_basis: "results", unit: "image" }),
 			...quote,
 		},
 	}));
@@ -109,7 +131,11 @@ function priceCell(shown: string, unit: string) {
 }
 
 export function guidePage(page: GuidePage): string {
-	const unit = page.unit ?? "req";
+	const unit = page.shownUnit ?? page.unit ?? (page.charge === "per_image" ? "image" : "req");
+	// Per-image guides switch the table between base rates and rates with references.
+	const pressed =
+		page.referenceToggle ?? (page.charge === "per_image" && { none: true, with: false });
+	const referenceToggle = pressed ? [pressed].flat().map(referenceToggleHtml).join("") : "";
 	const rows = page.tiers
 		.map(
 			({ label, note, group, shown }) =>
@@ -127,15 +153,20 @@ export function guidePage(page: GuidePage): string {
 	const flight =
 		page.flight ??
 		flightScripts(quoteFlight({ [page.model]: quoteRecord(page), ...page.others }), page.chunks);
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4"><div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">${page.status ?? "Base generation fee only."}</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>${page.title} API</title><link rel="canonical" href="${page.canonical ?? guideUrl(page.slug)}"/></head><body><main><nav><a href="/models">Back to Models</a></nav><h1>${page.title}</h1>${costs}<section id="module-pricing"><div><h2>${page.title} Model Pricing</h2><p>Directly synced with the ToAPIs pricing catalog and live SKU rates.</p></div><div data-single-model-pricing-card=""><table><thead><tr><th scope="col">Model</th><th scope="col">ToAPIs Price</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody><tr><td>${page.title}<span>${page.model}</span></td><td>From${page.tiers[0]?.shown ?? ""}/ ${unit}</td><td>—</td><td>—</td></tr><tr><td colspan="4">${referenceToggle}<div><table><thead><tr><th scope="col">Item / Spec</th><th scope="col">Credit Price (Est.)</th><th scope="col">${page.priceColumn ?? "ToAPIs Price"}</th><th scope="col">Official API</th><th scope="col">Savings</th></tr></thead><tbody>${rows}</tbody></table><p role="status">${page.status ?? "Base generation fee only."}</p></div><div><p>Credit values are estimated at 1 credit ≈ $0.005. Final deductions follow your billing ledger.</p></div></td></tr></tbody></table></div></section><section id="module-params"><table><thead><tr><th>Parameter</th><th>Type</th></tr></thead><tbody><tr><td>resolution</td><td>enum</td></tr></tbody></table></section>${page.tail ?? ""}</main>${flight}</body></html>`;
 }
 
-/** Seedream 5.5 as its guide showed it on 2026-12-04: four tiers and the reference rate in data only. */
+/**
+ * Seedream 5.5 as its guide showed it on 2026-12-09: four tiers billed per delivered image with
+ * at most one result, and the reference rate in data only. Until then the same rates were billed
+ * per request.
+ */
 export const seedream55: GuidePage = {
 	slug: "doubao-seedream-5-5",
 	model: "doubao-seedream-5-5",
 	title: "Seedream 5.5",
 	priceColumn: "Total per request",
+	charge: "per_image",
 	capabilities: {
 		reference_image: {
 			enabled: true,

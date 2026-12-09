@@ -8,6 +8,7 @@ import {
 	grokImage20,
 	guidePage,
 	quoteFlight,
+	referenceToggleHtml,
 	seedance25,
 	seedream40,
 	seedream50Pro,
@@ -178,6 +179,193 @@ test("reads a free reference allowance as references the base rate covers", () =
 		covered: 1,
 		usdEach: "0.0064",
 	});
+});
+
+const seedreamRates = readGuide(guidePage(seedream55), seedreamSpec);
+const perImage = (change: (quote: Record<string, unknown>) => Record<string, unknown>) =>
+	record((value) => ({
+		...value,
+		rows: rows(value).map((row) => ({ ...row, quote: change(quote(row)) })),
+	}));
+
+test("reads the same Seedream 5.5 rates billed per request, as before 2026-12-09", () => {
+	expect(readGuide(guidePage({ ...seedream55, charge: "per_request" }), seedreamSpec)).toEqual(
+		seedreamRates,
+	);
+});
+
+test("reads a per-image rate whose one result rate names no conditions", () => {
+	const page = perImage((value) => ({
+		...value,
+		result_rates: { default: { conditions: {}, unit_price: value.unit_price } },
+	}));
+	expect(readGuide(guidePage(page), seedreamSpec)).toEqual(seedreamRates);
+});
+
+test.each([
+	["a per-image rate shown per request", { ...seedream55, shownUnit: "req" }],
+	[
+		"a per-request rate shown per image",
+		{ ...seedream55, charge: "per_request", shownUnit: "image" },
+	],
+] as const)("rejects %s", (_reason, page) => {
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("visible price in another form");
+});
+
+test.each([
+	["more than one result", perImage((value) => ({ ...value, max_results: 2 }))],
+	["no result limit", perImage(({ max_results: _, ...value }) => value)],
+	["another price basis", perImage((value) => ({ ...value, price_basis: "requests" }))],
+	["another unit", perImage((value) => ({ ...value, unit: "layer" }))],
+	["no result rates", perImage(({ result_rates: _, ...value }) => value)],
+	[
+		"a second result rate",
+		perImage((value) => ({
+			...value,
+			result_rates: {
+				...(value.result_rates as object),
+				layer: { conditions: { resolution: "2K" }, unit_price: 0.028 },
+			},
+		})),
+	],
+	[
+		"a result rate under another name",
+		perImage((value) => ({
+			...value,
+			result_rates: { layer: (value.result_rates as Record<string, unknown>).default },
+		})),
+	],
+	[
+		"a result rate other than the rate",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: {}, unit_price: 0.07 } },
+		})),
+	],
+	[
+		"a result rate for another tier",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: { resolution: "4K" }, unit_price: value.unit_price } },
+		})),
+	],
+	[
+		"a result rate on an unbilled parameter",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: { quality: "low" }, unit_price: value.unit_price } },
+		})),
+	],
+	[
+		"another field in its result rate",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: {}, unit_price: value.unit_price, min_results: 2 } },
+		})),
+	],
+	[
+		"result rate conditions in a list",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: [], unit_price: value.unit_price } },
+		})),
+	],
+] as const)("rejects a per-image rate with %s", (_reason, page) => {
+	expect(() => readGuide(guidePage(page as GuidePage), seedreamSpec)).toThrow("charge type");
+});
+
+test("reads per-image base rates while No reference images is selected, as on 2026-12-09", () => {
+	const page = { ...seedream55, referenceToggle: { none: true, with: false } };
+	expect(readGuide(guidePage(page), seedreamSpec)).toEqual(seedreamRates);
+});
+
+test.each([
+	["With reference images selected", { none: false, with: true }],
+	["no Reference images toggle", false],
+	["both reference states selected", { none: true, with: true }],
+	["no reference state selected", { none: false, with: false }],
+	[
+		"a second Reference images toggle",
+		[
+			{ none: true, with: false },
+			{ none: true, with: false },
+		],
+	],
+] as const)("rejects a per-image table with %s", (_reason, referenceToggle) => {
+	const page = { ...seedream55, referenceToggle };
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("without reference images");
+});
+
+test("rejects a per-image table whose No reference images toggle is outside its pricing card", () => {
+	const page: GuidePage = {
+		...seedream55,
+		referenceToggle: false,
+		tail: referenceToggleHtml({ none: true, with: false }),
+	};
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("without reference images");
+});
+
+test("reads the toggle in the pricing card, not another elsewhere on the page", () => {
+	const page = { ...seedream55, tail: referenceToggleHtml({ none: false, with: true }) };
+	expect(readGuide(guidePage(page), seedreamSpec)).toEqual(seedreamRates);
+});
+
+/** Rows priced for one reference, stated on each row or once under the table. */
+const withOneReference = (page: GuidePage, onEachRow: boolean): GuidePage => ({
+	...page,
+	capabilities: undefined,
+	status: onEachRow ? undefined : "Includes 1 reference image. Base generation fee only.",
+	tiers: page.tiers.map(({ quote: _, ...row }) => ({
+		...row,
+		params: { ...row.params, input_image_count: 1 },
+		...(onEachRow && { note: "Includes 1 reference image." }),
+	})),
+});
+
+test.each([
+	[
+		"per-image rows that each include a reference",
+		withOneReference(seedream55, true),
+		seedreamSpec,
+	],
+	[
+		"per-image rows under a note that they include a reference",
+		withOneReference(seedream55, false),
+		seedreamSpec,
+	],
+	[
+		"per-request rows that each include a reference",
+		{ ...withOneReference(grokImage20, true), referenceToggle: { none: true, with: false } },
+		guideSpec(grokImage20.model),
+	],
+] as const)("rejects %s while No reference images is selected", (_reason, page, spec) => {
+	expect(() => readGuide(guidePage(page), spec)).toThrow("a reference priced");
+});
+
+test("reads a per-request table under a Reference images toggle only while No is selected", () => {
+	const shownWith = (none: boolean) => ({ ...grokImage20, referenceToggle: { none, with: !none } });
+	const spec = guideSpec(grokImage20.model);
+	expect(readGuide(guidePage(shownWith(true)), spec)).toEqual(
+		readGuide(guidePage(grokImage20), spec),
+	);
+	expect(() => readGuide(guidePage(shownWith(false)), spec)).toThrow("without reference images");
+});
+
+test.each([
+	["image", "image"],
+	["image batch", "image batch"],
+	["request", "req"],
+])("rejects a per-image Quoting… row shown per %s, even with a Common Cost Example", (_, unit) => {
+	const page: GuidePage = {
+		...seedream55,
+		shownUnit: unit,
+		tiers: seedream55.tiers.map((row) => ({ ...row, shown: "Quoting…" })),
+		costs: seedream55.tiers.map(({ label, unitPrice }): [string, string] => [
+			`${label} · 1 image`,
+			`$${unitPrice}`,
+		]),
+	};
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("visible price in another form");
 });
 
 test("rejects Seedance rates under the wrong video input heading", () => {
