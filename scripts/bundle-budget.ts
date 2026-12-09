@@ -224,13 +224,16 @@ import type { Plugin } from "vite";
  * offered cells; the vendor quotes stay server-side), with the reference rows' 1080p cells held
  * in their own offered-cell table of ten where they had shared the text rows' fifteen, measured
  * 720,595 bytes on 2026-12-08 on S9, 1,325 under it. The composer reads every cell, so the budget
- * rose to 706 KiB.
+ * rose to 706 KiB. ToAPIs Wan 3.0 and Prime text-to-video (two composer rows on the `ratio` wire,
+ * their held 1080p cells with the reasons the composer shows, and the provider-named seed hint)
+ * measured 721,875 bytes on 2026-12-09, 1,069 under it. The composer reads every byte they add,
+ * so the budget rose to 707 KiB.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on
  * purpose, to the next KiB at least 2 KiB above the measured size, recorded here.
  */
-export const clientBudgetBytes = 706 * 1024;
+export const clientBudgetBytes = 707 * 1024;
 
 type Output =
 	| { type: "chunk"; code: string; moduleIds?: readonly string[] }

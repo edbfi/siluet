@@ -532,7 +532,7 @@ test.each(["before-dispatch", "same-ack", "conflicting-ack"] as const)(
 			async (job, key, send) => {
 				id = job;
 				if (send.provider !== "toapis") throw new Error("Expected a ToAPIs target.");
-				business = send.business;
+				business = send.business ?? "";
 				if (point === "before-dispatch") {
 					accepted.resolve();
 					return;

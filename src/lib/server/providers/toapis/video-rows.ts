@@ -13,6 +13,7 @@ import {
 	seedanceReferenceKind,
 	seedanceSlotMedium,
 } from "../../../shared/video-studio/seedance-references";
+import { containerNotes } from "./container-notes";
 import { countNotes } from "./count-notes";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
@@ -69,9 +70,14 @@ const admitted = (
 	model: string,
 	sha256: string,
 	save: { seconds: number; quote: string },
-	contract: Pick<VideoQueueRow, "fixed" | "d4" | "recorded"> & { accountRegion?: true },
+	contract: Pick<VideoQueueRow, "fixed" | "d4" | "recorded" | "recovery" | "submitObjects"> & {
+		accountRegion?: true;
+		/** The page states no container: a reviewed note on a paid check settles it (rule 3). */
+		containerChecked?: true;
+	},
 ) => {
 	const note = countNotes.find((candidate) => candidate.model === model);
+	const container = containerNotes.find((candidate) => candidate.model === model);
 	return {
 		page: { accessed: "2026-12-08", sha256 },
 		...(contract.accountRegion && { accountRegion: true as const }),
@@ -79,6 +85,13 @@ const admitted = (
 		count: null,
 		// The page states no count: without its reviewed note the row is held for count.
 		countNote: note ? { page: note.page, statusGuide: note.statusGuide } : null,
+		...(contract.containerChecked && {
+			containerNote: container
+				? { record: container.record, page: container.page, statusGuide: container.statusGuide }
+				: null,
+		}),
+		...(contract.recovery && { recovery: contract.recovery }),
+		...(contract.submitObjects && { submitObjects: contract.submitObjects }),
 		fixed: contract.fixed,
 		recorded: contract.recorded,
 		d4: contract.d4,
@@ -158,7 +171,80 @@ const media = (
 	quote,
 });
 
+/**
+ * Wan 3.0 (G11a Wan 3.0 amendment): one page, schema and descriptor shape for both IDs (11, 49).
+ * The page names no `client_business_id`, so recovery is uncorrelated (decision 2). Its
+ * acknowledgement `object` is "usually" `generation.task` (359), and each paid check was
+ * acknowledged with `video`, so both are accepted. No page line states the container: each ID's
+ * own check settled MP4. `disable_nsfw` is declared with eligibility wording (163–172).
+ */
+const wanContract = (model: string) =>
+	admitted(
+		model,
+		"2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+		{ seconds: 30, quote: "Output duration, supports `2` to `30` seconds." },
+		{
+			fixed: { disable_nsfw: false },
+			d4: { d4: "declared" },
+			accountRegion: true,
+			containerChecked: true,
+			recovery: "uncorrelated",
+			submitObjects: ["video", "generation.task"],
+			recorded: [
+				{
+					wire: "seconds",
+					type: "integer",
+					default: 5,
+					range: { min: 2, max: 30 },
+					reason: "alias",
+					line: 61,
+					quote:
+						"Output duration, supports `2` to `30` seconds. Pass `-1` for smart duration to let the model decide the output length automatically (when reference videos are used, output duration plus total reference video duration cannot exceed 30 seconds). Compatible alias: `seconds` (conflicting values return `400`).",
+				},
+				{
+					wire: "aspect_ratio",
+					type: "string",
+					default: "adaptive",
+					values: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+					reason: "alias",
+					line: 77,
+					quote: "The compatible field `aspect_ratio` can also be used (`ratio` takes precedence).",
+				},
+				{
+					wire: "generate_audio",
+					type: "boolean",
+					default: true,
+					reason: "alias",
+					line: 89,
+					quote:
+						"Whether to generate audio. Enabled by default. Compatible alias: `generate_audio` (conflicting values return `400`).",
+				},
+				media("image_with_roles", "object[]", 111, "Role-annotated image/video input array."),
+				media(
+					"reference_images",
+					"string[]",
+					120,
+					"Array of reference image URLs, up to `10` images.",
+					10,
+				),
+				media("video_list", "object[]", 126, "Array of reference videos, up to `5` clips", 5),
+				media("audio_with_roles", "object[]", 138, "Array of reference audio, up to `5` clips", 5),
+				// `negative_prompt` is free text the family has not qualified; `media` is another operation's.
+				{
+					wire: "metadata",
+					type: "object",
+					reason: "held",
+					line: 145,
+					quote:
+						"Extended parameters. Supports non-billing options and the native `metadata.media` multimodal array",
+				},
+			],
+		},
+	);
+
 const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> = {
+	"wan3.0-video": wanContract("wan3.0-video"),
+	"wan3.0-video-prime": wanContract("wan3.0-video-prime"),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
 	"seedance-2-5-flash": admitted(
 		"seedance-2-5-flash",

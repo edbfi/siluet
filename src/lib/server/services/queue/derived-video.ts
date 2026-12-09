@@ -59,6 +59,7 @@ import {
 	seedanceFrameSaveSeconds,
 } from "../../providers/poyo/seedance-frame-qualification";
 import { videoQueueRowFor } from "../../providers/poyo/video-queue";
+import { containerNoteProblem } from "../../providers/toapis/container-notes";
 import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
@@ -418,8 +419,10 @@ export async function createDerivedVideoQueue(
 		const blockers = [
 			frame && !allowance ? "This 1080p frame awaits Gallery qualification." : null,
 			saveLimitProblem({ save: row.save ?? null }),
-			// A count note bound to a stale page or status guide leaves the row Review-only (G11a).
+			// A count note bound to a stale page or status guide leaves the row Review-only (G11a), and
+			// so does a container note bound to a stale record or digest (rule 3).
 			countNoteProblem(row),
+			containerNoteProblem(row),
 			closedAbsentProblem(row.d4, filteringFields[row.key.provider], input),
 			line ? (line.queues ? null : line.text) : record ? null : poyoAccessMessage,
 		].filter((s): s is string => !!s);
@@ -536,7 +539,10 @@ export async function createDerivedVideoQueue(
 									url: hiddenSeedanceReference("video", i + 1, references.length),
 								})),
 							}),
-							client_business_id: "[Siluet assigns a correlation ID at Queue]",
+							// An uncorrelated row (G11a decision 2) sends no business ID.
+							...(row.recovery !== "uncorrelated" && {
+								client_business_id: "[Siluet assigns a correlation ID at Queue]",
+							}),
 						},
 			frames: frameLabels,
 			...(row.references && {
@@ -580,7 +586,10 @@ export async function createDerivedVideoQueue(
 		)
 			return invalid;
 		const context = await access.current(provider);
-		const business = provider === "toapis" ? `siluet-${id}` : null;
+		// An uncorrelated ToAPIs row (G11a decision 2) has no business ID: its job reads only by the
+		// acknowledged task ID, and a lost acknowledgement stays uncertain.
+		const uncorrelated = provider === "toapis" && row.recovery === "uncorrelated";
+		const business = provider === "toapis" && !uncorrelated ? `siluet-${id}` : null;
 		const claim = await installation.use((db) =>
 			db.transaction(
 				async (tx) => {
@@ -612,9 +621,15 @@ export async function createDerivedVideoQueue(
 									row.basis,
 									// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
 									row.fixed?.output_format === "mp4" ? "mp4" : undefined,
-									seedanceReferenceKind(row.key) === "image-audio"
-										? { mediaCounts: seedanceImageAudioCounts }
-										: { references: references.length || undefined },
+									{
+										...(seedanceReferenceKind(row.key) === "image-audio"
+											? { mediaCounts: seedanceImageAudioCounts }
+											: { references: references.length || undefined }),
+										...(uncorrelated && {
+											submitObjects: row.submitObjects ?? ["generation.task"],
+										}),
+										...(row.containerNote !== undefined && { containerChecked: true as const }),
+									},
 								)
 							: videoJobContract(row.key, row.contract, {
 									frames: row.frames?.map(({ role }) => role),
@@ -636,7 +651,8 @@ export async function createDerivedVideoQueue(
 		if (!("key" in claim) || typeof claim.key !== "string") return claim;
 		// Only the transaction that inserted the job can dispatch.
 		if (provider === "poyo") await dispatch(id, claim.key, { provider, body });
-		else if (business !== null) await dispatch(id, claim.key, { provider, body, business });
+		else if (business !== null || uncorrelated)
+			await dispatch(id, claim.key, { provider, body, business, objects: row.submitObjects });
 		return { jobId: id };
 	}
 

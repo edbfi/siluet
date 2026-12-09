@@ -32,20 +32,37 @@ type Observation = TaskObservation & {
 	progress?: number | null;
 	fallback?: string | null;
 };
+/** The `object` values a submit acknowledgement may carry; every status read is `generation.task`. */
+export type SubmitObject = "generation.task" | "video";
+const taskObject: readonly SubmitObject[] = ["generation.task"];
+/**
+ * A task envelope for the exact model. Without a business ID (G11a decision 2) the task ID alone
+ * correlates it, and any `client_business_id` it carries is not Siluet's.
+ */
 function task(
 	value: unknown,
-	business: string,
+	business: string | null,
 	expectedModel: string,
+	objects: readonly SubmitObject[] = taskObject,
 ): (Record<string, unknown> & { id: string }) | null {
 	return isRecord(value) &&
-		value.object === "generation.task" &&
+		(objects as readonly unknown[]).includes(value.object) &&
 		value.model === expectedModel &&
 		isTaskId(value.id) &&
 		(!("success" in value) || value.success === true) &&
-		(!("client_business_id" in value) || value.client_business_id === business)
+		(business === null || !("client_business_id" in value) || value.client_business_id === business)
 		? { ...value, id: value.id }
 		: null;
 }
+/**
+ * Whether a completed item's `format` holds it before download, on a row whose container a paid
+ * check settled (G11a Wan 3.0 amendment): a string other than `mp4`, compared case-insensitively
+ * and not trimmed, or a value that is not a string. Absent or null leaves the file to D6.
+ */
+const heldFormat = (item: unknown) =>
+	isRecord(item) &&
+	item.format != null &&
+	(typeof item.format !== "string" || item.format.toLowerCase() !== "mp4");
 function videoBilling(value: unknown): TaskBilling {
 	if (isRecord(value) && value.status === "pending") return { status: "pending" };
 	if (!isRecord(value) || (value.status !== "settled" && value.status !== "refunded"))
@@ -114,13 +131,22 @@ function refusal(status: number, value: unknown, media: boolean): Submission {
 // https://docs.toapis.com/docs/en/api-reference/tasks/video-status
 export function createToapisVideo(read: CheckFetch = fetch) {
 	return {
-		async submit(key: string, body: ToapisVideoBody, business: string): Promise<Submission> {
-			const payload = { ...body, client_business_id: business };
+		/**
+		 * One POST. A row with business-ID recovery sends Siluet's ID; an uncorrelated row (decision
+		 * 2) sends none and accepts the submit objects its page documents.
+		 */
+		async submit(
+			key: string,
+			body: ToapisVideoBody,
+			business: string | null,
+			objects: readonly SubmitObject[] = taskObject,
+		): Promise<Submission> {
+			const payload = business === null ? body : { ...body, client_business_id: business };
 			const response = await requestImageJson(read, endpoint, key, {
 				method: "POST",
 				body: payload,
 			});
-			const result = task(response.body, business, payload.model);
+			const result = task(response.body, business, payload.model, objects);
 			if (response.ok)
 				return result && result.error == null
 					? { kind: "accepted", taskId: result.id }
@@ -133,17 +159,20 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 				"image_with_roles" in body || "video_with_roles" in body,
 			);
 		},
+		/**
+		 * One read by the acknowledged task ID, or by the business ID before one is known. A row whose
+		 * container a paid check settled holds a completed item whose `format` is not MP4.
+		 */
 		async status(
 			key: string,
-			business: string,
+			business: string | null,
 			taskId: string | null,
 			expectedModel: string = seedanceOperation.key.model,
+			{ container = false }: { container?: boolean } = {},
 		): Promise<Observation> {
-			const response = await requestImageJson(
-				read,
-				`${endpoint}/${encodeURIComponent(taskId ?? business)}`,
-				key,
-			);
+			const id = taskId ?? business;
+			if (id === null) return { kind: "paused", reason: "unknown-status", retryAfter: null };
+			const response = await requestImageJson(read, `${endpoint}/${encodeURIComponent(id)}`, key);
 			const limits = {
 				retryAfter: response.retryAfter,
 				...queryLimit(response.category, response.remaining, response.reset),
@@ -171,8 +200,11 @@ export function createToapisVideo(read: CheckFetch = fetch) {
 					(media.data != null &&
 						(!Array.isArray(media.data) ||
 							media.data.length > 1 ||
-							(media.data.length === 1 && !isRecord(media.data[0])))));
+							(media.data.length === 1 &&
+								(!isRecord(media.data[0]) || (container && heldFormat(media.data[0])))))));
+			// A held result exposes no link, so nothing downloads.
 			const item =
+				!unsupportedVideoResult &&
 				state === "completed" &&
 				isRecord(media) &&
 				media.type === "video" &&

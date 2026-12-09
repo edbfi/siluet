@@ -7,7 +7,7 @@ import { briaWebpKey, localWebpClass } from "../image-studio/bria-webp";
 import type { FilteringEvidence } from "./filtering";
 import type { QueueKey } from "./queue-row";
 
-import { extTextKey, miniImageAudioKey, miniTextKey } from "./toapis-video-rows";
+import { extTextKey, miniImageAudioKey, miniTextKey, wanTextKey } from "./toapis-video-rows";
 
 export type DerivedVerifiedOperation = {
 	readonly key: QueueKey;
@@ -47,6 +47,15 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		classes: ["enum", "integer"],
 		profile: "toapis-ext-text",
 		evidence: { d4: "open-absent" },
+	},
+	{
+		// The `ratio` wire on text-to-video with uncorrelated recovery (G11a Wan 3.0 amendment): one
+		// POST without a business ID, reads by the acknowledged task ID, either submit object, and a
+		// container settled by its own paid check.
+		key: wanTextKey,
+		classes: ["enum", "integer", "boolean", "optional seed"],
+		profile: "toapis-wan-text",
+		evidence: { d4: "declared" },
 	},
 	{
 		// One public reference image beside one public audio reference (G11c).

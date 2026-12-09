@@ -57,12 +57,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 25,
+		correlation: 23,
 		"output-count": 14,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 4,
+		covered: 6,
 	});
 });
 
@@ -460,4 +460,72 @@ describe("the G11a admission review's three text rows", () => {
 			expect(frames.toSorted((a, b) => area(b) - area(a))[0]).toEqual(largest);
 		}
 	});
+});
+
+// G11a Wan 3.0 amendment: one page for both IDs, re-read 2026-12-08 at `2d06c45`.
+describe("Wan 3.0's two text rows", () => {
+	const wanPage = inventory.text.find((entry) => entry.model === "wan3.0-video") as {
+		sha256: string;
+	};
+	test.each(["wan3.0-video", "wan3.0-video-prime"])(
+		"%s binds the page, decision 2, both submit objects, the notes and the ratio wire",
+		(model) => {
+			const row = toapisVideoQueueRowFor({
+				provider: "toapis",
+				model,
+				route: "POST /v1/videos/generations",
+				operation: "text-to-video",
+			});
+			if (!row) throw new Error(`Missing ${model}.`);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-08", sha256: wanPage.sha256 });
+			expect(row.save).toMatchObject({ seconds: 30, basis: "provider" });
+			expect(row.fixed).toEqual({ disable_nsfw: false });
+			expect(row.d4).toEqual({ d4: "declared" });
+			expect(row.accountRegion).toBe(true);
+			expect(row.recovery).toBe("uncorrelated");
+			expect(row.submitObjects).toEqual(["video", "generation.task"]);
+			expect(row.countNote).toEqual({
+				page: wanPage.sha256,
+				statusGuide: videoStatusGuide.sha256,
+			});
+			expect(countNoteProblem(row)).toBeNull();
+			expect(row.fields.map(({ wire }) => wire)).toEqual([
+				"duration",
+				"resolution",
+				"ratio",
+				"audio",
+				"watermark",
+				"prompt_extend",
+				"seed",
+			]);
+			expect(row.cells?.fields).toEqual(["resolution", "ratio"]);
+			// Every documented field is typed: sent, fixed, or recorded with why it is left out. The
+			// page documents no callback, trace or business ID, so none is recorded or sent.
+			const recorded = row.recorded ?? [];
+			expect(recorded.map(({ wire, line, reason }) => [wire, line, reason] as const)).toEqual([
+				["seconds", 61, "alias"],
+				["aspect_ratio", 77, "alias"],
+				["generate_audio", 89, "alias"],
+				["image_with_roles", 111, "another operation's media"],
+				["reference_images", 120, "another operation's media"],
+				["video_list", 126, "another operation's media"],
+				["audio_with_roles", 138, "another operation's media"],
+				["metadata", 145, "held"],
+			]);
+			for (const field of recorded) {
+				// An alias's quote names it beside the canonical field it stands for.
+				if (field.reason === "alias") expect(field.quote).toContain(`\`${field.wire}\``);
+				if (field.maxItems !== undefined)
+					expect(field.quote).toContain(`up to \`${field.maxItems}\``);
+				if (field.range)
+					expect(field.quote).toContain(`\`${field.range.min}\` to \`${field.range.max}\``);
+			}
+			const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+			expect(recorded.filter(({ wire }) => sent.includes(wire))).toEqual([]);
+			for (const platform of ["callback_url", "trace_id", "client_business_id"])
+				expect([...sent, ...recorded.map(({ wire }) => wire)]).not.toContain(platform);
+		},
+	);
 });

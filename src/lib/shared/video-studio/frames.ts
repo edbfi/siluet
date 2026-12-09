@@ -1018,8 +1018,14 @@ const codecCells: readonly { model: string; field: string; values: readonly stri
 ];
 export const codecReason = "D6 codec: 10-bit HEVC or HDR";
 
-/** The frame-bearing fields of a video row: tier, ratio or explicit frame, and dynamic range. */
-export const frameFields = ["resolution", "aspect_ratio", "dynamic_range"] as const;
+/**
+ * The frame-bearing fields of a video row: tier, ratio or explicit frame, and dynamic range. A
+ * ratio is `aspect_ratio` on most pages and `ratio` on Wan 3.0's (G11a Wan 3.0 amendment).
+ */
+export const frameFields = ["resolution", "aspect_ratio", "ratio", "dynamic_range"] as const;
+
+/** A cell's ratio, on whichever ratio wire its row sends. */
+export const cellRatio = (cell: Cell) => cell.aspect_ratio ?? cell.ratio;
 
 /** One cell's verdict: offered within the caps, held over them, a codec D6 refuses, or unknown. */
 export type CellVerdict =
@@ -1123,7 +1129,7 @@ function followingVerdict(
 		typeof cell.resolution === "string"
 			? cell.resolution.toLowerCase()
 			: (idTier(model)?.toLowerCase() ?? undefined);
-	const rawRatio = cell.aspect_ratio;
+	const rawRatio = cellRatio(cell);
 	const label = `${tier ?? "no tier"} × ${rawRatio ?? "no ratio"}`;
 	if (tier === undefined) return unknown(`${label}: no documented frame bound`);
 	if (rawRatio !== undefined) {
@@ -1208,7 +1214,7 @@ export function cellVerdict(
 		if (!ratioNote) return unknown("no documented frame bound for reference mode");
 		const { source } = ratioNote;
 		const tier = typeof cell.resolution === "string" ? cell.resolution.toLowerCase() : undefined;
-		const ratio = cell.aspect_ratio === undefined ? undefined : String(cell.aspect_ratio);
+		const ratio = cellRatio(cell) === undefined ? undefined : String(cellRatio(cell));
 		if (
 			source.kind === "vendor" &&
 			((tier !== undefined && !source.tiers.includes(tier)) ||
@@ -1224,7 +1230,7 @@ export function cellVerdict(
 		typeof cell.resolution === "string"
 			? cell.resolution.toLowerCase()
 			: (idTier(model)?.toLowerCase() ?? undefined);
-	const rawRatio = cell.aspect_ratio;
+	const rawRatio = cellRatio(cell);
 	const explicit = explicitFrame(rawRatio);
 	if (explicit) return sized(explicit, { kind: "explicit" }, String(rawRatio));
 	const label = `${tier ?? "no tier"} × ${rawRatio ?? "no ratio"}`;

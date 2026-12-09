@@ -42,6 +42,7 @@ import { fitsLabelFrame } from "../../src/lib/shared/video-studio/frame-limits";
 import { statedShape } from "../../src/lib/shared/video-studio/frame-shape";
 import {
 	areaTiers,
+	cellRatio,
 	codecReason,
 	followingRecord,
 	frameFields,
@@ -305,7 +306,7 @@ export const keyReasons = (row: DerivedRow, operation: string) => [
 ];
 
 /** Frame-bearing options, whose items a frame-held key reports unknown with question 11. */
-const frameBearing = new Set(["resolution", "aspect_ratio", "dynamic_range"]);
+const frameBearing = new Set<string>(frameFields);
 
 const sameKey = (a: Omit<Key, "provider"> & { provider: string }, b: typeof a) =>
 	a.provider === b.provider &&
@@ -963,7 +964,8 @@ function familyClasses(family: string, image: readonly string[], toapisImage: re
  * automatic ratios. A documented text-mode auto ratio is evaluated at 16:9. */
 export function cellKind(key: Key, held: HeldCell): "C" | "D" {
 	if (held.state === "pending" && (held.envelope || held.reason === codecReason)) return "D";
-	const { resolution, aspect_ratio: rawRatio } = held.cell;
+	const { resolution } = held.cell;
+	const rawRatio = cellRatio(held.cell);
 	const tier =
 		typeof resolution === "string" ? resolution.toLowerCase() : idTier(key.model)?.toLowerCase();
 	if (tier === undefined) return "C";

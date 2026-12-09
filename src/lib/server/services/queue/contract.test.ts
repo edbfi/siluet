@@ -4,6 +4,7 @@ import {
 	contractFrames,
 	contractMediaCounts,
 	contractReader,
+	contractRecovery,
 	contractReferences,
 	contractSetSave,
 	contractShared,
@@ -400,4 +401,47 @@ test("the Kling series stores N PNGs on the 8K profile from 2 to 10, and a pair 
 		expect(contractReader(JSON.stringify({ ...parsed, save: changed }), "image", "poyo", job)).toBe(
 			"held",
 		);
+});
+
+test("an uncorrelated ToAPIs video contract stores its submit objects and checked container (G11a decision 2)", () => {
+	const operationKey = {
+		provider: "toapis",
+		model: "wan3.0-video",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	} as const;
+	const contract = toapisVideoJobContract(operationKey, "f".repeat(64), "revision", undefined, {
+		submitObjects: ["video", "generation.task"],
+		containerChecked: true,
+	});
+	expect(JSON.parse(contract)).toMatchObject({
+		recovery: "uncorrelated",
+		submitObjects: ["video", "generation.task"],
+		container: "checked",
+	});
+	expect(contractReader(contract, "video", "toapis", operationKey)).toBe("current");
+	expect(contractRecovery(contract)).toEqual({
+		uncorrelated: true,
+		submitObjects: ["video", "generation.task"],
+		container: true,
+	});
+	// A business-ID contract has no uncorrelated recovery.
+	const correlated = toapisVideoJobContract(operationKey, "f".repeat(64), "revision");
+	expect(contractRecovery(correlated)).toBeNull();
+	expect(contractRecovery(null)).toBeNull();
+	expect(contractRecovery("{")).toBeNull();
+	// An unknown recovery, object or container holds the job.
+	const stored = JSON.parse(contract);
+	for (const change of [
+		{ recovery: "lookup" },
+		{ submitObjects: [] },
+		{ submitObjects: ["video", "video"] },
+		{ submitObjects: ["task"] },
+		{ recovery: undefined },
+		{ container: "assumed" },
+	]) {
+		const edited = JSON.stringify({ ...stored, ...change });
+		expect(contractReader(edited, "video", "toapis", operationKey)).toBe("held");
+		expect(contractRecovery(edited)).toBeNull();
+	}
 });

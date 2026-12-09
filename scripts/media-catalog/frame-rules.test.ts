@@ -636,7 +636,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				9 - // Seedream 5.0 Pro's model page queues its text and edit.
 				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
-				10, // holding 1080p at five ratios each: no source states that frame.
+				10 + // holding 1080p at five ratios each: no source states that frame.
+				18, // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
 		);
 		const elements = result.items.filter(
 			(item) =>
