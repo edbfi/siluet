@@ -100,6 +100,19 @@ const authorizationValue = /(?<=\bauthorization["']?\s*[:=]\s*["']?)(?:[A-Za-z]+
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
 	/(?<![\p{L}\p{N}_.~/@-])(?:~\/[^\s"'<>()]*|\/[^\s/"'<>()]+(?:\/[^\s/"'<>()]*)+|file:[^\s"'<>()]+)/gu;
+// A quoted absolute path can hold spaces, so it runs through the closing quote: one no word
+// character follows, so an apostrophe inside a single-quoted path never ends it. Bounded,
+// so an unclosed quote is scanned at most 1,024 characters per segment.
+const quotedPath = (quote: string) => {
+	const inner = `${quote}(?=[\\p{L}\\p{N}_])`;
+	const segment = `(?:[^${quote}\\n/]|${inner}){0,1024}`;
+	const rest = `(?:[^${quote}\\n]|${inner}){0,1024}?`;
+	return new RegExp(
+		`(?<=${quote})(?:~/|/[^\\s/"'<>()]${segment}/)${rest}(?=${quote}(?![\\p{L}\\p{N}_]))`,
+		"gu",
+	);
+};
+const quotedPaths = [quotedPath('"'), quotedPath("'")];
 const tokenRun =
 	/(?<![A-Za-z0-9+/=_-])(?:sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9+/=_-]{24,})(?![A-Za-z0-9+/=_-])/gu;
 // Anchored at the start of a run, so a long word is scanned once.
@@ -144,6 +157,7 @@ export function findPatternSpans(text: string, { keep }: PatternOptions = {}): S
 	const spans = [
 		...collect(text, authorizationValue, "Bearer [hidden]"),
 		...collect(text, bearer, "Bearer [hidden]"),
+		...quotedPaths.flatMap((pattern) => collect(text, pattern, "[path hidden]")),
 		...collect(text, path, "[path hidden]"),
 		...links,
 		...collect(text, tokenRun, "[token hidden]", secretSegment),

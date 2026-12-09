@@ -59,6 +59,32 @@ describe("patternSpans", () => {
 		expect(hide("image/png stays")).toBe("image/png stays");
 	});
 
+	test("hides a quoted absolute path through its closing quote", () => {
+		expect(hide('open "/tmp/owner project/a.png" failed')).toBe('open "[path hidden]" failed');
+		expect(hide("open '/tmp/owner project/a.png' failed")).toBe("open '[path hidden]' failed");
+		expect(hide('open "~/My Pictures/a.png" failed')).toBe('open "[path hidden]" failed');
+		expect(hide("open '~/My Pictures/a.png'.")).toBe("open '[path hidden]'.");
+		expect(hide('{"path":"/Users/Ana Lima/Desktop/a b.png","ok":true}')).toBe(
+			'{"path":"[path hidden]","ok":true}',
+		);
+		// An apostrophe inside a single-quoted path does not end it.
+		expect(hide("open '/Users/O'Brien files/a.png' now")).toBe("open '[path hidden]' now");
+		// A path's first segment can hold a space too.
+		expect(hide('open "/My Documents/a.png"')).toBe('open "[path hidden]"');
+	});
+
+	test("leaves ordinary quoted prose alone", () => {
+		for (const text of [
+			"he said \"hello world\" and 'fine then'",
+			'use "and/or" here, not "either / or"',
+			"it's /tmp only, isn't it",
+			'"/ leading slash" stays',
+			'"/tmp" alone stays',
+			"it's a 'quoted' word and the /tmp dir",
+		])
+			expect(hide(text)).toBe(text);
+	});
+
 	test("hides tokens but keeps codes, model IDs and UUIDs", () => {
 		expect(hide("key sk-abcdef1234567890")).toBe("key [token hidden]");
 		expect(hide("sig AbC123dEf456GhI789jKl0mN")).toBe("sig [token hidden]");
