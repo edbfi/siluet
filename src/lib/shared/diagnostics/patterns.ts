@@ -15,7 +15,7 @@ const schemeOrSlashes =
 const host =
 	/(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z\d-]+|(?:\p{L}\p{M}*){2,})\.?|\d{1,3}(?:\.\d{1,3}){3}|localhost\.?|\[[a-f\d:.%]+\]/u;
 const bareHost = new RegExp(
-	String.raw`(?<![\p{L}\p{N}_.-])(?:www\.|(?:${host.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))`,
+	String.raw`(?<![\p{L}\p{M}\p{N}_.-])(?:www\.|(?:${host.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))`,
 	"iu",
 );
 const sentencePunctuation = /[.,;:!?'"…\p{Pe}\p{Pf}]/u;
@@ -95,7 +95,7 @@ export const placeholder =
 	/\[(?:URL|host|path|key|prompt|file name|token|email|number) hidden\]|Bearer \[hidden\]/gu;
 
 // Also a quoted header name, as in a JSON-formatted header set.
-const authorizationValue = /(?<=\bauthorization["']?\s*[:=]\s*["']?)(?:[A-Za-z]+\s+)?[^\s"',;]+/giu;
+const authorizationValue = /(?<=\bauthorization["']?\s{0,16}[:=]\s{0,16}["']?)(?:[A-Za-z]+\s+)?[^\s"',;]+/giu;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =

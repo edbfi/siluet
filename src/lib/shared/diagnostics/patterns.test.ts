@@ -111,6 +111,22 @@ describe("patternSpans", () => {
 		}
 	});
 
+	test("scans combining marks and long whitespace runs in linear time", () => {
+		for (const text of [
+			"́".repeat(40_000),
+			`a${"́".repeat(40_000)}.example.test/x`,
+			" ".repeat(60_000),
+			`authorization${" ".repeat(60_000)}: x`,
+		]) {
+			const start = performance.now();
+			hide(text);
+			expect(performance.now() - start).toBeLessThan(50);
+		}
+		// The whitespace bound around `:` or `=` still covers ordinary header spellings.
+		expect(hide('{"Authorization": "Basic abc123"}')).toBe('{"Authorization": "Bearer [hidden]"}');
+		expect(hide("authorization = Bearer tok123")).toBe("authorization = Bearer [hidden]");
+	});
+
 	test("hides a quoted path's punctuation up to its quote, and a long run in linear time", () => {
 		expect(hide("open '/tmp/a b/c.png...' now")).toBe("open '[path hidden]' now");
 		expect(hide('open "/tmp/a b/c.png.')).toBe('open "[path hidden]');
