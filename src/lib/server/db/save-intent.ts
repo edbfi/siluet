@@ -91,13 +91,23 @@ export function saveIntentStore({ use }: Installation) {
 		defer(id: string, token: string, until: number, tries: number) {
 			return settle(id, token, sql`save_due=MAX(save_due,${until}), save_tries=${tries}`);
 		},
-		/** `outcome` records a set that saved no member: its counts and each position. */
-		hold(id: string, token: string, reason: SaveHold, tries?: number, outcome?: string) {
+		/**
+		 * Save ends without a file at `now`. `outcome` records a set that saved no member: its
+		 * counts and each position.
+		 */
+		hold(
+			id: string,
+			token: string,
+			reason: SaveHold,
+			now: number,
+			tries?: number,
+			outcome?: string,
+		) {
 			return settle(
 				id,
 				token,
 				sql`save_due=NULL, save_hold=${reason}, save_tries=COALESCE(${tries ?? null},save_tries),
-					save_outcome=${outcome ?? null}`,
+					save_outcome=${outcome ?? null}, phase_changed_at=${now}`,
 			);
 		},
 		/**
@@ -106,7 +116,7 @@ export function saveIntentStore({ use }: Installation) {
 		 */
 		claimMissing(id: string, token: string, now: number) {
 			return use((db) =>
-				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}
+				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, phase_changed_at=${now}
 					WHERE ${missingClaimable(id, now)} RETURNING *`),
 			);
 		},
@@ -122,8 +132,8 @@ export function saveIntentStore({ use }: Installation) {
 		 */
 		async expire(id: string, token: string, now: number) {
 			const row = await use(async (db) => {
-				const done = await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_due=NULL
-					WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL
+				const done = await db.get(sql`UPDATE image_job SET save_attempt=NULL, save_due=NULL,
+					phase_changed_at=${now} WHERE id=${id} AND save_attempt=${token} AND save_hold IS NULL
 					AND expires_at IS NOT NULL AND expires_at<=${now} RETURNING id`);
 				if (!done)
 					await db.run(
@@ -153,6 +163,7 @@ export function saveIntentStore({ use }: Installation) {
 						// A set outcome a previous try recorded no longer describes this job.
 						await tx.run(sql`UPDATE image_job SET save_attempt=NULL, save_tries=${tries}, save_outcome=NULL,
 							save_hold=CASE WHEN ${tries}>=${saveTryLimit} THEN 'failed' ELSE NULL END,
+							phase_changed_at=CASE WHEN ${tries}>=${saveTryLimit} THEN ${now} ELSE phase_changed_at END,
 							save_due=CASE WHEN ${tries}>=${saveTryLimit} THEN NULL
 								ELSE MAX(COALESCE(save_due,0),
 									${now}+CASE ${tries} WHEN 1 THEN ${backoff[0]} ELSE ${backoff[1]} END) END
@@ -203,7 +214,7 @@ export function saveIntentStore({ use }: Installation) {
 							);
 						const armed =
 							await tx.get(sql`UPDATE image_job SET save_hold=NULL, save_tries=0, save_outcome=NULL,
-							save_due=MAX(${now},COALESCE(next_read_at,0))
+							save_due=MAX(${now},COALESCE(next_read_at,0)), phase_changed_at=${now}
 							WHERE ${eligible} AND ${noGalleryItemSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})
 							RETURNING id`);

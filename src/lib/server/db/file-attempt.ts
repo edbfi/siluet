@@ -87,7 +87,9 @@ export async function startFileUpload(
 	position: number,
 	time: number,
 ) {
-	const started = await tx.get(sql`UPDATE image_job SET file_phase='uploading',updated_at=${time}
+	// Only the first file starts the upload phase; a later one continues it.
+	const started = await tx.get(sql`UPDATE image_job SET file_phase='uploading',updated_at=${time},
+		phase_changed_at=CASE WHEN file_phase='claimed' THEN ${time} ELSE phase_changed_at END
 		WHERE ${live(id, owner)} AND file_phase IN ('claimed','uploaded')
 		AND EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id} AND position=${position} AND outcome='unsent')
 		AND NOT EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id} AND position<${position} AND outcome<>'stored')
@@ -108,7 +110,9 @@ export async function undoFileUpload(
 	time: number,
 ) {
 	const restored = await tx.get(sql`UPDATE image_job SET file_phase=CASE WHEN EXISTS(
-			SELECT 1 FROM file_slot WHERE job_id=${id} AND outcome='stored') THEN 'uploaded' ELSE 'claimed' END
+			SELECT 1 FROM file_slot WHERE job_id=${id} AND outcome='stored') THEN 'uploaded' ELSE 'claimed' END,
+		phase_changed_at=CASE WHEN EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id} AND outcome='stored')
+			THEN phase_changed_at END
 		WHERE ${live(id, owner)} AND file_phase='uploading' AND updated_at=${time} RETURNING id`);
 	if (!restored) throw new Error("File dispatch marker changed.");
 	await tx.run(
@@ -149,7 +153,10 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 				db.transaction(
 					async (tx) => {
 						const job =
-							await tx.get(sql`UPDATE image_job SET file_phase='uploaded',updated_at=${now}
+							// The last receipt starts the submission phase.
+							await tx.get(sql`UPDATE image_job SET file_phase='uploaded',updated_at=${now},
+							phase_changed_at=CASE WHEN EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id}
+								AND outcome='unsent') THEN phase_changed_at ELSE ${now} END
 							WHERE ${live(id, owner)} AND file_phase='uploading' RETURNING id`);
 						if (!job) return false;
 						const slot = await tx.get(sql`UPDATE file_slot SET outcome='stored'
@@ -195,7 +202,7 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 						return tx.get<ImageJob>(sql`UPDATE image_job SET file_phase=${phase},
 							state=${unknown ? "unknown" : "rejected"},rejection=${end.rejection ?? null},
 							file_stop=${end.stop ?? null},file_stop_slot=${end.slot ?? null},file_other_slot=${end.other ?? null},
-							retry_at=${end.until ?? null},updated_at=${now},submission_recorded_at=${now},
+							retry_at=${end.until ?? null},updated_at=${now},phase_changed_at=${now},submission_recorded_at=${now},
 							wallet_open=CASE WHEN ${posts > 0} THEN wallet_open ELSE 0 END,
 							wallet_finish_by=CASE WHEN ${afterRead} AND wallet_open=1 THEN ${now + 10_000} END
 							WHERE id=${id} RETURNING *`);
@@ -228,12 +235,12 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 									);
 								const to = prior.file_phase === "uploading" ? "upload-unknown" : "edit-unknown";
 								await tx.run(
-									sql`UPDATE image_job SET file_phase=${to},state='unknown',updated_at=${now} WHERE ${where}`,
+									sql`UPDATE image_job SET file_phase=${to},state='unknown',updated_at=${now},phase_changed_at=${now} WHERE ${where}`,
 								);
 								continue;
 							}
 							await tx.run(sql`UPDATE image_job SET file_phase=${prior.file_phase === "claimed" ? "unsent" : "stored"},
-								state='rejected',updated_at=${now},wallet_open=0,file_stop='interrupted',
+								state='rejected',updated_at=${now},phase_changed_at=${now},wallet_open=0,file_stop='interrupted',
 								file_stop_slot=(SELECT MIN(position) FROM file_slot WHERE job_id=${prior.id} AND outcome='unsent')
 								WHERE ${where}`);
 						}

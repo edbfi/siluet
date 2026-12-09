@@ -160,6 +160,7 @@ const schema = [
 	save_outcome TEXT CHECK(save_outcome IS NULL OR COALESCE(CASE WHEN json_valid(save_outcome) THEN json_type(save_outcome)='object' END, 0)),
 	file_other_slot INTEGER CHECK(file_other_slot BETWEEN 1 AND 16),
 	poll_deadline INTEGER CHECK(poll_deadline IN ((CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+120000, (CASE WHEN task_id IS NULL THEN created_at ELSE submission_recorded_at END)+300000)),
+	phase_changed_at INTEGER,
 	FOREIGN KEY (batch_id) REFERENCES image_batch(id)
 )`,
 	`CREATE TABLE image_review_key (
@@ -276,6 +277,10 @@ const schema = [
 	`CREATE UNIQUE INDEX image_attempt ON image_job (batch_id, slot, attempt)`,
 	`CREATE INDEX provider_start_window ON provider_start (provider, kind, started)`,
 	`CREATE UNIQUE INDEX video_business_id ON image_job (business_id)`,
+	// GET /activity: active candidates oldest first, and recent endings by phase change.
+	`CREATE INDEX image_job_activity ON image_job (created_at, id) WHERE state IN ('submitting','waiting','running')
+	OR (state='completed' AND save_hold IS NULL AND (save_due IS NOT NULL OR save_attempt IS NOT NULL))`,
+	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
 	`INSERT INTO installation_schema VALUES (1,3)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,

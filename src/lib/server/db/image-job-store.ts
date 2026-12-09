@@ -236,7 +236,7 @@ export async function skipImageSend(
 	now: number,
 	until: number | null,
 ) {
-	await tx.run(sql`UPDATE image_job SET state='rejected',skipped=${reason},updated_at=${now},retry_at=${until},
+	await tx.run(sql`UPDATE image_job SET state='rejected',skipped=${reason},updated_at=${now},phase_changed_at=${now},retry_at=${until},
 		submission_recorded_at=${now},wallet_open=0,retry_state=NULL WHERE id=${id} AND file_phase IS NULL AND state='submitting' AND submission_recorded_at IS NULL`);
 }
 
@@ -268,7 +268,7 @@ export function imageJobStore({ use }: Installation) {
 						await tx.run(sql`UPDATE image_job SET retry_state=NULL WHERE batch_id IS NOT NULL`);
 						// An interrupted attempt may have been accepted without a durable task ID.
 						// File attempts recover through their own phases first.
-						await tx.run(sql`UPDATE image_job SET state='unknown', updated_at=${now}
+						await tx.run(sql`UPDATE image_job SET state='unknown', updated_at=${now}, phase_changed_at=${now}
 						WHERE state='submitting' AND file_phase IS NULL AND task_id IS NULL`);
 						// A second server can start while a live server finishes its after-balance.
 						await tx.run(sql`UPDATE image_job SET wallet_open=0
@@ -340,7 +340,7 @@ export function imageJobStore({ use }: Installation) {
 					file_phase=${fileOwner ? (state === "unknown" ? "edit-unknown" : "edit-recorded") : null},
 					rejection=${rejection}, next_read_at=CASE WHEN business_id IS NOT NULL THEN MAX(COALESCE(next_read_at,0),${now + initialWait}) ELSE ${taskId ? now + initialWait : null} END,
 				video_poll_deadline=CASE WHEN business_id IS NOT NULL AND ${taskId} IS NOT NULL THEN ${now + videoJobPollingWindowMs} END,
-					updated_at=${now}, submission_recorded_at=${now}, throttle=${Number(result.kind === "throttled")},
+					updated_at=${now}, phase_changed_at=${now}, submission_recorded_at=${now}, throttle=${Number(result.kind === "throttled")},
 					retry_state=CASE WHEN ${taskId} IS NOT NULL THEN retry_state WHEN batch_id IS NOT NULL AND ${result.kind}='throttled' THEN 'ready' END,
 					retry_at=${throttleUntil || null},
 					poll_deadline=CASE WHEN ${taskId} IS NOT NULL THEN ${pollWindowSql(now)} ELSE poll_deadline END,
@@ -462,6 +462,9 @@ export function imageJobStore({ use }: Installation) {
 						const unsupported = sql`state='completed' AND ${update.state}='completed'
 					AND ${update.saveHold}='unsupported' AND save_due IS NOT NULL AND save_hold IS NULL
 					AND ${noGalleryItemSql}`;
+						// Waiting and running are both tracking; Save's hold is its own ending.
+						const phaseChange = sql`((state<>${update.state} AND NOT (state IN ('waiting','running')
+					AND ${update.state} IN ('waiting','running'))) OR ${unsupported})`;
 						const saved = await tx.get<ImageJob>(sql`UPDATE image_job SET state=${update.state},
 				save_due=CASE WHEN ${first} THEN CASE WHEN ${update.saveHold} IS NULL THEN ${now} END
 					WHEN ${unsupported} THEN NULL ELSE save_due END,
@@ -479,6 +482,7 @@ export function imageJobStore({ use }: Installation) {
 				${retry} pause_reason=${update.note}, billing=${update.billing && JSON.stringify(update.billing)},
 				transient_failure=COALESCE(${update.transientFailure},transient_failure),failure_reason=COALESCE(${update.failureReason}, failure_reason),
 				expires_at=${update.expiresAt}, updated_at=${now},
+				phase_changed_at=CASE WHEN ${phaseChange} THEN ${now} ELSE phase_changed_at END,
 				wallet_finish_by=CASE WHEN batch_id IS NULL AND wallet_open=1 AND state IN ('waiting','running')
 					AND ${update.state} IN ('completed','failed') THEN ${now + walletFinishWindowMs} ELSE wallet_finish_by END
 				WHERE id=${id} AND read_token=${token} AND (NOT ${videoJobSql} OR ${currentCredential}) AND (${!update.lookup ? 1 : 0} OR (state='unknown' AND task_id IS NULL) OR task_id=${update.recoveredTask ?? null}) RETURNING *`);
