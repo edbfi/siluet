@@ -406,6 +406,7 @@ function without(source: Projection, drop: RegExp): Projection {
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
+const escapeStart = /\\["\\/bfnrtu]/u;
 
 /** The byte `%XX` at `at` spells, or -1. */
 function byteAt(text: string, at: number) {
@@ -418,36 +419,47 @@ function byteAt(text: string, at: number) {
 const sequenceLength = (lead: number) =>
 	lead < 0x80 ? 1 : lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0;
 
-/** The UTF-16 unit a `\uXXXX` escape at `at` spells, after any run of backslashes, or null. */
-function escapeAt(text: string, at: number) {
-	if (text[at] !== "\\") return null;
-	let u = at;
-	while (text[u] === "\\") u++;
-	const hex = text.slice(u + 1, u + 5);
-	if (text[u] !== "u" || !/^[0-9a-f]{4}$/iu.test(hex)) return null;
-	return { unit: Number.parseInt(hex, 16), end: u + 5 };
+/** The UTF-16 unit a `\uXXXX` escape at `at` spells, or -1. */
+function unitAt(text: string, at: number) {
+	if (text[at] !== "\\" || text[at + 1] !== "u") return -1;
+	const hex = text.slice(at + 2, at + 6);
+	return /^[0-9a-f]{4}$/iu.test(hex) ? Number.parseInt(hex, 16) : -1;
 }
 
+const simpleEscapes = new Map([
+	['"', '"'],
+	["\\", "\\"],
+	["/", "/"],
+	["b", "\b"],
+	["f", "\f"],
+	["n", "\n"],
+	["r", "\r"],
+	["t", "\t"],
+]);
+
 /**
- * Decode a JSON `\uXXXX` escape at `at`, a surrogate pair as one character, or return null.
- * A backslash run before the `u` counts as one escape, so a re-escaped `\\u00e9` decodes in
- * the same pass. A lone surrogate stays as written.
+ * Decode the JSON string escape at `at`, a surrogate pair as one character, or return null.
+ * A backslash pair is one backslash, so it never starts an escape; a re-escaped `\\u00e9`
+ * decodes over the two passes. A lone surrogate stays as written.
  */
-function unicodeEscape(text: string, at: number) {
-	const first = escapeAt(text, at);
-	if (!first) return null;
-	const { unit, end } = first;
-	if (unit >= 0xdc00 && unit <= 0xdfff) return null;
-	if (unit < 0xd800 || unit > 0xdbff) return { value: String.fromCharCode(unit), end };
-	const second = escapeAt(text, end);
-	if (!second || second.unit < 0xdc00 || second.unit > 0xdfff) return null;
-	return { value: String.fromCharCode(unit, second.unit), end: second.end };
+function jsonEscape(text: string, at: number) {
+	if (text[at] !== "\\") return null;
+	const simple = simpleEscapes.get(text[at + 1]);
+	if (simple !== undefined) return { value: simple, end: at + 2 };
+	const unit = unitAt(text, at);
+	if (unit < 0 || (unit >= 0xdc00 && unit <= 0xdfff)) return null;
+	if (unit < 0xd800 || unit > 0xdbff) return { value: String.fromCharCode(unit), end: at + 6 };
+	const low = unitAt(text, at + 6);
+	if (low < 0xdc00 || low > 0xdfff) return null;
+	return { value: String.fromCharCode(unit, low), end: at + 12 };
 }
 
 /**
- * Decode each `%XX` sequence that forms one UTF-8 character and each JSON `\uXXXX` escape,
- * mapped to its own sequence. A byte that starts or continues no valid character stays as
- * written, so one invalid byte never keeps the valid sequences around it encoded.
+ * Decode, left to right, each `%XX` sequence that forms one UTF-8 character and each JSON
+ * string escape, mapped to its own sequence. Each step reads a fixed width, so a long
+ * backslash run is consumed in pairs, once. A byte that starts or continues no valid
+ * character stays as written, so one invalid byte never keeps the valid sequences around
+ * it encoded.
  */
 function decoded(source: Projection): Projection {
 	const out: Projection = { text: "", from: [], to: [] };
@@ -459,7 +471,7 @@ function decoded(source: Projection): Projection {
 		}
 	};
 	for (let i = 0; i < source.text.length; ) {
-		const unit = unicodeEscape(source.text, i);
+		const unit = jsonEscape(source.text, i);
 		if (unit) {
 			push(unit.value, source.from[i], source.to[unit.end - 1]);
 			i = unit.end;
@@ -493,7 +505,7 @@ function decoded(source: Projection): Projection {
 
 /**
  * The text with its control characters stripped, then decoded once and twice, each pass
- * decoding percent and JSON Unicode escapes together. A stage holding a tab, newline or
+ * decoding percent and JSON string escapes together. A stage holding a tab, newline or
  * other line control also counts without it, and each decoding pass starts from both, so
  * neither a raw nor a decoded control character splits a match or an escape, while words it
  * separates still read as words. That is at most 2, 4 and 8 projections per stage. Null
@@ -524,7 +536,7 @@ function projections(text: string): Projection[] | null {
 		return added;
 	};
 	const pending = (stage: Projection[]) =>
-		stage.some(({ text }) => text.includes("%") || text.includes("\\u"));
+		stage.some(({ text }) => text.includes("%") || escapeStart.test(text));
 	let stage = add([identity]);
 	for (let pass = 0; pass < 2 && pending(stage); pass++) stage = add(stage.map(decoded));
 	if (pending(stage) && fresh(stage.map(decoded)).length > 0) return null;

@@ -814,6 +814,44 @@ describe("JSON Unicode escapes", () => {
 		).toBe("key [key hidden]");
 	});
 
+	test("a backslash pair decodes as one backslash and never starts an escape", () => {
+		// A literal backslash before é, with the provider escaping one or both characters.
+		const filenames = ["odd\\é-shot.png"];
+		for (const text of [
+			"bad odd\\é-shot.png",
+			"bad odd\\\\é-shot.png",
+			"bad odd\\\\\\u00e9-shot.png",
+			"bad odd\\u005c\\u00e9-shot.png",
+		])
+			expect(message(text, { filenames })).toBe("bad [file name hidden]");
+		// Direct and re-escaped spellings in one field.
+		expect(
+			message('both "caf\\u00e9.png" and "caf\\\\u00e9.png"', { filenames: ["café.png"] }),
+		).toBe('both "[file name hidden]" and "[file name hidden]"');
+		// Escaped three times is past the two-pass budget.
+		expect(message("bad caf\\\\\\\\u00e9.png", { filenames: ["café.png"] })).toBe("withheld");
+	});
+
+	test("a raw-byte body keeps no literal-backslash file name", () => {
+		const name = "odd\\éSENTINEL.png";
+		// The message holds the escaped spellings; é also arrives as raw UTF-8 bytes.
+		const text = "bad odd\\\\\\u00e9SENTINEL.png and odd\\\\éSENTINEL.png";
+		const body = new TextEncoder().encode(JSON.stringify({ success: false, message: text }));
+		expect(body).toContain(0xc3);
+		const stored = event(upload({ sensitive: { filenames: [name] }, response: { body } }));
+		expect(stored.excerpt?.message).toBe("bad [file name hidden] and [file name hidden]");
+		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
+	});
+
+	test("a long backslash run decodes in linear time", () => {
+		const held = secrets({});
+		for (const text of [`${"\\".repeat(48_000)}u12`, `\\u12 ${"\\".repeat(48_000)}`]) {
+			const start = performance.now();
+			redactText(text, held, { excerpts: false });
+			expect(performance.now() - start).toBeLessThan(50);
+		}
+	});
+
 	test("text that is no escape keeps the field as written", () => {
 		for (const text of [
 			"see \\u12 and \\uZZZZ",
