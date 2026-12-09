@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
 	currentCredential,
+	finalSetOutcomeSql,
 	type ImageJob,
 	noGalleryItemSql,
 	retryableSql,
@@ -223,7 +224,7 @@ export function saveIntentStore({ use }: Installation) {
 						const armed =
 							await tx.get(sql`UPDATE image_job SET save_hold=NULL, save_tries=0, save_outcome=NULL,
 							save_due=MAX(${now},COALESCE(next_read_at,0)), phase_changed_at=${now}
-							WHERE ${eligible} AND ${noGalleryItemSql}
+							WHERE ${eligible} AND ${noGalleryItemSql} AND NOT ${finalSetOutcomeSql}
 								AND (save_hold IN ('failed','removed') OR ${!!missing})
 							RETURNING id`);
 						return !!armed;

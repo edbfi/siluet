@@ -85,6 +85,7 @@ globalThis.fetch = new Proxy(globalThis.fetch, {
 				url.pathname.startsWith("/result/seedream-set/") ||
 				url.pathname.startsWith("/result/kling-o-set/") ||
 				url.pathname.startsWith("/result/wan-set/") ||
+				url.pathname.startsWith("/result/toapis-set/") ||
 				url.pathname.startsWith("/result/kling-series/"))
 		)
 			path = url.pathname;

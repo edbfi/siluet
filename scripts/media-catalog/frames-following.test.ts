@@ -244,7 +244,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				28 + // MAGI-2, added at 31c3c39.
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
-				20, // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
+				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
+				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 		);
 	});
 });
@@ -474,7 +475,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				28 + // MAGI-2, added at 31c3c39.
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
-				20, // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
+				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
+				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 		);
 	});
 });
@@ -670,7 +672,8 @@ describe("T7: the explicit-ratio rows", () => {
 				28 + // MAGI-2, added at 31c3c39.
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
-				20, // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
+				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
+				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 		);
 	});
 });

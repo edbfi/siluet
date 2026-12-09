@@ -214,6 +214,16 @@ export const currentCredential = sql`EXISTS (
 /** An unavailable set keeps its manifest until an eligible retry replaces it. */
 export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id
 	AND (g.state!='unavailable' OR g.set_attempt IS NULL))`;
+/**
+ * A set that saved no member and whose every recorded position is final (refused, failed or
+ * undelivered): another download cannot change it, so Retry download keeps its outcomes. Its
+ * members must be an array, as Jobs parses them (`failedSet`). Null-safe, so `NOT` of it is never
+ * NULL: an outcome without members is simply not final.
+ */
+export const finalSetOutcomeSql = sql`(image_job.save_outcome IS NOT NULL
+	AND json_type(image_job.save_outcome, '$.members') IS 'array' AND NOT EXISTS (
+		SELECT 1 FROM json_each(image_job.save_outcome, '$.members')
+		WHERE json_extract(value, '$.state')='unavailable'))`;
 /** A completed result the creator may retry: its link has not expired and reads are not paused. */
 export const retryableSql = (now: number) =>
 	sql`image_job.state='completed' AND (image_job.expires_at IS NULL OR image_job.expires_at>${now}) AND ${unpausedSql}`;
@@ -225,7 +235,7 @@ export const jobsNeedCredential = (provider: ProviderId, now: number) => sql`(EX
 	SELECT 1 FROM image_job WHERE provider=${provider} AND ${currentCredential}
 	AND (state IN ('submitting','waiting','running') OR (state='unknown' AND business_id IS NOT NULL AND ${modelHandoffSql}) OR (
 		state='completed' AND (expires_at IS NULL OR expires_at>${now}) AND ${noGalleryItemSql}
-		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR save_hold='failed')
+		AND ((save_due IS NOT NULL AND save_hold IS NULL) OR (save_hold='failed' AND NOT ${finalSetOutcomeSql}))
 	))
 ))`;
 

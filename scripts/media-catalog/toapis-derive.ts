@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import { createDerivedDraft } from "../../src/lib/shared/image-studio/derived";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
+import { imageCountFor } from "../../src/lib/shared/media-catalog/image-counts";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
@@ -253,6 +254,11 @@ function queueRowOf(
 			}),
 		} as QueueField;
 	});
+	// An Images admission offers the page's `n` from 1 to its documented maximum, starting on 1
+	// (multi-output image sets spec, T2; owner decision 2026-12-09). It must match the page.
+	const key = { provider: "toapis", model, route, operation } as const;
+	const images = imagesOffer(own, key);
+	if (images) fields.push(images);
 	const wires = new Set(fields.map((field) => field.wire));
 	const combinations: QueueCombination[] = page.combinations
 		.filter(({ when, refuses }) =>
@@ -265,7 +271,6 @@ function queueRowOf(
 	// The tier field starts on its largest offered tier that no combination refuses (G16), from
 	// the start the composer makes, with any field left out by mode omitted (D15).
 	const tier = tierField(fields);
-	const key = { provider: "toapis", model, route, operation } as const;
 	const start = createDerivedDraft({
 		key,
 		fields,
@@ -311,6 +316,19 @@ function queueRowOf(
 				? { mode: "pixels", maxPixels: page.saveBound.maxPixels }
 				: page.saveBound,
 	};
+}
+
+/**
+ * The Images field of an admitted ToAPIs operation, or undefined without an admission. The page's
+ * typed `n` must run from 1 to exactly the admission's maximum.
+ */
+function imagesOffer(fields: readonly DescriptorField[], key: Parameters<typeof imageCountFor>[0]) {
+	const admission = imageCountFor(key);
+	if (!admission) return undefined;
+	const n = fields.find((field) => field.wire === "n" && field.kind === "count");
+	if (n?.min !== 1 || n.max !== admission.max || (admission.min ?? 1) !== 1)
+		throw new Error(`The ${key.model} n field differs from its Images admission.`);
+	return { wire: "n", kind: "integer", min: 1, max: admission.max, preselect: 1 } as QueueField;
 }
 
 /** Every admitted text model has an ordinary edit on the same documented route. */

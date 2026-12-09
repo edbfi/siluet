@@ -41,6 +41,7 @@ import {
 	contractReferences,
 	contractReferenceUploads,
 	contractSeedanceReferenceKind,
+	contractSetSave,
 	contractShared,
 	contractSources,
 } from "../queue/contract";
@@ -119,6 +120,8 @@ export type JobSummary = {
 	canLookup: boolean;
 	progress: number | null;
 	library: LibraryState;
+	/** A held set whose result does not match the request: its status note explains why. */
+	unsupportedSet?: true;
 	/** Retry download or Download again may arm this job now. */
 	retryable: boolean;
 	/** An ordered set's requested, delivered and saved counts with each position's outcome. */
@@ -270,7 +273,7 @@ const statusNotes: Record<StatusNote, string> = {
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-image-set":
-		"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
+		"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	"result-unavailable":
 		"The provider has no usable image link. Try again or check provider history.",
 };
@@ -430,8 +433,15 @@ export function summarizeJob(
 	const linkEnd = set ? linksExpireAt(job) : null;
 	const linksExpired = linkEnd !== null && linkEnd <= now;
 	const lookupPending = hasCorrelation(job) && hasModelHandoff(job) && job.state === "unknown";
-	const note =
-		(job.task_id || lookupPending) && !readable ? "credential-changed" : job.pause_reason;
+	// A completed set held as unsupported, read from its stored set contract and Save hold, which
+	// no later read or key change overwrites. No read can change it, so its reason comes first.
+	const unsupportedSet =
+		library === "unsupported" && (isKlingSet(job) || contractSetSave(job.contract) !== null);
+	const note: StatusNote | null = unsupportedSet
+		? "unsupported-image-set"
+		: (job.task_id || lookupPending) && !readable
+			? "credential-changed"
+			: job.pause_reason;
 	let message =
 		note === "unsupported-image-set" && isKlingSet(job)
 			? klingSeriesNote
@@ -610,8 +620,11 @@ export function summarizeJob(
 			!expired &&
 			!isReadPaused(job.pause_reason) &&
 			!job.save_attempt &&
-			(library === "failed" || library === "removed" || library === "unavailable"),
+			(library === "failed" || library === "removed" || library === "unavailable") &&
+			// A set whose every recorded position is final has nothing left to download.
+			!(library === "failed" && set?.members.every((member) => member.state !== "unavailable")),
 		...(set && { set }),
+		...(unsupportedSet && { unsupportedSet: true as const }),
 		missingRetryable:
 			library === "saved" &&
 			!!set?.members.some((member) => member.state === "unavailable") &&

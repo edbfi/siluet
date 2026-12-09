@@ -465,9 +465,65 @@ test("jobs need the credential while an unexpired completed result is pending or
 	expect(await providers.remove("poyo", true, now)).toBeUndefined();
 });
 
+test("a failed set needs the credential only while a position can still download", async () => {
+	const store = imageJobStore(installation);
+	const providers = providerStore(installation);
+	const outcome = (...states: string[]) =>
+		JSON.stringify({
+			requested: states.length,
+			delivered: 0,
+			saved: 0,
+			members: states.map((state, index) => ({
+				position: index + 1,
+				state,
+				reason:
+					state === "failed"
+						? "provider"
+						: state === "refused"
+							? "profile"
+							: state === "undelivered"
+								? "undelivered"
+								: "transfer",
+			})),
+		});
+	// Every position final, as when H3 reports each image failed: Retry download refuses it.
+	await insert(
+		"final",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_outcome=${outcome("failed", "refused", "undelivered")} WHERE id='final'`,
+	);
+	expect(await store.needsCredential("poyo", now)).toBe(false);
+	// An outcome without members is no final set: it still needs the key until its links expire.
+	await insert(
+		"memberless",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_outcome='{}' WHERE id='memberless'`,
+	);
+	expect(await store.needsCredential("poyo", now)).toBe(true);
+	await run(sql`UPDATE image_job SET expires_at=${now} WHERE id='memberless'`);
+	expect(await store.needsCredential("poyo", now)).toBe(false);
+	// An unavailable position may still download, so the guard warns and keeps the key.
+	await insert(
+		"open",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_outcome=${outcome("failed", "unavailable")} WHERE id='open'`,
+	);
+	expect(await store.needsCredential("poyo", now)).toBe(true);
+	expect(await providers.remove("poyo", true, now)).toBe("job-warning");
+	// Once that set's links expire, only the final set is left: removing the key stops nothing.
+	await run(sql`UPDATE image_job SET expires_at=${now} WHERE id='open'`);
+	expect(await providers.remove("poyo", true, now)).toBeUndefined();
+});
+
 test("Download again and a crash that ends in Download failed clear a set's recorded outcome", async () => {
 	const saves = saveIntentStore(installation);
-	const outcome = JSON.stringify({ requested: 2, delivered: 2, saved: 0, members: [] });
+	const member = (position: number, state: string, reason: string) => ({ position, state, reason });
+	const outcome = JSON.stringify({
+		requested: 2,
+		delivered: 2,
+		saved: 0,
+		members: [member(1, "unavailable", "transfer"), member(2, "refused", "profile")],
+	});
 	const recorded = (id: string) =>
 		installation.use((db) =>
 			db.get<{ save_outcome: string | null }>(
@@ -482,6 +538,39 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 	);
 	expect(await saves.retry("failed", now)).toBe(true);
 	expect(await recorded("failed")).toEqual({ save_outcome: null });
+	// With every position final (refused, failed or undelivered) Retry download is refused and
+	// the recorded outcome stays.
+	const final = JSON.stringify({
+		requested: 2,
+		delivered: 0,
+		saved: 0,
+		members: [member(1, "failed", "provider"), member(2, "undelivered", "undelivered")],
+	});
+	await insert(
+		"final",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${final}
+			WHERE id='final'`,
+	);
+	expect(await saves.retry("final", now)).toBe(false);
+	expect(await recorded("final")).toEqual({ save_outcome: final });
+	// Only an outcome whose members are an array counts, as Jobs parses it: anything else is no
+	// recorded set, and Retry download stays.
+	const unparsed = JSON.stringify({ members: { 1: { state: "failed" } } });
+	await insert(
+		"unparsed",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${unparsed}
+			WHERE id='unparsed'`,
+	);
+	expect(await saves.retry("unparsed", now)).toBe(true);
+	// So is an outcome without members: not final, so Retry download runs.
+	await insert(
+		"memberless",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome='{}' WHERE id='memberless'`,
+	);
+	expect(await saves.retry("memberless", now)).toBe(true);
 	await insert(
 		"crashed",
 		"completed",

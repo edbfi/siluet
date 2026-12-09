@@ -87,13 +87,22 @@ export const derivedVerifiedOperations: readonly DerivedVerifiedOperation[] = [
 		evidence: { d4: "declared" },
 	},
 	{
+		// More than one output on ToAPIs images (multi-output image sets spec, T2): Images 1–10,
+		// each image saved at its `image_index` with `failed_images` recorded by position.
 		key: {
 			provider: "toapis",
 			model: "minimax-h3-image",
 			route: "POST /v1/images/generations",
 			operation: "text-to-image",
 		},
-		classes: ["enum", "boolean", "integer", "custom size", "typed custom ratio"],
+		classes: [
+			"enum",
+			"boolean",
+			"integer",
+			"custom size",
+			"typed custom ratio",
+			multipleOutputsClass,
+		],
 		profile: "toapis-minimax-h3-image-generate",
 		evidence: { d4: "open-absent" },
 	},

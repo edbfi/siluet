@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ImageJob } from "../../db/image-job-store";
 import { imagePollWindowMs } from "../../db/poll-windows";
+import { imageJobContract } from "../queue/contract";
 import { summarizeJob } from "./summary";
 
 const now = 1_000_000;
@@ -96,17 +97,82 @@ test("a set Gallery cannot save keeps the Kling series' panel wording and names 
 		model: "kling-4.0-image",
 		operation: "sequential-image-set",
 	};
-	const ideogram = { ...held, id: "ideogram", model: "ideogram-v4.6", operation: "text-to-image" };
+	const ideogramKey = {
+		provider: "poyo",
+		model: "ideogram-v4.6",
+		route: "POST /api/generate/submit",
+		operation: "text-to-image",
+	} as const;
+	const ideogram = {
+		...held,
+		id: "ideogram",
+		model: ideogramKey.model,
+		operation: ideogramKey.operation,
+		contract: imageJobContract(ideogramKey, null, undefined, undefined, 3),
+	};
 	expect(summarizeJob(kling, true, now)).toMatchObject({
 		library: "unsupported",
+		unsupportedSet: true,
 		message:
 			"The provider returned an unexpected set of panels. Gallery could not save the series.",
 	});
+	// A single image outside the Gallery profile is no set: Jobs names the profile instead.
+	const profile = summarizeJob(
+		{ ...ideogram, contract: imageJobContract(ideogramKey, null, undefined), pause_reason: null },
+		true,
+		now,
+	);
+	expect(profile).toMatchObject({ library: "unsupported" });
+	expect(profile).not.toHaveProperty("unsupportedSet");
 	expect(summarizeJob(ideogram, true, now)).toMatchObject({
 		library: "unsupported",
+		unsupportedSet: true,
 		message:
-			"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
+			"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	});
+});
+
+test("a held set keeps its reason after a later read or a key change overwrites the note", () => {
+	const key = {
+		provider: "toapis",
+		model: "minimax-h3-image",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	} as const;
+	const set = {
+		...h3,
+		id: "toapis-set",
+		provider: "toapis",
+		model: key.model,
+		operation: key.operation,
+		video_terms: null,
+		contract: imageJobContract(key, null, "jpeg", undefined, 3),
+		state: "completed",
+		pause_reason: "unsupported-image-set",
+		save_hold: "unsupported",
+		save_due: null,
+	} as const;
+	const reason =
+		"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.";
+	// A Refresh that met an authorization error replaced the note; the Save hold stays.
+	for (const [job, readable] of [
+		[{ ...set, pause_reason: "authorization" }, true],
+		// A key change: no read can change a completed, held set, so its reason comes first.
+		[set, false],
+	] as const)
+		expect(summarizeJob(job, readable, now)).toMatchObject({
+			library: "unsupported",
+			unsupportedSet: true,
+			message: reason,
+		});
+	// The same hold on one image is outside the Gallery profile, not an unsupported set.
+	const single = summarizeJob(
+		{ ...set, contract: imageJobContract(key, null, "jpeg"), pause_reason: null },
+		true,
+		now,
+	);
+	expect(single).toMatchObject({ library: "unsupported" });
+	expect(single).not.toHaveProperty("unsupportedSet");
 });
 
 test("permission rejection message", () => {

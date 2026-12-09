@@ -1,10 +1,14 @@
+import { imagesField } from "../media-catalog/image-counts";
 import type { ComposerRow } from "../media-catalog/queue-row";
 import type { DerivedDraft } from "./derived";
 import { slotPlaceholder } from "./file-edit";
 
 type Options = DerivedDraft["options"];
 
-/** Build exactly the validated model options, collecting dotted fields into ToAPIs metadata. */
+/**
+ * Build exactly the validated model options, collecting dotted fields into ToAPIs metadata. A row
+ * that offers Images sends its count as `n`; any other row with a count field sends `n: 1`.
+ */
 export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
 	const top: Options = {};
 	const metadata: Options = {};
@@ -24,7 +28,7 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 		prompt: draft.prompt,
 		...top,
 		...row.fixed,
-		...(row.count === 1 && { n: 1 }),
+		...(row.count === 1 && !imagesField(row) && { n: 1 }),
 		disable_nsfw: false,
 		...(draft.references && {
 			image_urls: draft.references.map((slot, i) =>

@@ -31,7 +31,7 @@ test("a ToAPIs row's Review names its page, its D4 wording and ToAPIs access; th
 
 	const open = derivedWording(asToapis(h3, { d4: "open-absent" }));
 	expect(open.samePath).toBe(
-		"minimax-h3-image is verified on ToAPIs for enum and boolean and integer and custom size and typed custom ratio options. Options from ToAPIs' model page read 2026-12-04 (9b34e37).",
+		"minimax-h3-image is verified on ToAPIs for enum and boolean and integer and custom size and typed custom ratio and more than one output options. Options from ToAPIs' model page read 2026-12-04 (9b34e37).",
 	);
 	expect(open.d4).toEqual([d4Disclosure("toapis")]);
 	expect(open.access).toBe(toapisAccessNote);
@@ -497,4 +497,28 @@ test("S2's Images rows state each image's documented size, the transfer bound an
 		"Expected size of each image: 1024 × 2048.",
 	);
 	expect(derivedWording(ideogramEdit, { n: 9, size: "auto" }).images).toBeUndefined();
+});
+
+test("a ToAPIs set with an explicit pixel size states it; without one, the size is undocumented", () => {
+	for (const model of [
+		"minimax-h3-image",
+		"gpt-image-2.6-flare-official",
+		"gpt-image-2.6-sunburst-official",
+	]) {
+		const row = queueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/images/generations",
+			operation: "text-to-image",
+		});
+		if (!row) throw new Error(model);
+		const start = createDerivedDraft(row, "Lanterns").options;
+		expect([model, derivedWording(row, { ...start, n: 3, size: "1536x1024" }).images?.[1]]).toEqual(
+			[model, "Expected size of each image: 1536 × 1024."],
+		);
+		expect([model, derivedWording(row, { ...start, n: 3 }).images?.[1]]).toEqual([
+			model,
+			"ToAPIs does not document each image's size.",
+		]);
+	}
 });

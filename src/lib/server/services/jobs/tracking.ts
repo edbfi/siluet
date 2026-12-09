@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { seedanceOperation } from "../../../shared/media-catalog/registry";
 import type { ProviderId } from "../../../shared/providers/connections";
 import type { FileSlotRow } from "../../db/file-attempt";
@@ -252,11 +253,8 @@ export function createJobTracking(
 			(toapisVideo &&
 				((business === null && !recovery) ||
 					(contract === "shipped" && model !== seedanceOperation.key.model)));
-		// Only a Poyo.ai set reads its result by position in S1.
-		const setSave =
-			!held && media === "image" && reserved.provider === "poyo"
-				? contractSetSave(reserved.contract)
-				: null;
+		// A set reads its result by position: Poyo.ai's from S1, ToAPIs' from T2.
+		const setSave = !held && media === "image" ? contractSetSave(reserved.contract) : null;
 		const videoRead =
 			!held && toapisVideo && (business !== null || reserved.task_id !== null)
 				? await video.status(key, business, reserved.task_id, model, {
@@ -265,16 +263,21 @@ export function createJobTracking(
 				: null;
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
-			: setSave
-				? await poyo.status(key, reserved.task_id ?? "", {
-						kind: setSave.kind,
+			: setSave && reserved.provider === "toapis"
+				? await adapters.toapis.status(key, reserved.task_id ?? "", {
 						count: setSave.count,
+						indexed: imageCountFor(reserved)?.order === "position",
 					})
-				: (videoRead ??
-					(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
-						key,
-						reserved.task_id ?? "",
-					)));
+				: setSave
+					? await poyo.status(key, reserved.task_id ?? "", {
+							kind: setSave.kind,
+							count: setSave.count,
+						})
+					: (videoRead ??
+						(await (media === "video" ? poyoVideo : adapters[reserved.provider]).status(
+							key,
+							reserved.task_id ?? "",
+						)));
 		const finished = now();
 		const interval = readInterval(reserved, random);
 		const limited = observation.kind === "temporary" && observation.limited === true;
