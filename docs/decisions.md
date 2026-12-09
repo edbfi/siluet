@@ -65,6 +65,16 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 - **Transport.** Progress sits in an in-memory map and is never persisted. Tabs poll a small `GET /activity` through the authenticated `fetch`, about once a second while work is active. SvelteKit needs no new transport, and `EventSource` could not carry the bearer.
 - **UI.** Ark UI's `progress` renders the bars with Panda tokens. The owner chooses the visual direction from Impeccable mockups.
 
+### Upload pricing check
+
+**2026-12-09, owner-requested, no generation.** Each provider received four uploads through its documented route: a 42,031-byte JPEG twice, a 31,452-byte MP4 and a 64,044-byte WAV. Balances were read before, right after and 7 minutes later.
+
+- **No charge observed.** Poyo.ai stayed at 3,526 credits. ToAPIs stayed at 9,816.48 remaining and 193.52 used, which matches the recorded spend. Poyo.ai reports whole credits only, so a charge under 1 credit per upload would not show.
+- **Repeats are separate files.** Both providers stored the repeated JPEG as a second file with its own ID.
+- **Receipts.** Both reported `audio/wav` for the WAV. Poyo.ai returned `expires_at` 72 hours out and served files from `storage.tempfile.dev`. ToAPIs returned no expiry and served files from `files.toapis.xyz`.
+- **Request IDs.** Every ToAPIs upload carried `x-request-id`. Poyo.ai carried `cf-ray` and no rate-limit headers.
+- **Evidence.** The raw record is kept privately on the owner's machine, outside Git, in `~/.local/share/siluet-evidence/uploads-2026-12-09/`. The ToAPIs balance needs a System Access Token, which Siluet never stores.
+
 ## D2 · Full image and video model coverage
 
 Approved by the owner on 2026-11-21. Siluet aims to support the image and video models of ToAPIs and Poyo.ai, including the operations and input options each exposes. A creator can use either platform independently. Text prompts, captions and other documented inputs belong to the image or video operation that accepts them. Standalone text models and other non-media model catalogs are outside this scope.

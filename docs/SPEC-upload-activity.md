@@ -298,7 +298,7 @@ The dispatcher records upload events in the [diagnostics](SPEC-diagnostics.md) s
 
 What each event carries:
 
-- **Envelope.** The job, attempt n of 6, the HTTP endpoint, status and duration, and the provider's request ID as `ids.providerRequest`. It is the first of `x-request-id`, `x-trace-id` and `cf-ray` that passes `isTaskId`. ToAPIs documents `X-Request-Id` only on its Access API, and whether either upload route returns one is unknown.
+- **Envelope.** The job, attempt n of 6, the HTTP endpoint, status and duration, and the provider's request ID as `ids.providerRequest`. It is the first of `x-request-id`, `x-trace-id` and `cf-ray` that passes `isTaskId`. ToAPIs documents `X-Request-Id` only on its Access API, but every ToAPIs upload in the [2026-12-09 check](decisions.md#upload-pricing-check) returned one; Poyo.ai uploads returned only `cf-ray`.
 - **Detail keys.** `position`, `files`, `mime`, `bytes`, `bytesRead`, `phase`, `outcome` and `reason` (`dns`, `connect`, `stall`, `receipt`, `ceiling`, `reset`, `http-5xx`, `cloudflare`, `throttled`, `body-read`, `validation`, `shutdown`, …). Also `retryInMs`, `retryAfterMs` and `timeoutMs`, plus the timings `resolveMs`, `firstPullMs`, `sendMs` and `receiptMs` and the wait kind `wait`. The timings and `wait` are keys this spec asks the diagnostics registry to add.
 - **Provider text.** The excerpt, `providerCode` and the error type follow the diagnostics redaction pipeline and its upload allowlists, including the code charset and the 64 KiB read. This spec defines no excerpt of its own. A raw `Retry-After` is recorded only as the parsed `retryAfterMs`.
 
