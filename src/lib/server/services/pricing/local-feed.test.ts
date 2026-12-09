@@ -18,7 +18,6 @@ import { estimatePrice } from "../../../shared/pricing/estimate";
 import { decodePoyoBasis, poyoBasisByteLimit } from "../../../shared/pricing/poyo-basis";
 import { decodePoyoPricingFeed } from "../../../shared/pricing/poyo-feed";
 import { decodeToapisPricingFeed } from "../../../shared/pricing/toapis-feed";
-import { retiredPoyoVideoPages } from "../../providers/poyo/retired-video";
 import { videoQueueRows } from "../../providers/poyo/video-queue";
 import {
 	loadLocalPoyoPricing,
@@ -484,13 +483,8 @@ describe("the Poyo.ai price basis", () => {
 				Object.hasOwn(digests, row.rateKey) &&
 				digests[row.rateKey] === row.basis,
 		);
-		// Every rate the basis binds belongs to a pinned image or video row at the same digest, except
-		// retired Seedance 1.5 Pro's three, which no row quotes until the next re-bundle drops them
-		// (31c3c39).
-		const retired = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
-		const current = Object.keys(digests).filter((key) => !retired.has(key.split(":")[0]));
-		expect(Object.keys(digests).length - current.length).toBe(3);
-		expect(bound.map((row) => row.rateKey).sort()).toEqual(current.sort());
+		// Every rate the basis binds belongs to a pinned image or video row at the same digest.
+		expect(bound.map((row) => row.rateKey).sort()).toEqual(Object.keys(digests).sort());
 		// Each row quotes at its preselected options, with the fewest references it sends.
 		const status = (row: (typeof derived)[number]) => {
 			const options = Object.fromEntries(
