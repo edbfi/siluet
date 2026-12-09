@@ -258,6 +258,16 @@ describe("excerpts", () => {
 		}
 	});
 
+	test("a quoted field ending in an Authorization name never hides the next header", () => {
+		const message =
+			"{ message: 'see Authorization:', headers: { Authorization: 'Basic dXNlcjpwYXNz' } }";
+		const stored = event(
+			upload({ response: { body: JSON.stringify({ success: false, message }) } }),
+		);
+		expect(stored.excerpt?.message).toContain("Bearer [hidden]");
+		expect(stored.excerpt?.message).not.toMatch(/Basic|dXNl/u);
+	});
+
 	test("a registered endpoint inside a Digest parameter keeps the credential hidden", () => {
 		const message = `rejected Authorization: Digest username="alice", uri="${toapisUpload}", response="6629fae49393a05397450978507c4ef1"`;
 		const stored = event(

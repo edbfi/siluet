@@ -71,6 +71,9 @@ describe("patternSpans", () => {
 			'{"Authorization":"abc","Authorization":"def"}',
 			'{"Authorization": "Token", "authorization": "Basic dXNlcjpwYXNz"}',
 			"Authorization: Token\nProxy-Authorization: Basic dXNlcjpwYXNz",
+			// A field that ends in a header name never hides the real header after it.
+			"{ message: 'see Authorization:', headers: { Authorization: 'Basic dXNlcjpwYXNz' } }",
+			'{"message": "Authorization:", "Authorization": "Basic dXNlcjpwYXNz"}',
 		]) {
 			const hidden = hide(text);
 			expect({ text, hidden }).toEqual({
@@ -99,9 +102,11 @@ describe("patternSpans", () => {
 				'Authorization: Digest username = "alice", realm = "x", response = "6629fae49393a05397450978507c4ef1"',
 				"Authorization: Bearer [hidden]",
 			],
+			// The name inside the quoted value is a candidate too. Unquoted, it hides the rest of
+			// the line: over-redaction is the safe side.
 			[
 				`{"Authorization": ${JSON.stringify('Digest uri="/x?Authorization: y", response="6629fae4"')}, "Accept": "x"}`,
-				'{"Authorization": "Bearer [hidden]", "Accept": "x"}',
+				'{"Authorization": "Bearer [hidden]',
 			],
 			[
 				`{"Authorization": ${JSON.stringify(digest)}, "Accept": "text/plain"}`,

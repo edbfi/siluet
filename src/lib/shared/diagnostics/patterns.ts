@@ -163,29 +163,33 @@ function withoutTrailingPunctuation(value: string) {
 }
 
 /**
- * Everything after an Authorization header name, however far it is padded, to the header's
+ * Everything after each Authorization header name, however far it is padded, to the header's
  * end: the unescaped quote that closes a quoted value, as in a JSON or repr header set, or
  * else the line break. Any scheme, parameter list or header-like text inside goes with it.
- * The name scan resumes after each value, so the text is read once.
+ * Every name is a candidate of its own, so a value that runs past another name never hides
+ * that name's own value, and the spans merge later. Each end is read from arrays built in
+ * one backward pass, so the scan stays linear.
  */
 function authorizationSpans(text: string): Span[] {
-	const spans: Span[] = [];
-	authorizationName.lastIndex = 0;
-	for (let name = authorizationName.exec(text); name; name = authorizationName.exec(text)) {
-		const start = name.index + name[0].length;
-		const quote = /["']$/u.exec(name[0])?.[0];
-		let end = start;
-		while (
-			end < text.length &&
-			text[end] !== "\n" &&
-			text[end] !== "\r" &&
-			(text[end] !== quote || text[end - 1] === "\\")
-		)
-			end++;
-		if (end > start) spans.push({ start, end, label: "Bearer [hidden]" });
-		authorizationName.lastIndex = end;
+	const names = [...text.matchAll(authorizationName)];
+	if (names.length === 0) return [];
+	const line = new Int32Array(text.length + 1).fill(text.length);
+	const double = new Int32Array(text.length + 1).fill(text.length);
+	const single = new Int32Array(text.length + 1).fill(text.length);
+	for (let i = text.length - 1; i >= 0; i--) {
+		const c = text[i];
+		const escaped = text[i - 1] === "\\";
+		line[i] = c === "\n" || c === "\r" ? i : line[i + 1];
+		double[i] = c === '"' && !escaped ? i : double[i + 1];
+		single[i] = c === "'" && !escaped ? i : single[i + 1];
 	}
-	return spans;
+	return names.flatMap((name) => {
+		const start = name.index + name[0].length;
+		const quote = name[0].at(-1);
+		const closing = quote === '"' ? double[start] : quote === "'" ? single[start] : text.length;
+		const end = Math.min(line[start], closing);
+		return end > start ? [{ start, end, label: "Bearer [hidden]" }] : [];
+	});
 }
 
 function collect(
