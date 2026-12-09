@@ -2900,12 +2900,17 @@
 					"ids": ["gemini-nano-banana-3-official"],
 					"media": "image",
 					"route": "POST /v1/images/generations",
-					"operations": ["text-to-image", "reference-image-edit", "mask-image-edit"],
+					"operations": [
+						"text-to-image",
+						"reference-image-edit",
+						"mask-image-edit",
+						"image-upscaling"
+					],
 					"contract": "documented",
 					"sources": ["banana3o"],
-					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes.",
+					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes. task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (lines 25, 111, 132, 246).",
 					"gaps": [
-						"Direct upscaling (task: \"upscale\", 1–14 images returned in input order) and multi-turn continuation (previous_task_id) are documented (lines 21–25, 134–140, read 2026-12-09) but have no operation in the ledger yet.",
+						"Multi-turn continuation (previous_task_id, a completed parent task of this model with n: 1, lines 134–140, read 2026-12-09) is an optional field of the standard text and edit mode, not a mode of its own in the page's Input Modes table (lines 21–25), so it has no operation key.",
 						"The page still names https://toapis.com/v1/images/generations (line 5) and toapis.cn for mainland China (line 13), not the api.toapis.com host the docs index states since 2026-12-09."
 					]
 				},

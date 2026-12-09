@@ -73,6 +73,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 		"image-to-gif": p3("GIF and SVG output"),
 		"text-to-svg": p3("GIF and SVG output"),
 		"image-layer-decomposition": p3("layer decomposition"),
+		"image-upscaling": p3("image upscaling"),
 		"mask-image-edit": p3("mask, markup and localized edits"),
 		"markup-guided-image-edit": p3("mask, markup and localized edits"),
 		"sequential-image-set": p3("multi-output and image sets"),
