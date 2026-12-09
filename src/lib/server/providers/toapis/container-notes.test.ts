@@ -131,7 +131,110 @@ describe("each Wan 3.0 paid check record (G11a Wan 3.0 amendment, *Record*)", ()
 	});
 });
 
+// The 2026-12-09 checks under rule 3 that settled MP4, each with its page's submit object, its
+// settled credits and its measured frame, which is evidence for its own cell alone.
+const settled = [
+	["grok-video-1.5", "generation.task", "2.04", { width: 848, height: 480 }],
+	["MiniMax-H3", "generation.task", "32", { width: 1344, height: 768 }],
+	["MiniMax-H3-Highspeed", "generation.task", "16", { width: 864, height: 480 }],
+	["MiniMax-H3-Lite", "generation.task", "10", { width: 864, height: 480 }],
+	["MiniMax-H3-Max", "generation.task", "40", { width: 832, height: 480 }],
+	["happyhorse-1.1", "video", "38.5712", { width: 1280, height: 720 }],
+	["MiniMax-Hailuo-2.3", "video", "38.8", { width: 1366, height: 768 }],
+	["gemini-omni-flash-preview-official", "video", "48", { width: 1280, height: 720 }],
+	["gemini-omni-1.1-flash-preview-official", "video", "16.2204", { width: 640, height: 360 }],
+] as const;
+const recordFile = (model: string) =>
+	JSON.parse(readFileSync(new URL(`${model}.check.json`, import.meta.url), "utf8"));
+
+describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)", () => {
+	test.each(settled)(
+		"%s passed every identity fact, settled its charge and returned one MP4",
+		(model, object, credits, frame) => {
+			const record = recordFile(model);
+			expect(record).toMatchObject({ model, date: "2026-12-09", outcome: "mp4" });
+			// It ran under the page and status guide Siluet pins now.
+			const pin = inventory.text.find((entry) => entry.model === model);
+			expect(record.page.sha256).toBe(pin?.sha256);
+			expect(record.statusGuide.sha256).toBe(videoStatusGuide.sha256);
+			expect(record.request.body.model).toBe(model);
+			// The acknowledgement carries the page's submit object, the exact model and the task ID,
+			// matching task_id where it carries one.
+			const ack = record.acknowledgement;
+			expect(ack.status).toBe(200);
+			expect(ack.body).toMatchObject({ object, model, id: "tsk_vid_REDACTED" });
+			if ("task_id" in ack.body) expect(ack.body.task_id).toBe(ack.body.id);
+			// A business ID it sent comes back unchanged.
+			const business = record.request.body.client_business_id;
+			for (const read of record.reads) {
+				expect(read.body).toMatchObject({
+					id: "tsk_vid_REDACTED",
+					model,
+					object: "generation.task",
+				});
+				if ("client_business_id" in read.body) expect(read.body.client_business_id).toBe(business);
+			}
+			const last = record.reads.at(-1);
+			expect(last.body).toMatchObject({ status: "completed", result: { type: "video" } });
+			expect(last.body.result.data).toEqual([{ url: "https://REDACTED", format: "mp4" }]);
+			expect(last.body).not.toHaveProperty("billing");
+			expect(last.billing).toMatchObject({ status: "settled", credits });
+			expect(record.file.frame).toEqual(frame);
+			expect(["isom", "mp42"]).toContain(record.file.brand);
+			expect(record.download).toMatchObject({
+				status: 200,
+				bytes: record.file.bytes,
+				sha256: record.file.sha256,
+				contentType: "video/mp4",
+			});
+		},
+	);
+
+	test.each(settled.map(([model]) => model))(
+		"%s holds no task ID, link, key or account identifier",
+		(model) => {
+			const text = readFileSync(new URL(`${model}.check.json`, import.meta.url), "utf8");
+			const urls = new Set([...text.matchAll(/https?:\/\/[^"\s]*/g)].map(([url]) => url));
+			for (const url of urls)
+				expect(
+					url === "https://REDACTED" ||
+						url === "https://REDACTED." ||
+						url === "https://toapis.com/v1/videos/generations" ||
+						url.startsWith("https://docs.toapis.com/docs/en/api-reference/"),
+				).toBe(true);
+			expect(text).not.toMatch(/tsk_(?!vid_REDACTED)/);
+			expect(text).not.toMatch(/\b(sk-|Bearer|api_key|account|user_id|request_id)/i);
+			// The only business IDs are the check's own, which Siluet generated for it.
+			for (const [, id] of text.matchAll(/"client_business_id": "([^"]*)"/g))
+				expect(id).toMatch(/^siluet-check-[0-9a-f-]{36}$/);
+		},
+	);
+});
+
 describe("the container note (decision rule 3)", () => {
+	test.each(settled.map(([model]) => model))(
+		"%s's note binds its own record and the current page and status guide",
+		(model) => {
+			const note = containerNotes.find((entry) => entry.model === model);
+			const record = containerRecords.find((entry) => entry.model === model);
+			if (!note || !record) throw new Error(`Missing ${model}'s note.`);
+			expect(note).toEqual({
+				model,
+				reviewed: "2026-12-10",
+				record: containerRecordDigest(record),
+				page: String(inventory.text.find((entry) => entry.model === model)?.sha256),
+				statusGuide: videoStatusGuide.sha256,
+			});
+		},
+	);
+
+	test("the records awaiting a decision stay unbound", () => {
+		for (const model of ["wan2.6", "kling-4.0", "kling-4.0-flash", "MiniMax-Hailuo-02"]) {
+			expect(containerNotes.some((note) => note.model === model)).toBe(false);
+			expect(containerRecords.some((record) => record.model === model)).toBe(false);
+		}
+	});
+
 	test("binds each ID's record, page and status guide digests, and lets both rows queue", () => {
 		for (const key of [wanTextKey, wanPrimeTextKey]) {
 			const note = containerNotes.find((entry) => entry.model === key.model);
