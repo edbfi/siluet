@@ -14,6 +14,12 @@ const linkLine =
 	"The `id` in the submit response is the task ID. Use the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) to get the status and the final image.";
 const retired = (id: string, page: string, official: string, standard: string) =>
 	`**Deprecation Notice:** \`${id}\` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/${page}-official/generation) (\`${official}\`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/${page}/generation) (\`${standard}\`).`;
+// Nano Banana 3 Official's line 458 names the status route and links its page.
+const official = {
+	line: 458,
+	quote:
+		"Use the `id` returned on submission with the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) (`GET /v1/images/generations/{task_id}`, also compatible with `GET /v1/tasks/{task_id}`) or [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks).",
+};
 const q2 = {
 	state: "unknown" as const,
 	question: 2,
@@ -138,6 +144,43 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 			),
 		),
 	},
+	// Listed in the public catalog since 2026-12-09 and read that day: each stays pending until the
+	// owner admits it.
+	"gemini-nano-banana-3": {
+		url: `${base}gemini-nano-banana-3/generation`,
+		markdownSha256: "668efcd169d0a707e624b3acb3bbe3ee25187402c06cf778c1da4132066000aa",
+		models: ["gemini-nano-banana-3"],
+		status: {
+			names: [],
+			links: [
+				{
+					line: 281,
+					quote:
+						'The `id` in the submission response is the task ID. Poll the [Image Task Status API](/docs/en/api-reference/tasks/image-status) to retrieve the task status and final image URLs. Read the output image URLs once `status` is `completed`; note that a status query can return HTTP `200` even when the task itself has `status: "failed"`, so always rely on the JSON `status` field. See [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) for asynchronous callbacks.',
+				},
+			],
+		},
+		verdicts: {
+			"text-to-image": {
+				state: "pending" as const,
+				reason:
+					"request: no descriptor types the page's fields, and the owner has not admitted the ID",
+			},
+		},
+	},
+	"gemini-nano-banana-3-official": {
+		url: `${base}gemini-nano-banana-3-official/generation`,
+		markdownSha256: "63109a2735dcdd5ef9bfe1f34cbe1e0ad4f6077cea07d917383e15521a340173",
+		models: ["gemini-nano-banana-3-official"],
+		status: { names: [official], links: [official] },
+		verdicts: {
+			"text-to-image": {
+				state: "pending" as const,
+				reason:
+					"request: the page names `POST https://toapis.com/v1/images/generations` (line 5), not the docs index's `api.toapis.com`, and no descriptor types its fields",
+			},
+		},
+	},
 };
 
 for (const [model, page] of Object.entries(expected))
@@ -153,7 +196,8 @@ for (const [model, page] of Object.entries(expected))
 	});
 
 test("question 2 holds exactly the stubs that neither name nor link the status route", () => {
-	expect(toapisStubPages).toHaveLength(8);
+	// Ten since both Nano Banana 3 pages joined on 2026-12-09.
+	expect(toapisStubPages).toHaveLength(10);
 	for (const page of toapisPages)
 		expect(
 			Object.values(page.verdicts ?? {}).some(

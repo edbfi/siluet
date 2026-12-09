@@ -642,7 +642,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				132 + // HappyWan and HappyWan Prime, added at 31c3c39 (66 each).
 				28 + // MAGI-2, added at 31c3c39.
 				22 + // Nano Banana 3, added at 31c3c39.
-				9, // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
+				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
+				19, // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, pending until admitted.
 		);
 		const elements = result.items.filter(
 			(item) =>

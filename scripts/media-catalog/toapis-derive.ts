@@ -36,6 +36,7 @@ function verdictReason(model: string, verdict: KeyVerdict) {
 		return "ToAPIs does not say where to check this image's status";
 	if (verdict.state === "unknown" && verdict.question === "documented one output")
 		return "ToAPIs does not document that it returns one image";
+	if (verdict.state === "pending") return "Siluet has yet to admit this model for Queue";
 	throw new Error(`No picker reason for ToAPIs ${model} (${verdict.state}).`);
 }
 

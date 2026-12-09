@@ -22,7 +22,8 @@ test("the merged list is Poyo.ai's rows, then ToAPIs' image rows", () => {
 	expect(poyoPickerRows.every((row) => row.provider === "poyo")).toBe(true);
 	expect(pickerRows.slice(0, poyoPickerRows.length)).toEqual([...poyoPickerRows]);
 	const toapis = pickerRows.slice(poyoPickerRows.length);
-	expect(toapis).toHaveLength(38);
+	// 40 since the ToAPIs ledger added both Nano Banana 3 pages.
+	expect(toapis).toHaveLength(40);
 	expect(toapis.every((row) => row.provider === "toapis" && row.media === "image")).toBe(true);
 });
 
@@ -42,7 +43,8 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	// Counted per provider: ToAPIs H3 queues on its own contract.
 	// 30 with Nano Banana 3 (31c3c39).
 	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(30);
-	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(6);
+	// 8 with both ToAPIs Nano Banana 3 pages, Review-only until the owner admits them.
+	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(8);
 	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(32);
 	for (const provider of ["poyo", "toapis"])
 		expect(

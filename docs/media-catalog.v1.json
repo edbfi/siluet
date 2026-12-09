@@ -2290,6 +2290,8 @@
 			"sources": {
 				"banana21": "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-2.1/generation",
 				"banana21o": "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-2.1-official/generation",
+				"banana3": "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3/generation",
+				"banana3o": "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3-official/generation",
 				"doubao-seedance": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation",
 				"doubao-seedance-1-5": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance-1-5/generation",
 				"earlierGuide": "https://toapis.com/en/model-guide",
@@ -2336,6 +2338,7 @@
 				"guide:grok-imagine-video-official": "https://toapis.com/model-guide/grok-imagine-video-official",
 				"h3img": "https://docs.toapis.com/docs/en/api-reference/images/minimax-h3-image/generation",
 				"happyhorse": "https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation",
+				"happywan": "https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation",
 				"imageStatus": "https://docs.toapis.com/docs/en/api-reference/tasks/image-status",
 				"index": "https://docs.toapis.com/docs/en",
 				"keyList": "https://docs.toapis.com/docs/en/api-reference/chat/list-models",
@@ -2601,6 +2604,15 @@
 						"sora-2-vvip"
 					],
 					"docsOnly": true
+				},
+				{
+					"ids": [
+						"gemini-nano-banana-3",
+						"gemini-nano-banana-3-official",
+						"happywan",
+						"happywan-prime"
+					],
+					"catalogListedOn": "2026-12-09"
 				},
 				{
 					"ids": [
@@ -2874,6 +2886,28 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["banana21o"]
+				},
+				{
+					"ids": ["gemini-nano-banana-3"],
+					"media": "image",
+					"route": "POST /v1/images/generations",
+					"operations": ["text-to-image", "reference-image-edit"],
+					"contract": "documented",
+					"sources": ["banana3"],
+					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions. Mask, grounding, thinking and multi-turn fields are refused (line 124, read 2026-12-09)."
+				},
+				{
+					"ids": ["gemini-nano-banana-3-official"],
+					"media": "image",
+					"route": "POST /v1/images/generations",
+					"operations": ["text-to-image", "reference-image-edit", "mask-image-edit"],
+					"contract": "documented",
+					"sources": ["banana3o"],
+					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes.",
+					"gaps": [
+						"Direct upscaling (task: \"upscale\", 1–14 images returned in input order) and multi-turn continuation (previous_task_id) are documented (lines 21–25, 134–140, read 2026-12-09) but have no operation in the ledger yet.",
+						"The page still names https://toapis.com/v1/images/generations (line 5) and toapis.cn for mainland China (line 13), not the api.toapis.com host the docs index states since 2026-12-09."
+					]
 				},
 				{
 					"ids": ["gpt-4o-image"],
@@ -3561,6 +3595,27 @@
 					"contract": "documented",
 					"sources": ["happyhorse"],
 					"variant": "action=text-to-video/image-to-video/reference-to-video/video-edit. Omitted action detects first-frame vs text; explicit edit takes url plus optional up to five image refs and audio_setting auto/origin. Reference mode needs 1–9 images."
+				},
+				{
+					"ids": ["happywan", "happywan-prime"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"last-frame-to-video",
+						"multimodal-reference-to-video",
+						"video-edit",
+						"video-extension"
+					],
+					"contract": "documented",
+					"sources": ["happywan"],
+					"d4": "declared",
+					"variant": "Standard and Prime share the All-in-One interface on the ratio wire. reference_task_type auto, reference, edit or extend; frame roles and reference media are mutually exclusive; up to 50 images, 10 videos and 10 audios. Edit needs ratio adaptive and duration -1; extend takes reference_video only and ratio adaptive. No prompt_extend, seed, negative_prompt or file/link media.",
+					"gaps": [
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 168–177 at 7b67eb4, read 2026-12-09). This is an eligibility condition, not field rejection."
+					]
 				},
 				{
 					"ids": ["kling-3.0-turbo"],

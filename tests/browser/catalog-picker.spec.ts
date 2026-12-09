@@ -93,7 +93,8 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		expect(await listed(model, "Poyo.ai image · Queue")).toEqual(queueable);
 		expect(queueable.length).toBeGreaterThan(10);
 		expect(await listed(model, "ToAPIs image")).toEqual(toapisRows);
-		expect(toapisRows).toHaveLength(6);
+		// 8 with both ToAPIs Nano Banana 3 pages, Review-only until the owner admits them.
+		expect(toapisRows).toHaveLength(8);
 		expect(await listed(model, "ToAPIs image · Queue")).toEqual(
 			pickerRows
 				.filter((row) => row.provider === "toapis" && row.queue?.length)

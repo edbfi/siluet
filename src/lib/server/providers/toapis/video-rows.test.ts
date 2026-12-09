@@ -58,7 +58,7 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 23,
-		"output-count": 14,
+		"output-count": 16,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,

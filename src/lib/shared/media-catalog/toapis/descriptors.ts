@@ -11,6 +11,8 @@ import { gemini3ProImageOfficialPage } from "./gemini-3-pro-image-official";
 import { gemini3ProImageVipPage } from "./gemini-3-pro-image-vip";
 import { geminiNanoBanana21Page } from "./gemini-nano-banana-2.1";
 import { geminiNanoBanana21OfficialPage } from "./gemini-nano-banana-2.1-official";
+import { geminiNanoBanana3Page } from "./gemini-nano-banana-3";
+import { geminiNanoBanana3OfficialPage } from "./gemini-nano-banana-3-official";
 import { gpt4oPage } from "./gpt-4o";
 import { gptImage2Page } from "./gpt-image-2";
 import { gptImage25Page } from "./gpt-image-2.5";
@@ -38,7 +40,10 @@ import { viduImagePage } from "./vidu-image";
 export type DescriptorPage = Pick<ToapisPage, "url" | "markdownSha256" | "models"> &
 	Partial<Pick<ToapisPage, "status">>;
 
-/** The pages that cannot admit a text-to-image key yet: each records its key verdicts (T2). */
+/**
+ * The pages that cannot admit a text-to-image key yet: each records its key verdicts (T2). The two
+ * Nano Banana 3 pages, listed since 2026-12-09, wait for the owner's admission.
+ */
 export const toapisStubPages: readonly ToapisPage[] = [
 	gptImage2Page,
 	gptImage2OfficialPage,
@@ -48,6 +53,8 @@ export const toapisStubPages: readonly ToapisPage[] = [
 	klingImage40LongPage,
 	gemini3ProImageVipPage,
 	gemini31FlashVipPage,
+	geminiNanoBanana3Page,
+	geminiNanoBanana3OfficialPage,
 ];
 
 /**

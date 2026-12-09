@@ -78,6 +78,7 @@ const assignments: Record<Provider, Record<string, string>> = {
 		"sequential-image-set": p3("multi-output and image sets"),
 		"multi-shot-video-generation": p3("multi-shot"),
 		"keyframes-to-video": p3("positioned, last-frame and multi keyframes"),
+		"last-frame-to-video": p3("positioned, last-frame and multi keyframes"),
 		"character-reference-to-video": p3("subjects and non-URL characters"),
 		"subjects-to-video": p3("subjects and non-URL characters"),
 		"video-extension": p3("video extension"),
