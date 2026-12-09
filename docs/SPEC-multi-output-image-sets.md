@@ -51,7 +51,7 @@ Model pages (`poyo.ai/models/<slug>/llms.txt`) are the source of the "per image"
 
 ## Request and composer
 
-- **One control.** Add **Images**, an Ark UI number input over the operation's offered domain. Independent counts default to 1. The Kling series defaults to 2, a reviewed spending-safety exception to [G16](SPEC-catalog-engine.md#largest-output-by-default-g16)'s rule that counts keep their schema default (Kling documents 4; [open question 2](#open-questions)). Review repeats the value. Refuse values outside the domain on the server before provider contact.
+- **One control.** Add **Images**, an Ark UI number input over the operation's offered domain. Independent counts default to 1. The Kling series defaults to 2, a reviewed spending-safety exception to [G16](SPEC-catalog-engine.md#largest-output-by-default-g16)'s rule that counts keep their schema default (Kling documents 4). *Superseded for counts on 2026-12-09:* every count starts at 1 or the documented minimum ([open question 2](#open-questions)); the change goes through council before implementation. Review repeats the value. Refuse values outside the domain on the server before provider contact.
 - **One image stays one image.** Images = 1 keeps today's single-image Save contract and Gallery tile. `ordered-image-set` applies to N ≥ 2, with at most N delivered.
 - **Combined rules.** Add these as reviewed rules with negative fixtures:
   - On Seedream 4, `n` ≤ 15 − `len(image_urls)`. Seedream 4.5 and 5.0 Lite state no combined rule; a fixture at 10 references and `n` = 15 on 5.0 Lite covers both a confirmed rejection and a short delivery.
