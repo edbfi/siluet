@@ -546,7 +546,9 @@ function flatten(body: unknown, allowlist: Allowlist) {
 		if (typeof node === "object") {
 			for (const [key, value] of Object.entries(node)) {
 				if (value === null || value === undefined) continue;
-				if (reaches([...pattern, key].join("."))) walk(value, [...path, key], [...pattern, key]);
+				// Each key is one segment: a literal `.` or `*` never stands for nesting or an index.
+				if (!key.includes(".") && key !== "*" && reaches([...pattern, key].join(".")))
+					walk(value, [...path, key], [...pattern, key]);
 				else truncated = true;
 			}
 			return;

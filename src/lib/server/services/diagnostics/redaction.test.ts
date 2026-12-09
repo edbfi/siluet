@@ -680,3 +680,25 @@ describe("control characters and percent-encoding", () => {
 		);
 	});
 });
+
+describe("excerpt paths", () => {
+	test("a literal key holding a dot or a star never matches a nested path", () => {
+		const stored = event(
+			upload({
+				provider: "poyo",
+				http: { method: "POST", endpoint: poyoUpload, status: 422, ms: 1 },
+				response: {
+					body: JSON.stringify({
+						"error.code": "planted_code",
+						"detail.*.msg": "planted text",
+						detail: { "*": { msg: "planted star" } },
+						error: { "type.x": "planted_type", code: "kept_code" },
+					}),
+				},
+			}),
+		);
+		expect(stored.excerpt).toEqual({ "error.code": "kept_code" });
+		expect(stored.providerCode).toBe("kept_code");
+		expect(stored.truncated).toBe(true);
+	});
+});
