@@ -455,9 +455,10 @@ function percentDecoded(source: Projection): Projection {
 
 /**
  * The text with its control characters stripped, then percent-decoded once and twice. A
- * stage holding a tab, newline or other line control also counts without it, so neither a
- * raw nor a decoded control character splits a match, while words it separates still read
- * as words.
+ * stage holding a tab, newline or other line control also counts without it, and each
+ * decoding pass starts from both, so neither a raw nor a decoded control character splits
+ * a match or a percent escape, while words it separates still read as words. That is at
+ * most 2, 4 and 8 projections per stage.
  */
 function projections(text: string): Projection[] {
 	// One entry per UTF-16 code unit, as every offset here counts them.
@@ -466,19 +467,24 @@ function projections(text: string): Projection[] {
 		from: Array.from({ length: text.length }, (_, i) => i),
 		to: Array.from({ length: text.length }, (_, i) => i + 1),
 	};
-	const stages = [without(identity, strippable)];
-	if (text.includes("%")) {
-		const once = percentDecoded(stages[0]);
-		stages.push(once, percentDecoded(once));
-	}
 	const all: Projection[] = [];
-	for (const stage of stages) {
-		all.push(without(stage, strippable));
-		if (lineControl.test(stage.text)) all.push(without(stage, control));
-	}
-	return all.filter(
-		(projection, index) => all.findIndex((other) => other.text === projection.text) === index,
-	);
+	const add = (stage: Projection[]) => {
+		const added: Projection[] = [];
+		for (const projection of stage)
+			for (const variant of [
+				without(projection, strippable),
+				...(lineControl.test(projection.text) ? [without(projection, control)] : []),
+			])
+				if (!all.some((other) => other.text === variant.text)) {
+					all.push(variant);
+					added.push(variant);
+				}
+		return added;
+	};
+	let stage = add([identity]);
+	for (let pass = 0; pass < 2 && stage.some(({ text }) => text.includes("%")); pass++)
+		stage = add(stage.map(percentDecoded));
+	return all;
 }
 
 /** Cut at a code-point boundary within the limits, never inside a placeholder. */

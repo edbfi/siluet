@@ -664,6 +664,22 @@ describe("control characters and percent-encoding", () => {
 		expect(message("ok\nfine")).toBe("ok fine");
 	});
 
+	test("a literal or encoded control inside or between percent escapes never splits a match", () => {
+		const urls = [signed];
+		for (const text of [
+			"host cdn%2\tEprivate.test failed",
+			"host cdn%2%09Eprivate.test failed",
+			"host cdn%25%0A2Eprivate.test failed",
+			"host cdn%252\tEprivate.test failed",
+			"host cdn%2E\t%70rivate.test failed",
+			"host cdn%2E%00%70rivate.test failed",
+		])
+			expect(message(text, { urls })).toBe("host [host hidden] failed");
+		const credential = "plainlettersecretvalue";
+		expect(message("key plainletter%7\t3ecretvalue", { credential })).toBe("key [key hidden]");
+		expect(message("key plainletter%7%0A3ecretvalue", { credential })).toBe("key [key hidden]");
+	});
+
 	test("an invalid byte leaves the valid sequences around it decoded", () => {
 		const hex = (value: string) =>
 			[...new TextEncoder().encode(value)]
