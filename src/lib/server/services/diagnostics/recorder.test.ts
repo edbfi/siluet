@@ -407,6 +407,15 @@ describe("startup and Clear", () => {
 		expect(await clearing).toBe(false);
 	});
 
+	test("Clear discards the dropped counts from before it", async () => {
+		const diagnostics = await start();
+		diagnostics.record({ type: "upload.exploded" });
+		expect(await diagnostics.clear()).toBe(true);
+		for (let i = 0; i < 3; i++) await diagnostics.flush();
+		expect(await types(diagnostics)).toEqual(["diagnostics.cleared"]);
+		await diagnostics.close();
+	});
+
 	test("a checkpoint another connection blocks makes Clear unlink nothing", async () => {
 		const diagnostics = await start();
 		diagnostics.record(failed());

@@ -62,6 +62,8 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 	const queue: Queued[] = [];
 	const buckets = new Map<string, { tokens: number; at: number }>();
 	const dropped = { info: 0, warn: 0, error: 0, rejected: 0, firstAtMs: 0, lastAtMs: 0 };
+	const resetDropped = () =>
+		Object.assign(dropped, { info: 0, warn: 0, error: 0, rejected: 0, firstAtMs: 0, lastAtMs: 0 });
 
 	function note(count: number) {
 		const now = clock.now();
@@ -159,7 +161,7 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 	function reportDropped() {
 		if (!dropped.info && !dropped.warn && !dropped.error && !dropped.rejected) return;
 		const detail = { ...dropped };
-		Object.assign(dropped, { info: 0, warn: 0, error: 0, rejected: 0, firstAtMs: 0, lastAtMs: 0 });
+		resetDropped();
 		const built = build({ type: "diagnostics.dropped", detail });
 		if (built) enqueue(built.queued, true);
 	}
@@ -289,7 +291,9 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		async clear() {
 			if (!store || state === "unavailable") return false;
 			epoch++;
+			// What was queued or dropped before Clear never reaches the new store.
 			queue.length = 0;
+			resetDropped();
 			// A close or another Clear that ran first leaves the store closed; that never throws.
 			if (!(await store.clear().catch(() => false))) {
 				if (store) unavailable();
