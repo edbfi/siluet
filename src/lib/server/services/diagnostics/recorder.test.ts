@@ -383,6 +383,30 @@ describe("startup and Clear", () => {
 		await second.close();
 	});
 
+	test("a flush scheduled before Clear never writes events recorded after it", async () => {
+		const diagnostics = await start();
+		diagnostics.record(started());
+		await diagnostics.flush();
+		diagnostics.record(failed());
+		const reading = diagnostics.page();
+		const flushing = diagnostics.flush();
+		const clearing = diagnostics.clear();
+		diagnostics.record(attempt());
+		await Promise.all([reading, flushing]);
+		expect(await clearing).toBe(true);
+		for (let i = 0; i < 3; i++) await diagnostics.flush();
+		expect(await types(diagnostics)).toEqual(["diagnostics.cleared", "upload.attempt.failed"]);
+		await diagnostics.close();
+	});
+
+	test("Clear racing close resolves false instead of rejecting", async () => {
+		const diagnostics = await start();
+		const closing = diagnostics.close();
+		const clearing = diagnostics.clear();
+		await closing;
+		expect(await clearing).toBe(false);
+	});
+
 	test("a checkpoint another connection blocks makes Clear unlink nothing", async () => {
 		const diagnostics = await start();
 		diagnostics.record(failed());

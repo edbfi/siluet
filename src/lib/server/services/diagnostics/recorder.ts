@@ -196,7 +196,12 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		return true;
 	}
 
-	async function flushOnce(ops: StoreOps) {
+	/**
+	 * One flush, scheduled during `started`. A Clear since then discards the store it would
+	 * write to, so the flush stops before it touches the store or takes events queued later.
+	 */
+	async function flushOnce(ops: StoreOps, started: number) {
+		if (epoch !== started) return;
 		const now = clock.now();
 		if (state === "paused") {
 			if (now < pausedUntil) return;
@@ -204,16 +209,17 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 			state = "available";
 			log(consoleLines.resumed);
 		}
+		if (epoch !== started) return;
 		if (now >= nextAgePrune) {
 			nextAgePrune = now + recorderLimits.agePruneMs;
 			// Events older than 30 days go at startup and hourly, in the same batches.
 			if (!(await pruneWhile(ops, async () => true, now - storeLimits.retentionMs))) return;
 		}
+		if (epoch !== started) return;
 		// With nothing else to write, a flush can still record what was dropped.
 		if (queue.length === 0) reportDropped();
 		const batch = queue.splice(0, storeLimits.insertBatch);
 		if (batch.length === 0) return;
-		const started = epoch;
 		const events = batch.map((item) => item.event);
 		let outcome = await ops.insert(events);
 		if (outcome.failure === "full") {
@@ -244,8 +250,9 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 	function flush(): Promise<void> {
 		if (!store || state === "unavailable") return Promise.resolve();
 		const current = store;
+		const started = epoch;
 		flushing ??= current
-			.use(flushOnce)
+			.use((ops) => flushOnce(ops, started))
 			.catch(() => pause())
 			.finally(() => {
 				flushing = null;
@@ -283,8 +290,9 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 			if (!store || state === "unavailable") return false;
 			epoch++;
 			queue.length = 0;
-			if (!(await store.clear())) {
-				unavailable();
+			// A close or another Clear that ran first leaves the store closed; that never throws.
+			if (!(await store.clear().catch(() => false))) {
+				if (store) unavailable();
 				return false;
 			}
 			if (state === "paused") {
