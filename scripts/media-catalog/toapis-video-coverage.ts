@@ -224,7 +224,66 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 			default: resolved("16:9"),
 		},
 	],
+	// https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation
+	"MiniMax-H3": h3Options(4, ["2K", "768p"], "2K", true),
+	"MiniMax-H3-Highspeed": h3Options(4, ["480P", "768P"], "768P", true),
+	"MiniMax-H3-Lite": h3Options(4, ["480P", "768P"], "768P", true),
+	"MiniMax-H3-Max": h3Options(5, ["480P", "768P", "1080P"], "480P", false),
 };
+
+/**
+ * The MiniMax H3 page's text options for one ID (rule 3): a prompt of up to 7,000 characters (46),
+ * its durations and tiers (14, 52, 58–63), the six explicit ratios (71–73) and the watermark (150).
+ * H3, Highspeed and Lite take a seed with no stated bounds (156); Max alone takes
+ * `metadata.extra.prompt_expansion_mode` (172–180), a nested object the family has not qualified.
+ */
+function h3Options(min: number, tiers: string[], tier: string, seed: boolean): DerivedOption[] {
+	return [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 7000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(min, 15) },
+			default: resolved(5),
+		},
+		{ field: "resolution", kind: "enum", domain: { values: tiers }, default: resolved(tier) },
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] },
+			default: resolved("16:9"),
+		},
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+		},
+		...(seed
+			? [
+					{
+						field: "seed",
+						kind: "integer",
+						domain: {},
+						default: unresolved("optional; omitted when unset"),
+					} satisfies DerivedOption,
+				]
+			: [
+					{
+						field: "metadata.extra.prompt_expansion_mode",
+						kind: "construct",
+						domain: { values: ["disabled", "balanced", "quality"] },
+						default: resolved("balanced"),
+						gap: { state: "pending", reason: "uses nested object" },
+					} satisfies DerivedOption,
+				]),
+	];
+}
 
 /**
  * Wan 3.0's documented text options on the `ratio` wire (G11a Wan 3.0 amendment). `adaptive`, the

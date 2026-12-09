@@ -171,6 +171,13 @@ export const checkedContainerDisclosure =
 	"ToAPIs does not state this model's file format. If ToAPIs reports a format other than MP4, Siluet downloads and saves nothing, and ToAPIs may still charge for a result Gallery cannot save.";
 
 const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
+
+/**
+ * What Review shows on MiniMax-H3-Max: with `disable_nsfw: false` and no `metadata.extra`, ToAPIs
+ * expands its prompt at `balanced` (177, 197), and can reject the expanded prompt (184).
+ */
+export const h3MaxExpansionDisclosure =
+	"ToAPIs rewrites this model's prompt before generation (its default “balanced” expansion), and can reject the rewritten prompt even when yours passed review. Siluet does not change the expansion mode.";
 const ownCheck = "Siluet tested this model only with one paid check of its file format.";
 /**
  * The admitted ToAPIs text rows: each page, and the representative its path follows. A
@@ -186,6 +193,11 @@ const admittedText: Readonly<
 			verifiedFor?: string;
 			/** What was tested on this model itself, in place of "not tested individually". */
 			ownCheck?: string;
+			/**
+			 * The model's own routing note, or null where its page documents neither a fallback nor
+			 * a missing lookup. Absent, the row keeps the family's.
+			 */
+			routing?: string | null;
 		}
 	>
 > = {
@@ -228,6 +240,19 @@ const admittedText: Readonly<
 		verifiedFor:
 			"text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID",
 	},
+	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
+	...Object.fromEntries(
+		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [
+			model,
+			{
+				page: `${toapisVideoPage}/minimax-h3/generation`,
+				title: "MiniMax Hailuo H3 API reference",
+				representative: "Seedance 2 Mini",
+				ownCheck,
+				routing: model === "MiniMax-H3-Max" ? h3MaxExpansionDisclosure : null,
+			},
+		]),
+	),
 };
 
 /** Seed and watermark as Review states them, where the row offers them. */
@@ -263,14 +288,16 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
 			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
-		...(row.countNote !== undefined && {
+		...((row.countNote !== undefined || row.containerNote !== undefined) && {
 			output: [
-				unstatedCountDisclosure,
+				// A page that states one output keeps the family's sentence.
+				row.countNote !== undefined ? unstatedCountDisclosure : "ToAPIs returns one video.",
 				...(row.containerNote !== undefined ? [checkedContainerDisclosure] : []),
 			].join(" "),
 		}),
 		// Wan's page documents no fallback; its Review states the missing lookup instead.
 		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
+		...(admitted.routing !== undefined && { routing: admitted.routing ?? undefined }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};

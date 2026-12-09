@@ -59,11 +59,11 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
 		correlation: 24,
-		"output-count": 14,
+		"output-count": 10,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 7,
+		covered: 11,
 	});
 });
 
@@ -589,5 +589,86 @@ describe("the rule 3 text rows", () => {
 		}
 		expect(row.fields.find(({ wire }) => wire === "resolution")?.preselect).toBe("1080p");
 		expect(row.fields.find(({ wire }) => wire === "aspect_ratio")?.preselect).toBe("16:9");
+	});
+
+	const h3Page = "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3";
+	test.each([
+		["MiniMax-H3", 4, ["768p"], true],
+		["MiniMax-H3-Highspeed", 4, ["480P", "768P"], true],
+		["MiniMax-H3-Lite", 4, ["480P", "768P"], true],
+		["MiniMax-H3-Max", 5, ["480P", "768P", "1080P"], false],
+	] as const)(
+		"%s binds the H3 page, business-ID lookup, its own container note and its tiers",
+		(model, minSeconds, tiers, seed) => {
+			const row = text(model);
+			const { contract, ...descriptor } = row;
+			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: h3Page });
+			expect(pin(model)).toBe(h3Page);
+			expect(row.save).toMatchObject({ seconds: 15, basis: "provider" });
+			expect(row.fixed).toEqual({ disable_nsfw: false });
+			expect(row.d4).toEqual({ d4: "declared" });
+			expect(row.accountRegion).toBe(true);
+			// The page documents business-ID lookup (158–160): Siluet's ID is sent and recovered.
+			expect(row.recovery).toBeUndefined();
+			expect(row.submitObjects).toBeUndefined();
+			expect(row.countNote).toEqual({ page: h3Page, statusGuide: videoStatusGuide.sha256 });
+			expect(countNoteProblem(row)).toBeNull();
+			expect(containerNoteProblem(row)).toBeNull();
+			// The page's 7,000-character prompt (46).
+			expect(row.prompt).toEqual({ min: 1, max: 7000, maxBytes: 28_000, documented: true });
+			expect(row.fields.map(({ wire }) => wire)).toEqual([
+				"duration",
+				"resolution",
+				"aspect_ratio",
+				"watermark",
+				...(seed ? ["seed"] : []),
+			]);
+			expect(row.fields[0]).toMatchObject({ min: minSeconds, max: 15, preselect: 5 });
+			expect(row.fields[1]).toMatchObject({ values: tiers, preselect: tiers.at(-1) });
+			expect(row.fields[2]).toMatchObject({ preselect: "16:9" });
+			expect(row.fields[2].values).not.toContain("adaptive");
+			expect(row.recorded?.map(({ wire, line, reason }) => [wire, line, reason])).toEqual([
+				["seconds", 52, "alias"],
+				["image_urls", 83, "another operation's media"],
+				["image_with_roles", 95, "another operation's media"],
+				["video_with_roles", 114, "another operation's media"],
+				["audio_with_roles", 132, "another operation's media"],
+				...(seed ? [] : [["seed", 156, "not this model"]]),
+				["client_business_id", 160, "business identifier"],
+				["callback_url", 164, "callback"],
+				seed
+					? ["metadata", 180, "not this model"]
+					: ["metadata.extra.prompt_expansion_mode", 172, "held"],
+			]);
+			const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+			expect((row.recorded ?? []).filter(({ wire }) => sent.includes(wire))).toEqual([]);
+			for (const cell of row.cells?.offered ?? []) {
+				const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+				expect(frame && fitsLabelFrame(frame)).toBe(true);
+			}
+		},
+	);
+
+	test("H3 holds its 2K tier, which has no label reading; Max holds 1080P at 21:9, 4:3 and 3:4", () => {
+		expect(labelFrame("2K", "16:9")).toBeNull();
+		const h3 = text("MiniMax-H3");
+		expect(h3.cells?.offered).toHaveLength(6);
+		expect(h3.cells?.held.map(({ cell, state }) => [cell.resolution, state])).toEqual(
+			Array(6).fill(["2K", "unknown"]),
+		);
+		const max = text("MiniMax-H3-Max");
+		expect(max.cells?.offered).toHaveLength(15);
+		expect(max.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "1080P", aspect_ratio: "21:9" },
+			{ resolution: "1080P", aspect_ratio: "4:3" },
+			{ resolution: "1080P", aspect_ratio: "3:4" },
+		]);
+		expect(max.combinations).toEqual([
+			{ when: { resolution: "1080P" }, refuses: { watermark: [true] } },
+		]);
+		// Highspeed and Lite fit every cell by label, whatever their 864 × 480 checks suggest.
+		for (const model of ["MiniMax-H3-Highspeed", "MiniMax-H3-Lite"])
+			expect(text(model).cells).toBeUndefined();
 	});
 });

@@ -244,7 +244,9 @@ export type RecordedVideoField = {
 		| "callback"
 		| "trace"
 		| "business identifier"
-		| "alias";
+		| "alias"
+		/** The page documents the field for other IDs it serves and excludes this one. */
+		| "not this model";
 };
 
 /** The page a ToAPIs row is typed from, as Review names it. */

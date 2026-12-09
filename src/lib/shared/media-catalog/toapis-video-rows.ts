@@ -1,3 +1,4 @@
+import type { OfferedCells } from "../video-studio/cells";
 import { frameOperations, operationRoles } from "./frame-roles";
 import type { VideoComposerRow } from "./queue-row";
 
@@ -220,12 +221,76 @@ const grok = {
 	cells: aspectCells(grokTiers, grokRatios, [overLabel("1080p", "21:9", "2,520 × 1,080")]),
 } as const satisfies VideoComposerRow;
 
+/**
+ * The MiniMax H3 family's text-to-video (rule 3), one page for four IDs: each sends `duration`,
+ * `resolution`, `aspect_ratio` and `watermark` (default `false`, 150), and H3, Highspeed and Lite an
+ * optional `seed` with no stated bounds (156). The prompt is up to 7,000 characters (46), and text
+ * mode takes the six explicit ratios, never `adaptive` (71–73). Each ID's tiers and durations are
+ * its own (14, 52, 58–63); each starts on its largest admitted tier at 16:9 (G16).
+ */
+const h3Ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
+const h3Prompt = { min: 1, max: 7000, maxBytes: 28_000, documented: true } as const;
+const h3 = (
+	model: string,
+	tiers: readonly string[],
+	minSeconds: number,
+	{ seed = true, cells }: { seed?: boolean; cells?: OfferedCells } = {},
+) =>
+	({
+		key: textKey(model),
+		prompt: h3Prompt,
+		fields: [
+			{ wire: "duration", kind: "integer", min: minSeconds, max: 15, preselect: 5 },
+			{ wire: "resolution", kind: "enum", values: tiers, preselect: tiers.at(-1) },
+			{ wire: "aspect_ratio", kind: "enum", values: h3Ratios, preselect: "16:9" },
+			{ wire: "watermark", kind: "boolean", preselect: false },
+			...(seed ? [{ wire: "seed", kind: "integer", optional: true } as const] : []),
+		],
+		// Max refuses a watermark at 1080P (62, 152).
+		combinations:
+			model === "MiniMax-H3-Max"
+				? [{ when: { resolution: "1080P" }, refuses: { watermark: [true] } }]
+				: [],
+		...(cells && { cells }),
+	}) satisfies VideoComposerRow;
+// `2K` names no frame Siluet can read (`tierHeight`), so H3 offers only 768p; its 2K cells are held.
+const h3Standard = h3("MiniMax-H3", ["768p"], 4, {
+	cells: {
+		...aspectCells(["768p"], h3Ratios, []),
+		held: h3Ratios.map((aspect_ratio) => ({
+			cell: { resolution: "2K", aspect_ratio },
+			state: "unknown" as const,
+			reason: `2K × ${aspect_ratio}: 2K has no label reading, and ToAPIs states no 2K frame`,
+			question: 11,
+		})),
+	},
+});
+// Max's 1080P is held at 21:9 over the caps by label, and at 4:3 and 3:4, which may exceed the
+// area cap as Poyo.ai H3 Max's 1080p does (`areaTiers`).
+const h3MaxTiers = ["480P", "768P", "1080P"] as const;
+const areaTier = (ratio: string) => ({
+	tier: "1080P",
+	ratio,
+	reason:
+		"1080P may be an area tier, as Poyo.ai H3 Max's 1080p is: this frame may exceed the area cap",
+});
+const h3Max = h3("MiniMax-H3-Max", h3MaxTiers, 5, {
+	seed: false,
+	cells: aspectCells(h3MaxTiers, h3Ratios, [
+		overLabel("1080P", "21:9", "2,520 × 1,080"),
+		areaTier("4:3"),
+		areaTier("3:4"),
+	]),
+});
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
 export const wanTextKey = textKey("wan3.0-video");
 export const wanPrimeTextKey = textKey("wan3.0-video-prime");
 export const grokTextKey = grok.key;
+export const h3TextKey = h3Standard.key;
+export const h3MaxTextKey = h3Max.key;
 
 export const toapisVideoRows = [
 	{
@@ -246,4 +311,8 @@ export const toapisVideoRows = [
 	wan(wanTextKey.model),
 	wan(wanPrimeTextKey.model),
 	grok,
+	h3Standard,
+	h3("MiniMax-H3-Highspeed", ["480P", "768P"], 4),
+	h3("MiniMax-H3-Lite", ["480P", "768P"], 4),
+	h3Max,
 ] as const satisfies readonly VideoComposerRow[];

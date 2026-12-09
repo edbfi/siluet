@@ -247,7 +247,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
-				1, // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				9, // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
 		);
 	});
 });
@@ -479,7 +480,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
-				1, // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				9, // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
 		);
 	});
 });
@@ -677,7 +679,8 @@ describe("T7: the explicit-ratio rows", () => {
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
-				1, // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
+				9, // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
 		);
 	});
 });

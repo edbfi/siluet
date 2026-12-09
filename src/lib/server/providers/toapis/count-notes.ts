@@ -51,6 +51,13 @@ export const countNotes: readonly CountNote[] = [
 		page: "d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	},
+	// One page for the four H3 IDs; it reads the result from `result.data[0].url` (328).
+	...["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => ({
+		model,
+		reviewed: "2026-12-10",
+		page: "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	})),
 ];
 
 export const countNoteBlocker =

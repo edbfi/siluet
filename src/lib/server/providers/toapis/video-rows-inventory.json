@@ -178,32 +178,28 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
-			"disposition": "output-count",
-			"firstMissing": "container: the page names MP4 only for reference input"
+			"disposition": "covered"
 		},
 		{
 			"model": "MiniMax-H3-Highspeed",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
-			"disposition": "output-count",
-			"firstMissing": "container: the page names MP4 only for reference input"
+			"disposition": "covered"
 		},
 		{
 			"model": "MiniMax-H3-Lite",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
-			"disposition": "output-count",
-			"firstMissing": "container: the page names MP4 only for reference input"
+			"disposition": "covered"
 		},
 		{
 			"model": "MiniMax-H3-Max",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
 			"accessed": "2026-12-09",
 			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
-			"disposition": "output-count",
-			"firstMissing": "container: the page names MP4 only for reference input"
+			"disposition": "covered"
 		},
 		{
 			"model": "MiniMax-H3-Max-Turbo",

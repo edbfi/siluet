@@ -979,6 +979,15 @@ export const areaTiers: readonly AreaTier[] = [
 				"no source states reference mode's 1080p frame; held until one does or a paid check measures it",
 		}),
 	),
+	// ToAPIs states no MiniMax-H3-Max frame. Its 1080P may be the same area tier as Poyo.ai H3
+	// Max's 1080p (G11a admission review), so 4:3 and 3:4 stay held until a source or check settles it.
+	{
+		model: "MiniMax-H3-Max",
+		tier: "1080P",
+		ratios: ["4:3", "3:4"],
+		reason:
+			"1080P may be an area tier, as Poyo.ai H3 Max's 1080p is: this frame may exceed the area cap",
+	},
 ];
 
 /** Turbo's pages say plain "1080p", read by its label: H3 Max's stated frame is not Turbo's. */
