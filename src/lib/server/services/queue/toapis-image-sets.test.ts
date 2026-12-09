@@ -24,6 +24,7 @@ import {
 	type ToapisSetRow,
 	toapisSetAck,
 	toapisSetDelivery,
+	toapisSetExpiry,
 	toapisSetImages,
 	toapisSetItem,
 	toapisSetPaths,
@@ -73,6 +74,9 @@ const setSave = (row: ToapisSetRow, count: number) => ({
 	mimes: [row.mime],
 	profile: "standard",
 });
+/** A status read on the simulated clock: the links expire 30 days after `epoch`. */
+const statusOf = (result: unknown, options: Parameters<typeof toapisSetStatus>[1] = {}) =>
+	toapisSetStatus(result, { expires_at: toapisSetExpiry(epoch), ...options });
 /** The first `n` images as the row's result: H3 by request position, the rest in order. */
 const delivered = (row: ToapisSetRow, n: number) => ({
 	type: "image",
@@ -103,7 +107,7 @@ beforeAll(async () => {
 beforeEach(async () => {
 	time = epoch;
 	submit = toapisSetAck;
-	status = () => toapisSetStatus(delivered(row, 3));
+	status = () => statusOf(delivered(row, 3));
 	deliver = (position) => {
 		const image = images[row.mime][position];
 		return toapisSetDelivery(image.bytes, image.mime);
@@ -320,7 +324,7 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 		if (!("jobId" in result)) throw new Error("Expected a job.");
 		const id = result.jobId as string;
 		expect(JSON.parse((await dbJob(id))?.contract ?? "null")).not.toHaveProperty("save");
-		status = () => toapisSetStatus({ type: "image", data: [{ url: toapisSetItem(0).url }] });
+		status = () => statusOf({ type: "image", data: [{ url: toapisSetItem(0).url }] });
 		await refresh(id);
 		expect(await studio().gallery.get(id)).toMatchObject({ available: true });
 		expect((await studio().gallery.get(id))?.members).toBeUndefined();
@@ -329,7 +333,7 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 	});
 
 	test("the most images it offers store a set contract of that size and save them all", async () => {
-		status = () => toapisSetStatus(delivered(each, each.max));
+		status = () => statusOf(delivered(each, each.max));
 		const { id } = await queue(each.max);
 		expect(JSON.parse((await dbJob(id))?.contract ?? "null").save).toEqual(setSave(each, each.max));
 		await refresh(id);
@@ -370,10 +374,10 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 	);
 
 	test.each([
-		["provider failure", () => toapisSetStatus(null, { status: "failed" }), { state: "failed" }],
+		["provider failure", () => statusOf(null, { status: "failed" }), { state: "failed" }],
 		[
 			"mismatched task ID",
-			() => toapisSetStatus(delivered(each, 3), { id: "unrelated" }),
+			() => statusOf(delivered(each, 3), { id: "unrelated" }),
 			{ state: "waiting", pause_reason: "unknown-status" },
 		],
 		[
@@ -383,12 +387,12 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 		],
 		[
 			"more images than requested",
-			() => toapisSetStatus(delivered(each, 4)),
+			() => statusOf(delivered(each, 4)),
 			{ state: "completed", save_hold: "unsupported" },
 		],
 		[
 			"a non-image result",
-			() => toapisSetStatus({ ...delivered(each, 3), type: "video" }),
+			() => statusOf({ ...delivered(each, 3), type: "video" }),
 			{ state: "completed", save_hold: "unsupported" },
 		],
 	] as const)(
@@ -405,7 +409,7 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 	);
 
 	test("a short delivery, 2 of 3, publishes both with position 3 undelivered and distinct counts", async () => {
-		status = () => toapisSetStatus(delivered(each, 2));
+		status = () => statusOf(delivered(each, 2));
 		const { id } = await queue();
 		await refresh(id);
 		expect(await studio().gallery.get(id)).toMatchObject({
@@ -435,7 +439,7 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 				: toapisSetDelivery(images[each.mime][position].bytes, each.mime);
 		const result = delivered(each, 3);
 		result.data[2] = { ...result.data[2], url: "http://93.184.216.34/insecure" };
-		status = () => toapisSetStatus(result);
+		status = () => statusOf(result);
 		const { id } = await queue();
 		await refresh(id);
 		expect(transfers).toEqual([0, 1]);
@@ -503,7 +507,7 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 	test("D2 expiry: expires_at passing during the backoff publishes the verified member and sends nothing more", async () => {
 		// After the first try (at 20 s) and before the next one is due (at 50 s).
 		const expiresAt = Math.floor((epoch + 40_000) / 1000);
-		status = () => toapisSetStatus(delivered(each, 3), { expires_at: expiresAt });
+		status = () => statusOf(delivered(each, 3), { expires_at: expiresAt });
 		deliver = (position) =>
 			position === 0
 				? toapisSetDelivery(images[each.mime][0].bytes, each.mime)
@@ -536,7 +540,7 @@ describe("H3 Image places images by image_index and records failed_images", () =
 	test("a failure between two successes saves both by request position and keeps the failure apart", async () => {
 		// Out of order in `result.data[]`: `image_index` decides the position.
 		status = () =>
-			toapisSetStatus({
+			statusOf({
 				type: "image",
 				data: [toapisSetItem(2, 2), toapisSetItem(0, 0)],
 				failed_images: [{ image_index: 1, error: "private provider diagnostic" }],
@@ -567,8 +571,7 @@ describe("H3 Image places images by image_index and records failed_images", () =
 	});
 
 	test("an index absent from both arrays is undelivered at its own position", async () => {
-		status = () =>
-			toapisSetStatus({ type: "image", data: [toapisSetItem(0, 0), toapisSetItem(2, 2)] });
+		status = () => statusOf({ type: "image", data: [toapisSetItem(0, 0), toapisSetItem(2, 2)] });
 		const { id } = await queue();
 		await refresh(id);
 		expect(await studio().gallery.get(id)).toMatchObject({
@@ -584,7 +587,7 @@ describe("H3 Image places images by image_index and records failed_images", () =
 
 	test("an empty result with every image failed records each failed position, shows Download failed after a restart and creates no tile", async () => {
 		status = () =>
-			toapisSetStatus({
+			statusOf({
 				type: "image",
 				data: [],
 				failed_images: [0, 1, 2].map((image_index) => ({ image_index, error: "private" })),
@@ -620,7 +623,7 @@ describe("H3 Image places images by image_index and records failed_images", () =
 		["an image_index outside 0…N−1", [toapisSetItem(0, 0), toapisSetItem(1, 3)], []],
 		["an index both delivered and failed", [toapisSetItem(0, 0)], [{ image_index: 0 }]],
 	])("%s holds the whole result", async (_label, data, failed_images) => {
-		status = () => toapisSetStatus({ type: "image", data, failed_images });
+		status = () => statusOf({ type: "image", data, failed_images });
 		const { id } = await queue();
 		await refresh(id);
 		expect(await dbJob(id)).toMatchObject({ state: "completed", save_hold: "unsupported" });

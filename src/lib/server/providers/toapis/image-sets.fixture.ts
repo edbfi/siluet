@@ -125,13 +125,20 @@ export const toapisSetThrottled = () =>
 		{ error: { code: "rate_limit_exceeded", type: "rate_limit_error" } },
 		{ status: 429, headers: { "retry-after": "15", "x-ratelimit-category": "async_submit" } },
 	);
-/** A completed task with `result` as given; `expires_at` is in seconds, 30 days out by default. */
+/** The links' expiry 30 days after `now`, in seconds, as `expires_at` carries it. */
+export const toapisSetExpiry = (now: number) => Math.floor(now / 1000) + 30 * 86_400;
+
+/**
+ * A completed task with `result` as given. `expires_at` is in seconds: 30 days after the wall
+ * clock unless given, so a built-app run on the real clock never sees its links expired. Tests
+ * that simulate the clock pass a fixed one.
+ */
 export const toapisSetStatus = (
 	result: unknown,
 	{
 		status = "completed",
 		id = toapisSetTask,
-		expires_at = Date.parse("2027-01-09T10:00:00Z") / 1000,
+		expires_at = toapisSetExpiry(Date.now()),
 	}: { status?: string; id?: string; expires_at?: number } = {},
 ) =>
 	Response.json({
