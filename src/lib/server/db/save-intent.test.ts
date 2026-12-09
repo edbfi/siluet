@@ -504,6 +504,16 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 	);
 	expect(await saves.retry("final", now)).toBe(false);
 	expect(await recorded("final")).toEqual({ save_outcome: final });
+	// Only an outcome whose members are an array counts, as Jobs parses it: anything else is no
+	// recorded set, and Retry download stays.
+	const unparsed = JSON.stringify({ members: { 1: { state: "failed" } } });
+	await insert(
+		"unparsed",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${unparsed}
+			WHERE id='unparsed'`,
+	);
+	expect(await saves.retry("unparsed", now)).toBe(true);
 	await insert(
 		"crashed",
 		"completed",

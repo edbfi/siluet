@@ -214,6 +214,15 @@ export const currentCredential = sql`EXISTS (
 /** An unavailable set keeps its manifest until an eligible retry replaces it. */
 export const noGalleryItemSql = sql`NOT EXISTS (SELECT 1 FROM gallery_image g WHERE g.job_id=image_job.id
 	AND (g.state!='unavailable' OR g.set_attempt IS NULL))`;
+/**
+ * A set that saved no member and whose every recorded position is final (refused, failed or
+ * undelivered): another download cannot change it, so Retry download keeps its outcomes. Its
+ * members must be an array, as Jobs parses them (`failedSet`).
+ */
+export const finalSetOutcomeSql = sql`(image_job.save_outcome IS NOT NULL
+	AND json_type(image_job.save_outcome, '$.members')='array' AND NOT EXISTS (
+		SELECT 1 FROM json_each(image_job.save_outcome, '$.members')
+		WHERE json_extract(value, '$.state')='unavailable'))`;
 /** A completed result the creator may retry: its link has not expired and reads are not paused. */
 export const retryableSql = (now: number) =>
 	sql`image_job.state='completed' AND (image_job.expires_at IS NULL OR image_job.expires_at>${now}) AND ${unpausedSql}`;

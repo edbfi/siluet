@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
 	currentCredential,
+	finalSetOutcomeSql,
 	type ImageJob,
 	noGalleryItemSql,
 	retryableSql,
@@ -33,13 +34,6 @@ const missingClaimable = (id: string, now: number) => sql`id=${id} AND ${retryab
 		WHERE g.job_id=image_job.id AND g.state='saved' AND m.state='unavailable')`;
 
 /** The durable intent, hold and attempt fence behind automatic Save (D9). */
-/**
- * A set that saved no member and whose every recorded position is final (refused, failed or
- * undelivered): another download cannot change it, so Retry download keeps its outcomes.
- */
-const finalSetOutcomeSql = sql`(save_outcome IS NOT NULL AND NOT EXISTS (
-	SELECT 1 FROM json_each(save_outcome, '$.members') WHERE json_extract(value, '$.state')='unavailable'))`;
-
 export function saveIntentStore({ use }: Installation) {
 	/**
 	 * Every outcome applies only to the attempt that still holds the job, under its current key
