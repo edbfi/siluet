@@ -36,8 +36,8 @@ import {
 	videoComposerPath,
 	videoQueuePath,
 } from "./queue";
-import { priceBinding } from "./queue-build";
-import catalogSource from "./sources/poyo-ec73207.json";
+import { priceBinding, queueField } from "./queue-build";
+import catalogSource from "./sources/poyo-31c3c39.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
 const rows = deriveRows();
@@ -55,16 +55,17 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("49 page entries on 32 pages, 37 text notes quoting one section verbatim", () => {
+	test("48 page entries on 31 pages, 36 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
-		expect(Object.keys(modelPages)).toHaveLength(32);
+		// Seedance 1.5 Pro's page and note left at its retirement (31c3c39).
+		expect(Object.keys(modelPages)).toHaveLength(31);
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
 		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
 		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only.
-		expect(entries).toHaveLength(49);
-		expect(notes).toHaveLength(37);
+		expect(entries).toHaveLength(48);
+		expect(notes).toHaveLength(36);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -177,7 +178,6 @@ describe("the video queue projection", () => {
 			"pixverse-v6-max",
 			"runway-gen-4.5",
 			"seedance-1.0-pro",
-			"seedance-1.5-pro",
 			"seedance-2",
 			"seedance-2-fast",
 			"seedance-2-mini",
@@ -422,7 +422,7 @@ describe("the video queue projection", () => {
 		expect(composerRows.filter((entry) => entry.localFrames)).toEqual(
 			composerRows.filter((entry) => entry.frames),
 		);
-		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(36);
+		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(34);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);
@@ -515,7 +515,7 @@ describe("an example output Gallery cannot save holds the row", () => {
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
 	test("every queued row's bound example is an MP4", () => {
-		expect(queued).toHaveLength(30);
+		expect(queued).toHaveLength(29);
 		for (const entry of queued) {
 			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
 				entry.key.model,
@@ -854,5 +854,17 @@ describe("price bindings", () => {
 			dims: ["resolution"],
 			seconds: "duration",
 		});
+	});
+});
+
+test("a video row's output_format picks a container, so Queue never reads it as Gallery's image types", () => {
+	const happywan = rows.find(({ model }) => model === "happywan");
+	const container = happywan?.options.find(({ field }) => field === "output_format");
+	if (!happywan || !container) throw new Error("Expected HappyWan's output_format.");
+	expect(container.domain.values).toEqual(["mp4", "mov"]);
+	expect(queueField(happywan, container, "text-to-video")).toMatchObject({
+		wire: "output_format",
+		values: ["mp4", "mov"],
+		preselect: "mp4",
 	});
 });

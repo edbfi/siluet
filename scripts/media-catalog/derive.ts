@@ -26,7 +26,7 @@ import {
 	isFrameOperation,
 	slotsFor,
 } from "../../src/lib/shared/media-catalog/frame-roles";
-import type { ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
+import type { StatedType, ValueMatch } from "../../src/lib/shared/media-catalog/queue-row";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
 	documentedTiers,
@@ -82,8 +82,8 @@ import {
 import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-ec73207.json";
-import openapi from "./sources/poyo-openapi-2026-11-26.json";
+import catalog from "./sources/poyo-31c3c39.json";
+import openapi from "./sources/poyo-openapi-2026-12-09.json";
 import record from "./sources/sources.json";
 import { verifiedOptions } from "./verified";
 
@@ -257,9 +257,9 @@ export type DerivedRow = {
 	outputPending?: Record<string, string>;
 	/**
 	 * The output type a mode without an `output_format` option states it returns, by operation:
-	 * bria-rmbg-3.0's "transparent PNG". Gallery still verifies what arrives.
+	 * bria-rmbg-3.0's "transparent PNG", Recraft V4.1's WebP. Gallery still verifies what arrives.
 	 */
-	expected?: Record<string, "png">;
+	expected?: Record<string, StatedType>;
 	/**
 	 * The container of the example output a bound Poyo.ai model page shows, by operation: the
 	 * lowercase extension of its file name (`mp4`, `webm`). Absent where no page note binds one.
@@ -711,6 +711,12 @@ function noted(
 	});
 }
 
+/**
+ * The pending reason of an operation whose page review quotes one output while no output note
+ * names it: the quote is evidence, but the output count for Queue is not recorded yet.
+ */
+export const recordedOnly = "page quote recorded, no output note";
+
 /** The image operations a model page's one-output note may bind. */
 const imageOperations = ["text-to-image", "reference-image-edit"];
 
@@ -1012,8 +1018,9 @@ export function deriveRow(
 			option.gap = silentPages.has(`${model} ${field}`)
 				? { state: "unknown", reason: "prompt limit not documented", question: 10 }
 				: { state: "pending", reason: "no documented limit: read the model page" };
-		else if (field === "output_format") {
-			// Formats are offered only from a typed enum that Gallery can save (G3).
+		else if (field === "output_format" && row.media === "image") {
+			// An image row's formats are offered only from a typed enum that Gallery can save (G3).
+			// A video row's output_format picks a container, which the image check does not read.
 			const values = domain.values;
 			const typed =
 				kind === "enum" &&
@@ -1089,7 +1096,7 @@ export function deriveRow(
 	// its own reason, so an edit without evidence never holds back the row's text-to-image.
 	const counts: Record<string, 1 | null> = {};
 	const outputPending: Record<string, string> = {};
-	const expected: Record<string, "png"> = {};
+	const expected: Record<string, StatedType> = {};
 	const examples: Record<string, string> = {};
 	if (row.media === "image" || row.media === "video") {
 		const field = options.find((option) => option.kind === "count");
@@ -1125,7 +1132,17 @@ export function deriveRow(
 						? "no evidence of one output (page reviewed, silent)"
 						: pageCondition(model, operation, sources)
 							? `no evidence of one output: ${pageCondition(model, operation, sources)}`
-							: "no evidence of one output";
+							: // A page review records the page's one-output sentence, but no output note names it.
+								!(sources.outputNotes ?? []).some(
+										(entry) => entry.model === model && entry.operation === operation,
+									) &&
+									Object.values(sources.pages ?? {}).some(
+										(page) =>
+											typeof page.outputs[model]?.[operation] === "string" &&
+											page.outputs[model]?.[operation] !== "silent",
+									)
+								? `no evidence of one output: ${recordedOnly}`
+								: "no evidence of one output";
 		}
 	}
 

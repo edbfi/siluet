@@ -42,7 +42,7 @@ import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
-const epoch = Date.parse("2026-12-08T10:00:00Z");
+const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 const row = queueRowFor(klingSetKey) as ImageQueueRow;
 

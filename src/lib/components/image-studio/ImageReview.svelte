@@ -982,6 +982,8 @@ $effect(() => {
 						{:else}
 							{#if review?.expected}
 								<p>{review.expected.name}, requested as <code>{review.expected.format}</code></p>
+							{:else if review?.stated}
+								<p>{review.stated.name}, as the provider documents for this model.</p>
 							{:else if review}
 								<p>The provider's choice. This model has no output format option.</p>
 							{:else}

@@ -123,10 +123,6 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		models: ["seedance-1.0-pro"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `old-city-cycling.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
 	},
-	"seedance-1-5-pro": {
-		models: ["seedance-1.5-pro"],
-		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `crying-man-fal-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
-	},
 	"seedance-2": {
 		models: ["seedance-2", "seedance-2-fast"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `seedance-2-douro-example.mp4`, on another host, whose name states no mode; no text-mode sentence promises several outputs.",

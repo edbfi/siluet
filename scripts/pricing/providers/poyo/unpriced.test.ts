@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type { ReadQueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
-import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
+import pinned from "../../../media-catalog/sources/poyo-31c3c39.json";
 import { derivedOperations, normalizeRates } from "./catalog.ts";
 import { unpriced, unpricedFor } from "./unpriced.ts";
 
@@ -80,12 +80,13 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// 1.0 Pro and Wan 2.6. Model-page one-output notes then queue Kling 2.5 Turbo Pro and 2.6,
 	// and Seedream 5.0 Pro's text and edit, each at its fixed charge per request. Wan 3.0's two
 	// reference keys then queue on Alibaba Cloud's ratio, priced by their text siblings' forms.
-	expect(queued.length).toBe(143);
-	expect(derivedOperations).toHaveLength(143);
+	// Seedance 1.5 Pro's three priced operations left at its retirement (31c3c39).
+	expect(queued.length).toBe(140);
+	expect(derivedOperations).toHaveLength(140);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(129);
+	expect(queued.filter(collected)).toHaveLength(126);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(14);
 });
 

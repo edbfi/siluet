@@ -177,8 +177,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		// and the shipped rows then left out their unread `formats`, `gallery` and `expected`. The
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
 		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), then Seedream 5.0 Pro's model-page note, changed it on purpose.
+		// At 31c3c39 Recraft V4.1's three rows read both schemas for D4, then their spec's WebP, and
+		// the rows ship their `expected` type for Review.
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"1f4eba6cf2fb7eb2062bc5dbbc98966eab25c5c86798f0e988cf5fb824ab3de4",
+			"2d1ce86a7e879fef3045f6db0061dfac54e789fea57e4ae7ef98f002dbff6513",
 		);
 	});
 
@@ -237,7 +239,11 @@ describe("T5: the input-following rows without a ratio", () => {
 				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
 				10 + // holding 1080p at five ratios each: no source states that frame.
 				18 + // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
-				2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				132 + // HappyWan and HappyWan Prime, added at 31c3c39 (66 each).
+				28 + // MAGI-2, added at 31c3c39.
+				22 + // Nano Banana 3, added at 31c3c39.
+				9, // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 		);
 	});
 });
@@ -462,7 +468,11 @@ describe("T6: the input-following rows with a ratio", () => {
 				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
 				10 + // holding 1080p at five ratios each: no source states that frame.
 				18 + // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
-				2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				132 + // HappyWan and HappyWan Prime, added at 31c3c39 (66 each).
+				28 + // MAGI-2, added at 31c3c39.
+				22 + // Nano Banana 3, added at 31c3c39.
+				9, // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 		);
 	});
 });
@@ -552,8 +562,6 @@ describe("T7: the explicit-ratio rows", () => {
 		expect(pageNotes.map(({ model, operations }) => `${model} ${operations.join(",")}`)).toEqual([
 			`gemini-omni-1.1-flash ${flf}`,
 			`gemini-omni-1.2-flash ${flf}`,
-			`seedance-1.5-pro ${flf}`,
-			`seedance-1.5-pro ${ff}`,
 			`seedance-2 ${flf}`,
 		]);
 		for (const note of pageNotes) {
@@ -599,7 +607,6 @@ describe("T7: the explicit-ratio rows", () => {
 			),
 		).toBe(true);
 		expect(frameRow("seedance-2", ff).following).toBe(true);
-		expect(frameRow("seedance-1.5-pro", ff).cells?.offered.length).toBe(17);
 	});
 
 	test("T7's figure: 1,831", () => {
@@ -656,7 +663,11 @@ describe("T7: the explicit-ratio rows", () => {
 				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
 				10 + // holding 1080p at five ratios each: no source states that frame.
 				18 + // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
-				2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				132 + // HappyWan and HappyWan Prime, added at 31c3c39 (66 each).
+				28 + // MAGI-2, added at 31c3c39.
+				22 + // Nano Banana 3, added at 31c3c39.
+				9, // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 		);
 	});
 });

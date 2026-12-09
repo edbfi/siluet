@@ -242,24 +242,24 @@
 			"discovery": {
 				"snapshot": {
 					"source": "catalog",
-					"revision": "ec7320720913a55f955e1bf6a651e9c38bd356c5",
-					"publishedAt": "2026-11-26T01:13:22Z",
-					"schemaVersion": "v1-6f54a97c3c63",
-					"sha256": "844ed1d55102837c156cb470c15f2fcf8ec98eb110fe524a5fc5ecf11b3b114c",
-					"rows": 266
+					"revision": "31c3c39f90dbe5c9582efff0b1a8d0c068384140",
+					"publishedAt": "2026-12-09T06:52:41Z",
+					"schemaVersion": "v1-ee243c8e4f4d",
+					"sha256": "b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
+					"rows": 275
 				},
 				"index": "index",
 				"keyContract": null,
 				"license": "../pricing/v1/LICENSE.poyo",
 				"excludedCatalogRowsByCategory": {
-					"3d": 15,
-					"audio": 12,
+					"3d": 17,
+					"audio": 16,
 					"audio2audio": 11,
 					"chat": 43,
 					"moderation": 1,
 					"text2audio": 11
 				},
-				"docsOnlyIds": [],
+				"docsOnlyIds": ["seedance-1.5-pro"],
 				"catalogDocs": "capability"
 			},
 			"lifecycleSources": [
@@ -300,7 +300,7 @@
 			"sources": {
 				"bria-rmbg-3-0": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
 				"capability": "https://docs.poyo.ai/integrations/catalog",
-				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/ec7320720913a55f955e1bf6a651e9c38bd356c5/artifacts/capability-catalog.json",
+				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json",
 				"flux-2": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 				"flux-3": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
 				"flux-3-klein": "https://docs.poyo.ai/api-manual/image-series/flux-3-klein.md",
@@ -333,6 +333,7 @@
 				"hailuo-2-3": "https://docs.poyo.ai/api-manual/video-series/hailuo-2-3.md",
 				"happy-horse": "https://docs.poyo.ai/api-manual/video-series/happy-horse.md",
 				"happy-horse-1-1": "https://docs.poyo.ai/api-manual/video-series/happy-horse-1-1.md",
+				"happywan": "https://docs.poyo.ai/api-manual/video-series/happywan.md",
 				"heygen-avatar-6": "https://docs.poyo.ai/api-manual/video-series/heygen-avatar-6.md",
 				"heygen-avatars": "https://docs.poyo.ai/api-manual/video-series/heygen-avatar-6-avatars.md",
 				"ideogram-v4-5": "https://docs.poyo.ai/api-manual/image-series/ideogram-v4-5.md",
@@ -359,6 +360,7 @@
 				"kling-o1": "https://docs.poyo.ai/api-manual/image-series/kling-o1.md",
 				"kling-o3": "https://docs.poyo.ai/api-manual/image-series/kling-o3.md",
 				"kling-o3-4k": "https://docs.poyo.ai/api-manual/video-series/kling-o3-4k.md",
+				"magi-2": "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
 				"mai-image-2-6": "https://docs.poyo.ai/api-manual/image-series/mai-image-2-6.md",
 				"mai-image-2-6-flash": "https://docs.poyo.ai/api-manual/image-series/mai-image-2-6-flash.md",
 				"mai-image-2-7": "https://docs.poyo.ai/api-manual/image-series/mai-image-2-7.md",
@@ -372,6 +374,7 @@
 				"nano-banana-2-1": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-1.md",
 				"nano-banana-2-lite": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-lite.md",
 				"nano-banana-2-new": "https://docs.poyo.ai/api-manual/image-series/nano-banana-2-new.md",
+				"nano-banana-3": "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md",
 				"omni-flash": "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
 				"omnihuman-2-0": "https://docs.poyo.ai/api-manual/video-series/omnihuman-2-0.md",
 				"pixverse-v6-max": "https://docs.poyo.ai/api-manual/video-series/pixverse-v6-max.md",
@@ -1000,6 +1003,17 @@
 					"d4": "closed-absent"
 				},
 				{
+					"ids": ["nano-banana-3"],
+					"media": "image",
+					"route": "POST /api/generate/submit",
+					"operations": ["text-to-image", "reference-image-edit", "mask-image-edit"],
+					"contract": "documented",
+					"sources": ["nano-banana-3"],
+					"catalogCategory": "image",
+					"d4": "closed-absent",
+					"variant": "image_urls takes 1 to 14 references; mask_url beside image_urls selects mask editing of image_urls[0]. enable_web_search adds grounding."
+				},
+				{
 					"ids": ["nano-banana-edit"],
 					"media": "image",
 					"route": "POST /api/generate/submit",
@@ -1069,7 +1083,7 @@
 					"sources": ["catalog"],
 					"catalogCategory": "image",
 					"d4": "closed-absent",
-					"variant": "No docs page or OpenAPI spec at ec73207: the catalog entry is the only contract."
+					"variant": "No docs page or OpenAPI spec at ec73207. 31c3c39 adds both; the OpenAPI input is projected, and the docs page is not reviewed yet."
 				},
 				{
 					"ids": ["recraft-v4.1-pro-vector", "recraft-v4.1-vector"],
@@ -1080,7 +1094,7 @@
 					"sources": ["catalog"],
 					"catalogCategory": "image",
 					"d4": "closed-absent",
-					"variant": "No docs page or OpenAPI spec at ec73207: the catalog entry is the only contract."
+					"variant": "No docs page or OpenAPI spec at ec73207. 31c3c39 adds both; the OpenAPI input is projected, and the docs page is not reviewed yet."
 				},
 				{
 					"ids": ["seedream-4"],
@@ -1483,6 +1497,25 @@
 					"d4": "declared"
 				},
 				{
+					"ids": ["happywan", "happywan-prime"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"last-frame-to-video",
+						"reference-to-video",
+						"video-edit",
+						"video-extension"
+					],
+					"contract": "documented",
+					"sources": ["happywan"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "image_urls and last_frame_url select frames; reference_image_urls, reference_video_urls and reference_audio_urls select references. reference_task_type edit (duration -1) and extend take reference_video_urls. return_last_frame adds a JPEG to files."
+				},
+				{
 					"ids": ["heygen-avatar-6", "heygen-avatar-6-turbo"],
 					"media": "video",
 					"route": "POST /api/generate/submit",
@@ -1710,7 +1743,23 @@
 					"sources": ["catalog"],
 					"catalogCategory": "video",
 					"d4": "closed-absent",
-					"variant": "No docs page or OpenAPI spec at ec73207: the catalog entry is the only contract. Mode priority is audio_url, then image_urls, then text; image_urls holds the start frame and an optional end frame."
+					"variant": "No docs page or OpenAPI spec at ec73207. 31c3c39 adds both; the OpenAPI input is projected, and the docs page is not reviewed yet. Mode priority is audio_url, then image_urls, then text; image_urls holds the start frame and an optional end frame."
+				},
+				{
+					"ids": ["magi-2"],
+					"media": "video",
+					"route": "POST /api/generate/submit",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"reference-to-video"
+					],
+					"contract": "documented",
+					"sources": ["magi-2"],
+					"catalogCategory": "video",
+					"d4": "closed-absent",
+					"variant": "image_urls selects one or two frames; reference_image_urls, reference_video_urls and reference_audio_urls select references. Each task uses one mode."
 				},
 				{
 					"ids": ["omni-flash"],
@@ -1804,8 +1853,10 @@
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
 					"contract": "documented",
 					"sources": ["seedance-1-5-pro"],
-					"catalogCategory": "img2vid",
-					"d4": "open-absent"
+					"d4": "unknown",
+					"gaps": [
+						"Provider unsupported: the docs page says \"Seedance 1.5 Pro was retired on December 7, 2026.\" and that requests now return a \"Model not found\" error (line 11, read 2026-12-09). Catalog 31c3c39 and the docs index no longer list it, and its model page answers 404."
+					]
 				},
 				{
 					"ids": ["seedance-2", "seedance-2-fast"],
@@ -1880,7 +1931,7 @@
 					"sources": ["catalog"],
 					"catalogCategory": "video",
 					"d4": "closed-absent",
-					"variant": "No docs page or OpenAPI spec at ec73207: the catalog entry is the only contract. video_url selects video mode and image_urls image mode; exactly one is required."
+					"variant": "No docs page or OpenAPI spec at ec73207. 31c3c39 adds both; the OpenAPI input is projected, and the docs page is not reviewed yet. video_url selects video mode and image_urls image mode; exactly one is required."
 				},
 				{
 					"ids": ["veo3.1-extend"],

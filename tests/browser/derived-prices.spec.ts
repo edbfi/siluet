@@ -120,7 +120,7 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	}
 });
 
-test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipped", async ({
+test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipped, and Recraft expects WebP", async ({
 	page,
 }) => {
 	test.setTimeout(90_000);
@@ -146,6 +146,12 @@ test("Seedance 2 at 480p for 5 s and Recraft V4.1 quote from the bundle as shipp
 		await expect(
 			imageReview.getByText(`Estimated ${recraft} Poyo.ai credits per request`),
 		).toBeVisible();
+		// Recraft V4.1 has no output format option, and its spec says it returns WebP.
+		const expected = imageReview.locator("[data-studio-expected-type]");
+		await expect(expected.locator("p").first()).toHaveText(
+			"WebP, as the provider documents for this model.",
+		);
+		await expect(expected).not.toContainText("provider's choice");
 		expect(studio.submitted).toEqual([]);
 	} finally {
 		await studio.stop();

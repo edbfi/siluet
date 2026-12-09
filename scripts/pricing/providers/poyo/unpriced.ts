@@ -1,6 +1,7 @@
 // The queued Poyo.ai operations that carry no collected rate, each with why its price stays
 // unknown (catalog engine spec, "Pricing"). Each quotes an unknown price with consent.
-// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/ec7320720913a55f955e1bf6a651e9c38bd356c5/artifacts/capability-catalog.json
+// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json
+// (each queued entry unchanged since ec73207)
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 
 export type Disposition = {

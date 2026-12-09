@@ -54,8 +54,8 @@ import type { DerivedOption, DerivedRow } from "./derive";
 import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./domains";
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
 import { sha256 } from "./project";
-import catalog from "./sources/poyo-ec73207.json";
-import openapi from "./sources/poyo-openapi-2026-11-26.json";
+import catalog from "./sources/poyo-31c3c39.json";
+import openapi from "./sources/poyo-openapi-2026-12-09.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -207,7 +207,7 @@ const optionalOn = (option: DerivedOption, operation: QueueOperation) =>
 	option.field === "seed" || !!option.optional?.includes(operation);
 
 /** One sent option as a composer field, a fixed value, or why it cannot be offered. */
-function field(
+export function queueField(
 	row: DerivedRow,
 	option: DerivedOption,
 	operation: QueueOperation,
@@ -262,7 +262,8 @@ function field(
 	// A reviewed preselect names a documented value; otherwise the effective default, else the first.
 	const start = option.preselect ?? resolved;
 	let preselect = values.includes(start as Json) ? (start as Json) : values[0];
-	if (option.field === "output_format") {
+	// An image row's formats are Gallery's image types; a video row's output_format picks a container.
+	if (option.field === "output_format" && row.media === "image") {
 		const formats = offeredFormats({
 			values: values as string[],
 			...(typeof resolved === "string" && { default: resolved }),
@@ -663,7 +664,7 @@ function buildQueueRow(
 	const fields: QueueField[] = [];
 	const fixed: Record<string, Json> = {};
 	for (const option of sent) {
-		const made = field(row, option, operation);
+		const made = queueField(row, option, operation);
 		if (typeof made === "string") return made;
 		if ("fixed" in made) fixed[option.field] = made.fixed;
 		else fields.push(made);

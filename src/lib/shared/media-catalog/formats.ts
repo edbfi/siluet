@@ -1,6 +1,7 @@
 // Which output formats a row offers, from its evidence alone. Nothing here reads a projection:
 // the browser's reader of the Poyo.ai formats projection, which holds only the rows browser code
 // reads, is ./poyo-formats.ts; the deriver offers every row's formats from its own evidence.
+import type { StatedType } from "./queue-row";
 
 /**
  * A model's documented output-format option: the values its schema accepts and its effective
@@ -60,6 +61,12 @@ export type ExpectedImageType = {
 	type: (typeof galleryTypes)[GalleryFormat]["type"];
 	name: string;
 };
+
+/** The type a row without a format option documents for its one output, as Review names it. */
+export function statedImageType(format: StatedType) {
+	const { type, name } = galleryTypes[format];
+	return { type, name };
+}
 
 /**
  * The type Review expects from the format a request sends. Without one, the provider chooses,

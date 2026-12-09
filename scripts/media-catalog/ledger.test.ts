@@ -52,7 +52,7 @@ test("the frozen discovery scope accounts for snapshot, regional and documentati
 	const discovery = poyo.discovery;
 	expect(poyo.sources.catalog).toContain(discovery.snapshot.revision);
 	expect(discovery.snapshot.sha256).toBe(
-		"844ed1d55102837c156cb470c15f2fcf8ec98eb110fe524a5fc5ecf11b3b114c",
+		"b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
 	);
 	expect(
 		poyo.rows
@@ -94,7 +94,7 @@ test.each(providers)(
 		// Counts alone miss a case change or one ID silently replacing another.
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
-				? "ed83beba96046223cd293bf66dd8cefa3d0c0e6c6ae39efb8975eae918033daf"
+				? "6e4b99d6c2e72862b022b3925645f500b84827dbbdb50584d0793b532be44a81"
 				: "33fd724ca6b90ecc7657b8c2cb895fe82cb63bcb92561fd903d5f84930a0bdb9",
 		);
 		const sources = [
@@ -213,7 +213,7 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	}
 	const expanded = expandKeys().filter((key) => key.provider === provider);
 	expect(expanded).toHaveLength(keys.size);
-	expect(keys.size).toBe(provider === "poyo" ? 333 : 336);
+	expect(keys.size).toBe(provider === "poyo" ? 354 : 336);
 });
 
 test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
@@ -291,9 +291,9 @@ test.each(providers)(
 				.sort(byKey),
 		);
 		expect(catalogCoverage(provider)).toEqual({
-			discoveredIds: provider === "poyo" ? 173 : 119,
+			discoveredIds: provider === "poyo" ? 177 : 119,
 			unresolvedIds: provider === "poyo" ? 5 : 21,
-			documentedOperations: provider === "poyo" ? 333 : 336,
+			documentedOperations: provider === "poyo" ? 354 : 336,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and

@@ -471,14 +471,24 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	const baseline = committedBaseline();
 	const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
 	const reviews = read("./sources/page-reviews.json");
-	const rest = baseline.pages.filter((page) => page.kind === "rest");
+	const retired = baseline.pages.filter((page) => page.note.startsWith("retired: "));
+	const rest = baseline.pages.filter((page) => page.kind === "rest" && !retired.includes(page));
 	const models = baseline.pages.filter((page) => page.kind === "poyo-model");
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
-	// Vidu Q4 page and Seedream 5.0 Pro's image page.
-	expect(models).toHaveLength(34);
+	// The docs page whose retirement notice makes Seedance 1.5 Pro's keys provider unsupported.
+	expect(retired.map(({ kind, url, sha256, note }) => ({ kind, url, sha256, note }))).toEqual([
+		{
+			kind: "rest",
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md",
+			sha256: "51a130b7497c18ca2bdfd19e1125262d15628b9a0541eba0600d756545cc079d",
+			note: "retired: seedance-1.5-pro",
+		},
+	]);
+	// G7: the 31 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
+	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
+	expect(models).toHaveLength(33);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",
@@ -614,6 +624,32 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "978610422b243dd37149d128509e4c609990924a3702a6de283c9858acdf9411",
 			note: "references: happy-horse reference_image_urls",
 		},
+		// 31c3c39: MAGI-2's and Nano Banana 3's one-output sentences, recorded with no output note.
+		{
+			url: "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
+			sha256: "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
+			note: `one output: ${[
+				"text-to-video",
+				"first-frame-to-video",
+				"first-and-last-frame-to-video",
+				"reference-to-video",
+			]
+				.map(
+					(operation) =>
+						`magi-2 ${operation} ${JSON.stringify("A finished task returns one MP4 file: H.264 video at 25 fps with an AAC stereo audio track when `generate_audio` is `true`.")}`,
+				)
+				.join(", ")}`,
+		},
+		{
+			url: `${image}/nano-banana-3.md`,
+			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+			note: `one output: ${["text-to-image", "reference-image-edit"]
+				.map(
+					(operation) =>
+						`nano-banana-3 ${operation} ${JSON.stringify('Each request returns one image with `file_url` and `file_type: "image"` once the task status reaches `finished`.')}`,
+				)
+				.join(", ")}`,
+		},
 	]);
 	// The ledger's ToAPIs model list and public catalog and the docs index, as Markdown, at the
 	// digests G10a read on 2026-12-04, then each descriptor's page at the digest it binds.
@@ -668,18 +704,19 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "c42a4c22e78140a7bb6710307d74e6685cd0a092b03f6d638768379f969b75ab",
+			sha256: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
 		},
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/docs/en.md",
 			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
-		// G11a admission review, read 2026-12-08: lines 98–99 list only the 2.5 and 2 Ext pages.
+		// G11a admission review, read 2026-12-08: lines 98–99 (100–101 from 2026-12-09) list only the
+		// 2.5 and 2 Ext pages.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "fefe660ef0b0ce7191b80b7ed9b5da885932f9d191dc38122e0b1f1a66c5c076",
+			sha256: "b7d344f4af8156fc58272a817309c872d2414cafb5cca0e771b43a91922b487a",
 		},
 		{
 			kind: "toapis-guide",

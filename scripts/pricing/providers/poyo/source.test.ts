@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import bundledFeed from "../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
+import { retiredPoyoVideoPages } from "../../../../src/lib/server/providers/poyo/retired-video.ts";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { canonicalJson as catalogJson } from "../../../../src/lib/shared/media-catalog/canonical.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
@@ -11,7 +12,7 @@ import derivedRatesFixture from "../../../../tests/fixtures/poyo-derived-rates.j
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cRateKeys } from "../../../../tests/fixtures/poyo-g7c-keys.ts";
 import pageReviews from "../../../media-catalog/sources/page-reviews.json";
-import pinned from "../../../media-catalog/sources/poyo-ec73207.json";
+import pinned from "../../../media-catalog/sources/poyo-31c3c39.json";
 import { canonicalJson } from "../../local-feed.ts";
 import { type DerivedOperation, derivedOperations, formRate } from "./catalog.ts";
 import { type PriceForm, priceFormFor, priceForms, rateKeyFor } from "./forms.ts";
@@ -572,6 +573,13 @@ function imageEntry(model_id: string, billing: Record<string, unknown>) {
 
 const derivedRates = (rates: Readonly<Record<string, unknown>>) =>
 	Object.fromEntries(Object.entries(rates).filter(([key]) => !shipped.includes(key)));
+/** IDs Poyo.ai retired: no row queues them, so the collector prices none of their keys. */
+const retiredModels = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
+/** Rates or digests without those of retired IDs. */
+const current = <T>(entries: Readonly<Record<string, T>>) =>
+	Object.fromEntries(
+		Object.entries(entries).filter(([key]) => !retiredModels.has(key.split(":")[0])),
+	);
 /** Text-to-image operations of some models: their rate keys are the bare model IDs. */
 const textOf = (models: readonly string[]): DerivedOperation[] =>
 	models.map((model) => ({ model, operation: "text-to-image" }));
@@ -642,11 +650,11 @@ const g8Rates: Record<string, unknown> = {
 				],
 				["veo3.1-fast", ["first-and-last-frame-to-video"]],
 				["veo3.1-quality", ["first-and-last-frame-to-video"]],
-				// T7 adds Seedance 2's first and last frame, and the Gemini and Seedance 1.5 Pro rows.
+				// T7 adds Seedance 2's first and last frame, and the Gemini rows. Seedance 1.5 Pro's left
+				// at its retirement (31c3c39).
 				["seedance-2", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["gemini-omni-1.1-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["gemini-omni-1.2-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
-				["seedance-1.5-pro", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["seedance-2-fast", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				// G8b T6: the declared and open-absent reference rows bill as their text-to-video does.
 				["happy-horse", ["reference-to-video"]],
@@ -920,18 +928,19 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 104 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 101 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
-		// text forms. Wan 3.0's two reference forms take their text siblings'.
-		expect(formOperations).toHaveLength(104);
-		expect(new Set(formKeys).size).toBe(104);
+		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
+		// three left at its retirement (31c3c39).
+		expect(formOperations).toHaveLength(101);
+		expect(new Set(formKeys).size).toBe(101);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
 		);
 		expect(Object.keys(g7cForms)).toHaveLength(15);
 		expect(derivedRates(feed.rates)).toEqual({
-			...derivedRates(fixtureRates),
+			...current(derivedRates(fixtureRates)),
 			...klingSetRate,
 			...klingTextRates,
 			...g7cForms,
@@ -969,22 +978,26 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 132 bundled rates and 129 digests stay byte-identical", async () => {
+	test("the 129 bundled rates and 126 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
 		// were added to the bundle at 30fb3ca when they queued; their billing there matches ec73207's.
 		// So were Seedream 5.0 Pro's text and edit rates, and Wan 3.0's two reference rates.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(132);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(129);
-		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(129);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(126);
+		// The bundle carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
 			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
 		}
-		for (const [key, rate] of Object.entries(published))
+		// The re-bundle at 31c3c39 dropped retired Seedance 1.5 Pro's three rates and digests.
+		const retiredKeys = Object.keys(published).filter((key) => !(key in current(published)));
+		expect(retiredKeys).toEqual([]);
+		expect(Object.keys(feed.rates).filter((key) => key.startsWith("seedance-1.5-pro"))).toEqual([]);
+		for (const [key, rate] of Object.entries(current(published)))
 			expect([key, canonicalJson(feed.rates[key])]).toEqual([key, canonicalJson(rate)]);
-		for (const [key, digest] of Object.entries(bundledBasis.digests))
+		for (const [key, digest] of Object.entries(current(bundledBasis.digests)))
 			expect([key, basis.digests[key]]).toEqual([key, digest]);
 	});
 
@@ -1089,9 +1102,9 @@ describe("reviewed price forms", () => {
 		],
 		[
 			"an extra tier",
-			"seedance-1.5-pro",
+			"seedance-1.0-pro",
 			(billing) => {
-				(table(billing, "price_table").false as Record<string, unknown>)["2k"] = { "4": 50 };
+				table(billing, "price_table")["2k"] = { "5": 50, "10": 100 };
 			},
 			"Its billing has a tier the reviewed form does not name.",
 		],

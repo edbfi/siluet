@@ -220,7 +220,7 @@ describe("Review, claim and replay", () => {
 		expect(review.blockers).toEqual([]);
 		expect(review.wording).toEqual(derivedVideoWording(rowOf("h3-max-turbo")));
 		expect(review.wording.samePath).toBe(
-			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-11-26 (ec73207). This model was not tested individually.",
+			"Same request path as verified H3 Max on Poyo.ai. Options from Poyo.ai's schema dated 2026-12-09 (31c3c39). This model was not tested individually.",
 		);
 		expect(review.wording.save).toContain("up to 15 seconds");
 		expect(review.preview).toEqual({
@@ -413,7 +413,7 @@ describe("D4 at the video Queue site (Check 5)", () => {
 	);
 
 	test("a catalog-only row binds the unreviewed-page note", async () => {
-		// LTX 2.5's evidence: closed by its catalog schema, with no API page reviewed.
+		// Closed by its catalog schema, with no API page reviewed (LTX 2.5's evidence before 31c3c39).
 		const ltx: FilteringEvidence = { d4: "closed-absent", closedBy: "catalog", catalogOnly: true };
 		const seen = calls();
 		const rows = withRow("gemini-omni-1.2-flash", (row) => ({ ...row, d4: ltx }));

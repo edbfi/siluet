@@ -39,7 +39,7 @@ import { parseDerivedRequest } from "./derived";
 import { createSubmissionQueue } from "./submission";
 
 type Row = (typeof perImageRows)[number];
-const epoch = Date.parse("2026-12-07T10:00:00Z");
+const epoch = Date.parse("2026-12-10T10:00:00Z");
 const owner = "fixture-owner";
 
 const request = (row: Row, n: unknown = 3) => ({

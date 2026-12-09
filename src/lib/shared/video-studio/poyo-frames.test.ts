@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
 import { fileByteLimit } from "../image-studio/file-edit";
 import { canonicalJson } from "../media-catalog/canonical";
 import { videoQueueRows } from "../media-catalog/video-queue";
@@ -33,7 +33,7 @@ test("the composer's framing note follows whether the row follows its starting f
 });
 
 // Each catalog quote a frame cap rests on, with the digest of the input schema it was read from
-// (scripts/media-catalog/sources/poyo-ec73207.json). H3 Max's 30 MB is its rendered docs page,
+// (scripts/media-catalog/sources/poyo-31c3c39.json). H3 Max's 30 MB is its rendered docs page,
 // read 2026-11-30 and not hash-bound.
 const capQuotes = [
 	[
@@ -65,12 +65,6 @@ const capQuotes = [
 		10,
 		"e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86",
 		"Maximum file size: 10MB.",
-	],
-	[
-		"seedance-1.5-pro",
-		10,
-		"35e396fc170a02b7264777f407fc26428e62e4fa8f0f872ba93da56651437218",
-		"Max size: 10.0MB",
 	],
 ] as const;
 
@@ -131,7 +125,7 @@ describe("local frame limits (G8c)", () => {
 			`${lead} Export a smaller image. Poyo.ai states no frame size for this model.`,
 		);
 		expect(frameLimitMessage(over, "seedance-2")).toContain("or use a public link");
-		for (const model of ["veo3.1-fast", "h3-max-turbo", "seedance-1.5-pro"])
+		for (const model of ["veo3.1-fast", "h3-max-turbo", "veo3.1-quality"])
 			expect(frameLimitMessage(over, model)).not.toContain("link");
 		// Under the owner's reversal, H3 Max queues no frame links: its cap stays, the link goes.
 		expect(frameLimitMessage(over, "h3-max", { links: false })).toBe(

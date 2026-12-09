@@ -220,12 +220,6 @@ export const frameRoleNotes: readonly FrameRoleNote[] = [
 		],
 		page: pixversePage,
 	},
-	...ordered(
-		"seedance-1.5-pro",
-		"35e396fc170a02b7264777f407fc26428e62e4fa8f0f872ba93da56651437218",
-		"1st image as the first frame",
-		"2nd image as the last frame",
-	),
 	...["seedance-2", "seedance-2-fast"].flatMap((model) =>
 		ordered(
 			model,

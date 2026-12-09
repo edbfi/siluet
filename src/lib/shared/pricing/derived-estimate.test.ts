@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import bundledFeed from "../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
-import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import pinned from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
 import pair from "../../../../tests/fixtures/poyo-basis-pair.json";
 import g7cFixture from "../../../../tests/fixtures/poyo-g7c.json";
 import { g7cPricingCases } from "../../../../tests/fixtures/poyo-g7c-keys";

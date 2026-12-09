@@ -25,6 +25,7 @@ import {
 	offerGap,
 	optionObligations,
 	renderInventory,
+	retiredPageFor,
 	summary,
 	type TagItem,
 	type TagKind,
@@ -83,7 +84,9 @@ test("every expanded key and option has exactly one state", () => {
 	}
 	const keys = result.items.filter((item) => item.option === undefined);
 	expect(keys).toHaveLength(expandKeys().length);
-	expect(keys).toHaveLength(669);
+	// 31c3c39 adds HappyWan and HappyWan Prime's seven keys each, MAGI-2's four and Nano Banana 3's
+	// three (669 before).
+	expect(keys).toHaveLength(690);
 });
 
 test("a route alias adds no key", () => {
@@ -161,9 +164,9 @@ test("the tag-blocking count matches the ledger", () => {
 		supportKeys.sort(),
 	);
 	// Provider-unsupported pairs have evidence, and every unknown item has its question.
-	// Ten: two Kling, four retired VIP, Seedream 5.0 Pro's sequential set and retired sora-2-vvip's
-	// three keys (G11a admission review).
-	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(10);
+	// Thirteen: two Kling, four retired VIP, Seedream 5.0 Pro's sequential set, retired sora-2-vvip's
+	// three keys (G11a admission review) and retired Seedance 1.5 Pro's three on Poyo.ai (31c3c39).
+	expect(result.items.filter((item) => item.state === "unsupported")).toHaveLength(13);
 	expect(result.blocking.E).toBe(0);
 	// The eight question-9 edits, and the four wan3.0-video keys held by an evidence question.
 	const references = "file and webpage references (accepted types, who fetches)";
@@ -176,7 +179,8 @@ test("the tag-blocking count matches the ledger", () => {
 			item.provider === "poyo" &&
 			frameOperations.includes(item.operation),
 	);
-	expect(heldFrames).toHaveLength(90);
+	// 96 from 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each, all held.
+	expect(heldFrames).toHaveLength(96);
 	expect(
 		heldFrames.filter((item) => item.state !== "unknown").map(({ model, state }) => [model, state]),
 	).toEqual(
@@ -192,8 +196,17 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-1.6/standard", "pending"],
 			["kling-4.0", "pending"],
 			["kling-4.0", "pending"],
+			// HappyWan's anyOf duration keeps its frame keys pending (R), with the frame hold (31c3c39
+			// review).
+			["happywan", "pending"],
+			["happywan", "pending"],
+			["happywan-prime", "pending"],
+			["happywan-prime", "pending"],
 			["kling-4.0-flash", "contract-covered"],
 			["pixverse-v6-max", "contract-covered"],
+			// Retired at 31c3c39.
+			["seedance-1.5-pro", "unsupported"],
+			["seedance-1.5-pro", "unsupported"],
 			["seedance-2.5-flash", "contract-covered"],
 			["seedance-2.5-flash", "contract-covered"],
 		]
@@ -202,7 +215,7 @@ test("the tag-blocking count matches the ledger", () => {
 				[
 					...["gemini-omni-1.1-flash", "gemini-omni-1.1-flash"],
 					...["gemini-omni-1.2-flash", "gemini-omni-1.2-flash"],
-					...["seedance-1.5-pro", "seedance-1.5-pro", "seedance-2"],
+					"seedance-2",
 					...["flux-3-max/image-to-video", "flux-3-max/image-to-video"],
 					"flux-3/first-last-frame-to-video",
 					"flux-3/image-to-video",
@@ -268,6 +281,9 @@ test("the tag-blocking count matches the ledger", () => {
 					: "reference-to-video",
 				11,
 			]),
+			// 31c3c39: MAGI-2's reference key has no documented frame size (question 11). HappyWan's
+			// documents its 2–45 s in an anyOf, which keeps its text and reference keys pending.
+			["magi-2", "reference-to-video", 11],
 		].sort(byJson),
 	);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
@@ -505,7 +521,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // S9: the Kling series offers 4K and 8K beyond 1:1, each on question 11.
 			8 + // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 			10 + // Wan 3.0's two reference keys hold 1080p at each of five ratios: no stated frame.
-			8, // Wan 3.0's two text keys: prompt limit, smart duration, seed bounds, negative prompt.
+			8 + // Wan 3.0's two text keys: prompt limit, smart duration, seed bounds, negative prompt.
+			32 - // 31c3c39: HappyWan ×2 (10 each), MAGI-2 (6) and LTX 2.5 Pro's question-8 disputes (9), less Seedance 1.5 Pro's three held cells.
+			20, // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -592,7 +610,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			9 - // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
 			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each.
 			4 + // Wan 3.0's two text keys queue (−2), each listing three adaptive cells (+6).
-			2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+			2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+			156 + // 31c3c39: HappyWan ×2 (56 each), MAGI-2 (22) and Nano Banana 3 (22).
+			20, // 31c3c39 review: HappyWan's eight held keys and twelve frame items, kept pending on its anyOf duration.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -654,7 +674,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each,
 			10 + // and hold 1080p at each of five ratios, whose reference-mode frame no source states.
 			18 + // Wan 3.0's two text keys queue (−2) and list ten uncovered options and cells each.
-			2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+			2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+			188, // 31c3c39: the 156 pending and 32 without a path above.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -959,12 +980,14 @@ test("disputed values are their own unknown obligations", () => {
 
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
-	expect(keys).toHaveLength(669);
+	expect(keys).toHaveLength(690);
 	// Vendor frame bounds move eleven text keys from the frame question to G7, and Wan 3.0's two
-	// reference keys to G8b.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(433);
-	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(154);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(82);
+	// reference keys to G8b. 31c3c39's 21 keys add three to the slices (Nano Banana 3's two G6 and
+	// MAGI-2's G7 text), seven to Phase 3 and eleven to questions. Its review moves HappyWan's eight
+	// held keys from their questions to their slices: a blocker keeps each pending.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(444);
+	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(161);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(85);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1059,7 +1082,10 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Model-page notes then queue two of the eight, and Seedream 5.0 Pro's text and edit.
 	// The G11a admission review moves sora-2-vvip's three keys to provider unsupported.
 	// It also covers the three text keys it admits, and the Wan 3.0 amendment both Wan text keys.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(332);
+	// 31c3c39 adds ten: Nano Banana 3's three, HappyWan's last frame, edit and extension on both IDs,
+	// and MAGI-2's text. Seedance 1.5 Pro's three were never pending. Its review adds HappyWan's
+	// eight held keys, which its anyOf duration keeps pending.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(350);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -1311,12 +1337,13 @@ test("a covered option states an offered undocumented 4K tier under question 11 
 });
 
 test("from T7 the projected text-to-video keys and their offered options are contract-covered", () => {
-	// Poyo.ai queues 30 rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
+	// Poyo.ai queues 29 rows, of which Wan 3.0 and Wan 2.5 are verified. The exact
 	// ToAPIs Mini text row is also verified after the seed and watermark slice. The G11a admission
 	// review adds three ToAPIs text rows, of which seedance-2-ext is the Ext wire's verified
 	// representative. The Wan 3.0 amendment adds two, of which wan3.0-video is verified.
+	// Seedance 1.5 Pro's row left at its retirement (31c3c39).
 	const contractText = contractOptions(rows).filter(({ key }) => key.operation === "text-to-video");
-	expect(contractText).toHaveLength(31);
+	expect(contractText).toHaveLength(30);
 	expect(
 		contractText.filter(({ key }) => key.provider === "toapis").map(({ key }) => key.model),
 	).toEqual(["seedance-2-5-flash", "seedance-2.5-ext", "wan3.0-video-prime"]);
@@ -2151,13 +2178,18 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// cells (pending +6), holds 1080p at 21:9, 16:9 and 9:16 (envelope +6), and leaves its prompt
 	// limit, smart duration, seed bounds and negative prompt without a path (+8).
 	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2).
+	// The 31c3c39 re-pin adds HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3 (pending +156,
+	// without a path +23), and LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and
+	// resolution (without a path +9). Retired Seedance 1.5 Pro's three held cells leave (without a
+	// path −3); its keys are provider unsupported with evidence. Its review keeps HappyWan's eight
+	// held keys and their twelve frame items pending, on its anyOf duration (20).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1248,
+		pending: 1424,
 		envelope: 52,
-		withoutPath: 645,
-		total: 1945,
+		withoutPath: 657,
+		total: 2133,
 	});
-	// Of 669 keys, 227 can queue, ten are provider-unsupported and 44 are listed gaps.
+	// Of 690 keys, 224 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2184,8 +2216,11 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// The Wan 3.0 amendment admits both Wan text keys. Each moves from A to one C (smart duration and
 	// adaptive at 480p and 720p) and one D (its held 1080p cells), and wan3.0-video's negative prompt
 	// is the family's first free text (B +1): 526 → 529, net +3.
-	expect(result.tagBlocking).toBe(529);
-	expect(result.blocking).toEqual({ A: 386, B: 14, "B-local": 6, C: 59, D: 64, E: 0 });
+	// The 31c3c39 re-pin adds 21 Blocking keys for HappyWan, HappyWan Prime, MAGI-2 and Nano
+	// Banana 3 (A +21), and Seedance 1.5 Pro's three queued keys, under D for their held 1080p 21:9
+	// cells, become provider unsupported (D −3): 529 → 547, net +18.
+	expect(result.tagBlocking).toBe(547);
+	expect(result.blocking).toEqual({ A: 407, B: 14, "B-local": 6, C: 59, D: 61, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2251,13 +2286,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// admits three text keys (pending −2, envelope +2, without a path +5).
 	// S9's Kling series leaves four pending items and puts two on question 11. The Wan 3.0
 	// amendment admits two text keys (pending +4, envelope +6, without a path +8). Kling Image
-	// 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2).
+	// 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2). The 31c3c39 re-pin
+	// (pending +176, without a path +12) follows the test above.
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 52,
-		pending: 1252,
-		withoutPath: 645,
-		total: 1949,
+		pending: 1428,
+		withoutPath: 657,
+		total: 2137,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -2427,7 +2463,8 @@ describe("G14's obligations on text-to-video (G7 T11; G14 §8 tests 2, 3 and 7, 
 		expect(cells("h3-max", every(["4:3", "3:4"], ["1080p"]))).toEqual(["W", "W"]);
 		expect(cells("happy-horse-1.1", every(["21:9", "9:21"], ["1080p"]))).toEqual(["W", "W"]);
 		expect(cells("pixverse-v6-max", [["21:9", "1080p"]])).toEqual(["W"]);
-		expect(cells("seedance-1.5-pro", [["21:9", "1080p"]])).toEqual(["W"]);
+		// seedance-1.5-pro's line left with its keys, provider unsupported since its retirement (31c3c39).
+		expect(cells("seedance-1.5-pro", [["21:9", "1080p"]])).toEqual(["none"]);
 		// Line 21: auto and adaptive without a text-16:9 note; text auto read as 16:9 is offered.
 		expect(cells("seedance-2", every(["auto"], ["480p", "720p", "1080p"]))).toEqual([
 			"W",
@@ -3174,8 +3211,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// evidence, two of which model-page notes then queue, with Seedream 5.0 Pro's text and edit,
 	// and Wan 3.0's two reference keys.
 	// The Wan 3.0 amendment verifies wan3.0-video's text key and covers Prime's.
+	// The 31c3c39 re-pin adds 21 keys (18 pending, three unknown), and retired Seedance 1.5 Pro's
+	// three contract-covered keys are provider unsupported.
 	expect(report).toContain(
-		"Keys: verified 30, contract-covered 199, pending 332, unsupported 10, unknown 98.",
+		"Keys: verified 30, contract-covered 196, pending 350, unsupported 13, unknown 101.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3195,10 +3234,14 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// wan3.0-video, five contract-covered on Prime, twelve pending cells (three adaptive and three
 	// held 1080p each) and eight unknown (prompt limit, smart duration, seed bounds, negative prompt).
 	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: two more pending items.
+	// The 31c3c39 re-pin adds 170 option items: HappyWan and Prime 59 each, all pending while their
+	// keys are, MAGI-2 24 (21 and three), Nano Banana 3 19 pending, and LTX 2.5 Pro's nine
+	// question-8 disputes. Retired Seedance 1.5 Pro's 18 contract-covered options and three held
+	// cells leave (−21): 2470 → 2619.
 	expect(report).toContain(
-		"2470 (Poyo.ai 1870, ToAPIs 600); verified 121, contract-covered 838, pending 964, unsupported 0, unknown 547.",
+		"2619 (Poyo.ai 2019, ToAPIs 600); verified 121, contract-covered 820, pending 1122, unsupported 0, unknown 556.",
 	);
-	expect(result.tagBlocking).toBe(529);
+	expect(result.tagBlocking).toBe(547);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3398,8 +3441,9 @@ describe("G11a admission review", () => {
 		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
 		);
-		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3.
-		expect(result.tagBlocking).toBe(529);
+		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3; the 31c3c39
+		// re-pin +18 (coverage's measured-figure test).
+		expect(result.tagBlocking).toBe(547);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {
@@ -3495,4 +3539,19 @@ describe("G11a admission review", () => {
 		for (const model of ["seedance-2-ext", "seedance-2.5-ext"])
 			expect(Object.keys(offered(model) ?? {})).not.toContain("return_last_frame");
 	});
+});
+
+test("a key reads its own provider's retired pages, and a third provider reads none", () => {
+	const page = (model: string) => ({ models: [model] }) as unknown as ToapisPage;
+	const pages = {
+		toapis: new Map([["shared-id", page("shared-id")]]),
+		poyo: new Map([["shared-id", page("shared-id")]]),
+	};
+	expect(retiredPageFor({ provider: "toapis", model: "shared-id" }, pages)).toBe(
+		pages.toapis.get("shared-id"),
+	);
+	expect(retiredPageFor({ provider: "poyo", model: "shared-id" }, pages)).toBe(
+		pages.poyo.get("shared-id"),
+	);
+	expect(retiredPageFor({ provider: "runway", model: "shared-id" }, pages)).toBeUndefined();
 });

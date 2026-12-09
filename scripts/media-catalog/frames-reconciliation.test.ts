@@ -1,5 +1,5 @@
-// G8 T8: every Poyo.ai frame key by name. 36 queue (H3 Max's two verified, 34 contract-covered)
-// and 54 stay Review-only, each with the reason the plan gives it; the inventory regenerated at
+// G8 T8: every Poyo.ai frame key by name. 34 queue (H3 Max's two verified, 32 contract-covered)
+// and 60 stay Review-only, each with the reason the plan gives it; the inventory regenerated at
 // 1,831, and G8b's reconciliation holds the figure since.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -41,7 +41,6 @@ const queueing = [
 	...both("ltx-2.5-fast"),
 	...both("ltx-2.5-pro"),
 	`pixverse-v6-max ${ff}`,
-	...both("seedance-1.5-pro"),
 	...both("seedance-2"),
 	...both("seedance-2-fast"),
 	...both("seedance-2-mini"),
@@ -53,7 +52,7 @@ const queueing = [
 	...both("wan3.0-prime-image-to-video"),
 ];
 
-/** The 54 Review-only keys by the reason the plan gives each. */
+/** The 60 Review-only keys by the reason the plan gives each. */
 const reviewOnly = {
 	// Poyo.ai's example output is WebM (question 11).
 	webm: [
@@ -97,7 +96,12 @@ const reviewOnly = {
 		...both("kling-o3/4K"),
 		...both("kling-o3/pro"),
 		...both("kling-o3/standard"),
+		// Added at 31c3c39.
+		...both("magi-2"),
 	],
+	// Frame-held too, but its output_format container, a class no video representative qualifies,
+	// and its 2–45 s in an anyOf keep it pending (31c3c39 review).
+	unread: [...both("happywan"), ...both("happywan-prime")],
 	// Poyo.ai documents no maximum duration for Save.
 	noSave: [...both("hailuo-02-pro"), `wan2.2-image-to-video-fast ${ff}`],
 	// Its `cfg_scale` is a number, a class no representative qualifies (question 3).
@@ -108,18 +112,21 @@ const split = (key: string) => {
 	return [model, operation as typeof ff | typeof flf] as const;
 };
 
+/** Seedance 1.5 Pro's frame keys, provider unsupported since its retirement (31c3c39). */
+const retired = both("seedance-1.5-pro");
+
 describe("every Poyo.ai frame key by name", () => {
-	test("90 frame keys: 36 queue and 54 stay Review-only", () => {
+	test("96 frame keys: 34 queue, 60 stay Review-only and 2 are retired", () => {
 		const frameKeys = rows.flatMap((candidate) =>
 			candidate.operations
 				.filter(isFrameOperation)
 				.map((operation) => `${candidate.model} ${operation}`),
 		);
-		expect(frameKeys).toHaveLength(90);
+		expect(frameKeys).toHaveLength(96);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(34);
-		expect(held).toHaveLength(54);
-		expect([...queueing, ...both("h3-max"), ...held].sort()).toEqual(frameKeys.sort());
+		expect(queueing).toHaveLength(32);
+		expect(held).toHaveLength(60);
+		expect([...queueing, ...both("h3-max"), ...held, ...retired].sort()).toEqual(frameKeys.sort());
 		expect(
 			Object.fromEntries(Object.entries(reviewOnly).map(([name, keys]) => [name, keys.length])),
 		).toEqual({
@@ -128,19 +135,28 @@ describe("every Poyo.ai frame key by name", () => {
 			schema: 2,
 			noTier: 8,
 			autoNotQuoted: 2,
-			noFrame: 27,
+			noFrame: 29,
 			noSave: 3,
+			unread: 4,
 			number: 3,
 		});
 	});
 
-	test("the 36 that queue: H3 Max verified, the rest contract-covered", () => {
+	test("the 34 that queue: H3 Max verified, the rest contract-covered", () => {
 		for (const key of both("h3-max")) expect(keyItem(...split(key))?.state).toBe("verified");
 		for (const key of queueing)
 			expect([key, keyItem(...split(key))?.state]).toEqual([key, "contract-covered"]);
 	});
 
-	test("the 54 Review-only keys, each with its reason", () => {
+	test("Seedance 1.5 Pro's two frame keys are provider unsupported, with the retirement line", () => {
+		for (const key of retired)
+			expect(keyItem(...split(key))).toMatchObject({
+				state: "unsupported",
+				reason: "Poyo.ai retired seedance-1.5-pro, and its catalog no longer lists it",
+			});
+	});
+
+	test("the 60 Review-only keys, each with its reason", () => {
 		const frame = (key: string) => holds(row(split(key)[0]), split(key)[1]);
 		for (const key of reviewOnly.webm) {
 			expect(frame(key).output).toBe(
@@ -196,6 +212,15 @@ describe("every Poyo.ai frame key by name", () => {
 			expect(frame(key).save).toBe(holdSentences.save);
 			// Their frame size is undocumented too, and that hold names the key's state.
 			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", question: 11 });
+		}
+		for (const key of reviewOnly.unread) {
+			const [model, operation] = split(key);
+			expect(frame(key)).toEqual({ frame: holdSentences.frame, save: holdSentences.duration });
+			expect(countingBlockers(row(model), operation)).toEqual([
+				"duration uses anyOf",
+				"class not yet qualified: output_format",
+			]);
+			expect(keyItem(model, operation)?.state).toBe("pending");
 		}
 		for (const key of reviewOnly.number) {
 			const [model, operation] = split(key);

@@ -50,8 +50,8 @@ import {
 import { sha256 } from "./project";
 import { queueProjection } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-ec73207.json";
-import openapiSource from "./sources/poyo-openapi-2026-11-26.json";
+import catalogSource from "./sources/poyo-31c3c39.json";
+import openapiSource from "./sources/poyo-openapi-2026-12-09.json";
 import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");
@@ -510,7 +510,7 @@ test("each documented Poyo.ai ID has one row whose D4 state is the ledger's", ()
 			);
 });
 
-test("the migrated ledger matches the inventory query: 48 closed-absent, 31 declared, 89 open-absent", () => {
+test("the migrated ledger matches the inventory query: 52 closed-absent, 31 declared, 88 open-absent, 1 unknown", () => {
 	// jq '[.providers.poyo.rows[] | select(.contract == "documented") | . as $r | .ids[]
 	//   | "\($r.d4 // "-")/\($r.catalogD4 // "-")"] | group_by(.) | map({(.[0]): length}) | add'
 	const groups: Record<string, number> = {};
@@ -519,7 +519,13 @@ test("the migrated ledger matches the inventory query: 48 closed-absent, 31 decl
 			const key = `${row.d4 ?? "-"}/${("catalogD4" in row && row.catalogD4) || "-"}`;
 			groups[key] = (groups[key] ?? 0) + 1;
 		}
-	expect(groups).toEqual({ "closed-absent/-": 48, "declared/-": 31, "open-absent/-": 89 });
+	// 31c3c39 adds four closed-absent IDs, and retired Seedance 1.5 Pro has no schema to read.
+	expect(groups).toEqual({
+		"closed-absent/-": 52,
+		"declared/-": 31,
+		"open-absent/-": 88,
+		"unknown/-": 1,
+	});
 	for (const provider of ["poyo", "toapis"] as const)
 		for (const row of ledger.providers[provider].rows) {
 			const fields = row as { d4?: string; catalogD4?: string };
@@ -550,24 +556,26 @@ test("the Gemini Omni Flash rows close in the catalog and stay open in the API s
 	}
 });
 
-test("the eight IDs added at ec73207 without an OpenAPI spec take the catalog's state alone", () => {
-	const catalogOnly = rows.filter((row) => row.d4.catalogOnly).map((row) => row.model);
-	expect(catalogOnly).toEqual([
-		"ltx-2.5-fast",
-		"ltx-2.5-pro",
-		"recraft-v4.1",
-		"recraft-v4.1-flash",
-		"recraft-v4.1-pro",
-		"recraft-v4.1-pro-vector",
-		"recraft-v4.1-vector",
-		"sync-lipsync-3",
-	]);
-	for (const model of catalogOnly)
-		expect(rows.find((row) => row.model === model)).toMatchObject({
-			d4: { d4: "closed-absent", closedBy: "catalog", catalogOnly: true },
-			rest: null,
-			spec: null,
-		});
+test("the eight IDs added at ec73207 without an OpenAPI spec close in both schemas once 31c3c39 adds their specs", () => {
+	expect(rows.filter((row) => row.d4.catalogOnly).map((row) => row.model)).toEqual([]);
+	for (const [model, spec] of [
+		["ltx-2.5-fast", "/api-manual/video-series/ltx-2-5.json"],
+		["ltx-2.5-pro", "/api-manual/video-series/ltx-2-5.json"],
+		["recraft-v4.1", "/api-manual/image-series/recraft-v4-1.json"],
+		["recraft-v4.1-flash", "/api-manual/image-series/recraft-v4-1.json"],
+		["recraft-v4.1-pro", "/api-manual/image-series/recraft-v4-1.json"],
+		["recraft-v4.1-pro-vector", "/api-manual/image-series/recraft-v4-1.json"],
+		["recraft-v4.1-vector", "/api-manual/image-series/recraft-v4-1.json"],
+		["sync-lipsync-3", "/api-manual/video-series/sync-lipsync-3.json"],
+	]) {
+		const row = rows.find((derived) => derived.model === model);
+		expect([model, row?.d4, row?.spec]).toEqual([
+			model,
+			{ d4: "closed-absent", closedBy: "both" },
+			spec,
+		]);
+		expect(row?.rest).toMatch(/^[0-9a-f]{64}$/);
+	}
 	// Recraft's colour palette is a creator option, not a media input: an array of RGB objects
 	// is a nested object outside the validator, so it has no covered path yet.
 	const recraft = rows.find((row) => row.model === "recraft-v4.1");
@@ -1354,9 +1362,11 @@ test("closed-absent image rows carry their own one-output evidence per operation
 	for (const model of ["mai-image-2.6", "mai-image-2.6-flash"])
 		expect(row(model)?.expected).toEqual({ "text-to-image": "png", [edit]: "png" });
 	expect(row("mai-image-2.7")?.expected).toBeUndefined();
-	// Recraft's catalog billing statement, bound by its price basis.
-	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"])
+	// Recraft's spec: one raster image, and the three raster models return WebP.
+	for (const model of ["recraft-v4.1", "recraft-v4.1-flash", "recraft-v4.1-pro"]) {
 		expect(row(model)?.counts).toEqual({ "text-to-image": null });
+		expect(row(model)?.expected).toEqual({ "text-to-image": "webp" });
+	}
 	// Nano Banana 2.1's page was read and is silent on the count of both modes.
 	const silent = "no evidence of one output (page reviewed, silent)";
 	expect(row("nano-banana-2.1")?.outputPending).toEqual({
@@ -1510,13 +1520,15 @@ describe("listed sizes and the Gallery envelope", () => {
 		]);
 	});
 	test("image rows offer their 4K tiers within G13's 20 MP, and only kling-4.0-image offers 8K (G13b)", () => {
+		// Nano Banana 3 (31c3c39) lists 8K too, on a row that cannot queue yet.
+		const eightKRows = ["kling-4.0-image", "nano-banana-3"];
 		for (const candidate of rows.filter((item) => item.media === "image"))
 			for (const item of candidate.options)
 				for (const operation of candidate.operations)
 					expect(
 						(offeredDomain(candidate, item, operation).values ?? []).includes("8K"),
 						`${candidate.model} ${operation} ${item.field}`,
-					).toBe(candidate.model === "kling-4.0-image" && item.field === "resolution");
+					).toBe(eightKRows.includes(candidate.model) && item.field === "resolution");
 		// Of the queued keys, only Kling's text-to-image, edit and series offer it (S9).
 		const eightK = (
 			queueRows as unknown as {
@@ -1858,7 +1870,7 @@ describe("references on edit rows", () => {
 			order: caveat,
 		});
 	});
-	test("the eleven rows documented above 10 offer it; the nine outside G6b's slice stay out of the queue", () => {
+	test("the twelve rows documented above 10 offer it; the ten outside G6b's slice stay out of the queue", () => {
 		// Edit rows only: a video reference row offers at most 10 and counts the rest as its tail (G8b).
 		const above = rows
 			.filter(
@@ -1877,6 +1889,8 @@ describe("references on edit rows", () => {
 			["nano-banana-2-lite-edit", 14],
 			["nano-banana-2-new-edit", 14],
 			["nano-banana-2-official-edit", 14],
+			// 31c3c39: its schema's maxItems states the 14.
+			["nano-banana-3", 14],
 			["nano-banana-pro-edit", 14],
 		]);
 		const queued = queueProjection(rows).rows.filter(({ key }) =>
@@ -2021,7 +2035,7 @@ describe("Ideogram's second-role references (G6b)", () => {
 
 const catalogSchemaOf = (model: string) =>
 	(
-		JSON.parse(readFileSync(new URL("./sources/poyo-ec73207.json", import.meta.url), "utf8")) as {
+		JSON.parse(readFileSync(new URL("./sources/poyo-31c3c39.json", import.meta.url), "utf8")) as {
 			entries: { model_id: string; input_schema: Schema }[];
 		}
 	).entries.find((entry) => entry.model_id === model)?.input_schema as Schema;

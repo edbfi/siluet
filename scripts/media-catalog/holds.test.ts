@@ -26,7 +26,7 @@ import {
 import { countingBlockers, frameCells, holdSentences, holds, saveSeconds } from "./holds";
 import { reviewOnlyReason } from "./picker";
 import { queueRow } from "./queue";
-import catalogSource from "./sources/poyo-ec73207.json";
+import catalogSource from "./sources/poyo-31c3c39.json";
 
 const rows = deriveRows();
 const row = (model: string) => {

@@ -1,4 +1,5 @@
-import { expectedImageType } from "../media-catalog/formats";
+import { expectedImageType, statedImageType } from "../media-catalog/formats";
+import type { StatedType } from "../media-catalog/queue-row";
 import type { PricingProvider } from "../pricing/feeds";
 import type { ReviewPricingInput } from "./review-price";
 import type { SeedreamOperation } from "./seedream";
@@ -16,6 +17,8 @@ type ReviewInput = Readonly<{
 	references: readonly ReviewReference[];
 	/** The output format the request sends verbatim, when the model has the option. */
 	outputFormat?: string;
+	/** The type the provider documents for a row without a format option. */
+	stated?: StatedType;
 }>;
 
 // A background removal may omit its prompt.
@@ -107,7 +110,7 @@ function redactLink(token: string): string {
 
 /** Build the presentation from the validated wire request before it receives any credentials. */
 export function createImageReview(
-	{ provider, operation, references, outputFormat }: ReviewInput,
+	{ provider, operation, references, outputFormat, stated }: ReviewInput,
 	request: WireRequest,
 ) {
 	const { model } = request.body;
@@ -157,6 +160,8 @@ export function createImageReview(
 		outgoing: { method: request.method, url: request.url, body },
 		/** The type Gallery expects to verify, or null when the provider chooses it. */
 		expected: expectedImageType(outputFormat, { provider, model }),
+		/** The type the provider documents where the request sends no format, or null. */
+		stated: outputFormat === undefined && stated ? statedImageType(stated) : null,
 	};
 }
 

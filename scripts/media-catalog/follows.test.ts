@@ -9,7 +9,7 @@ import { inputFollowing } from "../../src/lib/shared/video-studio/frames";
 import { deriveRows } from "./derive";
 import { imageContractsPath, queueProjection } from "./queue";
 import { type BuiltQueueRow, shippedRow } from "./queue-build";
-import catalog from "./sources/poyo-ec73207.json";
+import catalog from "./sources/poyo-31c3c39.json";
 
 type Field = { wire: string; values?: unknown[]; optional?: true; follows?: string };
 type Row = {

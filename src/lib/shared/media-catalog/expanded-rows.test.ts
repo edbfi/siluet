@@ -62,7 +62,8 @@ test("the video composer's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...videoQueueRows]);
-	expect(rows).toHaveLength(78);
+	// 75 since Seedance 1.5 Pro's three rows left at its retirement (31c3c39).
+	expect(rows).toHaveLength(75);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
@@ -115,7 +116,8 @@ test("the picker's four groups never write to a row", () => {
 		...frozenRows<ReviewOnlyRow>("./toapis-picker.json"),
 	];
 	expect(rows).toStrictEqual([...pickerRows]);
-	expect(rows).toHaveLength(166 + 38);
+	// 170 Poyo.ai rows since 31c3c39 added HappyWan, HappyWan Prime, MAGI-2 and Nano Banana 3.
+	expect(rows).toHaveLength(170 + 38);
 	expect(pickerGroups(rows)).toStrictEqual({
 		queueImageRows,
 		reviewOnlyImageRows,

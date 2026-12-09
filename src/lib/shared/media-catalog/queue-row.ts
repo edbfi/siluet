@@ -326,7 +326,7 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	/** The output formats Gallery saves that the row offers, or null when it has no option. */
 	readonly formats: readonly string[] | null;
 	/** The type the provider states its one output is, on a row without a format option. */
-	readonly expected?: "png";
+	readonly expected?: StatedType;
 	/**
 	 * The pricing feed's key for this row: the bare model for text-to-image and text-to-video,
 	 * `<model>:<operation>` for every other operation (spec, "Pricing"). Older projections carry
@@ -368,14 +368,17 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	readonly contract: string;
 };
 
+/** A Gallery type a provider documents as a mode's one output where it offers no format. */
+export type StatedType = "png" | "webp";
+
 /**
  * A derived row as Siluet reads it: without the output fields the deriver records and the contract
- * digest covers but no reader uses (`formats`, `gallery`, `expected`). The image projection leaves
- * them out.
+ * digest covers but no reader uses (`formats`, `gallery`). The image projection leaves them out.
+ * Review reads `expected`.
  */
 export type ReadQueueRow<Op extends QueueOperation = QueueOperation> = Omit<
 	QueueRow<Op>,
-	"formats" | "gallery" | "expected"
+	"formats" | "gallery"
 >;
 
 /**

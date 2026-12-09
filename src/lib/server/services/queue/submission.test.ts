@@ -128,7 +128,7 @@ test("a claimed Poyo.ai image job stores its recoverable contract; a ToAPIs job 
 			route: "POST /api/generate/submit",
 			operation: "text-to-image",
 		},
-		revision: "ec7320720913a55f955e1bf6a651e9c38bd356c5",
+		revision: "31c3c39f90dbe5c9582efff0b1a8d0c068384140",
 		rowDigest: null,
 		adapter: "poyo-image-v1",
 		statusRoute: "GET /api/generate/status/{task_id}",

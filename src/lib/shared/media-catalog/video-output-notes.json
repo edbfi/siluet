@@ -649,39 +649,6 @@
 		}
 	},
 	{
-		"model": "seedance-1.5-pro",
-		"operation": "text-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/seedance-1-5-pro/examples/crying-man-fal-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698"
-		}
-	},
-	{
-		"model": "seedance-1.5-pro",
-		"operation": "first-frame-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/seedance-1-5-pro/examples/crying-man-fal-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698"
-		}
-	},
-	{
-		"model": "seedance-1.5-pro",
-		"operation": "first-and-last-frame-to-video",
-		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/seedance-1-5-pro/examples/crying-man-fal-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
-		"shape": "Completed media is in `data.files`.",
-		"source": {
-			"kind": "page",
-			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698"
-		}
-	},
-	{
 		"model": "seedance-2",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://cdn.doculator.org/seedance-2/seedance-2-douro-example.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",

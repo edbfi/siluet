@@ -25,6 +25,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import ledger from "../../docs/media-catalog.v1.json";
+import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
 	assertKlingInventoryPins,
 	type KlingModel,
@@ -532,11 +533,20 @@ export function committedBaseline(): Baseline {
 			}),
 		),
 	];
+	// Each Poyo.ai docs page whose retirement notice records its IDs' keys as provider unsupported.
+	const retired = retiredPoyoVideoPages.map(
+		(page): WatchedPage => ({
+			kind: "rest",
+			url: `${page.url}.md`,
+			sha256: page.markdownSha256,
+			note: `retired: ${page.models.join(", ")}`,
+		}),
+	);
 	return {
 		record: sourceRecord,
 		catalog: read(sourceRecord.catalog.file),
 		openapi: read(sourceRecord.openapi.file),
-		pages: [...rest, ...toapis, ...inventoryPages(toapis), ...frameSourcePages()],
+		pages: [...rest, ...retired, ...toapis, ...inventoryPages(toapis), ...frameSourcePages()],
 	};
 }
 
