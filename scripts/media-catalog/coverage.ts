@@ -1117,6 +1117,19 @@ function outputCountOnly(row: DerivedRow, operation: string) {
 	return typeof made !== "string" || made.startsWith(unqualifiedClass(""));
 }
 
+/**
+ * The page that decides a key's verdict: a ToAPIs key reads its pages and retired pages, a Poyo.ai
+ * key its retired docs pages, and any other provider none.
+ */
+export function retiredPageFor(
+	key: { readonly provider: string; readonly model: string },
+	pages: Readonly<Record<Provider, ReadonlyMap<string, ToapisPage>>>,
+) {
+	return Object.hasOwn(pages, key.provider)
+		? pages[key.provider as Provider].get(key.model)
+		: undefined;
+}
+
 export function coverage({
 	rows = deriveRows(),
 	offered = verifiedOptions(rows),
@@ -1173,7 +1186,7 @@ export function coverage({
 		// A verified ToAPIs key whose count note is stale is Review-only until a review rebinds it.
 		const key = row?.countHeld ? { ...expanded, verified: false } : expanded;
 		const slice = assignment(key, row?.d4.d4);
-		const page = (key.provider === "toapis" ? pageOf : poyoPageOf).get(key.model);
+		const page = retiredPageFor(key, { toapis: pageOf, poyo: poyoPageOf });
 		const verdict =
 			klingVerdictItem(key, slice, klingEvidence) ??
 			(page && !key.verified && verdictItem(key, slice, page));

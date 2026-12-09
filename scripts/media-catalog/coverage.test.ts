@@ -25,6 +25,7 @@ import {
 	offerGap,
 	optionObligations,
 	renderInventory,
+	retiredPageFor,
 	summary,
 	type TagItem,
 	type TagKind,
@@ -3538,4 +3539,19 @@ describe("G11a admission review", () => {
 		for (const model of ["seedance-2-ext", "seedance-2.5-ext"])
 			expect(Object.keys(offered(model) ?? {})).not.toContain("return_last_frame");
 	});
+});
+
+test("a key reads its own provider's retired pages, and a third provider reads none", () => {
+	const page = (model: string) => ({ models: [model] }) as unknown as ToapisPage;
+	const pages = {
+		toapis: new Map([["shared-id", page("shared-id")]]),
+		poyo: new Map([["shared-id", page("shared-id")]]),
+	};
+	expect(retiredPageFor({ provider: "toapis", model: "shared-id" }, pages)).toBe(
+		pages.toapis.get("shared-id"),
+	);
+	expect(retiredPageFor({ provider: "poyo", model: "shared-id" }, pages)).toBe(
+		pages.poyo.get("shared-id"),
+	);
+	expect(retiredPageFor({ provider: "runway", model: "shared-id" }, pages)).toBeUndefined();
 });
