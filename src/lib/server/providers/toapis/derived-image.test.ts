@@ -119,3 +119,26 @@ test("all 64 ToAPIs image rows accept their start, reject unknown options and qu
 		expect(queued).toContain(row.key.model);
 	}
 });
+
+test("Kling Image 4.0 still sends n: 1 after its page opened n to 1–9 (reviewed 2026-12-09)", async () => {
+	const { toapisAdmittedPages } = await import("../../../shared/media-catalog/toapis/descriptors");
+	const page = toapisAdmittedPages.find((page) => page.models.includes("kling-image-4.0"));
+	// Line 65: "Accepts an integer from `1` to `9` (default `1`). Omit this field to generate 1 image".
+	expect(page?.fields.find((field) => field.wire === "n")).toMatchObject({ min: 1, max: 9 });
+	expect(page?.count).toBe(1);
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const key = {
+			provider: "toapis",
+			route: "POST /v1/images/generations",
+			model: "kling-image-4.0",
+			operation,
+		} as const;
+		const row = toapisQueueRowFor(key);
+		if (!row) throw new Error(operation);
+		const { body } = buildToapisDerivedTemplate(row, createDerivedDraft(row, "Ceramic mugs"));
+		expect(body).toHaveProperty("n", 1);
+		expect(toapisSchemas(key)?.top.catalog.schema).toMatchObject({
+			properties: { n: { type: "integer", enum: [1] } },
+		});
+	}
+});

@@ -140,7 +140,7 @@ export type ToapisImageRequest = Readonly<{
 
 type Unknown = Extract<PriceEstimate, { status: "unknown" }>["reason"];
 
-// Kling 4.0 ("The rate depends on the account's pricing region and the resolution tier",
+// Kling 4.0 ("The unit price depends on the account's pricing region and the `resolution` tier",
 // https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation) and Qwen 3.0
 // ("rates vary by model ..., pricing region, and resolution tier",
 // https://docs.toapis.com/docs/en/api-reference/images/qwen-image-3.0/generation).

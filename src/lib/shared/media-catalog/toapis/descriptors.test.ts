@@ -183,8 +183,6 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
-const heldAtG10a = ["kling-image-4.0"].map((slug) => `${base}${slug}/generation`);
-
 test("the 22 admitted pages type 32 IDs, each naming or linking the route and stating one output", () => {
 	expect(toapisAdmittedPages).toHaveLength(22);
 	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(32);
@@ -194,14 +192,11 @@ test("the 22 admitted pages type 32 IDs, each naming or linking the route and st
 		expect(Object.keys(page.verdicts ?? {})).toEqual(
 			page.models.includes("doubao-seedream-5-0-pro") ? ["sequential-image-set"] : [],
 		);
-		// Re-pinned after the 2026-12-09 host change, except the pages that also changed in substance,
-		// which keep their G10a pin until a review re-reads them.
-		expect(page.accessed).toBe(heldAtG10a.includes(page.url) ? "2026-12-04" : "2026-12-09");
+		// Every page was re-read and re-pinned on 2026-12-09, after ToAPIs' host change.
+		expect(page.accessed).toBe("2026-12-09");
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
-		// api.toapis.com since 2026-12-09; a page held at its G10a pin still names toapis.com.
-		expect(page.origin.quote).toMatch(
-			/POST https:\/\/(api\.)?toapis\.com\/v1\/images\/generations$/,
-		);
+		// api.toapis.com since 2026-12-09.
+		expect(page.origin.quote).toContain("POST https://api.toapis.com/v1/images/generations");
 		// Every quote names its line, and each field is quoted.
 		const quotes = [
 			page.origin,

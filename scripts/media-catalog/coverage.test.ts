@@ -591,7 +591,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 - // S9: the Kling series offers its count tail, resolution, size and references.
 			9 - // Seedream 5.0 Pro's model page queues its text and edit keys and seven options.
 			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each.
-			4, // Wan 3.0's two text keys queue (−2), each listing three adaptive cells (+6).
+			4 + // Wan 3.0's two text keys queue (−2), each listing three adaptive cells (+6).
+			2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -652,7 +653,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 			10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio: five options each,
 			10 + // and hold 1080p at each of five ratios, whose reference-mode frame no source states.
-			18, // Wan 3.0's two text keys queue (−2) and list ten uncovered options and cells each.
+			18 + // Wan 3.0's two text keys queue (−2) and list ten uncovered options and cells each.
+			2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2148,11 +2150,12 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// The Wan 3.0 amendment covers both Wan text keys (pending −2). Each lists its three adaptive
 	// cells (pending +6), holds 1080p at 21:9, 16:9 and 9:16 (envelope +6), and leaves its prompt
 	// limit, smart duration, seed bounds and negative prompt without a path (+8).
+	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1246,
+		pending: 1248,
 		envelope: 52,
 		withoutPath: 645,
-		total: 1943,
+		total: 1945,
 	});
 	// Of 669 keys, 227 can queue, ten are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2247,13 +2250,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// sora-2-vvip's three keys (pending −3) and
 	// admits three text keys (pending −2, envelope +2, without a path +5).
 	// S9's Kling series leaves four pending items and puts two on question 11. The Wan 3.0
-	// amendment admits two text keys (pending +4, envelope +6, without a path +8).
+	// amendment admits two text keys (pending +4, envelope +6, without a path +8). Kling Image
+	// 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09 (pending +2).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 52,
-		pending: 1250,
+		pending: 1252,
 		withoutPath: 645,
-		total: 1947,
+		total: 1949,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3190,8 +3194,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The Wan 3.0 amendment adds 30 option items on its two text keys: five verified on
 	// wan3.0-video, five contract-covered on Prime, twelve pending cells (three adaptive and three
 	// held 1080p each) and eight unknown (prompt limit, smart duration, seed bounds, negative prompt).
+	// Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: two more pending items.
 	expect(report).toContain(
-		"2468 (Poyo.ai 1870, ToAPIs 598); verified 121, contract-covered 838, pending 962, unsupported 0, unknown 547.",
+		"2470 (Poyo.ai 1870, ToAPIs 600); verified 121, contract-covered 838, pending 964, unsupported 0, unknown 547.",
 	);
 	expect(result.tagBlocking).toBe(529);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>

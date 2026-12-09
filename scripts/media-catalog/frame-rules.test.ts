@@ -637,7 +637,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				8 - // Wan 3.0's frame keys offer adaptive at 480p and 720p (Alibaba Cloud).
 				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
 				10 + // holding 1080p at five ratios each: no source states that frame.
-				18, // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
+				18 + // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
+				2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
 		);
 		const elements = result.items.filter(
 			(item) =>
