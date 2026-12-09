@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { placeholder } from "../../../shared/diagnostics/patterns";
+import { queuedVideoChoices } from "../../../shared/media-catalog/picker";
+import { releasedOperations } from "../../../shared/media-catalog/registry";
 import {
 	type RecordInput,
 	redactEvent,
@@ -700,5 +702,45 @@ describe("excerpt paths", () => {
 		expect(stored.excerpt).toEqual({ "error.code": "kept_code" });
 		expect(stored.providerCode).toBe("kept_code");
 		expect(stored.truncated).toBe(true);
+	});
+});
+
+describe("catalog", () => {
+	test("every shipped and queueable model and operation is accepted", () => {
+		const models: string[] = [
+			"seedream-5.5",
+			"doubao-seedream-5-5",
+			"z-image",
+			"seedance-2-5",
+			"seedance-2-5-flash",
+			"seedance-2-ext",
+			"seedance-2.5-ext",
+			"seedance-2-mini",
+		];
+		const operations: string[] = [
+			"generate",
+			"edit",
+			"animate",
+			"interpolate",
+			"text-to-image",
+			"reference-image-edit",
+			"text-to-video",
+			"first-frame-to-video",
+			"first-and-last-frame-to-video",
+			"video-edit",
+			"video-reference-to-video",
+			"multimodal-reference-to-video",
+		];
+		for (const entry of releasedOperations) {
+			models.push(entry.modelId, entry.key.model);
+			operations.push(entry.key.operation, entry.mode);
+		}
+		for (const row of queuedVideoChoices) {
+			models.push(row.model);
+			operations.push(...row.operations);
+		}
+		for (const model of models) expect(event(upload({ model })).model).toBe(model);
+		for (const operation of operations)
+			expect(event(upload({ operation })).operation).toBe(operation);
 	});
 });

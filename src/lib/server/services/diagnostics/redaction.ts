@@ -13,8 +13,8 @@ import {
 	placeholder,
 	type Span,
 } from "../../../shared/diagnostics/patterns";
-import { pickerRows } from "../../../shared/media-catalog/picker";
-import { seedreamRoutes } from "../../../shared/media-catalog/registry";
+import { pickerRows, queuedVideoChoices } from "../../../shared/media-catalog/picker";
+import { releasedOperations } from "../../../shared/media-catalog/registry";
 import { isTaskId } from "../../providers/image-job";
 import {
 	type Allowlist,
@@ -78,14 +78,16 @@ export const limits = {
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const codeShape = /^[A-Za-z0-9_.-]{1,64}$/u;
+// Every shipped operation, by its catalog and wire model and its operation and mode, and
+// every derived or queueable row.
+const catalogRows = [...pickerRows, ...queuedVideoChoices];
 const modelIds: ReadonlySet<string> = new Set([
-	...pickerRows.map((row) => row.model),
-	...Object.values(seedreamRoutes).map((route) => route.model),
+	...releasedOperations.flatMap((entry) => [entry.modelId, entry.key.model]),
+	...catalogRows.map((row) => row.model),
 ]);
 const operations: ReadonlySet<string> = new Set([
-	...pickerRows.flatMap((row) => row.operations),
-	"generate",
-	"edit",
+	...releasedOperations.flatMap((entry) => [entry.key.operation, entry.mode]),
+	...catalogRows.flatMap((row) => row.operations),
 ]);
 
 // ---------------------------------------------------------------------------------------------
