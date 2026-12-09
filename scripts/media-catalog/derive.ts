@@ -1012,8 +1012,9 @@ export function deriveRow(
 			option.gap = silentPages.has(`${model} ${field}`)
 				? { state: "unknown", reason: "prompt limit not documented", question: 10 }
 				: { state: "pending", reason: "no documented limit: read the model page" };
-		else if (field === "output_format") {
-			// Formats are offered only from a typed enum that Gallery can save (G3).
+		else if (field === "output_format" && row.media === "image") {
+			// An image row's formats are offered only from a typed enum that Gallery can save (G3).
+			// A video row's output_format picks a container, which the image check does not read.
 			const values = domain.values;
 			const typed =
 				kind === "enum" &&

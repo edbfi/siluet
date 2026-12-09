@@ -99,7 +99,8 @@ const reviewOnly = {
 		// Added at 31c3c39.
 		...both("magi-2"),
 	],
-	// Frame-held too, but its 2–45 s in an anyOf keeps it pending (31c3c39 review).
+	// Frame-held too, but its output_format container, a class no video representative qualifies,
+	// and its 2–45 s in an anyOf keep it pending (31c3c39 review).
 	unread: [...both("happywan"), ...both("happywan-prime")],
 	// Poyo.ai documents no maximum duration for Save.
 	noSave: [...both("hailuo-02-pro"), `wan2.2-image-to-video-fast ${ff}`],
@@ -215,7 +216,10 @@ describe("every Poyo.ai frame key by name", () => {
 		for (const key of reviewOnly.unread) {
 			const [model, operation] = split(key);
 			expect(frame(key)).toEqual({ frame: holdSentences.frame, save: holdSentences.duration });
-			expect(countingBlockers(row(model), operation)).toEqual(["duration uses anyOf"]);
+			expect(countingBlockers(row(model), operation)).toEqual([
+				"duration uses anyOf",
+				"class not yet qualified: output_format",
+			]);
 			expect(keyItem(model, operation)?.state).toBe("pending");
 		}
 		for (const key of reviewOnly.number) {

@@ -38,12 +38,16 @@ test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () 
 });
 
 test("the models added at 31c3c39 stay Review-only on their first unverified requirement", () => {
+	const derived = (model: string) => rows.find((row) => row.model === model);
 	for (const model of ["happywan", "happywan-prime", "magi-2", "nano-banana-3"])
 		expect(picker.find((row) => row.model === model)?.queue).toBeUndefined();
 	// HappyWan documents 2–45 s (`happywan.md` lines 51 and 66), but its duration schema puts that
 	// range in an anyOf branch, so the duration schema holds it, not a missing maximum.
 	for (const model of ["happywan", "happywan-prime"]) {
 		expect(reason(model)).toBe("Poyo.ai's duration schema uses a form Siluet does not read yet");
+		// Its output_format offers MP4 and MOV containers, never an image type Gallery checks.
+		const format = derived(model)?.options.find(({ field }) => field === "output_format");
+		expect(format?.gap).toBeUndefined();
 	}
 });
 
