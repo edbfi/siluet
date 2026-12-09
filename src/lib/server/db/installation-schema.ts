@@ -5,7 +5,7 @@ import type { StudioDatabase } from "./installation";
 const schema = [
 	`CREATE TABLE installation_schema (
 	singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-	version INTEGER NOT NULL CHECK (version=3)
+	version INTEGER NOT NULL CHECK (version=4)
 )`,
 	`CREATE TABLE auth_attempt (
 	id TEXT PRIMARY KEY NOT NULL,
@@ -281,7 +281,7 @@ const schema = [
 	`CREATE INDEX image_job_activity ON image_job (created_at, id) WHERE state IN ('submitting','waiting','running')
 	OR (state='completed' AND save_hold IS NULL AND (save_due IS NOT NULL OR save_attempt IS NOT NULL))`,
 	`CREATE INDEX image_job_phase_changed ON image_job (phase_changed_at)`,
-	`INSERT INTO installation_schema VALUES (1,3)`,
+	`INSERT INTO installation_schema VALUES (1,4)`,
 	`INSERT INTO provider_credential(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO provider_gate(provider) VALUES ('poyo'), ('toapis')`,
 	`INSERT INTO factor_budget VALUES (1,0,0)`,
