@@ -24,12 +24,14 @@ const failure = "The studio could not complete the request.";
 function reportFailure(hook: "handleError" | "handle", event: RequestEvent, error: unknown) {
 	const route = event.route.id;
 	console.error("Studio request failed on route", route ?? "(unmatched)");
+	// SvelteKit can call handleError before handle runs, as when a route module fails to load.
+	event.locals.requestId ??= crypto.randomUUID();
 	studio?.diagnostics.record(
 		requestFailed({
 			hook,
 			route,
 			method: event.request.method,
-			request: event.locals.requestId ?? null,
+			request: event.locals.requestId,
 			error,
 		}),
 	);

@@ -126,3 +126,20 @@ test("handleError records an unknown error only, with the request's ID", async (
 		error.mockRestore();
 	}
 });
+
+test("handleError before handle ran gives the request a fresh ID", async () => {
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		// SvelteKit calls handleError alone when, for example, a route module fails to load.
+		const event = requestEvent("/jobs", "/jobs");
+		await hooks.handleError({ event, kind: "unknown", error: new SyntaxError("x") });
+		expect(event.locals.requestId).toMatch(uuid);
+		const [recorded] = await events("app.request.failed");
+		expect(recorded).toMatchObject({
+			ids: { request: event.locals.requestId },
+			detail: { hook: "handleError", route: "/jobs", error: "SyntaxError" },
+		});
+	} finally {
+		error.mockRestore();
+	}
+});
