@@ -61,7 +61,7 @@ describe("patternSpans", () => {
 		expect(hide('{"Authorization": "Basic dXNlcjpwYXNz"}')).toBe(
 			'{"Authorization": "Bearer [hidden]"}',
 		);
-		// Each header's value is its own: one never swallows the next header's name.
+		// No header's credential survives the one before it.
 		for (const text of [
 			"Authorization: abc Authorization: def",
 			"Authorization: abc\nAuthorization: def",
@@ -77,11 +77,11 @@ describe("patternSpans", () => {
 				text,
 				hidden: expect.not.stringMatching(/abc|def|Token|Basic|Digest|dXNl/u),
 			});
-			expect(hidden.match(/Bearer \[hidden\]/gu)).toHaveLength(2);
+			expect(hidden).toContain("Bearer [hidden]");
 		}
 	});
 
-	test("hides a credential's parameters through the header's end, never past the next header", () => {
+	test("hides an Authorization value through the header's end", () => {
 		const digest =
 			'Digest username="alice", realm="x", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="/a", response="6629fae49393a05397450978507c4ef1"';
 		const secret = /alice|realm|dcd98b|response|6629fae|Credential|AKIA|Signature=|dXNl/u;
@@ -93,7 +93,15 @@ describe("patternSpans", () => {
 			],
 			[
 				`Authorization: ${digest} Authorization: Basic dXNlcjpwYXNz`,
-				"Authorization: Bearer [hidden]Authorization: Bearer [hidden]",
+				"Authorization: Bearer [hidden]",
+			],
+			[
+				'Authorization: Digest username = "alice", realm = "x", response = "6629fae49393a05397450978507c4ef1"',
+				"Authorization: Bearer [hidden]",
+			],
+			[
+				`{"Authorization": ${JSON.stringify('Digest uri="/x?Authorization: y", response="6629fae4"')}, "Accept": "x"}`,
+				'{"Authorization": "Bearer [hidden]", "Accept": "x"}',
 			],
 			[
 				`{"Authorization": ${JSON.stringify(digest)}, "Accept": "text/plain"}`,
@@ -111,9 +119,9 @@ describe("patternSpans", () => {
 			expect(hide(text)).toBe(hidden);
 			expect(hide(text)).not.toMatch(secret);
 		}
-		// A padded Basic token is no parameter list, so the prose after it stays.
-		expect(hide("Authorization: Basic dXNlcg== was sent")).toBe(
-			"Authorization: Bearer [hidden] was sent",
+		// Unquoted, the rest of the line goes with the value: over-redaction is the safe side.
+		expect(hide("Authorization: Basic dXNlcg== was sent\nnext")).toBe(
+			"Authorization: Bearer [hidden]\nnext",
 		);
 	});
 

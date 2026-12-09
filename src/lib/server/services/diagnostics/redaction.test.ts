@@ -239,12 +239,23 @@ describe("sentinels", () => {
 
 describe("excerpts", () => {
 	test("a Digest credential's parameters never reach the excerpt", () => {
-		const message =
-			'rejected Authorization: Digest username="alice", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", response="6629fae49393a05397450978507c4ef1"';
-		const stored = event(
-			upload({ response: { body: JSON.stringify({ success: false, message }) } }),
-		);
-		expect(stored.excerpt?.message).toBe("rejected Authorization: Bearer [hidden]");
+		const response = 'response="6629fae49393a05397450978507c4ef1"';
+		for (const digest of [
+			`username="alice", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", ${response}`,
+			// RFC 9110 §11.2 allows whitespace around a parameter's `=`.
+			'username = "alice", realm = "x", response = "6629fae49393a05397450978507c4ef1"',
+			// Header-like text inside a quoted parameter is not the next header.
+			`username="alice", uri="/x?Authorization: y", ${response}`,
+		]) {
+			const message = `rejected Authorization: Digest ${digest}`;
+			const stored = event(
+				upload({ response: { body: JSON.stringify({ success: false, message }) } }),
+			);
+			expect({ digest, message: stored.excerpt?.message }).toEqual({
+				digest,
+				message: "rejected Authorization: Bearer [hidden]",
+			});
+		}
 	});
 
 	test("a link directly after an emoji variation selector never reaches the excerpt", () => {

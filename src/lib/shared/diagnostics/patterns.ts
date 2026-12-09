@@ -103,21 +103,6 @@ export const placeholder =
 // A forward match from the header name, not a lookbehind: V8 would re-run a lookbehind's `\s*`
 // at every position, while this pattern only starts where "authorization" does.
 const authorizationName = /\bauthorization["']?\s*[:=]\s*["']?/giu;
-const authorizationValue = /(?:[A-Za-z]+\s+)?[^\s"',;]+/uy;
-// A scheme then `name=value` parameters, as Digest and AWS signatures send them. A padded
-// token68, such as `Basic dXNlcg==`, has no value after its `=`. A value can open with an
-// escaped quote, as in a JSON-formatted header set.
-const parameterList =
-	/[A-Za-z][\w!#$%&*+.^`|~-]*\s+[\w!#$%&*+.^`|~-]+=(?=["'\\\w!#$%&*+.^`|~/-])/uy;
-
-/** A parameter list's end: the unescaped quote that closes the header value, or the line end. */
-function headerEnd(segment: string, quote: string | undefined) {
-	for (let i = 0; i < segment.length; i++) {
-		const c = segment[i];
-		if (c === "\n" || c === "\r" || (c === quote && segment[i - 1] !== "\\")) return i;
-	}
-	return segment.length;
-}
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
@@ -178,25 +163,29 @@ function withoutTrailingPunctuation(value: string) {
 }
 
 /**
- * The value after each Authorization header name, however far it is padded. Each value is
- * matched from its own name and stops before the next name, so it never swallows that
- * header, and the text is read once. A parameter list, quoted values and commas included,
- * runs to the header's end.
+ * Everything after an Authorization header name, however far it is padded, to the header's
+ * end: the unescaped quote that closes a quoted value, as in a JSON or repr header set, or
+ * else the line break. Any scheme, parameter list or header-like text inside goes with it.
+ * The name scan resumes after each value, so the text is read once.
  */
 function authorizationSpans(text: string): Span[] {
-	const names = [...text.matchAll(authorizationName)];
-	return names.flatMap((name, i) => {
+	const spans: Span[] = [];
+	authorizationName.lastIndex = 0;
+	for (let name = authorizationName.exec(text); name; name = authorizationName.exec(text)) {
 		const start = name.index + name[0].length;
-		const segment = text.slice(start, names[i + 1]?.index ?? text.length);
-		parameterList.lastIndex = 0;
-		if (parameterList.test(segment)) {
-			const end = start + headerEnd(segment, /["']$/u.exec(name[0])?.[0]);
-			return [{ start, end, label: "Bearer [hidden]" }];
-		}
-		authorizationValue.lastIndex = 0;
-		const value = authorizationValue.exec(segment);
-		return value ? [{ start, end: start + value[0].length, label: "Bearer [hidden]" }] : [];
-	});
+		const quote = /["']$/u.exec(name[0])?.[0];
+		let end = start;
+		while (
+			end < text.length &&
+			text[end] !== "\n" &&
+			text[end] !== "\r" &&
+			(text[end] !== quote || text[end - 1] === "\\")
+		)
+			end++;
+		if (end > start) spans.push({ start, end, label: "Bearer [hidden]" });
+		authorizationName.lastIndex = end;
+	}
+	return spans;
 }
 
 function collect(
