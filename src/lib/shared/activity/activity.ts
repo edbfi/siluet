@@ -63,5 +63,3 @@ export type Activity = {
 export const activityLimit = 20;
 /** Recent transitions reach back this far. */
 export const recentWindowMs = 10 * 60_000;
-
-export const isUploadActivity = (item: ActivityItem): item is UploadActivity => "files" in item;
