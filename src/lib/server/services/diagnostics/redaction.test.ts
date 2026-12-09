@@ -1,0 +1,535 @@
+import { describe, expect, test } from "bun:test";
+import { placeholder } from "../../../shared/diagnostics/patterns";
+import {
+	type RecordInput,
+	redactEvent,
+	redactText,
+	type Sensitive,
+	secrets,
+	truncate,
+} from "./redaction";
+import { eventTypes } from "./types";
+
+const context = {
+	runtime: "runtime-1",
+	now: Date.UTC(2026, 11, 8, 21, 31, 2, 120),
+	dataDirectory: "/srv/siluet-data",
+};
+const job = "0b8e7d0c-3a5f-4e7b-9c1d-2f3a4b5c6d7e";
+const request = "1d2e3f40-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
+const toapisUpload = "https://toapis.com/v1/uploads/images";
+const poyoUpload = "https://api.poyo.ai/api/common/upload/stream";
+const toapisTask = "https://toapis.com/v1/images/generations/{task_id}";
+const poyoStatus = "https://api.poyo.ai/api/generate/status";
+
+const upload = (overrides: Partial<RecordInput> = {}): RecordInput => ({
+	type: "upload.attempt.failed",
+	provider: "toapis",
+	model: "doubao-seedream-5-5",
+	operation: "edit",
+	ids: { job, request },
+	attempt: { n: 3, of: 6 },
+	http: { method: "POST", endpoint: toapisUpload, status: 502, ms: 12_400 },
+	detail: {
+		position: 1,
+		files: 2,
+		mime: "image/png",
+		bytes: 18_204_331,
+		reason: "http-5xx",
+		retryInMs: 8000,
+	},
+	...overrides,
+});
+
+const redact = (input: RecordInput) => redactEvent(input, context);
+const event = (input: RecordInput) => {
+	const result = redact(input);
+	if (!result.event) throw new Error("dropped");
+	return result.event;
+};
+
+// Sentinel markers (SPEC-diagnostics "Tests").
+const key = "sk-live-KEYMARKER0123456789abcdef";
+const prompt = "Nora Vale walks through PROMPTMARKER harbor at dusk with a lantern";
+const negative = "NEGMARKER blurry hands extra fingers";
+const signature = "SIGMARKERabcdef0123456789";
+const signed = `https://cdn.private.test/bucket/obj.png?X-Amz-Signature=${signature}&x=1`;
+const hosted = "https://files.hosted.test/u/HOSTPATHMARKER/upload-object.png";
+const single = "https://single.hosted.test/SINGLESEGMARKER";
+const filename = "FILEMARKER-holiday.png";
+const sensitive: Sensitive = {
+	credential: key,
+	texts: [prompt, negative],
+	urls: [signed, hosted, single],
+	filenames: [filename],
+};
+const markers = [
+	"KEYMARKER",
+	"PROMPTMARKER",
+	"NEGMARKER",
+	"SIGMARKER",
+	"cdn.private.test",
+	"files.hosted.test",
+	"HOSTPATHMARKER",
+	"SINGLESEGMARKER",
+	"FILEMARKER",
+	"srv/siluet-data",
+	"nora",
+	"BEARERMARKER",
+	"SCHEMELESSMARKER",
+	"USERMARKER",
+	"ABSPATHMARKER",
+	"emailmarker",
+	"555",
+];
+const planted = [
+	key,
+	`Bearer BEARERMARKER${"x".repeat(8)}`,
+	prompt,
+	negative,
+	signed,
+	signature,
+	hosted,
+	"files.hosted.test",
+	"/u/HOSTPATHMARKER/upload-object.png",
+	"u/HOSTPATHMARKER/upload-object.png",
+	"u/HOSTPATHMARKER/upload-object.png.",
+	"/SINGLESEGMARKER",
+	"SINGLESEGMARKER.",
+	"schemeless.example.test/SCHEMELESSMARKER?q=1",
+	"https://USERMARKER:pw@login.example.test/x",
+	filename,
+	"/home/creator/ABSPATHMARKER/a.png",
+	context.dataDirectory,
+	"emailmarker@example.test",
+	"+1 (555) 010-9999",
+];
+const variants = (value: string) => [
+	value,
+	`"${value}"`,
+	`(${value}).`,
+	JSON.stringify(value).slice(1, -1),
+	encodeURIComponent(value),
+	encodeURIComponent(encodeURIComponent(value)),
+	value.toUpperCase(),
+	value.replaceAll(" ", "  \n "),
+	value.length > 6 ? `${value.slice(0, 5)}\u0000${value.slice(5)}` : value,
+];
+const leaks = (text: string) =>
+	markers.filter((marker) => text.toLowerCase().includes(marker.toLowerCase()));
+
+describe("sentinels", () => {
+	test("no marker survives in any allowlisted provider field", () => {
+		for (const value of planted)
+			for (const spelling of variants(value)) {
+				const body = {
+					success: false,
+					message: `upload failed: ${spelling}`,
+					code: spelling,
+					error: { code: spelling, type: "invalid_request", message: `see ${spelling} please` },
+				};
+				const stored = JSON.stringify(
+					event(
+						upload({
+							sensitive,
+							response: { headers: { "x-request-id": spelling }, body: JSON.stringify(body) },
+						}),
+					),
+				);
+				expect({ spelling, leaks: leaks(stored) }).toEqual({ spelling, leaks: [] });
+			}
+	});
+
+	test("no marker survives in Poyo.ai nested fields and array items", () => {
+		for (const value of planted) {
+			const body = {
+				code: 422,
+				msg: `bad ${value}`,
+				detail: [
+					{ loc: ["body", value, 3], msg: `value ${value} rejected`, type: value },
+					{ loc: ["body"], msg: "ok", type: "value_error" },
+				],
+				error: { type: value, code: value, message: value },
+			};
+			const stored = JSON.stringify(
+				event(
+					upload({
+						provider: "poyo",
+						model: "seedream-5.5",
+						http: { method: "POST", endpoint: poyoUpload, status: 422, ms: 10 },
+						sensitive,
+						response: { headers: { "cf-ray": value }, body: JSON.stringify(body) },
+					}),
+				),
+			);
+			expect({ value, leaks: leaks(stored) }).toEqual({ value, leaks: [] });
+		}
+	});
+
+	test("an HTML 502 page keeps only its content type and length", () => {
+		const body = `<html><body>${planted.join(" ")}</body></html>`;
+		const stored = event(
+			upload({ sensitive, response: { contentType: "text/html; charset=utf-8", body } }),
+		);
+		expect(stored.excerpt).toEqual({
+			bytes: String(Buffer.byteLength(body)),
+			contentType: "text/html",
+		});
+	});
+
+	test("the claim token never reaches the store", () => {
+		const claim = "Zm9vYmFyLWNsYWltLXRva2VuLTAxMjM0NTY3ODlhYmNkZWY";
+		const stored = JSON.stringify(
+			event(
+				upload({
+					response: { body: JSON.stringify({ success: false, message: `token ${claim}` }) },
+				}),
+			),
+		);
+		expect(stored).not.toContain(claim);
+	});
+});
+
+describe("excerpts", () => {
+	test("a ToAPIs refusal keeps its documented fields", () => {
+		const stored = event(
+			upload({
+				http: { method: "POST", endpoint: toapisUpload, status: 400, ms: 120 },
+				response: {
+					headers: { "X-Request-Id": "req_01HXYZ", "cf-ray": "8f1a2b3c4d5e6f70-SJC" },
+					body: JSON.stringify({ success: false, message: "File too large" }),
+				},
+			}),
+		);
+		expect(stored.excerpt).toEqual({ success: false, message: "File too large" });
+		expect(stored.ids.providerRequest).toEqual({ from: "x-request-id", id: "req_01HXYZ" });
+		expect(stored.truncated).toBeUndefined();
+	});
+
+	test("a Poyo.ai upload 429 keeps detail and the general envelope's error.type", () => {
+		const upload429 = event(
+			upload({
+				provider: "poyo",
+				model: "seedream-5.5",
+				http: { method: "POST", endpoint: poyoUpload, status: 429, ms: 40 },
+				response: {
+					headers: { "cf-ray": "8f1a2b3c4d5e6f70-SJC" },
+					body: JSON.stringify({
+						detail: [{ loc: ["body", "file", 0], msg: "Too many uploads", type: "rate_limited" }],
+					}),
+				},
+			}),
+		);
+		expect(upload429.excerpt).toEqual({
+			"detail.0.loc.0": "body",
+			"detail.0.loc.1": "file",
+			"detail.0.loc.2": "0",
+			"detail.0.msg": "Too many uploads",
+			"detail.0.type": "rate_limited",
+		});
+		expect(upload429.ids.providerRequest).toEqual({ from: "cf-ray", id: "8f1a2b3c4d5e6f70-SJC" });
+		const general = event(
+			upload({
+				provider: "poyo",
+				http: { method: "POST", endpoint: poyoUpload, status: 429, ms: 40 },
+				response: {
+					body: JSON.stringify({
+						code: 429,
+						error: { type: "rate_limit_error", message: "Rate limit exceeded" },
+					}),
+				},
+			}),
+		);
+		expect(general.excerpt).toEqual({
+			code: "429",
+			"error.type": "rate_limit_error",
+			"error.message": "Rate limit exceeded",
+		});
+		expect(general.providerCode).toBe("rate_limit_error");
+	});
+
+	test("a ToAPIs task error keeps its codes, IDs and request_id", () => {
+		const stored = event(
+			upload({
+				type: "upload.failed",
+				http: { method: "GET", endpoint: toapisTask, status: 400, ms: 5 },
+				response: {
+					body: JSON.stringify({
+						id: "task_01HXYZABC",
+						status: "failed",
+						request_id: "0b8e7d0c-3a5f-4e7b-9c1d-123456789012",
+						error: {
+							code: "provider_capability_not_supported",
+							type: "content_policy_violation",
+							param: "first-and-last-frame-to-video",
+							message: "Not supported",
+						},
+						extra: "dropped",
+					}),
+				},
+			}),
+		);
+		expect(stored.excerpt).toEqual({
+			id: "task_01HXYZABC",
+			status: "failed",
+			request_id: "0b8e7d0c-3a5f-4e7b-9c1d-123456789012",
+			"error.code": "provider_capability_not_supported",
+			"error.type": "content_policy_violation",
+			"error.param": "first-and-last-frame-to-video",
+			"error.message": "Not supported",
+		});
+		expect(stored.providerCode).toBe("provider_capability_not_supported");
+		expect(stored.ids.providerRequest).toEqual({
+			from: "request_id",
+			id: "0b8e7d0c-3a5f-4e7b-9c1d-123456789012",
+		});
+		expect(stored.truncated).toBe(true);
+	});
+
+	test("a Poyo.ai status keeps its codes, task ID and message", () => {
+		const stored = event(
+			upload({
+				type: "upload.failed",
+				provider: "poyo",
+				http: { method: "GET", endpoint: poyoStatus, status: 200, ms: 5 },
+				response: {
+					body: JSON.stringify({
+						code: 200,
+						data: { task_id: "task-abc_123", status: "failed", error_message: "Upstream busy" },
+					}),
+				},
+			}),
+		);
+		expect(stored.excerpt).toEqual({
+			code: "200",
+			"data.task_id": "task-abc_123",
+			"data.status": "failed",
+			"data.error_message": "Upstream busy",
+		});
+		expect(stored.providerCode).toBe("200");
+	});
+
+	test("arrays keep five items and mark the event truncated", () => {
+		const detail = Array.from({ length: 7 }, (_, i) => ({ loc: ["body", i], msg: "m", type: "t" }));
+		const stored = event(
+			upload({
+				provider: "poyo",
+				http: { method: "POST", endpoint: poyoUpload, status: 422, ms: 1 },
+				response: { body: JSON.stringify({ detail }) },
+			}),
+		);
+		expect(Object.keys(stored.excerpt ?? {}).filter((k) => k.endsWith(".msg"))).toHaveLength(5);
+		expect(stored.truncated).toBe(true);
+	});
+
+	test("a code holding a known value, an email or a phone number falls to the next candidate", () => {
+		for (const bad of [key, "nora@example.test", "+15550109999", "lisbon-harbor-dusk"]) {
+			const stored = event(
+				upload({
+					type: "upload.failed",
+					sensitive: { ...sensitive, texts: ["Lisbon-Harbor-Dusk"] },
+					response: {
+						headers: {
+							"x-request-id": bad === "+15550109999" ? "5550109999" : bad,
+							"cf-ray": "abc123-SJC",
+						},
+						body: JSON.stringify({ error: { code: bad, type: "invalid_request" }, code: 400 }),
+					},
+				}),
+			);
+			expect(stored.providerCode).toBe("invalid_request");
+			expect(stored.ids.providerRequest).toEqual({ from: "cf-ray", id: "abc123-SJC" });
+			expect(JSON.stringify(stored).toLowerCase()).not.toContain("lisbon");
+		}
+	});
+
+	test("without the prompt, only verified IDs and recognized codes survive", () => {
+		const shaped = "Lisbon_Harbor_Dusk";
+		const stored = event(
+			upload({
+				type: "upload.failed",
+				http: { method: "GET", endpoint: toapisTask, status: 400, ms: 5 },
+				sensitive: { textHeld: false, verifiedIds: new Set(["task_verified_1"]) },
+				response: {
+					headers: { "x-request-id": shaped },
+					body: JSON.stringify({
+						id: "task_verified_1",
+						request_id: "unverified_1",
+						error: { code: shaped, type: "content_policy_violation", message: "contains Lisbon" },
+					}),
+				},
+			}),
+		);
+		expect(stored.excerpt).toEqual({
+			id: "task_verified_1",
+			"error.type": "content_policy_violation",
+		});
+		expect(stored.providerCode).toBe("content_policy_violation");
+		expect(stored.ids.providerRequest).toBeNull();
+		expect(stored.detail.providerTextWithheld).toBe(true);
+	});
+
+	test("registered endpoints survive while other provider-origin URLs are hidden", () => {
+		const stored = event(
+			upload({
+				response: {
+					body: JSON.stringify({
+						success: false,
+						message: `retry ${toapisUpload} not https://toapis.com/v1/uploads/abc or ${toapisUpload}?k=v`,
+					}),
+				},
+			}),
+		);
+		expect(stored.excerpt?.message).toBe(`retry ${toapisUpload} not [URL hidden] or [URL hidden]`);
+	});
+});
+
+describe("echoed input", () => {
+	const status = (message: string, texts: string[]) =>
+		event({
+			type: "upload.failed",
+			provider: "toapis",
+			http: { method: "GET", endpoint: toapisTask, status: 400, ms: 1 },
+			sensitive: { texts },
+			response: { body: JSON.stringify({ error: { message } }) },
+		}).excerpt?.["error.message"];
+
+	test("a 24-character slice, a short prompt and re-cased, re-spaced forms are hidden", () => {
+		const long = "A quiet portrait of the lighthouse keeper's daughter in morning fog";
+		expect(status("Blocked: 'LIGHTHOUSE   keeper's daughter' is not allowed", [long])).toBe(
+			"Blocked: '[prompt hidden]' is not allowed",
+		);
+		expect(status("rejected: Moonlit Bay.", ["moonlit bay"])).toBe("rejected: [prompt hidden].");
+		expect(status("rejected: STRASSE at noon", ["Straße at noon"])).toBe(
+			"rejected: [prompt hidden]",
+		);
+	});
+
+	test("a private name from a longer prompt is hidden in status text but not in upload text", () => {
+		const long = "Portrait of Nora Vale standing beside the old harbor crane at sunset";
+		const secret = secrets({ texts: [long] });
+		const message = "Name NORA  vale is restricted";
+		expect(redactText(message, secret, { excerpts: true })).toEqual({
+			text: "Name [prompt hidden] is restricted",
+			withheld: false,
+			cut: false,
+		});
+		expect(status(message, [long])).toBe(message);
+	});
+
+	test("an ambiguous mapping withholds the field", () => {
+		const stored = event({
+			type: "upload.failed",
+			provider: "toapis",
+			http: { method: "GET", endpoint: toapisTask, status: 400, ms: 1 },
+			sensitive: { texts: ["Sorgenfrei Gas"] },
+			response: { body: JSON.stringify({ error: { message: "Sorgenfrei Gaß failed" } }) },
+		});
+		expect(stored.excerpt).toBeNull();
+		expect(stored.detail.providerTextWithheld).toBe(true);
+	});
+});
+
+describe("typed fields", () => {
+	test("mime survives; unknown keys, values out of range and bad typed fields are dropped", () => {
+		const result = redact(
+			upload({
+				model: "not-a-model",
+				operation: "launch",
+				ids: { job: "../etc", request },
+				attempt: { n: 7, of: 6 },
+				detail: { mime: "image/png", position: -1, secret: "x", reason: "nope", sent: false },
+			}),
+		);
+		expect(result.event?.detail).toEqual({ mime: "image/png", sent: false });
+		expect(result.event?.model).toBeNull();
+		expect(result.event?.operation).toBeNull();
+		expect(result.event?.ids.job).toBeNull();
+		expect(result.event?.attempt).toBeNull();
+		expect(result.rejected).toBe(7);
+	});
+
+	test("an unregistered type is dropped and counted", () => {
+		expect(redact({ type: "upload.exploded" })).toEqual({ event: null, type: null, rejected: 1 });
+	});
+
+	test("an unknown method becomes OTHER and an unregistered endpoint drops http", () => {
+		expect(
+			event(upload({ http: { method: "PROPFIND", endpoint: toapisUpload, status: 500, ms: 1 } }))
+				.http?.method,
+		).toBe("OTHER");
+		const result = redact(
+			upload({ http: { method: "POST", endpoint: "https://evil.test/x", status: 500, ms: 1 } }),
+		);
+		expect(result.event?.http).toBeNull();
+	});
+
+	test("the summary comes from the template", () => {
+		expect(event(upload()).summary).toBe(
+			"Attempt 3 of 6 · HTTP 502 after 12.4 s · http-5xx · retry in 8.0 s",
+		);
+		expect(
+			event({
+				type: "upload.started",
+				detail: { position: 1, files: 2, mime: "image/png", bytes: 18_204_331 },
+			}).summary,
+		).toBe("File 1 of 2 · image/png · 18,204,331 bytes");
+	});
+
+	test("every registered type passes through", () => {
+		for (const type of eventTypes.keys()) expect(redact({ type }).event?.type).toBe(type);
+	});
+});
+
+describe("caps", () => {
+	test("long text fields are cut, marked and never leave a fragment or split placeholder", () => {
+		const message = `${"a ".repeat(252)}${hosted} tail`;
+		const stored = event(
+			upload({ sensitive, response: { body: JSON.stringify({ success: false, message }) } }),
+		);
+		const text = String(stored.excerpt?.message);
+		expect(Buffer.byteLength(text)).toBeLessThanOrEqual(512);
+		expect(stored.truncated).toBe(true);
+		expect(text).not.toContain("files.hosted");
+		expect(text).toBe("a ".repeat(252));
+	});
+
+	test("truncation never cuts inside a placeholder", () => {
+		expect(truncate("ab [URL hidden] cd", { bytes: 8 })).toEqual({ text: "ab ", cut: true });
+		expect(truncate("é".repeat(3), { bytes: 5 })).toEqual({ text: "éé", cut: true });
+	});
+
+	test("an event stays within 4 KiB by dropping excerpt keys", () => {
+		const detail = Array.from({ length: 5 }, () => ({
+			loc: ["body"],
+			msg: "m ".repeat(250),
+			type: "t",
+		}));
+		const stored = event(
+			upload({
+				provider: "poyo",
+				http: { method: "POST", endpoint: poyoUpload, status: 422, ms: 1 },
+				response: {
+					body: JSON.stringify({ detail, msg: "x ".repeat(250), message: "y ".repeat(250) }),
+				},
+			}),
+		);
+		expect(Buffer.byteLength(JSON.stringify(stored))).toBeLessThanOrEqual(4096);
+		expect(stored.truncated).toBe(true);
+	});
+
+	test("the redactor is idempotent", () => {
+		const once = event(
+			upload({
+				sensitive,
+				response: { body: JSON.stringify({ success: false, message: planted.join(" | ") }) },
+			}),
+		);
+		const text = String(once.excerpt?.message);
+		const twice = event(
+			upload({ sensitive, response: { body: JSON.stringify({ success: false, message: text }) } }),
+		);
+		expect(twice.excerpt?.message).toBe(text);
+		expect([...text.matchAll(placeholder)].length).toBeGreaterThan(5);
+	});
+});

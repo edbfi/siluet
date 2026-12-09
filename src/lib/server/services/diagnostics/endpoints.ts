@@ -1,0 +1,110 @@
+import type { DiagnosticProvider } from "../../../shared/diagnostics/event";
+import { fileUploadRoutes } from "../../../shared/image-studio/file-edit";
+import { poyoErrorCodes, poyoVideoSubmitUrl } from "../../providers/poyo/video";
+import { toapisErrorCodes } from "../../providers/toapis/image";
+import { toapisVideoSubmitUrl } from "../../providers/toapis/video";
+
+/** How an allowlisted excerpt value is checked (SPEC-diagnostics, item 6). */
+export type FieldKind = "id" | "code" | "bool" | "text";
+/** Flat paths; `*` stands for an array index. */
+export type Allowlist = Readonly<Record<string, FieldKind>>;
+
+// https://docs.poyo.ai/api-manual/file-series/upload-stream.md
+// https://docs.poyo.ai/api-manual/error-codes.md (accessed 2026-12-08)
+const poyoUpload: Allowlist = {
+	code: "code",
+	"detail.*.loc.*": "code",
+	"detail.*.type": "code",
+	"error.type": "code",
+	"error.code": "code",
+	success: "bool",
+	msg: "text",
+	detail: "text",
+	"detail.*.msg": "text",
+	message: "text",
+	"error.message": "text",
+};
+// src/lib/server/providers/poyo/status.ts and the submit envelope.
+const poyoTask: Allowlist = {
+	code: "code",
+	"error.type": "code",
+	"error.code": "code",
+	"error.param": "code",
+	"data.status": "code",
+	"data.task_id": "id",
+	message: "text",
+	"error.message": "text",
+	"data.error_message": "text",
+};
+// https://docs.toapis.com/docs/en/api-reference/uploads/images (accessed 2026-12-08).
+// A string `error` that fails the code charset is text instead.
+const toapisUpload: Allowlist = {
+	code: "code",
+	"error.code": "code",
+	"error.type": "code",
+	error: "code",
+	success: "bool",
+	message: "text",
+	"error.message": "text",
+};
+// https://docs.toapis.com/docs/en/api-reference/errors and the task status pages.
+const toapisTask: Allowlist = {
+	"error.code": "code",
+	"error.type": "code",
+	"error.param": "code",
+	"error.reason": "code",
+	status: "code",
+	request_id: "id",
+	id: "id",
+	"error.message": "text",
+};
+
+export type Endpoint = { provider: DiagnosticProvider; excerpt: Allowlist };
+
+/** Registered origin and path templates, each with its excerpt allowlist. */
+export const endpoints: ReadonlyMap<string, Endpoint> = new Map([
+	[fileUploadRoutes.poyo, { provider: "poyo", excerpt: poyoUpload }],
+	[poyoVideoSubmitUrl, { provider: "poyo", excerpt: poyoTask }],
+	["https://api.poyo.ai/api/generate/status", { provider: "poyo", excerpt: poyoTask }],
+	[fileUploadRoutes.toapis, { provider: "toapis", excerpt: toapisUpload }],
+	["https://toapis.com/v1/images/generations", { provider: "toapis", excerpt: toapisTask }],
+	[
+		"https://toapis.com/v1/images/generations/{task_id}",
+		{ provider: "toapis", excerpt: toapisTask },
+	],
+	[toapisVideoSubmitUrl, { provider: "toapis", excerpt: toapisTask }],
+	[`${toapisVideoSubmitUrl}/{task_id}`, { provider: "toapis", excerpt: toapisTask }],
+]);
+
+/** A URL equal to a registered endpoint's fixed form survives the pattern pass. */
+export const isRegisteredEndpoint = (url: string) => !url.includes("{") && endpoints.has(url);
+
+/** The paths of registered endpoints, which a URL's slashless path never hides alone. */
+export const endpointPaths: ReadonlySet<string> = new Set(
+	[...endpoints.keys()].map((url) => new URL(url.replace(/\{[^}]*\}/gu, "x")).pathname.slice(1)),
+);
+
+const states = [
+	// src/lib/server/providers/poyo/status.ts
+	"not_started",
+	"running",
+	"finished",
+	"failed",
+	// src/lib/server/providers/toapis/image.ts and video.ts
+	"queued",
+	"in_progress",
+	"completed",
+];
+
+/** Codes kept when the call's free-text inputs are no longer in memory. */
+export const recognizedCodes: ReadonlySet<string> = new Set([
+	...toapisErrorCodes,
+	...poyoErrorCodes.flatMap((pair) => pair.split(":")),
+	"rate_limit_error",
+	"429",
+	"500",
+	"502",
+	"503",
+	"504",
+	...states,
+]);
