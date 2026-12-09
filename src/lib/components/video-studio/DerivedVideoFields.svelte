@@ -281,7 +281,7 @@ const choice = css({
 						<input
 							class={requestControl}
 							id={`${id}-${field.wire}`}
-							inputmode={field.min !== undefined && field.min < 0 ? "text" : "numeric"}
+							inputmode={field.min === undefined || field.min < 0 ? "text" : "numeric"}
 							autocomplete="off"
 							value={String(options[field.wire] ?? "")}
 							aria-invalid={!!errors[field.wire]}
@@ -295,7 +295,8 @@ const choice = css({
 						</p>
 					{:else if field.optional}
 						<p class={requestHelp}>
-							{boundedSeedHint(field) ?? "Leave empty to let Poyo.ai choose."}
+							{boundedSeedHint(field) ??
+								`Leave empty to let ${row.key.provider === "toapis" ? "ToAPIs" : "Poyo.ai"} choose.`}
 						</p>
 					{/if}
 				</div>

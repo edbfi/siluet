@@ -109,6 +109,9 @@ test("ToAPIs wan3.0-video queues one uncorrelated text-to-video task and reopens
 		await expect(page.getByLabel("Audio", { exact: true })).toBeChecked();
 		await expect(page.getByLabel("Watermark", { exact: true })).not.toBeChecked();
 		await expect(page.getByLabel("Prompt extend", { exact: true })).toBeChecked();
+		await expect(
+			page.getByText("Leave empty to let ToAPIs choose.", { exact: true }),
+		).toBeVisible();
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(` ${prompt} `);
 		// At 720p every explicit ratio is offered.
 		await resolution.selectOption("720p");
