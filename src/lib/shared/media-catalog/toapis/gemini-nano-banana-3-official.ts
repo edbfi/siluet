@@ -10,8 +10,9 @@ const statusLine: PageQuote = {
 /**
  * Stub descriptor of ToAPIs' Gemini Nano Banana 3 Official page, typed only as far as its key
  * verdict needs. The page names the status route (line 458) and fixes `n` at `1` outside upscaling
- * (line 131), but its request line still names the `toapis.com` host, which the docs index replaced
- * with `api.toapis.com` on 2026-12-09, so its keys stay pending.
+ * (line 131), but no descriptor types its request, so its keys stay pending. Its request line still
+ * names `toapis.com`, which the docs index replaced with `api.toapis.com` on 2026-12-09. Siluet's
+ * adapters still post to `toapis.com`, so the host is a recorded ledger gap, not a blocker.
  */
 export const geminiNanoBanana3OfficialPage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-3-official/generation",
@@ -26,7 +27,7 @@ export const geminiNanoBanana3OfficialPage: ToapisPage = {
 		"text-to-image": {
 			state: "pending",
 			reason:
-				"request: the page names `POST https://toapis.com/v1/images/generations` (line 5), not the docs index's `api.toapis.com`, and no descriptor types its fields",
+				"request: no descriptor types the page's fields, and the owner has not admitted the ID; the page's `POST https://toapis.com/v1/images/generations` (line 5) predates the docs index's `api.toapis.com`, which Siluet records as a ledger gap",
 		},
 	},
 };
