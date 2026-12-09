@@ -35,6 +35,24 @@ describe("patternSpans", () => {
 		expect(hide('{"Authorization": "Basic dXNlcjpwYXNz"}')).toBe(
 			'{"Authorization": "Bearer [hidden]"}',
 		);
+		// Each header's value is its own: one never swallows the next header's name.
+		for (const text of [
+			"Authorization: abc Authorization: def",
+			"Authorization: abc\nAuthorization: def",
+			"Authorization: Token\nAuthorization: Basic dXNlcjpwYXNzd29yZA",
+			"Authorization: Basic\nAuthorization: Digest dXNlcjpwYXNz",
+			"Authorization: Basic abc Authorization: Bearer def",
+			'{"Authorization":"abc","Authorization":"def"}',
+			'{"Authorization": "Token", "authorization": "Basic dXNlcjpwYXNz"}',
+			"Authorization: Token\nProxy-Authorization: Basic dXNlcjpwYXNz",
+		]) {
+			const hidden = hide(text);
+			expect({ text, hidden }).toEqual({
+				text,
+				hidden: expect.not.stringMatching(/abc|def|Token|Basic|Digest|dXNl/u),
+			});
+			expect(hidden.match(/Bearer \[hidden\]/gu)).toHaveLength(2);
+		}
 	});
 
 	test("hides URLs except a registered endpoint", () => {
@@ -116,6 +134,8 @@ describe("patternSpans", () => {
 			`a${"́".repeat(40_000)}.example.test/x`,
 			" ".repeat(60_000),
 			`authorization${" ".repeat(60_000)}: x`,
+			"authorization=".repeat(10_000),
+			"Authorization: Token ".repeat(5_000),
 		]) {
 			expect(fastestRun(() => hide(text))).toBeLessThan(50);
 		}

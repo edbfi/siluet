@@ -97,7 +97,8 @@ export const placeholder =
 // Also a quoted header name, as in a JSON-formatted header set.
 // A forward match from the header name, not a lookbehind: V8 would re-run a lookbehind's `\s*`
 // at every position, while this pattern only starts where "authorization" does.
-const authorizationHeader = /\bauthorization["']?\s*[:=]\s*["']?((?:[A-Za-z]+\s+)?[^\s"',;]+)/dgiu;
+const authorizationName = /\bauthorization["']?\s*[:=]\s*["']?/giu;
+const authorizationValue = /(?:[A-Za-z]+\s+)?[^\s"',;]+/uy;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
@@ -157,11 +158,18 @@ function withoutTrailingPunctuation(value: string) {
 	return value.slice(0, end);
 }
 
-/** The value after an Authorization header name, however far it is padded. */
+/**
+ * The value after each Authorization header name, however far it is padded. Each value is
+ * matched from its own name and stops before the next name, so it never swallows that
+ * header, and the text is read once.
+ */
 function authorizationSpans(text: string): Span[] {
-	return [...text.matchAll(authorizationHeader)].flatMap((match) => {
-		const value = match.indices?.[1];
-		return value ? [{ start: value[0], end: value[1], label: "Bearer [hidden]" }] : [];
+	const names = [...text.matchAll(authorizationName)];
+	return names.flatMap((name, i) => {
+		const start = name.index + name[0].length;
+		authorizationValue.lastIndex = 0;
+		const value = authorizationValue.exec(text.slice(start, names[i + 1]?.index ?? text.length));
+		return value ? [{ start, end: start + value[0].length, label: "Bearer [hidden]" }] : [];
 	});
 }
 
