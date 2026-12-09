@@ -220,8 +220,10 @@ function urlParts(raw: string): Known[] {
 	}
 	if (url.username) parts.push({ value: url.username, label: "[URL hidden]", boundary: "none" });
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
+	// Like the fragment, a query value carries a credential only from 8 characters; a
+	// shorter one, such as `v=1`, would hide every matching digit in the event.
 	for (const value of url.searchParams.values())
-		parts.push({ value, label: "[URL hidden]", boundary: "none" });
+		if (value.length >= 8) parts.push({ value, label: "[URL hidden]", boundary: "none" });
 	const fragment = url.hash.slice(1);
 	if (fragment.length >= 8)
 		parts.push({ value: fragment, label: "[URL hidden]", boundary: "none" });

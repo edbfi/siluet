@@ -53,7 +53,7 @@ const key = "sk-live-KEYMARKER0123456789abcdef";
 const prompt = "Nora Vale walks through PROMPTMARKER harbor at dusk with a lantern";
 const negative = "NEGMARKER blurry hands extra fingers";
 const signature = "SIGMARKERabcdef0123456789";
-const signed = `https://cdn.private.test/bucket/obj.png?X-Amz-Signature=${signature}&q=Zz`;
+const signed = `https://cdn.private.test/bucket/obj.png?X-Amz-Signature=${signature}&x=1`;
 const hosted = "https://files.hosted.test/u/HOSTPATHMARKER/upload-object.png";
 const single = "https://single.hosted.test/SINGLESEGMARKER";
 const filename = "FILEMARKER-holiday.png";
@@ -198,7 +198,7 @@ describe("sentinels", () => {
 		expect(message).toBe("key [key hidden]");
 	});
 
-	test("a short query value, a once-encoded key and a withheld content type are hidden", () => {
+	test("a once-encoded key and a withheld content type are hidden", () => {
 		const message = (text: string, extra: Sensitive) =>
 			event(
 				upload({
@@ -206,9 +206,6 @@ describe("sentinels", () => {
 					response: { body: JSON.stringify({ success: false, message: text }) },
 				}),
 			).excerpt?.message;
-		expect(message("err4321 failed", { urls: ["https://h.example.test/p?pin=4321"] })).toBe(
-			"err[URL hidden] failed",
-		);
 		// Only the once-decoded text spells this key: `%zz` stops its own decoded spelling.
 		expect(message("key pq%zz%2541rst%75vwxyz", { credential: "pq%zz%41rstuvwxyz" })).toBe(
 			"key [key hidden]",
@@ -584,5 +581,36 @@ describe("caps", () => {
 		);
 		expect(twice.excerpt?.message).toBe(text);
 		expect([...text.matchAll(placeholder)].length).toBeGreaterThan(5);
+	});
+});
+
+describe("known values", () => {
+	test("a query value shorter than 8 characters is no search term; a longer one is", () => {
+		const stored = event(
+			upload({
+				sensitive: { urls: ["https://cdn.example.test/p.png?v=1&f=a&dl=0&sig=SIGabc12345"] },
+				response: {
+					headers: { "x-request-id": "req-1a0", "cf-ray": "8f1a0b2c3d" },
+					body: JSON.stringify({
+						success: false,
+						message: "attempt 1 of 2 failed at step 0, sig SIGabc12345",
+						error: { code: "bad_request_1" },
+					}),
+				},
+			}),
+		);
+		expect(stored.summary).toBe(
+			"Attempt 3 of 6 · HTTP 502 after 12.4 s · http-5xx · retry in 8.0 s",
+		);
+		expect(stored.excerpt?.message).toBe("attempt 1 of 2 failed at step 0, sig [URL hidden]");
+		expect(stored.ids.providerRequest).toEqual({ from: "x-request-id", id: "req-1a0" });
+		expect(stored.providerCode).toBe("bad_request_1");
+		const ray = event(
+			upload({
+				sensitive: { urls: ["https://cdn.example.test/p.png?v=1&f=a&dl=0"] },
+				response: { headers: { "cf-ray": "8f1a0b2c3d" } },
+			}),
+		);
+		expect(ray.ids.providerRequest).toEqual({ from: "cf-ray", id: "8f1a0b2c3d" });
 	});
 });
