@@ -343,7 +343,21 @@ function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
 // Text fields (steps 4 and 5).
 
 const strippable = /[^\P{Cc}\s]/u;
+const control = /\p{Cc}/u;
+const lineControl = /[\t\n\v\f\r]/u;
 type Projection = { text: string; from: number[]; to: number[] };
+
+/** `source` without the characters `drop` matches, still mapped to the original. */
+function without(source: Projection, drop: RegExp): Projection {
+	const out: Projection = { text: "", from: [], to: [] };
+	for (let i = 0; i < source.text.length; i++) {
+		if (drop.test(source.text[i])) continue;
+		out.text += source.text[i];
+		out.from.push(source.from[i]);
+		out.to.push(source.to[i]);
+	}
+	return out;
+}
 
 /** Decode `%XX` runs that form UTF-8; each decoded character maps to its whole run. */
 function percentDecoded(source: Projection): Projection {
@@ -374,19 +388,30 @@ function percentDecoded(source: Projection): Projection {
 	return out;
 }
 
+/**
+ * The text with its control characters stripped, then percent-decoded once and twice. A
+ * stage holding a tab, newline or other line control also counts without it, so neither a
+ * raw nor a decoded control character splits a match, while words it separates still read
+ * as words.
+ */
 function projections(text: string): Projection[] {
-	const stripped: Projection = { text: "", from: [], to: [] };
-	for (let i = 0; i < text.length; i++) {
-		if (strippable.test(text[i])) continue;
-		stripped.text += text[i];
-		stripped.from.push(i);
-		stripped.to.push(i + 1);
+	const identity: Projection = {
+		text,
+		from: Array.from(text, (_, i) => i),
+		to: Array.from(text, (_, i) => i + 1),
+	};
+	const stages = [without(identity, strippable)];
+	if (text.includes("%")) {
+		const once = percentDecoded(stages[0]);
+		stages.push(once, percentDecoded(once));
 	}
-	if (!stripped.text.includes("%")) return [stripped];
-	const once = percentDecoded(stripped);
-	const twice = percentDecoded(once);
-	return [stripped, once, twice].filter(
-		(projection, index, all) => index === 0 || projection.text !== all[index - 1].text,
+	const all: Projection[] = [];
+	for (const stage of stages) {
+		all.push(without(stage, strippable));
+		if (lineControl.test(stage.text)) all.push(without(stage, control));
+	}
+	return all.filter(
+		(projection, index) => all.findIndex((other) => other.text === projection.text) === index,
 	);
 }
 

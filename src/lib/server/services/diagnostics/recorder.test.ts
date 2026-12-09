@@ -417,6 +417,9 @@ describe("sentinels on the raw database bytes", () => {
 		"FILEMARKER",
 		"EMAILMARKER",
 		"ABSMARKER",
+		"NULKEYMARKER",
+		"NULBEARERMARKER",
+		"NULEMAILMARKER",
 	];
 	const planted = [
 		key,
@@ -426,6 +429,11 @@ describe("sentinels on the raw database bytes", () => {
 		"EMAILMARKER@example.test",
 		"/home/me/ABSMARKER/x",
 		directory,
+		// A control character or an encoded NUL never splits a match.
+		`${hosted.slice(0, 30)}\n${hosted.slice(30)}`,
+		"sk-%00NULKEYMARKER12345678",
+		"Bea%00rer NULBEARERMARKERxxxx",
+		"NULEMAILMARKER@ex%00ample.test",
 	];
 
 	test("no marker reaches diagnostics.db or its WAL after a flush and after Clear, or the console", async () => {

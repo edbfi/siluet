@@ -634,3 +634,31 @@ describe("known values", () => {
 		);
 	});
 });
+
+describe("control characters and percent-encoding", () => {
+	const message = (text: string, extra: Sensitive = {}) =>
+		event(
+			upload({
+				sensitive: extra,
+				response: { body: JSON.stringify({ success: false, message: text }) },
+			}),
+		).excerpt?.message ?? "";
+
+	test("a newline or an encoded NUL never splits a match", () => {
+		expect(message(`see ${signed.slice(0, 30)}\n${signed.slice(30)}`)).not.toMatch(
+			/cdn|private|bucket|obj|SIGMARKER/u,
+		);
+		expect(message(`sig ${signature.slice(0, 12)}\n${signature.slice(12)}`, sensitive)).toMatch(
+			/^sig \[(?:URL|token) hidden\]$/u,
+		);
+		expect(message(`sig ${signature.slice(0, 12)}\t${signature.slice(12)}`, sensitive)).toMatch(
+			/^sig \[(?:URL|token) hidden\]$/u,
+		);
+		expect(message("key sk-%00abcdefgh12345678")).toBe("key [token hidden]");
+		expect(message("auth Bea%00rer BEARERMARKERxxxxxxxx")).toBe("auth Bearer [hidden]");
+		expect(message("mail alice@ex%00ample.test")).toBe("mail [email hidden]");
+		expect(message("mail alice@ex%0Aample.test")).toBe("mail [email hidden]");
+		// Words a newline separates still read as words.
+		expect(message("ok\nfine")).toBe("ok fine");
+	});
+});
