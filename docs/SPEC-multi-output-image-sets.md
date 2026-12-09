@@ -219,4 +219,4 @@ Then confirm the delta against the regenerated count.
 ## Open questions
 
 1. **`v3` schema bump.** The council approved it under D3's pre-release precedent. *Owner sign-off needed* before rollout, because it refuses every current development installation until the owner moves to a new data directory. Until the owner says otherwise, implementation proceeds under that precedent.
-2. **Kling series default.** Images defaults to 2 on the Kling series, although the page documents 4 and G16 keeps counts at their schema default. *Recommendation:* keep 2 as a reviewed spending-safety exception. A 2K series of 4 costs 52 credits rather than 26, and an 8K default would multiply four unknown-price images. *Owner decision needed.* Until then, implementation uses 2 for spending safety.
+2. **Kling series default.** *Decided by the owner on 2026-12-09:* every count control starts at 1, or at the smallest count the provider's docs allow ([decision](decisions.md#owner-decisions-2026-12-09)). This replaces the interim default of 2 on the Kling series. The page documents 4, and G16 would otherwise keep a count at its schema default.
