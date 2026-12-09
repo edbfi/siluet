@@ -166,6 +166,8 @@ export function validateDerivedVideoDraft(
 	} else if (!prompt || [...prompt].length < row.prompt.min)
 		errors.prompt = `Use at least ${row.prompt.min.toLocaleString("en-US")} characters for this model.`;
 	else if (problem) errors.prompt = problem;
+	else if (row.prompt.refuses?.some((sequence) => prompt.includes(sequence)))
+		errors.prompt = `Remove ${row.prompt.refuses.map((sequence) => `“${sequence}”`).join(" and ")} from the prompt: ToAPIs refuses them for this model.`;
 	const chosen: Record<string, Value> = {};
 	for (const field of row.fields) {
 		const given = options[field.wire];

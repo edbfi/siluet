@@ -246,7 +246,9 @@ export type RecordedVideoField = {
 		| "business identifier"
 		| "alias"
 		/** The page documents the field for other IDs it serves and excludes this one. */
-		| "not this model";
+		| "not this model"
+		/** A setting the page applies only to another operation. */
+		| "another operation's option";
 };
 
 /** The page a ToAPIs row is typed from, as Review names it. */
@@ -288,6 +290,8 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 		readonly optional?: true;
 		/** On a video row, the UTF-8 byte limit: 4 bytes per documented code point, else 4,000. */
 		readonly maxBytes?: number;
+		/** Character sequences the page says the prompt cannot contain, such as HappyHorse's `<|`. */
+		readonly refuses?: readonly string[];
 	};
 	/** The count sent as `n`, or null for a one-output mode without a count field. */
 	readonly count: number | null;

@@ -250,7 +250,7 @@ test.each(providers)(
 				expect(row.operations).toContain(operation);
 				// mai-image-2.7 (G6) and minimax-h3-image's edit (G6b) are verified closed-absent,
 				// after the D4 acknowledgement, and wan2.5-text-to-video open-absent, with its D4
-				// disclosure (G7), as is seedance-2-ext (G11a admission review).
+				// disclosure (G7), as are seedance-2-ext (G11a admission review) and happyhorse-1.1 (rule 3).
 				expect(row.d4).toBe(
 					provider === "poyo" &&
 						[
@@ -263,7 +263,9 @@ test.each(providers)(
 						? "closed-absent"
 						: row.ids.includes("wan2.5-text-to-video") ||
 								(provider === "toapis" &&
-									["minimax-h3-image", "seedance-2-ext"].some((id) => row.ids.includes(id)))
+									["minimax-h3-image", "seedance-2-ext", "happyhorse-1.1"].some((id) =>
+										row.ids.includes(id),
+									))
 							? "open-absent"
 							: "declared",
 				);
@@ -304,11 +306,11 @@ test.each(providers)(
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
 			// verified for image references. G11c adds standard Mini's image-and-audio key on ToAPIs,
 			// and the G11a admission review seedance-2-ext's text key, and the Wan 3.0 amendment
-			// wan3.0-video's, and rule 3 grok-video-1.5's.
-			review: provider === "poyo" ? 16 : 15,
-			queue: provider === "poyo" ? 16 : 15,
-			partialOptions: provider === "poyo" ? 16 : 15,
-			addedSinceBaseline: provider === "poyo" ? 14 : 13,
+			// wan3.0-video's, and rule 3 grok-video-1.5's and happyhorse-1.1's.
+			review: provider === "poyo" ? 16 : 16,
+			queue: provider === "poyo" ? 16 : 16,
+			partialOptions: provider === "poyo" ? 16 : 16,
+			addedSinceBaseline: provider === "poyo" ? 14 : 14,
 		});
 	},
 );

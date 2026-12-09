@@ -45,6 +45,12 @@
 			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-happyhorse-text": {
+			"addedSinceBaseline": true,
+			"review": "duration, tier, ratio, watermark and optional seed with the text action fixed, the prompt's refused sequences, the no-lookup warning, ToAPIs' open-absent disable_nsfw disclosure, the unstated-count and container disclosures, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
 			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -3605,8 +3611,10 @@
 						"image-reference-to-video",
 						"video-edit"
 					],
+					"support": { "text-to-video": "toapis-happyhorse-text" },
 					"contract": "documented",
 					"sources": ["happyhorse"],
+					"d4": "open-absent",
 					"variant": "action=text-to-video/image-to-video/reference-to-video/video-edit. Omitted action detects first-frame vs text; explicit edit takes url plus optional up to five image refs and audio_setting auto/origin. Reference mode needs 1–9 images."
 				},
 				{

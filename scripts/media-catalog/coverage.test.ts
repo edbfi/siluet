@@ -153,8 +153,8 @@ test("the tag-blocking count matches the ledger", () => {
 	// G11c adds standard Mini's image-and-audio key, and the G11a admission review seedance-2-ext's
 	// text key, the Ext wire's representative. The Wan 3.0 amendment adds wan3.0-video's text key,
 	// the ratio wire's and uncorrelated recovery's representative. Rule 3 adds grok-video-1.5's, the
-	// explicit generation mode's representative.
-	expect(shipped).toHaveLength(31);
+	// explicit generation mode's representative, and happyhorse-1.1's, the action wire's.
+	expect(shipped).toHaveLength(32);
 	const supportKeys = (["poyo", "toapis"] as const).flatMap((provider) =>
 		ledger.providers[provider].rows.flatMap((row) =>
 			Object.keys(("support" in row && row.support) || {}).flatMap((operation) =>
@@ -301,9 +301,9 @@ test("the tag-blocking count matches the ledger", () => {
 	// G11a admission review: 2.5 flash holds MOV and its returned last frame (+2).
 	// The Wan 3.0 amendment: each Wan text key holds 1080p at 21:9, 16:9 and 9:16 (+6).
 	// Rule 3: grok-video-1.5 holds 1080p at 21:9 (+1), and MiniMax-H3-Max 1080P at 21:9, 4:3 and
-	// 3:4 (+3).
+	// 3:4 (+3), and happyhorse-1.1 1080P at 9:21 and 21:9 (+2).
 	expect(uncovered(result.items).envelope).toBe(
-		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3,
+		15 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2,
 	);
 	const envelope = result.items.filter((item) => item.envelope);
 	const heldReferences = envelope.filter((item) => item.operation === "reference-to-video");
@@ -326,6 +326,14 @@ test("the tag-blocking count matches the ledger", () => {
 		["kling-image-4.0", "reference-image-edit", "resolution", '"8K"', "G13d"],
 		// Rule 3 holds grok-video-1.5's 1080p at 21:9, and MiniMax-H3-Max's 1080P at 21:9, 4:3 and 3:4.
 		["grok-video-1.5", "text-to-video", "resolution × aspect_ratio", '"1080p" × "21:9"', "G11a"],
+		// and happyhorse-1.1's 1080P at 9:21 and 21:9.
+		...['"1080P" × "9:21"', '"1080P" × "21:9"'].map((values) => [
+			"happyhorse-1.1",
+			"text-to-video",
+			"resolution × aspect_ratio",
+			values,
+			"G11a",
+		]),
 		...['"1080P" × "21:9"', '"1080P" × "4:3"', '"1080P" × "3:4"'].map((values) => [
 			"MiniMax-H3-Max",
 			"text-to-video",
@@ -462,9 +470,9 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 	// The G11a admission review holds 2.5 flash's MOV and returned last frame (+2).
 	// The Wan 3.0 amendment holds each Wan text key's 1080p at 21:9, 16:9 and 9:16 (+6).
 	// Rule 3 holds grok-video-1.5's 1080p at 21:9 (+1) and MiniMax-H3-Max's 1080P at 21:9, 4:3 and
-	// 3:4 (+3).
+	// 3:4 (+3), and happyhorse-1.1's 1080P at 9:21 and 21:9 (+2).
 	expect(uncovered(result.items).envelope).toBe(
-		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3,
+		15 - 14 + 2 + 1 + 13 - 2 + 19 + 3 + 1 + 2 + 1 + 2 + 2 - 1 - 2 + 1 + 1 + 2 + 6 + 1 + 3 + 2,
 	);
 	// G6 T1: the six gpt-image-2.5/2.6 edit keys move from pending to question 9. T2: kling-4.0-image's
 	// enable_sequential is fixed on two keys, and three edit exclusions remove five options (−7).
@@ -540,7 +548,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			32 - // 31c3c39: HappyWan ×2 (10 each), MAGI-2 (6) and LTX 2.5 Pro's question-8 disputes (9), less Seedance 1.5 Pro's three held cells.
 			20 + // 31c3c39 review: HappyWan's anyOf duration keeps its eight held keys and their twelve frame items pending.
 			1 + // Rule 3: grok-video-1.5's prompt limit,
-			9, // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
+			9 + // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
+			1, // happyhorse-1.1's top-level seed 0, which the page passes only in metadata.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -633,7 +642,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 - // ToAPIs ledger: HappyWan and HappyWan Prime's seven keys each and both Nano Banana 3 pages' six, all pending.
 			6 - // T2: Images offers H3 Image's 1–10 and Flare and Sunburst Official's 1–4, text and edit.
 			1 - // Rule 3: grok-video-1.5's text key is verified,
-			3, // and the four H3 text keys are covered, MiniMax-H3-Max listing its expansion mode.
+			3 - // and the four H3 text keys are covered, MiniMax-H3-Max listing its expansion mode.
+			1, // happyhorse-1.1's text key is verified.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -700,7 +710,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			20 - // ToAPIs ledger: the 20 pending HappyWan and Nano Banana 3 keys above.
 			6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 			1 + // Rule 3: grok-video-1.5's key leaves; its held cell and prompt limit join.
-			9, // The four H3 keys leave; Max's three held cells and expansion mode and the 12 items above join.
+			9 + // The four H3 keys leave; Max's three held cells and expansion mode and the 12 items above join.
+			2, // happyhorse-1.1's key leaves; its two held cells and seed 0 join.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1145,8 +1156,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// and MAGI-2's text. Seedance 1.5 Pro's three were never pending. Its review adds HappyWan's
 	// eight held keys, which its anyOf duration keeps pending. The ToAPIs ledger's 20 new HappyWan
 	// and Nano Banana 3 keys are pending until the owner admits them. Rule 3 verifies
-	// grok-video-1.5's text key and covers the four MiniMax H3 text keys.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(365);
+	// grok-video-1.5's and happyhorse-1.1's text keys and covers the four MiniMax H3 text keys.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(364);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2257,12 +2268,14 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Rule 3 verifies grok-video-1.5's text key (pending −1), holds its 1080p at 21:9 (envelope +1)
 	// and leaves its prompt limit without a path (+1). It covers the four MiniMax H3 text keys
 	// (pending −4), lists Max's expansion mode (pending +1) and holds its 1080P at 21:9, 4:3 and 3:4
-	// (envelope +3), and leaves H3's six 2K cells and three seed bounds without a path (+9).
+	// (envelope +3), and leaves H3's six 2K cells and three seed bounds without a path (+9). It
+	// verifies happyhorse-1.1's text key (pending −1), holds its 1080P at 9:21 and 21:9 (envelope
+	// +2) and leaves its top-level seed 0 without a path (+1).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1434,
-		envelope: 56,
-		withoutPath: 667,
-		total: 2157,
+		pending: 1433,
+		envelope: 58,
+		withoutPath: 668,
+		total: 2159,
 	});
 	// Of 710 keys, 224 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2301,9 +2314,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// and Kling Image 4.0's two, opened on its page on 2026-12-09, turn from B into C (C +8): 574.
 	// Rule 3 admits grok-video-1.5's text key, from A to one D (1080p at 21:9): net 0. It admits
 	// the four MiniMax H3 text keys (A −4): MiniMax-H3 holds its 2K tier (C +1) and Max its three
-	// 1080P cells (D +1), and Highspeed and Lite leave the tag: 574 → 572, net −2.
+	// 1080P cells (D +1), and Highspeed and Lite leave the tag: 574 → 572, net −2. It admits
+	// happyhorse-1.1's text key, from A to one D (1080P at 9:21 and 21:9): net 0.
 	expect(result.tagBlocking).toBe(572);
-	expect(result.blocking).toEqual({ A: 422, B: 13, "B-local": 6, C: 68, D: 63, E: 0 });
+	expect(result.blocking).toEqual({ A: 421, B: 13, "B-local": 6, C: 68, D: 64, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2374,13 +2388,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// HappyWan and Nano Banana 3 keys (pending +20). T2's six ToAPIs Images keys (pending −6).
 	// Rule 3 admits grok-video-1.5's text key
 	// (pending −1, envelope +1, without a path +1) and the four MiniMax H3 text keys (pending −3,
-	// envelope +3, without a path +9).
+	// envelope +3, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
+	// path +1).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
-		envelope: 56,
-		pending: 1438,
-		withoutPath: 667,
-		total: 2161,
+		envelope: 58,
+		pending: 1437,
+		withoutPath: 668,
+		total: 2163,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3369,9 +3384,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The 31c3c39 re-pin adds 21 keys (18 pending, three unknown), and retired Seedance 1.5 Pro's
 	// three contract-covered keys are provider unsupported. The ToAPIs ledger adds 20 pending
 	// HappyWan and Nano Banana 3 keys. Rule 3 verifies grok-video-1.5's text key and covers the four
-	// MiniMax H3 text keys.
+	// MiniMax H3 text keys, and verifies happyhorse-1.1's.
 	expect(report).toContain(
-		"Keys: verified 31, contract-covered 200, pending 365, unsupported 13, unknown 101.",
+		"Keys: verified 32, contract-covered 200, pending 364, unsupported 13, unknown 101.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3399,9 +3414,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Rule 3's grok-video-1.5 adds five: three verified, its held 1080p 21:9 cell pending and its
 	// prompt limit unknown. The four MiniMax H3 text keys add 32: 19 contract-covered, Max's
 	// expansion mode pending, its three held cells pending, and nine unknown (H3's 2K cells and three
-	// seed bounds).
+	// seed bounds). happyhorse-1.1 adds nine: six verified, its two held cells pending and its
+	// top-level seed 0 unknown.
 	expect(report).toContain(
-		"2656 (Poyo.ai 2019, ToAPIs 637); verified 126, contract-covered 843, pending 1121, unsupported 0, unknown 566.",
+		"2665 (Poyo.ai 2019, ToAPIs 646); verified 132, contract-covered 843, pending 1123, unsupported 0, unknown 567.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C.
@@ -3590,7 +3606,7 @@ describe("G11a admission review", () => {
 		).toHaveLength(2);
 		// The 37 held keys stay in A, less the two Wan 3.0 keys its amendment admits, with HappyWan's
 		// two text keys, which the ToAPIs ledger adds until the owner admits them, and less those
-		// rule 3 admits: grok-video-1.5 and the four MiniMax H3 IDs.
+		// rule 3 admits: grok-video-1.5, the four MiniMax H3 IDs and happyhorse-1.1.
 		const held = result.tag.filter(
 			({ kind, key }) =>
 				kind === "A" &&
@@ -3598,7 +3614,7 @@ describe("G11a admission review", () => {
 				key.operation === "text-to-video" &&
 				keyItem(key.model, key.operation)?.slice === "G11a",
 		);
-		expect(held).toHaveLength(32);
+		expect(held).toHaveLength(31);
 		// Each names its first missing fact.
 		for (const { key } of held)
 			expect(keyItem(key?.model ?? "", "text-to-video")?.reason).toMatch(
@@ -3699,7 +3715,7 @@ describe("G11a admission review", () => {
 		).toEqual(["A", "A", "A"]);
 		// Both Wan 3.0 text keys and the rule 3 keys with a count note bind the same status guide,
 		// so they join A too.
-		expect(staleResult.blocking.A).toBe(result.blocking.A + 10);
+		expect(staleResult.blocking.A).toBe(result.blocking.A + 11);
 	});
 
 	test("only a row that fixes the last frame offers it", () => {

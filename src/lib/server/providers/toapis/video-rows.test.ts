@@ -58,12 +58,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 24,
+		correlation: 23,
 		"output-count": 10,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 11,
+		covered: 12,
 	});
 });
 
@@ -670,5 +670,65 @@ describe("the rule 3 text rows", () => {
 		// Highspeed and Lite fit every cell by label, whatever their 864 × 480 checks suggest.
 		for (const model of ["MiniMax-H3-Highspeed", "MiniMax-H3-Lite"])
 			expect(text(model).cells).toBeUndefined();
+	});
+
+	test("happyhorse-1.1 binds its page, decision 2, the video acknowledgement, open-absent D4 and its prompt rule", () => {
+		const row = text("happyhorse-1.1");
+		const { contract, ...descriptor } = row;
+		expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+		expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin("happyhorse-1.1") });
+		expect(row.save).toMatchObject({ seconds: 15, basis: "provider" });
+		expect(row.fixed).toEqual({ action: "text-to-video", disable_nsfw: false });
+		expect(row.d4).toEqual({ d4: "open-absent" });
+		expect(row.accountRegion).toBeUndefined();
+		expect(row.recovery).toBe("uncorrelated");
+		expect(row.submitObjects).toEqual(["video"]);
+		expect(countNoteProblem(row)).toBeNull();
+		expect(containerNoteProblem(row)).toBeNull();
+		expect(row.prompt).toEqual({
+			min: 1,
+			max: 5000,
+			maxBytes: 20_000,
+			documented: true,
+			refuses: ["<|", "|>"],
+		});
+		expect(row.fields.map(({ wire }) => wire)).toEqual([
+			"duration",
+			"resolution",
+			"aspect_ratio",
+			"seed",
+			"watermark",
+		]);
+		expect(row.fields.find(({ wire }) => wire === "seed")).toMatchObject({
+			min: 1,
+			max: 2_147_483_647,
+		});
+		expect(row.recorded?.map(({ wire, line, reason }) => [wire, line, reason])).toEqual([
+			["image_urls", 57, "another operation's media"],
+			["reference_images", 69, "another operation's media"],
+			["url", 77, "another operation's media"],
+			["audio_setting", 85, "another operation's option"],
+			["seconds", 95, "alias"],
+			["size", 124, "alias"],
+			["metadata", 128, "alias"],
+		]);
+		const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+		for (const platform of ["callback_url", "trace_id", "client_business_id"])
+			expect([...sent, ...(row.recorded ?? []).map(({ wire }) => wire)]).not.toContain(platform);
+		// 16 of 18 cells: 1080P at 9:21 and 21:9 are over Gallery's limits by label.
+		expect(row.cells?.offered).toHaveLength(16);
+		expect(row.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "1080P", aspect_ratio: "9:21" },
+			{ resolution: "1080P", aspect_ratio: "21:9" },
+		]);
+		for (const cell of row.cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		// The ledger records the same D4 state.
+		const ledgerRow = catalog.providers.toapis.rows.find((entry) =>
+			entry.ids.includes("happyhorse-1.1"),
+		);
+		expect(ledgerRow && "d4" in ledgerRow ? ledgerRow.d4 : undefined).toBe("open-absent");
 	});
 });

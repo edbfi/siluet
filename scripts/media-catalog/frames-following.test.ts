@@ -248,7 +248,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
-				9, // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				2, // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
 		);
 	});
 });
@@ -481,7 +482,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
-				9, // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				2, // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
 		);
 	});
 });
@@ -680,7 +682,8 @@ describe("T7: the explicit-ratio rows", () => {
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
 				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
 				1 + // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
-				9, // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				9 + // The four MiniMax H3 keys are covered: Max's expansion mode and held cells, H3's 2K cells and three seed bounds.
+				2, // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
 		);
 	});
 });

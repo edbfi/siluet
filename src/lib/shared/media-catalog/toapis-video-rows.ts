@@ -283,6 +283,43 @@ const h3Max = h3("MiniMax-H3-Max", h3MaxTiers, 5, {
 	]),
 });
 
+/**
+ * HappyHorse 1.1 text-to-video (rule 3), with `action: "text-to-video"` fixed: the two tiers (103–
+ * 105) and nine ratios (113–122), 3–15 s from its 5 s default (93–95), the watermark (default
+ * `false`, 132–134) and an optional seed. Top-level seed `0` is passed only as `metadata.seed`
+ * (128), so the composer offers 1–2,147,483,647. The prompt is up to 5,000 characters and cannot
+ * contain `<|` or `|>` (51). 1080P at 21:9 and 9:21 is over Gallery's limits by label; its check
+ * measured 1280 × 720 at 720P 16:9, the label reading, so 1080P at 16:9 starts the composer (G16).
+ */
+const happyhorseTiers = ["720P", "1080P"] as const;
+const happyhorseRatios = [
+	"16:9",
+	"9:16",
+	"1:1",
+	"4:3",
+	"3:4",
+	"4:5",
+	"5:4",
+	"9:21",
+	"21:9",
+] as const;
+const happyhorse = {
+	key: textKey("happyhorse-1.1"),
+	prompt: { min: 1, max: 5000, maxBytes: 20_000, documented: true, refuses: ["<|", "|>"] },
+	fields: [
+		{ wire: "duration", kind: "integer", min: 3, max: 15, preselect: 5 },
+		{ wire: "resolution", kind: "enum", values: happyhorseTiers, preselect: "1080P" },
+		{ wire: "aspect_ratio", kind: "enum", values: happyhorseRatios, preselect: "16:9" },
+		{ wire: "seed", kind: "integer", optional: true, min: 1, max: 2_147_483_647 },
+		{ wire: "watermark", kind: "boolean", preselect: false },
+	],
+	combinations: [],
+	cells: aspectCells(happyhorseTiers, happyhorseRatios, [
+		overLabel("1080P", "9:21", "1,080 × 2,520"),
+		overLabel("1080P", "21:9", "2,520 × 1,080"),
+	]),
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
@@ -291,6 +328,7 @@ export const wanPrimeTextKey = textKey("wan3.0-video-prime");
 export const grokTextKey = grok.key;
 export const h3TextKey = h3Standard.key;
 export const h3MaxTextKey = h3Max.key;
+export const happyhorseTextKey = happyhorse.key;
 
 export const toapisVideoRows = [
 	{
@@ -315,4 +353,5 @@ export const toapisVideoRows = [
 	h3("MiniMax-H3-Highspeed", ["480P", "768P"], 4),
 	h3("MiniMax-H3-Lite", ["480P", "768P"], 4),
 	h3Max,
+	happyhorse,
 ] as const satisfies readonly VideoComposerRow[];

@@ -247,3 +247,44 @@ test("Mini text scalars require exact types and preserve omitted request bytes",
 		}
 	}
 });
+
+test("ToAPIs happyhorse-1.1 refuses a prompt containing `<|` or `|>`, and allows 5,000 characters", () => {
+	const row = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "happyhorse-1.1",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!row) throw new Error("Missing happyhorse-1.1.");
+	const draft = createDerivedVideoDraft(row, "A horse gallops at dawn");
+	expect(validateDerivedVideoDraft(row, draft)).toMatchObject({ ok: true });
+	for (const prompt of ["A <|horse", "A horse|> gallops", "<|>"])
+		expect(validateDerivedVideoDraft(row, { ...draft, prompt })).toEqual({
+			ok: false,
+			errors: {
+				prompt: "Remove “<|” and “|>” from the prompt: ToAPIs refuses them for this model.",
+			},
+		});
+	// A lone `<` or `|` is fine.
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a < b | c > d" })).toMatchObject({
+		ok: true,
+	});
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a".repeat(5000) })).toMatchObject({
+		ok: true,
+	});
+	expect(validateDerivedVideoDraft(row, { ...draft, prompt: "a".repeat(5001) })).toMatchObject({
+		ok: false,
+		errors: { prompt: "Shorten the prompt to 5,000 characters." },
+	});
+	// No other row refuses them.
+	const mini = toapisVideoQueueRowFor({
+		provider: "toapis",
+		model: "seedance-2-mini",
+		route: "POST /v1/videos/generations",
+		operation: "text-to-video",
+	});
+	if (!mini) throw new Error("Missing Mini.");
+	expect(
+		validateDerivedVideoDraft(mini, { ...createDerivedVideoDraft(mini), prompt: "A <|horse|>" }),
+	).toMatchObject({ ok: true });
+});

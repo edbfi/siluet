@@ -98,8 +98,7 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation",
 			"accessed": "2026-12-09",
 			"sha256": "6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093",
-			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "happywan",

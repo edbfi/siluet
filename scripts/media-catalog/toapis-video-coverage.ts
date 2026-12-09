@@ -229,6 +229,51 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"MiniMax-H3-Highspeed": h3Options(4, ["480P", "768P"], "768P", true),
 	"MiniMax-H3-Lite": h3Options(4, ["480P", "768P"], "768P", true),
 	"MiniMax-H3-Max": h3Options(5, ["480P", "768P", "1080P"], "480P", false),
+	// https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation
+	"happyhorse-1.1": [
+		{
+			field: "prompt",
+			kind: "free-text",
+			domain: { maxLength: 5000 },
+			default: unresolved("a prompt is required"),
+		},
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(3, 15) },
+			default: resolved(5),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["720P", "1080P"] },
+			default: resolved("1080P"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["16:9", "9:16", "1:1", "4:3", "3:4", "4:5", "5:4", "9:21", "21:9"] },
+			default: resolved("16:9"),
+		},
+		{
+			field: "seed",
+			kind: "integer",
+			domain: { minimum: 1, maximum: 2_147_483_647 },
+			default: unresolved("optional; omitted when unset"),
+			unlisted: {
+				values: "0",
+				state: "unknown",
+				reason: "the page passes seed 0 only as metadata.seed, a nested object",
+				question: 11,
+			},
+		},
+		{
+			field: "watermark",
+			kind: "boolean",
+			domain: { values: [false, true] },
+			default: resolved(false),
+		},
+	],
 };
 
 /**

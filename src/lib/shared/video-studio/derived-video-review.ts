@@ -240,6 +240,15 @@ const admittedText: Readonly<
 		verifiedFor:
 			"text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID",
 	},
+	// The `action` wire, a `video` acknowledgement and uncorrelated recovery's verified
+	// representative (rule 3).
+	"happyhorse-1.1": {
+		page: `${toapisVideoPage}/happyhorse/generation`,
+		title: "HappyHorse 1.1 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with an action, a video acknowledgement and no request lookup, reading the clip by its task ID",
+	},
 	// The Seedance wire with business-ID lookup; the page documents no fallback (rule 3).
 	...Object.fromEntries(
 		["MiniMax-H3", "MiniMax-H3-Highspeed", "MiniMax-H3-Lite", "MiniMax-H3-Max"].map((model) => [
