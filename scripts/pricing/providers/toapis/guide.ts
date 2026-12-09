@@ -16,6 +16,7 @@ export const toapisGuideUrl = (slug: string) => `https://toapis.com/model-guide/
 
 type Node = {
 	tag: string;
+	id?: string | null;
 	href?: string | null;
 	rel?: string | null;
 	role?: string | null;
@@ -35,7 +36,8 @@ function readTree(html: string): Node {
 				if (element.tagName === "link") {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
-				} else if (element.tagName === "p") node.role = element.getAttribute("role");
+				} else if (element.tagName === "section") node.id = element.getAttribute("id");
+				else if (element.tagName === "p") node.role = element.getAttribute("role");
 				else if (element.tagName === "div") {
 					node.role = element.getAttribute("role");
 					node.label = element.getAttribute("aria-label");
@@ -159,14 +161,25 @@ function roundsTo(usd: string, shown: string): boolean {
 
 type PriceRow = { label: string; price: string; group: string | undefined };
 
-/** The rows of the one table headed by Item / Spec, below any group headings. */
-function readPriceTable(root: Node, title: string): PriceRow[] {
+/**
+ * The rows of the one table headed by Item / Spec, below any group headings, and the one pricing
+ * card that holds it.
+ */
+function readPriceTable(root: Node, title: string): { rows: PriceRow[]; card: Node } {
 	const tables = findAll(root, byTag("table")).filter((table) => {
 		const head = findAll(table, byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 		return head[0] === "Item / Spec";
 	});
 	const changed = new Error(`Unexpected ToAPIs ${title} price table.`);
 	if (tables.length !== 1) throw changed;
+	const cards = findAll(
+		root,
+		(node) =>
+			node.tag === "section" &&
+			node.id === "module-pricing" &&
+			findAll(node, (inner) => inner === tables[0]).length === 1,
+	);
+	if (cards.length !== 1) throw changed;
 	const head = findAll(tables[0], byTag("th"), "table").map((cell) => normalize(textOf(cell)));
 	if (
 		head.length !== 5 ||
@@ -186,7 +199,7 @@ function readPriceTable(root: Node, title: string): PriceRow[] {
 		else throw changed;
 	}
 	if (!rows.length) throw changed;
-	return rows;
+	return { rows, card: cards[0] };
 }
 
 /** The cost each Common Cost Examples card shows, by its spec line. */
@@ -209,12 +222,12 @@ function readCostExamples(root: Node): [string, string][] {
 }
 
 /**
- * The "Reference images" toggle above the price table: absent, showing base rates with "No
+ * The "Reference images" toggle in the price table's card: absent, showing base rates with "No
  * reference images" alone selected, or in another state.
  */
-function readReferenceToggle(main: Node): "absent" | "none" | "other" {
+function readReferenceToggle(card: Node): "absent" | "none" | "other" {
 	const groups = findAll(
-		main,
+		card,
 		(node) => node.tag === "div" && node.role === "group" && node.label === "Reference images",
 	);
 	if (!groups.length) return "absent";
@@ -253,7 +266,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		throw new Error(`Unexpected ToAPIs page title for ${title}.`);
 	}
 
-	const shown = readPriceTable(main[0], title);
+	const { rows: shown, card } = readPriceTable(main[0], title);
 	const data = readQuoteData(html, root, title);
 	const changed = (what: string) =>
 		new Error(`The ToAPIs ${title} quote data has changed: ${what}.`);
@@ -270,7 +283,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 
 	const tokens = spec.unit === "million-total-tokens";
 	const costs = readCostExamples(main[0]);
-	const toggle = readReferenceToggle(main[0]);
+	const toggle = readReferenceToggle(card);
 	const seen = new Set<string>();
 	let counted: boolean | undefined;
 	let noted = 0;
@@ -345,6 +358,10 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		// The table shows base rates only without references, which a per-image table must state.
 		if (quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other") {
 			throw changed("a price table not shown without reference images");
+		}
+		// A table shown without reference images prices none.
+		if (toggle === "none" && (count || note)) {
+			throw changed("a reference priced in a table shown without reference images");
 		}
 		// The page shows each rate per unit of its charge: a request, a delivered image or tokens.
 		// Only a per-request row may show "Quoting…" in place of its price.

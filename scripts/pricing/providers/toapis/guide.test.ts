@@ -8,6 +8,7 @@ import {
 	grokImage20,
 	guidePage,
 	quoteFlight,
+	referenceToggleHtml,
 	seedance25,
 	seedream40,
 	seedream50Pro,
@@ -255,6 +256,20 @@ test.each([
 			result_rates: { default: { conditions: { quality: "low" }, unit_price: value.unit_price } },
 		})),
 	],
+	[
+		"another field in its result rate",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: {}, unit_price: value.unit_price, min_results: 2 } },
+		})),
+	],
+	[
+		"result rate conditions in a list",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: [], unit_price: value.unit_price } },
+		})),
+	],
 ] as const)("rejects a per-image rate with %s", (_reason, page) => {
 	expect(() => readGuide(guidePage(page as GuidePage), seedreamSpec)).toThrow("charge type");
 });
@@ -269,9 +284,62 @@ test.each([
 	["no Reference images toggle", false],
 	["both reference states selected", { none: true, with: true }],
 	["no reference state selected", { none: false, with: false }],
+	[
+		"a second Reference images toggle",
+		[
+			{ none: true, with: false },
+			{ none: true, with: false },
+		],
+	],
 ] as const)("rejects a per-image table with %s", (_reason, referenceToggle) => {
 	const page = { ...seedream55, referenceToggle };
 	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("without reference images");
+});
+
+test("rejects a per-image table whose No reference images toggle is outside its pricing card", () => {
+	const page: GuidePage = {
+		...seedream55,
+		referenceToggle: false,
+		tail: referenceToggleHtml({ none: true, with: false }),
+	};
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("without reference images");
+});
+
+test("reads the toggle in the pricing card, not another elsewhere on the page", () => {
+	const page = { ...seedream55, tail: referenceToggleHtml({ none: false, with: true }) };
+	expect(readGuide(guidePage(page), seedreamSpec)).toEqual(seedreamRates);
+});
+
+/** Rows priced for one reference, stated on each row or once under the table. */
+const withOneReference = (page: GuidePage, onEachRow: boolean): GuidePage => ({
+	...page,
+	capabilities: undefined,
+	status: onEachRow ? undefined : "Includes 1 reference image. Base generation fee only.",
+	tiers: page.tiers.map(({ quote: _, ...row }) => ({
+		...row,
+		params: { ...row.params, input_image_count: 1 },
+		...(onEachRow && { note: "Includes 1 reference image." }),
+	})),
+});
+
+test.each([
+	[
+		"per-image rows that each include a reference",
+		withOneReference(seedream55, true),
+		seedreamSpec,
+	],
+	[
+		"per-image rows under a note that they include a reference",
+		withOneReference(seedream55, false),
+		seedreamSpec,
+	],
+	[
+		"per-request rows that each include a reference",
+		{ ...withOneReference(grokImage20, true), referenceToggle: { none: true, with: false } },
+		guideSpec(grokImage20.model),
+	],
+] as const)("rejects %s while No reference images is selected", (_reason, page, spec) => {
+	expect(() => readGuide(guidePage(page), spec)).toThrow("a reference priced");
 });
 
 test("reads a per-request table under a Reference images toggle only while No is selected", () => {
@@ -286,6 +354,7 @@ test("reads a per-request table under a Reference images toggle only while No is
 test.each([
 	["image", "image"],
 	["image batch", "image batch"],
+	["request", "req"],
 ])("rejects a per-image Quoting… row shown per %s, even with a Common Cost Example", (_, unit) => {
 	const page: GuidePage = {
 		...seedream55,

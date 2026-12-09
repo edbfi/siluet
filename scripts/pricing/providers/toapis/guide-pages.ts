@@ -31,10 +31,11 @@ export type GuidePage = {
 	shownUnit?: string;
 	priceColumn?: "ToAPIs Price" | "Total per request";
 	/**
-	 * Which "Reference images" buttons above the price table are pressed, or `false` for no toggle.
-	 * By default a per-image table shows `{ none: true, with: false }` and others show none.
+	 * Which "Reference images" buttons above the price table are pressed, one state per toggle, or
+	 * `false` for no toggle. By default a per-image table shows `{ none: true, with: false }` and
+	 * others show none.
 	 */
-	referenceToggle?: { none: boolean; with: boolean } | false;
+	referenceToggle?: ReferenceToggle | readonly ReferenceToggle[] | false;
 	tiers: GuideTier[];
 	capabilities?: Record<string, unknown>;
 	/** Common Cost Examples: the spec line and the cost shown, e.g. `["1K · 1 text-to-image", "$0.0429"]`. */
@@ -53,6 +54,13 @@ export type GuidePage = {
 	/** Extra markup at the end of the page body. */
 	tail?: string;
 };
+
+export type ReferenceToggle = { none: boolean; with: boolean };
+
+/** A "Reference images" toggle with the buttons `pressed` names pressed. */
+export function referenceToggleHtml(pressed: ReferenceToggle): string {
+	return `<div><span>Reference images</span><div role="group" aria-label="Reference images"><button type="button" aria-pressed="${pressed.none}">No reference images</button><button type="button" aria-pressed="${pressed.with}">With reference images</button></div></div>`;
+}
 
 export const guideUrl = (slug: string) => `https://toapis.com/model-guide/${slug}`;
 
@@ -127,9 +135,7 @@ export function guidePage(page: GuidePage): string {
 	// Per-image guides switch the table between base rates and rates with references.
 	const pressed =
 		page.referenceToggle ?? (page.charge === "per_image" && { none: true, with: false });
-	const referenceToggle = pressed
-		? `<div><span>Reference images</span><div role="group" aria-label="Reference images"><button type="button" aria-pressed="${pressed.none}">No reference images</button><button type="button" aria-pressed="${pressed.with}">With reference images</button></div></div>`
-		: "";
+	const referenceToggle = pressed ? [pressed].flat().map(referenceToggleHtml).join("") : "";
 	const rows = page.tiers
 		.map(
 			({ label, note, group, shown }) =>
