@@ -2,7 +2,7 @@
 
 **Approved after council round 3 (2026-12-09), amended 2026-12-09 by Uploads 2 ([§8](#8-amendments)).** The owner's decisions of 2026-12-08 and 2026-12-09 and the council's answers to the round-1 questions are recorded in [D1](decisions.md#uploads-in-the-background). This spec is for whoever implements or reviews a change to local files on their way to a provider. It amends the specs listed in [§8](#8-amendments).
 
-A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) (its spec is still in council) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
+A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
 
 - the creator sees each file's progress on both legs;
 - they can press Queue while files are still being prepared;
@@ -208,7 +208,7 @@ The owner asked whether 120 s and 300 s are enough for slow ToAPIs uploads. They
 
 The dispatcher retries an upload only for the outcomes below. Each retry recreates the body from the same verified buffer, or for a streamed stage from the same file, verified again ([amended by Uploads 2](#8-amendments)). An attempt is **not sent** only when the transport proves no request byte left. Anything else after the pin is **uncertain**: the provider may have stored a copy.
 
-Classification runs in this order. The first matching row wins.
+Classification runs in this order. The first matching row wins. A stage change Siluet detects itself during an attempt, such as a streamed digest mismatch that errors the body, is row 12 whatever the transport then reports, and the attempt still counts as uncertain if any byte may have left ([amended by Uploads 2](#8-amendments)).
 
 | # | Outcome | Retry? |
 | --- | --- | --- |
@@ -355,6 +355,7 @@ This spec amends each rule below. Line numbers are as of this branch, and each f
 | **Uploads 2, 2026-12-09.** This spec §4 :165–:166 (order and buffer) | The head needs the shared 32,000,000-byte dispatch buffer, sized for its largest file | A streamed audio or video stage contributes 0 bytes to its head's buffer reservation. A head with a buffered file still joins the buffer queue, sized for its largest buffered file; only a head whose files are all streamed is granted on its provider slot and submit gate alone. |
 | **Uploads 2, 2026-12-09.** This spec §4 :169 (custody), §7 :315 | Claimed stages wait in the 128 MiB pool, exempt from idle expiry until read for upload; each file is verified at grant and again as it enters the buffer | A streamed stage waits in the audio and video pool, exempt from idle expiry across every attempt until its attempts end or the job stops. It is verified by file identity and SHA-256 at grant, and on each attempt by identity before the first pull and by hashing while it streams. A mismatch settles `stage-changed` before submission. |
 | **Uploads 2, 2026-12-09.** This spec §5 :209 (retries) | Each retry recreates the body from the same verified buffer | A streamed stage's retry reopens and streams the same file under the checks above. |
+| **Uploads 2, 2026-12-09.** This spec §5 :211 (classification order) | The first matching row wins | A stage change Siluet detects during an attempt is row 12 whatever the transport reports, and the attempt still counts as uncertain if any byte may have left. |
 
 ## 9. Acceptance and slices
 
