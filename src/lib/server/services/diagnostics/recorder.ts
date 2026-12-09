@@ -33,6 +33,8 @@ export type RecorderOptions = {
 	log?: (line: string) => void;
 	/** The flush timer; `null` leaves flushing to the caller, as tests do. */
 	interval?: number | null;
+	/** The whole shutdown's budget; tests shorten it. */
+	closeMs?: number;
 	runtime?: string;
 };
 
@@ -61,6 +63,7 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
  * resolves either way and never rejects.
  */
 export function startDiagnostics(dataDirectory: string, options: RecorderOptions = {}) {
+	const closeMs = options.closeMs ?? recorderLimits.closeMs;
 	const clock = options.clock ?? Date;
 	const log = options.log ?? ((line: string) => console.error(line));
 	const runtime = options.runtime ?? crypto.randomUUID();
@@ -337,31 +340,46 @@ export function startDiagnostics(dataDirectory: string, options: RecorderOptions
 			return store.use((ops) => ops.page(options));
 		},
 		/**
-		 * Flush for at most 2 s, then close the database. A store still opening gets the same
-		 * 2 s; one that opens later closes at once.
+		 * Shut down within 2 s in all: wait for the open, flush, then close the database. When
+		 * the time runs out, close resolves and the store's close, queued behind its current
+		 * work, finishes in the background. A store that opens later closes at once.
 		 */
 		async close() {
 			closed = true;
 			clearInterval(timer);
-			const deadline = performance.now() + recorderLimits.closeMs;
-			let wait: ReturnType<typeof setTimeout> | undefined;
-			const opened = await Promise.race([
-				ready.then(() => true),
-				new Promise<false>((resolve) => {
-					wait = setTimeout(() => resolve(false), recorderLimits.closeMs);
-				}),
-			]);
-			clearTimeout(wait);
-			clearInterval(timer);
+			const deadline = performance.now() + closeMs;
+			const opened = await within(ready, deadline);
 			if (!opened) abandoned = true;
-			if (!store) return;
-			while (queue.length > 0 && state === "available" && performance.now() < deadline)
-				await flush();
-			await store.close();
+			while (
+				opened &&
+				store &&
+				queue.length > 0 &&
+				state === "available" &&
+				performance.now() < deadline
+			)
+				if (!(await within(flush(), deadline))) break;
+			const current = store;
 			store = null;
+			if (current) await within(current.close(), deadline);
 		},
 	};
 }
 export type Diagnostics = ReturnType<typeof startDiagnostics>;
+
+/** Whether `work` settled before `deadline`, a `performance.now()` time. */
+async function within(work: Promise<unknown>, deadline: number) {
+	let wait: ReturnType<typeof setTimeout> | undefined;
+	const settled = await Promise.race([
+		work.then(
+			() => true,
+			() => true,
+		),
+		new Promise<false>((resolve) => {
+			wait = setTimeout(() => resolve(false), Math.max(0, deadline - performance.now()));
+		}),
+	]);
+	clearTimeout(wait);
+	return settled;
+}
 /** What a service is given to record events; it never throws. */
 export type RecordEvent = (input: RecordInput) => void;

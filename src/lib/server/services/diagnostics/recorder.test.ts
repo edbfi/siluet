@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import * as diagnosticStore from "../../db/diagnostic-store";
-import { files, storeLimits } from "../../db/diagnostic-store";
+import { files, storeLimits, type Wrap } from "../../db/diagnostic-store";
 import { measuring, words } from "../../db/diagnostic-store.fixture";
 import {
 	consoleLines,
@@ -401,6 +401,62 @@ describe("opening in the background", () => {
 		expect(await types(diagnostics)).toEqual(["upload.started", "upload.failed"]);
 		expect(lines).toEqual([]);
 		await diagnostics.close();
+	});
+
+	test("close resolves within its limit while the startup prune stalls, and the store closes later", async () => {
+		const gate = Promise.withResolvers<void>();
+		const stalled = Promise.withResolvers<void>();
+		let stalling = true;
+		let closed = false;
+		let afterClose = 0;
+		const wrap: Wrap = (inner) => {
+			const touch = () => {
+				if (closed) afterClose++;
+			};
+			return {
+				all(step, query) {
+					touch();
+					return inner.all(step, query);
+				},
+				run(step, query) {
+					touch();
+					return inner.run(step, query);
+				},
+				async transaction(step, work) {
+					touch();
+					if (step === "prune" && stalling) {
+						stalling = false;
+						stalled.resolve();
+						await gate.promise;
+					}
+					return inner.transaction(step, work);
+				},
+				async close() {
+					closed = true;
+					await inner.close();
+				},
+			};
+		};
+		const diagnostics = startDiagnostics(directory, {
+			clock,
+			wrap,
+			interval: 5,
+			closeMs: 100,
+			log: (line) => lines.push(line),
+		});
+		diagnostics.record(failed());
+		await stalled.promise;
+		const began = performance.now();
+		await diagnostics.close();
+		expect(performance.now() - began).toBeLessThan(1000);
+		expect(closed).toBe(false);
+		// The late store still closes once the prune it waits behind finishes.
+		gate.resolve();
+		for (let i = 0; i < 200 && !closed; i++) await Bun.sleep(5);
+		expect(closed).toBe(true);
+		// No flush or prune interval runs after close.
+		await Bun.sleep(50);
+		expect(afterClose).toBe(0);
 	});
 
 	test("a store that fails to open leaves diagnostics unavailable with one fixed line", async () => {
