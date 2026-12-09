@@ -238,7 +238,8 @@ async function openOwner(dev: boolean) {
 					record({ type: "app.runtime.close-failed" });
 					throw e;
 				} finally {
-					// Last, so the events of the closes above still flush.
+					// Last, so the events of the closes above still flush. The diagnostics store has
+					// its own file and connection; the installation's lock does not cover it.
 					await diagnostics.close().catch(() => {});
 					// A later dev reload need not wait on this close again.
 					const state = host[devRuntime];
