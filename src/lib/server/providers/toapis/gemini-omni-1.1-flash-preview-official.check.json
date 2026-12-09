@@ -1,0 +1,160 @@
+{
+	"model": "gemini-omni-1.1-flash-preview-official",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "16.22",
+		"basis": "5.407 credits / s at 360p × 3 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation.md",
+		"sha256": "b8c82667793c707b75d3fa378c8c9811e548e0c3e7a7142bbf242489c4e79198"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "d2e79ddacf63989e41f1b1206c866bac95cb4690fc84ac67fa1c8f8b1bc2d968",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:04:53.702Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "gemini-omni-1.1-flash-preview-official",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 3,
+			"aspect_ratio": "16:9",
+			"resolution": "360p"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:04:55.732Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "gemini-omni-1.1-flash-preview-official",
+			"status": "in_progress",
+			"progress": 0,
+			"created_at": 1796857495
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The page states that submission returns object video and polling returns generation.task (98); the acknowledgement carried matching id and task_id."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:05:06.639Z",
+			"status": 200,
+			"body": {
+				"model": "gemini-omni-1.1-flash-preview-official",
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress",
+				"created_at": 1796857495,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:05:18.595Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857495,
+				"id": "tsk_vid_REDACTED",
+				"model": "gemini-omni-1.1-flash-preview-official",
+				"object": "generation.task",
+				"progress": 50,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:05:32.327Z",
+			"status": 200,
+			"body": {
+				"model": "gemini-omni-1.1-flash-preview-official",
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress",
+				"created_at": 1796857495,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:05:42.519Z",
+			"status": 200,
+			"body": {
+				"completed_at": 1796857532,
+				"created_at": 1796857495,
+				"expires_at": 1799449532,
+				"id": "tsk_vid_REDACTED",
+				"object": "generation.task",
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"finished_at": 1796857532,
+				"model": "gemini-omni-1.1-flash-preview-official",
+				"progress": 100,
+				"status": "completed"
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 3,
+				"total_tokens": 6233
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "16.2204",
+				"cost_usd": "0.081102"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:05:42.932Z",
+		"status": 200,
+		"bytes": 1284530,
+		"sha256": "6c23c8b378876c49cf6a30d62d86fc33bf82a18aaf31b1d602cc170791758f24",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "6c23c8b378876c49cf6a30d62d86fc33bf82a18aaf31b1d602cc170791758f24",
+		"bytes": 1284530,
+		"brand": "mp42",
+		"frame": {
+			"width": 640,
+			"height": 360
+		},
+		"duration": 3.0293333333333337,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 72
+			},
+			{
+				"type": "audio",
+				"samples": 142
+			}
+		]
+	},
+	"outcome": "mp4"
+}
