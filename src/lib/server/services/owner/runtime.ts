@@ -272,7 +272,7 @@ async function openOwner(dev: boolean) {
 			queue,
 			refusals,
 			files,
-			activity: createActivity(installation, uploadProgress),
+			activity: createActivity(installation, uploadProgress, store.jobReadability),
 			access,
 			providers,
 			hasOwner: installation.hasOwner,

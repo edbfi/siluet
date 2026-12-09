@@ -3,6 +3,7 @@ import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
 import {
 	currentCredential,
+	type JobCredentialScope,
 	type JobState,
 	pollDeadlineSql,
 	unpausedSql,
@@ -11,18 +12,30 @@ import {
 import type { Installation } from "./installation";
 import { cycleOpenSql, statusCycle } from "./status-cycle";
 
+/** An unclaimed Save whose links have not expired: AutoSave runs it only if it can read the key. */
+const waitingSave = (
+	now: number,
+) => sql`image_job.state='completed' AND image_job.save_attempt IS NULL
+	AND (image_job.expires_at IS NULL OR image_job.expires_at>${now})`;
+/** The credential scope AutoSave's readability check reads: `isVideoJob` needs only the flag. */
+type Scope = Pick<JobCredentialScope, "provider" | "revision" | "model"> & { video: 0 | 1 };
+const scopeSql = (scope: Scope) => sql`(image_job.provider=${scope.provider}
+	AND image_job.revision=${scope.revision} AND image_job.model=${scope.model}
+	AND ${videoJobSql}=${scope.video})`;
 /**
  * Untracked work that may be active, as the `image_job_activity` index holds it: a submission, or
  * a completed job whose Save is pending, claimed or in backoff. The index keeps the poll off the
- * finished history. Of these, an unclaimed Save that AutoSave skips is not active: its reads are
- * paused or its key is no longer current, and its links have not expired.
+ * finished history. Of these, a waiting Save that AutoSave skips is not active: its reads are
+ * paused, its key is no longer current, or its scope is among the `unreadable` ones.
  */
-const untracked = (now: number) => sql`(image_job.state='submitting'
+const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.state='submitting'
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))
 	AND (image_job.state<>'completed' OR image_job.save_attempt IS NOT NULL
 		OR (image_job.expires_at IS NOT NULL AND image_job.expires_at<=${now})
-		OR (${unpausedSql} AND ${currentCredential}))`;
+		OR (${unpausedSql} AND ${currentCredential}${
+			unreadable.length ? sql` AND NOT (${sql.join(unreadable.map(scopeSql), sql` OR `)})` : sql``
+		}))`;
 /**
  * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those
  * acknowledged within the provider's retention are read, so jobs past it cost the poll nothing.
@@ -35,10 +48,10 @@ const tracked = (now: number) =>
 			AND ${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}`,
 	);
 /** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
-const active = (now: number, columns: SQL) =>
+const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
 	sql.join(
 		[
-			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now)}`,
+			sql`SELECT ${columns} FROM image_job INDEXED BY image_job_activity WHERE ${untracked(now, unreadable)}`,
 			...tracked(now).map(
 				(where) =>
 					sql`SELECT ${columns} FROM image_job INDEXED BY image_job_tracking WHERE ${where}`,
@@ -87,14 +100,31 @@ type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: nu
 /**
  * One read for `/activity`: the oldest `limit` active jobs with the total active count, and the
  * `limit` latest endings in the `windowMs` before `now`. Each part reads its own index, and file
- * slots are counted only for the jobs returned. It selects no prompt, link, key or provider text,
- * and writes nothing.
+ * slots are counted only for the jobs returned. Waiting Saves first pass AutoSave's own
+ * `readability` check, once per credential scope. It selects no prompt, link, key or provider
+ * text, and writes nothing.
  */
-export function activityRows({ use }: Installation, now: number, windowMs: number, limit: number) {
+export async function activityRows(
+	{ use }: Installation,
+	now: number,
+	windowMs: number,
+	limit: number,
+	readability: () => Promise<(job: JobCredentialScope) => boolean>,
+) {
+	const scopes = await use((db) =>
+		db.all<Scope>(sql`SELECT DISTINCT image_job.provider, image_job.revision, image_job.model,
+			${videoJobSql} AS video FROM image_job INDEXED BY image_job_activity
+			WHERE ${untracked(now, [])} AND ${waitingSave(now)}`),
+	);
+	const readable = scopes.length ? await readability() : () => true;
+	const unreadable = scopes.filter(
+		(scope) => !readable({ ...scope, video_terms: scope.video ? "" : null }),
+	);
 	return use(async (db) => {
 		const items = await db.all<ActiveRow>(sql`SELECT id, provider, model, operation, state, phase,
 				video, time FROM (${active(
 					now,
+					unreadable,
 					sql`image_job.id, image_job.provider, image_job.model, image_job.operation,
 						image_job.state, image_job.file_phase AS phase, ${videoJobSql} AS video,
 						${since} AS time, image_job.created_at`,
@@ -104,7 +134,7 @@ export function activityRows({ use }: Installation, now: number, windowMs: numbe
 				? items.length
 				: ((
 						await db.get<{ total: number }>(
-							sql`SELECT COUNT(*) AS total FROM (${active(now, sql`1`)})`,
+							sql`SELECT COUNT(*) AS total FROM (${active(now, unreadable, sql`1`)})`,
 						)
 					)?.total ?? items.length);
 		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);

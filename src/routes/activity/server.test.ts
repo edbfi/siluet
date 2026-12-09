@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { idleMs } from "#lib/server/db/access-store.ts";
 import { openInstallation } from "#lib/server/db/installation.ts";
 import { claimOwner } from "#lib/server/db/owner-session.fixture.ts";
+import { providerStore } from "#lib/server/db/provider-store.ts";
 import { checkRequestSecurity } from "#lib/server/db/security-state.ts";
 import { admit } from "#lib/server/http/admission.ts";
 import { cacheControl } from "#lib/server/http/cache-control.ts";
@@ -41,7 +42,12 @@ async function studio() {
 		// The real request gate: a poll passes it like any other request.
 		checkAccess: () => checkRequestSecurity(install),
 		access,
-		activity: createActivity(install, createUploadProgress(), clock),
+		activity: createActivity(
+			install,
+			createUploadProgress(),
+			providerStore(install).jobReadability,
+			clock,
+		),
 	} as unknown as StudioRuntime;
 	async function poll(bearer: string | null) {
 		const headers = new Headers(bearer ? { authorization: `Bearer ${bearer}` } : {});

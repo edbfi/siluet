@@ -8,6 +8,7 @@ import {
 import { modelName } from "../../../shared/media-catalog/model-name";
 import { activityRows } from "../../db/activity-store";
 import type { FilePhase } from "../../db/file-attempt";
+import type { JobCredentialScope } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
 import type { UploadProgressMap } from "../file-edit/upload-progress";
 
@@ -32,16 +33,18 @@ const idle = {
 
 /**
  * This installation's active work for `GET /activity`: the progress map for files in flight and
- * one bounded read of the jobs. It never reads Gallery lists or history, and writes nothing.
+ * a bounded read of the jobs. A waiting Save counts only if AutoSave's `readability` check
+ * passes. It never reads Gallery lists or history, and writes nothing.
  */
 export function createActivity(
 	db: Installation,
 	progress: Pick<UploadProgressMap, "read">,
+	readability: () => Promise<(job: JobCredentialScope) => boolean>,
 	now = Date.now,
 ) {
 	return {
 		async read(): Promise<Activity> {
-			const rows = await activityRows(db, now(), recentWindowMs, activityLimit);
+			const rows = await activityRows(db, now(), recentWindowMs, activityLimit, readability);
 			const items: ActivityItem[] = rows.items.map((row) => {
 				const base = {
 					job: row.id,

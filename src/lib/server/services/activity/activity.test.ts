@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { rm, unlink } from "node:fs/promises";
+import { join } from "node:path";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import {
@@ -10,6 +11,7 @@ import {
 } from "../../db/file-attempt";
 import { imageJobStore } from "../../db/image-job-store";
 import { type Installation, openInstallation } from "../../db/installation";
+import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
 import { createUploadProgress } from "../file-edit/upload-progress";
@@ -20,11 +22,14 @@ afterEach(async () => {
 	for (const step of cleanup.splice(0).reverse()) await step();
 });
 async function installation() {
+	return (await installationIn()).db;
+}
+async function installationIn() {
 	const dir = await createOwnerDirectory();
 	cleanup.push(() => rm(dir, { recursive: true, force: true }));
 	const db = await openInstallation(dir);
 	cleanup.push(() => db.close());
-	return db;
+	return { db, dir };
 }
 
 const now = 1_000_000_000;
@@ -112,7 +117,7 @@ test("active work comes from the jobs and the progress map, with only the listed
 	const progress = createUploadProgress();
 	const sink = progress.start("uploading", { position: 3, total: 400 });
 	sink.onSent(120);
-	const activity = createActivity(db, progress, () => now);
+	const activity = createActivity(db, progress, providerStore(db).jobReadability, () => now);
 	const read = await activity.read();
 	const upload = { files: 2, ahead: null } as const;
 	const idle = {
@@ -222,7 +227,12 @@ test("at most 20 active items with an overflow count, and 20 recent endings from
 			changed: now - 1000 - i,
 		})),
 	]);
-	const read = await createActivity(db, createUploadProgress(), () => now).read();
+	const read = await createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	).read();
 	expect(read.items.map((item) => item.job)).toEqual(
 		Array.from({ length: 20 }, (_, i) => `a${String(i).padStart(2, "0")}`),
 	);
@@ -249,7 +259,12 @@ test("recent endings name how each job left active work, at its phase change", a
 		c.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at)
 			VALUES('saved','saved','image/png',1,1,1,${"0".repeat(64)},${now - 1000})`),
 	);
-	const read = await createActivity(db, createUploadProgress(), () => now).read();
+	const read = await createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	).read();
 	expect(read.items).toEqual([]);
 	expect(read.recent).toEqual([
 		{ job: "saved", phase: "saved", time: now - 1000 },
@@ -266,7 +281,12 @@ test("a completed job is saving while its Save is due, claimed or in backoff, an
 	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
 	await seed(db, [{ id: "job", state: "completed", created: now - 60_000, changed: now - 30_000 }]);
 	const saves = saveIntentStore(db);
-	const activity = createActivity(db, createUploadProgress(), () => now);
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	);
 	const saving = { items: [{ job: "job", phase: "saving", since: now - 30_000 }], recent: [] };
 	// Due with no claim yet.
 	await db.use((c) => c.run(sql`UPDATE image_job SET save_due=${now - 30_000} WHERE id='job'`));
@@ -314,13 +334,54 @@ test("a due Save that AutoSave would skip is not active: paused reads or a repla
 			sql`UPDATE image_job SET save_due=${now + 30_000} WHERE id IN ('backoff','pausedBackoff')`,
 		);
 	});
-	const activity = createActivity(db, createUploadProgress(), () => now);
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	);
 	const jobs = async () => (await activity.read()).items.map((item) => item.job);
 	expect(await jobs()).toEqual(["due", "expiring", "backoff", "claimed"]);
 	// A replaced key parks every unexpired intent it covered; a live claim stays.
 	await providerStore(db).save("poyo", "replacement-key", now, true, 1);
 	expect(await jobs()).toEqual(["expiring", "claimed"]);
 	expect((await activity.read()).overflow).toBe(0);
+});
+
+test("a Save whose key file is missing is not active, nor counted in the overflow", async () => {
+	const { db, dir } = await installationIn();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	const due = Array.from({ length: 21 }, (_, i) => ({
+		id: `due${String(i).padStart(2, "0")}`,
+		state: "completed",
+		created: now - 9000 + i,
+	}));
+	await seed(db, [
+		...due,
+		// Its links expired: AutoSave claims it to expire or publish what it kept, key or not.
+		{ id: "expiring", state: "completed", created: now - 8000 },
+		{ id: "claimed", state: "completed", saveAttempt: true, created: now - 7000 },
+	]);
+	await db.use(async (c) => {
+		await c.run(
+			sql`UPDATE image_job SET save_due=${now - 1000} WHERE state='completed' AND save_attempt IS NULL`,
+		);
+		await c.run(sql`UPDATE image_job SET expires_at=${now} WHERE id='expiring'`);
+	});
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	);
+	const before = await activity.read();
+	expect(before.items.map((item) => item.job)).toEqual(due.slice(0, 20).map((row) => row.id));
+	expect(before.overflow).toBe(3);
+	// The credential row still matches, but AutoSave cannot read the key and skips these intents.
+	await unlink(join(dir, providerKeyFilename));
+	const after = await activity.read();
+	expect(after.items.map((item) => item.job)).toEqual(["expiring", "claimed"]);
+	expect(after.overflow).toBe(0);
 });
 
 test("Retry missing positions that publishes nothing leaves an old saved set out of recent", async () => {
@@ -342,7 +403,12 @@ test("Retry missing positions that publishes nothing leaves an old saved set out
 	});
 	const saves = saveIntentStore(db);
 	let clock = now;
-	const activity = createActivity(db, createUploadProgress(), () => clock);
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => clock,
+	);
 	// The claim is active work from the time it was taken, poll after poll; it never rewrites the
 	// set's ending.
 	expect(await saves.claimMissing("set", "manual", now - 1000)).toBeTruthy();
@@ -380,7 +446,7 @@ test("a file job uploads until no file is left, and paused or resting tracking i
 	// The map still holds the first file, its body produced.
 	const progress = createUploadProgress();
 	progress.start("between", { position: 1, total: 10 }).onProduced();
-	const activity = createActivity(db, progress, () => now);
+	const activity = createActivity(db, progress, providerStore(db).jobReadability, () => now);
 	expect((await activity.read()).items).toMatchObject([
 		{ job: "between", phase: "uploading", position: null, confirming: null },
 	]);
@@ -428,7 +494,12 @@ test("tracked work ends at each provider's retention, and a poll seeks past jobs
 				);
 			}),
 	};
-	const read = await createActivity(explained, createUploadProgress(), () => now).read();
+	const read = await createActivity(
+		explained,
+		createUploadProgress(),
+		providerStore(explained).jobReadability,
+		() => now,
+	).read();
 	expect(read.items.map((item) => item.job)).toEqual(["toapisIn", "poyoIn"]);
 	// Tracked candidates are read per provider from their retention bound, never scanned.
 	const tracking = plans.filter((plan) => plan.includes("image_job_tracking"));
@@ -474,7 +545,12 @@ test("since and recent times come from phase changes, not from status reads", as
 	await read("tracked", "running");
 	await read("old", "failed");
 	await read("ending", "failed");
-	const activity = await createActivity(db, createUploadProgress(), () => now).read();
+	const activity = await createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	).read();
 	expect(activity.items).toMatchObject([
 		{ job: "tracked", phase: "tracking", since: now - 60_000 },
 	]);
@@ -496,7 +572,12 @@ test("an upload's phase starts at its first file and submission at its last rece
 	const start = (position: number, time: number) =>
 		db.use((c) => c.transaction((tx) => startFileUpload(tx, "job", "runtime", position, time)));
 	const files = fileAttemptStore(db, "runtime");
-	const activity = createActivity(db, createUploadProgress(), () => now);
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	);
 	const since = async () => (await activity.read()).items[0];
 	expect(await since()).toMatchObject({ phase: "queued", since: now - 9000 });
 	// A send that never left undoes its start.
@@ -516,7 +597,7 @@ test("the next file never shows the previous file's progress", async () => {
 	await seed(db, [{ id: "job", state: "submitting", phase: "claimed", slots: [1, 2] }]);
 	const files = fileAttemptStore(db, "runtime");
 	const progress = createUploadProgress();
-	const activity = createActivity(db, progress, () => now);
+	const activity = createActivity(db, progress, providerStore(db).jobReadability, () => now);
 	const start = (position: number) =>
 		db.use((c) => c.transaction((tx) => startFileUpload(tx, "job", "runtime", position, now)));
 	expect(await start(1)).toBe(true);
