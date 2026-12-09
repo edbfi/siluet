@@ -31,7 +31,7 @@ Write under an application-generated name in the private installation directory.
 
 Only the owner can list, open and download local images. Serve verified media types with private, no-store caching and nosniff. A missing file is marked unavailable. Gallery works after credential removal and without provider traffic. The owner can confirm **Remove from Gallery** to delete the local file and entry; recover interrupted deletion on restart. Removing an image retains the job history and never changes the remote task.
 
-Retain minimal job and attempt history for the lifetime of the installation, including task ID, provider, credential revision, model, timestamps, last known state, accepted quote, available billing evidence and local media reference. Saved images have no automatic expiry. Keep prompts, keys, full result URLs, filesystem paths, raw responses and media bytes out of logs, diagnostics and browser storage. Use bounded, mapped error descriptions so provider echoes cannot expose private inputs.
+Retain minimal job and attempt history for the lifetime of the installation, including task ID, provider, credential revision, model, timestamps, last known state, accepted quote, available billing evidence and local media reference. Saved images have no automatic expiry. Keep prompts, keys, full result URLs, filesystem paths, raw responses and media bytes out of logs, diagnostics and browser storage. Use bounded, mapped error descriptions so provider echoes cannot expose private inputs. Diagnostics may keep a bounded, redacted provider message ([decision](decisions.md#diagnostics)).
 
 ## Acceptance
 

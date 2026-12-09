@@ -36,6 +36,45 @@ Agreed with the council on 2026-11-25, delegated by the owner. Browsers send a h
 
 Siluet ships, provisions and calls no native tool or helper, and adds no package for work the stack already covers (Bun, SvelteKit, TypeScript, sharp, Turso with Drizzle, Panda with Ark UI). ExifTool is a test-only CI oracle. Supported platforms are Linux and macOS (D8).
 
+### Uploads in the background
+
+**Owner decisions, 2026-12-08.** Spec: [upload activity](SPEC-upload-activity.md).
+
+- **Queue when ready.** Queue works while files are still being prepared, and the tab queues them once they are ready. It queues only if the final Review's [acceptance terms](SPEC-upload-activity.md#acceptance-terms) match what the creator accepted. Any difference shows the normal Review, with zero bytes sent. The tab must stay open until preparation ends. This narrows "Review binds the exact bytes" to those terms.
+- **Where it shows.** An always-visible studio activity strip, plus per-file progress on Jobs.
+- **Waiting in line.** A second job waits for its provider's upload slot ("Waiting for the upload slot") instead of "Upload busy · nothing sent".
+- **Robustness.** Siluet respects each provider's limits and pushes timeouts as far as the evidence allows, since ToAPIs uploads can be very slow. It retries a failed upload up to five times without hammering the provider, and records each failure so it can be reported to the provider's support. The submission is still sent once.
+- **More scope.** A [log view](SPEC-diagnostics.md) and local video (Uploads 2) are specified separately, and each goes through council.
+
+**Council answers, round 1 (2026-12-08, unanimous).** The owner's open questions went to the council, which answered them as follows.
+
+- **Leave the line.** A waiting job can leave the line, in slice 4 and only while `waiting`. It is one fenced transaction to `unsent` with stop `cancelled`, releases the claimed stages and sends nothing; a job whose upload already started answers so. It is the way out after a key change or when scratch is full. Other cancellation stays uncommitted.
+- **ToAPIs bounds.** Keep 120 s stall and 300 s receipt, with the receipt widened for the buffered tail. Raise them only on diagnostics evidence of real uploads going over.
+- **Order.** Strict first in, first out per provider, paired with Leave the line, and first in, first out across providers for the shared dispatch buffer.
+- **Event names.** The diagnostics registry's `upload.*` names govern; upload activity defines when each fires.
+
+**Owner answers, 2026-12-09.**
+
+- **Poyo.ai retries.** The [attachment pricing](#poyoai-attachment-pricing) decision extends to retried uploads, including retries after an uncertain attempt, with no extra consent. Review still says that up to 5 retries may leave extra copies with Poyo.ai.
+- **Wallet comparisons.** Left to the agents; the owner noted that the provider, not Siluet, is the source of truth for remaining credits. Comparisons are informational. An uncertain Poyo.ai upload withholds its own job's comparison, and a later job's only if that job's wallet interval overlaps the span from the first uncertain attempt to 10 minutes after the last, across key revisions. The same applies to an `upload-unknown` job whose model request was never sent. An uncertain submission keeps the indefinite rule. Why: under the old rule one transient 429 hid every later comparison indefinitely, and the provider's balance stays authoritative either way. [Spec](SPEC-upload-activity.md#what-a-retry-means)
+
+**How it fits the stack.**
+
+- **Leg A** (tab to server). The tab sends each file with `XMLHttpRequest` for `upload.onprogress`. Over Siluet's plain HTTP/1.1 loopback listener, `fetch` has no upload progress, and Chrome rejects a streaming request body. The XHR sender shares the sign-in wrapper's session core, so the browser-key bearer rules exist once.
+- **Leg B** (server to provider). Progress counts what Bun's `fetch` pulls from Siluet's multipart `ReadableStream`. Pulls lead the wire by the socket buffer, so the figure is "sent" until a "Finishing upload to {provider}" step.
+- **Transport.** Progress sits in an in-memory map and is never persisted. Tabs poll a small `GET /activity` through the authenticated `fetch`, about once a second while work is active. SvelteKit needs no new transport, and `EventSource` could not carry the bearer.
+- **UI.** Ark UI's `progress` renders the bars with Panda tokens. The owner chooses the visual direction from Impeccable mockups.
+
+### Upload pricing check
+
+**2026-12-09, owner-requested, no generation.** Each provider received four uploads through its documented route: a 42,031-byte JPEG twice, a 31,452-byte MP4 and a 64,044-byte WAV. Balances were read before, right after and 7 minutes later.
+
+- **No charge observed.** Poyo.ai stayed at 3,526 credits. ToAPIs stayed at 9,816.48 remaining and 193.52 used, which matches the recorded spend. Poyo.ai reports whole credits only, so a charge under 1 credit per upload would not show.
+- **Repeats are separate files.** Both providers stored the repeated JPEG as a second file with its own ID.
+- **Receipts.** Both reported `audio/wav` for the WAV. Poyo.ai returned `expires_at` 72 hours out and served files from `storage.tempfile.dev`. ToAPIs returned no expiry and served files from `files.toapis.xyz`.
+- **Request IDs.** Every ToAPIs upload carried `x-request-id`. Poyo.ai carried `cf-ray` and no rate-limit headers.
+- **Evidence.** The raw record is kept privately on the owner's machine, outside Git, in `~/.local/share/siluet-evidence/uploads-2026-12-09/`. The ToAPIs balance needs a System Access Token, which Siluet never stores.
+
 ## D2 · Full image and video model coverage
 
 Approved by the owner on 2026-11-21. Siluet aims to support the image and video models of ToAPIs and Poyo.ai, including the operations and input options each exposes. A creator can use either platform independently. Text prompts, captions and other documented inputs belong to the image or video operation that accepts them. Standalone text models and other non-media model catalogs are outside this scope.
@@ -351,3 +390,15 @@ Owner correction on 2026-11-22. Leave the Dependabot PR open, failing if necessa
 Review identifies the selected provider, model, inputs and price. Keep applicable pricing consent, including ToAPIs upload and fallback pricing, D4 acknowledgements, and frame and Save acceptances. Show operational facts such as a file upload with no subsequent edit, redacted request previews, the preparation applied to an attachment and retry actions. Keep redaction, input validation, local file preparation, signed Review binding and replay protections. A claimed request still replays its original job, while an unused Review whose signed wording changed requires a fresh Review.
 
 Provider policy pages and README edits are outside the signed request. Changing README wording alone does not invalidate a Review. Changing signed request wording in the application does. On both providers, check URL and file inputs in Image and Video Studio, Review, Jobs and Settings for recurring provider policy notices and privacy-acceptance controls. Confirm the README exposes the four direct links. Exercise an unused signed Review from before the wording change and a previously claimed job for representative URL and file requests. The first requires fresh Review before transfer and the second returns its original job ID. Upload limits, asset-review timing, result-expiry status, tracking stop reasons and local cleaning controls remain actionable.
+
+## Diagnostics
+
+**Owner decisions, 2026-12-08,** for [diagnostics](SPEC-diagnostics.md) only; Jobs is unchanged.
+
+- **Prompt in the report.** Optional and off by default. Siluet stores no prompt, so the report dialog's **Add prompt** disclosure takes text the creator pastes, keeps it in the browser and appends it, redacted, to the copied and downloaded text only.
+- **Provider messages.** Kept, labeled as provider text, after allowlist extraction and redaction, within a bounded excerpt. This narrows the "no provider error detail in diagnostics" rule of [G8d](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d), [Image Studio](SPEC-image-studio.md) and the [first saved image](SPEC-first-saved-image.md). Messages from a call whose free text Siluet no longer holds are withheld.
+
+**Delegated by the owner to the council, answered unanimously on 2026-12-08:**
+
+- **Retention.** 30 days, within 16 MiB for `diagnostics.db`, `-wal` and `-shm` combined. "Clear diagnostics" lives only in Settings › Diagnostics; signing out keeps the events. Reopen if Siluet becomes multi-user, if unredacted content is ever stored, or if measured events average over 2 KiB (then raise the cap).
+- **Placement.** Settings › Diagnostics, with no rail entry. Each failed or uncertain upload and job in Jobs links to it, filtered to that job with the report open, and so does a "writes paused" state. Reopen if diagnostics becomes a live monitoring view.

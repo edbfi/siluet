@@ -27,6 +27,8 @@ Organize files by responsibility and domain throughout the repository. Add a cat
 
 Research the provider's own documentation. Record the source and model-specific evidence for inputs, uploads, submission acknowledgements, job IDs and statuses, result retrieval, expiry and retry guarantees. Preserve unknowns. Author fresh fixtures for CI, including confirmed failure, uncertain submission and failed download. A live billable generation or edit needs express owner approval, which D2 makes standing for paid checks: at most 500 credits total per provider, with a heads-up before each call ([docs first](docs/decisions.md#docs-first)). The module spec defines credential handling, media access and retention, and diagnostic redaction before implementation.
 
+Local files reach a provider through [upload activity](docs/SPEC-upload-activity.md) ([decision](docs/decisions.md#uploads-in-the-background)). Show progress for both legs, retry only an upload, never a submission, and record each attempt through the redacted [diagnostics](docs/SPEC-diagnostics.md) `upload.*` events.
+
 ## Tools and pull requests
 
 Use Bun or Bunx for JavaScript runtimes, packages, installers and scripts. Add no native tool or package the stack already covers (D1). Use Biome and prek for local checks. The general [edbfi-ci templates](https://github.com/edbfi/edbfi-ci/tree/main/templates) are the automation source.

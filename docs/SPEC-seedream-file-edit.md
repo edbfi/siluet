@@ -2,6 +2,8 @@
 
 The [provider privacy decision](decisions.md#provider-privacy-notices) supersedes this spec’s earlier provider-policy wording in Review, consent and acceptance tests. The README links to each provider’s policies. For Poyo.ai files, [attachment pricing](SPEC-poyo-attachment-pricing.md) supersedes the earlier upload-price and unknown-total consent wording.
 
+**Upload activity (approved 2026-12-09).** [Upload activity](SPEC-upload-activity.md#8-amendments) replaces this spec's zero upload retries, 60-second upload deadline and buffer-quota "Upload busy · nothing sent" with bounded retries, per-provider timeouts and a durable wait in line, bounds the wallet suppression after an uncertain Poyo.ai upload, and lets Queue when ready bind its acceptance terms in place of the staged digests. The edit is still sent once.
+
 **Approved 2026-11-22 · Uploads 1.** Queue a Seedream 5.5 edit with one verified SDR JPEG or PNG, cleaned unless the owner turned cleaning off ([cleanup](SPEC-provider-media-cleanup.md#sending-originals)), one ordinary output and zero automatic upload or edit retries. Qualify both formats through [media cleanup](SPEC-provider-media-cleanup.md) before enabling them on each connected provider. Keep offline Review available for disconnected drafts and for other formats, batches, layers or retries where already supported. Several files and mixed URL/file references follow the [ordered file edit](SPEC-seedream-ordered-file-edit.md). Explain why Queue is unavailable. Preserve text-to-image and the [public URL edit](SPEC-seedream-reference-edit.md), including ordered URL-only edits as they land. URL-only edits pass the input URLs directly to the provider.
 
 ## Provider contracts
