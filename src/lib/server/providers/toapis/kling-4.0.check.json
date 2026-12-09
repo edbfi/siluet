@@ -1,0 +1,526 @@
+{
+	"model": "kling-4.0",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "94.2",
+		"basis": "31.4 credits / s at 720p SDR × 3 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation.md",
+		"sha256": "de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "5a835460af42d33437d46ec451cbfd80899c59a0e12dff7ea673165c0d897994",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:06:10.515Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "kling-4.0",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 3,
+			"resolution": "720p",
+			"dynamic_range": "sdr",
+			"aspect_ratio": "16:9",
+			"watermark": false,
+			"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:06:11.286Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "kling-4.0",
+			"status": "",
+			"progress": 0,
+			"created_at": 1796857571
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09T23:06:11.286Z",
+			"note": "acknowledgement not accepted by the submit rule; read-only recovery by task id for the charge only; no POST"
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The acknowledgement carried object 'video', but the page documents the submit response only by its example, which reads object generation.task (197), so the submit rule does not accept it and the check settles nothing for kling-4.0. Every other identity fact passed: one POST with the cheapest body, read-only recovery by task id, every read generation.task with the same id and exact model, one mp4 item, settled charge, D6 passed. It matches the Wan 3.0 adoption limit except the acknowledgement's object label; adopting it needs a rule decision."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The body carries a client_business_id, as Queue sends one for a page that documents the lookup; it was not needed for recovery."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:06:21.588Z",
+			"status": 200,
+			"body": {
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 10,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:06:31.892Z",
+			"status": 200,
+			"body": {
+				"progress": 10,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:06:42.188Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 10,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:06:52.496Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:07:02.798Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:07:13.102Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:07:23.405Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:07:33.710Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:07:44.014Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:07:54.319Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:08:04.625Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:08:14.922Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:08:25.235Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:08:35.536Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:08:45.842Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:08:56.149Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:09:06.454Z",
+			"status": 200,
+			"body": {
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:09:16.767Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:09:27.068Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:09:37.367Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:09:47.670Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:09:57.970Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:10:08.756Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:10:19.056Z",
+			"status": 200,
+			"body": {
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"object": "generation.task",
+				"progress": 30,
+				"status": "in_progress"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:10:33.115Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7",
+				"created_at": 1796857571,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:10:43.296Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857571,
+				"expires_at": 1799449829,
+				"finished_at": 1796857829,
+				"object": "generation.task",
+				"status": "completed",
+				"completed_at": 1796857829,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0",
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"client_business_id": "siluet-check-3b937ada-1c70-45d6-a501-3b574cc3ecd7"
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 3
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "94.2",
+				"cost_usd": "0.471"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:10:43.795Z",
+		"status": 200,
+		"bytes": 1445885,
+		"sha256": "57aa1e7cff3d82f4fd38f2f9519cf0c4af1358a77f642f7bc3219312a9fec472",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "57aa1e7cff3d82f4fd38f2f9519cf0c4af1358a77f642f7bc3219312a9fec472",
+		"bytes": 1445885,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 3.042,
+		"tracks": [
+			{
+				"type": "audio",
+				"samples": 133
+			},
+			{
+				"type": "video",
+				"samples": 73
+			}
+		]
+	},
+	"outcome": "other"
+}

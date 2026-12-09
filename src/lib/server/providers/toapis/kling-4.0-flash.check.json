@@ -1,0 +1,206 @@
+{
+	"model": "kling-4.0-flash",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "56.4",
+		"basis": "18.8 credits / s at 720p × 3 s without video input, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation.md",
+		"sha256": "a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "4c42f7b0875fe97bfbaecf9991cf80df126ae8277b9afabcac03d682831274a3",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:10:55.014Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "kling-4.0-flash",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 3,
+			"resolution": "720p",
+			"dynamic_range": "sdr",
+			"aspect_ratio": "16:9",
+			"watermark": false,
+			"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db"
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:10:56.438Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"task_id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "kling-4.0-flash",
+			"status": "",
+			"progress": 0,
+			"created_at": 1796857856
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09T23:10:56.438Z",
+			"note": "acknowledgement not accepted by the submit rule; read-only recovery by task id for the charge only; no POST"
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The acknowledgement carried object 'video', but the page documents the submit response only by its example, which reads object generation.task (170), so the submit rule does not accept it and the check settles nothing for kling-4.0-flash. Every other identity fact passed: one POST with the cheapest body, read-only recovery by task id, every read generation.task with the same id and exact model, one mp4 item, settled charge, D6 passed. It matches the Wan 3.0 adoption limit except the acknowledgement's object label; adopting it needs a rule decision."
+		},
+		{
+			"at": "2026-12-09",
+			"note": "The body carries a client_business_id, as Queue sends one for a page that documents the lookup; it was not needed for recovery."
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-09T23:11:06.743Z",
+			"status": 200,
+			"body": {
+				"progress": 0,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db",
+				"created_at": 1796857856,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0-flash",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:11:17.046Z",
+			"status": 200,
+			"body": {
+				"status": "in_progress",
+				"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db",
+				"created_at": 1796857856,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0-flash",
+				"object": "generation.task",
+				"progress": 30
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:11:27.350Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db",
+				"created_at": 1796857856,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0-flash",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:11:37.654Z",
+			"status": 200,
+			"body": {
+				"progress": 30,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db",
+				"created_at": 1796857856,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0-flash",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:11:52.138Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796857856,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0-flash",
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress",
+				"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-09T23:12:02.330Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"status": "completed",
+				"created_at": 1796857856,
+				"expires_at": 1799449907,
+				"finished_at": 1796857907,
+				"client_business_id": "siluet-check-a83ab341-9b7d-4331-bd5f-36de2d5ac8db",
+				"completed_at": 1796857907,
+				"id": "tsk_vid_REDACTED",
+				"model": "kling-4.0-flash"
+			},
+			"usage": {
+				"output_seconds": 3,
+				"charge_type": "per_second"
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "56.4",
+				"cost_usd": "0.282"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-09T23:12:03.005Z",
+		"status": 200,
+		"bytes": 3190250,
+		"sha256": "47dd8787d16cd486475398cafda58d30c527e83c989fd3933935a1c406a41592",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "47dd8787d16cd486475398cafda58d30c527e83c989fd3933935a1c406a41592",
+		"bytes": 3190250,
+		"brand": "isom",
+		"frame": {
+			"width": 1280,
+			"height": 720
+		},
+		"duration": 3.042,
+		"tracks": [
+			{
+				"type": "audio",
+				"samples": 133
+			},
+			{
+				"type": "video",
+				"samples": 73
+			}
+		]
+	},
+	"outcome": "other"
+}
