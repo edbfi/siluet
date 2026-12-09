@@ -31,6 +31,8 @@ beforeAll(async () => {
 	const probe = requestEvent("/healthz", "/healthz");
 	await hooks.handle({ event: probe, resolve: async () => new Response("ok") });
 	studio = probe.locals.studio;
+	// Startup never waits for diagnostics; these tests read the store.
+	await studio.diagnostics.ready;
 });
 afterAll(async () => {
 	await studio?.close();

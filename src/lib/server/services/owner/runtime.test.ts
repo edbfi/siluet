@@ -3,10 +3,12 @@ import type { EventEmitter } from "node:events";
 import { exists, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import * as diagnosticStore from "../../db/diagnostic-store";
 import { files as diagnosticFiles } from "../../db/diagnostic-store";
 import * as fileAttempts from "../../db/file-attempt";
 import * as runtimeInstallation from "../../db/runtime-installation";
 import { UnsupportedPlatformError } from "../../platform";
+import { consoleLines } from "../diagnostics/recorder";
 import * as tracking from "../jobs/tracking";
 import { initializeOwner } from "./runtime";
 
@@ -176,6 +178,8 @@ test("a dev reload still opens after the previous runtime failed to close", asyn
 
 /** The event types in the store, oldest first. */
 async function types(runtime: Awaited<ReturnType<typeof initializeOwner>>) {
+	// Startup never waits for diagnostics to open.
+	await runtime.diagnostics.ready;
 	await runtime.diagnostics.flush();
 	return (await runtime.diagnostics.page()).map((event) => event.type).reverse();
 }
@@ -232,6 +236,39 @@ test("a storage check that fails while waiting for setup keeps its line and reco
 		lifecycle.off("siluet:ready", listen);
 		lifecycle.removeAllListeners("siluet:stopping");
 		lifecycle.removeAllListeners("sveltekit:shutdown");
+	}
+});
+
+test("startup completes while diagnostics are still opening", async () => {
+	const gate = Promise.withResolvers<void>();
+	const open = diagnosticStore.openDiagnosticStore;
+	spyOn(diagnosticStore, "openDiagnosticStore").mockImplementationOnce(async (...args) => {
+		await gate.promise;
+		return open(...args);
+	});
+	const runtime = await initializeOwner(true);
+	try {
+		expect(await runtime.hasOwner()).toBe(false);
+		// The setup event waits in the queue until the store is ready.
+		gate.resolve();
+		expect(await types(runtime)).toContain("app.setup.announced");
+	} finally {
+		gate.resolve();
+		await runtime.close();
+	}
+});
+
+test("a failed diagnostics open leaves the studio running and diagnostics unavailable", async () => {
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	spyOn(diagnosticStore, "openDiagnosticStore").mockRejectedValueOnce(new Error("disk"));
+	const runtime = await initializeOwner(true);
+	try {
+		await runtime.diagnostics.ready;
+		expect(runtime.diagnostics.state()).toBe("unavailable");
+		expect(error.mock.calls).toEqual([[consoleLines.unavailable]]);
+		expect(await runtime.hasOwner()).toBe(false);
+	} finally {
+		await runtime.close();
 	}
 });
 

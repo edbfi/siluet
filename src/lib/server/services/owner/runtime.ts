@@ -12,7 +12,7 @@ import { requireSupportedPlatform } from "../../platform";
 import { checkPoyoConnection } from "../../providers/poyo/connection";
 import { checkToapisConnection } from "../../providers/toapis/connection";
 import { createActivity } from "../activity/activity";
-import { createDiagnostics } from "../diagnostics/recorder";
+import { startDiagnostics } from "../diagnostics/recorder";
 import { fileDispatcher } from "../file-edit/dispatch";
 import { createFileQueue } from "../file-edit/queue";
 import { createUploadProgress } from "../file-edit/upload-progress";
@@ -73,12 +73,10 @@ async function openOwner(dev: boolean) {
 	if (!dev && !lifecycle.listenerCount("siluet:ready"))
 		throw new Error("Start Siluet with bun run start.");
 	const installation = await openRuntimeInstallation(ownerDirectory(dev));
-	// Diagnostics open after the installation and close after it. A store that cannot open
-	// leaves them unavailable rather than throwing; this only keeps the lock from leaking.
-	const diagnostics = await createDiagnostics(installation.directory).catch(async (e) => {
-		await installation.close();
-		throw e;
-	});
+	// Diagnostics open after the installation, in the background, and close after it. Startup
+	// never waits on them: events wait in the recorder's queue until the store is ready, and a
+	// store that cannot open leaves diagnostics unavailable while the studio keeps serving.
+	const diagnostics = startDiagnostics(installation.directory);
 	const { record } = diagnostics;
 	try {
 		// Only this runtime holds the registry entry and Turso's lock, so leftovers

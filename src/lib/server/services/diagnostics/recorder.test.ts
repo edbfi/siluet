@@ -1,13 +1,20 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
+import * as diagnosticStore from "../../db/diagnostic-store";
 import { files, storeLimits } from "../../db/diagnostic-store";
 import { measuring, words } from "../../db/diagnostic-store.fixture";
-import { consoleLines, createDiagnostics, type RecorderOptions, recorderLimits } from "./recorder";
+import {
+	consoleLines,
+	createDiagnostics,
+	type RecorderOptions,
+	recorderLimits,
+	startDiagnostics,
+} from "./recorder";
 import type { RecordInput } from "./redaction";
 
 let directory: string;
@@ -365,6 +372,51 @@ describe("full store recovery", () => {
 			reports.reduce((sum, event) => sum + Number(event.detail[key]), 0);
 		expect(total("info")).toBe(1);
 		expect(total("error")).toBe(76);
+		await diagnostics.close();
+	});
+});
+
+describe("opening in the background", () => {
+	afterEach(() => mock.restore());
+
+	test("events recorded while the store opens are kept and written once it is ready", async () => {
+		const gate = Promise.withResolvers<void>();
+		const open = diagnosticStore.openDiagnosticStore;
+		spyOn(diagnosticStore, "openDiagnosticStore").mockImplementationOnce(async (...args) => {
+			await gate.promise;
+			return open(...args);
+		});
+		const diagnostics = startDiagnostics(directory, {
+			clock,
+			interval: null,
+			log: (line) => lines.push(line),
+		});
+		diagnostics.record(started());
+		diagnostics.record(failed());
+		expect(diagnostics.state()).toBe("available");
+		await diagnostics.flush();
+		gate.resolve();
+		await diagnostics.ready;
+		await diagnostics.flush();
+		expect(await types(diagnostics)).toEqual(["upload.started", "upload.failed"]);
+		expect(lines).toEqual([]);
+		await diagnostics.close();
+	});
+
+	test("a store that fails to open leaves diagnostics unavailable with one fixed line", async () => {
+		spyOn(diagnosticStore, "openDiagnosticStore").mockRejectedValueOnce(
+			new Error("/private/path driver message"),
+		);
+		const diagnostics = startDiagnostics(directory, {
+			clock,
+			interval: null,
+			log: (line) => lines.push(line),
+		});
+		diagnostics.record(failed());
+		await diagnostics.ready;
+		expect(diagnostics.state()).toBe("unavailable");
+		expect(diagnostics.canClear()).toBe(false);
+		expect(lines).toEqual([consoleLines.unavailable]);
 		await diagnostics.close();
 	});
 });
