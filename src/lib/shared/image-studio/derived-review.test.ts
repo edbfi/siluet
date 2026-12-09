@@ -131,7 +131,7 @@ test("ToAPIs Review states observed billing only when the creator selects ground
 		derivedWording(row).priceNotes,
 	);
 	expect(derivedWording(row, { "metadata.grounding": "web" }).priceNotes).toContain(
-		`ToAPIs bills $0.014 per executed search query. ${groundingDeposit}`,
+		`ToAPIs' public model guide lists $0.014 per executed search query; your account's rate may differ. ${groundingDeposit}`,
 	);
 });
 

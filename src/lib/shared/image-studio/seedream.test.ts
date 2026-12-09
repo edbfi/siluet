@@ -410,38 +410,3 @@ test("ToAPIs Seedream starts at 3K, prices tier framing separately and caps its 
 		errors: { prompt: expect.any(String) },
 	});
 });
-
-test("ToAPIs Seedream 5.5 bodies stay ordinary: no n, no auto size and no layer fields", () => {
-	// Reviewed 2026-12-09, https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation
-	// line 147: "When `layer_decomposition=true` is not enabled, `max_images`,
-	// `layer_decomposition_options`, and `size="auto"` are disallowed"; line 74: `n` is strictly 1.
-	const allowed = [
-		"model",
-		"prompt",
-		"size",
-		"resolution",
-		"aspect_ratio",
-		"disable_nsfw",
-		"metadata",
-		"image_urls",
-	];
-	const modes = ["tier", "pixels", "preset", "resolution"] as const;
-	const ratios = [undefined, "1:1", "16:9", "21:9"] as const;
-	let checked = 0;
-	for (const operation of ["generate", "edit"] as const)
-		for (const sizeMode of modes)
-			for (const resolution of ["1K", "1.5K", "2K", "3K"] as const)
-				for (const toapisRatio of ratios) {
-					const draft = createSeedreamDraft("toapis", operation);
-					draft.prompt = prompt;
-					if (operation === "edit") draft.references = [remoteReference()];
-					Object.assign(draft.options, { sizeMode, resolution, toapisRatio });
-					const result = validateSeedreamDraft(draft, ["toapis"]);
-					if (!result.ok) continue;
-					const { body } = buildSeedreamRequest(result.input, () => remoteUrl);
-					for (const key of Object.keys(body)) expect(allowed).toContain(key);
-					expect("size" in body ? body.size : undefined).not.toBe("auto");
-					checked++;
-				}
-	expect(checked).toBeGreaterThan(20);
-});

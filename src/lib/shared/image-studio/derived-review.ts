@@ -266,7 +266,7 @@ export function derivedWording(
 			? toapisGroundingUsdPerQuery[row.key.model]
 			: undefined;
 		const rate = usd
-			? `ToAPIs bills $${usd} per executed search query.`
+			? `ToAPIs' public model guide lists $${usd} per executed search query; your account's rate may differ.`
 			: "ToAPIs bills each executed search query but publishes no rate for this model.";
 		priceNotes.push(
 			`${rate} It reserves a deposit for up to ${toapisGroundingDepositQueries} queries at submission and refunds unused queries at settlement.`,
