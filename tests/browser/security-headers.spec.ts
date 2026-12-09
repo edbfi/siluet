@@ -104,6 +104,15 @@ test("pages, endpoints, redirects and refusals send the frame, sniffing and refe
 		);
 		expect(unknownMedia.status()).toBe(404);
 		expectBaseline(unknownMedia, "missing media");
+		// Activity is private and never cached; a poll without a bearer gets no activity data.
+		const activity = await ownerRequest(page).get(`${origin}/activity`);
+		expect(activity.status()).toBe(200);
+		expect(activity.headers()["cache-control"]).toBe("private, no-store");
+		expect(await activity.json()).toEqual({ items: [], overflow: 0, recent: [] });
+		expectBaseline(activity, "activity");
+		const anonymous = await get("/activity");
+		expect(anonymous.status()).toBe(401);
+		expect(Object.keys(await anonymous.json()).sort()).toEqual(["location", "message"]);
 		const endpoint = await ownerRequest(page).post(`${origin}/image/review`, {
 			headers: { origin },
 			data: {},
