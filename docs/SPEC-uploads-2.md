@@ -1,8 +1,8 @@
 # Uploads 2: local WAV and MP4 inputs — V1
 
-**Proposed 2026-12-08, revised for council round 1 the same day.** The council approved removing the recognized MP4 C2PA box and settled the AAC fill rule (below). The owner pulled Uploads 2 forward on 2026-12-08 (decision 5: local MP4, after local WAV as [SPEC.md](SPEC.md) orders it). This spec qualifies each cleaner and upload route together with one reviewed Video Studio operation. [Cleanup spec](SPEC-provider-media-cleanup.md#supported-media) · [Seedance edit](SPEC-seedance-video-edit.md) · [G11c public WAV](SPEC-catalog-engine.md) · [D2 docs first](decisions.md#docs-first) · [Source-video duration](decisions.md#source-video-duration-and-billed-seconds)
+**Proposed 2026-12-08, revised for council round 1 the same day, and for round 2 on 2026-12-09** with the [upload pricing check](decisions.md#upload-pricing-check) and the approved upload activity and diagnostics specs. The council approved removing the recognized MP4 C2PA box and settled the AAC fill rule (below). The owner pulled Uploads 2 forward on 2026-12-08 (decision 5: local MP4, after local WAV as [SPEC.md](SPEC.md) orders it). This spec qualifies each cleaner and upload route together with one reviewed Video Studio operation. [Cleanup spec](SPEC-provider-media-cleanup.md#supported-media) · [Seedance edit](SPEC-seedance-video-edit.md) · [G11c public WAV](SPEC-catalog-engine.md) · [D2 docs first](decisions.md#docs-first) · [Source-video duration](decisions.md#source-video-duration-and-billed-seconds)
 
-[SPEC-upload-activity.md](SPEC-upload-activity.md) owns progress, waiting, retries and upload timeouts on both legs. This spec owns what the file must be, how Siluet receives, prepares and stages it, and which operation may send it. Its staging route owns the body limit, the declared length and the receive deadline.
+[Upload activity](SPEC-upload-activity.md) owns progress, staging drafts and generations, Queue when ready, waiting, retries, upload timeouts and when each `upload.*` event fires. [Diagnostics](SPEC-diagnostics.md) owns the events' names, detail keys and redaction. This spec owns what the file must be, how Siluet receives, prepares and stages it, and which operation may send it. Its staging route owns the body limit, the declared length and the receive deadline.
 
 ## Objective
 
@@ -16,13 +16,13 @@ Every hashed source was fetched on 2026-12-08 without credentials as Markdown (S
 
 | Route | Accepts | Size | Returns | Rate and billing |
 | --- | --- | --- | --- | --- |
-| ToAPIs `POST https://toapis.com/v1/uploads/audios` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/audios.md) `0c6b6743d330`) | MP3, WAV, M4A | 50 MB; 400 for unsupported or too large | `id`, public `url`, `mime_type` (example `audio/mpeg`), `size`; no `expires_at` | Unknown; upload tariff unknown |
-| ToAPIs `POST https://toapis.com/v1/uploads/videos` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/videos.md) `1871ab28f956`) | MP4, WebM, MOV | as above | as above (`video/mp4`) | Unknown |
-| Poyo.ai `POST https://api.poyo.ai/api/common/upload/stream` ([docs](https://docs.poyo.ai/api-manual/file-series/upload-stream.md) `a451ed0045ff`) | Video MP4, WebM, MOV, AVI, MKV; audio MP3, WAV. Type comes from the part's `Content-Type`; 400 otherwise. | Video 100 MB, audio 30 MB (413) | `file_id`, `file_url`, `mime_type`, `file_size`, `expires_at` (UTC, no suffix) | 10 per 60 s fixed window per user and endpoint (429). Treated as a transfer ([attachment pricing](SPEC-poyo-attachment-pricing.md)). |
+| ToAPIs `POST https://toapis.com/v1/uploads/audios` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/audios.md) `0c6b6743d330`) | MP3, WAV, M4A | 50 MB; 400 for unsupported or too large | `id`, public `url`, `mime_type` (example `audio/mpeg`), `size`; no `expires_at` | Rate unknown; no tariff documented, and no charge observed in the [upload pricing check](decisions.md#upload-pricing-check) |
+| ToAPIs `POST https://toapis.com/v1/uploads/videos` ([docs](https://docs.toapis.com/docs/en/api-reference/uploads/videos.md) `1871ab28f956`) | MP4, WebM, MOV | as above | as above (`video/mp4`) | as above |
+| Poyo.ai `POST https://api.poyo.ai/api/common/upload/stream` ([docs](https://docs.poyo.ai/api-manual/file-series/upload-stream.md) `a451ed0045ff`) | Video MP4, WebM, MOV, AVI, MKV; audio MP3, WAV. Type comes from the part's `Content-Type`; 400 otherwise. | Video 100 MB, audio 30 MB (413) | `file_id`, `file_url`, `mime_type`, `file_size`, `expires_at` (UTC, no suffix) | 10 per 60 s fixed window per user and endpoint (429). Treated as a transfer ([attachment pricing](SPEC-poyo-attachment-pricing.md)); no charge observed in the check. |
 
-Neither upload route documents an idempotency key or the MIME string it returns for WAV. Both document a public URL.
+Neither upload route documents an idempotency key, and a repeated upload is stored as a new file. Both document a public URL. In the [upload pricing check](decisions.md#upload-pricing-check) both receipts gave a WAV `audio/wav`, Poyo.ai's `expires_at` was 72 hours out, and ToAPIs' receipts carried no expiry.
 
-**Retention (evidence only, never Review wording).** For these routes it is unknown. ToAPIs' file API sets a platform default of 30 days, configurable per account ([set retention](https://docs.toapis.com/docs/en/api-reference/account/files/set-retention.md) `82f4bfbe5e85`). Retention and deletion requests need a System Access Token, which model keys cannot replace and which Siluet does not hold. ToAPIs' [data retention page](https://toapis.com/data-retention) (HTML, not pinned) says: "We do not currently publish one confirmed retention period for upload objects". Poyo.ai deletes uploads 72 h after upload. General provider privacy guidance lives in the README ([Provider privacy notices](decisions.md#provider-privacy-notices)).
+**Retention.** Provider retention, and the one Review statement about it, follow [upload activity](SPEC-upload-activity.md#what-a-retry-means). ToAPIs' file API sets a platform default of 30 days, configurable per account ([set retention](https://docs.toapis.com/docs/en/api-reference/account/files/set-retention.md) `82f4bfbe5e85`). Retention and deletion requests need a System Access Token, which model keys cannot replace and which Siluet does not hold. ToAPIs' [data retention page](https://toapis.com/data-retention) (HTML, not pinned) says: "We do not currently publish one confirmed retention period for upload objects". Poyo.ai deletes uploads 72 h after upload. General provider privacy guidance lives in the README ([Provider privacy notices](decisions.md#provider-privacy-notices)).
 
 **Operations that accept a local video or audio input**
 
@@ -109,9 +109,9 @@ Today preparation reads the body into memory under a 30 s preparation slot, up t
 
 - **W1** stays on that path with three additions: a per-kind read limit (32,000,000 bytes for audio), a `RIFF`…`WAVE` sniff beside WebP's `RIFF`…`WEBP`, and audio refusal wording. Its copy (at most 15,000,000 bytes) stages in the image pool until S2.
 - **S2** adds a streamed path for audio and video kinds:
-  - **Receive.** The request must declare `Content-Length` no larger than the kind's attached limit, so the reservation and the browser's progress total are known. This rules out a streamed request body; the tab sends a `File` through XHR ([upload activity](SPEC-upload-activity.md)). The body streams to `<data>/scratch/source/<uuid>` (mode 0600, exclusive create) with a running SHA-256 and byte count, and the received length must equal the declared one. Receiving holds one per-installation receive permit, not the preparation slot; a busy permit gets the retryable busy answer before any body is read. Receiving stops when no bytes arrive for 30 s or after 5 minutes in all (loopback, at most 100,000,000 bytes). A short, long, stalled, aborted or late body deletes the partial file, releases the permit and its reservation, and sends nothing.
+  - **Receive.** The request carries upload activity's [staging draft and generation](SPEC-upload-activity.md#2-queue-when-ready) and must declare `Content-Length` no larger than the kind's attached limit, so the reservation and the browser's progress total are known. This rules out a streamed request body; the tab sends a `File` through XHR ([upload activity](SPEC-upload-activity.md)). The body streams to `<data>/scratch/source/<uuid>` (mode 0600, exclusive create) with a running SHA-256 and byte count, and the received length must equal the declared one. Receiving holds one per-installation receive permit, not the preparation slot; a busy permit gets the retryable busy answer before any body is read. Receiving stops when no bytes arrive for 30 s or after 5 minutes in all (loopback, at most 100,000,000 bytes). A short, long, stalled, aborted or late body deletes the partial file, releases the permit and its reservation, and sends nothing.
   - **Prepare.** The received file then waits up to 30 s for the preparation slot, still holding the permit, and is refused as busy and deleted if the slot stays taken. Preparation keeps its 30 s deadline. It reads by position through 1 MiB I/O buffers. Inspection holds the `moov`, the expanded sample tables and two samples of at most 8 MiB each for comparison.
-  - **Dispatch.** Dispatch opens the claimed stage with `O_NOFOLLOW`, re-hashes it, then streams the same descriptor in 64 KiB pulls, with no whole-file buffer.
+  - **Dispatch.** Each upload attempt opens the claimed stage with `O_NOFOLLOW`, re-hashes it, then streams the same descriptor in 64 KiB pulls, with no whole-file buffer. This is the streamed path that [upload activity's line](SPEC-upload-activity.md#4-waiting-in-line) asks of large clips.
   - **Listener limit.** The hook keeps 512 KiB elsewhere and 32,000,000 bytes for image staging. The listener rises to the largest admitted attached limit: 60,000,000 bytes for M1, and 100,000,000 bytes only when a Poyo.ai video route is admitted.
 - **Disk budget.** From S2, audio and video stages reserve from their own 256 MiB pool, separate from the image pool. One preparation (source plus copy) and two staged clips fit within it. Admission also refuses when the volume's free space would fall below 512 MiB after the reservation. Both pools live under `<data>/scratch/` and share the one boot `reclaim()` under the installation lock ([runtime.ts:77](../src/lib/server/services/owner/runtime.ts)). The scratch rules stay: idle expiry, deletion after dispatch, failure, removal or sign-out.
 - **Memory budget.** Peak RSS must not grow with file size. Measure each case in a fresh Bun process on the `Media cleanup` jobs on Linux x64, Linux arm64 and macOS arm64 (`macos-15`):
@@ -121,7 +121,7 @@ Today preparation reads the body into memory under a 30 s preparation slot, up t
   - an A/V receive or dispatch during an image preparation.
 
   Each ceiling is 1.5 × the worse runner, rounded up to 32 MiB. The combined case must stay within 2,464 MiB, and each preparation within 30 s. Exercise reservation failure and `ENOSPC` cleanup on all three runners, with D9 Save staging on the same volume.
-- **Browser progress.** Byte-level progress, its transport and the Leg B upload ceiling belong to [SPEC-upload-activity.md](SPEC-upload-activity.md). This spec supplies the declared length and the phases received → preparing → ready. W1 needs neither. M1 waits for both.
+- **Browser progress.** Byte-level progress, its transport, the [Leg A phases](SPEC-upload-activity.md#leg-a-tab-to-server) and the Leg B upload ceiling belong to upload activity. This spec supplies the declared length. W1 needs neither; M1b waits for both.
 
 ## (d) Per-operation enablement
 
@@ -133,16 +133,16 @@ Enable a local kind on one exact key only when every one of these holds:
 - the operation's limits are encoded in its input profile;
 - the operation passes D4 and D6 as it does today.
 
-Review keeps the operation's quote, Save limit, disclosures and acceptance. The link-specific sentences change to operational file wording, with no retention or privacy notice ([Provider privacy notices](decisions.md#provider-privacy-notices)):
+Review keeps the operation's quote, Save limit, disclosures and acceptance. The link-specific sentences change to operational file wording, with no privacy notice ([Provider privacy notices](decisions.md#provider-privacy-notices)) and upload activity's [retry statement](SPEC-upload-activity.md#what-a-retry-means):
 
 - "Queue uploads the prepared file to ToAPIs, then sends its link." (Poyo.ai: "to Poyo.ai".)
 - Review states the measured duration, frame size, codec and size, and the preparation mode.
 
 Spending is unchanged: Seedance 2.5 edit keeps its video-input rate and unknown-total consent, Mini keeps G11c's, and the ToAPIs upload cost stays unknown with consent. The [attachment pricing](SPEC-poyo-attachment-pricing.md) rules apply on Poyo.ai.
 
-A measured file outside the profile refuses Review. The edit's warning that a source over 15 seconds can be charged becomes this refusal for local files. The terms digest binds the profile version, the measured facts, the stage digest and the upload route.
+A measured file outside the profile refuses Review. The edit's warning that a source over 15 seconds can be charged becomes this refusal for local files. Because Review states measured facts, a local WAV or MP4 still being prepared offers Review when ready ([upload activity](SPEC-upload-activity.md#2-queue-when-ready)). The final Review's terms digest binds the profile version, the measured facts, the stage digest and the upload route.
 
-Queue uploads each distinct local file once, in input order, then sends one submission, under the upload-activity rules. A receipt is usable only when its URL is HTTPS and at most the operation's 2,048 UTF-8 bytes, and its MIME and size match. Before submission Siluet revalidates the final body against the reviewed request. A confirmed rejection is ToAPIs 400 (unsupported or too large) and Poyo.ai 400 or 413. If any upload fails for good, the job stops before submission. Earlier uploads stay hosted, and a new Queue uploads every file again.
+Queue uploads each distinct local file in input order, then sends one submission. The line, timeouts and [retries](SPEC-upload-activity.md#retries) are upload activity's. A receipt is usable only when its URL is HTTPS and at most the operation's 2,048 UTF-8 bytes, and its MIME and size match; otherwise it settles `unusable`. Before submission Siluet revalidates the final body against the reviewed request. A documented rejection is ToAPIs 400 (unsupported or too large) and Poyo.ai 400 or 413. If any upload fails for good, the job stops before submission. Earlier uploads stay hosted, and a new Queue uploads every file again.
 
 **Fixtures (fresh, in CI, no network).**
 
@@ -150,7 +150,7 @@ Queue uploads each distinct local file once, in input order, then sends one subm
 - **MP4 structure.** Derive from the committed `tests/fixtures/video/h264-aac.mp4` with [mp4-boxes.ts](../tests/fixtures/video/mp4-boxes.ts) for parser, refusal and M2 cases. Plant markers in `udta`, `meta`, `hdlr`, `compressorname`, dates, an x264 SEI, unreferenced `mdat` bytes and a C2PA box, and run ExifTool as the oracle. Plant one refusal per admission rule: each refused NAL and SEI type, a mixed SEI, a bad length prefix, an in-band SPS, a trailing `avcC` byte, an extra `esds` descriptor, a padded fixed-layout box, a foreign compatible brand, `elng`, `stz2`, another sample group and a second C2PA carrier. Cover SEI removal from a uniform `stsz`, from multi-sample chunks, and with both `stco` and `co64`.
 - **AAC (M2).** Planted-byte refusals for PCE, CCE, LFE, DSE, `gain_control_data_present`, each other extension type, a malformed `EXT_FILL_DATA`, nonzero alignment bits and bytes after `ID_END`; acceptance of count-0 FIL and strict `EXT_FILL_DATA`; and the fixture's `Lavc` fill zeroed with every other bit unchanged.
 - **M1 clip.** The positive M1a and journey fixture is a new decodable video-only H.264 clip inside the whole M1 profile: 4–15 s, 24–60 fps, and a frame of at least 407,696 px (for example 854 × 480). Author it once, and record the tool and command in its test file as test-only provenance.
-- **Per route:**
+- **Per route,** under upload activity's retry classification:
   - upload acceptance;
   - cleaning off, which sends the attached bytes unchanged;
   - an out-of-profile file, which sends zero bytes;
@@ -171,18 +171,18 @@ Queue uploads each distinct local file once, in input order, then sends one subm
 
 - **Credentials.** Upload and submission use the reviewed model key revision. The key goes only to the named API host, over the pinned public address, HTTPS, with no redirects or proxy ([file-post.ts](../src/lib/server/providers/file-post.ts)). Siluet never asks for a ToAPIs System Access Token.
 - **Media access.** Sources and copies stay private to owner, session and draft (0600, inside the private data folder). The browser receives only the descriptor and measured facts. V1 offers no audio or video preview. Originals are released after preparation, and copies follow the [scratch rules](SPEC-provider-media-cleanup.md#tools-and-release-checks).
-- **Retention.** Siluet keeps a hosted URL only in dispatch memory and never stores, logs or shows it, as for images. Provider retention stays in the evidence above and the README, not in Review.
-- **Redaction.** Logs, diagnostics, the owner's requested log view and support snippet, job rows and browser storage may carry these fields:
+- **Retention.** Siluet keeps a hosted URL only in dispatch memory and never stores, logs or shows it, as for images. Provider retention reaches Review only through upload activity's retry statement; the rest stays in the evidence above and the README.
+- **Redaction.** `upload.*` events, the log view and the support report follow [diagnostics](SPEC-diagnostics.md#upload-events). Its registry adds `audio/wav` and `video/mp4` to `mime`, and the ToAPIs `/v1/uploads/audios` and `/v1/uploads/videos` endpoints. Job rows and browser storage may carry these fields:
   - kind, provider, route path and HTTP status;
   - allowlisted provider codes, outcome class, byte size, measured duration and attempt count.
 
-  They never carry:
+  None of these carry:
   - file names or paths, metadata values or chunk contents;
   - sample bytes, upload IDs, hosted URLs, signed queries or raw provider messages.
 
 ## (f) Slices and acceptance
 
-1. **W1 · local WAV on ToAPIs Seedance 2 Mini image+audio (smallest end-to-end).** The audio slot takes a public link or a local WAV. Siluet stages the WAV through today's in-memory path with W1's additions, uploads it to `/v1/uploads/audios` as `reference.wav` (`audio/wav`), and sends G11c's exact body with the returned URL. The receipt's MIME must be one of `audio/wav`, `audio/x-wav`, `audio/wave` or `audio/vnd.wave`, and its size must match. *Accept when:*
+1. **W1 · local WAV on ToAPIs Seedance 2 Mini image+audio (smallest end-to-end).** The audio slot takes a public link or a local WAV. Siluet stages the WAV through today's in-memory path with W1's additions, uploads it to `/v1/uploads/audios` as `reference.wav` (`audio/wav`), and sends G11c's exact body with the returned URL. The receipt's MIME must be `audio/wav`, as the [upload pricing check](decisions.md#upload-pricing-check) observed, and its size must match. *Accept when:*
    - (a) holds for all WAV fixtures, with zero uploads on each refusal;
    - the golden body equals G11c's, with one upload and one POST;
    - every listed fixture passes;
@@ -226,7 +226,7 @@ Later rows (Wan 3.0, Kling 4.0, Seedance 2.5 references, Poyo.ai routes) follow 
 
 ## Open questions
 
-1. Which MIME string do the ToAPIs and Poyo.ai routes return for WAV, and does ToAPIs' video receipt carry `expires_at`? W1 accepts the listed WAV equivalents meanwhile. One heads-up check would settle it: one upload each to `/v1/uploads/audios` and `/v1/uploads/videos`, with no generation. Neither route documents a charge.
+1. **Pending owner confirmation.** Three [S2](#c-staging-memory-and-disk) time limits are proposed and used until the owner confirms them: a stalled receive gives up after 30 s, a whole receive is capped at 5 minutes, and a received file waits at most 30 s for the preparation slot.
 2. Whether ToAPIs accepts 24-bit or extensible WAV, or a 60 fps source, is unverified. A paid generation would prove only one combination, so none is proposed.
 
 ## Out of scope (deferred)

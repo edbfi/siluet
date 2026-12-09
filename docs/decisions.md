@@ -44,7 +44,7 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 - **Where it shows.** An always-visible studio activity strip, plus per-file progress on Jobs.
 - **Waiting in line.** A second job waits for its provider's upload slot ("Waiting for the upload slot") instead of "Upload busy · nothing sent".
 - **Robustness.** Siluet respects each provider's limits and pushes timeouts as far as the evidence allows, since ToAPIs uploads can be very slow. It retries a failed upload up to five times without hammering the provider, and records each failure so it can be reported to the provider's support. The submission is still sent once.
-- **More scope.** A [log view](SPEC-diagnostics.md) and local video (Uploads 2) are specified separately, and each goes through council.
+- **More scope.** A [log view](SPEC-diagnostics.md) and [local video](SPEC-uploads-2.md) (Uploads 2) are specified separately, and each goes through council.
 
 **Council answers, round 1 (2026-12-08, unanimous).** The owner's open questions went to the council, which answered them as follows.
 

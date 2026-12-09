@@ -2,7 +2,7 @@
 
 **Approved after council round 3 (2026-12-09).** The owner's decisions of 2026-12-08 and 2026-12-09 and the council's answers to the round-1 questions are recorded in [D1](decisions.md#uploads-in-the-background). This spec is for whoever implements or reviews a change to local files on their way to a provider. It amends the specs listed in [§8](#8-amendments).
 
-A creator attaches local images, and with Uploads 2 (its spec is still in council) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
+A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) (its spec is still in council) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
 
 - the creator sees each file's progress on both legs;
 - they can press Queue while files are still being prepared;
@@ -20,7 +20,7 @@ A creator attaches local images, and with Uploads 2 (its spec is still in counci
 - **Hold.** A provider-wide time before which no upload starts, set by `Retry-After`, `X-RateLimit-*` or a Poyo.ai `429` ([§5](#delays-and-holds)).
 - **Submission.** The one generation, edit or video request. It is never retried.
 
-Both legs are format-agnostic. Progress, retries, the line and failure records work on any byte stream of any size. Uploads 2 brings the formats and its own preparation contract, and reuses this module unchanged. Its staging route owns the body limit, the declared `Content-Length` and the receive deadline for large clips. This spec supplies their byte progress on Leg A and an upload ceiling sized to the file on Leg B.
+Both legs are format-agnostic. Progress, retries, the line and failure records work on any byte stream of any size. [Uploads 2](SPEC-uploads-2.md) brings the formats and its own preparation contract, and reuses this module unchanged. Its staging route owns the body limit, the declared `Content-Length` and the receive deadline for large clips. This spec supplies their byte progress on Leg A and an upload ceiling sized to the file on Leg B.
 
 ## 1. Progress
 
