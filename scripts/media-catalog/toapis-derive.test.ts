@@ -31,7 +31,7 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 64 ToAPIs page rows after the 65 Poyo rows", () => {
+test("the composer reads the 67 ToAPIs page rows after the 65 Poyo rows", () => {
 	expect(poyoQueueRows).toHaveLength(65);
 	expect(composerRows).toEqual([...poyoQueueRows, ...toapisQueueRows()]);
 });
@@ -167,7 +167,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 		const expanded = expandRows(file);
 		expect(expanded).toStrictEqual(rows);
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(rows));
-		expect(rows).toHaveLength(64);
+		expect(rows).toHaveLength(67);
 		expect(readFileSync(toapisQueuePath, "utf8")).not.toContain('"contract"');
 		const contracts = JSON.parse(readFileSync(toapisContractsPath, "utf8"));
 		expect(Object.keys(contracts).sort()).toEqual(
@@ -378,7 +378,8 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 
 	test("each hash-bound rule passes a listed value and refuses an unlisted one", () => {
 		expect(toapisRules.length).toBeGreaterThan(0);
-		for (const rule of toapisRules) {
+		// T3's `max_images` rule has no listed values; its own test covers it.
+		for (const rule of toapisRules.filter(({ values }) => values)) {
 			expect(rule.check(rule.values?.[0], {})).toBeNull();
 			expect(rule.check("not-a-value", {})).not.toBeNull();
 			expect(rule.schemaSha256).toBe(page(rule.model).markdownSha256);
@@ -394,5 +395,110 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			expect(row(model).prompt).toEqual({ min: 1, max: 2000, documented: true });
 		expect(row("flux-2-pro").prompt).toEqual({ min: 1, max: 4000, documented: false });
 		expect(row("kling-image-4.0").prompt.max).toBe(21000);
+	});
+});
+
+describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T3)", () => {
+	const seedreams = ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"];
+	const rows = toapisQueueRows();
+	const rowOf = (model: string, operation: string) =>
+		rows.find(
+			(candidate) => candidate.key.model === model && candidate.key.operation === operation,
+		) as ToapisImageRow;
+	const page = (model: string) =>
+		toapisAdmittedPages.find((candidate) => candidate.models.includes(model)) as AdmittedPage;
+	const prompt = "Four seasons of one orchard, one image each";
+	const bodyErrors = (model: string, body: Record<string, unknown>) => {
+		const schemas = toapisSchemas(rowOf(model, "sequential-image-set"), page(model));
+		const { metadata = {}, ...top } = body;
+		const target = { model, operation: "sequential-image-set" };
+		return [
+			...validateBody(schemas.top, top, toapisRules, target),
+			...validateBody(schemas.metadata, metadata as Record<string, unknown>, toapisRules, target),
+		];
+	};
+
+	test("only Seedream 4.0, 4.5 and 5.0 queue a sequential set; 5.0 Pro stays provider unsupported", () => {
+		expect(
+			rows
+				.filter((candidate) => candidate.key.operation === "sequential-image-set")
+				.map((candidate) => candidate.key.model),
+		).toEqual(seedreams);
+		expect(page("doubao-seedream-5-0-pro").sequential).toBeUndefined();
+	});
+
+	test.each(seedreams)("%s offers Images 2–15 and 0–13 references, sending `auto` fixed", (model) => {
+		const row = rowOf(model, "sequential-image-set");
+		expect(row.fields.find((field) => field.wire === "n")).toEqual({
+			wire: "n",
+			kind: "integer",
+			min: 2,
+			max: 15,
+			preselect: 2,
+		});
+		expect(row.references).toMatchObject({
+			wire: "image_urls",
+			min: 0,
+			max: 13,
+			documentedMax: 13,
+			localMax: 13,
+			order: { caveat: true },
+		});
+		expect(row.fixed).toEqual({ "metadata.sequential_image_generation": "auto" });
+		// The text row's other fields, unchanged, and its count pinned to one.
+		const text = rowOf(model, "text-to-image");
+		expect(row.fields.filter((field) => field.wire !== "n")).toEqual(text.fields);
+		expect(text.count).toBe(1);
+		expect(text.fields.some((field) => field.wire === "n")).toBe(false);
+		expect(rowOf(model, "reference-image-edit").fields.some((field) => field.wire === "n")).toBe(
+			false,
+		);
+		// Every count control starts at its documented minimum (owner decision, 2026-12-09).
+		expect(createDerivedDraft(row, prompt).options.n).toBe(2);
+	});
+
+	test.each(seedreams)("%s's schemas take the fixed mapping of N and refuse any other", (model) => {
+		const start = createDerivedDraft(rowOf(model, "sequential-image-set"), prompt);
+		const { n: _n, ...options } = start.options;
+		const metadataOf = (n: number) =>
+			Object.fromEntries(
+				Object.entries(options)
+					.filter(([wire]) => wire.startsWith("metadata."))
+					.map(([wire, value]) => [wire.slice(9), value]),
+			) as Record<string, unknown>;
+		const top = Object.fromEntries(
+			Object.entries(options).filter(([wire]) => !wire.startsWith("metadata.")),
+		);
+		const body = (n: number, extra: Record<string, unknown> = {}) => ({
+			model,
+			prompt,
+			...top,
+			n,
+			disable_nsfw: false,
+			metadata: {
+				...metadataOf(n),
+				sequential_image_generation: "auto",
+				sequential_image_generation_options: { max_images: n },
+				...extra,
+			},
+		});
+		for (const n of [2, 15]) expect(bodyErrors(model, body(n))).toEqual([]);
+		expect(
+			bodyErrors(model, { ...body(3), image_urls: Array(12).fill("https://example.com/a.png") }),
+		).toEqual([]);
+		for (const n of [1, 16]) expect(bodyErrors(model, body(n))).not.toEqual([]);
+		for (const extra of [
+			{ sequential_image_generation: "disabled" },
+			{ sequential_image_generation_options: { max_images: 1 } },
+			{ sequential_image_generation_options: { max_images: 16 } },
+			{ sequential_image_generation_options: { max_images: "3" } },
+			{ sequential_image_generation_options: { max_images: 3, extra: true } },
+			{ sequential_image_generation_options: [3] },
+		])
+			expect([extra, bodyErrors(model, body(3, extra))]).not.toEqual([extra, []]);
+		const { sequential_image_generation: _mode, ...modeless } = body(3).metadata;
+		expect(bodyErrors(model, { ...body(3), metadata: modeless })).not.toEqual([]);
+		const { sequential_image_generation_options: _max, ...unbounded } = body(3).metadata;
+		expect(bodyErrors(model, { ...body(3), metadata: unbounded })).not.toEqual([]);
 	});
 });

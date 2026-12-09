@@ -95,12 +95,12 @@ test("derived prices use the model's exact ToAPIs billing dimensions and referen
 	expect(quote("grok-image-2.0", { resolution: "1k" })).toMatchObject({ status: "unknown" });
 });
 
-test("all 64 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
+test("all 67 ToAPIs image rows accept their start, reject unknown options and queue on their own route", async () => {
 	const { toapisQueueRows } = await import("../../../shared/media-catalog/image-queue");
 	const { queueImageRows } = await import("../../../shared/media-catalog/picker");
 	const { parseDerivedRequest } = await import("../../services/queue/derived");
 	const queued = queueImageRows.filter((row) => row.provider === "toapis").map((row) => row.model);
-	expect(toapisQueueRows).toHaveLength(64);
+	expect(toapisQueueRows).toHaveLength(67);
 	for (const row of toapisQueueRows) {
 		const draft = {
 			...createDerivedDraft(row, "Morning light"),

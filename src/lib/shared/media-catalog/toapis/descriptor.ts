@@ -170,4 +170,23 @@ export type AdmittedPage = ToapisPage & {
 		| { readonly mode: "pixels"; readonly maxPixels: number; readonly quote: PageQuote }
 		| { readonly mode: "tier"; readonly statement: "gallery" };
 	readonly recorded: readonly RecordedField[];
+	/**
+	 * The page's sequential image set (multi-output image sets spec, T3): `n` = N with
+	 * `metadata.sequential_image_generation: "auto"` and `metadata.sequential_image_generation_options:
+	 * {max_images: N}`, N 2–15, beside 0 to `references` reference images, the two together at most
+	 * `total`. Without the mode a request makes one image, so text and edit pin `n` to 1.
+	 */
+	readonly sequential?: {
+		readonly max: number;
+		readonly references: number;
+		readonly total: number;
+		/** "Passing `n > 1` alone does not automatically enable sequential mode". */
+		readonly countAlone: PageQuote;
+		/** The mode's `auto` value: "can generate multiple images". */
+		readonly auto: PageQuote;
+		/** `max_images`: "the maximum number of images to generate, Range: 1-15". */
+		readonly maxImages: PageQuote;
+		/** "Total reference images + generated images must be ≤ 15". */
+		readonly totalQuote: PageQuote;
+	};
 };

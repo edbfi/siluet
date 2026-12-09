@@ -558,7 +558,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // Rule 3: grok-video-1.5's prompt limit,
 			9 + // MiniMax-H3's six 2K cells, and the seed bounds of H3, Highspeed and Lite.
 			1 + // happyhorse-1.1's top-level seed 0, which the page passes only in metadata.
-			3, // Both Gemini Omni prompt limits, and Gemini Omni Flash's omitted duration.
+			3 + // Both Gemini Omni prompt limits, and Gemini Omni Flash's omitted duration.
+			5, // T3: the Seedream sets' three prompt limits and 4.0's two 4K tiers.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -653,7 +654,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // Rule 3: grok-video-1.5's text key is verified,
 			3 - // and the four H3 text keys are covered, MiniMax-H3-Max listing its expansion mode.
 			1 + // happyhorse-1.1's text key is verified.
-			4, // Both Gemini Omni keys are covered (−2), each listing temperature, topP and task (+6).
+			4 - // Both Gemini Omni keys are covered (−2), each listing temperature, topP and task (+6).
+			5, // T3: Seedream 4.0's, 4.5's and 5.0's sets queue (−3), their text and edit pin `n` (−6), and the sets list four nested objects (+4).
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1168,8 +1170,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// eight held keys, which its anyOf duration keeps pending. The ToAPIs ledger's 20 new HappyWan
 	// and Nano Banana 3 keys are pending until the owner admits them. Rule 3 verifies
 	// grok-video-1.5's and happyhorse-1.1's text keys and covers the four MiniMax H3 and both
-	// Gemini Omni Official text keys.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(362);
+	// Gemini Omni Official text keys. T3 queues Seedream 4.0's, 4.5's and 5.0's sequential sets.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(359);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2288,10 +2290,13 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// +2) and leaves its top-level seed 0 without a path (+1). It covers both Gemini Omni Official
 	// text keys (pending −2), lists their temperature, topP and task (pending +6), holds 1.1's 4K
 	// (envelope +2) and leaves both prompt limits and Flash's omitted duration without a path (+3).
+	// T3: Seedream 4.0's, 4.5's and 5.0's sequential sets queue (pending −3) and their text and edit
+	// pin `n` to 1 (pending −6). The sets list their nested-object options (pending +4), and their
+	// prompts and 4.0's two 4K tiers are question items (without a path +5).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1437,
+		pending: 1432,
 		envelope: 60,
-		withoutPath: 671,
+		withoutPath: 676,
 		total: 2168,
 	});
 	// Of 710 keys, 224 can queue, 13 are provider-unsupported and 44 are listed gaps.
@@ -2335,8 +2340,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// happyhorse-1.1's text key, from A to one D (1080P at 9:21 and 21:9): net 0. It admits both
 	// Gemini Omni Official text keys (A −2): Flash's omitted duration has no bound (C +1), 1.1's 4K
 	// is over the caps (D +1), and their metadata numbers are the family's first (B +1): 572 → 573.
-	expect(result.tagBlocking).toBe(573);
-	expect(result.blocking).toEqual({ A: 419, B: 14, "B-local": 6, C: 69, D: 65, E: 0 });
+	// T3 queues Seedream 4.0's, 4.5's and 5.0's sequential sets (A −3) and pins their text and edit
+	// `n` to 1, which clears T2's six held counts (C −6): 573 → 564.
+	expect(result.tagBlocking).toBe(564);
+	expect(result.blocking).toEqual({ A: 416, B: 14, "B-local": 6, C: 63, D: 65, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2409,11 +2416,12 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// (pending −1, envelope +1, without a path +1) and the four MiniMax H3 text keys (pending −3,
 	// envelope +3, without a path +9), and happyhorse-1.1's (pending −1, envelope +2, without a
 	// path +1), and both Gemini Omni Official keys' (pending +4, envelope +2, without a path +3).
+	// T3's three sets and six pinned counts (pending −5, without a path +5).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 60,
-		pending: 1441,
-		withoutPath: 671,
+		pending: 1436,
+		withoutPath: 676,
 		total: 2172,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -3098,8 +3106,9 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// The G11a admission review adds 2.5 flash's held Auto duration and adaptive ratio (+1), and
 		// the Wan 3.0 amendment each Wan text key's smart duration and adaptive cells (+2). T2 qualifies
 		// ToAPIs' more than one output, so each held `n` is C (+8; see the T2 test below). Rule 3 adds
-		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(41);
+		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2). T3 pins Seedream 4.0's,
+		// 4.5's and 5.0's `n` to 1 (−6).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(35);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3135,15 +3144,10 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				expect(nOf(model, operation)).toMatchObject({ values: `2–${max}`, state });
 				expect(kindsOf(model, operation, result, "toapis")).not.toContain("C");
 			}
-		// Seedream 4.0, 4.5 and 5.0 pin `n: 1` until T3's sequential sets; Kling Image 4.0's page
-		// opened `n` to 1–9 on 2026-12-09, after the spec counted twelve operations. Each stays C,
-		// counted by the tag while held, and none is B.
-		const held = [
-			["doubao-seedream-4-0", "2–15"],
-			["doubao-seedream-4-5", "2–15"],
-			["doubao-seedream-5-0", "2–15"],
-			["kling-image-4.0", "2–9"],
-		] as const;
+		// Kling Image 4.0's page opened `n` to 1–9 on 2026-12-09, after the spec counted twelve
+		// operations. Each stays C, counted by the tag while held, and none is B. T3 clears the six
+		// Seedream 4.0, 4.5 and 5.0 counts T2 held (see the T3 test below).
+		const held = [["kling-image-4.0", "2–9"]] as const;
 		for (const [model, values] of held)
 			for (const operation of ["text-to-image", "reference-image-edit"]) {
 				expect(nOf(model, operation)).toMatchObject({ values, state: "pending", reason: outputs });
@@ -3157,12 +3161,12 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 					),
 				).toHaveLength(1);
 			}
-		expect(ofKind(result, "C").filter((item) => item.reason === outputs)).toHaveLength(8);
+		expect(ofKind(result, "C").filter((item) => item.reason === outputs)).toHaveLength(2);
 		expect(ofKind(result, "B").filter((item) => item.class === untestedClasses.outputs)).toEqual(
 			[],
 		);
 		// Without H3's registration the class is one B item for the family again, and the held and
-		// offered counts are B with it: T2's delta is −1 B and +8 C.
+		// offered counts are B with it: T2's delta was −1 B and +8 C, and after T3 Kling's two remain.
 		const unregistered = coverage({
 			rows,
 			toapisQualified: qualifiedClasses(undefined, "toapis").filter(
@@ -3174,8 +3178,38 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				.filter((item) => item.class === untestedClasses.outputs)
 				.map((item) => item.family),
 		).toEqual(["ToAPIs image"]);
-		expect(ofKind(unregistered, "C").length).toBe(ofKind(result, "C").length - 8);
-		expect(unregistered.tagBlocking).toBe(result.tagBlocking - 7);
+		expect(ofKind(unregistered, "C").length).toBe(ofKind(result, "C").length - 2);
+		expect(unregistered.tagBlocking).toBe(result.tagBlocking - 1);
+	});
+
+	test("T3: Seedream 4.0, 4.5 and 5.0 queue their sequential sets and pin text and edit `n` to 1", () => {
+		const own = (model: string, operation: string) =>
+			result.items.filter(
+				(item) =>
+					item.provider === "toapis" && item.model === model && item.operation === operation,
+			);
+		for (const model of ["doubao-seedream-4-0", "doubao-seedream-4-5", "doubao-seedream-5-0"]) {
+			// The set's key leaves A, and Images offers its documented 2–15 in full.
+			const set = own(model, "sequential-image-set");
+			expect(set[0]).toMatchObject({ state: "contract-covered" });
+			expect(set.find((item) => item.option === "n")).toMatchObject({
+				values: "2–15",
+				state: "contract-covered",
+				reason: "offered in full",
+			});
+			expect(kindsOf(model, "sequential-image-set", result, "toapis")).toEqual([]);
+			// Text and edit make one image without the sequential mode: `n` adds no item and no C.
+			for (const operation of ["text-to-image", "reference-image-edit"]) {
+				expect(own(model, operation).filter((item) => item.option === "n")).toEqual([]);
+				// The family's one nested-object B item may sit on a text key; no A and no C.
+				expect(kindsOf(model, operation, result, "toapis")).not.toContain("C");
+				expect(kindsOf(model, operation, result, "toapis")).not.toContain("A");
+			}
+		}
+		// Seedream 5.0 Pro's set stays provider unsupported (T1).
+		expect(own("doubao-seedream-5-0-pro", "sequential-image-set")).toMatchObject([
+			{ state: "unsupported" },
+		]);
 	});
 
 	test("D: output Gallery cannot save yet, on operations that can queue; never A and D", () => {
@@ -3407,9 +3441,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The 31c3c39 re-pin adds 21 keys (18 pending, three unknown), and retired Seedance 1.5 Pro's
 	// three contract-covered keys are provider unsupported. The ToAPIs ledger adds 20 pending
 	// HappyWan and Nano Banana 3 keys. Rule 3 verifies grok-video-1.5's text key and covers the four
-	// MiniMax H3 text keys, verifies happyhorse-1.1's and covers both Gemini Omni Official keys.
+	// MiniMax H3 text keys, verifies happyhorse-1.1's and covers both Gemini Omni Official keys. T3
+	// covers Seedream 4.0's, 4.5's and 5.0's sequential sets.
 	expect(report).toContain(
-		"Keys: verified 32, contract-covered 202, pending 362, unsupported 13, unknown 101.",
+		"Keys: verified 32, contract-covered 205, pending 359, unsupported 13, unknown 101.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3440,13 +3475,15 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// seed bounds). happyhorse-1.1 adds nine: six verified, its two held cells pending and its
 	// top-level seed 0 unknown. Both Gemini Omni keys add 17: six contract-covered, eight pending
 	// (temperature, topP and task each, and 1.1's two 4K cells) and three unknown (both prompt limits
-	// and Flash's omitted duration).
+	// and Flash's omitted duration). T3's three sequential sets add 25 option items (contract-covered
+	// 16, pending four nested objects, five unknown), and their text and edit keys' six held `n`
+	// items leave (+19).
 	expect(report).toContain(
-		"2682 (Poyo.ai 2019, ToAPIs 663); verified 132, contract-covered 849, pending 1131, unsupported 0, unknown 570.",
+		"2701 (Poyo.ai 2019, ToAPIs 682); verified 132, contract-covered 865, pending 1129, unsupported 0, unknown 575.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
-	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C.
-	expect(result.tagBlocking).toBe(573);
+	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
+	expect(result.tagBlocking).toBe(564);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3655,8 +3692,8 @@ describe("G11a admission review", () => {
 		);
 		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3; the 31c3c39
 		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
-		// measured-figure test), and rule 3's admissions −1.
-		expect(result.tagBlocking).toBe(573);
+		// measured-figure test), rule 3's admissions −1 and T3 −9.
+		expect(result.tagBlocking).toBe(564);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {

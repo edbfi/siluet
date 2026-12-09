@@ -6,17 +6,21 @@ import { slotPlaceholder } from "./file-edit";
 type Options = DerivedDraft["options"];
 
 /**
- * Build exactly the validated model options, collecting dotted fields into ToAPIs metadata. A row
- * that offers Images sends its count as `n`; any other row with a count field sends `n: 1`.
+ * Build exactly the validated model options and fixed values, collecting dotted ones into ToAPIs
+ * metadata. A row that offers Images sends its count as `n`; any other row with a count field sends
+ * `n: 1`. A sequential set also sends its count as `max_images` (T3).
  */
 export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft) {
 	const top: Options = {};
 	const metadata: Options = {};
-	for (const { wire } of row.fields) {
-		if (!Object.hasOwn(draft.options, wire)) continue;
-		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = draft.options[wire];
-		else top[wire] = draft.options[wire];
+	const values = { ...draft.options, ...row.fixed };
+	for (const wire of [...row.fields.map((field) => field.wire), ...Object.keys(row.fixed ?? {})]) {
+		if (!Object.hasOwn(values, wire)) continue;
+		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = values[wire];
+		else top[wire] = values[wire];
 	}
+	if (row.key.operation === "sequential-image-set")
+		metadata.sequential_image_generation_options = { max_images: draft.options.n };
 	const body: Options & {
 		model: string;
 		prompt: string;
@@ -27,10 +31,9 @@ export function buildToapisDerivedTemplate(row: ComposerRow, draft: DerivedDraft
 		model: row.key.model,
 		prompt: draft.prompt,
 		...top,
-		...row.fixed,
 		...(row.count === 1 && !imagesField(row) && { n: 1 }),
 		disable_nsfw: false,
-		...(draft.references && {
+		...(draft.references?.length && {
 			image_urls: draft.references.map((slot, i) =>
 				slot.kind === "url" ? slot.url : slotPlaceholder(i + 1),
 			),

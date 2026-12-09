@@ -100,6 +100,13 @@ export const fieldsOf = (page: AdmittedPage, model: string): DescriptorField[] =
 			field.valuesFor?.[model] ? { ...field, values: field.valuesFor[model] } : field,
 		);
 
+/**
+ * A page with a sequential set makes one image without its mode, and `n` alone does not enable
+ * it (`countAlone`), so its text and edit keep `n` at 1; the set offers the rest (T3).
+ */
+const pinnedCount = (page: AdmittedPage, field: DescriptorField): DescriptorField =>
+	page.sequential && field.wire === "n" && field.kind === "count" ? { ...field, max: 1 } : field;
+
 function operationFields(page: AdmittedPage, model: string, edit?: AdmittedPage["edit"]) {
 	return fieldsOf(page, model)
 		.filter(({ wire }) => !Object.hasOwn(edit?.fixed ?? {}, wire))
@@ -179,7 +186,7 @@ export function toapisRows(): DerivedRow[] {
 				pending: [],
 				inputs: [],
 				operations: ["text-to-image"],
-				options: fieldsOf(page, model).map(option),
+				options: fieldsOf(page, model).map((field) => option(pinnedCount(page, field))),
 			});
 			const edit = page.edit;
 			if (edit)
@@ -188,13 +195,32 @@ export function toapisRows(): DerivedRow[] {
 					pending: [],
 					inputs: ["image_urls"],
 					operations: ["reference-image-edit"],
-					options: operationFields(page, model, edit).map(option),
+					options: operationFields(page, model, edit).map((field) =>
+						option(pinnedCount(page, field)),
+					),
 					references: {
 						wire: "image_urls",
 						min: 1,
 						max: edit.max,
 						documentedMax: edit.max,
 						order: edit.order ? { promised: true, quote: edit.countQuote.quote } : { caveat: true },
+					},
+				});
+			// The sequential set: the text fields with the page's `n`, and 0 to 13 references.
+			const sequential = "sequential" in page ? page.sequential : undefined;
+			if (sequential)
+				rows.push({
+					...root,
+					pending: [],
+					inputs: ["image_urls"],
+					operations: ["sequential-image-set"],
+					options: fieldsOf(page, model).map(option),
+					references: {
+						wire: "image_urls",
+						min: 0,
+						max: sequential.references,
+						documentedMax: sequential.references,
+						order: { caveat: true },
 					},
 				});
 		}
@@ -218,11 +244,15 @@ const offers = (field: DescriptorField) =>
 function queueRowOf(
 	page: AdmittedPage,
 	model: string,
-	operation: "text-to-image" | "reference-image-edit" = "text-to-image",
+	operation: "text-to-image" | "reference-image-edit" | "sequential-image-set" = "text-to-image",
 ): ToapisImageRow {
 	const edit = operation === "reference-image-edit" ? page.edit : undefined;
 	if (operation === "reference-image-edit" && !edit)
 		throw new Error(`Missing reference limits for ${model}.`);
+	// A sequential set takes the text fields, Images from 2 and the edit's file limits (T3).
+	const sequential = operation === "sequential-image-set" ? page.sequential : undefined;
+	if (operation === "sequential-image-set" && (!sequential || !page.edit))
+		throw new Error(`Missing the sequential set for ${model}.`);
 	const own = operationFields(page, model, edit);
 	const prompt = own.find((field) => field.wire === "prompt") as DescriptorField;
 	const fields: QueueField[] = own.filter(offers).map((field) => {
@@ -257,7 +287,7 @@ function queueRowOf(
 	// An Images admission offers the page's `n` from 1 to its documented maximum, starting on 1
 	// (multi-output image sets spec, T2; owner decision 2026-12-09). It must match the page.
 	const key = { provider: "toapis", model, route, operation } as const;
-	const images = imagesOffer(own, key);
+	const images = imagesOffer(own, key, sequential);
 	if (images) fields.push(images);
 	const wires = new Set(fields.map((field) => field.wire));
 	const combinations: QueueCombination[] = page.combinations
@@ -304,6 +334,19 @@ function queueRowOf(
 			},
 			...(edit.fixed && { fixed: edit.fixed }),
 		}),
+		...(sequential &&
+			page.edit && {
+				references: {
+					wire: "image_urls" as const,
+					min: 0,
+					max: sequential.references,
+					documentedMax: sequential.references,
+					localMax: sequential.references,
+					file: page.edit.file,
+					order: { caveat: true as const },
+				},
+				fixed: { "metadata.sequential_image_generation": "auto" },
+			}),
 		fields: fields.map((field) =>
 			field === tier && largest !== undefined ? { ...field, preselect: largest } : field,
 		),
@@ -320,15 +363,26 @@ function queueRowOf(
 
 /**
  * The Images field of an admitted ToAPIs operation, or undefined without an admission. The page's
- * typed `n` must run from 1 to exactly the admission's maximum.
+ * typed `n` must run from 1 to exactly the admission's maximum, which starts at 1, or at 2 on a
+ * sequential set bounded by `max_images` (T3). Images starts at its minimum.
  */
-function imagesOffer(fields: readonly DescriptorField[], key: Parameters<typeof imageCountFor>[0]) {
+function imagesOffer(
+	fields: readonly DescriptorField[],
+	key: Parameters<typeof imageCountFor>[0],
+	sequential?: AdmittedPage["sequential"],
+) {
 	const admission = imageCountFor(key);
 	if (!admission) return undefined;
 	const n = fields.find((field) => field.wire === "n" && field.kind === "count");
-	if (n?.min !== 1 || n.max !== admission.max || (admission.min ?? 1) !== 1)
+	const min = admission.min ?? 1;
+	if (
+		n?.min !== 1 ||
+		n.max !== admission.max ||
+		min !== (sequential ? 2 : 1) ||
+		(sequential && (sequential.max !== admission.max || sequential.total !== admission.total))
+	)
 		throw new Error(`The ${key.model} n field differs from its Images admission.`);
-	return { wire: "n", kind: "integer", min: 1, max: admission.max, preselect: 1 } as QueueField;
+	return { wire: "n", kind: "integer", min, max: admission.max, preselect: min } as QueueField;
 }
 
 /** Every admitted text model has an ordinary edit on the same documented route. */
@@ -336,6 +390,9 @@ export const toapisQueueRows = (): ToapisImageRow[] => [
 	...toapisAdmittedPages.flatMap((page) => page.models.map((model) => queueRowOf(page, model))),
 	...toapisAdmittedPages.flatMap((page) =>
 		page.models.map((model) => queueRowOf(page, model, "reference-image-edit")),
+	),
+	...toapisAdmittedPages.flatMap((page) =>
+		page.sequential ? page.models.map((model) => queueRowOf(page, model, "sequential-image-set")) : [],
 	),
 ];
 
@@ -377,11 +434,21 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 			maxItems: row.references.max,
 			items: { type: "string", format: "uri" },
 		};
+	const fixedMetadata: string[] = [];
 	for (const [wire, value] of Object.entries(row.fixed ?? {})) {
 		const declaration = { type: typeof value, enum: [value] } as Schema;
+		if (wire.startsWith("metadata.")) fixedMetadata.push(wire.slice(9));
 		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = declaration;
 		else top[wire] = declaration;
 	}
+	// A sequential set's `max_images`, the fixed mapping of N: an object only its reviewed rule
+	// checks (`toapis/rules.ts`), and the server checks it equals `n` (T3).
+	const sequential = row.key.operation === "sequential-image-set" ? page.sequential : undefined;
+	if (sequential)
+		metadata.sequential_image_generation_options = {
+			type: "object",
+			description: sequential.maxImages.quote,
+		};
 	for (const field of row.fields)
 		if (field.wire.startsWith("metadata."))
 			metadata[field.wire.slice("metadata.".length)] = declaration(field, quote(field.wire));
@@ -399,9 +466,12 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 			"prompt",
 			...(row.count === 1 ? ["n"] : []),
 			"disable_nsfw",
-			...(row.references ? ["image_urls"] : []),
+			...(row.references?.min ? ["image_urls"] : []),
 		]),
-		metadata: closed(metadata, []),
+		metadata: closed(metadata, [
+			...fixedMetadata,
+			...(sequential ? ["sequential_image_generation_options"] : []),
+		]),
 	};
 }
 
