@@ -427,45 +427,48 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 		expect(page("doubao-seedream-5-0-pro").sequential).toBeUndefined();
 	});
 
-	test.each(seedreams)("%s offers Images 2–15 and 0–13 references, sending `auto` fixed", (model) => {
-		const row = rowOf(model, "sequential-image-set");
-		expect(row.fields.find((field) => field.wire === "n")).toEqual({
-			wire: "n",
-			kind: "integer",
-			min: 2,
-			max: 15,
-			preselect: 2,
-		});
-		expect(row.references).toMatchObject({
-			wire: "image_urls",
-			min: 0,
-			max: 13,
-			documentedMax: 13,
-			localMax: 13,
-			order: { caveat: true },
-		});
-		expect(row.fixed).toEqual({ "metadata.sequential_image_generation": "auto" });
-		// The text row's other fields, unchanged, and its count pinned to one.
-		const text = rowOf(model, "text-to-image");
-		expect(row.fields.filter((field) => field.wire !== "n")).toEqual(text.fields);
-		expect(text.count).toBe(1);
-		expect(text.fields.some((field) => field.wire === "n")).toBe(false);
-		expect(rowOf(model, "reference-image-edit").fields.some((field) => field.wire === "n")).toBe(
-			false,
-		);
-		// Every count control starts at its documented minimum (owner decision, 2026-12-09).
-		expect(createDerivedDraft(row, prompt).options.n).toBe(2);
-	});
+	test.each(seedreams)(
+		"%s offers Images 2–15 and 0–13 references, sending `auto` fixed",
+		(model) => {
+			const row = rowOf(model, "sequential-image-set");
+			expect(row.fields.find((field) => field.wire === "n")).toEqual({
+				wire: "n",
+				kind: "integer",
+				min: 2,
+				max: 15,
+				preselect: 2,
+			});
+			expect(row.references).toMatchObject({
+				wire: "image_urls",
+				min: 0,
+				max: 13,
+				documentedMax: 13,
+				localMax: 13,
+				order: { caveat: true },
+			});
+			// The builder sends the mode by operation, so the browser row carries no fixed value.
+			expect(row.fixed).toBeUndefined();
+			// The text row's other fields, unchanged, and its count pinned to one.
+			const text = rowOf(model, "text-to-image");
+			expect(row.fields.filter((field) => field.wire !== "n")).toEqual(text.fields);
+			expect(text.count).toBe(1);
+			expect(text.fields.some((field) => field.wire === "n")).toBe(false);
+			expect(rowOf(model, "reference-image-edit").fields.some((field) => field.wire === "n")).toBe(
+				false,
+			);
+			// Every count control starts at its documented minimum (owner decision, 2026-12-09).
+			expect(createDerivedDraft(row, prompt).options.n).toBe(2);
+		},
+	);
 
 	test.each(seedreams)("%s's schemas take the fixed mapping of N and refuse any other", (model) => {
 		const start = createDerivedDraft(rowOf(model, "sequential-image-set"), prompt);
 		const { n: _n, ...options } = start.options;
-		const metadataOf = (n: number) =>
-			Object.fromEntries(
-				Object.entries(options)
-					.filter(([wire]) => wire.startsWith("metadata."))
-					.map(([wire, value]) => [wire.slice(9), value]),
-			) as Record<string, unknown>;
+		const metadata = Object.fromEntries(
+			Object.entries(options)
+				.filter(([wire]) => wire.startsWith("metadata."))
+				.map(([wire, value]) => [wire.slice(9), value]),
+		) as Record<string, unknown>;
 		const top = Object.fromEntries(
 			Object.entries(options).filter(([wire]) => !wire.startsWith("metadata.")),
 		);
@@ -476,7 +479,7 @@ describe("ToAPIs Seedream sequential image sets (multi-output image sets spec, T
 			n,
 			disable_nsfw: false,
 			metadata: {
-				...metadataOf(n),
+				...metadata,
 				sequential_image_generation: "auto",
 				sequential_image_generation_options: { max_images: n },
 				...extra,

@@ -345,7 +345,6 @@ function queueRowOf(
 					file: page.edit.file,
 					order: { caveat: true as const },
 				},
-				fixed: { "metadata.sequential_image_generation": "auto" },
 			}),
 		fields: fields.map((field) =>
 			field === tier && largest !== undefined ? { ...field, preselect: largest } : field,
@@ -392,7 +391,9 @@ export const toapisQueueRows = (): ToapisImageRow[] => [
 		page.models.map((model) => queueRowOf(page, model, "reference-image-edit")),
 	),
 	...toapisAdmittedPages.flatMap((page) =>
-		page.sequential ? page.models.map((model) => queueRowOf(page, model, "sequential-image-set")) : [],
+		page.sequential
+			? page.models.map((model) => queueRowOf(page, model, "sequential-image-set"))
+			: [],
 	),
 ];
 
@@ -434,21 +435,21 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 			maxItems: row.references.max,
 			items: { type: "string", format: "uri" },
 		};
-	const fixedMetadata: string[] = [];
 	for (const [wire, value] of Object.entries(row.fixed ?? {})) {
 		const declaration = { type: typeof value, enum: [value] } as Schema;
-		if (wire.startsWith("metadata.")) fixedMetadata.push(wire.slice(9));
 		if (wire.startsWith("metadata.")) metadata[wire.slice(9)] = declaration;
 		else top[wire] = declaration;
 	}
-	// A sequential set's `max_images`, the fixed mapping of N: an object only its reviewed rule
-	// checks (`toapis/rules.ts`), and the server checks it equals `n` (T3).
+	// A sequential set sends its mode, `auto`, and `max_images`, the fixed mapping of N: an object
+	// only its reviewed rule checks (`toapis/rules.ts`); the server checks it equals `n` (T3).
 	const sequential = row.key.operation === "sequential-image-set" ? page.sequential : undefined;
-	if (sequential)
+	if (sequential) {
+		metadata.sequential_image_generation = { type: "string", enum: ["auto"] };
 		metadata.sequential_image_generation_options = {
 			type: "object",
 			description: sequential.maxImages.quote,
 		};
+	}
 	for (const field of row.fields)
 		if (field.wire.startsWith("metadata."))
 			metadata[field.wire.slice("metadata.".length)] = declaration(field, quote(field.wire));
@@ -468,10 +469,10 @@ export function toapisSchemas(row: ToapisImageRow, page: AdmittedPage): ToapisRo
 			"disable_nsfw",
 			...(row.references?.min ? ["image_urls"] : []),
 		]),
-		metadata: closed(metadata, [
-			...fixedMetadata,
-			...(sequential ? ["sequential_image_generation_options"] : []),
-		]),
+		metadata: closed(
+			metadata,
+			sequential ? ["sequential_image_generation", "sequential_image_generation_options"] : [],
+		),
 	};
 }
 
