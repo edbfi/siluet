@@ -408,22 +408,11 @@ describe("opening in the background", () => {
 		const stalled = Promise.withResolvers<void>();
 		let stalling = true;
 		let closed = false;
-		let afterClose = 0;
 		const wrap: Wrap = (inner) => {
-			const touch = () => {
-				if (closed) afterClose++;
-			};
 			return {
-				all(step, query) {
-					touch();
-					return inner.all(step, query);
-				},
-				run(step, query) {
-					touch();
-					return inner.run(step, query);
-				},
+				all: (step, query) => inner.all(step, query),
+				run: (step, query) => inner.run(step, query),
 				async transaction(step, work) {
-					touch();
 					if (step === "prune" && stalling) {
 						stalling = false;
 						stalled.resolve();
@@ -446,6 +435,7 @@ describe("opening in the background", () => {
 		});
 		diagnostics.record(failed());
 		await stalled.promise;
+		const intervals = spyOn(globalThis, "setInterval");
 		const began = performance.now();
 		await diagnostics.close();
 		expect(performance.now() - began).toBeLessThan(1000);
@@ -454,9 +444,10 @@ describe("opening in the background", () => {
 		gate.resolve();
 		for (let i = 0; i < 200 && !closed; i++) await Bun.sleep(5);
 		expect(closed).toBe(true);
-		// No flush or prune interval runs after close.
+		// The late open starts no flush or prune interval once close has begun.
 		await Bun.sleep(50);
-		expect(afterClose).toBe(0);
+		expect(intervals).not.toHaveBeenCalled();
+		intervals.mockRestore();
 	});
 
 	test("a store that fails to open leaves diagnostics unavailable with one fixed line", async () => {
