@@ -570,6 +570,65 @@ describe("derived file edits", () => {
 		},
 	);
 
+	test("a Seedream sequential set takes a local PNG beside a public URL, as its edit does, and claims a set (T3)", async () => {
+		const h = await harness();
+		try {
+			const row = queueRowFor({
+				provider: "toapis",
+				model: "doubao-seedream-5-0",
+				operation: "sequential-image-set",
+				route: "POST /v1/images/generations",
+			});
+			if (!row) throw new Error("Missing the Seedream 5.0 set row.");
+			await h.db.use((tx) =>
+				recordSnapshot(tx, {
+					origin: "https://toapis.com",
+					scope: "image",
+					revision: 1,
+					generation: 1,
+					checkedAt: Date.now(),
+					result: { outcome: "succeeded", models: [row.key.model] },
+				}),
+			);
+			const stage = await h.staged(1, h.scope.draft, { width: 512, height: 512 });
+			const slots = [remote, stage];
+			const review = await h.api.review(h.scope, parse(body(row, slots)));
+			if (!("token" in review)) throw new Error(`Expected Review, got ${JSON.stringify(review)}`);
+			expect(review.quote).toMatchObject({ status: "unknown", reason: "count-unpriced" });
+			expect(review.requiresConsent).toBe(true);
+			const claim = await h.api.submit(h.scope, click(row, slots, review));
+			if (!("jobId" in claim)) throw new Error(`Expected a claim, got ${JSON.stringify(claim)}`);
+			const { job } = await h.settled(claim.jobId);
+			expect(h.uploads).toEqual([1]);
+			expect(h.posts.map((post) => post.body)).toEqual([
+				{
+					model: "doubao-seedream-5-0",
+					prompt,
+					size: "1:1",
+					n: 2,
+					disable_nsfw: false,
+					image_urls: [remote, "https://files.poyo.ai/upload-1.png"],
+					metadata: {
+						resolution: "3K",
+						output_format: "png",
+						watermark: false,
+						sequential_image_generation: "auto",
+						sequential_image_generation_options: { max_images: 2 },
+					},
+				},
+			]);
+			expect(JSON.parse(job.contract ?? "").save).toEqual({
+				version: 2,
+				kind: "ordered-image-set",
+				count: 2,
+				mimes: ["image/png"],
+				profile: "standard",
+			});
+		} finally {
+			await h.close();
+		}
+	});
+
 	test("Review refuses a prepared file above the Qwen row's byte limit before checking provider access", async () => {
 		const h = await harness({
 			inventory: {
