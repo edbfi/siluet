@@ -1,0 +1,351 @@
+{
+	"model": "wan3.0-video-prime",
+	"date": "2026-12-08",
+	"estimate": {
+		"credits": "20.56",
+		"basis": "10.28 credits / s at 480p × 2 s, model guide read 2026-12-08"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation.md",
+		"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "16f50cab40b081b4bbac28d05879b14fabb44b2c026bf486f169546f48397974",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-08T21:12:48.620Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "wan3.0-video-prime",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 2,
+			"ratio": "16:9",
+			"resolution": "480p",
+			"audio": true,
+			"watermark": false,
+			"prompt_extend": true,
+			"disable_nsfw": false
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-08T21:12:49.527Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "wan3.0-video-prime",
+			"status": "queued",
+			"progress": 0,
+			"created_at": 1796764369
+		}
+	},
+	"reads": [
+		{
+			"at": "2026-12-08T21:12:54.831Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:13:05.104Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:13:15.369Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:13:25.642Z",
+			"status": 200,
+			"body": {
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:13:35.923Z",
+			"status": 200,
+			"body": {
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:13:46.255Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:13:56.530Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:14:06.789Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:14:17.060Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:14:27.335Z",
+			"status": 200,
+			"body": {
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:14:37.616Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:14:47.888Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:14:58.164Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:15:08.450Z",
+			"status": 200,
+			"body": {
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:15:18.733Z",
+			"status": 200,
+			"body": {
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task",
+				"progress": 20,
+				"status": "queued"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:15:29.010Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796764369,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T21:16:40.233Z",
+			"status": 200,
+			"body": {
+				"finished_at": 1796764573,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video-prime",
+				"progress": 100,
+				"status": "completed",
+				"completed_at": 1796764573,
+				"created_at": 1796764369,
+				"expires_at": 1799356573,
+				"object": "generation.task",
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				}
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 2
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "20.56",
+				"cost_usd": "0.1028"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-08T21:16:41.011Z",
+		"status": 200,
+		"bytes": 1269757,
+		"sha256": "1419fa4af6d074a3c1371db9721d63aede19876d07ebe576592bc6eb089b703b",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "1419fa4af6d074a3c1371db9721d63aede19876d07ebe576592bc6eb089b703b",
+		"bytes": 1269757,
+		"brand": "isom",
+		"frame": {
+			"width": 854,
+			"height": 480
+		},
+		"duration": 2.02,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 60
+			},
+			{
+				"type": "audio",
+				"samples": 88
+			}
+		]
+	},
+	"outcome": "mp4"
+}

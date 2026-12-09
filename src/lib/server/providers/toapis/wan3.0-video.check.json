@@ -1,0 +1,177 @@
+{
+	"model": "wan3.0-video",
+	"date": "2026-12-08",
+	"estimate": {
+		"credits": "13.16",
+		"basis": "6.58 credits / s at 480p × 2 s, model guide read 2026-12-08"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation.md",
+		"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7"
+	},
+	"redaction": "The one acknowledged task ID reads tsk_vid_REDACTED and the result URL https://REDACTED.",
+	"redactedFrom": {
+		"sha256": "801124c40b1ed0199af7cf8176f5ad780ed413dcb389cafc66200c428fa8922e",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-08T14:31:39.132Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "wan3.0-video",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 2,
+			"ratio": "16:9",
+			"resolution": "480p",
+			"audio": true,
+			"watermark": false,
+			"prompt_extend": true,
+			"disable_nsfw": false
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-08T14:31:40.115Z",
+		"status": 200,
+		"body": {
+			"id": "tsk_vid_REDACTED",
+			"object": "video",
+			"model": "wan3.0-video",
+			"status": "queued",
+			"progress": 0,
+			"created_at": 1796740299
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-08T14:31:57.954Z",
+			"note": "read-only recovery by task id after an acknowledgement whose object was 'video'; no POST"
+		}
+	],
+	"reads": [
+		{
+			"at": "2026-12-08T14:31:58.582Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796740299,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T14:32:08.869Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796740299,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T14:32:19.137Z",
+			"status": 200,
+			"body": {
+				"progress": 20,
+				"status": "queued",
+				"created_at": 1796740299,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video",
+				"object": "generation.task"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T14:32:32.113Z",
+			"status": 200,
+			"body": {
+				"object": "generation.task",
+				"progress": 99,
+				"status": "in_progress",
+				"created_at": 1796740299,
+				"id": "tsk_vid_REDACTED",
+				"model": "wan3.0-video"
+			},
+			"billing": {
+				"status": "pending"
+			}
+		},
+		{
+			"at": "2026-12-08T14:32:42.299Z",
+			"status": 200,
+			"body": {
+				"model": "wan3.0-video",
+				"created_at": 1796740299,
+				"id": "tsk_vid_REDACTED",
+				"object": "generation.task",
+				"progress": 100,
+				"result": {
+					"type": "video",
+					"data": [
+						{
+							"url": "https://REDACTED",
+							"format": "mp4"
+						}
+					]
+				},
+				"status": "completed",
+				"completed_at": 1796740349,
+				"expires_at": 1799332349,
+				"finished_at": 1796740349
+			},
+			"usage": {
+				"charge_type": "per_second",
+				"output_seconds": 2
+			},
+			"billing": {
+				"status": "settled",
+				"credits": "13.16",
+				"cost_usd": "0.0658"
+			}
+		}
+	],
+	"download": {
+		"at": "2026-12-08T14:32:42.754Z",
+		"status": 200,
+		"bytes": 1189463,
+		"sha256": "da73e583a6123c1b9f44d2c63782cbd3b954b7e941b3e0091efc2fca4cbdcd30",
+		"contentType": "video/mp4"
+	},
+	"file": {
+		"sha256": "da73e583a6123c1b9f44d2c63782cbd3b954b7e941b3e0091efc2fca4cbdcd30",
+		"bytes": 1189463,
+		"brand": "isom",
+		"frame": {
+			"width": 854,
+			"height": 480
+		},
+		"duration": 2.02,
+		"tracks": [
+			{
+				"type": "video",
+				"samples": 60
+			},
+			{
+				"type": "audio",
+				"samples": 88
+			}
+		]
+	},
+	"outcome": "mp4"
+}
