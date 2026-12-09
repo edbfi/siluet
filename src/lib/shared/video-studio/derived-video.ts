@@ -346,8 +346,9 @@ export function frameValueLabel(wire: string, value: Value) {
 }
 
 const frameFields = (row: VideoComposerRow) => row.cells?.fields ?? [];
-// The ratio follows the other frame fields; any other frame field may be chosen freely.
-const follows = (wire: string) => wire === "aspect_ratio";
+// The ratio follows the other frame fields; any other frame field may be chosen freely. Wan 3.0
+// sends its ratio as `ratio` (G11a Wan 3.0 amendment).
+const follows = (wire: string) => wire === "aspect_ratio" || wire === "ratio";
 
 /** Whether a value is among those the row's applying combinations refuse beside the others. */
 const refusedBeside = (
