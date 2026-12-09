@@ -218,9 +218,10 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			const hasOutputs = outputs !== null && outputs.length > 0;
 			if (!state || (state === "failed" && hasOutputs))
 				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
-			// An indexed set records each failed position instead (spec, "Delivered set").
+			// A single image whose only output failed. A set never reads this: H3 records each failed
+			// position instead (spec, "Delivered set"), and the other pages do not document the field.
 			const allFailed =
-				!set?.indexed &&
+				!set &&
 				state === "completed" &&
 				outputs?.length === 0 &&
 				Array.isArray(result?.failed_images) &&

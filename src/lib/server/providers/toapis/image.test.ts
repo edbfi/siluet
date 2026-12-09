@@ -357,9 +357,10 @@ describe("an ordered set's result (multi-output image sets spec, T2)", () => {
 		expect(await read({ data: [] }, h3)).not.toHaveProperty("resultSet");
 		expect(await read(undefined, h3, "failed")).toMatchObject({ state: "failed" });
 		expect(await read(undefined, h3, "failed")).not.toHaveProperty("resultSet");
-		// Outside an indexed set an empty result with failures is still a failed task.
-		expect(await read({ data: [], failed_images: [{ image_index: 0 }] }, official)).toMatchObject({
-			state: "failed",
-		});
+		// The single-image `failed_images` fallback never applies to a set: only H3 documents the
+		// field, and an indexed set reads it by position.
+		const unread = await read({ data: [], failed_images: [{ image_index: 0 }] }, official);
+		expect(unread).toMatchObject({ state: "completed", resultUrl: null });
+		expect(unread).not.toHaveProperty("resultSet");
 	});
 });
