@@ -106,9 +106,9 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
-	// A pending verdict: the owner has not admitted either Nano Banana 3 page.
+	// A pending verdict names its first missing fact: no descriptor types either Nano Banana 3 page.
 	for (const model of ["gemini-nano-banana-3", "gemini-nano-banana-3-official"])
-		expect(reason(model)).toBe("Siluet has yet to admit this model for Queue");
+		expect(reason(model)).toBe("ToAPIs' request contract for this model is not typed yet");
 	for (const model of ["flux-2-pro", "gpt-image-2.5-flare"])
 		expect(reason(model)).toBe("This operation is available only in Review");
 });

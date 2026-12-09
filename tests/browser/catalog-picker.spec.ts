@@ -144,6 +144,13 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		);
 		await expect(page.getByRole("button", { name: /^Queue/ })).toHaveCount(0);
 		expect(fixture.requests).toHaveLength(providerCalls);
+		// Each Nano Banana 3 row names its first missing fact: no descriptor types its request.
+		for (const id of ["gemini-nano-banana-3", "gemini-nano-banana-3-official"]) {
+			await model.selectOption(`toapis:${id}`);
+			await expect(review.getByRole("status")).toHaveText(
+				"Review only. ToAPIs' request contract for this model is not typed yet. Siluet sends nothing for this model.",
+			);
+		}
 		await model.selectOption("toapis:flux-kontext-max");
 		await expect(review.getByRole("status")).toHaveText(
 			"Review only. ToAPIs does not document that it returns one image. Siluet sends nothing for this model.",
