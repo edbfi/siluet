@@ -634,7 +634,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 			const preview = page.locator("pre").filter({ hasText: model });
 			for (const hostname of referenceHosts) await expect(preview).not.toContainText(hostname);
 			await expect(
-				page.getByRole("link", { name: "Seedance 2 API reference · 2026-12-06" }),
+				page.getByRole("link", { name: "Seedance 2 API reference · 2026-12-09" }),
 			).toHaveAttribute(
 				"href",
 				"https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
