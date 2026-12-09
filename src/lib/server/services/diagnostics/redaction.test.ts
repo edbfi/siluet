@@ -896,6 +896,54 @@ describe("JSON Unicode escapes", () => {
 		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
 	});
 
+	test("a name whose own text reads as an escape is withheld beside a visible escape", () => {
+		// The name holds the six characters \u0041 as written.
+		const names = ["a\\u0041b é.png", "C:\\new\\u0041 é.png"];
+		for (const name of names) {
+			// Written as is, and with every escape inside the hidden name, it is hidden.
+			expect(message(`bad ${name} here`, { filenames: [name] })).toBe(
+				"bad [file name hidden] here",
+			);
+			// With é percent-encoded or JSON-escaped, no projection keeps \u0041 as written.
+			for (const accent of ["%C3%A9", "%25C3%25A9", "\\u00e9", "\\u00E9"])
+				expect(message(`bad ${name.replace("é", accent)} here`, { filenames: [name] })).toBe(
+					"withheld",
+				);
+			expect(message(`bad ${name.replace(" ", "%20")} here`, { filenames: [name] })).toBe(
+				"withheld",
+			);
+		}
+		// A percent sign in the name counts too.
+		expect(message("bad x%41y é.png at 100%25", { filenames: ["x%41y é.png"] })).toBe("withheld");
+		// A field with no escape sequence is kept as written.
+		expect(message("upload refused: file too large", { filenames: names })).toBe(
+			"upload refused: file too large",
+		);
+	});
+
+	test("a raw-byte body keeps no name whose own text reads as an escape", () => {
+		const name = "C:\\u00e9\\é SENTINEL.png";
+		const text = ["C:\\u00e9\\%C3%A9 SENTINEL.png", "C:\\u00e9\\é%20SENTINEL.png"].join(" and ");
+		const body = new TextEncoder().encode(JSON.stringify({ success: false, message: text }));
+		expect(body).toContain(0xc3);
+		const stored = event(upload({ sensitive: { filenames: [name] }, response: { body } }));
+		expect(stored.excerpt?.message).toBeUndefined();
+		expect(stored.detail.providerTextWithheld).toBe(true);
+		expect(JSON.stringify(stored)).not.toMatch(/sentinel/iu);
+	});
+
+	test("a name without a backslash or percent sign keeps its escapes hidden, not withheld", () => {
+		const filenames = ["café portrait.png"];
+		for (const text of [
+			"bad caf%C3%A9%20portrait.png at 100%25",
+			"bad caf\\u00e9 portrait.png\\n at 100%25",
+		])
+			expect(message(text, { filenames })).toBe(
+				`bad [file name hidden]${text.includes("\\n") ? "\\n" : ""} at 100%25`,
+			);
+		expect(message("bad 100%25 \\u0041", { filenames })).toBe("bad 100%25 \\u0041");
+	});
+
 	test("a long backslash run decodes in linear time", () => {
 		const held = secrets({});
 		for (const text of [`${"\\".repeat(48_000)}u12`, `\\u12 ${"\\".repeat(48_000)}`]) {

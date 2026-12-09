@@ -262,6 +262,8 @@ export type Secrets = {
 	inputs: Input[];
 	held: boolean;
 	verified: ReadonlySet<string>;
+	/** A known value holds `\` or `%`, so its own text can read as an escape. */
+	escapable: boolean;
 };
 
 export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null): Secrets {
@@ -283,6 +285,7 @@ export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null
 		inputs: texts.flatMap((text) => fold(spellings(text)).map((input) => ({ input }))),
 		held: sensitive.textHeld ?? true,
 		verified: sensitive.verifiedIds ?? new Set(),
+		escapable: known.some(({ value }) => /[\\%]/u.test(value)),
 	};
 }
 
@@ -407,6 +410,7 @@ function without(source: Projection, drop: RegExp): Projection {
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const escapeStart = /\\["\\/bfnrtu]/u;
+const anyEscape = /%[0-9a-f]{2}|\\["\\/bfnrtu]/iu;
 
 /** The byte `%XX` at `at` spells, or -1. */
 function byteAt(text: string, at: number) {
@@ -615,9 +619,13 @@ export function redactText(
 			spans.push(back(found.start, found.end, found.label));
 		}
 	}
-	const replaced = applySpans(text, mergeSpans(text, spans))
-		.replace(/[\t\n\v\f\r]/gu, " ")
-		.replace(/\p{Cc}/gu, "");
+	const applied = applySpans(text, mergeSpans(text, spans));
+	// A known value holding `\` or `%` can read as an escape itself, so a projection that
+	// decodes another character also decodes its own text. An escape sequence left visible
+	// may then belong to an occurrence no projection matched, so the field is withheld.
+	if (secret.escapable && anyEscape.test(applied.replace(/\p{Cc}/gu, "")))
+		return { withheld: true };
+	const replaced = applied.replace(/[\t\n\v\f\r]/gu, " ").replace(/\p{Cc}/gu, "");
 	const result = truncate(replaced, { bytes, chars });
 	return { text: result.text, withheld: false, cut: result.cut };
 }
