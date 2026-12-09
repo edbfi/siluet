@@ -259,6 +259,46 @@ test.each([
 	expect(() => readGuide(guidePage(page as GuidePage), seedreamSpec)).toThrow("charge type");
 });
 
+test("reads per-image base rates while No reference images is selected, as on 2026-12-09", () => {
+	const page = { ...seedream55, referenceToggle: { none: true, with: false } };
+	expect(readGuide(guidePage(page), seedreamSpec)).toEqual(seedreamRates);
+});
+
+test.each([
+	["With reference images selected", { none: false, with: true }],
+	["no Reference images toggle", false],
+	["both reference states selected", { none: true, with: true }],
+	["no reference state selected", { none: false, with: false }],
+] as const)("rejects a per-image table with %s", (_reason, referenceToggle) => {
+	const page = { ...seedream55, referenceToggle };
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("without reference images");
+});
+
+test("reads a per-request table under a Reference images toggle only while No is selected", () => {
+	const shownWith = (none: boolean) => ({ ...grokImage20, referenceToggle: { none, with: !none } });
+	const spec = guideSpec(grokImage20.model);
+	expect(readGuide(guidePage(shownWith(true)), spec)).toEqual(
+		readGuide(guidePage(grokImage20), spec),
+	);
+	expect(() => readGuide(guidePage(shownWith(false)), spec)).toThrow("without reference images");
+});
+
+test.each([
+	["image", "image"],
+	["image batch", "image batch"],
+])("rejects a per-image Quoting… row shown per %s, even with a Common Cost Example", (_, unit) => {
+	const page: GuidePage = {
+		...seedream55,
+		shownUnit: unit,
+		tiers: seedream55.tiers.map((row) => ({ ...row, shown: "Quoting…" })),
+		costs: seedream55.tiers.map(({ label, unitPrice }): [string, string] => [
+			`${label} · 1 image`,
+			`$${unitPrice}`,
+		]),
+	};
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("visible price in another form");
+});
+
 test("rejects Seedance rates under the wrong video input heading", () => {
 	const page = tier(seedance25, 4, { group: "Without video input" });
 	expect(() => readGuide(guidePage(page), seedanceSpec)).toThrow("video input");

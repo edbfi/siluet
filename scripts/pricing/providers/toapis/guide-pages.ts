@@ -30,6 +30,11 @@ export type GuidePage = {
 	/** The unit the price table shows, by default the charge's: `req`, `image` or tokens. */
 	shownUnit?: string;
 	priceColumn?: "ToAPIs Price" | "Total per request";
+	/**
+	 * Which "Reference images" buttons above the price table are pressed, or `false` for no toggle.
+	 * By default a per-image table shows `{ none: true, with: false }` and others show none.
+	 */
+	referenceToggle?: { none: boolean; with: boolean } | false;
 	tiers: GuideTier[];
 	capabilities?: Record<string, unknown>;
 	/** Common Cost Examples: the spec line and the cost shown, e.g. `["1K · 1 text-to-image", "$0.0429"]`. */
@@ -120,10 +125,11 @@ function priceCell(shown: string, unit: string) {
 export function guidePage(page: GuidePage): string {
 	const unit = page.shownUnit ?? page.unit ?? (page.charge === "per_image" ? "image" : "req");
 	// Per-image guides switch the table between base rates and rates with references.
-	const referenceToggle =
-		page.charge === "per_image"
-			? `<div><span>Reference images</span><div role="group" aria-label="Reference images"><button type="button" aria-pressed="true">No reference images</button><button type="button" aria-pressed="false">With reference images</button></div></div>`
-			: "";
+	const pressed =
+		page.referenceToggle ?? (page.charge === "per_image" && { none: true, with: false });
+	const referenceToggle = pressed
+		? `<div><span>Reference images</span><div role="group" aria-label="Reference images"><button type="button" aria-pressed="${pressed.none}">No reference images</button><button type="button" aria-pressed="${pressed.with}">With reference images</button></div></div>`
+		: "";
 	const rows = page.tiers
 		.map(
 			({ label, note, group, shown }) =>

@@ -19,6 +19,8 @@ type Node = {
 	href?: string | null;
 	rel?: string | null;
 	role?: string | null;
+	label?: string | null;
+	pressed?: string | null;
 	children: (Node | string)[];
 };
 
@@ -34,6 +36,11 @@ function readTree(html: string): Node {
 					node.rel = element.getAttribute("rel");
 					node.href = element.getAttribute("href");
 				} else if (element.tagName === "p") node.role = element.getAttribute("role");
+				else if (element.tagName === "div") {
+					node.role = element.getAttribute("role");
+					node.label = element.getAttribute("aria-label");
+				} else if (element.tagName === "button")
+					node.pressed = element.getAttribute("aria-pressed");
 				stack[stack.length - 1].children.push(node);
 				if (!element.canHaveContent || element.selfClosing) return;
 				stack.push(node);
@@ -201,7 +208,23 @@ function readCostExamples(root: Node): [string, string][] {
 	return costs;
 }
 
+/**
+ * The "Reference images" toggle above the price table: absent, showing base rates with "No
+ * reference images" alone selected, or in another state.
+ */
+function readReferenceToggle(main: Node): "absent" | "none" | "other" {
+	const groups = findAll(
+		main,
+		(node) => node.tag === "div" && node.role === "group" && node.label === "Reference images",
+	);
+	if (!groups.length) return "absent";
+	const buttons = groups.length === 1 ? findAll(groups[0], byTag("button")) : [];
+	const state = buttons.map((button) => `${normalize(textOf(button))}=${button.pressed}`).join();
+	return state === "No reference images=true,With reference images=false" ? "none" : "other";
+}
+
 const referenceNote = "Includes 1 reference image.";
+const quotingPrice = /^Quoting…\s*\/\s*req\b/;
 
 function tierParts(tier: Readonly<Record<string, string>>): string[] {
 	return Object.values(tier)
@@ -247,6 +270,7 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 
 	const tokens = spec.unit === "million-total-tokens";
 	const costs = readCostExamples(main[0]);
+	const toggle = readReferenceToggle(main[0]);
 	const seen = new Set<string>();
 	let counted: boolean | undefined;
 	let noted = 0;
@@ -318,12 +342,17 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (note) noted++;
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
 		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
+		// The table shows base rates only without references, which a per-image table must state.
+		if (quote.charge_type === "per_image" ? toggle !== "none" : toggle === "other") {
+			throw changed("a price table not shown without reference images");
+		}
 		// The page shows each rate per unit of its charge: a request, a delivered image or tokens.
+		// Only a per-request row may show "Quoting…" in place of its price.
 		const unit = tokens ? "1M total tokens" : quote.charge_type === "per_image" ? "image" : "req";
 		const visible = new RegExp(`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${unit}(?=~|$)`).exec(price);
 		if (visible) {
 			if (!roundsTo(usd, visible[1])) throw changed("a visible price the rate does not round to");
-		} else if (tokens || !new RegExp(`^Quoting…\\s*/\\s*${unit}\\b`).test(price)) {
+		} else if (unit !== "req" || !quotingPrice.test(price)) {
 			throw changed("a visible price in another form");
 		} else {
 			const example = costs.filter(([line]) =>
