@@ -258,6 +258,14 @@ describe("excerpts", () => {
 		}
 	});
 
+	test("a registered endpoint inside a Digest parameter keeps the credential hidden", () => {
+		const message = `rejected Authorization: Digest username="alice", uri="${toapisUpload}", response="6629fae49393a05397450978507c4ef1"`;
+		const stored = event(
+			upload({ response: { body: JSON.stringify({ success: false, message }) } }),
+		);
+		expect(stored.excerpt?.message).toBe("rejected Authorization: Bearer [hidden]");
+	});
+
 	test("a link directly after an emoji variation selector never reaches the excerpt", () => {
 		for (const link of ["studio:8080/private", "www.example.org", "localhost:8080/admin"]) {
 			const message = `upload failed ⚠️${link} retry`;

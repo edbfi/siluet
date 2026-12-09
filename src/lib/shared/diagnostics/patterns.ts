@@ -228,10 +228,12 @@ export function findPatternSpans(text: string, { keep }: PatternOptions = {}): S
 			return digits >= 7 && digits <= 15;
 		}),
 	];
+	// Only a span wholly inside a kept endpoint is dropped. One that overlaps or holds an
+	// endpoint, such as an Authorization value quoting it, still applies.
 	return spans.filter(
 		(span) =>
 			span.label === "[URL hidden]" ||
-			!kept.some((link) => span.start < link.end && span.end > link.start),
+			!kept.some((link) => span.start >= link.start && span.end <= link.end),
 	);
 }
 
