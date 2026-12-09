@@ -127,3 +127,90 @@ test("a success that arrived before the whole body is no receipt, even if the bo
 		kind: "unknown",
 	});
 });
+
+const prefixOf = (chunk: Uint8Array) => Buffer.from(chunk).toString("latin1");
+
+test("onSent counts only file bytes, ending at the file size; the prefix is the first pull", async () => {
+	const size = 150_000;
+	const sent: number[] = [];
+	let produced = 0;
+	const progress = {
+		onSent: (bytes: number) => sent.push(bytes),
+		onProduced: () => produced++,
+	};
+	const chunks: Uint8Array[] = [];
+	const counted: number[][] = [];
+	const reading: CheckFetch = async (_url, init) => {
+		// Nothing is counted before the transport asks for a byte.
+		expect(sent).toEqual([]);
+		const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			chunks.push(value);
+			counted.push([...sent]);
+		}
+		return accepted(size);
+	};
+	const outcome = await uploadFile(
+		"poyo",
+		"key",
+		file(size),
+		new Uint8Array(size),
+		reading,
+		progress,
+	);
+	expect(outcome).toMatchObject({ kind: "ready" });
+	// The first pull produces the multipart prefix alone, and counts nothing.
+	expect(prefixOf(chunks[0] ?? new Uint8Array())).toMatch(
+		/^--siluet-[\w-]+\r\nContent-Disposition: form-data; name="file"; filename="[^"]+"\r\nContent-Type: image\/png\r\n\r\n$/,
+	);
+	expect(counted[0]).toEqual([]);
+	// File chunks only, cumulative, never past the file size, and the suffix adds nothing.
+	expect(sent).toEqual([65_536, 131_072, 150_000]);
+	expect(counted.at(-1)).toEqual([65_536, 131_072, 150_000]);
+	expect(produced).toBe(1);
+});
+
+test("against a slow loopback provider, the body is produced before the receipt and figures only rise", async () => {
+	const size = 1_000_000;
+	const answer = Promise.withResolvers<void>();
+	let received = 0;
+	const server = Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		async fetch(request) {
+			const reader = request.body?.getReader();
+			for (;;) {
+				const next = await reader?.read();
+				if (!next || next.done) break;
+				received += next.value.length;
+				await Bun.sleep(1);
+			}
+			await answer.promise;
+			return accepted(size);
+		},
+	});
+	try {
+		const sent: number[] = [];
+		const produced: { at: number | null } = { at: null };
+		const loopback: CheckFetch = (_url, init) => fetch(server.url, init);
+		const upload = uploadFile("poyo", "key", file(size), new Uint8Array(size).fill(3), loopback, {
+			onSent: (bytes) => sent.push(bytes),
+			onProduced: () => {
+				produced.at = sent.length;
+			},
+		});
+		// The provider holds its answer until the whole body is produced: the bar is indeterminate.
+		while (produced.at === null) await Bun.sleep(5);
+		expect(sent.at(-1)).toBe(size);
+		expect(produced.at).toBe(sent.length);
+		expect(sent.every((value, index) => index === 0 || value > (sent[index - 1] ?? 0))).toBeTrue();
+		answer.resolve();
+		expect(await upload).toMatchObject({ kind: "ready" });
+		expect(received).toBeGreaterThan(size);
+	} finally {
+		answer.resolve();
+		server.stop(true);
+	}
+});

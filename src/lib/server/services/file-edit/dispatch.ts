@@ -22,6 +22,7 @@ import { submitRetryAt } from "../queue/submit-gate";
 import type { FileDispatch } from "./request";
 import { fileSendBoundary, recordEditCooldown } from "./send-boundary";
 import { sendFileEdit, sendFileVideo, sendToapisFileVideo, uploadFile } from "./transfer";
+import { createUploadProgress } from "./upload-progress";
 
 type SendStop =
 	| { reason: "interrupted" }
@@ -35,7 +36,8 @@ type Hosted = { url: string; expiresAt?: number };
  * provider cooldown and, on Poyo.ai, the upload window. A receipt the slot cannot carry, or a
  * filled request that no longer validates, sends nothing more. Any failure stops later uploads
  * and the edit. A frame job (G8c) uploads each distinct file once, reading its claimed stage by
- * handle, fills every slot that file fills, and submits one video.
+ * handle, fills every slot that file fills, and submits one video. Each upload in flight is
+ * reported to the progress map from its transport handoff until the uploads end.
  */
 export function fileDispatcher(
 	db: Installation,
@@ -50,6 +52,7 @@ export function fileDispatcher(
 		now = Date.now,
 		random = Math.random,
 		pin = pinFilePost,
+		progress = createUploadProgress(),
 	} = {},
 ) {
 	const phases = fileAttemptStore(db, owner);
@@ -138,7 +141,15 @@ export function fileDispatcher(
 								return { reason: "interrupted" };
 							if (provider === "poyo") uploadStart = await recordPoyoUploadStart(tx, time);
 						},
-						() => upload(provider, key, stage, bytes, guard.read),
+						() =>
+							upload(
+								provider,
+								key,
+								stage,
+								bytes,
+								guard.read,
+								progress.start(id, { position, total: bytes.length }),
+							),
 						{
 							check: guard.check,
 							undo: async (tx, time) => {
@@ -184,6 +195,7 @@ export function fileDispatcher(
 				}
 				return true;
 			} finally {
+				progress.clear(id);
 				// Frees the buffer, the Poyo.ai upload slot and every copy not yet read.
 				await held.release();
 			}
