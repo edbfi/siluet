@@ -53,7 +53,7 @@ const key = "sk-live-KEYMARKER0123456789abcdef";
 const prompt = "Nora Vale walks through PROMPTMARKER harbor at dusk with a lantern";
 const negative = "NEGMARKER blurry hands extra fingers";
 const signature = "SIGMARKERabcdef0123456789";
-const signed = `https://cdn.private.test/bucket/obj.png?X-Amz-Signature=${signature}&x=1`;
+const signed = `https://cdn.private.test/bucket/obj.png?X-Amz-Signature=${signature}&q=Zz`;
 const hosted = "https://files.hosted.test/u/HOSTPATHMARKER/upload-object.png";
 const single = "https://single.hosted.test/SINGLESEGMARKER";
 const filename = "FILEMARKER-holiday.png";
@@ -196,6 +196,31 @@ describe("sentinels", () => {
 			}),
 		).excerpt?.message;
 		expect(message).toBe("key [key hidden]");
+	});
+
+	test("a short query value, a once-encoded key and a withheld content type are hidden", () => {
+		const message = (text: string, extra: Sensitive) =>
+			event(
+				upload({
+					sensitive: extra,
+					response: { body: JSON.stringify({ success: false, message: text }) },
+				}),
+			).excerpt?.message;
+		expect(message("err4321 failed", { urls: ["https://h.example.test/p?pin=4321"] })).toBe(
+			"err[URL hidden] failed",
+		);
+		// Only the once-decoded text spells this key: `%zz` stops its own decoded spelling.
+		expect(message("key pq%zz%2541rst%75vwxyz", { credential: "pq%zz%41rstuvwxyz" })).toBe(
+			"key [key hidden]",
+		);
+		const withheld = event(
+			upload({
+				sensitive: { textHeld: false },
+				response: { contentType: "private/prompt", body: "<p>x</p>" },
+			}),
+		);
+		expect(withheld.excerpt).toEqual({ bytes: "8" });
+		expect(withheld.detail.providerTextWithheld).toBe(true);
 	});
 
 	test("the claim token never reaches the store", () => {

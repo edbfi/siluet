@@ -220,10 +220,8 @@ function urlParts(raw: string): Known[] {
 	}
 	if (url.username) parts.push({ value: url.username, label: "[URL hidden]", boundary: "none" });
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
-	// A query value shorter than 8 characters, such as `w=800`, carries no credential alone;
-	// it counts as a whole word so it cannot hide every digit of every ID.
 	for (const value of url.searchParams.values())
-		parts.push({ value, label: "[URL hidden]", boundary: value.length < 8 ? "word" : "none" });
+		parts.push({ value, label: "[URL hidden]", boundary: "none" });
 	const fragment = url.hash.slice(1);
 	if (fragment.length >= 8)
 		parts.push({ value: fragment, label: "[URL hidden]", boundary: "none" });
@@ -368,8 +366,11 @@ function projections(text: string): Projection[] {
 		stripped.to.push(i + 1);
 	}
 	if (!stripped.text.includes("%")) return [stripped];
-	const decoded = percentDecoded(percentDecoded(stripped));
-	return decoded.text === stripped.text ? [stripped] : [stripped, decoded];
+	const once = percentDecoded(stripped);
+	const twice = percentDecoded(once);
+	return [stripped, once, twice].filter(
+		(projection, index, all) => index === 0 || projection.text !== all[index - 1].text,
+	);
 }
 
 /** Cut at a code-point boundary within the limits, never inside a placeholder. */
@@ -540,8 +541,13 @@ function excerptOf(
 		if (length > limits.body) throw new Error("over the read limit");
 		parsed = JSON.parse(text);
 	} catch {
-		// The provider controls the type too; keep it only when no check would change it.
+		// The provider controls the type too; keep it only when no check would change it, and
+		// withhold it, as provider text, once the free-text inputs have left memory.
 		let type = contentType(response.contentType);
+		if (type && !secret.held) {
+			type = null;
+			result.withheld = true;
+		}
 		const checked = type ? redactText(type, secret, { excerpts }) : null;
 		if (checked && (checked.withheld || checked.text !== type)) type = null;
 		result.excerpt = { bytes: String(length), ...(type && { contentType: type }) };
