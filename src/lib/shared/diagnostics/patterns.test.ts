@@ -125,6 +125,12 @@ describe("patternSpans", () => {
 		// The whitespace bound around `:` or `=` still covers ordinary header spellings.
 		expect(hide('{"Authorization": "Basic abc123"}')).toBe('{"Authorization": "Bearer [hidden]"}');
 		expect(hide("authorization = Bearer tok123")).toBe("authorization = Bearer [hidden]");
+		// However far the value is padded, it is still hidden.
+		const padded = `authorization:${" ".repeat(20)}Basic abc123`;
+		expect(hide(padded)).toBe(`authorization:${" ".repeat(20)}Bearer [hidden]`);
+		const start = performance.now();
+		hide(`authorization${" ".repeat(60_000)}:${" ".repeat(60_000)}Basic abc123`);
+		expect(performance.now() - start).toBeLessThan(50);
 	});
 
 	test("hides a quoted path's punctuation up to its quote, and a long run in linear time", () => {

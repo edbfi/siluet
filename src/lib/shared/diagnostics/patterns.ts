@@ -95,7 +95,10 @@ export const placeholder =
 	/\[(?:URL|host|path|key|prompt|file name|token|email|number) hidden\]|Bearer \[hidden\]/gu;
 
 // Also a quoted header name, as in a JSON-formatted header set.
-const authorizationValue = /(?<=\bauthorization["']?\s{0,16}[:=]\s{0,16}["']?)(?:[A-Za-z]+\s+)?[^\s"',;]+/giu;
+// A forward match from the header name, not a lookbehind: V8 would re-run a lookbehind's `\s*`
+// at every position, while this pattern only starts where "authorization" does.
+const authorizationHeader =
+	/\bauthorization["']?\s*[:=]\s*["']?((?:[A-Za-z]+\s+)?[^\s"',;]+)/dgiu;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
@@ -155,6 +158,14 @@ function withoutTrailingPunctuation(value: string) {
 	return value.slice(0, end);
 }
 
+/** The value after an Authorization header name, however far it is padded. */
+function authorizationSpans(text: string): Span[] {
+	return [...text.matchAll(authorizationHeader)].flatMap((match) => {
+		const value = match.indices?.[1];
+		return value ? [{ start: value[0], end: value[1], label: "Bearer [hidden]" }] : [];
+	});
+}
+
 function collect(
 	text: string,
 	pattern: RegExp,
@@ -182,7 +193,7 @@ export function findPatternSpans(text: string, { keep }: PatternOptions = {}): S
 	}
 	// Ties keep the earlier kind's label, so `file:` reads as a path.
 	const spans = [
-		...collect(text, authorizationValue, "Bearer [hidden]"),
+		...authorizationSpans(text),
 		...collect(text, bearer, "Bearer [hidden]"),
 		...quotedPathSpans(text, '"'),
 		...quotedPathSpans(text, "'"),
