@@ -172,11 +172,60 @@ const wan = (model: string) =>
 		cells: wanCells,
 	}) as const satisfies VideoComposerRow;
 
+/**
+ * The cells of a tier × ratio key on the `aspect_ratio` wire, holding those listed. Each held cell
+ * is pending with the envelope: its label frame is over Gallery's limits, or its frame may be.
+ */
+const aspectCells = (
+	tiers: readonly string[],
+	ratios: readonly string[],
+	held: readonly { tier: string; ratio: string; reason: string }[],
+) => ({
+	fields: ["resolution", "aspect_ratio"],
+	offered: tiers.flatMap((resolution) =>
+		ratios
+			.filter((ratio) => !held.some((cell) => cell.tier === resolution && cell.ratio === ratio))
+			.map((aspect_ratio) => ({ resolution, aspect_ratio })),
+	),
+	held: held.map(({ tier, ratio, reason }) => ({
+		cell: { resolution: tier, aspect_ratio: ratio },
+		state: "pending" as const,
+		reason: `${tier} × ${ratio}: ${reason}`,
+		envelope: true as const,
+	})),
+});
+const overLabel = (tier: string, ratio: string, frame: string) => ({
+	tier,
+	ratio,
+	reason: `${frame} by label, over Gallery's video frame limits`,
+});
+
+/**
+ * Grok Video 1.5 text-to-video (rule 3): the page's three tiers (84) and eight ratios (90), 1–15 s
+ * from its 8 s default (76–78), with `video_generation_mode: "text_to_video"` fixed (50–52). Only
+ * 1080p at 21:9 is over Gallery's limits by label; its check measured 848 × 480 at 480p 16:9, within
+ * the label reading, so 1080p at 16:9 starts the composer (G16).
+ */
+const grokRatios = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"] as const;
+const grokTiers = ["480p", "720p", "1080p"] as const;
+const grok = {
+	key: textKey("grok-video-1.5"),
+	prompt: envelopePrompt,
+	fields: [
+		{ wire: "duration", kind: "integer", min: 1, max: 15, preselect: 8 },
+		{ wire: "resolution", kind: "enum", values: grokTiers, preselect: "1080p" },
+		{ wire: "aspect_ratio", kind: "enum", values: grokRatios, preselect: "16:9" },
+	],
+	combinations: [],
+	cells: aspectCells(grokTiers, grokRatios, [overLabel("1080p", "21:9", "2,520 × 1,080")]),
+} as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
 export const wanTextKey = textKey("wan3.0-video");
 export const wanPrimeTextKey = textKey("wan3.0-video-prime");
+export const grokTextKey = grok.key;
 
 export const toapisVideoRows = [
 	{
@@ -196,4 +245,5 @@ export const toapisVideoRows = [
 	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
 	wan(wanTextKey.model),
 	wan(wanPrimeTextKey.model),
+	grok,
 ] as const satisfies readonly VideoComposerRow[];

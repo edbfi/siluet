@@ -9,6 +9,7 @@ import {
 } from "../../../shared/video-studio/derived-video";
 import { fitsLabelFrame } from "../../../shared/video-studio/frame-limits";
 import { labelFrame } from "../../../shared/video-studio/frames";
+import { containerNoteProblem } from "./container-notes";
 import { countNoteProblem } from "./count-notes";
 import { toapisVideoQueueRowFor } from "./video-rows";
 import inventory from "./video-rows-inventory.json";
@@ -57,12 +58,12 @@ test("records an admission decision and public evidence for every G11 text-to-vi
 		.filter((model) => model !== "seedance-2-5");
 	expect([...seen].sort()).toEqual([...new Set(historical)].sort());
 	expect(byDisposition).toEqual({
-		correlation: 25,
+		correlation: 24,
 		"output-count": 14,
 		redirected: 1,
 		unsupported: 1,
 		"exact-global-contract": 4,
-		covered: 6,
+		covered: 7,
 	});
 });
 
@@ -528,4 +529,65 @@ describe("Wan 3.0's two text rows", () => {
 				expect([...sent, ...recorded.map(({ wire }) => wire)]).not.toContain(platform);
 		},
 	);
+});
+
+// Rule 3: each ID's own paid check settled MP4 on 2026-12-09, and its page was re-read on
+// 2026-12-10 at the digest its record ran under.
+describe("the rule 3 text rows", () => {
+	const pin = (model: string) =>
+		String((inventory.text.find((entry) => entry.model === model) as { sha256: string }).sha256);
+	const text = (model: string) => {
+		const row = toapisVideoQueueRowFor({
+			provider: "toapis",
+			model,
+			route: "POST /v1/videos/generations",
+			operation: "text-to-video",
+		});
+		if (!row) throw new Error(`Missing ${model}.`);
+		return row;
+	};
+
+	test("grok-video-1.5 binds its page, decision 2, generation.task, both notes and its fixed text mode", () => {
+		const row = text("grok-video-1.5");
+		const { contract, ...descriptor } = row;
+		expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
+		expect(row.page).toEqual({ accessed: "2026-12-09", sha256: pin("grok-video-1.5") });
+		expect(row.save).toMatchObject({ seconds: 15, basis: "provider" });
+		expect(row.fixed).toEqual({ video_generation_mode: "text_to_video", disable_nsfw: false });
+		expect(row.d4).toEqual({ d4: "declared" });
+		expect(row.accountRegion).toBe(true);
+		expect(row.recovery).toBe("uncorrelated");
+		expect(row.submitObjects).toEqual(["generation.task"]);
+		expect(row.countNote).toEqual({
+			page: pin("grok-video-1.5"),
+			statusGuide: videoStatusGuide.sha256,
+		});
+		expect(countNoteProblem(row)).toBeNull();
+		expect(containerNoteProblem(row)).toBeNull();
+		expect(row.prompt).toMatchObject({ maxBytes: 4000, documented: false });
+		expect(row.fields.map(({ wire }) => wire)).toEqual(["duration", "resolution", "aspect_ratio"]);
+		expect(
+			row.recorded?.map(({ wire, line, reason, maxItems }) => [wire, line, reason, maxItems]),
+		).toEqual([
+			["image", 56, "another operation's media", undefined],
+			["input_reference", 62, "another operation's media", undefined],
+			["last_frame", 66, "another operation's media", undefined],
+			["reference_images", 70, "another operation's media", 7],
+		]);
+		// The page documents no callback, trace or business ID, so none is recorded or sent.
+		const sent = [...row.fields.map(({ wire }) => wire), ...Object.keys(row.fixed ?? {})];
+		for (const platform of ["callback_url", "trace_id", "client_business_id"])
+			expect([...sent, ...(row.recorded ?? []).map(({ wire }) => wire)]).not.toContain(platform);
+		// 23 of 24 cells: only 1080p at 21:9 is over Gallery's limits by label.
+		expect(row.cells?.offered).toHaveLength(23);
+		expect(row.cells?.held.map(({ cell }) => cell)).toEqual([
+			{ resolution: "1080p", aspect_ratio: "21:9" },
+		]);
+		for (const cell of row.cells?.offered ?? []) {
+			const frame = labelFrame(String(cell.resolution), String(cell.aspect_ratio));
+			expect(frame && fitsLabelFrame(frame)).toBe(true);
+		}
+		expect(row.fields.find(({ wire }) => wire === "resolution")?.preselect).toBe("1080p");
+		expect(row.fields.find(({ wire }) => wire === "aspect_ratio")?.preselect).toBe("16:9");
+	});
 });

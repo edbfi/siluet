@@ -304,11 +304,11 @@ test.each(providers)(
 			// G8 adds h3-max's two frame operations, verified for frames, and G8b its reference mode,
 			// verified for image references. G11c adds standard Mini's image-and-audio key on ToAPIs,
 			// and the G11a admission review seedance-2-ext's text key, and the Wan 3.0 amendment
-			// wan3.0-video's.
-			review: provider === "poyo" ? 16 : 14,
-			queue: provider === "poyo" ? 16 : 14,
-			partialOptions: provider === "poyo" ? 16 : 14,
-			addedSinceBaseline: provider === "poyo" ? 14 : 12,
+			// wan3.0-video's, and rule 3 grok-video-1.5's.
+			review: provider === "poyo" ? 16 : 15,
+			queue: provider === "poyo" ? 16 : 15,
+			partialOptions: provider === "poyo" ? 16 : 15,
+			addedSinceBaseline: provider === "poyo" ? 14 : 13,
 		});
 	},
 );

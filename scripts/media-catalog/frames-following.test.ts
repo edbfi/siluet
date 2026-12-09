@@ -246,7 +246,8 @@ describe("T5: the input-following rows without a ratio", () => {
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
-				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				1, // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 		);
 	});
 });
@@ -477,7 +478,8 @@ describe("T6: the input-following rows with a ratio", () => {
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
-				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				1, // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 		);
 	});
 });
@@ -674,7 +676,8 @@ describe("T7: the explicit-ratio rows", () => {
 				22 + // Nano Banana 3, added at 31c3c39.
 				9 + // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 				20 - // The ToAPIs ledger's HappyWan, HappyWan Prime and Nano Banana 3 keys, with the Official edition's direct upscaling, pending until admitted.
-				6, // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				6 + // T2: Images offers H3 Image's and both Official IDs' counts, text and edit.
+				1, // Rule 3's text keys: grok-video-1.5 is verified, holding 1080p at 21:9 and its prompt limit.
 		);
 	});
 });

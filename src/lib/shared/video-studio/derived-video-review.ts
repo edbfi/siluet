@@ -171,6 +171,7 @@ export const checkedContainerDisclosure =
 	"ToAPIs does not state this model's file format. If ToAPIs reports a format other than MP4, Siluet downloads and saves nothing, and ToAPIs may still charge for a result Gallery cannot save.";
 
 const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
+const ownCheck = "Siluet tested this model only with one paid check of its file format.";
 /**
  * The admitted ToAPIs text rows: each page, and the representative its path follows. A
  * representative names what it is verified for.
@@ -217,7 +218,15 @@ const admittedText: Readonly<
 		title: "Wan 3.0 API reference",
 		representative: "wan3.0-video",
 		// Its own paid check settled its file format; Siluet's Queue path ran on wan3.0-video.
-		ownCheck: "Siluet tested this model only with one paid check of its file format.",
+		ownCheck,
+	},
+	// The explicit generation mode with uncorrelated recovery's verified representative (rule 3).
+	"grok-video-1.5": {
+		page: `${toapisVideoPage}/grok-video-1.5/generation`,
+		title: "Grok Video 1.5 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with an explicit generation mode and no request lookup, reading the clip by its task ID",
 	},
 };
 

@@ -91,8 +91,7 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation",
 			"accessed": "2026-12-09",
 			"sha256": "d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089",
-			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "happyhorse-1.1",

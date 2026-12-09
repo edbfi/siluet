@@ -202,6 +202,28 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
 	"wan3.0-video": wanOptions(),
 	"wan3.0-video-prime": wanOptions(),
+	// https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation
+	"grok-video-1.5": [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(1, 15) },
+			default: resolved(8),
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["480p", "720p", "1080p"] },
+			default: resolved("720p"),
+		},
+		{
+			field: "aspect_ratio",
+			kind: "enum",
+			domain: { values: ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "21:9"] },
+			default: resolved("16:9"),
+		},
+	],
 };
 
 /**

@@ -39,6 +39,12 @@
 			"queue": "one signed text-to-video generation under its business ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-grok-text": {
+			"addedSinceBaseline": true,
+			"review": "duration, tier and ratio with the text generation mode fixed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-wan-text": {
 			"addedSinceBaseline": true,
 			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
@@ -3580,8 +3586,10 @@
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": ["text-to-video", "first-frame-to-video", "image-reference-to-video"],
+					"support": { "text-to-video": "toapis-grok-text" },
 					"contract": "documented",
 					"sources": ["grok-video-1.5"],
+					"d4": "declared",
 					"variant": "video_generation_mode=text_to_video/first_frame_image_to_video/reference_images_to_video. Explicit reference mode distinguishes one reference from legacy first frame; 1–7 refs. Channel compatibility can weaken first-frame enforcement or reject mode/transport.",
 					"gaps": [
 						"Marketplace mentions voice reference but no voice-reference request field is documented. Extend/remix contract unknown for this ID."

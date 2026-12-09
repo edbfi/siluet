@@ -44,6 +44,13 @@ export const countNotes: readonly CountNote[] = [
 		page: "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
 		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
 	})),
+	// Read on 2026-12-10 for the rule 3 admissions: none documents a count field or states a count.
+	{
+		model: "grok-video-1.5",
+		reviewed: "2026-12-10",
+		page: "d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089",
+		statusGuide: "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63",
+	},
 ];
 
 export const countNoteBlocker =
