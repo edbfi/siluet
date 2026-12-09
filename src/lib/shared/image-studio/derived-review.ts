@@ -38,7 +38,7 @@ import { toapisPriceScope } from "../pricing/toapis-estimate";
 import {
 	toapisGroundingDepositQueries,
 	toapisGroundingUsdPerQuery,
-} from "../pricing/toapis-grounding-evidence";
+} from "../pricing/toapis-grounding-rate";
 import { localWebpClass } from "./bria-webp";
 import { fieldLabel } from "./derived";
 import { editDisclosure } from "./edit-disclosure";
@@ -261,7 +261,7 @@ export function derivedWording(
 			(field) => field.wire === "metadata.grounding" && field.values?.includes(grounding),
 		)
 	) {
-		// The public model guide's rate, where it lists one (toapis-grounding-evidence.ts).
+		// The public model guide's rate, where it lists one (toapis-grounding-rate.ts).
 		const usd = Object.hasOwn(toapisGroundingUsdPerQuery, row.key.model)
 			? toapisGroundingUsdPerQuery[row.key.model]
 			: undefined;

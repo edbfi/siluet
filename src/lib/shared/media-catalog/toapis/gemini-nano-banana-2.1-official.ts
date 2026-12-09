@@ -3,7 +3,7 @@ import type { AdmittedPage } from "./descriptor";
 /**
  * ToAPIs' Gemini Nano Banana 2.1 Official page, typed in full (G10a). Each quote is its line on the page.
  * Reviewed 2026-12-09: every cited line stands apart from the API host. The grounding price
- * moved off this page to the model guide (`toapis-grounding-evidence.ts`).
+ * moved off this page to the model guide (`server/providers/toapis/grounding-evidence.ts`).
  */
 export const geminiNanoBanana21OfficialPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-nano-banana-2.1-official/generation",

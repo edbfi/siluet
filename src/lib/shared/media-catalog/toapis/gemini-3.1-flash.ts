@@ -3,7 +3,8 @@ import type { AdmittedPage } from "./descriptor";
 /**
  * ToAPIs' Gemini 3.1 Flash page, typed in full (G10a). Each quote is its line on the page.
  * Reviewed 2026-12-09: every cited line stands apart from the API host. The grounding price
- * left this page, and no public source states it for this ID (`toapis-grounding-evidence.ts`).
+ * left this page, and no public source states it for this ID
+ * (`server/providers/toapis/grounding-evidence.ts`).
  */
 export const gemini31FlashPage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash/generation",

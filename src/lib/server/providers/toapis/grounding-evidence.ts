@@ -8,14 +8,13 @@
  * date and quote without a digest. Neither the guide nor the public catalog
  * (https://toapis.com/pricing) lists a grounding rate for `gemini-3.1-flash-image-preview`, so its
  * rate is unpublished. Grounding totals stay unknown either way and need consent
- * (docs/decisions.md, "Grounding on is unknown").
+ * (docs/decisions.md, "Grounding on is unknown"). Review reads only the deposit count and the
+ * published rates, from `shared/pricing/toapis-grounding-rate.ts`; the test keeps them equal.
  */
-export const toapisGroundingDepositQueries = 4;
-
 const observedAt = "2026-12-09";
 
 /** Where the per-query rate comes from, or why there is none. */
-export type ToapisGroundingRate =
+type ToapisGroundingRate =
 	| Readonly<{
 			state: "published";
 			usdPerExecutedQuery: string;
@@ -39,16 +38,6 @@ type ToapisGroundingBillingEvidence = Readonly<{
 
 const depositQuote =
 	"Billed per executed search query (see the model pricing page and your account configuration for current rates). A deposit of up to 4 queries is reserved when the request is submitted, and unused queries are refunded at settlement.";
-
-/**
- * What Review states: the per-query USD rate each ID's public model guide lists. An ID with
- * grounding but no entry has no published rate.
- */
-export const toapisGroundingUsdPerQuery: Readonly<Record<string, string>> = {
-	"gemini-3-pro-image-official": "0.014",
-	"gemini-3.1-flash-image-official": "0.014",
-	"gemini-nano-banana-2.1-official": "0.014",
-};
 
 const guideRow = {
 	state: "published",
@@ -100,8 +89,3 @@ export const toapisGroundingBillingEvidence: readonly ToapisGroundingBillingEvid
 		rate: { ...guideRow, url: "https://toapis.com/model-guide/gemini-nano-banana-2-1-official" },
 	},
 ];
-
-/** The grounding rate evidence for a ToAPIs ID, or undefined where the ID has no grounding. */
-export function toapisGroundingRate(model: string): ToapisGroundingRate | undefined {
-	return toapisGroundingBillingEvidence.find((evidence) => evidence.model === model)?.rate;
-}

@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
-import { toapisAdmittedPages } from "../media-catalog/toapis/descriptors";
+import { toapisAdmittedPages } from "../../../shared/media-catalog/toapis/descriptors";
 import {
-	toapisGroundingBillingEvidence,
 	toapisGroundingDepositQueries,
-	toapisGroundingRate,
 	toapisGroundingUsdPerQuery,
-} from "./toapis-grounding-evidence";
+} from "../../../shared/pricing/toapis-grounding-rate";
+import { toapisGroundingBillingEvidence } from "./grounding-evidence";
+
+const rateOf = (model: string) =>
+	toapisGroundingBillingEvidence.find((evidence) => evidence.model === model)?.rate;
 
 test("grounding billing evidence matches every admitted ToAPIs grounding page", () => {
 	const groundingModels = toapisAdmittedPages
@@ -48,10 +50,10 @@ test("the grounding rate comes from each official model guide, and is unpublishe
 		);
 		expect(rate.observedAt).toBe("2026-12-09");
 	}
-	expect(toapisGroundingRate("gemini-3.1-flash-image-preview")).toMatchObject({
+	expect(rateOf("gemini-3.1-flash-image-preview")).toMatchObject({
 		state: "unpublished",
 	});
-	expect(toapisGroundingRate("gemini-2.5-flash-image-preview")).toBeUndefined();
+	expect(rateOf("gemini-2.5-flash-image-preview")).toBeUndefined();
 });
 
 test("Review's grounding rates are exactly the published guide rates", () => {
