@@ -5,7 +5,7 @@ import type { ResolveOptions } from "@sveltejs/kit/hooks";
 import { Glob } from "bun";
 import { AccessError, recoverMessage } from "../services/owner/access-error";
 import type { StudioRuntime } from "../services/owner/runtime";
-import { admit, classify, pageRoutes, signedRoutes } from "./admission";
+import { admit, classify, endpointRoutes, pageRoutes, signedRoutes } from "./admission";
 
 const routeId = (file: string) => {
 	const dir = dirname(file);
@@ -16,6 +16,9 @@ const routes = (pattern: string) => [...new Glob(pattern).scanSync("src/routes")
 describe("the route tree", () => {
 	test("the page set equals the +page.svelte routes", () => {
 		expect([...pageRoutes].sort()).toEqual(routes("**/+page.svelte").sort());
+	});
+	test("the endpoint set equals the +server.ts routes", () => {
+		expect([...endpointRoutes].sort()).toEqual(routes("**/+server.ts").sort());
 	});
 	test("no endpoint shares a page's directory, and every endpoint needs a bearer", () => {
 		const endpoints = routes("**/+server.ts");

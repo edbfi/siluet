@@ -33,6 +33,8 @@ export type RecorderOptions = {
 	log?: (line: string) => void;
 	/** The flush timer; `null` leaves flushing to the caller, as tests do. */
 	interval?: number | null;
+	/** The whole shutdown's budget; tests shorten it. */
+	closeMs?: number;
 	runtime?: string;
 };
 
@@ -49,6 +51,19 @@ type Queued = { event: StoredEvent; privileged: boolean };
  * studio never waits on, or fails because of, diagnostics.
  */
 export async function createDiagnostics(dataDirectory: string, options: RecorderOptions = {}) {
+	const diagnostics = startDiagnostics(dataDirectory, options);
+	await diagnostics.ready;
+	return diagnostics;
+}
+
+/**
+ * Start the recorder at once and open the store in the background (SPEC-diagnostics,
+ * "Startup"). Events recorded meanwhile wait in the queue, within its bounds, and flush once
+ * the store is ready; a store that cannot open leaves diagnostics unavailable. `ready`
+ * resolves either way and never rejects.
+ */
+export function startDiagnostics(dataDirectory: string, options: RecorderOptions = {}) {
+	const closeMs = options.closeMs ?? recorderLimits.closeMs;
 	const clock = options.clock ?? Date;
 	const log = options.log ?? ((line: string) => console.error(line));
 	const runtime = options.runtime ?? crypto.randomUUID();
@@ -263,37 +278,45 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		return flushing;
 	}
 
-	const opened = await openDiagnosticStore(
-		dataDirectory,
-		options.wrap ? { wrap: options.wrap } : {},
-	);
-	if (!opened.store) unavailable();
-	else {
+	let closed = false;
+	// Set when a close stopped waiting for the open.
+	let abandoned = false;
+	async function open() {
+		const opened = await openDiagnosticStore(
+			dataDirectory,
+			options.wrap ? { wrap: options.wrap } : {},
+		).catch(() => ({ store: null }) as const);
+		// A close that stopped waiting for the open releases the store at once.
+		if (abandoned) return void (await opened.store?.close().catch(() => {}));
+		if (!opened.store) return unavailable();
 		store = opened.store;
 		// An incomplete startup checkpoint pauses writes before any write transaction, as
 		// the age prune below would be.
 		if (!opened.checkpointed) pause();
 		if (opened.reset) record({ type: "diagnostics.reset", detail: { reason: opened.reset } });
-		// Delete events older than 30 days at startup.
+		// Delete events older than 30 days at startup, then write what was queued meanwhile.
 		await flush();
-		if (options.interval !== null)
+		if (options.interval !== null && !closed)
 			timer = setInterval(() => void flush(), options.interval ?? recorderLimits.flushMs);
 		timer?.unref?.();
 	}
+	const ready = open().catch(() => unavailable());
 
 	return {
 		runtime,
+		/** Resolves once the store opened or diagnostics became unavailable; never rejects. */
+		ready,
 		record,
 		flush,
 		state: () => state,
-		/** Clear is disabled while diagnostics are unavailable. */
-		canClear: () => state !== "unavailable",
+		/** Clear is disabled until the store opens and while diagnostics are unavailable. */
+		canClear: () => store !== null && state !== "unavailable",
 		get generation() {
 			return store?.generation ?? null;
 		},
 		/** Discard queued events and the store, then record `diagnostics.cleared`. */
 		async clear() {
-			if (!store || state === "unavailable") return false;
+			if (closed || !store || state === "unavailable") return false;
 			epoch++;
 			// What was queued or dropped before Clear never reaches the new store.
 			queue.length = 0;
@@ -316,16 +339,47 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 			if (!store || state === "unavailable") return Promise.resolve([]);
 			return store.use((ops) => ops.page(options));
 		},
-		/** Flush for at most 2 s, then close the database. */
+		/**
+		 * Shut down within 2 s in all: wait for the open, flush, then close the database. When
+		 * the time runs out, close resolves and the store's close, queued behind its current
+		 * work, finishes in the background. A store that opens later closes at once.
+		 */
 		async close() {
+			closed = true;
 			clearInterval(timer);
-			if (!store) return;
-			const deadline = performance.now() + recorderLimits.closeMs;
-			while (queue.length > 0 && state === "available" && performance.now() < deadline)
-				await flush();
-			await store.close();
+			const deadline = performance.now() + closeMs;
+			const opened = await within(ready, deadline);
+			if (!opened) abandoned = true;
+			while (
+				opened &&
+				store &&
+				queue.length > 0 &&
+				state === "available" &&
+				performance.now() < deadline
+			)
+				if (!(await within(flush(), deadline))) break;
+			const current = store;
 			store = null;
+			if (current) await within(current.close(), deadline);
 		},
 	};
 }
-export type Diagnostics = Awaited<ReturnType<typeof createDiagnostics>>;
+export type Diagnostics = ReturnType<typeof startDiagnostics>;
+
+/** Whether `work` settled before `deadline`, a `performance.now()` time. */
+async function within(work: Promise<unknown>, deadline: number) {
+	let wait: ReturnType<typeof setTimeout> | undefined;
+	const settled = await Promise.race([
+		work.then(
+			() => true,
+			() => true,
+		),
+		new Promise<false>((resolve) => {
+			wait = setTimeout(() => resolve(false), Math.max(0, deadline - performance.now()));
+		}),
+	]);
+	clearTimeout(wait);
+	return settled;
+}
+/** What a service is given to record events; it never throws. */
+export type RecordEvent = (input: RecordInput) => void;

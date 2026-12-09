@@ -12,6 +12,7 @@ import {
 } from "../../db/image-job-store";
 import type { RuntimeInstallation } from "../../db/runtime-installation";
 import { saveBackoff, saveIntentStore, saveTryLimit } from "../../db/save-intent";
+import type { RecordEvent } from "../diagnostics/recorder";
 import { linksExpireAt } from "../jobs/result-window";
 import type { ResultDelivery, SaveRead } from "../jobs/tracking";
 import { contractFrameAllowance, contractReader, contractSetSave } from "../queue/contract";
@@ -42,6 +43,8 @@ type AutoSaveDependencies = {
 	settleRetryDelay?: number;
 	/** Bytes sets waiting between tries may retain together. */
 	retentionBytes?: number;
+	/** Records diagnostic events. */
+	record?: RecordEvent;
 };
 
 // At most two image and one video transfer at a time; the rest wait. The two image transfers
@@ -85,11 +88,12 @@ export function createAutoSave(
 		backoff = saveBackoff,
 		settleRetryDelay = 30_000,
 		retentionBytes = retentionLimit,
+		record,
 	}: AutoSaveDependencies,
 ) {
 	const saves = saveIntentStore(installation);
 	const jobs = imageJobStore(installation);
-	const storage = galleryStorage(installation);
+	const storage = galleryStorage(installation, record);
 	const deliveries = new Map<string, ResultDelivery>();
 	const active = new Map<
 		string,
@@ -160,7 +164,7 @@ export function createAutoSave(
 			return await storage.publishVideo(job.id, path, token, { ...bytes, ...info });
 		} finally {
 			// Publication renames the scratch away; any other outcome discards only this attempt's file.
-			await rm(path, { force: true }).catch(() => unremovedScratch(basename(path)));
+			await rm(path, { force: true }).catch(() => unremovedScratch(basename(path), record));
 		}
 	}
 

@@ -1,10 +1,21 @@
-import type { Category, DetailValue, Level } from "../../../shared/diagnostics/event";
+import {
+	type Category,
+	type DetailValue,
+	httpMethods,
+	type Level,
+} from "../../../shared/diagnostics/event";
+import { endpointRoutes, pageRoutes } from "../../http/admission";
 
-/** Each detail key's closed set, integer range or boolean (SPEC-diagnostics, "Registry"). */
+/**
+ * Each detail key's closed set, integer range or boolean (SPEC-diagnostics, "Registry"). A
+ * `code` is a code-like value Siluet produces, such as an error's class name: it must match
+ * `^[A-Za-z0-9_.-]{1,64}$` and come through redaction unchanged.
+ */
 export type DetailRule =
 	| { kind: "set"; values: readonly string[] }
 	| { kind: "int"; min: number; max: number }
-	| { kind: "bool" };
+	| { kind: "bool" }
+	| { kind: "code" };
 
 export type SummaryInput = {
 	detail: Readonly<Record<string, DetailValue>>;
@@ -22,6 +33,7 @@ export type EventType = {
 const set = (...values: string[]): DetailRule => ({ kind: "set", values });
 const int = (min: number, max = Number.MAX_SAFE_INTEGER): DetailRule => ({ kind: "int", min, max });
 const bool: DetailRule = { kind: "bool" };
+const code: DetailRule = { kind: "code" };
 const ms = int(0, 2 ** 31 - 1);
 
 // Grouped digits never read as a phone number to the pattern pass.
@@ -94,6 +106,55 @@ const waits: Record<string, string> = {
 	backoff: "waiting to retry",
 };
 
+// SPEC-diagnostics "App events": `handleError`, the outer `catch` in `handle` and the console
+// sites. The route stays out of the summary, where the path pattern would hide it.
+const fixed = (level: Level, sentence: string): EventType => ({
+	level,
+	category: "app",
+	detail: {},
+	summary: () => sentence,
+});
+const appEvents: [string, EventType][] = [
+	[
+		"app.request.failed",
+		{
+			level: "error",
+			category: "app",
+			detail: {
+				hook: set("handleError", "handle"),
+				route: set(...pageRoutes, ...endpointRoutes),
+				method: set(...httpMethods, "OTHER"),
+				status: int(100, 599),
+				error: code,
+				code,
+			},
+			summary: ({ detail }) => {
+				const method = detail.method && detail.method !== "OTHER" ? ` ${detail.method}` : "";
+				const error = typeof detail.error === "string" ? ` (${detail.error})` : "";
+				const article = method === " OPTIONS" ? "An" : "A";
+				return `${article}${method} request failed with HTTP ${detail.status ?? 500}${error}.`;
+			},
+		},
+	],
+	[
+		"app.setup.announced",
+		fixed(
+			"info",
+			"The studio is waiting for setup. The setup link and claim token are on the console.",
+		),
+	],
+	[
+		"app.storage.check-failed",
+		fixed("error", "The studio could not check its storage while waiting for setup."),
+	],
+	["app.runtime.close-failed", fixed("error", "The studio could not close cleanly.")],
+	[
+		"app.scratch.unremoved",
+		fixed("warn", "A leftover video scratch file could not be removed. The next start retries it."),
+	],
+	["app.batch.interrupted", fixed("error", "An image batch's dispatch was interrupted.")],
+];
+
 export const eventTypes: ReadonlyMap<string, EventType> = new Map<string, EventType>([
 	["upload.started", { level: "info", category: "upload", detail: uploadDetail, summary: file }],
 	[
@@ -138,6 +199,7 @@ export const eventTypes: ReadonlyMap<string, EventType> = new Map<string, EventT
 			summary: (input) => attempt(input, "upload stopped"),
 		},
 	],
+	...appEvents,
 	[
 		"diagnostics.dropped",
 		{

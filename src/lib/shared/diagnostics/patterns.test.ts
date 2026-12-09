@@ -27,6 +27,32 @@ describe("urlSpans", () => {
 	});
 });
 
+describe("a link after an emoji variation selector", () => {
+	test("is hidden, as before the combining-mark guard", () => {
+		for (const link of [
+			"www.example.org",
+			"localhost:8080/admin",
+			"10.0.0.1/admin",
+			"[::1]:80/x",
+			"studio:8080/private",
+		])
+			expect(hide(`see 😀\uFE0F${link} now`)).toBe("see 😀\uFE0F[URL hidden] now");
+	});
+
+	test("is found in linear time after a long run of marks", () => {
+		for (const text of [
+			`${"\uFE0F".repeat(40_000)}www.example.org`,
+			`${"\uFE0F".repeat(40_000)}localhost:80/x`,
+			"\uFE0Fwww.".repeat(10_000),
+			"\u0301localhost/".repeat(8_000),
+			`${"\uFE0F".repeat(40_000)}studio:8080/x`,
+			`\uFE0F${"a".repeat(40_000)}:8080/x`,
+			"\u0301a".repeat(20_000),
+		])
+			expect(fastestRun(() => hide(text))).toBeLessThan(50);
+	});
+});
+
 describe("patternSpans", () => {
 	test("hides bearers and authorization values", () => {
 		expect(hide("Authorization: Bearer abc.def-ghi")).toBe("Authorization: Bearer [hidden]");
@@ -35,6 +61,122 @@ describe("patternSpans", () => {
 		expect(hide('{"Authorization": "Basic dXNlcjpwYXNz"}')).toBe(
 			'{"Authorization": "Bearer [hidden]"}',
 		);
+		// No header's credential survives the one before it.
+		for (const text of [
+			"Authorization: abc Authorization: def",
+			"Authorization: abc\nAuthorization: def",
+			"Authorization: Token\nAuthorization: Basic dXNlcjpwYXNzd29yZA",
+			"Authorization: Basic\nAuthorization: Digest dXNlcjpwYXNz",
+			"Authorization: Basic abc Authorization: Bearer def",
+			'{"Authorization":"abc","Authorization":"def"}',
+			'{"Authorization": "Token", "authorization": "Basic dXNlcjpwYXNz"}',
+			"Authorization: Token\nProxy-Authorization: Basic dXNlcjpwYXNz",
+			// A field that ends in a header name never hides the real header after it.
+			"{ message: 'see Authorization:', headers: { Authorization: 'Basic dXNlcjpwYXNz' } }",
+			'{"message": "Authorization:", "Authorization": "Basic dXNlcjpwYXNz"}',
+		]) {
+			const hidden = hide(text);
+			expect({ text, hidden }).toEqual({
+				text,
+				hidden: expect.not.stringMatching(/abc|def|Token|Basic|Digest|dXNl/u),
+			});
+			expect(hidden).toContain("Bearer [hidden]");
+		}
+	});
+
+	test("hides an Authorization value through the header's end", () => {
+		const digest =
+			'Digest username="alice", realm="x", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="/a", response="6629fae49393a05397450978507c4ef1"';
+		const secret = /alice|realm|dcd98b|response|6629fae|Credential|AKIA|Signature=|dXNl/u;
+		for (const [text, hidden] of [
+			[`Authorization: ${digest}`, "Authorization: Bearer [hidden]"],
+			[
+				`Authorization: ${digest}\nAuthorization: Basic dXNlcjpwYXNz`,
+				"Authorization: Bearer [hidden]\nAuthorization: Bearer [hidden]",
+			],
+			[
+				`Authorization: ${digest} Authorization: Basic dXNlcjpwYXNz`,
+				"Authorization: Bearer [hidden]",
+			],
+			[
+				'Authorization: Digest username = "alice", realm = "x", response = "6629fae49393a05397450978507c4ef1"',
+				"Authorization: Bearer [hidden]",
+			],
+			// The name inside the quoted value is a candidate too. Unquoted, it hides the rest of
+			// the line: over-redaction is the safe side.
+			[
+				`{"Authorization": ${JSON.stringify('Digest uri="/x?Authorization: y", response="6629fae4"')}, "Accept": "x"}`,
+				'{"Authorization": "Bearer [hidden]',
+			],
+			[
+				`{"Authorization": ${JSON.stringify(digest)}, "Accept": "text/plain"}`,
+				'{"Authorization": "Bearer [hidden]", "Accept": "text/plain"}',
+			],
+			[
+				`{'Authorization': '${digest}', 'Accept': 'x'}`,
+				"{'Authorization': 'Bearer [hidden]', 'Accept': 'x'}",
+			],
+			[
+				"Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261209/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=fe5f80f77d5fa3beca038a248ff027",
+				"Authorization: Bearer [hidden]",
+			],
+		] as const) {
+			expect(hide(text)).toBe(hidden);
+			expect(hide(text)).not.toMatch(secret);
+		}
+		// Unquoted, the rest of the line goes with the value: over-redaction is the safe side.
+		expect(hide("Authorization: Basic dXNlcg== was sent\nnext")).toBe(
+			"Authorization: Bearer [hidden]\nnext",
+		);
+	});
+
+	test("a quote after an even run of backslashes closes the value", () => {
+		// `secret\\` ends in one literal backslash, written escaped; its quote closes the value.
+		expect(hide('{"Authorization": "secret\\\\", "Accept": "x"}')).toBe(
+			'{"Authorization": "Bearer [hidden]", "Accept": "x"}',
+		);
+		// An odd run escapes the quote, so the value runs on to the real closing quote.
+		expect(hide('{"Authorization": "a\\\\\\"b", "Accept": "x"}')).toBe(
+			'{"Authorization": "Bearer [hidden]", "Accept": "x"}',
+		);
+		expect(fastestRun(() => hide(`"Authorization": "${"\\".repeat(60_000)}"`))).toBeLessThan(50);
+	});
+
+	test("hides a credential in a serialized header pair that starts with an auth scheme", () => {
+		for (const scheme of [
+			"Basic dXNlcjpwYXNz",
+			"bearer abc",
+			"DIGEST username=x",
+			"Token abc123",
+			"AWS4-HMAC-SHA256 Credential=AKIAEXAMPLE/x",
+			"Negotiate YIIBhgYGKwYB",
+		]) {
+			expect(hide(`["authorization","${scheme}"]`)).toBe('["authorization","Bearer [hidden]"]');
+			expect(hide(`'Authorization' , '${scheme}', 'Host'`)).toBe(
+				"'Authorization' , 'Bearer [hidden]', 'Host'",
+			);
+		}
+		for (const text of [
+			'["Authorization", "Content-Type"]',
+			'["authorization","Basically fine"]',
+			'["authorization", "x-token"]',
+		])
+			expect(hide(text)).toBe(text);
+		expect(fastestRun(() => hide('"authorization","Basic '.repeat(5_000)))).toBeLessThan(50);
+		expect(fastestRun(() => hide(`"authorization",${" ".repeat(60_000)}x`))).toBeLessThan(50);
+	});
+
+	test("keeps many registered endpoints beside many spans in linear time", () => {
+		const endpoint = "https://toapis.com/v1/uploads/images";
+		const keep = (url: string) => url === endpoint;
+		const text = `${endpoint} a@b.example.test `.repeat(12_000);
+		let hidden = "";
+		expect(
+			fastestRun(() => {
+				hidden = redactPatterns(text, { keep });
+			}),
+		).toBeLessThan(120);
+		expect(hidden).toBe(`${endpoint} [email hidden] `.repeat(12_000));
 	});
 
 	test("hides URLs except a registered endpoint", () => {
@@ -116,6 +258,11 @@ describe("patternSpans", () => {
 			`a${"́".repeat(40_000)}.example.test/x`,
 			" ".repeat(60_000),
 			`authorization${" ".repeat(60_000)}: x`,
+			"authorization=".repeat(10_000),
+			"Authorization: Token ".repeat(5_000),
+			`Authorization: Digest a="${"x".repeat(60_000)}`,
+			`"Authorization": "Digest a=\\"${"\\x".repeat(30_000)}`,
+			'Authorization: Digest a="b", '.repeat(4_000),
 		]) {
 			expect(fastestRun(() => hide(text))).toBeLessThan(50);
 		}

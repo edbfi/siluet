@@ -1,8 +1,10 @@
+import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { admit as admitOwner } from "#lib/server/http/admission.ts";
 import { cacheControl } from "#lib/server/http/cache-control.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
+import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
 import { ordinaryRequest } from "#lib/server/services/owner/request-limit.ts";
 import type { StudioRuntime } from "#lib/server/services/owner/runtime.ts";
 import { building, dev } from "$app/env";
@@ -18,20 +20,35 @@ export const init: ServerInit = async () => {
 	studio = await initializeOwner(dev);
 };
 const failure = "The studio could not complete the request.";
-const reportFailure = (route: string | null) =>
+/** The console line, and an `app.request.failed` event that never holds the error's message. */
+function reportFailure(hook: "handleError" | "handle", event: RequestEvent, error: unknown) {
+	const route = event.route.id;
 	console.error("Studio request failed on route", route ?? "(unmatched)");
-export const handleError: HandleServerError = ({ event, kind }) => {
+	// SvelteKit can call handleError before handle runs, as when a route module fails to load.
+	event.locals.requestId ??= crypto.randomUUID();
+	studio?.diagnostics.record(
+		requestFailed({
+			hook,
+			route,
+			method: event.request.method,
+			request: event.locals.requestId,
+			error,
+		}),
+	);
+}
+export const handleError: HandleServerError = ({ event, kind, error }) => {
 	if (kind !== "unknown") return;
-	reportFailure(event.route.id);
+	reportFailure("handleError", event, error);
 	return { message: failure };
 };
 // Every response from this hook, including a failure SvelteKit would otherwise render
 // without hooks, carries the framing, sniffing and referrer headers.
 export const handle: Handle = async (input) => {
+	input.event.locals.requestId = crypto.randomUUID();
 	try {
 		return withSecurityHeaders(await admit(input));
-	} catch {
-		reportFailure(input.event.route.id);
+	} catch (error) {
+		reportFailure("handle", input.event, error);
 		return withSecurityHeaders(
 			new Response(failure, { status: 500, headers: { "cache-control": "no-store" } }),
 		);

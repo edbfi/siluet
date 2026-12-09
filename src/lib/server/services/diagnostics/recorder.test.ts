@@ -1,13 +1,20 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
-import { files, storeLimits } from "../../db/diagnostic-store";
+import * as diagnosticStore from "../../db/diagnostic-store";
+import { files, storeLimits, type Wrap } from "../../db/diagnostic-store";
 import { measuring, words } from "../../db/diagnostic-store.fixture";
-import { consoleLines, createDiagnostics, type RecorderOptions, recorderLimits } from "./recorder";
+import {
+	consoleLines,
+	createDiagnostics,
+	type RecorderOptions,
+	recorderLimits,
+	startDiagnostics,
+} from "./recorder";
 import type { RecordInput } from "./redaction";
 
 let directory: string;
@@ -365,6 +372,98 @@ describe("full store recovery", () => {
 			reports.reduce((sum, event) => sum + Number(event.detail[key]), 0);
 		expect(total("info")).toBe(1);
 		expect(total("error")).toBe(76);
+		await diagnostics.close();
+	});
+});
+
+describe("opening in the background", () => {
+	afterEach(() => mock.restore());
+
+	test("events recorded while the store opens are kept and written once it is ready", async () => {
+		const gate = Promise.withResolvers<void>();
+		const open = diagnosticStore.openDiagnosticStore;
+		spyOn(diagnosticStore, "openDiagnosticStore").mockImplementationOnce(async (...args) => {
+			await gate.promise;
+			return open(...args);
+		});
+		const diagnostics = startDiagnostics(directory, {
+			clock,
+			interval: null,
+			log: (line) => lines.push(line),
+		});
+		diagnostics.record(started());
+		diagnostics.record(failed());
+		expect(diagnostics.state()).toBe("available");
+		await diagnostics.flush();
+		gate.resolve();
+		await diagnostics.ready;
+		await diagnostics.flush();
+		expect(await types(diagnostics)).toEqual(["upload.started", "upload.failed"]);
+		expect(lines).toEqual([]);
+		await diagnostics.close();
+	});
+
+	test("close resolves within its limit while the startup prune stalls, and the store closes later", async () => {
+		const gate = Promise.withResolvers<void>();
+		const stalled = Promise.withResolvers<void>();
+		let stalling = true;
+		let closed = false;
+		const wrap: Wrap = (inner) => {
+			return {
+				all: (step, query) => inner.all(step, query),
+				run: (step, query) => inner.run(step, query),
+				async transaction(step, work) {
+					if (step === "prune" && stalling) {
+						stalling = false;
+						stalled.resolve();
+						await gate.promise;
+					}
+					return inner.transaction(step, work);
+				},
+				async close() {
+					closed = true;
+					await inner.close();
+				},
+			};
+		};
+		const diagnostics = startDiagnostics(directory, {
+			clock,
+			wrap,
+			interval: 5,
+			closeMs: 100,
+			log: (line) => lines.push(line),
+		});
+		diagnostics.record(failed());
+		await stalled.promise;
+		const intervals = spyOn(globalThis, "setInterval");
+		const began = performance.now();
+		await diagnostics.close();
+		expect(performance.now() - began).toBeLessThan(1000);
+		expect(closed).toBe(false);
+		// The late store still closes once the prune it waits behind finishes.
+		gate.resolve();
+		for (let i = 0; i < 200 && !closed; i++) await Bun.sleep(5);
+		expect(closed).toBe(true);
+		// The late open starts no flush or prune interval once close has begun.
+		await Bun.sleep(50);
+		expect(intervals).not.toHaveBeenCalled();
+		intervals.mockRestore();
+	});
+
+	test("a store that fails to open leaves diagnostics unavailable with one fixed line", async () => {
+		spyOn(diagnosticStore, "openDiagnosticStore").mockRejectedValueOnce(
+			new Error("/private/path driver message"),
+		);
+		const diagnostics = startDiagnostics(directory, {
+			clock,
+			interval: null,
+			log: (line) => lines.push(line),
+		});
+		diagnostics.record(failed());
+		await diagnostics.ready;
+		expect(diagnostics.state()).toBe("unavailable");
+		expect(diagnostics.canClear()).toBe(false);
+		expect(lines).toEqual([consoleLines.unavailable]);
 		await diagnostics.close();
 	});
 });

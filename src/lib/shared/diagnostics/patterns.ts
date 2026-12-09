@@ -3,7 +3,13 @@
  * "Redaction at write time", item 4). It only finds spans; the caller merges them with
  * its own and replaces them once.
  */
-export type Span = { start: number; end: number; label: string };
+export type Span = {
+	start: number;
+	end: number;
+	label: string;
+	/** A header value, which ends at a line break of the text the caller holds. */
+	lineEnd?: true;
+};
 
 export type PatternOptions = {
 	/** Keep a URL equal to a registered endpoint; no pattern span inside it applies. */
@@ -12,10 +18,15 @@ export type PatternOptions = {
 
 const schemeOrSlashes =
 	/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/|(?:https?|blob|file|data|mailto):|\/\//u;
-const host =
-	/(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z\d-]+|(?:\p{L}\p{M}*){2,})\.?|\d{1,3}(?:\.\d{1,3}){3}|localhost\.?|\[[a-f\d:.%]+\]/u;
+const hostName = /(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z\d-]+|(?:\p{L}\p{M}*){2,})\.?/u;
+// Hosts that start with a fixed spelling or a digit and stay short.
+const fixedHost = /\d{1,3}(?:\.\d{1,3}){3}|localhost\.?|\[[a-f\d:.%]+\]/u;
+const host = new RegExp(`${hostName.source}|${fixedHost.source}`, "u");
+// A host name scan can start inside a run of combining marks and read the whole run, so it
+// never starts after a mark. A fixed host and a single-label `host:port` read no marks, so one
+// directly after an emoji variation selector (U+FE0F) or another mark is still a link.
 const bareHost = new RegExp(
-	String.raw`(?<![\p{L}\p{M}\p{N}_.-])(?:www\.|(?:${host.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))`,
+	String.raw`(?<![\p{L}\p{N}_.-])(?:www\.|(?:${fixedHost.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))|(?<![\p{L}\p{M}\p{N}_.-])(?:${hostName.source})(?=:\d+|[/?#])`,
 	"iu",
 );
 const sentencePunctuation = /[.,;:!?'"…\p{Pe}\p{Pf}]/u;
@@ -97,7 +108,12 @@ export const placeholder =
 // Also a quoted header name, as in a JSON-formatted header set.
 // A forward match from the header name, not a lookbehind: V8 would re-run a lookbehind's `\s*`
 // at every position, while this pattern only starts where "authorization" does.
-const authorizationHeader = /\bauthorization["']?\s*[:=]\s*["']?((?:[A-Za-z]+\s+)?[^\s"',;]+)/dgiu;
+const authorizationName = /\bauthorization["']?\s*[:=]\s*["']?/giu;
+// A serialized header pair, as Headers entries (`["authorization","Basic …"]`) or flat
+// rawHeaders (`"Authorization","Basic …"`) print it: a quoted name, a comma, then a quoted
+// value that opens with an auth scheme. A list of header names alone never matches.
+const authorizationPair =
+	/(["'])authorization\1\s*,\s*(["'])(?=(?:basic|bearer|digest|token|aws4-hmac-sha256|negotiate)(?![\w-]))/giu;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
@@ -157,11 +173,40 @@ function withoutTrailingPunctuation(value: string) {
 	return value.slice(0, end);
 }
 
-/** The value after an Authorization header name, however far it is padded. */
+/**
+ * Everything after each Authorization header name, however far it is padded, to the header's
+ * end: the unescaped quote that closes a quoted value, as in a JSON or repr header set, or
+ * else the line break. Any scheme, parameter list or header-like text inside goes with it.
+ * A serialized header pair's value is hidden through its closing quote. Every name is a
+ * candidate of its own, so a value that runs past another name never hides that name's own
+ * value, and the spans merge later. Each end is read from arrays built in one backward pass,
+ * so the scan stays linear.
+ */
 function authorizationSpans(text: string): Span[] {
-	return [...text.matchAll(authorizationHeader)].flatMap((match) => {
-		const value = match.indices?.[1];
-		return value ? [{ start: value[0], end: value[1], label: "Bearer [hidden]" }] : [];
+	const names = [...text.matchAll(authorizationName), ...text.matchAll(authorizationPair)];
+	if (names.length === 0) return [];
+	// A quote is escaped when an odd run of backslashes comes right before it.
+	const escapedAt = new Uint8Array(text.length);
+	for (let i = 0, run = 0; i < text.length; i++) {
+		escapedAt[i] = run % 2;
+		run = text[i] === "\\" ? run + 1 : 0;
+	}
+	const line = new Int32Array(text.length + 1).fill(text.length);
+	const double = new Int32Array(text.length + 1).fill(text.length);
+	const single = new Int32Array(text.length + 1).fill(text.length);
+	for (let i = text.length - 1; i >= 0; i--) {
+		const c = text[i];
+		const escaped = escapedAt[i] === 1;
+		line[i] = c === "\n" || c === "\r" ? i : line[i + 1];
+		double[i] = c === '"' && !escaped ? i : double[i + 1];
+		single[i] = c === "'" && !escaped ? i : single[i + 1];
+	}
+	return names.flatMap((name) => {
+		const start = name.index + name[0].length;
+		const quote = name[0].at(-1);
+		const closing = quote === '"' ? double[start] : quote === "'" ? single[start] : text.length;
+		const end = Math.min(line[start], closing);
+		return end > start ? [{ start, end, label: "Bearer [hidden]", lineEnd: true as const }] : [];
 	});
 }
 
@@ -205,11 +250,24 @@ export function findPatternSpans(text: string, { keep }: PatternOptions = {}): S
 			return digits >= 7 && digits <= 15;
 		}),
 	];
-	return spans.filter(
-		(span) =>
-			span.label === "[URL hidden]" ||
-			!kept.some((link) => span.start < link.end && span.end > link.start),
-	);
+	// Only a span wholly inside a kept endpoint is dropped. One that overlaps or holds an
+	// endpoint, such as an Authorization value quoting it, still applies. Kept endpoints are
+	// in order and never overlap, so one walk over the spans by start finds, for each span,
+	// the only endpoint that can hold it. The spans keep their order, which breaks label ties.
+	const insideKept = new Uint8Array(spans.length);
+	if (kept.length > 0) {
+		const byStart = spans.map((_, i) => i).sort((a, b) => spans[a].start - spans[b].start);
+		let link = 0;
+		for (const i of byStart) {
+			const span = spans[i];
+			while (link + 1 < kept.length && kept[link + 1].start <= span.start) link++;
+			const holder = kept[link];
+			insideKept[i] = Number(
+				span.label !== "[URL hidden]" && span.start >= holder.start && span.end <= holder.end,
+			);
+		}
+	}
+	return spans.filter((_, i) => !insideKept[i]);
 }
 
 /**

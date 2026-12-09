@@ -16,6 +16,7 @@ import {
 } from "../../db/gallery-set";
 import { currentCredential } from "../../db/image-job-store";
 import type { Installation } from "../../db/installation";
+import type { RecordEvent } from "../diagnostics/recorder";
 import {
 	checkMember,
 	type FileIdentity,
@@ -71,9 +72,11 @@ const isSeries = (job: {
 		operation: job.operation ?? undefined,
 	});
 const scratchName = /^video-[a-f0-9-]{36}\.part$/;
-/** Log only the scratch file name; the next startup retries it. */
-export const unremovedScratch = (name: string) =>
+/** Log only the scratch file name; the next startup retries it. Diagnostics get no name. */
+export function unremovedScratch(name: string, record?: RecordEvent) {
 	console.error(`Unable to remove leftover video scratch ${name}.`);
+	record?.({ type: "app.scratch.unremoved" });
+}
 const absent = (error: unknown) =>
 	error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ELOOP");
 
@@ -132,7 +135,7 @@ function verifiedCache(installation: Installation) {
 	return cache;
 }
 
-export function galleryStorage(installation: Installation) {
+export function galleryStorage(installation: Installation, record?: RecordEvent) {
 	const { directory, use } = installation;
 	const sets = gallerySetStore(installation);
 	const pathFor = (id: string) => join(directory, filename(id));
@@ -524,7 +527,7 @@ export function galleryStorage(installation: Installation) {
 					// No attempt survives a restart, so every video scratch file is left over.
 					else if (scratchName.test(file.name))
 						await rm(join(directory, file.name), { force: true }).catch(() =>
-							unremovedScratch(file.name),
+							unremovedScratch(file.name, record),
 						);
 				}
 				await syncDirectory(directory);

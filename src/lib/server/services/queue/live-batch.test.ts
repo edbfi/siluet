@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
@@ -9,6 +9,7 @@ import { imageBatchStore } from "../../db/image-batch-store";
 import { type Installation, openInstallation } from "../../db/installation";
 import { providerStore } from "../../db/provider-store";
 import type { CheckFetch } from "../../providers/connection-check";
+import type { RecordInput } from "../diagnostics/redaction";
 import { batchHistory } from "../jobs/batch-history";
 import { createJobTracking } from "../jobs/tracking";
 import { loadBundledPricing } from "../pricing/studio-feeds";
@@ -39,7 +40,10 @@ async function advance(delay: number) {
 			await run();
 		}
 }
-async function runtime(startBatch?: (auth: BatchAuthorization) => Promise<void>) {
+async function runtime(
+	startBatch?: (auth: BatchAuthorization) => Promise<void>,
+	record?: (input: RecordInput) => void,
+) {
 	const store = providerStore(db);
 	jobs = createJobTracking(db, store, {
 		fetch: (...args) => read(...args),
@@ -71,6 +75,8 @@ async function runtime(startBatch?: (auth: BatchAuthorization) => Promise<void>)
 		async () => feeds,
 		() => time,
 		() => [disclosure],
+		undefined,
+		{ record },
 	);
 }
 type Queue = Awaited<ReturnType<typeof runtime>>;
@@ -138,6 +144,27 @@ async function history() {
 	const [header] = await jobs.batches();
 	return batchHistory(header, await jobs.list());
 }
+
+test("an interrupted batch dispatch keeps its console line and records the job", async () => {
+	const recorded: RecordInput[] = [];
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	try {
+		const queue = await runtime(
+			() => Promise.reject(new Error("PROMPTMARKER")),
+			(input) => recorded.push(input),
+		);
+		const submitted = await queue.submit("owner", await review(queue, "toapis", 2, 1));
+		if (!("jobId" in submitted)) throw new Error("Expected a job.");
+		await Promise.allSettled(dispatched);
+		await Bun.sleep(0);
+		expect(error.mock.calls).toEqual([["Image batch dispatch interrupted."]]);
+		expect(recorded).toEqual([
+			{ type: "app.batch.interrupted", provider: "toapis", ids: { job: submitted.jobId } },
+		]);
+	} finally {
+		error.mockRestore();
+	}
+});
 
 test.each(["poyo", "toapis"] as const)(
 	"%s caps an ordered batch at twenty POSTs, replays across restart and exhausts all five slots",

@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, type Mock, mock, spyOn, test } from "bun:test";
 import type { EventEmitter } from "node:events";
-import { exists, rm } from "node:fs/promises";
+import { exists, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import * as diagnosticStore from "../../db/diagnostic-store";
+import { files as diagnosticFiles } from "../../db/diagnostic-store";
 import * as fileAttempts from "../../db/file-attempt";
 import * as runtimeInstallation from "../../db/runtime-installation";
 import { UnsupportedPlatformError } from "../../platform";
+import { consoleLines } from "../diagnostics/recorder";
 import * as tracking from "../jobs/tracking";
 import { initializeOwner } from "./runtime";
 
@@ -80,6 +83,7 @@ test("file recovery runs before job recovery, and close stops work before storag
 		["files.close", runtime.files],
 		["stages.close", runtime.stages],
 		["autoSave.close", runtime.autoSave],
+		["diagnostics.close", runtime.diagnostics],
 	] as const) {
 		const close = part.close.bind(part);
 		spyOn(part, "close").mockImplementation(record(name, close));
@@ -92,6 +96,8 @@ test("file recovery runs before job recovery, and close stops work before storag
 		"stages.close",
 		"autoSave.close",
 		"installation.close",
+		// Last, so the events of the closes before it still flush.
+		"diagnostics.close",
 	]);
 });
 
@@ -163,8 +169,106 @@ test("a dev reload still opens after the previous runtime failed to close", asyn
 		await expect(second.hasOwner()).rejects.toThrow();
 		expect(await third.hasOwner()).toBe(false);
 		expect(error.mock.calls).toHaveLength(1);
+		// The failed close flushed its event before diagnostics closed.
+		expect(await types(third)).toContain("app.runtime.close-failed");
 	} finally {
 		await third.close();
+	}
+});
+
+/** The event types in the store, oldest first. */
+async function types(runtime: Awaited<ReturnType<typeof initializeOwner>>) {
+	// Startup never waits for diagnostics to open.
+	await runtime.diagnostics.ready;
+	await runtime.diagnostics.flush();
+	return (await runtime.diagnostics.page()).map((event) => event.type).reverse();
+}
+
+test("the claim token stays on the console and never reaches the diagnostics files", async () => {
+	const info = console.info as Mock<typeof console.info>;
+	const runtime = await initializeOwner(true);
+	await runtime.close();
+	const [setup, claim] = info.mock.calls;
+	expect(setup).toEqual(["Setup URL:", "http://127.0.0.1:5173/setup"]);
+	expect(claim).toEqual(["Claim token:", expect.any(String)]);
+	const token = String(claim[1]);
+	expect(token.length).toBeGreaterThanOrEqual(16);
+	let bytes = "";
+	for (const name of diagnosticFiles)
+		bytes += await readFile(join(directory, "diagnostics", name), "latin1").catch(() => "");
+	expect(bytes).toContain("app.setup.announced");
+	for (const form of [token, encodeURIComponent(token), token.slice(0, 16), token.slice(-16)])
+		expect(bytes).not.toContain(form);
+});
+
+test("a storage check that fails while waiting for setup keeps its line and records an event", async () => {
+	process.env.SILUET_SERVER_PORT = "5999";
+	process.env.SILUET_SERVER_ORIGIN = "http://127.0.0.1:5999";
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	const lifecycle: EventEmitter = process;
+	let ready: () => void = () => {};
+	const listen = (announce: () => void) => {
+		ready = announce;
+	};
+	lifecycle.on("siluet:ready", listen);
+	let failing = false;
+	const open = runtimeInstallation.openRuntimeInstallation;
+	spyOn(runtimeInstallation, "openRuntimeInstallation").mockImplementationOnce(async (...args) => {
+		const installation = await open(...args);
+		const hasOwner = installation.hasOwner;
+		return Object.assign(installation, {
+			hasOwner: () => (failing ? Promise.reject(new Error("storage")) : hasOwner()),
+		});
+	});
+	try {
+		const runtime = await initializeOwner(false);
+		try {
+			failing = true;
+			ready();
+			await Bun.sleep(0);
+			expect(error.mock.calls).toEqual([["Unable to verify studio storage."]]);
+			failing = false;
+			expect(await types(runtime)).toContain("app.storage.check-failed");
+		} finally {
+			await runtime.close();
+		}
+	} finally {
+		lifecycle.off("siluet:ready", listen);
+		lifecycle.removeAllListeners("siluet:stopping");
+		lifecycle.removeAllListeners("sveltekit:shutdown");
+	}
+});
+
+test("startup completes while diagnostics are still opening", async () => {
+	const gate = Promise.withResolvers<void>();
+	const open = diagnosticStore.openDiagnosticStore;
+	spyOn(diagnosticStore, "openDiagnosticStore").mockImplementationOnce(async (...args) => {
+		await gate.promise;
+		return open(...args);
+	});
+	const runtime = await initializeOwner(true);
+	try {
+		expect(await runtime.hasOwner()).toBe(false);
+		// The setup event waits in the queue until the store is ready.
+		gate.resolve();
+		expect(await types(runtime)).toContain("app.setup.announced");
+	} finally {
+		gate.resolve();
+		await runtime.close();
+	}
+});
+
+test("a failed diagnostics open leaves the studio running and diagnostics unavailable", async () => {
+	const error = spyOn(console, "error").mockImplementation(() => {});
+	spyOn(diagnosticStore, "openDiagnosticStore").mockRejectedValueOnce(new Error("disk"));
+	const runtime = await initializeOwner(true);
+	try {
+		await runtime.diagnostics.ready;
+		expect(runtime.diagnostics.state()).toBe("unavailable");
+		expect(error.mock.calls).toEqual([[consoleLines.unavailable]]);
+		expect(await runtime.hasOwner()).toBe(false);
+	} finally {
+		await runtime.close();
 	}
 });
 

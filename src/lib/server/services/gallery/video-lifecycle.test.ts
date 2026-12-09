@@ -36,6 +36,8 @@ async function withRuntime(
 		queue: (...ids: string[]) => Promise<void>;
 		hold: (id: string) => Promise<string | null>;
 		idle: () => Promise<void>;
+		/** The types of the diagnostic events Gallery and Save recorded. */
+		recorded: string[];
 	}) => Promise<void>,
 	transferVideo: Transfer = async (_source, path) => {
 		await writeFile(path, sample, { flag: "wx", mode: 0o600 });
@@ -45,6 +47,8 @@ async function withRuntime(
 	const directory = await createOwnerDirectory();
 	const db = await openRuntimeInstallation(directory);
 	await providerStore(db).save("poyo", "fixture-key", Date.now(), false, 0);
+	const recorded: string[] = [];
+	const record = (input: { type: string }) => void recorded.push(input.type);
 	const autoSave = createAutoSave(db, {
 		readForSave: async (id) => ({
 			kind: "delivered",
@@ -52,8 +56,9 @@ async function withRuntime(
 		}),
 		readability: async () => () => true,
 		transferVideo,
+		record,
 	});
-	const gallery = createGallery(db);
+	const gallery = createGallery(db, { record });
 	const idle = async () => {
 		await Bun.sleep(5);
 		await autoSave.idle();
@@ -81,6 +86,7 @@ async function withRuntime(
 				return row?.save_hold ?? null;
 			},
 			idle,
+			recorded,
 		});
 	} finally {
 		await autoSave.close();
@@ -169,7 +175,7 @@ test("Remove holds a waiting video, and Download again saves it afresh", async (
 });
 
 test("startup removes leftover scratch and finishes interrupted removal", () =>
-	withRuntime(async ({ db, directory, gallery, queue, idle }) => {
+	withRuntime(async ({ db, directory, gallery, queue, idle, recorded }) => {
 		await queue("one");
 		await idle();
 		const leftover = `video-${crypto.randomUUID()}.part`;
@@ -181,6 +187,8 @@ test("startup removes leftover scratch and finishes interrupted removal", () =>
 		try {
 			await gallery.recover();
 			expect(logged.mock.calls).toEqual([[`Unable to remove leftover video scratch ${stuck}.`]]);
+			// Diagnostics get the event, never the scratch name.
+			expect(recorded).toEqual(["app.scratch.unremoved"]);
 		} finally {
 			logged.mockRestore();
 		}
@@ -195,10 +203,11 @@ test("a scratch file that cannot be removed does not block the next Save", async
 	const logged = spyOn(console, "error").mockImplementation(() => {});
 	try {
 		await withRuntime(
-			async ({ directory, gallery, queue, idle }) => {
+			async ({ directory, gallery, queue, idle, recorded }) => {
 				await queue("stuck");
 				await idle();
 				expect(logged.mock.calls).toEqual([[`Unable to remove leftover video scratch ${stuck}.`]]);
+				expect(recorded).toEqual(["app.scratch.unremoved"]);
 				await queue("two");
 				await idle();
 				expect((await gallery.get("two"))?.available).toBe(true);

@@ -22,6 +22,7 @@ import { nextProviderStart } from "../../db/provider-gate";
 import type { providerStore } from "../../db/provider-store";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import type { ImageContracts } from "../../providers/poyo/image-contracts";
+import type { RecordEvent } from "../diagnostics/recorder";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
 import {
@@ -64,6 +65,8 @@ export type DerivedQueueOptions = {
 	readonly inventory?: Pick<Inventory, "review">;
 	/** Where an image row's contract digest resolves; tests stand in for a re-pin here. */
 	readonly contracts?: ImageContracts;
+	/** Records diagnostic events. */
+	readonly record?: RecordEvent;
 };
 
 const inventoryOrigin = seedreamRoutes.toapis.origin;
@@ -83,6 +86,7 @@ export async function createSubmissionQueue(
 		wording = derivedWording,
 		inventory,
 		contracts = derivedImageContract,
+		record,
 	}: DerivedQueueOptions = {},
 ) {
 	const { dispatch, dispatchBatch } =
@@ -398,7 +402,10 @@ export async function createSubmissionQueue(
 					return () =>
 						reviewTerms(live, feeds, claimed.revision, now(), claimed.access).terms === terms;
 				},
-			}).catch(() => console.error("Image batch dispatch interrupted."));
+			}).catch(() => {
+				console.error("Image batch dispatch interrupted.");
+				record?.({ type: "app.batch.interrupted", provider, ids: { job: id } });
+			});
 		} else await dispatch(id, provider, claimed.key, live.request);
 		return { jobId: id };
 	}
