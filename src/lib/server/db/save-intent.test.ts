@@ -467,7 +467,13 @@ test("jobs need the credential while an unexpired completed result is pending or
 
 test("Download again and a crash that ends in Download failed clear a set's recorded outcome", async () => {
 	const saves = saveIntentStore(installation);
-	const outcome = JSON.stringify({ requested: 2, delivered: 2, saved: 0, members: [] });
+	const member = (position: number, state: string, reason: string) => ({ position, state, reason });
+	const outcome = JSON.stringify({
+		requested: 2,
+		delivered: 2,
+		saved: 0,
+		members: [member(1, "unavailable", "transfer"), member(2, "refused", "profile")],
+	});
 	const recorded = (id: string) =>
 		installation.use((db) =>
 			db.get<{ save_outcome: string | null }>(
@@ -482,6 +488,22 @@ test("Download again and a crash that ends in Download failed clear a set's reco
 	);
 	expect(await saves.retry("failed", now)).toBe(true);
 	expect(await recorded("failed")).toEqual({ save_outcome: null });
+	// With every position final (refused, failed or undelivered) Retry download is refused and
+	// the recorded outcome stays.
+	const final = JSON.stringify({
+		requested: 2,
+		delivered: 0,
+		saved: 0,
+		members: [member(1, "failed", "provider"), member(2, "undelivered", "undelivered")],
+	});
+	await insert(
+		"final",
+		"completed",
+		sql`UPDATE image_job SET save_hold='failed', save_tries=3, save_outcome=${final}
+			WHERE id='final'`,
+	);
+	expect(await saves.retry("final", now)).toBe(false);
+	expect(await recorded("final")).toEqual({ save_outcome: final });
 	await insert(
 		"crashed",
 		"completed",

@@ -610,7 +610,9 @@ export function summarizeJob(
 			!expired &&
 			!isReadPaused(job.pause_reason) &&
 			!job.save_attempt &&
-			(library === "failed" || library === "removed" || library === "unavailable"),
+			(library === "failed" || library === "removed" || library === "unavailable") &&
+			// A set whose every recorded position is final has nothing left to download.
+			!(library === "failed" && set?.members.every((member) => member.state !== "unavailable")),
 		...(set && { set }),
 		missingRetryable:
 			library === "saved" &&

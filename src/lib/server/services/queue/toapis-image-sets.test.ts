@@ -516,6 +516,8 @@ describe.each(representatives.map((each) => [each.label, each] as const))("%s", 
 			{
 				id,
 				library: "failed",
+				// Unavailable positions may still download: Retry download stays offered.
+				retryable: true,
 				set: {
 					requested: 3,
 					saved: 0,
@@ -624,11 +626,19 @@ describe("H3 Image places images by image_index and records failed_images", () =
 		await refresh(id);
 		await restart();
 		expect(await studio().gallery.get(id)).toBeNull();
+		// Every position is final, so Jobs offers no Retry download and the server refuses one
+		// without touching the recorded positions.
+		const recorded = (await dbJob(id))?.save_outcome;
+		expect(recorded).toBeTruthy();
+		time += 20_000;
+		expect(await studio().saves.retry(id)).toBe(false);
+		expect((await dbJob(id))?.save_outcome).toBe(recorded);
 		expect(await studio().jobs.list()).toMatchObject([
 			{
 				id,
 				state: "completed",
 				library: "failed",
+				retryable: false,
 				set: {
 					requested: 3,
 					delivered: 0,
