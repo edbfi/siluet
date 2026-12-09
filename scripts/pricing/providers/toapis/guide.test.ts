@@ -180,6 +180,85 @@ test("reads a free reference allowance as references the base rate covers", () =
 	});
 });
 
+const seedreamRates = readGuide(guidePage(seedream55), seedreamSpec);
+const perImage = (change: (quote: Record<string, unknown>) => Record<string, unknown>) =>
+	record((value) => ({
+		...value,
+		rows: rows(value).map((row) => ({ ...row, quote: change(quote(row)) })),
+	}));
+
+test("reads the same Seedream 5.5 rates billed per request, as before 2026-12-09", () => {
+	expect(readGuide(guidePage({ ...seedream55, charge: "per_request" }), seedreamSpec)).toEqual(
+		seedreamRates,
+	);
+});
+
+test("reads a per-image rate whose one result rate names no conditions", () => {
+	const page = perImage((value) => ({
+		...value,
+		result_rates: { default: { conditions: {}, unit_price: value.unit_price } },
+	}));
+	expect(readGuide(guidePage(page), seedreamSpec)).toEqual(seedreamRates);
+});
+
+test.each([
+	["a per-image rate shown per request", { ...seedream55, shownUnit: "req" }],
+	[
+		"a per-request rate shown per image",
+		{ ...seedream55, charge: "per_request", shownUnit: "image" },
+	],
+] as const)("rejects %s", (_reason, page) => {
+	expect(() => readGuide(guidePage(page), seedreamSpec)).toThrow("visible price in another form");
+});
+
+test.each([
+	["more than one result", perImage((value) => ({ ...value, max_results: 2 }))],
+	["no result limit", perImage(({ max_results: _, ...value }) => value)],
+	["another price basis", perImage((value) => ({ ...value, price_basis: "requests" }))],
+	["another unit", perImage((value) => ({ ...value, unit: "layer" }))],
+	["no result rates", perImage(({ result_rates: _, ...value }) => value)],
+	[
+		"a second result rate",
+		perImage((value) => ({
+			...value,
+			result_rates: {
+				...(value.result_rates as object),
+				layer: { conditions: { resolution: "2K" }, unit_price: 0.028 },
+			},
+		})),
+	],
+	[
+		"a result rate under another name",
+		perImage((value) => ({
+			...value,
+			result_rates: { layer: (value.result_rates as Record<string, unknown>).default },
+		})),
+	],
+	[
+		"a result rate other than the rate",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: {}, unit_price: 0.07 } },
+		})),
+	],
+	[
+		"a result rate for another tier",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: { resolution: "4K" }, unit_price: value.unit_price } },
+		})),
+	],
+	[
+		"a result rate on an unbilled parameter",
+		perImage((value) => ({
+			...value,
+			result_rates: { default: { conditions: { quality: "low" }, unit_price: value.unit_price } },
+		})),
+	],
+] as const)("rejects a per-image rate with %s", (_reason, page) => {
+	expect(() => readGuide(guidePage(page as GuidePage), seedreamSpec)).toThrow("charge type");
+});
+
 test("rejects Seedance rates under the wrong video input heading", () => {
 	const page = tier(seedance25, 4, { group: "Without video input" });
 	expect(() => readGuide(guidePage(page), seedanceSpec)).toThrow("video input");

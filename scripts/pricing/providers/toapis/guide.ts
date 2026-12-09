@@ -202,7 +202,6 @@ function readCostExamples(root: Node): [string, string][] {
 }
 
 const referenceNote = "Includes 1 reference image.";
-const quotingPrice = /^Quoting…\s*\/\s*req\b/;
 
 function tierParts(tier: Readonly<Record<string, string>>): string[] {
 	return Object.values(tier)
@@ -256,12 +255,14 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (!isRecord(row) || !isRecord(row.quote)) throw changed("a row has no quote");
 		const { quote } = row;
 		if (quote.model !== model) throw changed("a row quotes another model");
+		const params = row.params ?? {};
+		if (!isRecord(params)) throw changed("unreadable parameters");
 		if (
 			tokens
 				? quote.charge_type !== "per_token" ||
 					quote.price_basis !== "total_tokens" ||
 					quote.unit !== "1m_tokens"
-				: quote.charge_type !== "per_request"
+				: !chargesPerRequest(quote, params)
 		)
 			throw changed("another charge type");
 		const usd = decimal(quote.unit_price);
@@ -270,8 +271,6 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (quote.estimated_price !== quote.unit_price) throw changed("an estimate above the rate");
 
 		// The billed parameters: the spec's tier, its fixed values, and a reference count.
-		const params = row.params ?? {};
-		if (!isRecord(params)) throw changed("unreadable parameters");
 		const tier: Record<string, string> = {};
 		const expected = new Set([...spec.tier, ...Object.keys(spec.fixed ?? {})]);
 		const count = Object.hasOwn(params, "input_image_count");
@@ -319,12 +318,12 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		if (note) noted++;
 		const plain = note ? label.slice(0, -referenceNote.length).trim() : label;
 		if (!sameParts(plain, tier)) throw changed(`a visible label for another tier`);
-		const visible = new RegExp(
-			`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${tokens ? "1M total tokens" : "req"}(?=~|$)`,
-		).exec(price);
+		// The page shows each rate per unit of its charge: a request, a delivered image or tokens.
+		const unit = tokens ? "1M total tokens" : quote.charge_type === "per_image" ? "image" : "req";
+		const visible = new RegExp(`^\\$(\\d+(?:\\.\\d+)?)\\s*/\\s*${unit}(?=~|$)`).exec(price);
 		if (visible) {
 			if (!roundsTo(usd, visible[1])) throw changed("a visible price the rate does not round to");
-		} else if (tokens || !quotingPrice.test(price)) {
+		} else if (tokens || !new RegExp(`^Quoting…\\s*/\\s*${unit}\\b`).test(price)) {
 			throw changed("a visible price in another form");
 		} else {
 			const example = costs.filter(([line]) =>
@@ -349,6 +348,39 @@ export function readGuide(html: string, spec: GuideSpec): GuideRates {
 		return { rates };
 	}
 	return { rates, references: readReferences(record, referenceRates, counted === true, changed) };
+}
+
+/**
+ * Whether a quote's rate is the charge for one request: billed per request, or per delivered image
+ * with at most one result and one result rate equal to the rate. From 2026-12-09 the Seedream 5.5
+ * API page says "Billing uses the per-delivered-image mode (`per_image`)", "Each output image is
+ * billed by its resolution tier", and "Ordinary generation returns one image".
+ */
+function chargesPerRequest(
+	quote: Record<string, unknown>,
+	params: Record<string, unknown>,
+): boolean {
+	if (quote.charge_type === "per_request") return true;
+	if (
+		quote.charge_type !== "per_image" ||
+		quote.price_basis !== "results" ||
+		quote.unit !== "image" ||
+		quote.max_results !== 1
+	)
+		return false;
+	const results = quote.result_rates;
+	if (!isRecord(results) || Object.keys(results).join() !== "default") return false;
+	const result = results.default;
+	if (!isRecord(result) || Object.keys(result).sort().join() !== "conditions,unit_price")
+		return false;
+	const { conditions } = result;
+	return (
+		result.unit_price === quote.unit_price &&
+		isRecord(conditions) &&
+		Object.entries(conditions).every(
+			([key, value]) => Object.hasOwn(params, key) && params[key] === value,
+		)
+	);
 }
 
 /** What a request's reference images add, from the record's capability and its rows. */
