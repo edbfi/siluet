@@ -160,3 +160,101 @@ test("polls never overlap, and a failed poll keeps the last answer and the caden
 	expect(seen).toEqual([busy]);
 	expect(timers.at(-1)).toBe(1000);
 });
+
+function gated() {
+	const answers: PromiseWithResolvers<Response>[] = [];
+	const poller = createActivityPoller({
+		fetch: () => {
+			const answer = Promise.withResolvers<Response>();
+			answers.push(answer);
+			return answer.promise;
+		},
+		document: {
+			visibilityState: "visible",
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		},
+		setTimeout: () => 0,
+		clearTimeout: () => {},
+	});
+	return { poller, answers, settle: () => new Promise((resolve) => setTimeout(resolve, 5)) };
+}
+
+test("the last unsubscribe forgets the answer, and a poll it outlived is never kept or delivered", async () => {
+	const { poller, answers, settle } = gated();
+	const first: Activity[] = [];
+	const stop = poller.subscribe((activity) => first.push(activity));
+	answers[0]?.resolve(Response.json(busy));
+	await settle();
+	expect(first).toEqual([busy]);
+	stop();
+	// A new mount starts empty and waits for its own answer.
+	const second: Activity[] = [];
+	const stopSecond = poller.subscribe((activity) => second.push(activity));
+	expect(second).toEqual([]);
+	stopSecond();
+	// That poll answers after its subscriber left: nothing caches it.
+	answers[1]?.resolve(Response.json(busy));
+	await settle();
+	const third: Activity[] = [];
+	poller.subscribe((activity) => third.push(activity));
+	expect(third).toEqual([]);
+	expect(second).toEqual([]);
+	answers[2]?.resolve(Response.json(idle));
+	await settle();
+	expect(third).toEqual([idle]);
+});
+
+test("a poll from an ended subscription is discarded, and the new one polls for itself", async () => {
+	const { poller, answers, settle } = gated();
+	const stale: Activity[] = [];
+	poller.subscribe((activity) => stale.push(activity))();
+	const fresh: Activity[] = [];
+	poller.subscribe((activity) => fresh.push(activity));
+	// The ended lifecycle's answer arrives while the new one is waiting.
+	answers[0]?.resolve(Response.json(busy));
+	await settle();
+	expect(fresh).toEqual([]);
+	expect(answers).toHaveLength(2);
+	answers[1]?.resolve(Response.json(idle));
+	await settle();
+	expect(fresh).toEqual([idle]);
+	expect(stale).toEqual([]);
+});
+
+test("subscribing the same listener twice polls once", async () => {
+	const { poller, answers, settle } = gated();
+	const listener = () => {};
+	poller.subscribe(listener);
+	poller.subscribe(listener);
+	answers[0]?.resolve(Response.json(idle));
+	await settle();
+	expect(answers).toHaveLength(1);
+});
+
+test("a listener that throws does not starve the others", async () => {
+	const { poller, answers, settle } = gated();
+	const errors: unknown[] = [];
+	const original = console.error;
+	console.error = (...args: unknown[]) => errors.push(args);
+	try {
+		const seen: Activity[] = [];
+		poller.subscribe(() => {
+			throw new Error("strip");
+		});
+		poller.subscribe((activity) => seen.push(activity));
+		answers[0]?.resolve(Response.json(busy));
+		await settle();
+		expect(seen).toEqual([busy]);
+		expect(errors).toHaveLength(1);
+		// A late subscriber that throws on the cached answer still subscribes.
+		expect(() =>
+			poller.subscribe(() => {
+				throw new Error("late");
+			}),
+		).not.toThrow();
+		expect(errors).toHaveLength(2);
+	} finally {
+		console.error = original;
+	}
+});

@@ -22,7 +22,8 @@ const hasWork = (activity: Activity | null) =>
  * Reads `GET /activity` for every subscriber in a tab: every second while work is active, every
  * 15 seconds while none is, and not at all while the tab is hidden. It polls once at the first
  * subscription, when the tab becomes visible, and when this tab queues (`nudge`). Polls never
- * overlap, and a failed poll keeps the last answer.
+ * overlap, and a failed poll keeps the last answer. The answer is forgotten when the last
+ * subscriber leaves, and a poll that outlives its subscribers is discarded.
  */
 export function createActivityPoller(deps: PollerDeps) {
 	const listeners = new Set<(activity: Activity) => void>();
@@ -30,8 +31,17 @@ export function createActivityPoller(deps: PollerDeps) {
 	let timer: unknown;
 	let polling = false;
 	let again = false;
+	// Each run of subscribers, from the first subscribe to the last unsubscribe.
+	let lifecycle = 0;
 	const visible = () => deps.document.visibilityState === "visible";
 	const live = () => listeners.size > 0 && visible();
+	function deliver(listener: (activity: Activity) => void, activity: Activity) {
+		try {
+			listener(activity);
+		} catch (error) {
+			console.error("An activity subscriber failed.", error);
+		}
+	}
 	function stopTimer() {
 		if (timer !== undefined) deps.clearTimeout(timer);
 		timer = undefined;
@@ -44,12 +54,15 @@ export function createActivityPoller(deps: PollerDeps) {
 			return;
 		}
 		polling = true;
+		const run = lifecycle;
 		try {
 			const response = await deps.fetch("/activity", { cache: "no-store" });
 			if (response.ok) {
 				const activity = (await response.json()) as Activity;
-				latest = activity;
-				for (const listener of listeners) listener(activity);
+				if (run === lifecycle) {
+					latest = activity;
+					for (const listener of [...listeners]) deliver(listener, activity);
+				}
 			}
 		} catch {
 			// The next poll tries again; the session wrapper handles a lost session.
@@ -68,9 +81,10 @@ export function createActivityPoller(deps: PollerDeps) {
 	return {
 		/** Follow activity; a late subscriber gets the latest answer at once. Returns the unsubscribe. */
 		subscribe(listener: (activity: Activity) => void) {
+			const first = listeners.size === 0;
 			listeners.add(listener);
-			if (latest) listener(latest);
-			if (listeners.size === 1) {
+			if (latest) deliver(listener, latest);
+			if (first) {
 				deps.document.addEventListener("visibilitychange", onVisibility);
 				void poll();
 			}
@@ -78,6 +92,8 @@ export function createActivityPoller(deps: PollerDeps) {
 				if (!listeners.delete(listener) || listeners.size > 0) return;
 				deps.document.removeEventListener("visibilitychange", onVisibility);
 				stopTimer();
+				latest = null;
+				lifecycle++;
 			};
 		},
 		/** Poll now, as after this tab queues a job. */
