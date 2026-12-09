@@ -238,6 +238,15 @@ describe("sentinels", () => {
 });
 
 describe("excerpts", () => {
+	test("a Digest credential's parameters never reach the excerpt", () => {
+		const message =
+			'rejected Authorization: Digest username="alice", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", response="6629fae49393a05397450978507c4ef1"';
+		const stored = event(
+			upload({ response: { body: JSON.stringify({ success: false, message }) } }),
+		);
+		expect(stored.excerpt?.message).toBe("rejected Authorization: Bearer [hidden]");
+	});
+
 	test("a link directly after an emoji variation selector never reaches the excerpt", () => {
 		for (const link of ["studio:8080/private", "www.example.org", "localhost:8080/admin"]) {
 			const message = `upload failed ⚠️${link} retry`;

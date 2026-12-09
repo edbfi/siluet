@@ -81,6 +81,42 @@ describe("patternSpans", () => {
 		}
 	});
 
+	test("hides a credential's parameters through the header's end, never past the next header", () => {
+		const digest =
+			'Digest username="alice", realm="x", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", uri="/a", response="6629fae49393a05397450978507c4ef1"';
+		const secret = /alice|realm|dcd98b|response|6629fae|Credential|AKIA|Signature=|dXNl/u;
+		for (const [text, hidden] of [
+			[`Authorization: ${digest}`, "Authorization: Bearer [hidden]"],
+			[
+				`Authorization: ${digest}\nAuthorization: Basic dXNlcjpwYXNz`,
+				"Authorization: Bearer [hidden]\nAuthorization: Bearer [hidden]",
+			],
+			[
+				`Authorization: ${digest} Authorization: Basic dXNlcjpwYXNz`,
+				"Authorization: Bearer [hidden]Authorization: Bearer [hidden]",
+			],
+			[
+				`{"Authorization": ${JSON.stringify(digest)}, "Accept": "text/plain"}`,
+				'{"Authorization": "Bearer [hidden]", "Accept": "text/plain"}',
+			],
+			[
+				`{'Authorization': '${digest}', 'Accept': 'x'}`,
+				"{'Authorization': 'Bearer [hidden]', 'Accept': 'x'}",
+			],
+			[
+				"Authorization: AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/20261209/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=fe5f80f77d5fa3beca038a248ff027",
+				"Authorization: Bearer [hidden]",
+			],
+		] as const) {
+			expect(hide(text)).toBe(hidden);
+			expect(hide(text)).not.toMatch(secret);
+		}
+		// A padded Basic token is no parameter list, so the prose after it stays.
+		expect(hide("Authorization: Basic dXNlcg== was sent")).toBe(
+			"Authorization: Bearer [hidden] was sent",
+		);
+	});
+
 	test("hides URLs except a registered endpoint", () => {
 		const keep = (url: string) => url === "https://toapis.com/v1/uploads/images";
 		expect(redactPatterns("POST https://toapis.com/v1/uploads/images failed", { keep })).toBe(
@@ -162,6 +198,9 @@ describe("patternSpans", () => {
 			`authorization${" ".repeat(60_000)}: x`,
 			"authorization=".repeat(10_000),
 			"Authorization: Token ".repeat(5_000),
+			`Authorization: Digest a="${"x".repeat(60_000)}`,
+			`"Authorization": "Digest a=\\"${"\\x".repeat(30_000)}`,
+			'Authorization: Digest a="b", '.repeat(4_000),
 		]) {
 			expect(fastestRun(() => hide(text))).toBeLessThan(50);
 		}
