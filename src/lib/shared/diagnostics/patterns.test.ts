@@ -73,6 +73,44 @@ describe("patternSpans", () => {
 		expect(hide('open "/My Documents/a.png"')).toBe('open "[path hidden]"');
 	});
 
+	test("hides a quoted file URL through its closing quote", () => {
+		expect(hide('open "file:///tmp/owner project/a.png" failed')).toBe(
+			'open "[path hidden]" failed',
+		);
+		expect(hide("open 'file://localhost/tmp/owner project/a.png' failed")).toBe(
+			"open '[path hidden]' failed",
+		);
+		expect(hide('open "FILE:///My Pictures/a.png".')).toBe('open "[path hidden]".');
+	});
+
+	test("hides a long quoted path, and an unclosed one through the line", () => {
+		const long = `/tmp/owner project/${"x".repeat(2_000)}SUFFIX`;
+		expect(hide(`open "${long}" failed`)).toBe('open "[path hidden]" failed');
+		expect(hide(`open '/tmp/owner${"x".repeat(2_000)} project/SUFFIX' failed`)).toBe(
+			"open '[path hidden]' failed",
+		);
+		expect(hide(`open "${long}`)).toBe('open "[path hidden]');
+		expect(hide('open "/tmp/owner project/a SUFFIX\nnext line')).toBe(
+			'open "[path hidden]\nnext line',
+		);
+	});
+
+	test("scans adversarial quoting in linear time", () => {
+		for (const text of [
+			`"/a/${"x".repeat(40_000)}`,
+			`"/a ${"x ".repeat(20_000)}`,
+			'"/a/"x'.repeat(8_000),
+			"'/a/b'c".repeat(6_000),
+			`"/${"a/".repeat(20_000)}`,
+			'"/x"'.repeat(10_000),
+			`"file:${" x".repeat(20_000)}`,
+		]) {
+			const start = performance.now();
+			hide(text);
+			expect(performance.now() - start).toBeLessThan(50);
+		}
+	});
+
 	test("leaves ordinary quoted prose alone", () => {
 		for (const text of [
 			"he said \"hello world\" and 'fine then'",
@@ -81,6 +119,8 @@ describe("patternSpans", () => {
 			'"/ leading slash" stays',
 			'"/tmp" alone stays',
 			"it's a 'quoted' word and the /tmp dir",
+			'an unclosed "/tmp quote stays',
+			'a 5" / 3" ratio and "file" names',
 		])
 			expect(hide(text)).toBe(text);
 	});

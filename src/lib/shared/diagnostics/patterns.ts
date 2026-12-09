@@ -100,19 +100,40 @@ const authorizationValue = /(?<=\bauthorization["']?\s*[:=]\s*["']?)(?:[A-Za-z]+
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
 	/(?<![\p{L}\p{N}_.~/@-])(?:~\/[^\s"'<>()]*|\/[^\s/"'<>()]+(?:\/[^\s/"'<>()]*)+|file:[^\s"'<>()]+)/gu;
-// A quoted absolute path can hold spaces, so it runs through the closing quote: one no word
-// character follows, so an apostrophe inside a single-quoted path never ends it. Bounded,
-// so an unclosed quote is scanned at most 1,024 characters per segment.
-const quotedPath = (quote: string) => {
-	const inner = `${quote}(?=[\\p{L}\\p{N}_])`;
-	const segment = `(?:[^${quote}\\n/]|${inner}){0,1024}`;
-	const rest = `(?:[^${quote}\\n]|${inner}){0,1024}?`;
-	return new RegExp(
-		`(?<=${quote})(?:~/|/[^\\s/"'<>()]${segment}/)${rest}(?=${quote}(?![\\p{L}\\p{N}_]))`,
-		"gu",
-	);
-};
-const quotedPaths = [quotedPath('"'), quotedPath("'")];
+const wordStart = /^[\p{L}\p{N}_]/u;
+const pathOpening = /^(?:~\/|\/[^\s/"'<>()]|file:[^\s"'])/iu;
+
+/**
+ * Quoted absolute paths and `file:` URLs, which can hold spaces, through the closing quote:
+ * one no word character follows, so an apostrophe inside a single-quoted path never ends it.
+ * An unclosed one runs to the line break or the end of the text. A `/` path needs a second
+ * slash before its end. Each position's end is found once, so the scan is linear.
+ */
+function quotedPathSpans(text: string, quote: string): Span[] {
+	// The end of a path opening at each position: its closing quote, line break or the text end.
+	const ends = new Int32Array(text.length + 1).fill(text.length);
+	const slashes = new Int32Array(text.length + 1).fill(text.length);
+	for (let i = text.length - 1; i >= 0; i--) {
+		const c = text[i];
+		const closes =
+			c === "\n" || c === "\r" || (c === quote && !wordStart.test(text.slice(i + 1, i + 3)));
+		ends[i] = closes ? i : ends[i + 1];
+		slashes[i] = c === "/" ? i : slashes[i + 1];
+	}
+	const spans: Span[] = [];
+	for (let i = 0; i < text.length; i++) {
+		if (text[i] !== quote) continue;
+		const start = i + 1;
+		const opening = pathOpening.exec(text.slice(start, start + 7))?.[0];
+		if (!opening) continue;
+		const end = ends[start];
+		if (text[start] === "/" && slashes[start + 1] >= end) continue;
+		const value = text.slice(start, end).replace(/[.,;:!?]+$/u, "");
+		if (value.length > 0) spans.push({ start, end: start + value.length, label: "[path hidden]" });
+		i = end;
+	}
+	return spans;
+}
 const tokenRun =
 	/(?<![A-Za-z0-9+/=_-])(?:sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9+/=_-]{24,})(?![A-Za-z0-9+/=_-])/gu;
 // Anchored at the start of a run, so a long word is scanned once.
@@ -157,7 +178,8 @@ export function findPatternSpans(text: string, { keep }: PatternOptions = {}): S
 	const spans = [
 		...collect(text, authorizationValue, "Bearer [hidden]"),
 		...collect(text, bearer, "Bearer [hidden]"),
-		...quotedPaths.flatMap((pattern) => collect(text, pattern, "[path hidden]")),
+		...quotedPathSpans(text, '"'),
+		...quotedPathSpans(text, "'"),
 		...collect(text, path, "[path hidden]"),
 		...links,
 		...collect(text, tokenRun, "[token hidden]", secretSegment),
