@@ -12,10 +12,15 @@ export type PatternOptions = {
 
 const schemeOrSlashes =
 	/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/|(?:https?|blob|file|data|mailto):|\/\//u;
-const host =
-	/(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z\d-]+|(?:\p{L}\p{M}*){2,})\.?|\d{1,3}(?:\.\d{1,3}){3}|localhost\.?|\[[a-f\d:.%]+\]/u;
+const hostName = /(?:[\p{L}\p{M}\p{N}_-]+\.)+(?:xn--[a-z\d-]+|(?:\p{L}\p{M}*){2,})\.?/u;
+// Hosts that start with a fixed spelling or a digit and stay short.
+const fixedHost = /\d{1,3}(?:\.\d{1,3}){3}|localhost\.?|\[[a-f\d:.%]+\]/u;
+const host = new RegExp(`${hostName.source}|${fixedHost.source}`, "u");
+// A host name scan can start inside a run of combining marks and read the whole run, so it
+// never starts after a mark. A fixed host reads no marks, so one directly after an emoji
+// variation selector (U+FE0F) or another mark is still a link.
 const bareHost = new RegExp(
-	String.raw`(?<![\p{L}\p{M}\p{N}_.-])(?:www\.|(?:${host.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))`,
+	String.raw`(?<![\p{L}\p{N}_.-])(?:www\.|(?:${fixedHost.source})(?=:\d+|[/?#]))|(?<![\p{L}\p{M}\p{N}_.-])(?:(?:${hostName.source})(?=:\d+|[/?#])|\p{L}[\p{L}\p{N}_-]*(?=:\d+[/#?]))`,
 	"iu",
 );
 const sentencePunctuation = /[.,;:!?'"…\p{Pe}\p{Pf}]/u;

@@ -27,6 +27,23 @@ describe("urlSpans", () => {
 	});
 });
 
+describe("a link after an emoji variation selector", () => {
+	test("is hidden, as before the combining-mark guard", () => {
+		for (const link of ["www.example.org", "localhost:8080/admin", "10.0.0.1/admin", "[::1]:80/x"])
+			expect(hide(`see 😀\uFE0F${link} now`)).toBe("see 😀\uFE0F[URL hidden] now");
+	});
+
+	test("is found in linear time after a long run of marks", () => {
+		for (const text of [
+			`${"\uFE0F".repeat(40_000)}www.example.org`,
+			`${"\uFE0F".repeat(40_000)}localhost:80/x`,
+			"\uFE0Fwww.".repeat(10_000),
+			"\u0301localhost/".repeat(8_000),
+		])
+			expect(fastestRun(() => hide(text))).toBeLessThan(50);
+	});
+});
+
 describe("patternSpans", () => {
 	test("hides bearers and authorization values", () => {
 		expect(hide("Authorization: Bearer abc.def-ghi")).toBe("Authorization: Bearer [hidden]");
