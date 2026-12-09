@@ -214,8 +214,9 @@ async function openFile(folder: string, wrap: Wrap) {
 			sql`SELECT generation FROM store WHERE singleton = 1`,
 		);
 		if (typeof row?.generation !== "string") throw new Error("Missing generation.");
-		await checkpointOf(connection, folder);
-		return { connection, generation: row.generation };
+		// Another connection can leave the checkpoint incomplete; writes then start paused.
+		const checkpointed = await checkpointOf(connection, folder);
+		return { connection, generation: row.generation, checkpointed };
 	} catch (error) {
 		await connection.close().catch(() => {});
 		throw error;
@@ -235,7 +236,7 @@ async function removeFiles(folder: string) {
 
 export type StoreOptions = { wrap?: Wrap };
 export type Opened =
-	| { store: DiagnosticStore; reset: ResetReason | null }
+	| { store: DiagnosticStore; reset: ResetReason | null; checkpointed: boolean }
 	| { store: null; reason: "unsafe" | "failed" };
 
 /**
@@ -268,7 +269,7 @@ export async function openDiagnosticStore(
 			return { store: null, reason: "failed" };
 		}
 	}
-	return { store: createStore(folder, wrap, opened), reset };
+	return { store: createStore(folder, wrap, opened), reset, checkpointed: opened.checkpointed };
 }
 
 export type StoreOps = ReturnType<typeof storeOps>;

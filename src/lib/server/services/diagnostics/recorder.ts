@@ -269,6 +269,9 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 	if (!opened.store) unavailable();
 	else {
 		store = opened.store;
+		// An incomplete startup checkpoint pauses writes before any write transaction, as
+		// the age prune below would be.
+		if (!opened.checkpointed) pause();
 		if (opened.reset) record({ type: "diagnostics.reset", detail: { reason: opened.reset } });
 		// Delete events older than 30 days at startup.
 		await flush();

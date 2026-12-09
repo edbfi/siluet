@@ -7,7 +7,7 @@ import { connect } from "@tursodatabase/database";
 import { sql } from "drizzle-orm";
 import { files, storeLimits } from "../../db/diagnostic-store";
 import { measuring, words } from "../../db/diagnostic-store.fixture";
-import { consoleLines, createDiagnostics, type RecorderOptions } from "./recorder";
+import { consoleLines, createDiagnostics, type RecorderOptions, recorderLimits } from "./recorder";
 import type { RecordInput } from "./redaction";
 
 let directory: string;
@@ -141,6 +141,32 @@ describe("retention", () => {
 		clock.t += 30 * 24 * 60 * 60 * 1000;
 		const second = await start();
 		expect(await types(second)).toEqual(["upload.attempt.failed"]);
+		await second.close();
+	});
+
+	test("an incomplete startup checkpoint starts paused and prunes nothing until it completes", async () => {
+		const first = await start();
+		first.record(started());
+		await first.flush();
+		await first.close();
+		clock.t += storeLimits.retentionMs + 1;
+		const blocker = await connect(join(folder, "diagnostics.db"));
+		await blocker.exec("BEGIN");
+		await blocker.all("SELECT count(*) FROM event");
+		let second: Awaited<ReturnType<typeof start>>;
+		try {
+			second = await start();
+			expect(second.state()).toBe("paused");
+			expect(lines).toEqual([consoleLines.paused]);
+		} finally {
+			await blocker.exec("COMMIT");
+			await blocker.close();
+		}
+		expect(await types(second)).toEqual(["upload.started"]);
+		clock.t += recorderLimits.pauseMs;
+		await second.flush();
+		expect(second.state()).toBe("available");
+		expect(await types(second)).toEqual([]);
 		await second.close();
 	});
 
