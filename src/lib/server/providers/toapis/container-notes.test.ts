@@ -157,6 +157,44 @@ describe("the container note (decision rule 3)", () => {
 		expect(containerNoteProblem({ ...wan, containerNote: null })).toBe(containerNoteBlocker);
 	});
 
+	test("a rebound note holds only while its record ran under the digests the note names", () => {
+		const wan = row(wanTextKey);
+		const note = wan.containerNote;
+		if (!note) throw new Error("Missing Wan's container note.");
+		// A later review rebinds the note to new page and guide digests and names the earlier ones.
+		const page = "1".repeat(64);
+		const guide = "2".repeat(64);
+		const rebound = {
+			...wan,
+			page: { ...wan.page, sha256: page },
+			containerNote: {
+				...note,
+				page,
+				statusGuide: guide,
+				recordRanUnder: { page: String(wanPage), statusGuide: videoStatusGuide.sha256 },
+			},
+		} as typeof wan;
+		expect(containerNoteProblem(rebound, guide)).toBeNull();
+		// Without the earlier digests, or with others, the record no longer matches the note.
+		const { recordRanUnder: _, ...bare } = rebound.containerNote ?? {};
+		expect(containerNoteProblem({ ...rebound, containerNote: bare } as typeof wan, guide)).toBe(
+			containerNoteBlocker,
+		);
+		for (const stale of [
+			{ page: "0".repeat(64), statusGuide: videoStatusGuide.sha256 },
+			{ page: String(wanPage), statusGuide: "f".repeat(64) },
+		])
+			expect(
+				containerNoteProblem(
+					{
+						...rebound,
+						containerNote: { ...note, page, statusGuide: guide, recordRanUnder: stale },
+					},
+					guide,
+				),
+			).toBe(containerNoteBlocker);
+	});
+
 	test("a record for wan3.0-video alone leaves Prime Review-only", () => {
 		expect(containerNoteProblem(row(wanTextKey), videoStatusGuide.sha256, [standard])).toBeNull();
 		expect(containerNoteProblem(row(wanPrimeTextKey), videoStatusGuide.sha256, [standard])).toBe(

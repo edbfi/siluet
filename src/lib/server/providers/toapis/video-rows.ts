@@ -87,7 +87,12 @@ const admitted = (
 		countNote: note ? { page: note.page, statusGuide: note.statusGuide } : null,
 		...(contract.containerChecked && {
 			containerNote: container
-				? { record: container.record, page: container.page, statusGuide: container.statusGuide }
+				? {
+						record: container.record,
+						page: container.page,
+						statusGuide: container.statusGuide,
+						...(container.recordRanUnder && { recordRanUnder: container.recordRanUnder }),
+					}
 				: null,
 		}),
 		...(contract.recovery && { recovery: contract.recovery }),
