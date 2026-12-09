@@ -7,7 +7,7 @@
 - [x] Verify the [main ruleset](https://github.com/edbfi/siluet/rules/27793694) requires both checks from GitHub Actions. Read back the repository's merge, sign-off and Actions settings.
 - [x] Add the upstream Dependabot auto-merge workflow and the full Biome migration workflow together after verifying the gate.
 - [x] Verify Dependabot security updates are enabled in the [repository settings](https://github.com/edbfi/siluet/settings/security_analysis). Checked 2026-11-22.
-- [ ] Confirm the central Bun maintenance token can open a maintenance PR for Siluet. The owner reads back the `edbfi-bun-maintenance` token: it covers `edbfi/siluet` with read-write Contents and Pull requests and has not expired. Close this item when the first real Bun maintenance PR opens. The [scheduled run](https://github.com/edbfi/edbfi-ci/actions/runs/44910073092) found Bun 1.4.5 clean on 2026-11-21, so it exercised discovery only. The [upstream setup](https://github.com/edbfi/edbfi-ci/blob/main/SETUP.md#credentials) lists the account-level grant.
+- [ ] Confirm the central Bun maintenance token can open a maintenance PR for Siluet. Still to check: the `edbfi-bun-maintenance` token covers `edbfi/siluet` with read-write Contents and Pull requests and has not expired. On 2026-12-09 the owner reported the token is already provided; its scope and expiry were not read back. Close this item when the first real Bun maintenance PR opens. The [scheduled run](https://github.com/edbfi/edbfi-ci/actions/runs/44910073092) found Bun 1.4.5 clean on 2026-11-21, so it exercised discovery only. The [upstream setup](https://github.com/edbfi/edbfi-ci/blob/main/SETUP.md#credentials) lists the account-level grant.
 
 ## Batch R
 
@@ -19,13 +19,20 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
 
 - [x] The #71 follow-ups are merged: the Download link's pending state and read-slot wait, `send()` across an early remount and with a `Request` body, key rotation on sign-in, and Gallery's can't-play note in WebKit. In Firefox, the forty-tab restore journey passes, and so does the Image Studio mobile-menu journey under parallel load.
 - [ ] The council confirms the catalog engine spec, and its slices merge with green checks.
-- [ ] Each Phase 3 module has a council-confirmed spec and merges with verified Save in the built app.
+- [ ] Each Phase 3 module has a council-confirmed spec and merges with verified Save in the built app:
+  - [ ] [Uploads 2](../docs/SPEC-uploads-2.md): W1 local WAV, S2 streamed staging, M1a MP4 remux, M1b local MP4 edit source, M2 AAC track and M3 local Mini video references.
+  - [ ] [Upload activity](../docs/SPEC-upload-activity.md) slices 2–6: the strip after the owner picks a mockup, robustness, waiting in line, Leg A progress and Queue when ready.
+  - [ ] [Diagnostics](../docs/SPEC-diagnostics.md) slices 2–5: app events, the log view, the report and upload events.
+  - [ ] [Multi-output](../docs/SPEC-multi-output-image-sets.md) T2 and T3: ToAPIs "more than one output", then ToAPIs Seedream sequential sets.
+  - [ ] Local Poyo.ai GIF and local ToAPIs WebP and GIF, each qualified under the [cleanup spec](../docs/SPEC-provider-media-cleanup.md).
+  - [ ] Layer decomposition, spec first (D3).
+  - [ ] Happy Horse, extension (after its spec's council re-review) and the remaining documented operations.
+- [ ] The council advises on the recorded follow-ups, and each one it keeps merges or is declined with a reason: the client bundle's headroom (708 KiB) and Ark UI's size, the ToAPIs API host move, the `echoSpans` worst case and the size of `redaction.ts`, a Sol re-review of #171's last two redaction fixes, the image staging route's 30 s preparation under Bun's 10 s idle default, 24-bit or 60 fps inputs on ToAPIs, the Kling series default count, multi-output S8's optional paid probes, removing the pre-release directory refusal, and a local D9 budget run with enough `/tmp`.
 - [ ] `catalog:coverage` reports a tag-blocking count of zero: no Blocking operation, untested class, local-file kind, incomplete composer, Gallery capability or guard item remains, unless the owner approves a scope change; a D4 exception does not stop a row from counting.
 - [ ] At each family's documented maximum image and video output, Gallery saves, reopens and downloads.
-- [ ] Admit HappyWan (`happywan`, `happywan-prime`), which both providers published after the current pins (read 2026-12-08): Poyo.ai [`video-series/happywan.md`](https://docs.poyo.ai/api-manual/video-series/happywan.md) (`d54264e7…`, OpenAPI `happywan.json` `3280ecc5…`) and ToAPIs [`videos/happywan/generation`](https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md) (`b7dbc08c…`). Both document text-to-video, first/last frames, up to 70 references and 2–45 s at 480p–1080p, plus edit and extend. The next re-pin adds both IDs to the catalogs and coverage; each operation then follows its family's admission rules. Poyo.ai's re-pin to `31c3c39` (2026-12-09) added both, with MAGI-2 and Nano Banana 3, each Review-only on its first missing fact ([inventory](../docs/catalog-engine-inventory.md#re-pin-to-31c3c39)). The ToAPIs ledger then placed both ToAPIs IDs (page now `7b67eb4…`) with its `gemini-nano-banana-3` and `-official`, listed since 2026-12-09, each pending on its first missing fact, the request: both Nano Banana 3 IDs are Review-only, and HappyWan is in the ledger and coverage only ([inventory](../docs/catalog-engine-inventory.md#toapis-ids-listed-since-2026-12-09)). Admitting any of them is the owner's call.
+- [ ] Each operation of HappyWan (`happywan`, `happywan-prime`) on both providers, Poyo.ai `magi-2` and `nano-banana-3`, and ToAPIs `gemini-nano-banana-3` and `gemini-nano-banana-3-official` queues, is a listed gap or is provider unsupported. Both providers' HappyWan docs were read on 2026-12-08, after the prior pins: Poyo.ai [`video-series/happywan.md`](https://docs.poyo.ai/api-manual/video-series/happywan.md) (`d54264e7…`, OpenAPI `happywan.json` `3280ecc5…`) and ToAPIs [`videos/happywan/generation`](https://docs.toapis.com/docs/en/api-reference/videos/happywan/generation.md) (`b7dbc08c…`). Both document text-to-video, first/last frames, up to 70 references and 2–45 s at 480p–1080p, plus edit and extend. Poyo.ai's re-pin to `31c3c39` (2026-12-09) added both, with MAGI-2 and Nano Banana 3, each Review-only on its first missing fact ([inventory](../docs/catalog-engine-inventory.md#re-pin-to-31c3c39)). The ToAPIs ledger then placed both ToAPIs IDs (page now `7b67eb4…`) with its `gemini-nano-banana-3` and `-official`, listed since 2026-12-09, each pending on its first missing fact, the request: both Nano Banana 3 IDs are Review-only, and HappyWan is in the ledger and coverage only ([inventory](../docs/catalog-engine-inventory.md#toapis-ids-listed-since-2026-12-09)). The owner admitted all of them on 2026-12-09 ([decision](../docs/decisions.md#owner-decisions-2026-12-09)); each operation now follows its family's admission rules.
 - [x] Before multi-output slice S9, `budget.test.ts` runs the [D9 combined scenario](../docs/SPEC-multi-output-image-sets.md): two maximum-size sets, three more in backoff and one finalizing on expiry, against the memory and 6,340 MiB disk budget. S3 measures two concurrent three-member 8K sets only. Run at full size with S9 (`measure-save.ts backoff`): on Linux x64, the expiring set published while both ten-member series held nine members each; 5,654 MiB staged at peak and 1,221 MiB resident, within the `saves67` ceiling, in 29 s (6,168 MiB with both series whole beside 1,028 MiB retained, before the overlap was forced). No CI runner figures are recorded for it yet.
 - [ ] Each new video family's Save is verified from fixtures when its output fits the D6 profile; a structure outside it was qualified by a suitable real sample, and any new sample came from an owner-approved live call.
-- [ ] The Impeccable and workflow-skill artifact cleanup merges before the tag, with its scope confirmed by the owner.
 - [ ] Short release notes name each listed gap, the provider-unsupported pairs and the families with real-clip evidence, and say Safari is untested beyond Playwright WebKit.
 - [ ] A security review of the release candidate is recorded in D11, with every blocker resolved or accepted.
 - [ ] On the commit to tag: the local checks, both [D11 release clips](../docs/decisions.md#release-clips) checked by SHA-256 and through `verifyVideoFile`, the pricing check below and hosted `ci-ok` pass, and the README is current. Then the owner tags `0.1.0` and titles the release `v0.1.0`.
@@ -41,6 +48,10 @@ Order and gates: [plan](plan.md), [D11](../docs/decisions.md#d11--v010-waits-for
     --bundled-toapis pricing/v1/toapis.json
   ```
 - [x] After #113, the [pricing run](https://github.com/edbfi/siluet/actions/runs/47437660357) republished the emptied branches. Bundled the Poyo.ai feed and basis from `pricing-data` at `0d137344` and the ToAPIs feed from `pricing-data-toapis` at `bd472ca0` byte for byte. The four-feed freshness check passed.
+
+## After v0.1.0
+
+- [ ] Once v0.1.0 is published, clean up the Impeccable and workflow-skill artifacts and files the repository no longer needs, with the scope confirmed by the owner ([decision](../docs/decisions.md#owner-decisions-2026-12-09)).
 
 ## v0.1.0 scoped preview (superseded 2026-11-26)
 
@@ -68,7 +79,7 @@ Preparation for the earlier scoped preview.
 - [x] The [same-day pricing rerun](https://github.com/edbfi/siluet/actions/runs/45527436998) printed “ToAPIs pricing was already published today.”
 - [x] [Check pricing freshness](https://github.com/edbfi/siluet/actions/runs/47437660357) passed. On 2026-12-05, `pricing:refresh` from #113 with an empty cache reported “updated” for both providers, including the Poyo.ai source and confirmation dates.
 - [x] The [dispatched CI run](https://github.com/edbfi/siluet/actions/runs/45527441871) passed `pricing-freshness`.
-- [ ] Verify the last editors of the `pricing.yml` and `ci.yml` cron lines receive scheduled-failure email.
+- [x] Verify the last editors of the `pricing.yml` and `ci.yml` cron lines receive scheduled-failure email. The owner confirmed on 2026-12-09 that scheduled failures email them.
 - ~~Refresh the bundled feed.~~ Superseded by the v0.1.0 bundle refresh.
 - [x] The scheduled [immortality run](https://github.com/edbfi/siluet/actions/runs/46712240384) succeeded on 2026-12-01.
 
