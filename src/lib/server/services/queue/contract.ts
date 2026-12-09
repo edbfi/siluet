@@ -186,7 +186,19 @@ export function toapisVideoJobContract(
 	rowDigest: string,
 	revision: string,
 	sentFormat?: "mp4",
-	{ references, mediaCounts }: { references?: number; mediaCounts?: SeedanceMediaCounts } = {},
+	{
+		references,
+		mediaCounts,
+		submitObjects,
+		containerChecked,
+	}: {
+		references?: number;
+		mediaCounts?: SeedanceMediaCounts;
+		/** Decision 2: no business ID, and the submit objects the acknowledgement may carry. */
+		submitObjects?: readonly ToapisSubmitObject[];
+		/** The container rests on a paid check, so a completed `format` other than MP4 is held. */
+		containerChecked?: true;
+	} = {},
 ) {
 	const { provider, model, route, operation } = operationKey;
 	const frames = isFrameOperation(operation) ? operationRoles[operation] : undefined;
@@ -202,7 +214,46 @@ export function toapisVideoJobContract(
 		...(frames && { frames }),
 		...(references && { references }),
 		...(mediaCounts && { mediaCounts }),
+		...(submitObjects && { recovery: "uncorrelated", submitObjects }),
+		...(containerChecked && { container: "checked" }),
 	});
+}
+
+type ToapisSubmitObject = "generation.task" | "video";
+const submitObjectValues: readonly unknown[] = ["generation.task", "video"];
+
+/** A stored recovery is absent (business-ID lookup), or uncorrelated with known submit objects. */
+function matchesToapisRecovery(contract: StoredContract) {
+	const { recovery, submitObjects, container } = contract;
+	if (container !== undefined && container !== "checked") return false;
+	if (recovery === undefined) return submitObjects === undefined;
+	return (
+		recovery === "uncorrelated" &&
+		Array.isArray(submitObjects) &&
+		submitObjects.length > 0 &&
+		new Set(submitObjects).size === submitObjects.length &&
+		submitObjects.every((object) => submitObjectValues.includes(object))
+	);
+}
+
+/**
+ * How a current ToAPIs video contract recovers (G11a decision 2): uncorrelated, read only by its
+ * acknowledged task ID, and whether its container rests on a paid check. Null on any other
+ * contract, never throwing.
+ */
+export function contractRecovery(contract: string | null) {
+	if (contract === null) return null;
+	try {
+		const stored = JSON.parse(contract) as StoredContract | null;
+		if (stored?.recovery !== "uncorrelated" || !matchesToapisRecovery(stored)) return null;
+		return {
+			uncorrelated: true as const,
+			submitObjects: stored.submitObjects as readonly ToapisSubmitObject[],
+			container: stored.container === "checked",
+		};
+	} catch {
+		return null;
+	}
 }
 
 /** Whether the exact key is the built-in H3 Max text operation, independent of the catalog. */
@@ -373,6 +424,9 @@ type StoredContract = {
 	mediaCounts?: unknown;
 	frameAllowance?: unknown;
 	save?: unknown;
+	recovery?: unknown;
+	submitObjects?: unknown;
+	container?: unknown;
 };
 type JobOperation = { model: string; operation: string | null };
 
@@ -516,7 +570,8 @@ function matchesToapisVideo(contract: StoredContract, job?: JobOperation) {
 		contract.result?.envelope === toapisVideoAdapter &&
 		contract.result.responseModel === job.model &&
 		contract.formats?.expected === "video/mp4" &&
-		(contract.formats.sent === null || contract.formats.sent === "mp4")
+		(contract.formats.sent === null || contract.formats.sent === "mp4") &&
+		matchesToapisRecovery(contract)
 	);
 }
 

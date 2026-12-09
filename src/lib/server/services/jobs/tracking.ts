@@ -31,7 +31,7 @@ import { createPoyoVideo } from "../../providers/poyo/video";
 import { createToapisImage } from "../../providers/toapis/image";
 import { createToapisVideo } from "../../providers/toapis/video";
 import { type BatchAuthorization, dispatchBatch } from "../queue/batch-dispatch";
-import { contractReader, contractSetSave } from "../queue/contract";
+import { contractReader, contractRecovery, contractSetSave } from "../queue/contract";
 import { createSubmitGate } from "../queue/submit-gate";
 import type { VideoTarget } from "../queue/video";
 import type { VideoDelivery } from "../video-media/download";
@@ -243,18 +243,25 @@ export function createJobTracking(
 		const contract = contractReader(reserved.contract, media, reserved.provider, reserved);
 		const toapisVideo = reserved.provider === "toapis" && media === "video";
 		const { business_id: business, model } = reserved;
+		// A ToAPIs video without a business ID is read only when its contract records uncorrelated
+		// recovery (G11a decision 2), and then only by its acknowledged task ID.
+		const recovery =
+			toapisVideo && contract === "current" ? contractRecovery(reserved.contract) : null;
 		const held =
 			contract === "held" ||
 			(toapisVideo &&
-				(business === null || (contract === "shipped" && model !== seedanceOperation.key.model)));
+				((business === null && !recovery) ||
+					(contract === "shipped" && model !== seedanceOperation.key.model)));
 		// Only a Poyo.ai set reads its result by position in S1.
 		const setSave =
 			!held && media === "image" && reserved.provider === "poyo"
 				? contractSetSave(reserved.contract)
 				: null;
 		const videoRead =
-			!held && toapisVideo && business !== null
-				? await video.status(key, business, reserved.task_id, model)
+			!held && toapisVideo && (business !== null || reserved.task_id !== null)
+				? await video.status(key, business, reserved.task_id, model, {
+						container: recovery?.container,
+					})
 				: null;
 		const observation: TaskObservation = held
 			? { kind: "paused", reason: "held-contract", retryAfter: null }
@@ -456,7 +463,7 @@ export function createJobTracking(
 				() =>
 					target.provider === "poyo"
 						? poyoVideo.submit(key, target.body)
-						: video.submit(key, target.body, target.business),
+						: video.submit(key, target.body, target.business, target.objects),
 				{
 					allowed: async (tx) =>
 						!closed &&

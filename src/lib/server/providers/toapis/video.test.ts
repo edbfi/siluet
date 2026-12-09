@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createToapisVideo } from "./video";
+import wanCheck from "./wan3.0-video.check.json";
 
 const envelope = {
 	id: "task_one",
@@ -506,4 +507,115 @@ test.each([
 		}
 		expect(posts).toBe(1);
 	}
+});
+
+// G11a Wan 3.0 amendment: the first uncorrelated rows. The acknowledgement and reads below come
+// from wan3.0-video's redacted paid check; its task ID and result URL are placeholders.
+// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
+describe("Wan 3.0's uncorrelated submission and reads", () => {
+	const record = wanCheck;
+	const body = record.request.body;
+	const ack = record.acknowledgement.body;
+	const taskId = ack.id;
+	const completed = record.reads.at(-1) as (typeof record.reads)[number];
+	const completedBody = { ...completed.body, usage: completed.usage, billing: completed.billing };
+	const wanObjects = ["video", "generation.task"] as const;
+
+	test("submits the recorded body once without a business ID and accepts video or generation.task", async () => {
+		for (const [object, expected] of [
+			["video", { kind: "accepted", taskId }],
+			["generation.task", { kind: "accepted", taskId }],
+			["task", { kind: "unknown" }],
+			[undefined, { kind: "unknown" }],
+		] as const) {
+			const sent: unknown[] = [];
+			const adapter = createToapisVideo(async (url, init) => {
+				expect(url).toBe("https://toapis.com/v1/videos/generations");
+				sent.push(JSON.parse(String(init.body)));
+				const { object: _, ...rest } = ack;
+				return Response.json(object === undefined ? rest : { ...rest, object });
+			});
+			expect(await adapter.submit("fixture", body, null, wanObjects)).toEqual(expected);
+			expect(sent).toEqual([body]);
+		}
+	});
+
+	test("an acknowledgement for another model or without a task ID stays uncertain", async () => {
+		for (const edit of [{ model: "wan3.0-video-prime" }, { id: undefined }, { id: "../x" }]) {
+			const adapter = createToapisVideo(async () => Response.json({ ...ack, ...edit }));
+			expect(await adapter.submit("fixture", body, null, wanObjects)).toEqual({ kind: "unknown" });
+		}
+	});
+
+	test("other rows still accept only generation.task on submit", async () => {
+		const adapter = createToapisVideo(async () =>
+			Response.json({ ...envelope, model: flashBody.model, object: "video" }),
+		);
+		expect(await adapter.submit("fixture", flashBody, "siluet-abc")).toEqual({ kind: "unknown" });
+	});
+
+	test("reads only the acknowledged task ID and requires generation.task on every read", async () => {
+		const urls: string[] = [];
+		let reply: unknown = record.reads[0].body;
+		const adapter = createToapisVideo(async (url) => {
+			urls.push(url);
+			return Response.json(reply);
+		});
+		expect(await adapter.status("fixture", null, taskId, body.model)).toMatchObject({
+			kind: "observed",
+			state: "waiting",
+			taskId,
+		});
+		reply = { ...record.reads[0].body, object: "video" };
+		expect(await adapter.status("fixture", null, taskId, body.model)).toMatchObject({
+			kind: "paused",
+			reason: "unknown-status",
+		});
+		reply = { ...record.reads[0].body, id: "tsk_vid_other" };
+		expect(await adapter.status("fixture", null, taskId, body.model)).toMatchObject({
+			kind: "paused",
+		});
+		expect(urls).toEqual(Array(3).fill(`https://toapis.com/v1/videos/generations/${taskId}`));
+		// Without a task ID or business ID there is nothing to read.
+		expect(await adapter.status("fixture", null, null, body.model)).toMatchObject({
+			kind: "paused",
+			reason: "unknown-status",
+		});
+		expect(urls).toHaveLength(3);
+	});
+
+	test("settles the recorded completion: one MP4 item, settled billing kept apart from usage", async () => {
+		const adapter = createToapisVideo(async () => Response.json(completedBody));
+		const observed = await adapter.status("fixture", null, taskId, body.model, { container: true });
+		expect(observed).toMatchObject({
+			kind: "observed",
+			state: "completed",
+			billing: { status: "settled", credits: "13.16", usd: "0.0658" },
+			resultUrl: "https://REDACTED",
+		});
+		expect(observed).not.toHaveProperty("unsupportedVideoResult");
+	});
+
+	test.each([
+		["mov", true],
+		["MP4", false],
+		[" mp4", true],
+		["", true],
+		[7, true],
+		[null, false],
+		[undefined, false],
+	] as const)("a checked container holds format %p before download: %p", async (format, held) => {
+		const item: Record<string, unknown> = { url: "https://cdn.example.net/wan.mp4" };
+		if (format !== undefined) item.format = format;
+		const adapter = createToapisVideo(async () =>
+			Response.json({ ...completedBody, result: { type: "video", data: [item] } }),
+		);
+		const observed = await adapter.status("fixture", null, taskId, body.model, { container: true });
+		expect("unsupportedVideoResult" in observed).toBe(held);
+		// A held result carries no link to download.
+		expect(observed).toMatchObject({ resultUrl: held ? null : "https://cdn.example.net/wan.mp4" });
+		// A row without a checked container leaves the file to D6.
+		const plain = await adapter.status("fixture", null, taskId, body.model);
+		expect("unsupportedVideoResult" in plain).toBe(false);
+	});
 });

@@ -16,7 +16,7 @@ import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
 import { nextProviderStart } from "../../db/provider-gate";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
-import type { ToapisVideoBody } from "../../providers/toapis/video";
+import type { SubmitObject, ToapisVideoBody } from "../../providers/toapis/video";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
 import type { Inventory } from "../providers/inventory";
 import {
@@ -29,9 +29,17 @@ import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/li
 import { isH3MaxText, videoJobContract } from "./contract";
 import { reviewSigner, tokenFormat } from "./review-signature";
 
-/** The provider request of one claimed video job. Only ToAPIs has a correlation ID. */
+/**
+ * The provider request of one claimed video job. Only ToAPIs has a correlation ID, and an
+ * uncorrelated row (G11a decision 2) sends none and names the submit objects it accepts.
+ */
 export type VideoTarget =
-	| { provider: "toapis"; body: ToapisVideoBody; business: string }
+	| {
+			provider: "toapis";
+			body: ToapisVideoBody;
+			business: string | null;
+			objects?: readonly SubmitObject[];
+	  }
 	| { provider: "poyo"; body: PoyoVideoBody };
 
 function target(input: VideoRequest, business: string | null): VideoTarget | null {
