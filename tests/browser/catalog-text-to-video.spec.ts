@@ -83,7 +83,9 @@ async function queueSaveAndReopen(
 	await expect(review.getByText(/Estimated [\d.,]+ Poyo\.ai credits/).first()).toBeVisible();
 	await expect(review.getByText(/^Total unknown\./)).toHaveCount(0);
 	if (acknowledge)
-		await review.getByRole("checkbox", { name: /has no enable_safety_checker field/ }).check();
+		await review
+			.getByRole("checkbox", { name: /(?:has|have) no enable_safety_checker field/ })
+			.check();
 	await review
 		.getByRole("checkbox", { name: "I accept the estimate and Gallery Save limitations." })
 		.check();
@@ -286,11 +288,14 @@ test("LTX 2.5 Fast queues 1080p 16:9 at 25 fps for 10 s after the acknowledgemen
 		await page.getByRole("checkbox", { name: "Generate audio" }).uncheck();
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
+		// Since 31c3c39 Poyo.ai's API schema closes the input too, so the acknowledgement names both
+		// schemas and the catalog-only note is gone.
 		await expect(
 			review.getByText(
-				"Siluet read this from Poyo.ai's catalog. This model's API page was not reviewed.",
+				/Poyo\.ai's catalog and API schemas for this model have no enable_safety_checker field/,
 			),
 		).toBeVisible();
+		await expect(review.getByText("This model's API page was not reviewed.")).toHaveCount(0);
 		server = await queueSaveAndReopen(page, { server, directory, env, bytes }, true);
 		expect(sent).toEqual([
 			{
