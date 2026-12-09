@@ -62,8 +62,9 @@ export function createActivity(
 									? "saving"
 									: "tracking",
 					};
-				// Only the file in flight reads the map, and only its own entry.
-				const file = row.phase === "uploading" ? progress.read(row.id) : undefined;
+				// The map may still hold the previous file until the next one's transfer reports.
+				const entry = row.phase === "uploading" ? progress.read(row.id) : undefined;
+				const file = entry?.position === row.current ? entry : undefined;
 				return {
 					...base,
 					phase: upload,

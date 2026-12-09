@@ -40,6 +40,8 @@ type SlotCount = {
 	files: number;
 	/** File slots not yet uploaded. */
 	unsent: number;
+	/** The slot in flight, if any. */
+	current: number | null;
 };
 type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: number };
 
@@ -68,7 +70,8 @@ export function activityRows({ use }: Installation, now: number, windowMs: numbe
 		const files = items.filter((item) => item.phase).map((item) => sql`${item.id}`);
 		const slots = files.length
 			? await db.all<SlotCount>(sql`SELECT job_id, COUNT(*) AS files,
-					TOTAL(outcome IN ('unsent','uploading')) AS unsent
+					TOTAL(outcome IN ('unsent','uploading')) AS unsent,
+					MAX(CASE WHEN outcome='uploading' THEN position END) AS current
 				FROM file_slot WHERE job_id IN (${sql.join(files, sql`,`)}) GROUP BY job_id`)
 			: [];
 		const recent = await db.all<RecentRow>(sql`SELECT image_job.id,
@@ -84,6 +87,7 @@ export function activityRows({ use }: Installation, now: number, windowMs: numbe
 				...item,
 				files: counts.get(item.id)?.files ?? 0,
 				unsent: counts.get(item.id)?.unsent ?? 0,
+				current: counts.get(item.id)?.current ?? null,
 			})),
 			total,
 			recent,

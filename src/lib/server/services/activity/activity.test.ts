@@ -104,6 +104,11 @@ test("active work comes from the jobs and the progress map, with only the listed
 		},
 		{ id: "saving", state: "completed", saveAttempt: true, created: now - 3000 },
 	]);
+	// The first file is stored; the second is in flight.
+	await db.use((c) =>
+		c.run(sql`UPDATE file_slot SET outcome=CASE position WHEN 1 THEN 'stored' ELSE 'uploading' END
+			WHERE job_id='uploading'`),
+	);
 	const progress = createUploadProgress();
 	const sink = progress.start("uploading", { position: 3, total: 400 });
 	sink.onSent(120);
@@ -379,4 +384,28 @@ test("an upload's phase starts at its first file and submission at its last rece
 	expect(await since()).toMatchObject({ phase: "uploading", since: now - 7000 });
 	expect(await files.stored("job", 2, now - 4000)).toBe(true);
 	expect(await since()).toMatchObject({ phase: "submitting", since: now - 4000 });
+});
+
+test("the next file never shows the previous file's progress", async () => {
+	const db = await installation();
+	await seed(db, [{ id: "job", state: "submitting", phase: "claimed", slots: [1, 2] }]);
+	const files = fileAttemptStore(db, "runtime");
+	const progress = createUploadProgress();
+	const activity = createActivity(db, progress, () => now);
+	const start = (position: number) =>
+		db.use((c) => c.transaction((tx) => startFileUpload(tx, "job", "runtime", position, now)));
+	expect(await start(1)).toBe(true);
+	const first = progress.start("job", { position: 1, total: 10 });
+	first.onSent(10);
+	first.onProduced();
+	expect(await files.stored("job", 1, now)).toBe(true);
+	// The second file's marker commits before its transfer reports.
+	expect(await start(2)).toBe(true);
+	expect((await activity.read()).items).toMatchObject([
+		{ phase: "uploading", position: null, sent: null, confirming: null },
+	]);
+	progress.start("job", { position: 2, total: 20 }).onSent(5);
+	expect((await activity.read()).items).toMatchObject([
+		{ phase: "uploading", position: 2, sent: 5, total: 20, confirming: false },
+	]);
 });
