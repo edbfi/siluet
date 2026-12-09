@@ -1,0 +1,53 @@
+{
+	"model": "MiniMax-Hailuo-02",
+	"date": "2026-12-09",
+	"estimate": {
+		"credits": "11.6",
+		"basis": "11.6 credits / req at 512p × 6 s, model guide read 2026-12-09"
+	},
+	"page": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo/generation.md",
+		"sha256": "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733"
+	},
+	"statusGuide": {
+		"url": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status.md",
+		"sha256": "36c9dc0fade4716f7bf4232530ff1fdecf76070c18b593c2650657e72da98f63"
+	},
+	"redaction": "No task ID was acknowledged; nothing needed redaction.",
+	"redactedFrom": {
+		"sha256": "1abf9fa7f8808f0e5b205f83738d9e64cf929e98dd477f3b4355f0ba14b1aec5",
+		"note": "the private redacted record, kept outside Git with the raw record and the clip"
+	},
+	"request": {
+		"at": "2026-12-09T23:01:25.013Z",
+		"url": "https://toapis.com/v1/videos/generations",
+		"body": {
+			"model": "MiniMax-Hailuo-02",
+			"prompt": "A paper boat drifts across a still pond at dawn.",
+			"duration": 6,
+			"resolution": "512P",
+			"metadata": {
+				"prompt_optimizer": true,
+				"fast_pretreatment": false,
+				"aigc_watermark": false
+			}
+		}
+	},
+	"acknowledgement": {
+		"at": "2026-12-09T23:01:25.820Z",
+		"status": 400,
+		"body": {
+			"code": "2013",
+			"message": "Invalid input. Check the request parameters and try again.",
+			"data": null
+		}
+	},
+	"notes": [
+		{
+			"at": "2026-12-09",
+			"note": "The submission was refused with HTTP 400 and code 2013 (Invalid input) and returned no task ID, so no status read is possible and the check settles nothing. The body is the cheapest cell the page lists for text-to-video (512P, 6 s; Resolution and Duration Combinations table). Whether ToAPIs charged for it is unknown: the usage-records endpoint needs a system access token, so the 11.6-credit estimate stays counted. Not resubmitted; any further attempt needs the owner's express approval."
+		}
+	],
+	"reads": [],
+	"outcome": "other"
+}
