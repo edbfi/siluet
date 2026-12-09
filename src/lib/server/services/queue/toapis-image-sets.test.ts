@@ -656,6 +656,18 @@ describe("H3 Image places images by image_index and records failed_images", () =
 		sentOnce();
 	});
 
+	test("a completed set with neither an image nor a failure is held, with no Retry download", async () => {
+		status = () => statusOf({ type: "image", data: [] });
+		const { id } = await queue();
+		await refresh(id);
+		expect(await dbJob(id)).toMatchObject({ state: "completed", save_hold: "unsupported" });
+		expect(await studio().jobs.list()).toMatchObject([{ id, retryable: false }]);
+		time += 20_000;
+		expect(await studio().saves.retry(id)).toBe(false);
+		expect(transfers).toEqual([]);
+		sentOnce();
+	});
+
 	test("a duplicated image_index holds the whole result, and Jobs says why", async () => {
 		// The adapter test covers every other structural refusal of an indexed set.
 		status = () => statusOf({ type: "image", data: [toapisSetItem(0, 1), toapisSetItem(1, 1)] });

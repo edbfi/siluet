@@ -118,8 +118,9 @@ function imageIndex(entry: unknown, count: number) {
  * A completed set's entries (multi-output image sets spec, "Delivered set"): k ≤ N image entries
  * in `result.data[]`, and on an indexed set each at `image_index` + 1 beside the failures
  * `result.failed_images` places (`minimax-h3-image/generation.md:165–166`). A structural problem
- * holds the whole result: more than N entries, a non-image result or entry, or an index that is
- * missing, duplicated or outside 0…N−1. Later positions with neither were not delivered.
+ * holds the whole result: neither an entry nor a failure, more than N entries, a non-image result or
+ * entry, or an index that is missing, duplicated or outside 0…N−1. Later positions with neither
+ * were not delivered.
  */
 function orderedSet(result: unknown, { count, indexed }: ToapisSetResult) {
 	const unsupported = { unsupportedImageSet: true } as const;
@@ -129,7 +130,8 @@ function orderedSet(result: unknown, { count, indexed }: ToapisSetResult) {
 	const { data } = result;
 	const failed = indexed ? (result.failed_images ?? []) : [];
 	if (!Array.isArray(data) || !Array.isArray(failed)) return unsupported;
-	if (data.length === 0 && failed.length === 0) return {};
+	// Neither an image nor an H3 failure is a structural problem too: nothing to save, by position.
+	if (data.length === 0 && failed.length === 0) return unsupported;
 	if (data.length + failed.length > count || !data.every(isRecord)) return unsupported;
 	if (!indexed)
 		return { resultSet: data.map((entry): SetEntry => ({ url: imageResultUrl(entry.url) })) };

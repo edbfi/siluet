@@ -348,13 +348,17 @@ describe("an ordered set's result (multi-output image sets spec, T2)", () => {
 			expect(await read(result, official)).toMatchObject({ unsupportedImageSet: true });
 	});
 
-	test("an empty result has nothing to save, and a failed task stays failed", async () => {
-		expect(await read({ data: [] }, official)).toMatchObject({
-			state: "completed",
-			resultUrl: null,
-		});
-		expect(await read({ data: [] }, official)).not.toHaveProperty("resultSet");
-		expect(await read({ data: [] }, h3)).not.toHaveProperty("resultSet");
+	test("a completed set with neither an image nor an H3 failure is held, and a failed task stays failed", async () => {
+		for (const set of [official, h3])
+			for (const result of [{ data: [] }, { type: "image", data: [], failed_images: [] }]) {
+				const empty = await read(result, set);
+				expect(empty).toMatchObject({
+					state: "completed",
+					unsupportedImageSet: true,
+					resultUrl: null,
+				});
+				expect(empty).not.toHaveProperty("resultSet");
+			}
 		expect(await read(undefined, h3, "failed")).toMatchObject({ state: "failed" });
 		expect(await read(undefined, h3, "failed")).not.toHaveProperty("resultSet");
 		// The single-image `failed_images` fallback never applies to a set: only H3 documents the
