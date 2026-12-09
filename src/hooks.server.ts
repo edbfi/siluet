@@ -1,5 +1,6 @@
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { admit as admitOwner } from "#lib/server/http/admission.ts";
+import { cacheControl } from "#lib/server/http/cache-control.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
 import { ordinaryRequest } from "#lib/server/services/owner/request-limit.ts";
@@ -39,12 +40,7 @@ export const handle: Handle = async (input) => {
 const admit: Handle = async ({ event, resolve }) => {
 	const { request, route } = event;
 	studio.watchServer(event.platform?.server);
-	const headers: Record<string, string> = {
-		"cache-control":
-			route.id?.startsWith("/gallery/[jobId]/media") || route.id === "/image/files/[draft]/[handle]"
-				? "private, no-store"
-				: "no-store",
-	};
+	const headers: Record<string, string> = { "cache-control": cacheControl(route.id) };
 	const deny = (status: number) =>
 		new Response(`Open the studio at ${studio.origin.origin}/.`, { status, headers });
 	const read = request.method === "GET" || request.method === "HEAD";

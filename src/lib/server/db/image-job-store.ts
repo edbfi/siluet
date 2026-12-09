@@ -38,7 +38,8 @@ export type SaveHold = "removed" | "unsupported" | "webm" | "failed";
 export function isReadPaused(note: StatusNote | null) {
 	return note !== null && note !== "temporary" && note !== "result-unavailable";
 }
-const unpausedSql = sql`(image_job.pause_reason IS NULL OR image_job.pause_reason IN ('temporary','result-unavailable'))`;
+/** No note stops status reads, as `isReadPaused` is false. */
+export const unpausedSql = sql`(image_job.pause_reason IS NULL OR image_job.pause_reason IN ('temporary','result-unavailable'))`;
 
 export type ImageJob = {
 	/** A local-file edit's upload and edit boundary (null for every other job). */
@@ -165,7 +166,8 @@ export function cycleSpan(
 	};
 }
 
-const videoJobSql = sql`(image_job.video_terms IS NOT NULL OR image_job.business_id IS NOT NULL)`;
+/** A Video Queue job, in SQL over `image_job`, as `isVideoJob`. */
+export const videoJobSql = sql`(image_job.video_terms IS NOT NULL OR image_job.business_id IS NOT NULL)`;
 /** The SQL twin of jobPollDeadline over image_job. */
 export const pollDeadlineSql = sql`COALESCE(image_job.video_poll_deadline,
 	CASE WHEN ${videoJobSql} AND image_job.task_id IS NOT NULL AND image_job.submission_recorded_at IS NOT NULL
