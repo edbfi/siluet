@@ -464,9 +464,10 @@ function percentDecoded(source: Projection): Projection {
  * stage holding a tab, newline or other line control also counts without it, and each
  * decoding pass starts from both, so neither a raw nor a decoded control character splits
  * a match or a percent escape, while words it separates still read as words. That is at
- * most 2, 4 and 8 projections per stage.
+ * most 2, 4 and 8 projections per stage. Null when a third pass would still decode
+ * something new, so a value encoded past the budget is withheld rather than kept.
  */
-function projections(text: string): Projection[] {
+function projections(text: string): Projection[] | null {
 	// One entry per UTF-16 code unit, as every offset here counts them.
 	const identity: Projection = {
 		text,
@@ -474,22 +475,25 @@ function projections(text: string): Projection[] {
 		to: Array.from({ length: text.length }, (_, i) => i + 1),
 	};
 	const all: Projection[] = [];
-	const add = (stage: Projection[]) => {
-		const added: Projection[] = [];
+	const fresh = (stage: Projection[]) => {
+		const found: Projection[] = [];
 		for (const projection of stage)
 			for (const variant of [
 				without(projection, strippable),
 				...(lineControl.test(projection.text) ? [without(projection, control)] : []),
 			])
-				if (!all.some((other) => other.text === variant.text)) {
-					all.push(variant);
-					added.push(variant);
-				}
+				if (![...all, ...found].some((other) => other.text === variant.text)) found.push(variant);
+		return found;
+	};
+	const add = (stage: Projection[]) => {
+		const added = fresh(stage);
+		all.push(...added);
 		return added;
 	};
+	const pending = (stage: Projection[]) => stage.some(({ text }) => text.includes("%"));
 	let stage = add([identity]);
-	for (let pass = 0; pass < 2 && stage.some(({ text }) => text.includes("%")); pass++)
-		stage = add(stage.map(percentDecoded));
+	for (let pass = 0; pass < 2 && pending(stage); pass++) stage = add(stage.map(percentDecoded));
+	if (pending(stage) && fresh(stage.map(percentDecoded)).length > 0) return null;
 	return all;
 }
 
@@ -525,8 +529,10 @@ export function redactText(
 ): TextResult {
 	// Every pass runs on the text with control characters stripped, and again on it
 	// percent-decoded twice, each mapped back to the original.
+	const projected = projections(text);
+	if (!projected) return { withheld: true };
 	const spans: Span[] = [];
-	for (const projection of projections(text)) {
+	for (const projection of projected) {
 		const back = (start: number, end: number, label: string) => ({
 			start: projection.from[start],
 			end: projection.to[end - 1],

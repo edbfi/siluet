@@ -558,6 +558,28 @@ describe("sentinels on the raw database bytes", () => {
 		for (const marker of markers) expect(lines.join("\n")).not.toContain(marker);
 	});
 
+	test("a key encoded past the decoding budget never reaches diagnostics.db", async () => {
+		const diagnostics = await start();
+		// Letters only, so only the known-value pass can catch it.
+		const credential = "plainlettersecretvalue";
+		const once = encodeURIComponent("plainletter%7%0A3ecretvalue");
+		for (const value of [once, encodeURIComponent(once)])
+			diagnostics.record(
+				failed({
+					sensitive: { credential },
+					http: { method: "POST", endpoint: poyoUpload, status: 400, ms: 1 },
+					response: {
+						body: JSON.stringify({ msg: `failed ${value}`, error: { message: value } }),
+					},
+				}),
+			);
+		for (let i = 0; i < 4; i++) await diagnostics.flush();
+		const flushed = raw();
+		expect(flushed).toContain("upload.failed");
+		for (const marker of ["plainletter", "ecretvalue"]) expect(flushed).not.toContain(marker);
+		await diagnostics.close();
+	});
+
 	test("no marker after an astral character reaches diagnostics.db or its WAL", async () => {
 		const diagnostics = await start();
 		const sensitive = {

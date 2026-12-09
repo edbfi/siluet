@@ -680,6 +680,30 @@ describe("control characters and percent-encoding", () => {
 		expect(message("key plainletter%7%0A3ecretvalue", { credential })).toBe("key [key hidden]");
 	});
 
+	test("an escape still decodable after the last pass withholds the field", () => {
+		const credential = "plainlettersecretvalue";
+		const once = encodeURIComponent("plainletter%7%0A3ecretvalue");
+		for (const text of [once, encodeURIComponent(once)]) {
+			const stored = event(
+				upload({
+					sensitive: { credential },
+					response: { body: JSON.stringify({ success: false, message: `key ${text}` }) },
+				}),
+			);
+			expect(stored.excerpt?.message).toBeUndefined();
+			expect(stored.detail.providerTextWithheld).toBe(true);
+			expect(JSON.stringify(stored)).not.toMatch(/plainletter|ecretvalue/u);
+		}
+	});
+
+	test("a percent sign that is no escape, or escapes decoded within budget, keep the field", () => {
+		expect(message("50% off, 100%% sure, 7%ZZ")).toBe("50% off, 100%% sure, 7%ZZ");
+		// Encoded twice, then fully decoded by the second pass.
+		expect(message("see a%2520b")).toBe("see a%2520b");
+		expect(message("see https%3A%2F%2Fexample.com%2Fa%2520b")).toBe("see [URL hidden]");
+		expect(message("key %FF%FE stays")).toBe("key %FF%FE stays");
+	});
+
 	test("an invalid byte leaves the valid sequences around it decoded", () => {
 		const hex = (value: string) =>
 			[...new TextEncoder().encode(value)]
