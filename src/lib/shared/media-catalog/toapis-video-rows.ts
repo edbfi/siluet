@@ -116,9 +116,67 @@ const ext = (model: string, maxSeconds: number, ratios: readonly string[], prese
 		combinations: [],
 	}) as const satisfies VideoComposerRow;
 
+/** Wan 3.0's explicit ratios (67–75) and tiers (83); `adaptive`, the page default (65), is held. */
+const wanRatios = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] as const;
+const wanTiers = ["480p", "720p", "1080p"] as const;
+const overCaps = (ratio: string, frame: string) => ({
+	cell: { resolution: "1080p", ratio },
+	state: "pending" as const,
+	reason: `1080p × ${ratio}: ${frame} by label, over Gallery's video frame limits`,
+	envelope: true as const,
+});
+// Each ID's paid check recorded an 854 × 480 frame at 480p 16:9, above the 853 × 480 label
+// reading, so 1080p may round past 1,920 × 1,080 (Wan 3.0 amendment, *Frame*).
+const frameReview = (ratio: string) => ({
+	cell: { resolution: "1080p", ratio },
+	state: "pending" as const,
+	reason: `1080p × ${ratio}: the recorded 480p frame is 854 × 480, so this frame may exceed 1,920 × 1,080`,
+	envelope: true as const,
+});
+const wanHeld = [overCaps("21:9", "2,520 × 1,080"), frameReview("16:9"), frameReview("9:16")];
+const wanCells = {
+	fields: ["resolution", "ratio"],
+	offered: wanTiers.flatMap((resolution) =>
+		wanRatios
+			.filter(
+				(ratio) =>
+					!wanHeld.some(({ cell }) => cell.resolution === resolution && cell.ratio === ratio),
+			)
+			.map((ratio) => ({ resolution, ratio })),
+	),
+	held: wanHeld,
+};
+
+/**
+ * Wan 3.0 text-to-video on the `ratio` wire (G11a Wan 3.0 amendment). Both IDs share one schema
+ * (11, 49) and, from their own paid checks, the same held 1080p cells, so each starts on 1080p
+ * 4:3, its largest admitted cell closest to 16:9 (G16). The page defaults are 5 s (59), audio on,
+ * watermark off and prompt rewriting on (87, 93, 99), each always sent. The seed is a JSON safe
+ * integer: the page states no bounds (105–107, question 11).
+ */
+const wan = (model: string) =>
+	({
+		key: textKey(model),
+		prompt: envelopePrompt,
+		fields: [
+			{ wire: "duration", kind: "integer", min: 2, max: 30, preselect: 5 },
+			{ wire: "resolution", kind: "enum", values: wanTiers, preselect: "1080p" },
+			{ wire: "ratio", kind: "enum", values: wanRatios, preselect: "4:3" },
+			{ wire: "audio", kind: "boolean", preselect: true },
+			{ wire: "watermark", kind: "boolean", preselect: false },
+			{ wire: "prompt_extend", kind: "boolean", preselect: true },
+			// Any JSON safe integer: validation refuses anything else, and the page states no bounds.
+			{ wire: "seed", kind: "integer", optional: true },
+		],
+		combinations: [],
+		cells: wanCells,
+	}) as const satisfies VideoComposerRow;
+
 export const flashTextKey = flash.key;
 export const extTextKey = textKey("seedance-2-ext");
 export const ext25TextKey = textKey("seedance-2.5-ext");
+export const wanTextKey = textKey("wan3.0-video");
+export const wanPrimeTextKey = textKey("wan3.0-video-prime");
 
 export const toapisVideoRows = [
 	{
@@ -136,4 +194,6 @@ export const toapisVideoRows = [
 	ext(extTextKey.model, 15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
 	// Five ratios (50), 4–30 s from 4 s (38–40); the 15 s refusal applies only with media (44).
 	ext(ext25TextKey.model, 30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+	wan(wanTextKey.model),
+	wan(wanPrimeTextKey.model),
 ] as const satisfies readonly VideoComposerRow[];

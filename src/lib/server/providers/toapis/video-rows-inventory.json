@@ -337,16 +337,14 @@
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
 			"accessed": "2026-12-08",
 			"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
-			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		},
 		{
 			"model": "wan3.0-video-prime",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
 			"accessed": "2026-12-08",
 			"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
-			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"disposition": "covered"
 		}
 	]
 }

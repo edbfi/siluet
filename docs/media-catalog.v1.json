@@ -39,6 +39,12 @@
 			"queue": "one signed text-to-video generation under its business ID, with disable_nsfw false, unknown-total consent and zero retries",
 			"optionCoverage": "partial"
 		},
+		"toapis-wan-text": {
+			"addedSinceBaseline": true,
+			"review": "the ratio wire's duration, tier and ratio with audio, watermark, prompt rewriting and optional seed, the no-lookup warning, the unstated-count and container disclosures, ToAPIs' eligibility note, unknown total and Gallery limits",
+			"queue": "one signed text-to-video generation without a business ID, read only by its acknowledged task ID under the submitting key, with disable_nsfw false, unknown-total consent and zero retries",
+			"optionCoverage": "partial"
+		},
 		"toapis-mini-image-audio-reference": {
 			"addedSinceBaseline": true,
 			"review": "one public HTTPS reference image and one public HTTP or HTTPS audio reference at 720p and 16:9, their unchecked limits, transfer acknowledgement, no-video-input token rate and Gallery limits",
@@ -4030,7 +4036,30 @@
 					"variant": "Flash routes image_urls to i2v-flash, metadata.reference_urls to r2v-flash; silent/audio may bill differently. Text-only route undocumented."
 				},
 				{
-					"ids": ["wan3.0-video", "wan3.0-video-prime"],
+					"ids": ["wan3.0-video"],
+					"media": "video",
+					"route": "POST /v1/videos/generations",
+					"operations": [
+						"text-to-video",
+						"first-frame-to-video",
+						"first-and-last-frame-to-video",
+						"multimodal-reference-to-video",
+						"file-reference-to-video",
+						"webpage-reference-to-video",
+						"video-edit",
+						"video-extension"
+					],
+					"support": { "text-to-video": "toapis-wan-text" },
+					"contract": "documented",
+					"sources": ["wan3.0"],
+					"d4": "declared",
+					"variant": "Standard and Prime share the All-in-One interface. File vs webpage exclusive and neither can combine with frames. Frame and reference media mutually exclusive. Source-video edit uses intent and adaptive ratio/duration=-1; extension uses intent and total duration <=30 or -1.",
+					"gaps": [
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 163–172 at 2d06c45, read 2026-12-08). The page documents no fallback. This is an eligibility condition, not field rejection."
+					]
+				},
+				{
+					"ids": ["wan3.0-video-prime"],
 					"media": "video",
 					"route": "POST /v1/videos/generations",
 					"operations": [
@@ -4048,7 +4077,7 @@
 					"d4": "declared",
 					"variant": "Standard and Prime share the All-in-One interface. File vs webpage exclusive and neither can combine with frames. Frame and reference media mutually exclusive. Source-video edit uses intent and adaptive ratio/duration=-1; extension uses intent and total duration <=30 or -1.",
 					"gaps": [
-						"Explicit JSON false enables fallback only when eligible. Mainland China users and China sales regions always keep fallback disabled. This is an eligibility condition, not field rejection."
+						"disable_nsfw false takes effect only for eligible accounts and regions, and NSFW generation stays disabled in restricted regions and account types (lines 163–172 at 2d06c45, read 2026-12-08). The page documents no fallback. This is an eligibility condition, not field rejection."
 					]
 				}
 			]

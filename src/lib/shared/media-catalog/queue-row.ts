@@ -222,7 +222,7 @@ export type QueuePrice = {
  */
 export type RecordedVideoField = {
 	readonly wire: string;
-	readonly type: "string" | "integer" | "string[]" | "object[]" | "array";
+	readonly type: "string" | "integer" | "boolean" | "string[]" | "object[]" | "array" | "object";
 	readonly default?: Json;
 	/** The documented values, as an enum. */
 	readonly values?: readonly Json[];
@@ -295,6 +295,23 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	 * or dropped note leaves the row Review-only.
 	 */
 	readonly countNote?: { readonly page: string; readonly statusGuide: string } | null;
+	/**
+	 * A ToAPIs video page silent on its container: the record, page and status guide digests its
+	 * reviewed container note binds (decision rule 3), or null where the note was dropped. A stale or
+	 * dropped note leaves the row Review-only.
+	 */
+	readonly containerNote?: {
+		readonly record: string;
+		readonly page: string;
+		readonly statusGuide: string;
+	} | null;
+	/**
+	 * A ToAPIs video page without business-ID lookup (G11a decision 2): one POST, reads only by the
+	 * acknowledged task ID, and a lost acknowledgement stays uncertain.
+	 */
+	readonly recovery?: "uncorrelated";
+	/** The submit `object` values the acknowledgement may carry, where not only `generation.task`. */
+	readonly submitObjects?: readonly ("generation.task" | "video")[];
 	readonly fields: readonly QueueField[];
 	/** Values Siluet sends unchanged, such as a boolean narrowed to one documented value. */
 	readonly fixed?: Readonly<Record<string, Json>>;

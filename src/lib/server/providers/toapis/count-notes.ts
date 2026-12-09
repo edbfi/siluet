@@ -35,6 +35,13 @@ export const countNotes: readonly CountNote[] = [
 		page: "308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
 		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
 	},
+	// One page for both Wan 3.0 IDs (11, 49), read again for the Wan 3.0 amendment.
+	...["wan3.0-video", "wan3.0-video-prime"].map((model) => ({
+		model,
+		reviewed: "2026-12-08",
+		page: "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+		statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+	})),
 ];
 
 export const countNoteBlocker =

@@ -159,10 +159,27 @@ function miniTextScalarWording(row: VideoQueueRow, input?: Readonly<Record<strin
 export const unstatedCountDisclosure =
 	"ToAPIs does not state how many clips this model returns. If it returns more than one, Siluet saves none. ToAPIs still charges for the request, and the clips stay with ToAPIs.";
 
+/** What Review shows and binds on a row without request lookup (G11a decision 2). */
+export const uncorrelatedDisclosure =
+	"ToAPIs offers no lookup for this request if its reply is lost. Then ToAPIs may still charge for the clip, Siluet cannot find it, and Siluet never sends the request again.";
+
+/**
+ * What Review shows and binds on a row whose container a paid check settled (G11a Wan 3.0
+ * amendment): the page does not state it, and Jobs holds any other format before download.
+ */
+export const checkedContainerDisclosure =
+	"ToAPIs does not state this model's file format; Siluet's paid check on 2026-12-08 returned MP4. If ToAPIs reports another format, Siluet downloads and saves nothing, and ToAPIs may still charge for a result Gallery cannot save.";
+
 const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
-/** The G11a admission review's text rows: each page, and the representative its path follows. */
+/**
+ * The admitted ToAPIs text rows: each page, and the representative its path follows. A
+ * representative names what it is verified for.
+ */
 const admittedText: Readonly<
-	Record<string, { page: string; title: string; representative: string | null }>
+	Record<
+		string,
+		{ page: string; title: string; representative: string | null; verifiedFor?: string }
+	>
 > = {
 	"seedance-2-5-flash": {
 		page: `${toapisVideoPage}/seedance-2-5-flash/generation`,
@@ -179,6 +196,19 @@ const admittedText: Readonly<
 		page: `${toapisVideoPage}/seedance-2-5-ext/generation`,
 		title: "seedance-2.5-ext API reference",
 		representative: "seedance-2-ext",
+	},
+	// The `ratio` wire and uncorrelated recovery's verified representative (G11a Wan 3.0 amendment).
+	"wan3.0-video": {
+		page: `${toapisVideoPage}/wan3.0/generation`,
+		title: "Wan 3.0 API reference",
+		representative: null,
+		verifiedFor:
+			"text-to-video with a ratio, prompt rewriting and no request lookup, reading the clip by its task ID",
+	},
+	"wan3.0-video-prime": {
+		page: `${toapisVideoPage}/wan3.0/generation`,
+		title: "Wan 3.0 API reference",
+		representative: "wan3.0-video",
 	},
 };
 
@@ -203,7 +233,7 @@ function scalarWording(row: VideoQueueRow, input?: Readonly<Record<string, unkno
 	return scalar;
 }
 
-/** Review on the G11a admission review's three text rows, or none on another row. */
+/** Review on the admitted ToAPIs text rows (G11a), or none on another row. */
 function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string, unknown>>) {
 	const admitted = admittedText[row.key.model];
 	if (!admitted || row.key.operation !== "text-to-video" || !row.page) return {};
@@ -213,9 +243,16 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 	return {
 		samePath: admitted.representative
 			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} This model was not tested individually.`
-			: `${row.key.model} is the verified ToAPIs representative for text-to-video with seconds, a ratio in size and a fixed 720p. ${read}`,
+			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
-		...(row.countNote !== undefined && { output: unstatedCountDisclosure }),
+		...(row.countNote !== undefined && {
+			output: [
+				unstatedCountDisclosure,
+				...(row.containerNote !== undefined ? [checkedContainerDisclosure] : []),
+			].join(" "),
+		}),
+		// Wan's page documents no fallback; its Review states the missing lookup instead.
+		...(row.recovery === "uncorrelated" && { routing: uncorrelatedDisclosure }),
 		...(scalarOptions.length && { scalarOptions }),
 		evidence: { url: admitted.page, date: row.page.accessed, title: admitted.title },
 	};

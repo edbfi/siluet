@@ -1,3 +1,4 @@
+import { containerNoteProblem } from "../../src/lib/server/providers/toapis/container-notes";
 import { countNoteProblem } from "../../src/lib/server/providers/toapis/count-notes";
 import { toapisVideoQueueRowFor } from "../../src/lib/server/providers/toapis/video-rows";
 import inventory from "../../src/lib/server/providers/toapis/video-rows-inventory.json";
@@ -17,12 +18,23 @@ const rows = toapisVideoRows.flatMap(({ key }) => {
 });
 
 /**
- * The Queue rows' composer choices. A row whose one-output count note is missing or stale is
- * Review-only, so it has no covered path (G11a decision 1).
+ * Why a row is Review-only for a reviewed note: its one-output count note (G11a decision 1) or its
+ * paid-check container note (rule 3) is missing or stale. Null when neither holds it.
+ */
+const noteProblem = (row: (typeof rows)[number], statusGuide: string = videoStatusGuide.sha256) =>
+	countNoteProblem(row, statusGuide) ?? containerNoteProblem(row, statusGuide);
+
+/**
+ * The Queue rows' composer choices, with the frame cells a row offers and holds. A row held by a
+ * note is Review-only, so it has no covered path.
  */
 export const toapisVideoOptions: readonly VerifiedOptions[] = rows
-	.filter((row) => countNoteProblem(row) === null)
-	.map((row) => ({ key: row.key, offered: offeredToapisVideo(row) }));
+	.filter((row) => noteProblem(row) === null)
+	.map((row) => ({
+		key: row.key,
+		offered: offeredToapisVideo(row),
+		...(row.key.operation === "text-to-video" && row.cells && { cells: row.cells }),
+	}));
 
 /**
  * Standard Seedance 2 Mini's documented options and held values, beside the exact Queue rows.
@@ -187,7 +199,68 @@ const admittedOptions: Readonly<Record<string, readonly DerivedOption[]>> = {
 	"seedance-2-ext": extOptions(15, ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"], 5),
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
 	"seedance-2.5-ext": extOptions(30, ["16:9", "9:16", "4:3", "3:4", "1:1"], 4),
+	// https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation
+	"wan3.0-video": wanOptions(),
+	"wan3.0-video-prime": wanOptions(),
 };
+
+/**
+ * Wan 3.0's documented text options on the `ratio` wire (G11a Wan 3.0 amendment). `adaptive`, the
+ * page's default ratio (65), is a documented cell the composer leaves out; smart duration `-1` (61)
+ * has no output bound; `metadata.negative_prompt` (149) is free text the family has not qualified.
+ * The `seconds`, `aspect_ratio` and `generate_audio` aliases are the same options.
+ */
+function wanOptions(): DerivedOption[] {
+	const boolean = (field: string, value: boolean): DerivedOption => ({
+		field,
+		kind: "boolean",
+		domain: { values: [false, true] },
+		default: resolved(value),
+	});
+	return [
+		envelopePrompt,
+		{
+			field: "duration",
+			kind: "integer",
+			domain: { values: integers(2, 30) },
+			default: resolved(5),
+			unlisted: {
+				values: "-1",
+				state: "unknown",
+				reason: "-1 is smart duration, and no output duration bound is documented",
+				question: 11,
+			},
+		},
+		{
+			field: "resolution",
+			kind: "enum",
+			domain: { values: ["480p", "720p", "1080p"] },
+			default: resolved("1080p"),
+		},
+		{
+			field: "ratio",
+			kind: "enum",
+			domain: { values: ["adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"] },
+			default: resolved("adaptive"),
+		},
+		boolean("audio", true),
+		boolean("watermark", false),
+		boolean("prompt_extend", true),
+		{
+			field: "seed",
+			kind: "integer",
+			domain: {},
+			default: unresolved("optional; omitted when unset"),
+		},
+		{
+			field: "metadata.negative_prompt",
+			kind: "free-text",
+			domain: {},
+			default: unresolved("optional negative prompt may be omitted"),
+			gap: { state: "unknown", reason: "free text: question 6", question: 6 },
+		},
+	];
+}
 
 /** The Ext wire's documented text options: seconds, a ratio in `size` and the fixed 720p. */
 function extOptions(max: number, ratios: string[], seconds: number): DerivedOption[] {
@@ -204,13 +277,13 @@ function extOptions(max: number, ratios: string[], seconds: number): DerivedOpti
 	];
 }
 
-/** The ToAPIs video coverage rows. A stale count note leaves its row's key pending (G11a). */
+/** The ToAPIs video coverage rows. A stale note leaves its row's key pending (G11a). */
 export function toapisVideoCoverageRows(
 	statusGuide: string = videoStatusGuide.sha256,
 ): DerivedRow[] {
 	return rows.map((row) => {
 		const admitted = admittedOptions[row.key.model];
-		const stale = countNoteProblem(row, statusGuide);
+		const stale = noteProblem(row, statusGuide);
 		if (admitted)
 			return {
 				...coverageRow(row),

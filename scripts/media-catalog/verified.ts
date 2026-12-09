@@ -168,7 +168,13 @@ export function queueRowOffered(
 export function derivedOffered(rows: readonly DerivedRow[], key: QueueKey) {
 	if (key.provider === "toapis") {
 		const video = toapisVideoQueueRowFor(key);
-		if (video) return { offered: offeredToapisVideo(video) };
+		// A text row that holds frame cells (Wan 3.0) names them, as a Poyo.ai row does.
+		if (video)
+			return {
+				offered: offeredToapisVideo(video),
+				...(video.key.operation === "text-to-video" &&
+					video.cells?.held.length && { cells: video.cells }),
+			};
 		const row = toapisQueueRows().find(
 			(row) => row.key.model === key.model && row.key.operation === key.operation,
 		);
