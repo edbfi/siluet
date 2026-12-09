@@ -359,7 +359,24 @@ function without(source: Projection, drop: RegExp): Projection {
 	return out;
 }
 
-/** Decode `%XX` runs that form UTF-8; each decoded character maps to its whole run. */
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+
+/** The byte `%XX` at `at` spells, or -1. */
+function byteAt(text: string, at: number) {
+	if (text[at] !== "%") return -1;
+	const hex = text.slice(at + 1, at + 3);
+	return /^[0-9a-f]{2}$/iu.test(hex) ? Number.parseInt(hex, 16) : -1;
+}
+
+/** The length of the UTF-8 sequence a lead byte starts, or 0 for a byte that starts none. */
+const sequenceLength = (lead: number) =>
+	lead < 0x80 ? 1 : lead < 0xc2 ? 0 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : lead < 0xf5 ? 4 : 0;
+
+/**
+ * Decode each `%XX` sequence that forms one UTF-8 character, mapped to its own sequence. A
+ * byte that starts or continues no valid character stays as written, so one invalid byte
+ * never keeps the valid sequences around it encoded.
+ */
 function percentDecoded(source: Projection): Projection {
 	const out: Projection = { text: "", from: [], to: [] };
 	const push = (value: string, from: number, to: number) => {
@@ -369,16 +386,24 @@ function percentDecoded(source: Projection): Projection {
 			out.to.push(to);
 		}
 	};
-	const encoded = /(?:%[0-9a-f]{2})+/iuy;
 	for (let i = 0; i < source.text.length; ) {
-		encoded.lastIndex = i;
-		const run = source.text[i] === "%" ? encoded.exec(source.text)?.[0] : undefined;
-		if (run) {
-			const bytes = Uint8Array.from(run.slice(1).split("%"), (hex) => Number.parseInt(hex, 16));
-			const decoded = new TextDecoder().decode(bytes);
-			if (!decoded.includes("\uFFFD")) {
-				push(decoded, source.from[i], source.to[i + run.length - 1]);
-				i += run.length;
+		const lead = byteAt(source.text, i);
+		const size = lead < 0 ? 0 : sequenceLength(lead);
+		const bytes = size ? [lead] : [];
+		while (bytes.length > 0 && bytes.length < size) {
+			const next = byteAt(source.text, i + 3 * bytes.length);
+			if (next < 0x80 || next > 0xbf) break;
+			bytes.push(next);
+		}
+		if (size && bytes.length === size) {
+			let decoded: string | null = null;
+			try {
+				// Fatal decoding refuses overlong forms and surrogates.
+				decoded = utf8.decode(Uint8Array.from(bytes));
+			} catch {}
+			if (decoded !== null) {
+				push(decoded, source.from[i], source.to[i + 3 * size - 1]);
+				i += 3 * size;
 				continue;
 			}
 		}

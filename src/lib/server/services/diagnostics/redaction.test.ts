@@ -661,4 +661,22 @@ describe("control characters and percent-encoding", () => {
 		// Words a newline separates still read as words.
 		expect(message("ok\nfine")).toBe("ok fine");
 	});
+
+	test("an invalid byte leaves the valid sequences around it decoded", () => {
+		const hex = (value: string) =>
+			[...new TextEncoder().encode(value)]
+				.map((byte) => `%${byte.toString(16).padStart(2, "0")}`)
+				.join("");
+		const credential = "plainlettersecretvalue";
+		expect(message(`key ${hex(credential)}%FF`, { credential })).toBe("key [key hidden]%FF");
+		expect(message(`key %FF${hex(credential)}`, { credential })).toBe("key %FF[key hidden]");
+		expect(message(`key %E2%82 ${hex(credential)}`, { credential })).toBe(
+			"key %E2%82 [key hidden]",
+		);
+		// An overlong form is no character.
+		expect(message(`key %C0%AF${hex(credential)}`, { credential })).toBe("key %C0%AF[key hidden]");
+		expect(message(`name %C3%A9${hex(credential)}`, { credential })).toBe(
+			"name %C3%A9[key hidden]",
+		);
+	});
 });
