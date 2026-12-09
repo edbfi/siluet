@@ -27,6 +27,8 @@ On 2026-11-26 the owner moved v0.1.0 from a scoped preview to the complete featu
 11. Layer decomposition, stored as private files with a database manifest (D3).
 12. Happy Horse, extension (after its spec is re-reviewed) and the remaining documented operations.
 
+Upload activity, diagnostics and multi-output T2 and T3 proceed alongside, from their approved specs.
+
 ## Phase 4 · coverage closure
 
 13. Give every ledger pair its evidence-backed state: verified, contract-covered, provider unsupported, or unknown with its open question.
@@ -35,9 +37,10 @@ On 2026-11-26 the owner moved v0.1.0 from a scoped preview to the complete featu
 
 ## Phase 5 · release
 
-16. Clean up the Impeccable and workflow-skill artifacts and files, with the scope confirmed by the owner.
-17. Run a cross-cutting security review of the release candidate, update the README and draft the notes.
-18. Run every D11 gate on the commit to tag, then hand the tag to the owner.
+16. Run a cross-cutting security review of the release candidate, update the README and draft the notes.
+17. Run every D11 gate on the commit to tag, then hand the tag to the owner.
+
+After the tag, the artifact cleanup follows ([decision](../docs/decisions.md#owner-decisions-2026-12-09), [task](todo.md#after-v010)).
 
 Deferred: the capability map's [not-committed list](../docs/SPEC.md#design-and-operations).
 
