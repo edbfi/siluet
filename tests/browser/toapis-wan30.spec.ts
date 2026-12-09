@@ -21,7 +21,7 @@ const eligibility =
 const lookup = "ToAPIs offers no lookup for this request if its reply is lost.";
 const count = "ToAPIs does not state how many clips this model returns.";
 const container =
-	"ToAPIs does not state this model's file format; Siluet's paid check on 2026-12-08 returned MP4.";
+	"ToAPIs does not state this model's file format. If ToAPIs reports a format other than MP4, Siluet downloads and saves nothing";
 
 /** The recorded responses: the `video` acknowledgement, then the settled completion. */
 function wanProvider(bytes: Buffer, expiresAt: number, submitted: (body: unknown) => void) {

@@ -168,7 +168,7 @@ export const uncorrelatedDisclosure =
  * amendment): the page does not state it, and Jobs holds any other format before download.
  */
 export const checkedContainerDisclosure =
-	"ToAPIs does not state this model's file format; Siluet's paid check on 2026-12-08 returned MP4. If ToAPIs reports another format, Siluet downloads and saves nothing, and ToAPIs may still charge for a result Gallery cannot save.";
+	"ToAPIs does not state this model's file format. If ToAPIs reports a format other than MP4, Siluet downloads and saves nothing, and ToAPIs may still charge for a result Gallery cannot save.";
 
 const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
 /**
@@ -178,7 +178,14 @@ const toapisVideoPage = "https://docs.toapis.com/docs/en/api-reference/videos";
 const admittedText: Readonly<
 	Record<
 		string,
-		{ page: string; title: string; representative: string | null; verifiedFor?: string }
+		{
+			page: string;
+			title: string;
+			representative: string | null;
+			verifiedFor?: string;
+			/** What was tested on this model itself, in place of "not tested individually". */
+			ownCheck?: string;
+		}
 	>
 > = {
 	"seedance-2-5-flash": {
@@ -209,6 +216,8 @@ const admittedText: Readonly<
 		page: `${toapisVideoPage}/wan3.0/generation`,
 		title: "Wan 3.0 API reference",
 		representative: "wan3.0-video",
+		// Its own paid check settled its file format; Siluet's Queue path ran on wan3.0-video.
+		ownCheck: "Siluet tested this model only with one paid check of its file format.",
 	},
 };
 
@@ -242,7 +251,7 @@ function admittedTextWording(row: VideoQueueRow, input?: Readonly<Record<string,
 	const scalarOptions = scalarWording(row, input);
 	return {
 		samePath: admitted.representative
-			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} This model was not tested individually.`
+			? `Same request path as verified ${admitted.representative} on ToAPIs. ${read} ${admitted.ownCheck ?? "This model was not tested individually."}`
 			: `${row.key.model} is the verified ToAPIs representative for ${admitted.verifiedFor ?? "text-to-video with seconds, a ratio in size and a fixed 720p"}. ${read}`,
 		save: [saveDisclosure({ save: row.save ?? null }), limits].filter(Boolean).join(" "),
 		...(row.countNote !== undefined && {

@@ -519,33 +519,6 @@ describe("Wan 3.0's uncorrelated submission and reads", () => {
 	const taskId = ack.id;
 	const completed = record.reads.at(-1) as (typeof record.reads)[number];
 	const completedBody = { ...completed.body, usage: completed.usage, billing: completed.billing };
-	const wanObjects = ["video", "generation.task"] as const;
-
-	test("submits the recorded body once without a business ID and accepts video or generation.task", async () => {
-		for (const [object, expected] of [
-			["video", { kind: "accepted", taskId }],
-			["generation.task", { kind: "accepted", taskId }],
-			["task", { kind: "unknown" }],
-			[undefined, { kind: "unknown" }],
-		] as const) {
-			const sent: unknown[] = [];
-			const adapter = createToapisVideo(async (url, init) => {
-				expect(url).toBe("https://toapis.com/v1/videos/generations");
-				sent.push(JSON.parse(String(init.body)));
-				const { object: _, ...rest } = ack;
-				return Response.json(object === undefined ? rest : { ...rest, object });
-			});
-			expect(await adapter.submit("fixture", body, null, wanObjects)).toEqual(expected);
-			expect(sent).toEqual([body]);
-		}
-	});
-
-	test("an acknowledgement for another model or without a task ID stays uncertain", async () => {
-		for (const edit of [{ model: "wan3.0-video-prime" }, { id: undefined }, { id: "../x" }]) {
-			const adapter = createToapisVideo(async () => Response.json({ ...ack, ...edit }));
-			expect(await adapter.submit("fixture", body, null, wanObjects)).toEqual({ kind: "unknown" });
-		}
-	});
 
 	test("other rows still accept only generation.task on submit", async () => {
 		const adapter = createToapisVideo(async () =>

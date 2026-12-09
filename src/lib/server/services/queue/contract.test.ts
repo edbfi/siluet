@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import {
 	contractFrameAllowance,
-	contractRecovery,
 	contractFrames,
 	contractMediaCounts,
 	contractReader,
+	contractRecovery,
 	contractReferences,
 	contractSetSave,
 	contractShared,
