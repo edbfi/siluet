@@ -75,11 +75,12 @@ async function studio() {
 	};
 }
 
-test("a poll answers private, no-store with only the activity fields", async () => {
+test("a poll answers only the activity fields, and leaves caching to the hook", async () => {
 	const s = await studio();
 	const response = await s.poll(s.bearer());
 	expect(response.status).toBe(200);
-	expect(response.headers.get("cache-control")).toBe("private, no-store");
+	// The hook's `private, no-store` is the one source (cache-control.test.ts, security-headers.spec.ts).
+	expect(response.headers.get("cache-control")).toBeNull();
 	expect(await response.json()).toEqual({ items: [], overflow: 0, recent: [] });
 });
 
