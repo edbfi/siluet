@@ -24,15 +24,15 @@ const match = (model: string, operation: VideoQueueOperation, width: number, hei
 
 test("the closest offered ratio at the row's resolution", () => {
 	const cases: [string, VideoQueueOperation, number, number, string][] = [
-		["seedance-1.5-pro", ff, 3000, 2000, "4:3"],
+		["seedance-2-mini", ff, 3000, 2000, "4:3"],
 		["gemini-omni-1.1-flash", ff, 3000, 2000, "16:9"],
-		["seedance-1.5-pro", ff, 2000, 3000, "3:4"],
+		["seedance-2-mini", ff, 2000, 3000, "3:4"],
 		["gemini-omni-1.2-flash", flf, 2000, 3000, "9:16"],
-		["seedance-1.5-pro", ff, 2048, 2048, "1:1"],
+		["seedance-2-mini", ff, 2048, 2048, "1:1"],
 		["gemini-omni-1.1-flash", ff, 2048, 2048, "16:9"],
 		["veo3.1-fast", flf, 2048, 2048, "16:9"],
 		["flux-3/image-to-video", ff, 6000, 1500, "21:9"],
-		["seedance-1.5-pro", ff, 3024, 4032, "3:4"],
+		["seedance-2-mini", ff, 3024, 4032, "3:4"],
 		["wan2.7-image-to-video", ff, 2000, 3000, "3:4"],
 		["veo3.1-fast", flf, 2000, 3000, "9:16"],
 	];
@@ -45,8 +45,8 @@ test("the closest offered ratio at the row's resolution", () => {
 });
 
 test("the filter is selectableValue: a held cell is skipped and the resolution never changes", () => {
-	// seedance-1.5-pro holds 21:9 at its 1080p default; 720p offers it.
-	const row = frameRow("seedance-1.5-pro");
+	// seedance-2's first and last frames hold 21:9 at their 1080p default; 720p offers it.
+	const row = frameRow("seedance-2", flf);
 	const options = createDerivedVideoDraft(row).options;
 	expect(options.resolution).toBe("1080p");
 	expect(videoRatioFor(row, options, { width: 6000, height: 1500 })).toBe("16:9");
@@ -65,7 +65,7 @@ test("an offered follow value keeps its value; an unknown shape matches nothing"
 });
 
 test("with match, the ratio re-ranks after another choice, as one change", () => {
-	const row = frameRow("seedance-1.5-pro");
+	const row = frameRow("seedance-2", flf);
 	const shape = { width: 6000, height: 1500 };
 	const match = { wire: "aspect_ratio", shape };
 	const at720 = {

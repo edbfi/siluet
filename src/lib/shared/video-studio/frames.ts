@@ -396,26 +396,6 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 		},
 	},
 	{
-		model: "seedance-1.5-pro",
-		operations: last,
-		rule: "example",
-		source: modelPage(
-			"seedance-1-5-pro",
-			"9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698",
-			"Full Example:",
-		),
-	},
-	{
-		model: "seedance-1.5-pro",
-		operations: first,
-		rule: "example",
-		source: modelPage(
-			"seedance-1-5-pro",
-			"9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698",
-			"Seedance 1.5 Pro Image-to-Video:",
-		),
-	},
-	{
 		model: "seedance-2",
 		operations: last,
 		rule: "example",

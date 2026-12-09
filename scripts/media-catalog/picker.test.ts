@@ -25,10 +25,16 @@ test("the picker projection states each repeated reason and operation list once"
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
-	expect(file.tables?.reason).toHaveLength(23);
+	expect(file.tables?.reason).toHaveLength(24);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
+});
+
+test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () => {
+	const row = picker.find((entry) => entry.model === "seedance-1.5-pro");
+	expect(row).toMatchObject({ media: "video", reason: "Poyo.ai retired this model" });
+	expect(row?.queue).toBeUndefined();
 });
 
 test("each row lists exactly its Queue-eligible operations", () => {
@@ -236,8 +242,9 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	const reviewOnly = listed.filter((row) => !row.queue?.length);
 	expect(queueGroup.length + reviewOnly.length).toBe(listed.length);
 	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1), and
-	// 29 once Seedream 5.0 Pro's text and edit queue on their model page.
-	expect(reviewOnly).toHaveLength(29);
+	// 29 once Seedream 5.0 Pro's text and edit queue on their model page; 30 with Nano Banana 3
+	// (31c3c39).
+	expect(reviewOnly).toHaveLength(30);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {

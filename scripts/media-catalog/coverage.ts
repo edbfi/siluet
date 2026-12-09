@@ -5,6 +5,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import {
 	assertKlingInventoryPins,
 	type KlingOperationEvidence,
@@ -1124,6 +1125,7 @@ export function coverage({
 	toapisQualified = qualifiedClasses(undefined, "toapis"),
 	pages = toapisPages,
 	retired = retiredVideoPages,
+	retiredPoyo = retiredPoyoVideoPages,
 	toapis = [...toapisRows(), ...toapisVideoCoverageRows()],
 	klingEvidence = klingOperationEvidence,
 }: {
@@ -1139,6 +1141,8 @@ export function coverage({
 	pages?: readonly ToapisPage[];
 	/** The ToAPIs video pages whose retired IDs' keys are provider unsupported (G11a). */
 	retired?: readonly ToapisPage[];
+	/** The Poyo.ai docs pages whose retired IDs' keys are provider unsupported. */
+	retiredPoyo?: readonly ToapisPage[];
 	/** Typed ToAPIs image and video operations. */
 	toapis?: readonly DerivedRow[];
 } = {}) {
@@ -1151,6 +1155,9 @@ export function coverage({
 		for (const operation of row.operations) derived.set(`toapis ${row.model} ${operation}`, row);
 	const pageOf = new Map(
 		[...pages, ...retired].flatMap((page) => page.models.map((model) => [model, page])),
+	);
+	const poyoPageOf = new Map(
+		retiredPoyo.flatMap((page) => page.models.map((model) => [model, page])),
 	);
 	const items: CoverageItem[] = [];
 	const tag: TagItem[] = [];
@@ -1166,7 +1173,7 @@ export function coverage({
 		// A verified ToAPIs key whose count note is stale is Review-only until a review rebinds it.
 		const key = row?.countHeld ? { ...expanded, verified: false } : expanded;
 		const slice = assignment(key, row?.d4.d4);
-		const page = key.provider === "toapis" ? pageOf.get(key.model) : undefined;
+		const page = (key.provider === "toapis" ? pageOf : poyoPageOf).get(key.model);
 		const verdict =
 			klingVerdictItem(key, slice, klingEvidence) ??
 			(page && !key.verified && verdictItem(key, slice, page));

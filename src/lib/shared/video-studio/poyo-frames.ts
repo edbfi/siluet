@@ -71,7 +71,7 @@ export function frameInput(
 /**
  * The frame size a row's Poyo.ai docs quote, in MB, where they quote one (G8c): 30 MB for H3 Max
  * (its rendered page, read 2026-11-30) and Seedance 2, 2 Fast and 2.5 Flash, 10 MB for Veo 3.1
- * Fast and Quality and Seedance 1.5 Pro (their catalog `image_urls` descriptions; the quotes and
+ * Fast and Quality (their catalog `image_urls` descriptions; the quotes and
  * their schema digests are in `poyo-frames.test.ts`). Every other frame row states none.
  */
 export const frameCaps: Readonly<Record<string, 10 | 30>> = {
@@ -81,7 +81,6 @@ export const frameCaps: Readonly<Record<string, 10 | 30>> = {
 	"seedance-2.5-flash": 30,
 	"veo3.1-fast": 10,
 	"veo3.1-quality": 10,
-	"seedance-1.5-pro": 10,
 };
 
 /** Siluet's Poyo.ai upload limit for one local frame, in bytes (`fileByteLimit.poyo`). */

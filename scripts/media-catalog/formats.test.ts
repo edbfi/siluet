@@ -106,9 +106,9 @@ test("every derived image row is listed once with its schema's output formats an
 			...(option.default.state === "resolved" && { default: option.default.value as string }),
 		});
 	}
-	// 35 rows document the option; Nano Banana 2, 2 New and their edits drop it under the
+	// 36 rows document the option; Nano Banana 2, 2 New and their edits drop it under the
 	// reviewed "Pro only" and "Official only" exclusions.
-	expect(projected.filter((entry) => entry.output_format)).toHaveLength(31);
+	expect(projected.filter((entry) => entry.output_format)).toHaveLength(32);
 	for (const model of [
 		"nano-banana-2",
 		"nano-banana-2-edit",

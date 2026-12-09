@@ -26,12 +26,14 @@ test("the video composer rows keep today's values and property order", () => {
 	// Re-pinned on purpose when Wan 3.0's frame rows offered adaptive at 480p and 720p
 	// (`805f4435…` and order `9481c021…` before), and when its two reference rows queued
 	// (`4e3407ce…` before), and when those held 1080p (`9f2dcf74…` and order `b5b3199a…` before).
+	// The 31c3c39 re-pin moves the revision, drops retired Seedance 1.5 Pro's three rows and reads
+	// LTX 2.5's D4 from both schemas (`819d18c0…` and order `1fa37f04…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"819d18c033a2654d814a02cd72f2cd01b8ac1033f318e577217132b87a740011",
+		"30cfe2b358ea086c9c9c8db4f25da5a0b511bc91045bccefd81d95ac6ce67c71",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"1fa37f04f4a95daf44615cd773daf7d75bd0617f82ac728fd56b37350e79a6cb",
+		"97f3b6f0c22a6b06d4dc6da82a79684f61e3b8d82eb18a020206d7c680810306",
 	);
 });
 
@@ -44,18 +46,20 @@ test("the image queue rows keep today's values and property order", () => {
 	// Images fields (S6, `0facc06a…` before), Wan 2.7's four Images fields (S7, `e665561e…`
 	// before) and the Kling series' fields, references, count binding and reference file bounds (S9,
 	// `37033df4…` before). Seedream 5.0 Pro's two rows then queue on their model page (`ef26c5b5…`
-	// before).
+	// before). The 31c3c39 re-pin moves the revision and reads Recraft V4.1's D4 from both
+	// schemas (`12659742…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"12659742766045eee6abadec8480458d6377d6ca7d953cf03a1c4e138e100aa9",
+		"438a17a86624d026b9eadd02f134fa49e79c6324b6d3fc83e6ed75eb2c0825e4",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
 	// changes too, and S3 adds a price binding to Kling 4.0's text row (`1536a554…` before,
 	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6). S9 gives the Kling
 	// series fields, references with their file bounds and a price binding (`351e53df…` before),
-	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before).
-	expect(order(queueRows)).toBe("e8554c349d0a0e5c964679ab9de0235064f2e66b01654718eea931d1f75c119e");
+	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before), then Recraft V4.1's D4 at
+	// 31c3c39 (`e8554c34…` before).
+	expect(order(queueRows)).toBe("3853287d0bf481586d9b362de805e52ce254640d96dee0883c8426388f7e9def");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
@@ -63,19 +67,21 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// `shared.provider: "poyo"`, so every expanded row gains `provider` between `operations` and `queue`. No other field moved:
 	// the next test checks the rows without the shared provider. Seedream 5.0 Pro's rows then
 	// moved to Queue (`9090f090…` before; without the provider, `5c9ac04a…`), and then Wan 3.0's
-	// reference rows (`10eca1de…`; without the provider, `16a10efa…`).
+	// reference rows (`10eca1de…`; without the provider, `16a10efa…`). The 31c3c39 re-pin adds
+	// four Review-only rows and retires Seedance 1.5 Pro's (`da2e4c70…` and order `8c613d0b…`
+	// before; without the provider, `50eecbd1…` and `a5825733…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"da2e4c70e27996d062d71f0fbbd4af80c1052ab16f95ed440dd2721afb8171a3",
+		"60535bafb4d06520c9b6e540dffd6b35ed8faede1669ea592d2e8ba140df0a4c",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"8c613d0b63b41d57d8fc217ca4aeb9845d152425b1522cdda502455f1063cfa3",
+		"73693d008497caa45311adffb5c215391ad9617eb728efa8ab7cf8faed370872",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"50eecbd1840c0ea7a6207e0a94d8404d8060aee86d852c072f7cf3f85cb5da71",
+		"16ea32f3770048e1bd79fe47579eedbbab2a7cec834f80d417f4de6ab8e92ad3",
 	);
-	expect(order(rows)).toBe("a5825733031ee3071951e5b689be56879fa8195f6be3421092b03d8578332f34");
+	expect(order(rows)).toBe("8cf834a34ea85652a59aa629f59f30c48775f87454ce8a6938c8521e7422ca66");
 });

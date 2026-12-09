@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
 import poyoFeed from "../../pricing/v1/poyo.json";
+import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import {
 	indexedSpecs,
@@ -35,14 +36,14 @@ test("both projections are canonical compact JSON under the 500 KB hook with the
 	expect(read(record.catalog.license)).toContain("MIT License");
 });
 
-test("the catalog is pinned to Poyo.ai's ec73207, and every documented ID is in it", () => {
-	expect(record.catalog.revision).toBe("ec7320720913a55f955e1bf6a651e9c38bd356c5");
-	expect(record.catalog.publishedAt).toBe("2026-11-26T01:13:22Z");
+test("the catalog is pinned to Poyo.ai's 31c3c39, and every documented ID is in it", () => {
+	expect(record.catalog.revision).toBe("31c3c39f90dbe5c9582efff0b1a8d0c068384140");
+	expect(record.catalog.publishedAt).toBe("2026-12-09T06:52:41Z");
 	expect(record.catalog.upstreamSha256).toBe(
-		"844ed1d55102837c156cb470c15f2fcf8ec98eb110fe524a5fc5ecf11b3b114c",
+		"b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
 	);
 	expect(record.catalog.upstream).toContain(record.catalog.revision);
-	expect(record.catalog.file).toBe("poyo-ec73207.json");
+	expect(record.catalog.file).toBe("poyo-31c3c39.json");
 	expect(record.openapi.extraIds.ids).toEqual([]);
 });
 
@@ -56,10 +57,10 @@ test("the bundled Poyo.ai price feed is no older than the catalog pin", () => {
 		expect(poyoFeed.sourceDate).toBe(record.catalog.publishedAt);
 });
 
-test("the catalog projection holds the 173 in-scope entries with only the projected fields", () => {
+test("the catalog projection holds the 176 in-scope entries with only the projected fields", () => {
 	const { entries, revision } = JSON.parse(catalogFile);
 	expect(revision).toBe(record.catalog.revision);
-	expect(entries).toHaveLength(173);
+	expect(entries).toHaveLength(176);
 	for (const entry of entries)
 		expect(Object.keys(entry).sort()).toEqual([
 			"billing",
@@ -78,33 +79,25 @@ test("the catalog projection holds the 173 in-scope entries with only the projec
 
 test("the OpenAPI projection holds the full manifest and only in-scope inputs", () => {
 	const projection = JSON.parse(openapiFile);
-	expect(projection.manifest).toHaveLength(175);
+	expect(projection.manifest).toHaveLength(173);
 	expect(projection.index.sha256).toBe(
-		"5b84a6d3510eefc2f7f8cf600960db076772a4b841227cac85f1be5ff3330421",
+		"d9f29299eb3dde4c9b650f87d42da973b460722f14ce16d84e36596c9fd4a86b",
 	);
 	// The SHA-256 of the `sha256  path` list in index order, as the inventory records it.
 	expect(projection.manifestSha256).toBe(
-		"3a830a65011f65cabc20993840381ba4ab54cc53f567302f3b87608523e048a0",
+		"8df45593f7f69e489b700161ba852a7c09443e801507b6d7fb5a3b4bfa6f2f63",
 	);
 	const scope = openApiScope(catalogFile);
 	const models = Object.keys(projection.models);
 	expect(models.every((id) => scope.has(id))).toBe(true);
-	// 160 of the 173 catalog entries have a spec. The five discovery-only IDs and the eight IDs
-	// added at ec73207 without a docs page have none.
-	expect(models).toHaveLength(160);
+	// 171 of the 176 catalog entries have a spec: only the five discovery-only IDs have none. The
+	// eight IDs added at ec73207 without one (LTX, Recraft and Sync) gained specs by 31c3c39.
+	expect(models).toHaveLength(171);
 	expect([...scope].filter((id) => !models.includes(id)).sort()).toEqual([
 		"gpt-image-1-edit-official",
 		"gpt-image-1-official",
 		"gpt-image-1.5-edit-official",
 		"gpt-image-1.5-official",
-		"ltx-2.5-fast",
-		"ltx-2.5-pro",
-		"recraft-v4.1",
-		"recraft-v4.1-flash",
-		"recraft-v4.1-pro",
-		"recraft-v4.1-pro-vector",
-		"recraft-v4.1-vector",
-		"sync-lipsync-3",
 		"veo3.1-extend",
 	]);
 	// Each in-scope spec's own `info.description`, keyed by its path, so reviewers' one-output
@@ -308,7 +301,7 @@ test("a spec without a usable model enum fails unless it is recorded as listing 
 	expect(() => project(spec(["fixture-image"], input), ["/one.json"])).toThrow(
 		"/one.json is recorded as listing no in-scope model",
 	);
-	expect(record.openapi.noModelSpecs.paths).toHaveLength(26);
+	expect(record.openapi.noModelSpecs.paths).toHaveLength(25);
 	const manifest = JSON.parse(openapiFile).manifest.map(({ path }: { path: string }) => path);
 	for (const path of record.openapi.noModelSpecs.paths) {
 		expect(manifest).toContain(path);
@@ -322,9 +315,12 @@ test("the OpenAPI scope adds only the recorded documented IDs the pinned catalog
 	const documented = ledger.providers.poyo.rows
 		.filter((row) => row.contract === "documented")
 		.flatMap((row) => row.ids);
-	// None at ec73207, so the recorded list's JSON type is `never[]`.
+	// A retired ID keeps its ledger row for its provider-unsupported keys, and no spec lists it.
+	const retired = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
+	expect([...retired].filter((id) => pinned.has(id))).toEqual([]);
+	// None at 31c3c39, so the recorded list's JSON type is `never[]`.
 	const extra: string[] = record.openapi.extraIds.ids;
-	expect(extra).toEqual(documented.filter((id) => !pinned.has(id)).sort());
+	expect(extra).toEqual(documented.filter((id) => !pinned.has(id) && !retired.has(id)).sort());
 	expect(record.openapi.extraIds.reason).toBeTruthy();
 	expect([...openApiScope(catalogFile)].sort()).toEqual([...pinned, ...extra].sort());
 });

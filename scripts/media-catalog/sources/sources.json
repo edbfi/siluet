@@ -1,21 +1,21 @@
 {
 	"catalog": {
-		"file": "poyo-ec73207.json",
-		"revision": "ec7320720913a55f955e1bf6a651e9c38bd356c5",
-		"publishedAt": "2026-11-26T01:13:22Z",
-		"upstream": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/ec7320720913a55f955e1bf6a651e9c38bd356c5/artifacts/capability-catalog.json",
-		"upstreamSha256": "844ed1d55102837c156cb470c15f2fcf8ec98eb110fe524a5fc5ecf11b3b114c",
-		"projectionSha256": "e5cd45deed035c901a7d39b2c1d2de3adee569d8d385ceebe3f519521808436f",
+		"file": "poyo-31c3c39.json",
+		"revision": "31c3c39f90dbe5c9582efff0b1a8d0c068384140",
+		"publishedAt": "2026-12-09T06:52:41Z",
+		"upstream": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json",
+		"upstreamSha256": "b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
+		"projectionSha256": "fc466532e0e88631c4fad9d02277d2a8689e481881656b6a568261f43f7f0636",
 		"license": "LICENSE.poyo"
 	},
 	"openapi": {
-		"file": "poyo-openapi-2026-11-26.json",
-		"date": "2026-11-26",
+		"file": "poyo-openapi-2026-12-09.json",
+		"date": "2026-12-09",
 		"index": "https://docs.poyo.ai/llms.txt",
-		"projectionSha256": "4d93ff38fcf53a72557bb2159f01b10afdaa9914fd3bb26a7e35dafc53fee300",
+		"projectionSha256": "76db77b9c23a70f6fd6813e12ddb7f377b6a3ee37b9ec6f7d68cbbe246b8174b",
 		"extraIds": {
 			"ids": [],
-			"reason": "Documented ledger IDs that the pinned catalog lacks; projected so they keep a REST state until a re-pin lists them. None at ec73207."
+			"reason": "Documented ledger IDs that the pinned catalog lacks; projected so they keep a REST state until a re-pin lists them. None at 31c3c39."
 		},
 		"noModelSpecs": {
 			"paths": [
@@ -43,8 +43,7 @@
 				"/api-manual/music-series/voice/validate.json",
 				"/api-manual/music-series/voice/generate.json",
 				"/api-manual/music-series/voice/regenerate.json",
-				"/api-manual/music-series/voice/check.json",
-				"/integrations/capability-catalog.json"
+				"/api-manual/music-series/voice/check.json"
 			],
 			"reason": "Listed English specs that list no in-scope model (non-model endpoints; out-of-scope music and voice `Request` specs); digested in the manifest only."
 		}

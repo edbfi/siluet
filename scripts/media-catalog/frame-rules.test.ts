@@ -28,7 +28,7 @@ import {
 } from "./derive";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-ec73207.json";
+import catalogSource from "./sources/poyo-31c3c39.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -638,7 +638,11 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				10 + // Wan 3.0's two reference keys queue on Alibaba Cloud's ratio,
 				10 + // holding 1080p at five ratios each: no source states that frame.
 				18 + // The Wan 3.0 amendment's two text keys list ten uncovered options and cells each.
-				2, // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				2 + // Kling Image 4.0's ToAPIs page allows `n` 1–9 since 2026-12-09: `n` 2–9 is pending on its two keys.
+				132 + // HappyWan and HappyWan Prime, added at 31c3c39 (66 each).
+				28 + // MAGI-2, added at 31c3c39.
+				22 + // Nano Banana 3, added at 31c3c39.
+				9, // LTX 2.5's new shared OpenAPI input disputes Pro's duration, fps and resolution. (Seedance 1.5 Pro's three held cells became its three unsupported keys.)
 		);
 		const elements = result.items.filter(
 			(item) =>

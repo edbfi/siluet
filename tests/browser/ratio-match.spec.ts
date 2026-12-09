@@ -385,7 +385,9 @@ test("a follow row keeps auto, and a matched ratio re-ranks with the resolution"
 		await follow.press("Enter");
 		await expect(ratio(page, "auto")).toBeChecked();
 
-		await openFrames(page, origin, "seedance-1.5-pro");
+		// Seedance 2's first and last frames hold 21:9 at 1080p and offer it at 720p (Seedance 1.5
+		// Pro's first frame until its retirement, 31c3c39).
+		await openFrames(page, origin, "seedance-2", "First and last frame");
 		const resolution = page.getByRole("combobox", { name: "Resolution" });
 		await expect(resolution).toHaveValue("1080p");
 		await startFrame(page, 6000, 1500);
@@ -440,7 +442,7 @@ test("a chosen ratio sticks across a new frame until another model starts over",
 		await ratio(page, "1:1").check();
 		await startFrame(page, 2000, 3000);
 		await expect(ratio(page, "1:1")).toBeChecked();
-		await page.getByLabel("Video model and provider").selectOption("seedance-1.5-pro");
+		await page.getByLabel("Video model and provider").selectOption("seedance-2-mini");
 		await page.getByRole("radio", { name: "Animate a still" }).check();
 		await startFrame(page, 2000, 3000);
 		await expect(ratio(page, "3:4")).toBeChecked();

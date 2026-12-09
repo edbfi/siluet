@@ -21,7 +21,7 @@ import {
 import { cellVerdicts, frameCells, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { frameRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-ec73207.json";
+import catalogSource from "./sources/poyo-31c3c39.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -60,6 +60,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"kling-2.1/pro": { [ff]: scalars(false), [flf]: scalars(true) },
 	"kling-2.1/standard": { [ff]: scalars(false) },
 	"kling-2.5-turbo-pro": { [ff]: scalars(false), [flf]: scalars(true) },
+	happywan: { [ff]: null, [flf]: null },
+	"happywan-prime": { [ff]: null, [flf]: null },
 	"kling-2.6": { [ff]: null, [flf]: null },
 	"kling-3.0-turbo/pro": { [ff]: urls("s") },
 	"kling-3.0-turbo/standard": { [ff]: urls("s") },
@@ -73,11 +75,13 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 	"kling-o3/standard": pair,
 	"ltx-2.5-fast": pair,
 	"ltx-2.5-pro": pair,
+	"magi-2": { [ff]: null, [flf]: null },
 	"omni-flash": { [ff]: null },
 	"pixverse-v6-max": { [ff]: urls("s") },
 	"runway-gen-4.5": { [ff]: null },
 	"seedance-1.0-pro": { [ff]: null },
-	"seedance-1.5-pro": pair,
+	// Retired at 31c3c39: its role notes went with its catalog entry.
+	"seedance-1.5-pro": { [ff]: null, [flf]: null },
 	"seedance-2": pair,
 	"seedance-2-fast": pair,
 	"seedance-2-mini": pair,
@@ -100,8 +104,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 const frameRows = rows.filter((candidate) => candidate.operations.some(isFrameOperation));
 
 describe("frame slots come from reviewed role notes", () => {
-	test("each of the 55 frame rows' slots, in role order", () => {
-		expect(frameRows).toHaveLength(55);
+	test("each of the 58 frame rows' slots, in role order", () => {
+		expect(frameRows).toHaveLength(58);
 		expect(frameRows.map(({ model }) => model)).toEqual(Object.keys(expected).sort());
 		for (const candidate of frameRows) {
 			const operations: string[] = candidate.operations.filter(isFrameOperation);

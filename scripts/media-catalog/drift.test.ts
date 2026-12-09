@@ -471,14 +471,24 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	const baseline = committedBaseline();
 	const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
 	const reviews = read("./sources/page-reviews.json");
-	const rest = baseline.pages.filter((page) => page.kind === "rest");
+	const retired = baseline.pages.filter((page) => page.note.startsWith("retired: "));
+	const rest = baseline.pages.filter((page) => page.kind === "rest" && !retired.includes(page));
 	const models = baseline.pages.filter((page) => page.kind === "poyo-model");
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// G7: the 32 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
-	// Vidu Q4 page and Seedream 5.0 Pro's image page.
-	expect(models).toHaveLength(34);
+	// The docs page whose retirement notice makes Seedance 1.5 Pro's keys provider unsupported.
+	expect(retired.map(({ kind, url, sha256, note }) => ({ kind, url, sha256, note }))).toEqual([
+		{
+			kind: "rest",
+			url: "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md",
+			sha256: "51a130b7497c18ca2bdfd19e1125262d15628b9a0541eba0600d756545cc079d",
+			note: "retired: seedance-1.5-pro",
+		},
+	]);
+	// G7: the 31 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
+	// Vidu Q4 page and Seedream 5.0 Pro's image page. Seedance 1.5 Pro's left at its retirement.
+	expect(models).toHaveLength(33);
 	// G8: a model page whose frame-mode example binds an explicit ratio names that review too.
 	expect(models.find((page) => page.url.endsWith("/models/seedance-2/llms.txt"))?.note).toEndWith(
 		"; ratios: seedance-2 first-and-last-frame-to-video",

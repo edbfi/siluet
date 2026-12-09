@@ -15,7 +15,7 @@ import {
 } from "../../../../../tests/fixtures/video/seedance-2-frames";
 import { qualifiedSeedance2FixtureRow } from "../../../../../tests/fixtures/video/seedance-2-queue";
 import { videoQualifiedClasses } from "../../../shared/media-catalog/eligibility";
-import { catalogOnlyNote, d4Acknowledgement } from "../../../shared/media-catalog/filtering";
+import { d4Acknowledgement } from "../../../shared/media-catalog/filtering";
 import type { VideoQueueRow } from "../../../shared/media-catalog/video-queue";
 import {
 	videoQueueRevision,
@@ -437,7 +437,8 @@ describe.each([
 });
 
 // LTX 2.5 Fast is contract-covered, closed-absent and catalog-only: fresh failure fixtures on its
-// 1080p 16:9 25 fps 10 s request (T10), after the acknowledgement and its catalog-only note.
+// 1080p 16:9 25 fps 10 s request (T10), after the acknowledgement. Its catalog-only note left when
+// 31c3c39 added LTX 2.5's OpenAPI spec, which closes the input too.
 describe("ltx-2.5-fast failure fixtures", () => {
 	const ltx = {
 		aspect_ratio: "16:9",
@@ -451,8 +452,8 @@ describe("ltx-2.5-fast failure fixtures", () => {
 		key = keyOf("ltx-2.5-fast");
 	});
 
-	test("Review binds the acknowledgement and the catalog-only note", async () => {
-		expect(row().d4).toEqual({ d4: "closed-absent", closedBy: "catalog", catalogOnly: true });
+	test("Review binds the acknowledgement for both closed schemas", async () => {
+		expect(row().d4).toEqual({ d4: "closed-absent", closedBy: "both" });
 		runtime = await open();
 		const review = await runtime.queue.review(
 			"owner",
@@ -460,7 +461,7 @@ describe("ltx-2.5-fast failure fixtures", () => {
 		);
 		if (!("token" in review)) throw new Error("No Review.");
 		expect(review.requiresAcknowledgement).toBe(true);
-		expect(review.wording.d4).toEqual([d4Acknowledgement("catalog"), catalogOnlyNote]);
+		expect(review.wording.d4).toEqual([d4Acknowledgement("both")]);
 	});
 
 	test("confirmed failure: one POST, the job is rejected and nothing is resent", async () => {

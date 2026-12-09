@@ -1,5 +1,5 @@
 // G8b: queueing a reference key changes no other projection. Pin the image rows and their
-// contract digests, and the 30 text and 36 frame video rows with the G14b Seedance text cells.
+// contract digests, and the 29 text and 34 frame video rows with the G14b Seedance text cells.
 // The browser's composer rows carry no unknown-price reason and no quote.
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -47,24 +47,28 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// bindings after that (`3b240d6b…`), S5's six Seedream Images fields again (`d40b1c95…`),
 	// S6's three Kling O Images fields (`daa83bfd…`), S7's four Wan 2.7 Images fields
 	// (`96b93179…`), the Kling series' fields, references, count binding and reference file
-	// bounds (S9, `c04d9626…`), and Seedream 5.0 Pro's two rows from their model page last.
+	// bounds (S9, `c04d9626…`), and Seedream 5.0 Pro's two rows from their model page (`1f4eba6c…`).
+	// At 31c3c39 Recraft V4.1's three rows gained an OpenAPI spec, so their D4 evidence reads
+	// both schemas and their contracts move (`48c8c8a0…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"1f4eba6cf2fb7eb2062bc5dbbc98966eab25c5c86798f0e988cf5fb824ab3de4",
+		"96a2081c1fdeabc5a2a6a2a6361d0bf3c8da3461d7221fb8c831df0f6a3b018b",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"48c8c8a00f6d743d98a375ae4d30cc0a71d4026983cd87206573fd49736d8ead",
+		"6eb52515b932342e14265c49514ce73af77c90d36a9373bf3ddf07ab049f41b7",
 	);
 });
 
-test("pin the 30 text and 36 frame video rows on the server and in the composer", () => {
+test("pin the 29 text and 34 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
-	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p.
-	expect(others(server.rows)).toHaveLength(66);
+	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
+	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
+	// rows leave at its retirement, and LTX 2.5's six read both schemas for D4.
+	expect(others(server.rows)).toHaveLength(63);
 	expect(digest(others(server.rows))).toBe(
-		"51c6072c8e04ed07889b7cdd3f5097745ce7b4b841e28731570fdb1a993711e2",
+		"19d84e82e92570492894fce038983c82a845bd28cfa705e083a6d8ad814db9eb",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"0a94a949f96992a1d4417bf55870334ee99920997d140901e6d1dbb26c9d1feb",
+		"1bc7dcc853eac0f11a99c270453a8834ff0ab222978f81cbea8e2a3b59ea258c",
 	);
 });
 

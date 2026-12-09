@@ -1276,6 +1276,9 @@ const hailuo02 = "fdc2e5aebec6f3cfc3b7ea0ca3719c9281a422def88ba4699cb0250f139e6f
 const wan26 = "41083bcfaca4aca4ee5f3bf539ba70708ffadecc236288458f26dead7166add8";
 const kling16 = "6778c00251972c2504f27559295ad61e7905dd10da1b18a2a0bd3e1ad98a2804";
 const kling30 = "f852ca467199b1b66f484e41a65210bbddae2722ccbe1db856fae81557652a0f";
+const happyWanCatalog = "e64abb04c3ea5ba6e706d582e430cd71da8c061d09f3dbd4c4bdf1ca7534e326";
+const happyWanRest = "d75122ba159732eb8f5a10da427106f996ae5c801d1b513697eb427d70cbb958";
+const ltxRest = "449bdbec5f6264e5085737562ad521e53d04a1f78d8304e532aff1a61aa91150";
 
 export const qualifierDispositions: readonly QualifierDisposition[] = [
 	// Images (G4 and G5 narrow their own rows; closed-schema rows wait for G6).
@@ -1650,6 +1653,36 @@ export const qualifierDispositions: readonly QualifierDisposition[] = [
 			"question 11",
 			"Hailuo 02's frame keys are held with no documented frame size",
 		),
+	),
+	// HappyWan and HappyWan Prime share both schemas (31c3c39, OpenAPI 2026-12-09). Each "only"
+	// names a mode's media or a video-only file, never one of the two IDs.
+	...[happyWanCatalog, happyWanRest].flatMap((digest) => [
+		every(
+			digest,
+			"properties/generate_audio",
+			"video-only",
+			"a video-only file is what `false` returns, the same for both IDs",
+		),
+		every(
+			digest,
+			"properties/reference_task_type",
+			"`reference_video_urls` only",
+			"extension takes source clips as its only media, the same for both IDs",
+		),
+	]),
+	// LTX 2.5 Fast and Pro share the OpenAPI input added on 2026-12-09. Both clauses scope the
+	// audio-to-video mode, the same for both IDs.
+	every(
+		ltxRest,
+		"properties/audio_url",
+		"Only `prompt`, `image_urls`, and `aspect_ratio` can be sent with it",
+		"the fields audio-to-video accepts, the same for both IDs",
+	),
+	every(
+		ltxRest,
+		"properties/prompt",
+		"required only when `image_urls` is not provided",
+		"when audio-to-video needs a prompt, the same for both IDs",
 	),
 ];
 

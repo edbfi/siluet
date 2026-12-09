@@ -82,8 +82,8 @@ import {
 import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
-import catalog from "./sources/poyo-ec73207.json";
-import openapi from "./sources/poyo-openapi-2026-11-26.json";
+import catalog from "./sources/poyo-31c3c39.json";
+import openapi from "./sources/poyo-openapi-2026-12-09.json";
 import record from "./sources/sources.json";
 import { verifiedOptions } from "./verified";
 

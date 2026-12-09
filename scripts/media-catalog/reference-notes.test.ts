@@ -22,7 +22,7 @@ import {
 import { cellVerdicts, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-ec73207.json";
+import catalogSource from "./sources/poyo-31c3c39.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -69,6 +69,8 @@ const expected: Record<string, Expected> = {
 };
 /** The reference keys whose references ride in `image_urls`: no note names their role. */
 const unquoted = ["omni-flash", "veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"];
+/** The reference keys added at 31c3c39, whose reference_image_urls no note has reviewed yet. */
+const unreviewed = ["happywan", "happywan-prime", "magi-2"];
 
 const referenceRows = rows.filter((candidate) =>
 	candidate.operations.some((operation) => referenceOperations.includes(operation)),
@@ -78,10 +80,10 @@ const videoNotes = reviewedReferenceNotes.filter((note) =>
 );
 
 describe("reference rows are typed from reviewed reference notes", () => {
-	test("the 25 reference keys: 21 typed in reference_image_urls, 4 without a quoted role", () => {
-		expect(referenceRows).toHaveLength(25);
+	test("the 28 reference keys: 21 typed in reference_image_urls, 4 without a quoted role, 3 unreviewed", () => {
+		expect(referenceRows).toHaveLength(28);
 		expect(referenceRows.map(({ model }) => model).sort()).toEqual(
-			[...Object.keys(expected), ...unquoted].sort(),
+			[...Object.keys(expected), ...unquoted, ...unreviewed].sort(),
 		);
 		for (const [model, [operation, [min, max], documentedMax, order, hint]] of Object.entries(
 			expected,
@@ -98,7 +100,7 @@ describe("reference rows are typed from reviewed reference notes", () => {
 				references?.hint ? [references.hint.template, references.hint.first] : null,
 			]).toEqual([model, "reference_image_urls", min, max, documentedMax, order, hint]);
 		}
-		for (const model of unquoted)
+		for (const model of [...unquoted, ...unreviewed])
 			expect([model, row(model).references]).toEqual([model, undefined]);
 	});
 

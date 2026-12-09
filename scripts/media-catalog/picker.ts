@@ -2,6 +2,7 @@
 // media, operations and the one plain reason it is Review-only. `bun run catalog:derive` writes it
 // beside poyo-rows.json, in the compact format of projection-tables.ts, so the client never ships
 // the whole rows file.
+import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { ReviewOnlyRow } from "../../src/lib/shared/media-catalog/picker-row";
 import { tabulate } from "../../src/lib/shared/media-catalog/projection-tables";
@@ -61,17 +62,22 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 	],
 ];
 
+/** IDs Poyo.ai retired, whose keys are provider unsupported. */
+const retired = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
+
 /**
- * The first reason a derived row cannot queue yet, in plain words from its own data. It starts
- * from the first operation outside the row's queue, or the first operation when every one queues,
- * and reads the row's own pending reason, then that operation's own, then its frame or Save
- * hold, then its output reason, then its Queue refusal, then the slice that holds it.
+ * The first reason a derived row cannot queue yet, in plain words from its own data. A retired ID
+ * says so before anything else. Otherwise it starts from the first operation outside the row's
+ * queue, or the first operation when every one queues, and reads the row's own pending reason,
+ * then that operation's own, then its frame or Save hold, then its output reason, then its Queue
+ * refusal, then the slice that holds it.
  */
 export function reviewOnlyReason(
 	row: DerivedRow,
 	pending: readonly PendingQueueRow[] = [],
 	queued: readonly string[] = [],
 ) {
+	if (retired.has(row.model)) return "Poyo.ai retired this model";
 	const operation =
 		row.operations.find((candidate) => !queued.includes(candidate)) ?? row.operations[0];
 	const queue = pending.find((entry) => entry.operation === operation);

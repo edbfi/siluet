@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import bundledFeed from "../../../../pricing/v1/poyo.json";
 import bundledBasis from "../../../../pricing/v1/poyo-basis.json";
-import pinned from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
+import pinned from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
 import derivedFixture from "../../../../tests/fixtures/poyo-derived-rates.json";
 import { videoQueueRows } from "../../server/providers/poyo/video-queue";
 import {
@@ -137,8 +137,6 @@ function oracle(model: string, input: Input): string | undefined {
 			const group = resolution === "4k" ? "4k" : standard.includes(resolution) ? "standard" : "";
 			return times(at(b, "price_table", "false", group, duration));
 		}
-		case "seedance-1.5-pro":
-			return times(at(b, "price_table", input.generate_audio, resolution, duration));
 		case "recraft-v4.1":
 		case "recraft-v4.1-flash":
 		case "recraft-v4.1-pro":
@@ -273,7 +271,7 @@ test.each<[string, Input, string]>([
 	["veo3.1-fast", { resolution: "720p", duration: 8 }, "36"],
 	["seedance-2", { resolution: "480p", duration: 5 }, "100"],
 	// Booleans, integers, case and the `*` normalisation reach the table's keys.
-	["seedance-1.5-pro", { generate_audio: true, resolution: "720P", duration: 8 }, "64"],
+	["pixverse-v6-max", { audio: true, resolution: "720P", duration: 5 }, "60"],
 	["wan2.5-text-to-video", { aspect_ratio: "832*480", duration: 10 }, "60"],
 ])("%s quotes exact decimals from the body: %o = %s", (model, input, credits) => {
 	expect(quoteOf(videoRow(model), input)).toMatchObject({ status: "known", perRequest: credits });
@@ -392,7 +390,6 @@ test("G16's video and frame defaults quote from the bundled feed", () => {
 		return quote.status === "unknown" ? quote.status : quote.perRequest;
 	};
 	expect(credits("seedance-2")).toBe("360");
-	expect(credits("seedance-1.5-pro")).toBe("40");
 	expect(credits("pixverse-v6-max")).toBe("88");
 	expect(credits("wan2.5-text-to-video")).toBe("90");
 	expect(credits("veo3.1-fast")).toBe("36");

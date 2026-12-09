@@ -335,13 +335,13 @@ describe("Review", () => {
 		expect((local.wording as { framing: string }).framing).not.toContain(
 			"does not open frame links",
 		);
-		// An explicit-ratio row states no framing and checks no shape.
+		// An explicit-ratio row states no framing and checks no shape: Seedance 2's first and last
+		// frames (Seedance 1.5 Pro's first frame until its retirement, 31c3c39).
 		const tall = await staged(1000, 4000, 4);
 		const seedance = await review(
-			body("seedance-1.5-pro", [tall], {
+			body("seedance-2", [tall, link], {
 				aspect_ratio: "16:9",
 				duration: 4,
-				fixed_lens: false,
 				generate_audio: false,
 				resolution: "480p",
 			}),

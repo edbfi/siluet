@@ -42,10 +42,14 @@ test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", 
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 13 Review-only reference keys, each with its reason", () => {
+test("the 16 Review-only reference keys, each with its reason", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
+		// Added at 31c3c39: no reviewed frame size yet (q11).
+		happywan: keys.happywan,
+		"happywan-prime": keys["happywan-prime"],
+		"magi-2": keys["magi-2"],
 		"kling-o3/4K": keys["kling-o3/4K"],
 		"kling-o3/pro": keys["kling-o3/pro"],
 		"kling-o3/standard": keys["kling-o3/standard"],
@@ -62,6 +66,9 @@ test("the 13 Review-only reference keys, each with its reason", () => {
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
 		"hailuo-03": frame,
+		happywan: frame,
+		"happywan-prime": frame,
+		"magi-2": frame,
 		"kling-o3/4K": frame,
 		"kling-o3/pro": frame,
 		"kling-o3/standard": frame,
@@ -77,7 +84,7 @@ test("the 13 Review-only reference keys, each with its reason", () => {
 	// Its row schema keeps Kling 4.0 pending (R).
 	expect(keys["kling-4.0"]?.[0]).toBe("pending");
 	expect(keys["kling-4.0"]?.[1]).toContain("schema uses oneOf in allOf");
-	expect(Object.keys(keys)).toHaveLength(25);
+	expect(Object.keys(keys)).toHaveLength(28);
 });
 
 test("catalog:coverage regenerates the inventory", () => {

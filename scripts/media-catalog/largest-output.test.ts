@@ -134,9 +134,6 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"h3-max-turbo text-to-video": { aspect_ratio: ["21:9", "16:9"], resolution: ["768p", "1080p"] },
 	"pixverse-v6-max text-to-video": { resolution: ["540p", "1080p"] },
 	"pixverse-v6-max first-frame-to-video": { resolution: ["540p", "720p"] },
-	"seedance-1.5-pro text-to-video": { resolution: ["480p", "1080p"] },
-	"seedance-1.5-pro first-frame-to-video": { resolution: ["480p", "1080p"] },
-	"seedance-1.5-pro first-and-last-frame-to-video": { resolution: ["480p", "1080p"] },
 	"seedance-2 text-to-video": { resolution: ["480p", "1080p"] },
 	"seedance-2 first-frame-to-video": { resolution: ["480p", "720p"] },
 	"seedance-2 first-and-last-frame-to-video": { resolution: ["480p", "1080p"] },
@@ -343,9 +340,10 @@ const video = built.rows.filter((row) => !isImage(row));
 const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
-	test("exactly the 35 listed video rows change, each as listed; the 43 others keep their start", () => {
-		expect(video).toHaveLength(78);
-		expect(Object.keys(changedVideo)).toHaveLength(35);
+	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
+	test("exactly the 32 listed video rows change, each as listed; the 43 others keep their start", () => {
+		expect(video).toHaveLength(75);
+		expect(Object.keys(changedVideo)).toHaveLength(32);
 		expect(Object.keys(unchangedVideo)).toHaveLength(43);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));

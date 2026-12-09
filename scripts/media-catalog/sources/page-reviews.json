@@ -849,31 +849,6 @@
 			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `old-city-cycling.mp4`, whose name states no mode; no text-mode sentence promises several outputs."
 		},
 		{
-			"url": "https://poyo.ai/models/seedance-1-5-pro/llms.txt",
-			"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698",
-			"accessed": "2026-12-05",
-			"silent": {},
-			"outputs": {
-				"seedance-1.5-pro": {
-					"text-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/seedance-1-5-pro/examples/crying-man-fal-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n",
-					"first-frame-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/seedance-1-5-pro/examples/crying-man-fal-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n",
-					"first-and-last-frame-to-video": "### Output Schema\n\nSubmit returns a `task_id`. Poll `GET /api/generate/status/{task_id}` until `status` is `finished` or `failed`. Completed media is in `data.files`.\n\nResponse fields:\n\n- `code` (`CodeEnum`, required):\n  Business status code. `200` means success; any other value means the request failed. Always check this field: some validation errors return HTTP 200 with `code: 400` in the body.\n  \n  - `200`: Success\n  - `400`: Invalid request parameters\n  - `401`: Missing or invalid API key\n  - `402`: Insufficient credits\n  - `403`: Permission denied\n  - `404`: Resource not found\n  - `408`: Request timeout\n  - `429`: Rate limit exceeded\n  - `500`: Internal server error\n  - `502`: Upstream service error\n  - `503`: Service unavailable\n  \n  See [Error Codes](/api-manual/error-codes) for details.\n  - Options: `200`, `400`, `401`, `402`, `403`, `404`, `408`, `429`, `500`, `502`, `503`\n  - Examples: `200`\n- `data` (`object`, required):\n\nExample Response:\n\n```json\n{\n  \"code\": 200,\n  \"data\": {\n    \"task_id\": \"task_example\",\n    \"status\": \"finished\",\n    \"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/seedance-1-5-pro/examples/crying-man-fal-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]\n  }\n}\n```\n"
-				}
-			},
-			"outputSchema": {
-				"sha256": "9330eb8d61d09b80b36d10d21371c12a992e36d93adcecf5fa400c224ecfe698",
-				"problems": [],
-				"frames": []
-			},
-			"note": "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `crying-man-fal-output.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",
-			"ratios": {
-				"seedance-1.5-pro": {
-					"first-frame-to-video": "Seedance 1.5 Pro Image-to-Video:\n\n```json\n{\n  \"model\": \"seedance-1.5-pro\",\n  \"input\": {\n    \"prompt\": \"slow zoom, sunset glow\",\n    \"image_urls\": [\n      \"https://example.com/image.jpg\"\n    ],\n    \"aspect_ratio\": \"16:9\",\n    \"resolution\": \"720p\",\n    \"duration\": 4,\n    \"fixed_lens\": false,\n    \"generate_audio\": true\n  }\n}\n```",
-					"first-and-last-frame-to-video": "Full Example:\n\n```json\n{\n  \"model\": \"seedance-1.5-pro\",\n  \"input\": {\n    \"prompt\": \"slow zoom over a futuristic city at sunset, cinematic lighting\",\n    \"aspect_ratio\": \"16:9\",\n    \"resolution\": \"720p\",\n    \"duration\": 4,\n    \"fixed_lens\": false,\n    \"generate_audio\": true,\n    \"image_urls\": [\n      \"https://example.com/first-frame.jpg\",\n      \"https://example.com/last-frame.jpg\"\n    ]\n  }\n}\n```"
-				}
-			}
-		},
-		{
 			"url": "https://poyo.ai/models/seedance-2/llms.txt",
 			"sha256": "446ca4d0510edf6fa4ac6bbe3e79de3ba9324394197194e50102e53667be17b3",
 			"accessed": "2026-12-05",

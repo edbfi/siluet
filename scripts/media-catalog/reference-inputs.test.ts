@@ -10,7 +10,7 @@ import {
 	inputObligations,
 } from "./coverage";
 import { deriveRows } from "./derive";
-import catalogSource from "./sources/poyo-ec73207.json";
+import catalogSource from "./sources/poyo-31c3c39.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -44,8 +44,9 @@ describe("G8b: 59 reference input items", () => {
 		// item leaves.
 		// T6's five keys leave too, but Wan 2.7, whose maximum no source states, keeps its tail.
 		// T7's four keys offer their documented maximum whole, so theirs leave as well, and so do
-		// Wan 3.0's two, which offer their documented 1–10 whole.
-		expect(count).toHaveLength(14);
+		// Wan 3.0's two, which offer their documented 1–10 whole. The re-pin to 31c3c39 adds
+		// HappyWan, HappyWan Prime and MAGI-2, each pending its whole range.
+		expect(count).toHaveLength(17);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
@@ -73,8 +74,9 @@ describe("G8b: 59 reference input items", () => {
 
 	test("24 video or audio reference items: reference_video_urls on 14 keys and reference_audio_urls on 10", () => {
 		const media = items.filter((item) => item.slice === "P3 · video or audio references");
-		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(14);
-		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(10);
+		// 31c3c39 adds both on HappyWan, HappyWan Prime and MAGI-2: 17 and 13.
+		expect(media.filter((item) => item.option === "reference_video_urls")).toHaveLength(17);
+		expect(media.filter((item) => item.option === "reference_audio_urls")).toHaveLength(13);
 		for (const item of media)
 			expect(item).toMatchObject({ state: "pending", reason: "P3 · video or audio references" });
 	});
@@ -118,7 +120,8 @@ describe("G8b: 59 reference input items", () => {
 	});
 
 	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7, 48 once Wan 3.0's queue", () => {
-		expect(items).toHaveLength(48);
+		// 57 once 31c3c39 adds HappyWan, HappyWan Prime and MAGI-2's three items each.
+		expect(items).toHaveLength(57);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-ec73207.json";
-import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-11-26.json";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
+import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-09.json";
 import schemas from "../../server/providers/poyo/queue-schemas.json";
 import { canonicalJson } from "../media-catalog/canonical";
 import { customClass } from "../media-catalog/eligibility";

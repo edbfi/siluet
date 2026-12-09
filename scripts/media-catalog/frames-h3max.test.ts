@@ -58,7 +58,8 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 				.filter(isFrameOperation)
 				.map((operation) => [candidate, operation] as const),
 		);
-		expect(frameKeys).toHaveLength(90);
+		// 96 at 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each.
+		expect(frameKeys).toHaveLength(96);
 		for (const [candidate, operation] of frameKeys)
 			expect(
 				typeof queueRow(candidate, operation, { classes: videoQualifiedClasses(without) }),
@@ -68,7 +69,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
-	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 36 queued frame keys (G8c)", () => {
+	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 34 queued frame keys (G8c)", () => {
 		const h3 = derivedVerifiedOperations.filter(
 			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
 		);
@@ -81,30 +82,32 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			entry.key.model === "h3-max" ? { ...entry, classes: ["frames"] } : entry,
 		);
 		expect(videoQualifiedClasses(without)).not.toContain("local frames");
+		// 36 until Seedance 1.5 Pro's two left at its retirement (31c3c39).
 		const framed = queueProjection(rows).rows.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(36);
-		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(36);
-		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(36);
+		expect(framed).toHaveLength(34);
+		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(34);
+		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(34);
 		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 30 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 29 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(30);
+		expect(text).toHaveLength(29);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
-		// vendor frame bounds queue.
+		// vendor frame bounds queue (`bdfd6dfd…`). At 31c3c39 Seedance 1.5 Pro's row leaves and both
+		// LTX 2.5 rows read both schemas for D4.
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("bdfd6dfd857333e56dacf9dbe2f165d556fd00f6a690abcd8c4886717e08ad58");
+		).toBe("f9872c6ae4ed133172c6e98c395c1b2559c731641ae9d29e1a4291230acbb640");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {
