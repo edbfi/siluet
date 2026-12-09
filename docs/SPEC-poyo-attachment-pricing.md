@@ -2,7 +2,7 @@
 
 **Approved 2026-12-06.**
 
-**Upload activity (proposed 2026-12-08).** Once approved, [upload activity](SPEC-upload-activity.md#8-amendments) lets the reviewed transfer take up to six attempts per file, which the owner treats as transfers too (2026-12-09), bounds the wallet suppression after an uncertain upload, and replaces busy refusals with a wait in line. The model submission is still sent once.
+**Upload activity (approved 2026-12-09).** [Upload activity](SPEC-upload-activity.md#8-amendments) lets the reviewed transfer take up to six attempts per file, which the owner treats as transfers too (2026-12-09), bounds the wallet suppression after an uncertain upload, and replaces busy refusals with a wait in line. The model submission is still sent once.
 
 **Scope.** Covers Poyo.ai Image Studio edits with staged JPEG or PNG references (Seedream 5.5 and derived rows, including mixed links and files) and G8c local still-frame Video Studio requests. G8d's local reference-to-video on H3 Max follows the same transfer wording and adds its own [charge-risk acceptance](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d).
 
