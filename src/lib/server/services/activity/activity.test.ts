@@ -287,6 +287,42 @@ test("a completed job is saving while its Save is due, claimed or in backoff, an
 	});
 });
 
+test("a due Save that AutoSave would skip is not active: paused reads or a replaced key", async () => {
+	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	await seed(db, [
+		{ id: "due", state: "completed", created: now - 9000 },
+		{ id: "paused", state: "completed", pause: "authorization", created: now - 8000 },
+		// Its links expired: AutoSave claims it to expire or publish what it kept, paused or not.
+		{ id: "expiring", state: "completed", pause: "authorization", created: now - 7000 },
+		{ id: "backoff", state: "completed", created: now - 6000 },
+		{ id: "pausedBackoff", state: "completed", pause: "authorization", created: now - 5000 },
+		{
+			id: "claimed",
+			state: "completed",
+			pause: "authorization",
+			saveAttempt: true,
+			created: now - 4000,
+		},
+	]);
+	await db.use(async (c) => {
+		await c.run(
+			sql`UPDATE image_job SET save_due=${now - 1000} WHERE state='completed' AND save_attempt IS NULL`,
+		);
+		await c.run(sql`UPDATE image_job SET expires_at=${now} WHERE id='expiring'`);
+		await c.run(
+			sql`UPDATE image_job SET save_due=${now + 30_000} WHERE id IN ('backoff','pausedBackoff')`,
+		);
+	});
+	const activity = createActivity(db, createUploadProgress(), () => now);
+	const jobs = async () => (await activity.read()).items.map((item) => item.job);
+	expect(await jobs()).toEqual(["due", "expiring", "backoff", "claimed"]);
+	// A replaced key parks every unexpired intent it covered; a live claim stays.
+	await providerStore(db).save("poyo", "replacement-key", now, true, 1);
+	expect(await jobs()).toEqual(["expiring", "claimed"]);
+	expect((await activity.read()).overflow).toBe(0);
+});
+
 test("Retry missing positions that publishes nothing leaves an old saved set out of recent", async () => {
 	const db = await installation();
 	await providerStore(db).save("poyo", "fixture-key", now, true, 0);

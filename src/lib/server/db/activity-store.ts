@@ -1,7 +1,13 @@
 import { sql } from "drizzle-orm";
 import type { ProviderId } from "../../shared/providers/connections";
 import type { FilePhase } from "./file-attempt";
-import { type JobState, pollDeadlineSql, unpausedSql, videoJobSql } from "./image-job-store";
+import {
+	currentCredential,
+	type JobState,
+	pollDeadlineSql,
+	unpausedSql,
+	videoJobSql,
+} from "./image-job-store";
 import type { Installation } from "./installation";
 import { cycleOpenSql } from "./status-cycle";
 
@@ -13,9 +19,16 @@ import { cycleOpenSql } from "./status-cycle";
 const candidate = sql.raw(`(image_job.state IN ('submitting','waiting','running')
 	OR (image_job.state='completed' AND image_job.save_hold IS NULL
 		AND (image_job.save_due IS NOT NULL OR image_job.save_attempt IS NOT NULL)))`);
-/** Of the candidates, a paused, resting or manual tracked job is not active. */
+/**
+ * Of the candidates, a paused, resting or manual tracked job is not active. Neither is an
+ * unclaimed Save that AutoSave skips: its reads are paused or its key is no longer current, and
+ * its links have not expired.
+ */
 const active = (now: number) => sql`${candidate} AND (image_job.state NOT IN ('waiting','running')
-	OR (${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}))`;
+	OR (${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}))
+	AND (image_job.state<>'completed' OR image_job.save_attempt IS NOT NULL
+		OR (image_job.expires_at IS NOT NULL AND image_job.expires_at<=${now})
+		OR (${unpausedSql} AND ${currentCredential}))`;
 /**
  * When the job entered its phase. A due-less Save claim is Retry missing positions, which records
  * no time so that one publishing nothing leaves the set's ending as it was: it starts now.
