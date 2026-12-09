@@ -15,6 +15,7 @@ import { providerKeyFilename } from "../../db/provider-key";
 import { providerStore } from "../../db/provider-store";
 import { saveIntentStore } from "../../db/save-intent";
 import { createUploadProgress } from "../file-edit/upload-progress";
+import { summarizeJob } from "../jobs/summary";
 import { createActivity } from "./activity";
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -455,6 +456,42 @@ test("a file job uploads until no file is left, and paused or resting tracking i
 	);
 	expect((await activity.read()).items).toMatchObject([{ job: "between", phase: "submitting" }]);
 	expect((await activity.read()).overflow).toBe(0);
+});
+
+test("a tracked job whose next read falls past its span rests, as Jobs shows it", async () => {
+	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	// Each first span closes at created + 120 s, so at `now` 119 s remain.
+	await seed(db, [
+		{ id: "due", state: "running", created: now - 1000 },
+		{ id: "held", state: "running", created: now - 900 },
+		{ id: "deferred", state: "running", created: now - 800 },
+		{ id: "edge", state: "running", created: now - 700 },
+	]);
+	// A provider Retry-After holds the next read: within the span, past its close, or right at it.
+	await db.use(async (c) => {
+		await c.run(sql`UPDATE image_job SET next_read_at=${now + 60_000} WHERE id='held'`);
+		await c.run(sql`UPDATE image_job SET next_read_at=${now + 200_000} WHERE id='deferred'`);
+		await c.run(sql`UPDATE image_job SET next_read_at=${now - 700 + 120_000} WHERE id='edge'`);
+	});
+	const activity = createActivity(
+		db,
+		createUploadProgress(),
+		providerStore(db).jobReadability,
+		() => now,
+	);
+	const read = await activity.read();
+	expect(read.items.map((item) => item.job)).toEqual(["due", "held"]);
+	expect(read.overflow).toBe(0);
+	const jobs = imageJobStore(db);
+	for (const id of ["due", "held", "deferred", "edge"]) {
+		const job = await jobs.get(id);
+		if (!job) throw new Error(id);
+		expect({ id, tracking: summarizeJob(job, true, now).tracking }).toEqual({
+			id,
+			tracking: read.items.some((item) => item.job === id) ? "automatic" : "resting",
+		});
+	}
 });
 
 test("tracked work ends at each provider's retention, and a poll seeks past jobs beyond it", async () => {

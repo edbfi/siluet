@@ -10,7 +10,7 @@ import {
 	videoJobSql,
 } from "./image-job-store";
 import type { Installation } from "./installation";
-import { cycleOpenSql, statusCycle } from "./status-cycle";
+import { readsInSpanSql, statusCycle } from "./status-cycle";
 
 /** An unclaimed Save whose links have not expired: AutoSave runs it only if it can read the key. */
 const waitingSave = (
@@ -39,13 +39,14 @@ const untracked = (now: number, unreadable: readonly Scope[]) => sql`(image_job.
 /**
  * Tracked jobs, one provider at a time from the `image_job_tracking` index: only those
  * acknowledged within the provider's retention are read, so jobs past it cost the poll nothing.
- * Of these, a paused, resting or manual job is not active.
+ * Of these, a paused, resting or manual job is not active: as on Jobs, a job whose next read
+ * falls past its open span rests.
  */
 const tracked = (now: number) =>
 	(Object.keys(statusCycle.endMs) as ProviderId[]).map(
 		(provider) => sql`image_job.state IN ('waiting','running') AND image_job.provider=${provider}
 			AND image_job.submission_recorded_at>${now - statusCycle.endMs[provider]}
-			AND ${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}`,
+			AND ${unpausedSql} AND ${readsInSpanSql(pollDeadlineSql, now)}`,
 	);
 /** The active jobs' `columns`, by index: the planner keeps a partial index only when told to. */
 const active = (now: number, unreadable: readonly Scope[], columns: SQL) =>
