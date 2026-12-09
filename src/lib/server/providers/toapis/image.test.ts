@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createToapisImage } from "./image";
 
 const request = {
@@ -236,4 +236,130 @@ test("ToAPIs holds multiple completed images and keeps a failed image's settleme
 	});
 	expect(JSON.stringify(empty)).not.toContain("private diagnostic");
 	expect(await status({ data: [] })).toMatchObject({ state: "completed", resultUrl: null });
+});
+
+describe("an ordered set's result (multi-output image sets spec, T2)", () => {
+	const setTask = "toapis-image-set-fixture";
+	const read = (result: unknown, set: { count: number; indexed: boolean }, status = "completed") =>
+		createToapisImage(async () =>
+			Response.json({
+				id: setTask,
+				status,
+				result,
+				expires_at: 1_800_000_000,
+				billing: { status: "settled", credits: "2", cost_usd: "0.01" },
+			}),
+		).status(key, setTask, set);
+	const url = (name: string) => `https://cdn.example.org/${name}.png?sig=private`;
+	const h3 = { count: 4, indexed: true };
+	const official = { count: 3, indexed: false };
+
+	test("H3 places each image at image_index + 1 and each failure at its own position", async () => {
+		const observed = await read(
+			{
+				type: "image",
+				data: [
+					{ url: url("c"), image_index: 2 },
+					{ url: url("a"), image_index: 0 },
+				],
+				failed_images: [{ image_index: 1, error: "private diagnostic" }],
+			},
+			h3,
+		);
+		expect(observed).toMatchObject({
+			kind: "observed",
+			state: "completed",
+			resultUrl: null,
+			expiresAt: 1_800_000_000_000,
+			resultSet: [{ url: url("a") }, { failed: true }, { url: url("c") }],
+		});
+		expect(observed).not.toHaveProperty("multipleImageResult");
+		expect(JSON.stringify(observed)).not.toContain("private diagnostic");
+	});
+
+	test("H3 with no image and a failure at every position records each failure, not a failed task", async () => {
+		const observed = await read(
+			{
+				data: [],
+				failed_images: [0, 1, 2, 3].map((image_index) => ({ image_index, error: "private" })),
+			},
+			h3,
+		);
+		expect(observed).toMatchObject({
+			state: "completed",
+			resultSet: [{ failed: true }, { failed: true }, { failed: true }, { failed: true }],
+			billing: { status: "settled", credits: "2", usd: "0.01" },
+		});
+	});
+
+	test.each([
+		[
+			"more entries than requested",
+			{ data: [0, 1, 2, 3, 4].map((i) => ({ url: url(`${i}`), image_index: i })) },
+		],
+		[
+			"a duplicated image_index",
+			{
+				data: [
+					{ url: url("a"), image_index: 1 },
+					{ url: url("b"), image_index: 1 },
+				],
+			},
+		],
+		[
+			"an image_index also among the failures",
+			{ data: [{ url: url("a"), image_index: 0 }], failed_images: [{ image_index: 0 }] },
+		],
+		["an image_index outside 0…N−1", { data: [{ url: url("a"), image_index: 4 }] }],
+		["a missing image_index", { data: [{ url: url("a") }] }],
+		["a fractional image_index", { data: [{ url: url("a"), image_index: 0.5 }] }],
+		[
+			"a failure without its index",
+			{ data: [{ url: url("a"), image_index: 0 }], failed_images: [{ error: "x" }] },
+		],
+		["a non-image result", { type: "video", data: [{ url: url("a"), image_index: 0 }] }],
+		["an entry that is not an object", { data: [url("a")] }],
+		["data that is not an array", { data: { url: url("a") } }],
+	])("H3 holds the whole result for %s", async (_label, result) => {
+		const observed = await read(result, h3);
+		expect(observed).toMatchObject({
+			state: "completed",
+			unsupportedImageSet: true,
+			resultUrl: null,
+		});
+		expect(observed).not.toHaveProperty("resultSet");
+	});
+
+	test("the Official IDs keep delivery order, accept a short delivery and keep an unusable link's position", async () => {
+		expect(
+			await read(
+				{ type: "image", data: [{ url: url("z") }, { url: "http://insecure.example/x" }] },
+				official,
+			),
+		).toMatchObject({
+			state: "completed",
+			resultSet: [{ url: url("z") }, { url: null }],
+		});
+		for (const result of [
+			{ data: [0, 1, 2, 3].map((i) => ({ url: url(`${i}`) })) },
+			{ type: "video", data: [{ url: url("a") }] },
+			{ data: [null] },
+		])
+			expect(await read(result, official)).toMatchObject({ unsupportedImageSet: true });
+	});
+
+	test("an empty result has nothing to save, and a failed task stays failed", async () => {
+		expect(await read({ data: [] }, official)).toMatchObject({
+			state: "completed",
+			resultUrl: null,
+		});
+		expect(await read({ data: [] }, official)).not.toHaveProperty("resultSet");
+		expect(await read({ data: [] }, h3)).not.toHaveProperty("resultSet");
+		expect(await read(undefined, h3, "failed")).toMatchObject({ state: "failed" });
+		expect(await read(undefined, h3, "failed")).not.toHaveProperty("resultSet");
+		// Outside an indexed set an empty result with failures is still a failed task.
+		expect(await read({ data: [], failed_images: [{ image_index: 0 }] }, official)).toMatchObject({
+			state: "failed",
+		});
+	});
 });

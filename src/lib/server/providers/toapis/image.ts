@@ -6,6 +6,7 @@ import {
 	type Rejection,
 	type ReviewedImageRequest,
 	requestImageJson,
+	type SetEntry,
 	type Submission,
 	type TaskBilling,
 	type TaskObservation,
@@ -98,6 +99,55 @@ function oneImage(result: unknown) {
 	return result.data.length === 1 && isRecord(image) ? imageResultUrl(image.url) : null;
 }
 
+/**
+ * An ordered set of up to `count` images, saved by position. `indexed`: the page places each image
+ * by its `image_index` and reports failures in `failed_images` (H3 Image); otherwise the array
+ * order is the delivery order.
+ */
+export type ToapisSetResult = { readonly count: number; readonly indexed: boolean };
+
+/** An entry's zero-based request position, or null when it is missing or outside 0…N−1. */
+function imageIndex(entry: unknown, count: number) {
+	const index = isRecord(entry) ? entry.image_index : undefined;
+	return typeof index === "number" && Number.isSafeInteger(index) && index >= 0 && index < count
+		? index
+		: null;
+}
+
+/**
+ * A completed set's entries (multi-output image sets spec, "Delivered set"): k ≤ N image entries
+ * in `result.data[]`, and on an indexed set each at `image_index` + 1 beside the failures
+ * `result.failed_images` places (`minimax-h3-image/generation.md:165–166`). A structural problem
+ * holds the whole result: more than N entries, a non-image result or entry, or an index that is
+ * missing, duplicated or outside 0…N−1. Later positions with neither were not delivered.
+ */
+function orderedSet(result: unknown, { count, indexed }: ToapisSetResult) {
+	const unsupported = { unsupportedImageSet: true } as const;
+	if (result == null) return {};
+	if (!isRecord(result) || (result.type !== undefined && result.type !== "image"))
+		return unsupported;
+	const { data } = result;
+	const failed = indexed ? (result.failed_images ?? []) : [];
+	if (!Array.isArray(data) || !Array.isArray(failed)) return unsupported;
+	if (data.length === 0 && failed.length === 0) return {};
+	if (data.length + failed.length > count || !data.every(isRecord)) return unsupported;
+	if (!indexed)
+		return { resultSet: data.map((entry): SetEntry => ({ url: imageResultUrl(entry.url) })) };
+	const set: SetEntry[] = Array.from({ length: count }, () => null);
+	for (const [entries, entry] of [
+		[data, (item: Record<string, unknown>): SetEntry => ({ url: imageResultUrl(item.url) })],
+		[failed, (): SetEntry => ({ failed: true })],
+	] as const) {
+		for (const item of entries) {
+			const index = imageIndex(item, count);
+			if (index === null || set[index] !== null) return unsupported;
+			set[index] = entry(item as Record<string, unknown>);
+		}
+	}
+	while (set.length > 0 && set[set.length - 1] === null) set.pop();
+	return { resultSet: set };
+}
+
 export function createToapisImage(read: CheckFetch = fetch) {
 	return {
 		// https://docs.toapis.com/docs/en/api-reference/images/seedream-5.5/generation
@@ -130,7 +180,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			return reason ? { kind: "rejected", reason } : { kind: "unknown" };
 		},
 		// https://docs.toapis.com/docs/en/api-reference/tasks/image-status
-		async status(key: string, taskId: string): Promise<TaskObservation> {
+		async status(key: string, taskId: string, set?: ToapisSetResult): Promise<TaskObservation> {
 			if (!isTaskId(taskId)) return { kind: "paused", reason: "missing-task", retryAfter: null };
 			const { ok, status, body, retryAfter, category, remaining, reset } = await requestImageJson(
 				read,
@@ -168,7 +218,9 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			const hasOutputs = outputs !== null && outputs.length > 0;
 			if (!state || (state === "failed" && hasOutputs))
 				return { kind: "paused", reason: "unknown-status", retryAfter, ...quota };
+			// An indexed set records each failed position instead (spec, "Delivered set").
 			const allFailed =
+				!set?.indexed &&
 				state === "completed" &&
 				outputs?.length === 0 &&
 				Array.isArray(result?.failed_images) &&
@@ -177,9 +229,11 @@ export function createToapisImage(read: CheckFetch = fetch) {
 			return {
 				kind: "observed",
 				state: observed,
-				...(state === "completed" &&
+				...(!set &&
+					state === "completed" &&
 					outputs &&
 					outputs.length > 1 && { multipleImageResult: true as const }),
+				...(set && observed === "completed" && orderedSet(task.result, set)),
 				failureReason:
 					state === "failed" && error?.reason === "reference_media_unreadable"
 						? "reference_media_unreadable"
@@ -191,7 +245,7 @@ export function createToapisImage(read: CheckFetch = fetch) {
 							task.billing == null || (isRecord(task.billing) && task.billing.status === "pending"),
 					}),
 				billing: billing(task.billing),
-				resultUrl: observed === "completed" ? oneImage(task.result) : null,
+				resultUrl: observed === "completed" && !set ? oneImage(task.result) : null,
 				expiresAt: observed === "completed" ? expiry(task.expires_at) : null,
 				retryAfter,
 				...quota,
