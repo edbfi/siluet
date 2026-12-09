@@ -1,0 +1,184 @@
+import type { Category, DetailValue, Level } from "../../../shared/diagnostics/event";
+
+/** Each detail key's closed set, integer range or boolean (SPEC-diagnostics, "Registry"). */
+export type DetailRule =
+	| { kind: "set"; values: readonly string[] }
+	| { kind: "int"; min: number; max: number }
+	| { kind: "bool" };
+
+export type SummaryInput = {
+	detail: Readonly<Record<string, DetailValue>>;
+	attempt: { n: number; of: number } | null;
+	http: { status: number | null; ms: number } | null;
+};
+
+export type EventType = {
+	level: Level;
+	category: Category;
+	summary: (input: SummaryInput) => string;
+	detail: Readonly<Record<string, DetailRule>>;
+};
+
+const set = (...values: string[]): DetailRule => ({ kind: "set", values });
+const int = (min: number, max = Number.MAX_SAFE_INTEGER): DetailRule => ({ kind: "int", min, max });
+const bool: DetailRule = { kind: "bool" };
+const ms = int(0, 2 ** 31 - 1);
+
+// Grouped digits never read as a phone number to the pattern pass.
+const count = (value: DetailValue) =>
+	typeof value === "number" ? value.toLocaleString("en-US") : "?";
+const seconds = (value: number) => `${(value / 1000).toFixed(1)} s`;
+
+// SPEC-diagnostics "Upload events"; SPEC-upload-activity §6 owns when they fire.
+const uploadDetail = {
+	mime: set("image/jpeg", "image/png", "image/webp", "audio/wav", "video/mp4"),
+	phase: set("connect", "send", "receipt", "validate"),
+	outcome: set("stored", "unusable", "unknown", "rejected"),
+	reason: set(
+		"dns",
+		"connect",
+		"stall",
+		"receipt",
+		"ceiling",
+		"reset",
+		"http-5xx",
+		"cloudflare",
+		"throttled",
+		"body-read",
+		"validation",
+		"authorization",
+		"quota",
+		"shutdown",
+		"expired",
+	),
+	wait: set("line", "window", "hold", "backoff"),
+	position: int(1, 1000),
+	files: int(1, 1000),
+	bytes: int(0),
+	bytesRead: int(0),
+	width: int(1, 1_000_000),
+	height: int(1, 1_000_000),
+	timeoutMs: ms,
+	retryInMs: ms,
+	retryAfterMs: ms,
+	resolveMs: ms,
+	firstPullMs: ms,
+	sendMs: ms,
+	receiptMs: ms,
+	providerTextWithheld: bool,
+	sent: bool,
+} satisfies Record<string, DetailRule>;
+
+function file({ detail }: SummaryInput) {
+	const parts = [`File ${count(detail.position)} of ${count(detail.files)}`];
+	if (typeof detail.mime === "string") parts.push(detail.mime);
+	if (typeof detail.bytes === "number") parts.push(`${count(detail.bytes)} bytes`);
+	return parts.join(" · ");
+}
+
+function attempt({ attempt, http, detail }: SummaryInput, ending: string) {
+	const parts = [
+		attempt ? `Attempt ${attempt.n} of ${attempt.of}` : "An attempt that was never sent",
+	];
+	if (http?.status != null) parts.push(`HTTP ${http.status} after ${seconds(http.ms)}`);
+	else if (http) parts.push(`no response after ${seconds(http.ms)}`);
+	if (typeof detail.reason === "string") parts.push(detail.reason);
+	parts.push(ending);
+	return parts.join(" · ");
+}
+
+const waits: Record<string, string> = {
+	line: "waiting in line",
+	window: "waiting for the provider's rate window",
+	hold: "waiting for a provider hold",
+	backoff: "waiting to retry",
+};
+
+export const eventTypes: ReadonlyMap<string, EventType> = new Map<string, EventType>([
+	["upload.started", { level: "info", category: "upload", detail: uploadDetail, summary: file }],
+	[
+		"upload.attempt.failed",
+		{
+			level: "warn",
+			category: "upload",
+			detail: uploadDetail,
+			summary: (input) =>
+				attempt(
+					input,
+					typeof input.detail.retryInMs === "number"
+						? `retry in ${seconds(input.detail.retryInMs)}`
+						: "retrying",
+				),
+		},
+	],
+	[
+		"upload.waiting",
+		{
+			level: "info",
+			category: "upload",
+			detail: uploadDetail,
+			summary: (input) => `${file(input)} · ${waits[String(input.detail.wait)] ?? "waiting"}`,
+		},
+	],
+	[
+		"upload.succeeded",
+		{
+			level: "info",
+			category: "upload",
+			detail: uploadDetail,
+			summary: (input) => `${file(input)} · uploaded`,
+		},
+	],
+	[
+		"upload.failed",
+		{
+			level: "error",
+			category: "upload",
+			detail: uploadDetail,
+			summary: (input) => attempt(input, "upload stopped"),
+		},
+	],
+	[
+		"diagnostics.dropped",
+		{
+			level: "warn",
+			category: "diagnostics",
+			detail: {
+				info: int(0),
+				warn: int(0),
+				error: int(0),
+				rejected: int(0),
+				firstAtMs: int(0),
+				lastAtMs: int(0),
+			},
+			summary: ({ detail }) => {
+				const events =
+					Number(detail.info ?? 0) + Number(detail.warn ?? 0) + Number(detail.error ?? 0);
+				return `Diagnostics dropped ${count(events)} events and ${count(detail.rejected ?? 0)} values.`;
+			},
+		},
+	],
+	[
+		"diagnostics.reset",
+		{
+			level: "warn",
+			category: "diagnostics",
+			detail: { reason: set("not-a-database", "corrupt", "quick-check", "user-version") },
+			summary: ({ detail }) =>
+				`Diagnostics were reset because the store was damaged (${detail.reason}).`,
+		},
+	],
+	[
+		"diagnostics.cleared",
+		{
+			level: "info",
+			category: "diagnostics",
+			detail: {},
+			summary: () => "Diagnostics were cleared.",
+		},
+	],
+]);
+
+/** Only `upload` errors and `diagnostics.*` skip the rate limit. */
+export const rateExempt = (type: EventType) =>
+	type.category === "diagnostics" || (type.category === "upload" && type.level === "error");

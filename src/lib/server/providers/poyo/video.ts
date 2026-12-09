@@ -17,6 +17,8 @@ const reasons = new Map<string, Rejection>([
 	["402:insufficient_credits_error", "quota"],
 	["403:permission_denied_error", "permission"],
 ]);
+/** The documented `code:error.type` pairs, which diagnostics keeps without free-text inputs. */
+export const poyoErrorCodes: readonly string[] = [...reasons.keys()];
 
 // The Poyo video family: one Bearer JSON {model, input} submission per reviewed request.
 // https://docs.poyo.ai/api-manual/video-series/h3-max.md

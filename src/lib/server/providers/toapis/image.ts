@@ -50,6 +50,8 @@ const errors = new Map<unknown, Rejection>([
 	["content_filter", "filtering"],
 	["content_filtered", "filtering"],
 ]);
+/** The documented error codes, which diagnostics keeps without free-text inputs. */
+export const toapisErrorCodes: readonly string[] = [...errors.keys()].map(String);
 
 function rejection(status: number, body: unknown) {
 	if (status >= 500 || status === 408 || status === 429) return null;
