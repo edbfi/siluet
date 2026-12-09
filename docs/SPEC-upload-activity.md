@@ -1,6 +1,6 @@
 # Upload activity · V1
 
-**Proposed 2026-12-08 · revision 2, council round 1 applied.** The owner's decisions of 2026-12-08 and the council's answers to the round-1 questions are recorded in [D1](decisions.md#uploads-in-the-background). This spec is for whoever implements or reviews a change to local files on their way to a provider. Once approved, it amends the specs listed in [§8](#8-amendments).
+**Proposed 2026-12-08 · revision 3, council round 2 applied.** The owner's decisions of 2026-12-08 and 2026-12-09 and the council's answers to the round-1 questions are recorded in [D1](decisions.md#uploads-in-the-background). This spec is for whoever implements or reviews a change to local files on their way to a provider. Once approved, it amends the specs listed in [§8](#8-amendments).
 
 A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) video and audio clips, to edit, reference and frame modes. Today they wait for each file to be cleaned before Review, then see a phase label and no figure while Siluet uploads it. A second Poyo.ai job is refused with "Upload busy · nothing sent", and one slow or failed upload ends the job. After this spec:
 
@@ -17,7 +17,7 @@ A creator attaches local images, and with [Uploads 2](SPEC-uploads-2.md) video a
 - **Leg B** runs from the Siluet server to the provider: each file is uploaded to the provider's file hosting after Queue. It runs in the background.
 - **Attempt.** One upload POST for one file. A file has up to 6 sent attempts: the first and 5 retries ([§5](#retries)).
 - **Line.** The queue of claimed jobs waiting for a provider's upload slot and the shared dispatch buffer.
-- **Hold.** A provider-wide time before which no upload starts, set by `Retry-After`, `X-RateLimit-*` or Poyo.ai's window.
+- **Hold.** A provider-wide time before which no upload starts, set by `Retry-After`, `X-RateLimit-*` or a Poyo.ai `429` ([§5](#delays-and-holds)).
 - **Submission.** The one generation, edit or video request. It is never retried.
 
 Both legs are format-agnostic. Progress, retries, the line and failure records work on any byte stream of any size. Uploads 2 brings the formats and its own preparation contract, and reuses this module unchanged. Its staging route owns the body limit, the declared `Content-Length` and the receive deadline for large clips. This spec supplies their byte progress on Leg A and an upload ceiling sized to the file on Leg B.
@@ -52,7 +52,7 @@ Tab close, `pagehide` and the `keepalive` discard keep their current behaviour. 
 
 ### Leg B: server to provider
 
-The dispatcher counts the file bytes the transfer reads from the multipart body in `pull()`, and reports them through an `onSent(bytes)` callback. The multipart prefix moves from `start()` to the first `pull()` (`transfer.ts:51-53`), so nothing is produced before Bun asks for it. Pulls run ahead of the wire by the kernel send buffer and Bun's own buffering, several MiB: in a loopback test, 8.7 MiB of a 16 MiB body had been pulled while the receiver had read much less. The figure is therefore approximate and labelled so: "About 12.4 of 30.0 MB sent". Once the whole body has been produced, the bar becomes indeterminate and reads "Waiting for {provider} to confirm". Events record the same count as `bytesRead`, bytes read by the transfer, never as bytes received.
+The dispatcher counts the file bytes the transfer reads from the multipart body in `pull()`, and reports them through an `onSent(bytes)` callback. The multipart prefix moves from `start()` to the first `pull()` (`transfer.ts:51-53`), so nothing is produced before Bun asks for it. Pulls run ahead of the wire by the kernel send buffer and Bun's own buffering, several MiB: in a loopback test, 8.7 MiB of a 16 MiB body had been pulled while the receiver had read much less. The figure is therefore approximate and labelled so: "About 12.4 of 30.0 MB sent". Once the whole body has been produced, the bar becomes indeterminate and reads "Finishing upload to {provider}". Events record the same count as `bytesRead`, bytes read by the transfer, never as bytes received.
 
 Progress lives in one per-installation in-memory map, `src/lib/server/services/file-edit/upload-progress.ts`. Each entry is keyed by job and holds the file position, the bytes read and total, the attempt, the wait kind and end time, and whether the receipt is pending. It is never persisted. A terminal phase clears the entry, and a restart loses it, which is harmless.
 
@@ -60,14 +60,14 @@ Progress lives in one per-installation in-memory map, `src/lib/server/services/f
 
 The creator can accept the terms while files are still being prepared, and the tab queues them when the files are ready. The tab must stay open until preparation ends. After that, Leg B runs in the background.
 
-**Provisional Review.** Review is enabled while a file slot is in Leg A. `/image/file-review` and `/video/file-review` accept a pending slot as `{kind: "pending", draft, generation}`, where `generation` counts the files attached to that slot in this draft. They answer with `provisional: true`, the terms they can compute and a signed provisional token. The token carries the [acceptance terms](#acceptance-terms) digest, a 15-minute deadline and the slot binding: each staged slot keeps its exact-byte binding, as in today's Review, and each pending slot is bound to its draft, attachment generation and 1-based position. Each pending slot shows its Leg A phase in place of the preview.
+**Provisional Review.** Review is enabled while a file slot is in Leg A. `/image/file-review` and `/video/file-review` accept a pending slot as `{kind: "pending", draft, generation}`. The tab numbers each file it attaches with a `generation`, a positive integer that increases across the whole draft. The staging route validates it, scoped to owner, session and draft, records it in the stage descriptor, and refuses a stage whose generation does not exceed the highest it has recorded for that draft. Review answers with `provisional: true`, the terms it can compute and a signed provisional token. The token carries the [acceptance terms](#acceptance-terms) digest, a 15-minute deadline and the slot binding: each staged slot keeps its stage identity and digest, as in today's Review, and each pending slot is bound to its draft, generation and 1-based position. Each pending slot shows its Leg A phase in place of the preview.
 
 A pending file can affect two kinds of term.
 
 - **Terms the creator must see before accepting.** A file-dependent price, such as Ideogram's `auto` size tier that follows the source area; a ratio that follows reference 1, or the starting frame under G15, when the creator has not chosen one; and any statement that embeds the staged width × height. That last group covers input-following and shape-checked starting frames: G8c, and G11b Mini local starting frames (`derived-video-review.ts:104,116`). If any such term depends on a pending file, Review names it and offers **Review when ready** instead of Queue. When the files are ready, the tab opens the final Review.
 - **Final validations.** The provider byte limit, digest uniqueness and refusals can only veto an accepted intent, never change what was accepted. They do not block Queue when ready.
 
-Otherwise the Queue button reads **Queue when ready**, and the usual consent controls apply. A pending slot's preparation label is provisional: with cleaning on it reads "Cleaned; re-encoded if rotated", and the signed text already carries the rotation disclosure, so it matches either final label. With cleaning off it reads "Not cleaned".
+Otherwise the Queue button reads **Queue when ready**, and the usual consent controls apply. A pending slot's preparation label is provisional: with cleaning on it reads "Cleaned; re-encoded if rotated", and the signed text already carries the rotation disclosure. With cleaning off it reads "Not cleaned".
 
 **Intent.** The click stores the intent in tab memory only: the provisional token, the accepted flags and the composer revision. The slot and the activity strip read "Preparing files · will queue when ready", and `beforeunload` asks before the page is left. The intent is cancelled, with "Queue cancelled · the draft changed" or the preparation failure, when:
 
@@ -83,7 +83,7 @@ The server runs the durable replay lookup first, so an identical Retry returns t
 
 - its signature, owner and session;
 - its 15-minute deadline;
-- the slot mapping: every staged slot names the same stage, and every pending slot's draft, generation and position names the final token's stage in that position.
+- the slot mapping: every slot that was ready names the same immutable stage identity and digest, though the final Review may have renewed its lease; every pending slot's draft, generation and position match the stage descriptor the final token carries in that position. The final token carries each slot's stage identity and generation.
 
 Both tokens' acceptance-term digests are compared by one function, `acceptanceTerms`. On a match, the claim proceeds as a normal Queue and, at first claim, runs the normal exact-stage checks on the final token. On a mismatch, it answers `changed` with the changed categories and claims nothing. The tab then shows the final Review with "The final terms differ from what you accepted: {price, disclosure, …}". Queue then needs a normal click. Zero bytes leave the installation before a successful claim.
 
@@ -107,8 +107,8 @@ Both digests cover exactly these terms. Any difference is a mismatch.
    - [G8d](SPEC-catalog-engine.md#local-reference-images-on-poyoai-h3-max-g8d) charge risk;
    - the Save-limit warning;
    - the D4 provider-fixed acknowledgement.
-5. The disclosure version and every signed disclosure statement, including the retry statement in [§5](#what-a-retry-means).
-6. The cleaning setting and its revision, and each file slot's preparation class: cleaned (with or without re-encoding for rotation) or Not cleaned.
+5. The disclosure version and every signed disclosure statement, including the retry statement in [§5](#what-a-retry-means). For cleaned slots, `acceptanceTerms` hashes the canonical cleaned statement, the provisional one that covers rotation, whether or not a file was re-encoded. `originalRotationNote` (`file-edit.ts:185-190`), shown with cleaning off, stays as signed, so an original that turns out rotated without that warning is a mismatch.
+6. The cleaning setting and its revision, and each file slot's preparation class: cleaned or Not cleaned. Re-encoding for rotation is not a class.
 
 The terms leave out each file's digest, size, MIME, handle, deadline and preview. That is the narrow amendment to "Review binds the exact bytes": the creator accepts the prepared copies of the files they attached, under the same terms, without previewing them. Final validations and a provider cooldown are not terms. They refuse at Queue as today.
 
@@ -163,17 +163,23 @@ Queue no longer refuses because an upload is running. A claim that cannot start 
   - ToAPIs: it documents no upload limit (see [§5](#rate-limits)). Its route can be slow, and parallel uploads would share one uplink, so a second slot would lengthen each upload without finishing sooner.
 - **Durable phase.** The claim inserts the job with the new `file_phase` value `waiting`. Jobs shows "Waiting for the upload slot · 1 job ahead".
 - **Order.** Each provider's line is strict first in, first out, ordered by claim time and then row ID. The head moves `waiting → claimed` only when it holds both its provider slot and the shared 32,000,000-byte dispatch buffer, in one transaction that checks the runtime owner's nonce.
-- **Buffer.** The buffer is granted from one first-in, first-out queue across providers, in claim-time order, for each head's largest file. Releasing buffer wakes the waiters. A large waiting job is never overtaken by a stream of smaller jobs from the other provider. Every single image file fits the buffer, so the line cannot starve. Uploads 2 must stream large clips from scratch or define its own buffer bound.
-- **Cooldown.** A grant during a provider submit cooldown waits for the cooldown to end before `waiting → claimed`. A claimed submission still never waits through a cooldown.
+- **Buffer.** Slot first, then buffer. A head joins the buffer queue only once its provider's slot is free. That queue is first in, first out across providers, in claim-time order, and sized for each head's largest file. Releasing buffer wakes the waiters. A large waiting job is never overtaken by a stream of smaller jobs from the other provider, and a ToAPIs job still runs beside a Poyo.ai upload when the buffer has room. Every single image file fits the buffer, so the line cannot starve. Uploads 2 must stream large clips from scratch or define its own buffer bound.
+- **Cooldown.** A grant during a provider submit cooldown waits for the cooldown to end before `waiting → claimed`. An upload attempt that meets one waits like a [hold](#delays-and-holds), subject to the receipt-expiry and 90-minute checks. A claimed submission still never waits through a cooldown: the edit boundary keeps its stop.
 - **Wallet.** The Poyo.ai starting-balance read and wallet interval begin at the grant, not at the claim, because nothing is sent while waiting.
-- **Custody.** At claim, each file is hashed by streaming it in bounded chunks, without the dispatch buffer. A waiting job's claimed stages, file 1 included, stay on disk in the 128 MiB scratch pool and are exempt from idle expiry. That pool bounds the line's length. At grant, every file is reread into the buffer and verified before its upload. A changed digest stops the job as `stage-changed` with zero POSTs. The dispatcher keeps the reviewed key in memory while the job waits. Settings' warning about work in progress now covers waiting jobs.
+- **Custody.** At claim, each file is hashed by streaming it in bounded chunks, without the dispatch buffer. A waiting job's claimed stages, file 1 included, stay on disk in the 128 MiB scratch pool and are exempt from idle expiry. That pool bounds the line's length. At grant, every claimed file is verified again in bounded chunks before the first upload, and a changed digest stops the job as `stage-changed` with zero POSTs. Each file is verified once more as it enters the dispatch buffer. If a later file has changed by then, the job stops as `stage-changed` and the earlier files keep their outcomes. The dispatcher keeps the reviewed key in memory while the job waits. Settings' warning about work in progress now covers waiting jobs.
 - **Scratch full.** The message becomes "Local scratch full. Remove a staged file, wait for idle expiry, or leave the line on a waiting job in Jobs."
 - **Leave the line.** A waiting job offers **Leave the line**. It is one fenced transaction, `waiting → unsent` with stop `cancelled`, that releases the claimed stages and sends nothing. If the grant won the race, the answer is "The upload already started" and the job continues.
 - **Key change.** Removing a provider's key, or changing its revision, moves that provider's waiting jobs to `unsent` with stop `key-changed`. Jobs already uploading keep today's rule.
 - **Stop and restart.** A clean shutdown and boot recovery both move `waiting` to `unsent` with stop `interrupted`, because boot wipes scratch. Jobs then says nothing was sent and the files must be attached again. No recovery path sends.
 - **Busy stays only for a contended stage.** A distinct Review contending for a stage that another claim has reserved still gets the retryable busy answer. An identical replay still joins the winner.
 
-The Poyo.ai upload window becomes a wait as well. The claim no longer refuses when the remaining allowance is short. Before each attempt, the dispatcher waits outside `withProviderSendLock` (`submit-gate.ts:12`) for room in the local rolling 60-second window and for any [hold](#delays-and-holds). `fileSendBoundary` rechecks both under the lock and waits again if they closed. Jobs shows "Waiting for Poyo.ai's upload allowance · about 40 s".
+The Poyo.ai upload window becomes a wait as well. The claim no longer refuses when the remaining allowance is short. Each attempt, on either provider, runs in this order:
+
+1. Wait outside `withProviderSendLock` (`submit-gate.ts:12`) for any [hold](#delays-and-holds), any submit cooldown and, on Poyo.ai, room in the local rolling 60-second window.
+2. Resolve and pin the destination.
+3. Pass `fileSendBoundary`, which rechecks them under the lock. If one has closed, release the lock, wait, then resolve and pin again, so the 30-second connect bound always starts from a fresh pin.
+
+Jobs shows "Waiting for Poyo.ai's upload allowance · about 40 s".
 
 **Shutdown.** Every wait in this spec (line, window, hold and backoff) wakes at once on shutdown and settles without sending. An upload POST in flight is aborted through file-post's `AbortController`, which now follows the shutdown signal, and settles `upload-unknown` after a fixed 5-second drain bound.
 
@@ -187,12 +193,14 @@ One 60-second deadline per upload is replaced by four bounds per attempt.
 | --- | --- | --- | --- |
 | Resolve and connect: DNS pin, then the first body pull | 30 s | 30 s | Bounds an unreachable host. TCP and TLS finish before the first pull. |
 | Stall: no new body pull | 90 s | 120 s | A connection that stops moving is caught by stalling, not by total time. ToAPIs gets more because the owner reports very slow uploads. |
-| Receipt: body fully produced to complete response | max(120 s, tail) | max(300 s, tail) | The buffered tail still crosses the wire after the last pull: tail = min(size, 8 MiB) ÷ 33 kB/s, about 254 s at most. Then the provider stores the file before answering. Poyo.ai's example 500 reads "Failed to write file to storage", and ToAPIs' sequence diagram saves to storage before returning the URL. Neither states a duration. |
-| Attempt ceiling | 5 min + 1 min per 2,000,000 bytes, at most 60 min | same | A floor of about 33 kB/s: a 10 MB file gets 10 min, 30 MB gets 20 min, 100 MB gets 55 min. |
+| Receipt: body fully produced to complete response | 120 s + tail | 300 s + tail | The buffered tail still crosses the wire after the last pull: tail = min(size, 8 MiB) ÷ 33 kB/s, about 254 s at most. Then the provider stores the file before answering. Poyo.ai's example 500 reads "Failed to write file to storage", and ToAPIs' sequence diagram saves to storage before returning the URL. Neither states a duration. |
+| Attempt ceiling | 5 min + 1 min per 2,000,000 bytes, at most 60 min | same | A floor of about 33 kB/s: a 10 MB file gets 10 min, 30 MB gets 20 min, 100 MB gets 55 min. It caps every other bound. |
+
+The 8 MiB lead is a design assumption about Bun's and the kernel's buffering, not a proven bound. The slow-reader fixture checks it for both providers' receipt bounds.
 
 Neither provider documents a client or server upload timeout, though Poyo.ai lists business code `408` "Request timeout". With this shape, a slow upload that keeps moving runs to its ceiling. The ceiling exists only because an attempt holds its provider's slot and the dispatch buffer, and because a connection can trickle bytes indefinitely. A file starts no new attempt 90 minutes after its first attempt started. The submission keeps its 30 s deadline.
 
-Bun 1.4.5's `fetch` has a per-request socket idle timer, 5 minutes by default (`BUN_CONFIG_HTTP_IDLE_TIMEOUT`), which would fire at the ToAPIs receipt bound. Each upload sets Bun's `timeout` option to the attempt ceiling, so Siluet's own bounds always fire first and classify the outcome. Bun never retries a POST.
+Bun 1.4.5's `fetch` has a per-request socket idle timer, 5 minutes by default (`BUN_CONFIG_HTTP_IDLE_TIMEOUT`), which would fire inside the ToAPIs receipt bound. Each upload sets Bun's `timeout` option to the attempt ceiling plus 60 s, so Siluet's own bounds always fire first and classify the outcome. Bun never retries a POST.
 
 The owner asked whether 120 s and 300 s are enough for slow ToAPIs uploads. They stay, and rise only when a diagnostics record shows a legitimate upload going over.
 
@@ -204,36 +212,41 @@ Classification runs in this order. The first matching row wins.
 
 | # | Outcome | Retry? |
 | --- | --- | --- |
-| 1 | Transport-policy violation: redirect, unsafe destination, oversized response; a contradictory receipt; a transient status alongside contradictory `data` | No. The slot ends `unknown` if any bytes left, else `unsent`. |
+| 1 | Transport-policy violation: redirect, unsafe destination, oversized response; a contradictory receipt; a transient status alongside contradictory `data` | No. |
 | 2 | DNS lookup failure, before the pin | Yes, not sent. It does not count against the Poyo.ai window. |
 | 3 | Connect or TLS failure before the first pull | Yes. Not sent only once the slice-3 loopback TLS test proves on Bun 1.4.5 that the failure precedes any request byte; until then uncertain. |
-| 4 | Stall, receipt or ceiling timeout; reset after the pin; a success before the whole body was produced | Yes, uncertain. |
-| 5 | ToAPIs `read_request_body_failed` (HTTP 400), checked before row 9 | Yes, uncertain. |
-| 6 | HTTP or Poyo.ai business `408`, `429`, `500`, `502`, `503` or `504`; ToAPIs `rate_limit_exceeded` or `rate_limit_unavailable` | Yes, uncertain. |
-| 7 | Poyo.ai HTTP `520`–`524` from Cloudflare | Yes, uncertain. |
-| 8 | Poyo.ai HTTP `402` without the documented business-code envelope | No. The job ends `upload-unknown`. |
-| 9 | Documented rejection: validation `400`, `413` or `422`; authorization `401` or `403`; Poyo.ai business `402`; ToAPIs quota codes | No: the job stops as today. |
-| 10 | Confirmed storage with an unusable, expired or colliding URL, or a mismatched MIME or size | No. |
-| 11 | Unknown `404`, any other status, a changed stage or shutdown | No. |
+| 4 | Stall, receipt or ceiling timeout; a reset before the whole body was produced; a success before the whole body was produced | Yes, uncertain. |
+| 5 | Lost acknowledgement: after the whole body was produced, the connection ends without a complete response, or a `2xx` response has no readable JSON object | Yes, uncertain. |
+| 6 | ToAPIs `read_request_body_failed` (HTTP 400), checked before row 10 | Yes, uncertain. |
+| 7 | HTTP or Poyo.ai business `408`, `429`, `500`, `502`, `503` or `504`; ToAPIs `rate_limit_exceeded` or `rate_limit_unavailable` | Yes, uncertain. |
+| 8 | Poyo.ai HTTP `520`–`524` from Cloudflare | Yes, uncertain. |
+| 9 | Poyo.ai HTTP `402` without the documented business-code envelope | No. The job ends `upload-unknown`. |
+| 10 | Documented rejection: validation `400`, `413` or `422`; authorization `401` or `403`; Poyo.ai business `402`; ToAPIs quota codes | No: the job stops as today. |
+| 11 | Confirmed storage with an unusable, expired or colliding URL, or a mismatched MIME or size | No. |
+| 12 | Unknown `404`, any other status, a changed stage or shutdown | No. |
 
-A business code counts only inside a consistent error envelope: the documented shape, a matching `success: false`, and no `data` holding a file ID or URL. Anything else is row 1. Poyo.ai is behind Cloudflare: `api.poyo.ai` resolves to Cloudflare addresses and answers with `server: cloudflare` and `cf-ray`. Cloudflare's proxy timeout for Poyo.ai is unknown, so a long receipt can end as a `524`.
+A code counts only inside its provider's error envelope, which never holds `data`, a file ID or a URL. Anything else is row 1.
 
-**What stays uncertain.** When retries stop, a slot whose last attempt was uncertain ends `unknown`. A slot that ends `stored` or `rejected` after uncertain attempts keeps its `uncertain` count, which Jobs reports and the wallet rule reads.
+- **Poyo.ai.** `success: false` with a numeric `code` equal to the HTTP status, or with any code on a `2xx`; or, with no `code`, FastAPI's `detail`, a non-blank string or a list of `{loc, msg}` entries, on HTTP `400`, `401`, `403`, `413` or `422`.
+- **ToAPIs.** `success` absent or `false`. The code is the nested `error.code`, else a top-level `code` or string `error`; `read_request_body_failed` may also arrive as `error.type` or `message`. The nested `error` form without `success` is valid, and is how the rate-limit codes arrive (`providers/toapis/upload.ts:24-27`, `rate-limits.ts:3-13`).
+
+Poyo.ai is behind Cloudflare: `api.poyo.ai` resolves to Cloudflare addresses and answers with `server: cloudflare` and `cf-ray`. Cloudflare's proxy timeout for Poyo.ai is unknown, so a long receipt can end as a `524`.
+
+**One terminal rule.** When retries stop, live or in recovery, a slot that no valid receipt or documented rejection has ended is `unknown` if its `uncertain` count is above 0, and otherwise `unsent`. A later proven-unsent attempt never clears an earlier uncertain one. A slot that ends `stored` or `rejected` after uncertain attempts keeps its `uncertain` count, which Jobs reports and the wallet rule reads.
 
 ### Delays and holds
 
-- **Delay.** Before retry n, wait max(backoff, a valid `Retry-After`, the Poyo.ai window wait). Backoff is min(60 s, 2 s × 2^(n−1)) × a uniform factor in [0.5, 1]: about 1–2, 2–4, 4–8, 8–16 and 16–32 s. Both providers advise it: Poyo.ai's "Implement exponential backoff retry logic for handling rate limit errors", and ToAPIs' "exponential backoff with jitter and bounded retries".
-- **`Retry-After`.** Delta-seconds or an HTTP-date, at most 64 characters. An invalid, past or zero value counts as absent. After a Poyo.ai `429` without one, wait at least 60 s.
+- **Delay.** Before retry n, wait max(backoff, a valid `Retry-After`, any active provider hold, the Poyo.ai window wait). Backoff is min(60 s, 2 s × 2^(n−1)) × a uniform factor in [0.5, 1]: about 1–2, 2–4, 4–8, 8–16 and 16–32 s. Both providers advise it: Poyo.ai's "Implement exponential backoff retry logic for handling rate limit errors", and ToAPIs' "exponential backoff with jitter and bounded retries".
+- **`Retry-After`.** Delta-seconds or an HTTP-date, at most 64 characters. An invalid, past or zero value counts as absent. A Poyo.ai `429` without one sets a 60-second hold.
 - **`X-RateLimit-*`.** ToAPIs lists `Reset` without units. As in `queryLimit`, only a depleted bucket (`Remaining` is `0`) with a ten-digit `Reset`, read as Unix seconds, sets a hold, capped at 10 minutes from now. Any other reset value is left uninterpreted.
-- **Holds.** A `Retry-After`, a rate-limit reset or a Poyo.ai window wait sets a durable provider hold in `provider_gate`. It carries across jobs and restarts, including after a job's last attempt. A `Retry-After` over 10 minutes stops this job as throttled, and the hold still applies to the next job.
+- **Holds.** A `Retry-After`, a rate-limit reset or the Poyo.ai 60-second fallback sets a durable provider hold, even on a file's final attempt. It is stored in a new `upload_after` column of `provider_gate`, which only uploads read; uploads never write `submit_after`. A new hold merges by taking the later deadline, and a `Retry-After` hold is capped at 1 hour from now. Holds carry across jobs and restarts. A `Retry-After` over 10 minutes stops this job as throttled, and the hold still applies to the next job.
 - **Not-sent failures.** Rows 2 and 3, once proven not sent, cost nothing at the provider. They do not use one of the 5 retries, and keep retrying with backoff until 10 minutes after the file's first attempt started.
 - **Before every sleep and every attempt,** on every file job, the dispatcher rechecks each earlier receipt's `expiresAt` and the file's 90-minute cap. If either has run out, it stops at once instead of sleeping.
 
 ### Count and recovery
 
 - **Durable count.** Each attempt passes the existing send boundary: the durable marker, the Poyo.ai window start, the cooldown check and handoff. `file_slot` gains `attempts`, the sent attempts started, and `uncertain`, those whose outcome stayed unknown. A slot in backoff is durably marked `retrying`, distinct from `uploading`.
-- **Restart during an attempt.** A slot left `uploading` settles `unknown`, from its durable marker.
-- **Restart during backoff.** A slot left `retrying` settles `unknown` if `uncertain` > 0, else `unsent`.
+- **Restart.** A slot left `uploading` counts its interrupted attempt as uncertain and settles `unknown`, from its durable marker. A slot left `retrying` follows the [one terminal rule](#retries).
 - **Job phase.** It is derived from all slots: `upload-unknown` if any slot is `unknown`; else `stored` with stop `interrupted` if an earlier slot is `stored`; else `unsent`. Earlier receipts are kept. Recovery never resumes a retry and never sends.
 - **Jobs.** For example: "Uploaded on attempt 3 · 2 earlier attempts may have left copies on ToAPIs".
 
@@ -254,18 +267,18 @@ Retrying an uncertain upload is safe for generation spending. It can still leave
   - ToAPIs registers uploads as account files (`source: upload`), kept under the account's retention: 30 days by default, and an account may shorten it. Deleting them needs the System Access Token, which can also write keys, so Siluet does not.
   - Jobs and Review say how long a duplicate copy may remain.
 - **Billing.**
-  - Poyo.ai documents no upload price and no zero price. Its upload routes list business `402` "Insufficient credits", and [attachment pricing](SPEC-poyo-attachment-pricing.md) treats uploads as transfers on the owner's observation.
+  - Poyo.ai documents no upload price and no zero price. Its upload routes list business `402` "Insufficient credits", and [attachment pricing](SPEC-poyo-attachment-pricing.md) treats uploads as transfers on the owner's observation. The owner extended that decision to retried uploads, including retries after an uncertain attempt, with no extra consent ([D1](decisions.md#uploads-in-the-background)).
   - ToAPIs documents no upload price, and its upload cost stays unknown under the existing consent.
 - **Storage quota.** Neither provider documents one. That stays unknown. A quota refusal is a documented rejection and is never retried.
 - **Rate allowance.** Every sent Poyo.ai attempt uses one start in the 10-per-minute window. ToAPIs' accounting for uploads is unknown.
-- **Wallet.** Because Poyo.ai does not document uploads as free, a Poyo.ai job with any slot's `uncertain` > 0 is an unresolved upload, as an `unknown` slot is today:
-  - `stop` keeps the wallet open with no after-read (`file-attempt.ts:182-194`);
-  - `recordSubmission` and `recordStatus` set no `wallet_finish_by` for it, so its own comparison is withheld (`image-job-store.ts:345,480`);
-  - `markWalletOverlap` treats it like a Poyo.ai job in state `unknown` and withholds later comparisons across key revisions (`image-batch-store.ts:45-51`).
+- **Wallet.** Wallet comparisons are informational. Poyo.ai's own balance is authoritative for remaining credits. A Poyo.ai upload that stays uncertain (`uncertain` > 0 on any slot, or an `upload-unknown` job whose model request was never sent) withholds comparisons for a bounded window:
+  - the job stores `uncertain_from`, the start of its first uncertain attempt, and `uncertain_until`, the end of its last uncertain attempt plus 10 minutes. For an attempt settled by recovery, the recovery time stands in for its end;
+  - the job's own comparison is withheld. Its wallet closes with no after-read wherever it ends: `stop` and `recover` (`file-attempt.ts:182-194`, `:235-242`), and `recordSubmission` and `recordStatus` (`image-job-store.ts:345,480`). It then no longer counts as an open interval;
+  - `markWalletOverlap` (`image-batch-store.ts:45-51`) withholds a later job's comparison only if that job's wallet interval overlaps `uncertain_from` to `uncertain_until`, across key revisions.
 
-  The side effect is that one transient Poyo.ai `429` suppresses every later comparison indefinitely. That is listed for the owner in the decisions entry.
+  An uncertain submission (`edit-unknown`, or any other Poyo.ai job in state `unknown`) keeps today's rule and withholds later comparisons indefinitely.
 
-Review adds one signed statement on file jobs: "If an upload fails in a way that is safe to repeat, Siluet tries it again, up to 5 times. A repeated upload can leave an extra copy on {provider}, kept for up to {72 hours | 30 days by default}. The {model} request is sent once." On ToAPIs it adds: "Each retry is another upload, and ToAPIs upload cost is unknown." The Poyo.ai throttle sentence in the shared file disclosure (`file-edit.ts:172`), which G8c and derived reviews reuse, becomes: "If Poyo.ai throttles an upload, Siluet waits and tries again." The wording change makes unused file Reviews stale.
+Review adds one signed statement on file jobs: "If an upload fails in a way that is safe to repeat, Siluet repeats the upload up to 5 times. A repeated upload can leave an extra copy on {provider}, kept for up to {72 hours | 30 days by default}. The {model} request is sent once." On ToAPIs it adds: "Each retry is another upload, and ToAPIs upload cost is unknown." The Poyo.ai throttle sentence in the shared file disclosure (`file-edit.ts:172`), which G8c and derived reviews reuse, becomes: "If Poyo.ai throttles an upload, Siluet waits and tries again, and stops before the model request if the upload still fails." The wording change makes unused file Reviews stale.
 
 ### Submission rule
 
@@ -299,7 +312,7 @@ Slice 3 ships after the diagnostics store's first slice. If it ships first, even
 
 - **Credentials.** The dispatcher holds the reviewed key in memory from claim to the job's last POST, now including time in the line, a hold and backoff, and uses it for every attempt. The key never enters the progress map, `/activity`, events, Jobs or the browser. Leg A authenticates with the browser-key bearer through the shared core.
 - **Media access.** Staged copies stay bound to owner, session and draft. Claimed copies are exempt from idle expiry until they are read for upload or the job stops. `/activity` and events carry no media, original names, prompts, hosted URLs or upload IDs. The progress map holds only numbers and phases.
-- **Retention in Siluet.** Progress entries live only until the job's terminal phase. Records add only `waiting`, `retrying`, `attempts`, `uncertain`, the stops `cancelled` and `key-changed`, and the provider hold. Event retention is set by the diagnostics spec. Intents live only in tab memory.
+- **Retention in Siluet.** Progress entries live only until the job's terminal phase. Records add only `waiting`, `retrying`, `attempts`, `uncertain`, `uncertain_from`, `uncertain_until`, the stops `cancelled` and `key-changed`, and the `upload_after` hold. Event retention is set by the diagnostics spec. Intents live only in tab memory.
 - **Retention at the provider.**
   - Poyo.ai uploads are deleted 72 hours after upload.
   - ToAPIs keeps uploads for its account retention, 30 days by default, shortenable.
@@ -321,18 +334,21 @@ Once approved, this spec amends each rule below. Line numbers are as of this bra
 | Local-file edit :38 | No extra POST after any failure | Up to 5 upload retries; still no extra edit POST. |
 | [Ordered file edit](SPEC-seedream-ordered-file-edit.md) :21 | Refuse before claim for a competing draft or short Poyo.ai allowance; Review says a throttled upload stops the rest | Join the line. Wait for the window. Retry a 429, and Review says so. |
 | Ordered file edit :23 | Refuse an active cooldown before claim; retryable busy result on insufficient capacity | The cooldown still refuses at Queue; a grant during one waits. Busy becomes the line, except for a distinct Review contending for a reserved stage. |
-| Ordered file edit :24 | Verify at claim using the reservation; the first file uploads from the claim snapshot | Hash at claim without the buffer; reread and verify every file at grant. |
+| Ordered file edit :23–:24 | Verify at claim using the reservation; the first file uploads from the claim snapshot | Hash at claim without the buffer; verify every file at grant and again as it enters the buffer ([§4](#4-waiting-in-line)). |
 | Ordered file edit :25 | At most one POST per file; the 60-second deadline | Up to 6 sent attempts per file and one submission; [§5 timeouts](#timeouts) |
 | [Catalog engine](SPEC-catalog-engine.md) :261–:268 (G8c) | Frame review, uploads and the shared throttle disclosure | G8c frames take Review when ready; the throttle sentence and retry statement change as in [§5](#what-a-retry-means). |
 | Catalog engine :276 | Each file must finish preparation before a draft can Queue | Queue when ready ([§2](#2-queue-when-ready)). |
-| Catalog engine :280 | Buffer reserved and window checked at claim; a refused window check stops the job | The buffer and slot are granted from the line; the window is a wait. |
+| Catalog engine :279–:280 (G8d) | Every new Review starts with the charge-risk control unchecked; at most nine uploads; buffer reserved and window checked at claim; a refused window check stops the job | A matching final Review may carry the flags accepted on its provisional Review. At most nine distinct files, each with up to 6 sent attempts. The buffer and slot are granted from the line; the window is a wait. The once-only submission and replay rules stand. |
 | Catalog engine :281 | A lost receipt stops dispatch | A lost receipt is an uncertain attempt and is retried. |
 | Catalog engine :289 (G8d case 4) | Two prior starts plus nine refuses; the second nine-file claim is refused as busy; an upload 429 stops further sends | The claim waits for the window. The second claim waits in line and then runs. A 429 is retried. |
 | Catalog engine :312 | Bria dispatches one upload POST | Up to 6 sent attempts, one submission. |
+| Catalog engine :573, :575 (G11b Mini) | Review names one image upload; consent binds the stage's exact bytes and deadline to one attempt | One image file with up to 6 sent attempts; Review when ready binds the acceptance terms ([§2](#2-queue-when-ready)). One generation. |
 | Catalog engine :577 | ToAPIs bytes sent once; 60 s; test busy refusal before claim | Retried under §5; §5 timeouts; test waiting in line. |
 | Catalog engine :579 | ToAPIs Mini stops on uncertain transport, timeout, throttling or 5xx | Retried under §5. |
+| Catalog engine :581 | No restart, replay or retry issues either POST again | A retry may repeat the upload under §5. The generation POST is still never repeated. |
 | [Attachment pricing](SPEC-poyo-attachment-pricing.md) :17, :23 | Queue authorizes "the reviewed transfer"; busy rules unchanged | The transfer may take up to 6 sent attempts per file. Busy becomes the line. |
 | Derived-file and G8c consent text (`file-edit.ts:172`) | A throttled upload stops the remaining uploads and the model request | Siluet waits and tries again ([§5](#what-a-retry-means)). |
+| Local-file edit :32, ordered file edit :31, attachment pricing :21, and `markWalletOverlap` (`image-batch-store.ts:45-51`) | An unresolved upload keeps its wallet interval open and suppresses later comparisons indefinitely | An uncertain Poyo.ai upload withholds its own comparison and those of jobs whose interval overlaps its uncertain window ([§5](#what-a-retry-means)). An uncertain submission keeps the indefinite rule. |
 
 ## 9. Acceptance and slices
 
@@ -353,14 +369,15 @@ Each slice ships on its own, with fixture providers only and no live upload. A B
 3. **Robustness.** Ships after the diagnostics store, or notes the gap ([§6](#6-failure-records)).
    - Each row of the retry table, in order, behaves as listed, with the stated delay or stop.
    - `Retry-After` in both forms is honoured, invalid values count as absent, and one over 10 minutes stops the job and holds the next.
-   - A Poyo.ai 429 without `Retry-After` waits at least 60 s. A hold survives a restart and the end of the job that set it.
-   - Stall, receipt and ceiling fire independently. A slow reader with a late receipt passes on the tail bound, and Bun's idle timer never fires first.
+   - A Poyo.ai 429 without `Retry-After`, including on a file's final attempt, sets a 60-second `upload_after` hold. The next job after a restart waits for it, holds merge to the later deadline, a `Retry-After` hold is capped at 1 hour, and `submit_after` is untouched.
+   - Envelope fixtures for each provider, including ToAPIs' nested `error` without `success`, route to their rows. A lost acknowledgement is retried as uncertain; a contradictory receipt and confirmed storage with unusable data stop.
+   - Stall, receipt and ceiling fire independently. The slow-reader fixture qualifies both providers' receipt bounds, fixed plus tail within the ceiling, and checks the 8 MiB lead. Bun's idle timer never fires first.
    - A loopback TLS test establishes whether a connect failure after the pin is provably unsent on Bun 1.4.5.
-   - The Poyo.ai window counts every sent attempt and waits outside the send lock. A DNS failure does not count.
+   - The Poyo.ai window counts every sent attempt and waits outside the send lock. A DNS failure does not count. A wait of more than 30 s before the boundary still succeeds on a fresh pin, and an upload that meets a submit cooldown waits instead of stopping.
    - Expired earlier receipts and the 90-minute cap stop the job before a sleep.
    - The submission POST count stays one.
-   - A crash during an active retry gives `upload-unknown`. A restart in backoff gives `upload-unknown` after an uncertain attempt and `unsent` otherwise. An earlier stored slot gives `stored`/`interrupted`. Recovery makes zero POSTs.
-   - An uncertain attempt followed by success stores the slot, keeps `uncertain` = 1 and withholds the wallet comparisons as in §5.
+   - A crash during an active retry gives `upload-unknown`. A restart in backoff gives `upload-unknown` after an uncertain attempt and `unsent` otherwise. An uncertain attempt followed by a proven-unsent one still ends `unknown`, live and in recovery. An earlier stored slot gives `stored`/`interrupted`. Recovery makes zero POSTs.
+   - An uncertain attempt followed by success stores the slot, keeps `uncertain` = 1 and withholds the job's own wallet comparison. A later job whose interval overlaps the uncertain window is withheld; one that starts after `uncertain_until` compares. An uncertain submission still withholds indefinitely.
    - Shutdown during an attempt aborts the POST and settles `upload-unknown` within the drain bound.
    - Every event fires as in §6 and passes the diagnostics planted-marker checks.
    - Review shows the retry statement and the new throttle sentence, and a pre-change unused Review is `stale`.
@@ -368,7 +385,8 @@ Each slice ships on its own, with fixture providers only and no live upload. A B
    - Two Poyo.ai jobs and one ToAPIs job queued together all return job IDs.
    - Poyo.ai's second job shows "Waiting for the upload slot · 1 job ahead" and then runs.
    - The ToAPIs job runs in parallel unless the buffer is taken. A large waiting job is not overtaken by a steady stream of smaller jobs from the other provider.
-   - A changed file at grant stops as `stage-changed` with zero POSTs.
+   - A changed file at grant stops as `stage-changed` with zero POSTs. A second file changed after the first uploaded stops as `stage-changed` before its POST, and the first keeps its receipt.
+   - A Poyo.ai head waits for its slot before joining the buffer queue.
    - Leave the line ends a waiting job `unsent`/`cancelled` with zero POSTs. Racing the grant answers "The upload already started".
    - A key change ends that provider's waiting jobs `unsent`/`key-changed`.
    - A grant during a submit cooldown waits for it to end.
@@ -383,7 +401,9 @@ Each slice ships on its own, with fixture providers only and no live upload. A B
    - A matching final Review queues with no click. Every term category in §2 has one mismatch case that returns `changed`, shows the final Review and sends zero bytes.
    - A final-Review refusal cancels the intent, shows the refusal and sends zero bytes.
    - A file-dependent term, a G8c frame and a G11b Mini local frame each offer Review when ready.
-   - Replacing a file in the same draft, a mix of ready and pending slots, swapped positions and an expired provisional token are each refused or cancelled. A Retry after expiry or restart still returns the original job.
+   - A draft with both ready and pending slots queues once its pending files are ready, after the final Review renews the ready slots' leases.
+   - Replacing a file in the same draft, a replacement staged with the previous generation, swapped positions and an expired provisional token are each refused or cancelled. A Retry after expiry or restart still returns the original job.
+   - A rotated JPEG cleaned with re-encoding matches the provisional terms. With cleaning off, a rotated original whose Review lacked the rotation note returns `changed`.
    - Each cancellation trigger clears the intent.
    - A direct Queue with a forged or foreign provisional token is refused.
 
@@ -436,7 +456,3 @@ Unknowns preserved:
 - **Reusing a hosted copy across jobs.** It is forbidden by the local-file edit spec.
 - **Deleting duplicate ToAPIs copies.** It needs the key-writing System Access Token.
 - **Cancelling a job after its upload starts.** Only a waiting job can leave the line.
-
-## Open questions
-
-1. **Wallet comparisons after an uncertain Poyo.ai upload.** Poyo.ai does not document uploads as free, so the existing rule stays, and one transient 429 withholds later wallet comparisons indefinitely ([§5](#what-a-retry-means)). If the owner accepts uploads as free on the strength of their observation, an uncertain-then-stored upload would withhold only its own job's comparison. Recommendation: keep the rule until Poyo.ai documents a price.

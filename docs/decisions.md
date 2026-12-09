@@ -53,12 +53,15 @@ Siluet ships, provisions and calls no native tool or helper, and adds no package
 - **Order.** Strict first in, first out per provider, paired with Leave the line, and first in, first out across providers for the shared dispatch buffer.
 - **Event names.** The diagnostics registry's `upload.*` names govern; upload activity defines when each fires.
 
-**For the owner.** Poyo.ai does not document uploads as free, so an uncertain Poyo.ai upload keeps the existing wallet rule: one transient 429 withholds later wallet comparisons indefinitely. Recommendation: keep it until Poyo.ai documents an upload price. Accepting uploads as free would withhold only the affected job's comparison.
+**Owner answers, 2026-12-09.**
+
+- **Poyo.ai retries.** The [attachment pricing](#poyoai-attachment-pricing) decision extends to retried uploads, including retries after an uncertain attempt, with no extra consent. Review still says that up to 5 retries may leave extra copies with Poyo.ai.
+- **Wallet comparisons.** Left to the agents; the owner noted that the provider, not Siluet, is the source of truth for remaining credits. Comparisons are informational. An uncertain Poyo.ai upload withholds its own job's comparison, and a later job's only if that job's wallet interval overlaps the span from the first uncertain attempt to 10 minutes after the last, across key revisions. The same applies to an `upload-unknown` job whose model request was never sent. An uncertain submission keeps the indefinite rule. Why: under the old rule one transient 429 hid every later comparison indefinitely, and the provider's balance stays authoritative either way. [Spec](SPEC-upload-activity.md#what-a-retry-means)
 
 **How it fits the stack.**
 
 - **Leg A** (tab to server). The tab sends each file with `XMLHttpRequest` for `upload.onprogress`. Over Siluet's plain HTTP/1.1 loopback listener, `fetch` has no upload progress, and Chrome rejects a streaming request body. The XHR sender shares the sign-in wrapper's session core, so the browser-key bearer rules exist once.
-- **Leg B** (server to provider). Progress counts what Bun's `fetch` pulls from Siluet's multipart `ReadableStream`. Pulls lead the wire by the socket buffer, so the figure is "sent" until a "waiting to confirm" step.
+- **Leg B** (server to provider). Progress counts what Bun's `fetch` pulls from Siluet's multipart `ReadableStream`. Pulls lead the wire by the socket buffer, so the figure is "sent" until a "Finishing upload to {provider}" step.
 - **Transport.** Progress sits in an in-memory map and is never persisted. Tabs poll a small `GET /activity` through the authenticated `fetch`, about once a second while work is active. SvelteKit needs no new transport, and `EventSource` could not carry the bearer.
 - **UI.** Ark UI's `progress` renders the bars with Panda tokens. The owner chooses the visual direction from Impeccable mockups.
 
