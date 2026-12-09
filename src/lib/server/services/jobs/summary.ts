@@ -270,7 +270,7 @@ const statusNotes: Record<StatusNote, string> = {
 	"multiple-image-result":
 		"The provider returned more than one image for a one-image request, so Siluet saved none of them. Check provider history.",
 	"unsupported-image-set":
-		"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
+		"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	"result-unavailable":
 		"The provider has no usable image link. Try again or check provider history.",
 };

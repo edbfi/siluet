@@ -105,7 +105,7 @@ test("a set Gallery cannot save keeps the Kling series' panel wording and names 
 	expect(summarizeJob(ideogram, true, now)).toMatchObject({
 		library: "unsupported",
 		message:
-			"The provider returned more images than requested or a file that is not an image, so Gallery saved none of them. Check provider history.",
+			"The provider's result does not match the requested set: more images than requested, a file that is not an image, unexpected image positions or no images at all. Gallery saved nothing from it. Check provider history.",
 	});
 });
 
