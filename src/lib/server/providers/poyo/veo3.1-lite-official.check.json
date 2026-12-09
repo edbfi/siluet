@@ -170,7 +170,7 @@
 		"from": "2026-12-09T23:15:01.028Z",
 		"to": "2026-12-09T23:16:23.296Z",
 		"credits": "14.4",
-		"note": "account-wide; whole credits only"
+		"note": "account-wide wallet movement between the reads before submission and after the result"
 	},
 	"billing": {
 		"status": "reported",
