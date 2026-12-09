@@ -668,18 +668,19 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		{
 			kind: "toapis-catalog",
 			url: `${ledger.snapshot}.md`,
-			sha256: "c42a4c22e78140a7bb6710307d74e6685cd0a092b03f6d638768379f969b75ab",
+			sha256: "f8da21172cbde7c3a1edbaccaa8068a2553c25f8722ec09bed25dd24ca06e486",
 		},
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/docs/en.md",
 			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
-		// G11a admission review, read 2026-12-08: lines 98–99 list only the 2.5 and 2 Ext pages.
+		// G11a admission review, read 2026-12-08: lines 98–99 (100–101 from 2026-12-09) list only the
+		// 2.5 and 2 Ext pages.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "fefe660ef0b0ce7191b80b7ed9b5da885932f9d191dc38122e0b1f1a66c5c076",
+			sha256: "b7d344f4af8156fc58272a817309c872d2414cafb5cca0e771b43a91922b487a",
 		},
 		{
 			kind: "toapis-guide",

@@ -719,10 +719,10 @@ export const statedFrames: readonly StatedFrame[] = [
 			// Runway hosts the same model and states its three 4K text sizes.
 			{
 				url: "https://docs.dev.runwayml.com/api.md",
-				accessedAt: "2026-12-08",
+				accessedAt: "2026-12-09",
 				quote:
 					"`ratio` (string, required) - one of `3840:2160`, `2160:3840`, `2880:2880`. The resolution of the output video.",
-				sha256: "07778eb7fb75b0fd8e8a93ea91765eace51cb0a4ffc38611b95043faf1f96a28",
+				sha256: "6f4bb67e723be9969c65359719e3dd306e8cf2b82531f7ecdfca3f198d46a94c",
 			},
 		],
 	})),
@@ -754,11 +754,13 @@ const poyoDocs = (slug: string, sha256: string, quote: string): StatedSource => 
 	quote,
 	sha256,
 });
+// Re-read 2026-12-09 (`07778eb` to `6f4bb67`): the page now prints descriptions it had cut
+// short and changed other models' fields; every quoted ratio line is unchanged.
 const runway = (quote: string): StatedSource => ({
 	url: "https://docs.dev.runwayml.com/api.md",
-	accessedAt: "2026-12-08",
+	accessedAt: "2026-12-09",
 	quote,
-	sha256: "07778eb7fb75b0fd8e8a93ea91765eace51cb0a4ffc38611b95043faf1f96a28",
+	sha256: "6f4bb67e723be9969c65359719e3dd306e8cf2b82531f7ecdfca3f198d46a94c",
 });
 /** A tier's label reading as a bound: its 16:9 frame's long edge and area. */
 const labelBound = (tier: "720p" | "1080p" | "4k") =>
