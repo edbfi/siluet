@@ -103,8 +103,8 @@ type RecentRow = { id: string; phase: "saved" | "completed" | "failed"; time: nu
  * One read for `/activity`: the oldest `limit` active jobs with the total active count, and the
  * `limit` latest endings in the `windowMs` before `now`. Each part reads its own index, and file
  * slots are counted only for the jobs returned. Waiting Saves and tracked jobs first pass the
- * `readability` check AutoSave and Jobs use, called once for all their credential scopes. It selects no prompt, link, key or provider
- * text, and writes nothing.
+ * `readability` check AutoSave and Jobs use, called once for all their credential scopes. It
+ * selects no prompt, link, key or provider text, and writes nothing.
  */
 export async function activityRows(
 	{ use }: Installation,
