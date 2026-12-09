@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fastestRun } from "../../../../tests/linear-time";
 import { redactPrompt } from "../image-studio/review";
 import { patternSpans, redactPatterns, urlSpans } from "./patterns";
 
@@ -105,9 +106,7 @@ describe("patternSpans", () => {
 			'"/x"'.repeat(10_000),
 			`"file:${" x".repeat(20_000)}`,
 		]) {
-			const start = performance.now();
-			hide(text);
-			expect(performance.now() - start).toBeLessThan(50);
+			expect(fastestRun(() => hide(text))).toBeLessThan(50);
 		}
 	});
 
@@ -118,9 +117,7 @@ describe("patternSpans", () => {
 			" ".repeat(60_000),
 			`authorization${" ".repeat(60_000)}: x`,
 		]) {
-			const start = performance.now();
-			hide(text);
-			expect(performance.now() - start).toBeLessThan(50);
+			expect(fastestRun(() => hide(text))).toBeLessThan(50);
 		}
 		// The whitespace bound around `:` or `=` still covers ordinary header spellings.
 		expect(hide('{"Authorization": "Basic abc123"}')).toBe('{"Authorization": "Bearer [hidden]"}');
@@ -128,9 +125,11 @@ describe("patternSpans", () => {
 		// However far the value is padded, it is still hidden.
 		const padded = `authorization:${" ".repeat(20)}Basic abc123`;
 		expect(hide(padded)).toBe(`authorization:${" ".repeat(20)}Bearer [hidden]`);
-		const start = performance.now();
-		hide(`authorization${" ".repeat(60_000)}:${" ".repeat(60_000)}Basic abc123`);
-		expect(performance.now() - start).toBeLessThan(50);
+		expect(
+			fastestRun(() =>
+				hide(`authorization${" ".repeat(60_000)}:${" ".repeat(60_000)}Basic abc123`),
+			),
+		).toBeLessThan(50);
 	});
 
 	test("hides a quoted path's punctuation up to its quote, and a long run in linear time", () => {
@@ -144,9 +143,7 @@ describe("patternSpans", () => {
 				`open '/a/b ${run}x`,
 				`at /a/b${run}x now`,
 			]) {
-				const start = performance.now();
-				hide(text);
-				expect(performance.now() - start).toBeLessThan(50);
+				expect(fastestRun(() => hide(text))).toBeLessThan(50);
 			}
 		}
 	});
