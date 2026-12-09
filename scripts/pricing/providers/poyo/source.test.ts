@@ -978,28 +978,23 @@ describe("reviewed price forms", () => {
 		});
 	});
 
-	test("the 132 bundled rates and 129 digests stay byte-identical", async () => {
+	test("the 129 bundled rates and 126 digests stay byte-identical", async () => {
 		const { feed, basis } = await collect(entriesOf(derivedOperations), derivedOperations);
 		const published = derivedRates(bundledFeed.rates);
 		// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6's text rates
 		// were added to the bundle at 30fb3ca when they queued; their billing there matches ec73207's.
 		// So were Seedream 5.0 Pro's text and edit rates, and Wan 3.0's two reference rates.
-		expect(Object.keys(bundledFeed.rates)).toHaveLength(132);
-		expect(Object.keys(bundledBasis.digests)).toHaveLength(129);
-		// The bundle at 30fb3ca carries G8's frame rates as the collector writes them.
+		expect(Object.keys(bundledFeed.rates)).toHaveLength(129);
+		expect(Object.keys(bundledBasis.digests)).toHaveLength(126);
+		// The bundle carries G8's frame rates as the collector writes them.
 		for (const key of Object.keys(g8Rates)) {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
 			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
 		}
-		// The bundle still carries retired Seedance 1.5 Pro's three rates and digests, which no row
-		// quotes; the collector no longer emits them, so the next re-bundle drops them (31c3c39).
+		// The re-bundle at 31c3c39 dropped retired Seedance 1.5 Pro's three rates and digests.
 		const retiredKeys = Object.keys(published).filter((key) => !(key in current(published)));
-		expect(retiredKeys.sort()).toEqual([
-			"seedance-1.5-pro",
-			"seedance-1.5-pro:first-and-last-frame-to-video",
-			"seedance-1.5-pro:first-frame-to-video",
-		]);
-		expect(Object.keys(feed.rates).filter((key) => retiredKeys.includes(key))).toEqual([]);
+		expect(retiredKeys).toEqual([]);
+		expect(Object.keys(feed.rates).filter((key) => key.startsWith("seedance-1.5-pro"))).toEqual([]);
 		for (const [key, rate] of Object.entries(current(published)))
 			expect([key, canonicalJson(feed.rates[key])]).toEqual([key, canonicalJson(rate)]);
 		for (const [key, digest] of Object.entries(current(bundledBasis.digests)))
