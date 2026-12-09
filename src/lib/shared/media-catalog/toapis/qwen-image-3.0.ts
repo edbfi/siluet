@@ -3,14 +3,14 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' Qwen Image 3.0 page, typed in full (G10a). Each quote is its line on the page. */
 export const qwenImage30Page: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/qwen-image-3.0/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "2c3783ab1415b863ea0856c90c1c448b11da49366396259d9896cc8b727251ed",
+	accessed: "2026-12-09",
+	markdownSha256: "f60fb7ea3738e2787d486ea88fa242c5c6d8d38383070326f0387bf3f1a61619",
 	models: ["qwen-image-3.0", "qwen-image-3.0-pro"],
 	status: {
 		names: [
 			{
 				line: 310,
-				quote: "--url https://toapis.com/v1/images/generations/task_img_abc123def456 \\",
+				quote: "--url https://api.toapis.com/v1/images/generations/task_img_abc123def456 \\",
 			},
 		],
 		links: [
@@ -39,7 +39,7 @@ export const qwenImage30Page: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 84,

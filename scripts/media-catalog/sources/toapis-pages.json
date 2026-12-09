@@ -1,25 +1,27 @@
 {
 	"accessed": "2026-12-04",
-	"note": "Markdown digests of the ToAPIs pages behind the ledger and every ToAPIs descriptor: the model list (sources.keyList), the public catalog (sources.snapshot), the docs index and llms.txt, read anonymously on the access date. G10a re-read the first three on 2026-12-04. The model list changed from G9's 79dcc852… (2026-11-28). The docs index is new to the baseline: it states the one origin, https://toapis.com/v1, that each descriptor's page also states. The G11a admission review re-read the catalog and llms.txt on 2026-12-08: the catalog changed from 5060d57c… and now lists seedance-2-5-flash (line 213), seedance-2-ext (216) and seedance-2.5-ext (222), and llms.txt lists only the 2.5 and 2 Ext pages (98–99).",
+	"note": "Markdown digests of the ToAPIs pages behind the ledger and every ToAPIs descriptor: the model list (sources.keyList), the public catalog (sources.snapshot), the docs index and llms.txt, read anonymously on the access date. G10a re-read the first three on 2026-12-04. The model list changed from G9's 79dcc852… (2026-11-28). The docs index is new to the baseline: it states the one origin, https://toapis.com/v1, that each descriptor's page also states. The G11a admission review re-read the catalog and llms.txt on 2026-12-08: the catalog changed from 5060d57c… and now lists seedance-2-5-flash (line 213), seedance-2-ext (216) and seedance-2.5-ext (222), and llms.txt lists only the 2.5 and 2 Ext pages (98–99). On 2026-12-09 ToAPIs moved its documented API host from toapis.com to api.toapis.com (and toapis.cn to api.toapis.cn), and all four were re-read that day. The model list and docs index differ from their pins only by that host; the catalog also relinks suno to the ai-music page (line 247), and llms.txt also renames the Suno pages to AI Music and rewords the Kling Image 4.0 and GPT-Image-2.5 Official summaries. The lines cited above are unchanged.",
 	"pages": {
 		"modelList": {
-			"sha256": "d8289762f5971ab8d264b53f55389cf7e61f0ab670e719be5c0275cc3cb775a7",
+			"accessed": "2026-12-09",
+			"sha256": "143a9bf1686d6438a2787b9ac86334c2b6aa8180c7ff4229d97972ad1c64bd1b",
 			"note": "the model-key inventory endpoint (sources.keyList)"
 		},
 		"catalog": {
-			"accessed": "2026-12-08",
-			"sha256": "996c6bdea14ca5f34c3f58ebe426cfd549dee47b725c9ef3938a23e4cbaf0110",
-			"note": "the public catalog re-read on 2026-12-08 (sources.snapshot)"
+			"accessed": "2026-12-09",
+			"sha256": "c42a4c22e78140a7bb6710307d74e6685cd0a092b03f6d638768379f969b75ab",
+			"note": "the public catalog re-read on 2026-12-09 (sources.snapshot)"
 		},
 		"index": {
 			"url": "https://docs.toapis.com/docs/en.md",
-			"sha256": "0cc0d98eddce24f7ee8eb5ca0971eff0f7a1d52d7e5901f2edf4455db6f51449",
-			"note": "the docs index: one unified endpoint at https://toapis.com/v1"
+			"accessed": "2026-12-09",
+			"sha256": "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
+			"note": "the docs index: one unified endpoint, at https://api.toapis.com/v1 since 2026-12-09"
 		},
 		"llms": {
 			"url": "https://docs.toapis.com/llms.txt",
-			"accessed": "2026-12-08",
-			"sha256": "8cf92163ddbc87a0c51f64712e566488c85ffaeeec4e9a0851a33e1db52178a1",
+			"accessed": "2026-12-09",
+			"sha256": "fefe660ef0b0ce7191b80b7ed9b5da885932f9d191dc38122e0b1f1a66c5c076",
 			"note": "the docs page list: no seedance-2-fast-ext page"
 		}
 	}

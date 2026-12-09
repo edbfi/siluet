@@ -214,12 +214,12 @@ test("seedance-2-ext sends the exact Ext body with disable_nsfw false, then save
 	});
 	expect(reviewed.wording).toMatchObject({
 		samePath:
-			"seedance-2-ext is the verified ToAPIs representative for text-to-video with seconds, a ratio in size and a fixed 720p. Options from ToAPIs’ API reference read 2026-12-08 (acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6).",
+			"seedance-2-ext is the verified ToAPIs representative for text-to-video with seconds, a ratio in size and a fixed 720p. Options from ToAPIs’ API reference read 2026-12-09 (eb54633fa5b94f7897084716bcbb15f4a9dca06615fdd680c1672b8d3c7ffeab).",
 		d4: [d4Disclosure("toapis")],
 		output: unstatedCountDisclosure,
 		evidence: {
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
-			date: "2026-12-08",
+			date: "2026-12-09",
 			title: "seedance-2-ext API reference",
 		},
 	});
@@ -439,7 +439,7 @@ test("2.5 Ext sends its exact body with disable_nsfw false and binds ToAPIs' dis
 	const { id, reviewed } = await queueOnce(draft);
 	expect(reviewed.wording).toMatchObject({
 		samePath:
-			"Same request path as verified seedance-2-ext on ToAPIs. Options from ToAPIs’ API reference read 2026-12-08 (308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396). This model was not tested individually.",
+			"Same request path as verified seedance-2-ext on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (d2e508dff1dd0961c22fbaf3df124ced76c153bcef965d5816aad1028238a5e6). This model was not tested individually.",
 		d4: [d4Disclosure("toapis")],
 		output: unstatedCountDisclosure,
 	});
@@ -479,7 +479,7 @@ test("2.5 flash sends MP4, no last frame, its watermark and disable_nsfw false, 
 		const { id, reviewed } = await queueOnce(draft);
 		expect(reviewed.wording).toMatchObject({
 			samePath:
-				"Same request path as verified Seedance 2 Mini on ToAPIs. Options from ToAPIs’ API reference read 2026-12-08 (e881f4f04c776f969409a667ff0df8c3d0c428e061a7a1b54b6513f93b07a88b). This model was not tested individually.",
+				"Same request path as verified Seedance 2 Mini on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55). This model was not tested individually.",
 			d4: [seedreamEligibilityNote],
 			output: unstatedCountDisclosure,
 		});

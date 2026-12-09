@@ -22,6 +22,11 @@ const row = (key: typeof wanTextKey | typeof wanPrimeTextKey) => {
 	return found;
 };
 const wanPage = inventory.text.find((entry) => entry.model === "wan3.0-video")?.sha256;
+// The digests both paid checks ran under, before ToAPIs' 2026-12-09 host-only change.
+const ranUnder = {
+	page: "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+	statusGuide: "db6d92181116c2626d5ac868a8d847715c66c1dcefcf82af6121f6cfac3077f7",
+};
 
 describe("each Wan 3.0 paid check record (G11a Wan 3.0 amendment, *Record*)", () => {
 	test.each([
@@ -32,8 +37,9 @@ describe("each Wan 3.0 paid check record (G11a Wan 3.0 amendment, *Record*)", ()
 		(record, model, credits, usd, bytes) => {
 			expect(record.model).toBe(model);
 			expect(record.date).toBe("2026-12-08");
-			expect(record.page.sha256).toBe(String(wanPage));
-			expect(record.statusGuide.sha256).toBe(videoStatusGuide.sha256);
+			// The check ran under the 2026-12-08 pins; the notes carry them past the host-only re-pin.
+			expect(record.page.sha256).toBe(ranUnder.page);
+			expect(record.statusGuide.sha256).toBe(ranUnder.statusGuide);
 			// The cheapest text request Queue would send for that cell, from the composer's start values.
 			expect(record.request.body).toEqual({
 				model,
@@ -136,7 +142,9 @@ describe("the container note (decision rule 3)", () => {
 				record: note.record,
 				page: String(wanPage),
 				statusGuide: videoStatusGuide.sha256,
+				recordRanUnder: ranUnder,
 			});
+			expect(note.reviewed).toBe("2026-12-09");
 			expect(containerNoteProblem(row(key))).toBeNull();
 		}
 	});
@@ -157,42 +165,33 @@ describe("the container note (decision rule 3)", () => {
 		expect(containerNoteProblem({ ...wan, containerNote: null })).toBe(containerNoteBlocker);
 	});
 
-	test("a rebound note holds only while its record ran under the digests the note names", () => {
+	test("a rebind holds only while the record ran under the digests the note names", () => {
 		const wan = row(wanTextKey);
 		const note = wan.containerNote;
 		if (!note) throw new Error("Missing Wan's container note.");
-		// A later review rebinds the note to new page and guide digests and names the earlier ones.
-		const page = "1".repeat(64);
-		const guide = "2".repeat(64);
-		const rebound = {
-			...wan,
-			page: { ...wan.page, sha256: page },
-			containerNote: {
-				...note,
-				page,
-				statusGuide: guide,
-				recordRanUnder: { page: String(wanPage), statusGuide: videoStatusGuide.sha256 },
-			},
-		} as typeof wan;
-		expect(containerNoteProblem(rebound, guide)).toBeNull();
-		// Without the earlier digests, or with others, the record no longer matches the note.
-		const { recordRanUnder: _, ...bare } = rebound.containerNote ?? {};
-		expect(containerNoteProblem({ ...rebound, containerNote: bare } as typeof wan, guide)).toBe(
-			containerNoteBlocker,
-		);
+		// Without the earlier digests the record no longer matches the page and guide it names.
+		const { recordRanUnder: _, ...bare } = note;
+		expect(containerNoteProblem({ ...wan, containerNote: bare })).toBe(containerNoteBlocker);
 		for (const stale of [
-			{ page: "0".repeat(64), statusGuide: videoStatusGuide.sha256 },
-			{ page: String(wanPage), statusGuide: "f".repeat(64) },
+			{ ...ranUnder, page: "0".repeat(64) },
+			{ ...ranUnder, statusGuide: "f".repeat(64) },
 		])
 			expect(
-				containerNoteProblem(
-					{
-						...rebound,
-						containerNote: { ...note, page, statusGuide: guide, recordRanUnder: stale },
-					},
-					guide,
-				),
+				containerNoteProblem({ ...wan, containerNote: { ...note, recordRanUnder: stale } }),
 			).toBe(containerNoteBlocker);
+		// A record that ran under the current pins needs no carried digests.
+		const current = {
+			...standard,
+			page: { ...standard.page, sha256: String(wanPage) },
+			statusGuide: { ...standard.statusGuide, sha256: videoStatusGuide.sha256 },
+		};
+		expect(
+			containerNoteProblem(
+				{ ...wan, containerNote: { ...bare, record: containerRecordDigest(current) } },
+				videoStatusGuide.sha256,
+				[current, prime],
+			),
+		).toBeNull();
 	});
 
 	test("a record for wan3.0-video alone leaves Prime Review-only", () => {

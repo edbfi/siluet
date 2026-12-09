@@ -50,12 +50,12 @@ export type KlingOperationEvidence = Verdict & {
 export const klingGuideSources = {
 	"kling-v2-6": {
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation.md",
-		sha256: "af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
+		sha256: "891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
 		observedOn,
 	},
 	"kling-v3": {
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation.md",
-		sha256: "1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
+		sha256: "ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
 		observedOn,
 	},
 } as const satisfies Record<KlingModel, Source>;

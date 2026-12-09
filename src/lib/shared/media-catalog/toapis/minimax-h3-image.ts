@@ -3,8 +3,8 @@ import type { AdmittedPage } from "./descriptor";
 /** ToAPIs' MiniMax H3 Image page, typed in full (G10a). Each quote is its line on the page. */
 export const minimaxH3ImagePage: AdmittedPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/minimax-h3-image/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "9b34e37d3f5e020b1d32f7902720630c414889870d2ad6b5ddc468b79aba401d",
+	accessed: "2026-12-09",
+	markdownSha256: "3c5ec2e24dd60a2d99e18f844b94baa505ad03c4576e7f10e3654bcbc3317a84",
 	models: ["minimax-h3-image"],
 	status: {
 		names: [
@@ -44,7 +44,7 @@ export const minimaxH3ImagePage: AdmittedPage = {
 	},
 	origin: {
 		line: 5,
-		quote: "**API:** POST https://toapis.com/v1/images/generations",
+		quote: "**API:** POST https://api.toapis.com/v1/images/generations",
 	},
 	oneOutput: {
 		line: 37,

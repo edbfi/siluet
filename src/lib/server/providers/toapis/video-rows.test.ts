@@ -258,7 +258,7 @@ describe("the G11a admission review's three text rows", () => {
 			if (!row) throw new Error(`Missing ${model}.`);
 			const { contract, ...descriptor } = row;
 			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
-			expect(row.page).toEqual({ accessed: "2026-12-08", sha256: page(model).sha256 });
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: page(model).sha256 });
 			expect(row.basis).toBe(page(model).sha256);
 			expect(row.save).toMatchObject({ seconds, basis: "provider" });
 			expect(row.fixed).toEqual(fixed);
@@ -479,7 +479,7 @@ describe("Wan 3.0's two text rows", () => {
 			if (!row) throw new Error(`Missing ${model}.`);
 			const { contract, ...descriptor } = row;
 			expect(contract).toBe(createHash("sha256").update(canonicalJson(descriptor)).digest("hex"));
-			expect(row.page).toEqual({ accessed: "2026-12-08", sha256: wanPage.sha256 });
+			expect(row.page).toEqual({ accessed: "2026-12-09", sha256: wanPage.sha256 });
 			expect(row.save).toMatchObject({ seconds: 30, basis: "provider" });
 			expect(row.fixed).toEqual({ disable_nsfw: false });
 			expect(row.d4).toEqual({ d4: "declared" });

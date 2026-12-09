@@ -16,8 +16,8 @@ const retired: KeyVerdict = {
 export const retiredVideoPages: readonly ToapisPage[] = [
 	{
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation",
-		accessed: "2026-12-08",
-		markdownSha256: "039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36",
+		accessed: "2026-12-09",
+		markdownSha256: "4e26a334e3a2e50a06a443666ce350b9259f6a8d72d8c16e8d076d16c66138bb",
 		models: ["sora-2-vvip"],
 		status: { names: [], links: [] },
 		verdicts: {

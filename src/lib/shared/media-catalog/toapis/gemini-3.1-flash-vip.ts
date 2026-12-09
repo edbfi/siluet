@@ -6,8 +6,8 @@ import type { ToapisPage } from "./descriptor";
  */
 export const gemini31FlashVipPage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/gemini-3.1-flash-vip/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b",
+	accessed: "2026-12-09",
+	markdownSha256: "43bfd32353fd78d46b0b2254e942821c35c3d2cf0da6c8b996ac0165607003f5",
 	models: ["gemini-3.1-flash-image-preview-vip"],
 	status: {
 		names: [],

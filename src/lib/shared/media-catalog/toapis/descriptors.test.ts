@@ -38,35 +38,35 @@ const unsupported = (quote: string) =>
 const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 	"gpt-image-2": {
 		url: `${base}gpt-image-2/generation`,
-		markdownSha256: "ffee0704287b559d351c3c0940d57e9cdc91a026bd6866157a0881c65f7a8f12",
+		markdownSha256: "c8a907c4d4e47d5f630951b35d2845ed5d870e5ad1ab1a020d8c9cbcdf2b1bf9",
 		models: ["gpt-image-2"],
 		status: { names: [], links: [] },
 		verdicts: { "text-to-image": q2 },
 	},
 	"gpt-image-2-official": {
 		url: `${base}gpt-image-2/official`,
-		markdownSha256: "4f279094ce47ea198b9d07e4d6686d548c62c33b6e61c82028478a42e5170084",
+		markdownSha256: "72d5b62552fb5305f4b8c0aab73c4b9c35adb15c0548c200b30019c948f73d93",
 		models: ["gpt-image-2-official"],
 		status: { names: [], links: [] },
 		verdicts: { "text-to-image": q2 },
 	},
 	"gpt-image-2-vip": {
 		url: `${base}gpt-image-2-vip/generation`,
-		markdownSha256: "107eeff9e0a627bb5b3844f11f26572f73f363c716dfd6d9d47739d445a98ab7",
+		markdownSha256: "f43c7c6647b4cd169eeafd05846ac27fe1cbf9d44b9c5db51fcc6b13250f568b",
 		models: ["gpt-image-2-vip"],
 		status: { names: [], links: [] },
 		verdicts: { "text-to-image": q2 },
 	},
 	"gpt-4o-image": {
 		url: `${base}gpt-4o/generation`,
-		markdownSha256: "c9144dad7cc7291e6fc160b0cf68a3654e5c5a4c0cf9db942b06c6188c75d129",
+		markdownSha256: "ec3fef138809bba4070d3c0ece054eb5e56a8a4edc361d6ff7ade80bf3b7a919",
 		models: ["gpt-4o-image"],
 		status: { names: [], links: [] },
 		verdicts: { "text-to-image": q2 },
 	},
 	"flux-kontext-max": {
 		url: `${base}flux-kontext/generation`,
-		markdownSha256: "594b359c80cd7ad01056c816d924e6ffff084a7cfcd37da18cfe220aca446c25",
+		markdownSha256: "b5f10c8e006d933a22d3529fd6b8777d8f8518da1e0d8415dda6268e4b4e83e4",
 		models: ["flux-kontext-max", "flux-kontext-pro"],
 		status: {
 			names: [],
@@ -88,10 +88,12 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 	},
 	"kling-image-4.0-long": {
 		url: `${base}kling-image-4.0-long/generation`,
-		markdownSha256: "20883e6da6a939fcd93292977ea9286382a2531931043cf8c1f2607c99dbf9e0",
+		markdownSha256: "871e686da38f5d5f8292254a9623f107c27239f32ba3099bb1f911bc58bfb0fc",
 		models: ["kling-image-4.0-long"],
 		status: {
-			names: [{ line: 100, quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\' }],
+			names: [
+				{ line: 100, quote: 'curl "https://api.toapis.com/v1/images/generations/TASK_ID" \\' },
+			],
 			links: [
 				{
 					line: 97,
@@ -110,7 +112,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 	},
 	"gemini-3-pro-image-preview-vip": {
 		url: `${base}gemini-3-pro-image-vip/generation`,
-		markdownSha256: "82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f",
+		markdownSha256: "2b33d623a5244aa603cc77fc0e10e889864efd6cb8bb14b0ec6e38166fc84c4e",
 		models: ["gemini-3-pro-image-preview-vip"],
 		status: { names: [], links: [{ line: 119, quote: linkLine }] },
 		verdicts: unsupported(
@@ -124,7 +126,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 	},
 	"gemini-3.1-flash-image-preview-vip": {
 		url: `${base}gemini-3.1-flash-vip/generation`,
-		markdownSha256: "5bb03bd59a515199525efefb552d81fc2fc5c8b5223a5afb959ab5b9f82c576b",
+		markdownSha256: "43bfd32353fd78d46b0b2254e942821c35c3d2cf0da6c8b996ac0165607003f5",
 		models: ["gemini-3.1-flash-image-preview-vip"],
 		status: { names: [], links: [{ line: 121, quote: linkLine }] },
 		verdicts: unsupported(
@@ -142,7 +144,8 @@ for (const [model, page] of Object.entries(expected))
 	test(`the ${model} stub records its page, digest, status route and verdicts`, () => {
 		const stub = toapisStubPages.find((candidate) => candidate.models.includes(model));
 		expect(stub?.url).toBe(page.url);
-		expect(stub?.accessed).toBe("2026-12-04");
+		// Every stub page changed only its API host on 2026-12-09 and was re-pinned that day.
+		expect(stub?.accessed).toBe("2026-12-09");
 		expect(stub?.markdownSha256).toBe(page.markdownSha256);
 		expect(stub?.models).toEqual(page.models);
 		expect(stub?.status).toEqual(page.status);
@@ -180,6 +183,14 @@ test("drift watches each stub's page beside Seedream 5.5's", () => {
 	]);
 });
 
+const heldAtG10a = [
+	"kling-image-4.0",
+	"gemini-3-pro-image-official",
+	"gemini-3.1-flash",
+	"gemini-3.1-flash-official",
+	"gemini-nano-banana-2.1-official",
+].map((slug) => `${base}${slug}/generation`);
+
 test("the 22 admitted pages type 32 IDs, each naming or linking the route and stating one output", () => {
 	expect(toapisAdmittedPages).toHaveLength(22);
 	expect(toapisAdmittedPages.flatMap((page) => page.models)).toHaveLength(32);
@@ -189,9 +200,14 @@ test("the 22 admitted pages type 32 IDs, each naming or linking the route and st
 		expect(Object.keys(page.verdicts ?? {})).toEqual(
 			page.models.includes("doubao-seedream-5-0-pro") ? ["sequential-image-set"] : [],
 		);
-		expect(page.accessed).toBe("2026-12-04");
+		// Re-pinned after the 2026-12-09 host change, except the pages that also changed in substance,
+		// which keep their G10a pin until a review re-reads them.
+		expect(page.accessed).toBe(heldAtG10a.includes(page.url) ? "2026-12-04" : "2026-12-09");
 		expect(page.markdownSha256).toMatch(/^[0-9a-f]{64}$/);
-		expect(page.origin.quote).toContain("POST https://toapis.com/v1/images/generations");
+		// api.toapis.com since 2026-12-09; a page held at its G10a pin still names toapis.com.
+		expect(page.origin.quote).toMatch(
+			/POST https:\/\/(api\.)?toapis\.com\/v1\/images\/generations$/,
+		);
 		// Every quote names its line, and each field is quoted.
 		const quotes = [
 			page.origin,

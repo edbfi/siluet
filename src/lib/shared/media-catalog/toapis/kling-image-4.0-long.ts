@@ -6,11 +6,11 @@ import type { ToapisPage } from "./descriptor";
  */
 export const klingImage40LongPage: ToapisPage = {
 	url: "https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0-long/generation",
-	accessed: "2026-12-04",
-	markdownSha256: "20883e6da6a939fcd93292977ea9286382a2531931043cf8c1f2607c99dbf9e0",
+	accessed: "2026-12-09",
+	markdownSha256: "871e686da38f5d5f8292254a9623f107c27239f32ba3099bb1f911bc58bfb0fc",
 	models: ["kling-image-4.0-long"],
 	status: {
-		names: [{ line: 100, quote: 'curl "https://toapis.com/v1/images/generations/TASK_ID" \\' }],
+		names: [{ line: 100, quote: 'curl "https://api.toapis.com/v1/images/generations/TASK_ID" \\' }],
 		links: [
 			{
 				line: 97,

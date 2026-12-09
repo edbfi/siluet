@@ -18,8 +18,8 @@ import { countNotes } from "./count-notes";
 
 // https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation
 const page = {
-	accessed: "2026-12-06",
-	sha256: "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+	accessed: "2026-12-09",
+	sha256: "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 };
 
 const miniContract = {
@@ -79,7 +79,7 @@ const admitted = (
 	const note = countNotes.find((candidate) => candidate.model === model);
 	const container = containerNotes.find((candidate) => candidate.model === model);
 	return {
-		page: { accessed: "2026-12-08", sha256 },
+		page: { accessed: "2026-12-09", sha256 },
 		...(contract.accountRegion && { accountRegion: true as const }),
 		save: { ...save, basis: "provider" as const },
 		count: null,
@@ -186,7 +186,7 @@ const media = (
 const wanContract = (model: string) =>
 	admitted(
 		model,
-		"2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+		"1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
 		{ seconds: 30, quote: "Output duration, supports `2` to `30` seconds." },
 		{
 			fixed: { disable_nsfw: false },
@@ -253,7 +253,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation
 	"seedance-2-5-flash": admitted(
 		"seedance-2-5-flash",
-		"e881f4f04c776f969409a667ff0df8c3d0c428e061a7a1b54b6513f93b07a88b",
+		"0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
 		{ seconds: 30, quote: "The official range is `4`–`30`" },
 		{
 			// MP4 is the documented default (92–94), sent explicitly; the last frame stays off.
@@ -299,7 +299,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation
 	"seedance-2-ext": admitted(
 		"seedance-2-ext",
-		"acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6",
+		"eb54633fa5b94f7897084716bcbb15f4a9dca06615fdd680c1672b8d3c7ffeab",
 		{ seconds: 15, quote: "from `4` to `15`" },
 		// "Fixed to `720p` (`24 fps`, `mp4`). Other resolutions are rejected." (52)
 		{
@@ -338,7 +338,7 @@ const admittedContracts: Readonly<Record<string, ReturnType<typeof admitted>>> =
 	// https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation
 	"seedance-2.5-ext": admitted(
 		"seedance-2.5-ext",
-		"308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
+		"d2e508dff1dd0961c22fbaf3df124ced76c153bcef965d5816aad1028238a5e6",
 		{ seconds: 30, quote: "from `4` to `30`" },
 		// The same fixed 720p (56).
 		{

@@ -751,7 +751,7 @@ test("ToAPIs stub verdicts: question 2 on four keys, and the retired VIP IDs uns
 	expect(evidence).toContain(
 		"https://docs.toapis.com/docs/en/api-reference/images/gemini-3-pro-image-vip/generation.md",
 	);
-	expect(evidence).toContain("82e5ad4359239f391177768f0e8406fd6228306e840d933850d47785d8549d4f");
+	expect(evidence).toContain("2b33d623a5244aa603cc77fc0e10e889864efd6cb8bb14b0ec6e38166fc84c4e");
 	expect(evidence).toContain("line 13");
 	expect(evidence).toContain("observed 2026-12-04");
 	expect(evidence).toContain(
@@ -787,7 +787,7 @@ test("reviewed ToAPIs pages with no status route list exact operations with evid
 	for (const { key, reason, evidence } of missing) {
 		expect(key.provider).toBe("toapis");
 		expect(reason).toBe("the page neither names nor links the image status route");
-		expect(evidence).toMatch(/\.md \(sha256 [a-f0-9]{64}\), reviewed 2026-12-04$/);
+		expect(evidence).toMatch(/\.md \(sha256 [a-f0-9]{64}\), reviewed 2026-12-09$/);
 		expect(
 			result.tag.some(
 				({ key: tagged }) =>
@@ -831,7 +831,7 @@ test("Seedream 5.0 Pro's sequential-image-set is provider-unsupported with its o
 		"https://docs.toapis.com/docs/en/api-reference/images/seedream-5.0-pro/generation.md",
 	);
 	expect(key?.evidence).toContain(
-		"9cdcd224fba110feb7be886858047bb12ee953be2ff69fc74ba1a11cd6a1b316",
+		"23663c392970a3a054edd9d98577769d44241fd1dc13aee142955956bf53fb0b",
 	);
 	expect(key?.evidence).toContain("line 174");
 	expect(key?.evidence).toContain("observed 2026-12-04");
@@ -1113,14 +1113,14 @@ test("the inventory shows both Kling aliases and unsupported combinations with e
 		[
 			"kling-v2-6",
 			"kling-2-6",
-			"af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
+			"891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
 			151,
 			81,
 		],
 		[
 			"kling-v3",
 			"kling-v3",
-			"1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
+			"ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
 			203,
 			82,
 		],
@@ -3355,7 +3355,7 @@ describe("G11a admission review", () => {
 			expect(keyItem("sora-2-vvip", operation)).toMatchObject({
 				state: "unsupported",
 				evidence:
-					'https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation.md (sha256 039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36) line 11, observed 2026-12-08: "legacy `sora-2-vvip` is retired"',
+					'https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation.md (sha256 4e26a334e3a2e50a06a443666ce350b9259f6a8d72d8c16e8d076d16c66138bb) line 11, observed 2026-12-08: "legacy `sora-2-vvip` is retired"',
 			});
 			// It leaves A and adds no other tag item.
 			expect(tagKinds("sora-2-vvip", operation)).toEqual([]);

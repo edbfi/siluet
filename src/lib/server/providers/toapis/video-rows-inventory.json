@@ -4,212 +4,237 @@
 		{
 			"model": "doubao-seedance-1-0-pro-fast",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation",
-			"sha256": "19bba495fd5d0c1d5619bbbbf52ca27ec615ad33fe457bd56434e54d4a507b0f",
+			"accessed": "2026-12-09",
+			"sha256": "f6a47137a8bd67830f085596992f8a99fc77f5408f94bada2335d2bbc7ce39a4",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "doubao-seedance-1-0-pro-quality",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance/generation",
-			"sha256": "19bba495fd5d0c1d5619bbbbf52ca27ec615ad33fe457bd56434e54d4a507b0f",
+			"accessed": "2026-12-09",
+			"sha256": "f6a47137a8bd67830f085596992f8a99fc77f5408f94bada2335d2bbc7ce39a4",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "doubao-seedance-1-5-pro",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/doubao-seedance-1-5/generation",
-			"sha256": "df13a93c5e194db7bc936a13f08bfc64679ebb38cbf6ea729021b4b5834a7c03",
+			"accessed": "2026-12-09",
+			"sha256": "aa9c5b1c09932e467360a363c092162cbdd532e047a06c917b9cae37f5680b37",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "gemini-omni-1.1-flash-preview",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash/generation-1-1",
-			"sha256": "83a282e746c680e5de34a36ebf588a9685f8105d7168acdb82017a69d11cf60e",
+			"accessed": "2026-12-09",
+			"sha256": "9e52eb790184ef24c29e667508b6630beba9e78098cc7ce7a5ffd3c82687b70c",
 			"disposition": "correlation"
 		},
 		{
 			"model": "gemini-omni-1.1-flash-preview-official",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-1.1-flash-preview-official/generation",
-			"sha256": "1f42f79c1a2b8f7838daaa1d2c76de925b085fd5e9b4366c0b808be2a8e21300",
+			"accessed": "2026-12-09",
+			"sha256": "b8c82667793c707b75d3fa378c8c9811e548e0c3e7a7142bbf242489c4e79198",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "gemini-omni-1.1-flash-preview-vip",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash/generation-1-1-vip",
-			"sha256": "c98473e3d0b1325409e266c83c67a72f75026db0e4ada80d96b37c686aaf0c0e",
+			"accessed": "2026-12-09",
+			"sha256": "52b9fe42f79461ad4e3fa2bd38a89dfe8166e3243716af503590fe5bb897c395",
 			"disposition": "correlation"
 		},
 		{
 			"model": "gemini-omni-1.2-flash-preview",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash/generation-1-2",
-			"sha256": "a1d2bf1dfb51ec6cd2565e05b73a0edee025cbb74278fcd055dccb8212348cc3",
+			"accessed": "2026-12-09",
+			"sha256": "8c45306f50e242de5b0fae401aacb471cd8c11827021ca36ff3113192b5f0436",
 			"disposition": "correlation"
 		},
 		{
 			"model": "gemini-omni-flash-preview-official",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/gemini-omni-flash-preview-official/generation",
-			"sha256": "72a4795192d561bb25f7c7e22cd1efcf5eebb5d36ff475e3a3dcceb37b479c03",
+			"accessed": "2026-12-09",
+			"sha256": "46f7de343bf1e258bace3511a4fa2f20fd0a12f968362e71c17f3daccfcebe45",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "grok-imagine-1.0-video",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/grok-imagine-1.0-video/generation",
-			"sha256": "afc3af7434a3630f9e286c3d41e0a86012b0e20c0cfaf70e0e23d7b56d4b7c03",
+			"accessed": "2026-12-09",
+			"sha256": "0f83d6c87a5a60fd9f5320583a44ab0081615d09a2dae47c594493ad0a423b11",
 			"disposition": "correlation",
 			"firstMissing": "availability: absent from the public catalog"
 		},
 		{
 			"model": "grok-imagine-video-official",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/grok-imagine-video-official/generation",
-			"sha256": "83d5ac257b0196455932bc1deba166525cd85f0afdcd45e9bccd6eb2020d4f96",
+			"accessed": "2026-12-09",
+			"sha256": "a27642f8fc7d2fa799d81f63fc17bfc2ef73c8c60c63151915ac8e61de2c44d8",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "grok-video-1.0",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/grok-video/generation",
-			"sha256": "f14c1b39643c6f3750e1c374c46fd78c33156009f97aeb0800214278e2795063",
+			"accessed": "2026-12-09",
+			"sha256": "7a82bf9e5f8343a3156fbabb5970e4eb092e12adcbcd6e9a16ace2ef5815e24c",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "grok-video-1.5",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/grok-video-1.5/generation",
-			"sha256": "b2b4814e4d3b5f0974838de7f45bb38b77e8f2a2fb00a72a23a1310dd069c0b5",
+			"accessed": "2026-12-09",
+			"sha256": "d1d173d17c0b03925b2498f3cac7d50c0520965dddfeda8d16ce20873e573089",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "happyhorse-1.1",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/happyhorse/generation",
-			"sha256": "5b3a9cc36833f11c1cd5fd6234e4d0e8400515d4c89c7880eb4fa7f5fbb3dc03",
+			"accessed": "2026-12-09",
+			"sha256": "6d7f96c2c8f3f757532594ec194f149438f6e24a2e3db157c99f5346bb14a093",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "kling-3.0-turbo",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-3.0-turbo/generation",
-			"sha256": "1a5a1e4924810c1ef11494d300cab32f431d98d7bcecaa286c8c9deeea287aac",
+			"accessed": "2026-12-09",
+			"sha256": "7087860c5459df4e82605d1fa696faefce8ca04eadfbe34354b5778112599b4b",
 			"disposition": "output-count",
 			"firstMissing": "acknowledgement: the page says only that it returns a task ID"
 		},
 		{
 			"model": "kling-4.0",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0/generation",
-			"sha256": "0a61cd1ef872fc8c1560c4fc168a993ea4d71883a911103f6a112efadf41c4b6",
+			"accessed": "2026-12-09",
+			"sha256": "de80f88ac622854c553be1fd21f2c6866cb5301c96c24bd0821be4c3054db847",
 			"disposition": "output-count",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "kling-4.0-flash",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-4.0-flash/generation",
-			"sha256": "d2a440baeb91f014508bf7a368b7c42e3fe91d878245a686a168536a0347ea90",
+			"accessed": "2026-12-09",
+			"sha256": "a8b6dc61d065cf588864d85ee9ca1504912faa28a20de69ccaf754a89b962e43",
 			"disposition": "output-count",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "kling-v2-6",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-2-6/generation",
-			"sha256": "af355606f526f70ef7180d854f4d440a0660e3f570be22c541b8e206ba451456",
+			"accessed": "2026-12-09",
+			"sha256": "891de742631e9a53fe5945baa08685d60e614da1da486e3e3268fedcd62ee6d5",
 			"disposition": "output-count",
 			"firstMissing": "acknowledgement: the page says only that it returns a task ID"
 		},
 		{
 			"model": "kling-v3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3/generation",
-			"sha256": "1bbcf7180c8678a9fafa44be910b468ebd1c0072f78f504ca8fcc68c2e77d101",
+			"accessed": "2026-12-09",
+			"sha256": "ab1fdbf93bf13b8e3e5f048e19b4abaad488c54cacf096173a8791be972e43c7",
 			"disposition": "output-count",
 			"firstMissing": "acknowledgement: the page says only that it returns a task ID"
 		},
 		{
 			"model": "kling-v3-omni",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-v3-omni/generation",
-			"sha256": "64146ac758430ce5d01d55da75787f45b8cd551cf1f10fed58f16617d544f3e9",
+			"accessed": "2026-12-09",
+			"sha256": "642f5631886542857171423c80f8512e9cb48a136401c7bf63c27d432fe90f6e",
 			"disposition": "output-count",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "kling-video-o1",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/kling-video-o1/generation",
-			"sha256": "e096451fab38578db95a96f9bb95875ed7fa75e3d5954c90ce8d1e737156ef5e",
+			"accessed": "2026-12-09",
+			"sha256": "652487e57cea3e0033a38805c28d3bbd486642a1cdd2f39d4fafae1d52cd07ec",
 			"disposition": "output-count",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "MiniMax-H3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"accessed": "2026-12-08",
-			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+			"accessed": "2026-12-09",
+			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 			"disposition": "output-count",
 			"firstMissing": "container: the page names MP4 only for reference input"
 		},
 		{
 			"model": "MiniMax-H3-Highspeed",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"accessed": "2026-12-08",
-			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+			"accessed": "2026-12-09",
+			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 			"disposition": "output-count",
 			"firstMissing": "container: the page names MP4 only for reference input"
 		},
 		{
 			"model": "MiniMax-H3-Lite",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"accessed": "2026-12-08",
-			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+			"accessed": "2026-12-09",
+			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 			"disposition": "output-count",
 			"firstMissing": "container: the page names MP4 only for reference input"
 		},
 		{
 			"model": "MiniMax-H3-Max",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"accessed": "2026-12-08",
-			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+			"accessed": "2026-12-09",
+			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 			"disposition": "output-count",
 			"firstMissing": "container: the page names MP4 only for reference input"
 		},
 		{
 			"model": "MiniMax-H3-Max-Turbo",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-h3/generation",
-			"accessed": "2026-12-08",
-			"sha256": "e207ac17f6c20e92eceba0f45ac56e9031ddf6ceb79ccbeb697bba47d707c6d0",
+			"accessed": "2026-12-09",
+			"sha256": "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 			"disposition": "output-count",
 			"firstMissing": "availability: absent from the page's response model list and the public catalog"
 		},
 		{
 			"model": "MiniMax-Hailuo-02",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo/generation",
-			"sha256": "c6395f39d9a180dde14485e434c6e80b871b008aa7c640c8e14e4bf76f8880b9",
+			"accessed": "2026-12-09",
+			"sha256": "d83b376f3b1ff59dcaae35422ab6579e7068d52963f96893a4d59dd214ad7733",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "MiniMax-Hailuo-2.3",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/minimax-hailuo-2.3/generation",
-			"sha256": "665508105072564d6e9acb97d83645471caa94dabb1cc2480e28422b9f402519",
+			"accessed": "2026-12-09",
+			"sha256": "75dc932f62542b63b5b37b99586f0925d3ef48e23040168940a7321ca12a6f8b",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "seedance-2",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
-			"sha256": "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+			"accessed": "2026-12-09",
+			"sha256": "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 			"disposition": "output-count",
 			"firstMissing": "count: the page fixes one output for Mini alone"
 		},
 		{
 			"model": "seedance-2-fast",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
-			"sha256": "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+			"accessed": "2026-12-09",
+			"sha256": "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 			"disposition": "output-count",
 			"firstMissing": "count: the page fixes one output for Mini alone"
 		},
 		{
 			"model": "seedance-2-mini",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation",
-			"sha256": "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+			"accessed": "2026-12-09",
+			"sha256": "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 			"disposition": "covered",
 			"statusSource": "https://docs.toapis.com/docs/en/api-reference/tasks/video-status",
 			"statusEvidenceGap": "The submit example returns seedance-2-mini. The status guide has no Mini example. The model ID in a live Mini status response is unverified. A different ID pauses tracking."
@@ -217,8 +242,8 @@
 		{
 			"model": "seedance-2-5-flash",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-flash/generation",
-			"accessed": "2026-12-08",
-			"sha256": "e881f4f04c776f969409a667ff0df8c3d0c428e061a7a1b54b6513f93b07a88b",
+			"accessed": "2026-12-09",
+			"sha256": "0c09093c8d22bb895e06a7a73de17c4d56983785c2cefbd1ed9c8ede4da61b55",
 			"disposition": "covered"
 		},
 		{
@@ -230,8 +255,8 @@
 		{
 			"model": "seedance-2-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-ext/generation",
-			"accessed": "2026-12-08",
-			"sha256": "acdf08afbdca03af750cc44d684573be80dcc7b3404a3ef82458d665cc639eb6",
+			"accessed": "2026-12-09",
+			"sha256": "eb54633fa5b94f7897084716bcbb15f4a9dca06615fdd680c1672b8d3c7ffeab",
 			"disposition": "covered"
 		},
 		{
@@ -266,84 +291,93 @@
 		{
 			"model": "seedance-2.5-ext",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2-5-ext/generation",
-			"accessed": "2026-12-08",
-			"sha256": "308e43454876fb9bdba7b3c605779d5b501c8c5d07c90d394f121060a2538396",
+			"accessed": "2026-12-09",
+			"sha256": "d2e508dff1dd0961c22fbaf3df124ced76c153bcef965d5816aad1028238a5e6",
 			"disposition": "covered"
 		},
 		{
 			"model": "sora-2-vvip",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/sora2/generation",
-			"sha256": "039d49b2cbaa8e5d4777e59a4c0eeb13b8a02fe6d8cd8733679b190d763e2a36",
+			"accessed": "2026-12-09",
+			"sha256": "4e26a334e3a2e50a06a443666ce350b9259f6a8d72d8c16e8d076d16c66138bb",
 			"disposition": "unsupported"
 		},
 		{
 			"model": "veo3.1-fast",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/veo3/generation",
-			"sha256": "c297ed4eee52916fdf2115c4d72cfb8e8077d1ed4995ead8e235d9930c4b9e1f",
+			"accessed": "2026-12-09",
+			"sha256": "4ef6e6f5633831ce2be11852730feb446dcd071af760304ad8088648df914a3d",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "veo3.1-lite",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/veo3/generation",
-			"sha256": "c297ed4eee52916fdf2115c4d72cfb8e8077d1ed4995ead8e235d9930c4b9e1f",
+			"accessed": "2026-12-09",
+			"sha256": "4ef6e6f5633831ce2be11852730feb446dcd071af760304ad8088648df914a3d",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "Veo3.1-fast-official",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/veo3-official/generation",
-			"sha256": "7328c28ee3c610668033817dbdfa6a6a28e01b674d574b9c513bdff4ed2cd637",
+			"accessed": "2026-12-09",
+			"sha256": "392fba1b37f6154586c3eef59ee9d0a0edd68e0b2e4658fbf51fecc5e56ae5ab",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "Veo3.1-lite-official",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/veo3-official/generation",
-			"sha256": "7328c28ee3c610668033817dbdfa6a6a28e01b674d574b9c513bdff4ed2cd637",
+			"accessed": "2026-12-09",
+			"sha256": "392fba1b37f6154586c3eef59ee9d0a0edd68e0b2e4658fbf51fecc5e56ae5ab",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "Veo3.1-quality-official",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/veo3-official/generation",
-			"sha256": "7328c28ee3c610668033817dbdfa6a6a28e01b674d574b9c513bdff4ed2cd637",
+			"accessed": "2026-12-09",
+			"sha256": "392fba1b37f6154586c3eef59ee9d0a0edd68e0b2e4658fbf51fecc5e56ae5ab",
 			"disposition": "correlation",
 			"firstMissing": "status route: the page neither names nor links one"
 		},
 		{
 			"model": "viduq3-pro",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation",
-			"sha256": "876e388757d097bddbd37845898aa66a0d258c35721c55ff4b0674b8ab060706",
+			"accessed": "2026-12-09",
+			"sha256": "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "viduq3-turbo",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/viduq3/generation",
-			"sha256": "876e388757d097bddbd37845898aa66a0d258c35721c55ff4b0674b8ab060706",
+			"accessed": "2026-12-09",
+			"sha256": "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "wan2.6",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan2.6/generation",
-			"sha256": "c5b14c02042ed6b6848a320b2bd4821c4f3bfd3185217b59da5e2048ec165984",
+			"accessed": "2026-12-09",
+			"sha256": "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
 			"disposition": "correlation",
 			"firstMissing": "container: the page does not state MP4 output"
 		},
 		{
 			"model": "wan3.0-video",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-			"accessed": "2026-12-08",
-			"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+			"accessed": "2026-12-09",
+			"sha256": "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
 			"disposition": "covered"
 		},
 		{
 			"model": "wan3.0-video-prime",
 			"source": "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-			"accessed": "2026-12-08",
-			"sha256": "2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0",
+			"accessed": "2026-12-09",
+			"sha256": "1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89",
 			"disposition": "covered"
 		}
 	]

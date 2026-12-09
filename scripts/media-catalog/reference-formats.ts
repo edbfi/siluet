@@ -112,7 +112,7 @@ function toapisQuotes(item: CoverageItem) {
 					[
 						"Image URL (`jpg`/`jpeg`/`png`/`webp`, recommended `300`-`6000 px`, aspect ratio `0.4`-`2.5`, max `30 MB`).",
 					],
-					"e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+					"8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 				)
 			: [];
 	}

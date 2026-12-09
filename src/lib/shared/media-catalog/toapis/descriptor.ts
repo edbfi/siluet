@@ -140,7 +140,8 @@ export type PageCombination = {
  * only the projection `catalog:derive` writes from it.
  */
 export type AdmittedPage = ToapisPage & {
-	/** The page's `POST https://toapis.com/v1/images/generations` line. */
+	/** The page's `POST https://api.toapis.com/v1/images/generations` line (`toapis.com` until
+	 * 2026-12-09). */
 	readonly origin: PageQuote;
 	/** The line that states one output per request. */
 	readonly oneOutput: PageQuote;

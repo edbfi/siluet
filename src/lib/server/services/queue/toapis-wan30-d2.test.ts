@@ -246,14 +246,14 @@ const jobRow = (id: string) =>
 const wording = (model: string) => ({
 	samePath:
 		model === wan
-			? "wan3.0-video is the verified ToAPIs representative for text-to-video with a ratio, prompt rewriting and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-08 (2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0)."
-			: "Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-08 (2d06c45f733cb58876f8f9f93e11121fa4a53a41b5541e65a22ec416d6f015a0). Siluet tested this model only with one paid check of its file format.",
+			? "wan3.0-video is the verified ToAPIs representative for text-to-video with a ratio, prompt rewriting and no request lookup, reading the clip by its task ID. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89)."
+			: "Same request path as verified wan3.0-video on ToAPIs. Options from ToAPIs’ API reference read 2026-12-09 (1b65e95d8b79a23028fff546ce7c2b5de257899ae7000ada8efe297502f08c89). Siluet tested this model only with one paid check of its file format.",
 	routing: uncorrelatedDisclosure,
 	d4: [seedreamEligibilityNote],
 	output: `${unstatedCountDisclosure} ${checkedContainerDisclosure}`,
 	evidence: {
 		url: "https://docs.toapis.com/docs/en/api-reference/videos/wan3.0/generation",
-		date: "2026-12-08",
+		date: "2026-12-09",
 		title: "Wan 3.0 API reference",
 	},
 });

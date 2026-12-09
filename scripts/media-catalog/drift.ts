@@ -490,7 +490,7 @@ export function committedBaseline(): Baseline {
 		{
 			kind: "toapis-guide",
 			url: "https://docs.toapis.com/docs/en/api-reference/videos/seedance-2/generation.md",
-			sha256: "e7b6367ad6160c40da12209ff64bbfe8966defd653b04507e5e8938857a19c54",
+			sha256: "8159090d1eb1c2edf73506cc587f07d01f020eb92e625ab928a6c98d8b916950",
 			note: "standard Mini model, input and 4-15 second output contract",
 		},
 		{
