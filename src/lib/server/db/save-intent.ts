@@ -112,11 +112,12 @@ export function saveIntentStore({ use }: Installation) {
 		},
 		/**
 		 * Retry missing positions: claim a completed job whose set is saved and whose automatic
-		 * Save has nothing pending. Its failures never count a try.
+		 * Save has nothing pending. Its failures never count a try. The set's ending keeps its time
+		 * until a publication replaces it.
 		 */
 		claimMissing(id: string, token: string, now: number) {
 			return use((db) =>
-				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}, phase_changed_at=${now}
+				db.get<ImageJob>(sql`UPDATE image_job SET save_attempt=${token}
 					WHERE ${missingClaimable(id, now)} RETURNING *`),
 			);
 		},

@@ -17,6 +17,14 @@ const candidate = sql.raw(`(image_job.state IN ('submitting','waiting','running'
 const active = (now: number) => sql`${candidate} AND (image_job.state NOT IN ('waiting','running')
 	OR (${unpausedSql} AND ${cycleOpenSql(pollDeadlineSql, now)}))`;
 /**
+ * When the job entered its phase. A due-less Save claim is Retry missing positions, which records
+ * no time so that one publishing nothing leaves the set's ending as it was: it starts now.
+ */
+const since = (now: number) => sql`CASE
+	WHEN image_job.state='completed' AND image_job.save_due IS NULL AND image_job.save_attempt IS NOT NULL
+		THEN ${now}
+	ELSE COALESCE(image_job.phase_changed_at, image_job.created_at) END`;
+/**
  * A job that ended its active work: refused or lost, or completed with Save settled. A Gallery
  * removal is no ending; another hold is Save's failure.
  */
@@ -56,7 +64,7 @@ export function activityRows({ use }: Installation, now: number, windowMs: numbe
 		// The planner keeps the partial index only when told to, for the count as for the list.
 		const items = await db.all<ActiveRow>(sql`SELECT image_job.id, image_job.provider,
 				image_job.model, image_job.operation, image_job.state, image_job.file_phase AS phase,
-				${videoJobSql} AS video, COALESCE(image_job.phase_changed_at, image_job.created_at) AS time
+				${videoJobSql} AS video, ${since(now)} AS time
 			FROM image_job INDEXED BY image_job_activity WHERE ${active(now)}
 			ORDER BY image_job.created_at, image_job.id LIMIT ${limit}`);
 		const total =

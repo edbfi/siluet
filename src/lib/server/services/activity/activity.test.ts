@@ -287,6 +287,40 @@ test("a completed job is saving while its Save is due, claimed or in backoff, an
 	});
 });
 
+test("Retry missing positions that publishes nothing leaves an old saved set out of recent", async () => {
+	const db = await installation();
+	await providerStore(db).save("poyo", "fixture-key", now, true, 0);
+	// Saved 11 minutes ago, with one position unavailable.
+	await seed(db, [
+		{ id: "set", state: "completed", created: now - 900_000, changed: now - 660_000 },
+	]);
+	const set = "set-attempt";
+	await db.use(async (c) => {
+		await c.run(sql`INSERT INTO gallery_image(job_id,state,mime,width,height,size,digest,saved_at,
+			set_attempt,requested,delivered,profile)
+			VALUES('set','saved','image/png',8,8,1,${"a".repeat(64)},${now - 660_000},${set},2,2,'standard')`);
+		await c.run(sql`INSERT INTO gallery_member
+			(job_id,set_attempt,writing_attempt,position,state,reason,mime,width,height,size,digest)
+			VALUES ('set',${set},${set},1,'saved',NULL,'image/png',8,8,1,${"a".repeat(64)}),
+				('set',${set},NULL,2,'unavailable','transfer',NULL,NULL,NULL,NULL,NULL)`);
+	});
+	const saves = saveIntentStore(db);
+	const activity = createActivity(db, createUploadProgress(), () => now);
+	// The claim is active work that starts now; it never rewrites the set's ending.
+	expect(await saves.claimMissing("set", "manual", now - 1000)).toBeTruthy();
+	expect(await activity.read()).toMatchObject({
+		items: [{ job: "set", phase: "saving", since: now }],
+		recent: [],
+	});
+	// A cooldown, a paused or failed read, expired links or nothing recovered: no publication.
+	expect(await saves.release("set", "manual")).toBe("done");
+	expect(await activity.read()).toEqual({ items: [], overflow: 0, recent: [] });
+	// A crash cleared at startup publishes nothing either.
+	expect(await saves.claimMissing("set", "crashed", now - 500)).toBeTruthy();
+	await saves.recoverCrashed(now - 400);
+	expect(await activity.read()).toEqual({ items: [], overflow: 0, recent: [] });
+});
+
 test("a file job uploads until no file is left, and paused or resting tracking is not active", async () => {
 	const db = await installation();
 	await seed(db, [
