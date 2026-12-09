@@ -65,7 +65,7 @@ export type Endpoint = { provider: DiagnosticProvider; excerpt: Allowlist };
 export const endpoints: ReadonlyMap<string, Endpoint> = new Map([
 	[fileUploadRoutes.poyo, { provider: "poyo", excerpt: poyoUpload }],
 	[poyoVideoSubmitUrl, { provider: "poyo", excerpt: poyoTask }],
-	["https://api.poyo.ai/api/generate/status", { provider: "poyo", excerpt: poyoTask }],
+	["https://api.poyo.ai/api/generate/status/{task_id}", { provider: "poyo", excerpt: poyoTask }],
 	[fileUploadRoutes.toapis, { provider: "toapis", excerpt: toapisUpload }],
 	["https://toapis.com/v1/images/generations", { provider: "toapis", excerpt: toapisTask }],
 	[

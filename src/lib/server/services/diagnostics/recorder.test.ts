@@ -272,6 +272,58 @@ describe("full store", () => {
 	});
 });
 
+describe("full store recovery", () => {
+	test("a blocked checkpoint stops recovery instead of pruning and retrying", async () => {
+		const fault = measuring();
+		const diagnostics = await start({ wrap: fault.wrap });
+		diagnostics.record(failed());
+		await diagnostics.flush();
+		const blocker = await connect(join(folder, "diagnostics.db"));
+		await blocker.exec("BEGIN");
+		await blocker.all("SELECT count(*) FROM event");
+		try {
+			fault.state.fault = (step) =>
+				step === "insert" ? "step failed: database or disk is full" : null;
+			const from = fault.state.steps.length;
+			diagnostics.record(failed());
+			await diagnostics.flush();
+			expect(diagnostics.state()).toBe("paused");
+			const steps = fault.state.steps.slice(from);
+			expect(steps.filter((step) => step === "insert")).toHaveLength(1);
+			expect(steps).not.toContain("prune");
+		} finally {
+			await blocker.exec("COMMIT");
+			await blocker.close();
+		}
+		await diagnostics.close();
+	});
+
+	test("a diagnostics.dropped report that cannot be written gives its counts back", async () => {
+		const fault = measuring();
+		const diagnostics = await start({ wrap: fault.wrap });
+		for (let i = 0; i < 600; i++) diagnostics.record(failed());
+		diagnostics.record(started());
+		for (let i = 0; i < 500; i++) diagnostics.record(failed());
+		// The first write succeeds and queues the report of 1 info and 76 errors in front.
+		await diagnostics.flush();
+		fault.state.fault = (step) =>
+			step === "insert" || step === "prune" ? "step failed: database or disk is full" : null;
+		await diagnostics.flush();
+		expect(diagnostics.state()).toBe("paused");
+		fault.state.fault = () => null;
+		clock.t += 60_000;
+		for (let i = 0; i < 80; i++) await diagnostics.flush();
+		const reports = (await diagnostics.page({ limit: 2000 })).filter(
+			(event) => event.type === "diagnostics.dropped",
+		);
+		const total = (key: "info" | "error") =>
+			reports.reduce((sum, event) => sum + Number(event.detail[key]), 0);
+		expect(total("info")).toBe(1);
+		expect(total("error")).toBe(76);
+		await diagnostics.close();
+	});
+});
+
 describe("startup and Clear", () => {
 	test("a corrupt store resets and records diagnostics.reset", async () => {
 		mkdirSync(folder, { mode: 0o700 });
@@ -331,16 +383,23 @@ describe("startup and Clear", () => {
 		await second.close();
 	});
 
-	test("a lock error during Clear never unlinks and leaves diagnostics unavailable", async () => {
-		const fault = measuring();
-		const diagnostics = await start({ wrap: fault.wrap });
+	test("a checkpoint another connection blocks makes Clear unlink nothing", async () => {
+		const diagnostics = await start();
 		diagnostics.record(failed());
 		await diagnostics.flush();
-		fault.state.fault = (step) => (step === "checkpoint" ? "database is locked" : null);
-		const before = readFileSync(join(folder, "diagnostics.db"));
-		expect(await diagnostics.clear()).toBe(false);
-		expect(diagnostics.state()).toBe("unavailable");
-		expect(readFileSync(join(folder, "diagnostics.db"))).toEqual(before);
+		const path = join(folder, "diagnostics.db");
+		const inode = statSync(path).ino;
+		const blocker = await connect(path);
+		await blocker.exec("BEGIN");
+		await blocker.all("SELECT count(*) FROM event");
+		try {
+			expect(await diagnostics.clear()).toBe(false);
+			expect(diagnostics.state()).toBe("unavailable");
+			expect(statSync(path).ino).toBe(inode);
+		} finally {
+			await blocker.exec("COMMIT");
+			await blocker.close();
+		}
 		await diagnostics.close();
 	});
 });

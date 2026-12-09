@@ -93,12 +93,16 @@ const operations: ReadonlySet<string> = new Set([
 
 type View = { text: string; from: number[]; to: number[]; cluster: number[] };
 const whitespace = /^\s+$/u;
-const control = /^\p{Cc}+$/u;
+
+const ascii = /^\p{ASCII}*$/u;
+const graphemes = new Intl.Segmenter("und", { granularity: "grapheme" });
+// Lower, upper, lower folds ß and ẞ to ss; NFC per grapheme composes decomposed Hangul.
+const foldCase = (value: string) =>
+	value.normalize("NFC").toLowerCase().toUpperCase().toLowerCase();
 
 function normalize(original: string): View {
 	const out: string[] = [];
 	const view: View = { text: "", from: [], to: [], cluster: [] };
-	const cluster = /\P{M}\p{M}*|\p{M}+/suy;
 	let id = 0;
 	const emit = (value: string, start: number, end: number) => {
 		for (let k = 0; k < value.length; k++) {
@@ -112,38 +116,24 @@ function normalize(original: string): View {
 		if (out.at(-1) === " ") view.to[out.length - 1] = end;
 		else emit(" ", start, end);
 	};
-	for (let i = 0; i < original.length; ) {
-		id++;
-		const code = original.charCodeAt(i);
-		// ASCII not followed by a combining mark is its own cluster.
-		if (code < 0x80 && !(original.charCodeAt(i + 1) >= 0x300)) {
+	if (ascii.test(original)) {
+		for (let i = 0; i < original.length; i++) {
+			id++;
+			const code = original.charCodeAt(i);
 			if (code === 32 || (code >= 9 && code <= 13)) space(i, i + 1);
 			else if (code >= 32 && code !== 127)
 				emit(code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : original[i], i, i + 1);
-			i++;
-			continue;
 		}
-		cluster.lastIndex = i;
-		const match = cluster.exec(original)?.[0] ?? original[i];
-		const end = i + match.length;
-		if (whitespace.test(match)) space(i, end);
-		else if (!control.test(match)) emit(match.normalize("NFC").toUpperCase().toLowerCase(), i, end);
-		i = end;
-	}
+	} else
+		for (const { segment, index } of graphemes.segment(original)) {
+			id++;
+			const end = index + segment.length;
+			if (whitespace.test(segment)) space(index, end);
+			else emit(foldCase(segment.replace(/\p{Cc}/gu, "")), index, end);
+		}
 	view.text = out.join("");
 	return view;
 }
-
-const folded = new Map<string, string>();
-const fold = (value: string) => {
-	let result = folded.get(value);
-	if (result === undefined) {
-		if (folded.size > 4096) folded.clear();
-		result = normalize(value).text.trim();
-		folded.set(value, result);
-	}
-	return result;
-};
 
 type Found = { start: number; end: number; label: string } | "ambiguous";
 
@@ -230,18 +220,23 @@ function urlParts(raw: string): Known[] {
 	}
 	if (url.username) parts.push({ value: url.username, label: "[URL hidden]", boundary: "none" });
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
+	// A query value shorter than 8 characters, such as `w=800`, carries no credential alone;
+	// it counts as a whole word so it cannot hide every digit of every ID.
 	for (const value of url.searchParams.values())
-		parts.push({ value, label: "[URL hidden]", boundary: "none" });
+		parts.push({ value, label: "[URL hidden]", boundary: value.length < 8 ? "word" : "none" });
 	const fragment = url.hash.slice(1);
 	if (fragment.length >= 8)
 		parts.push({ value: fragment, label: "[URL hidden]", boundary: "none" });
 	return parts;
 }
 
-/** The sensitive values a text field and a provider value are checked against. */
+/**
+ * The sensitive values a text field and a provider value are checked against, folded once
+ * per event and dropped with it.
+ */
 export type Secrets = {
-	known: Known[];
-	texts: string[];
+	known: { needle: string; label: string; boundary: Boundary }[];
+	inputs: { input: string; words: ReturnType<typeof words> }[];
 	held: boolean;
 	verified: ReadonlySet<string>;
 };
@@ -256,23 +251,25 @@ export function secrets(sensitive: Sensitive = {}, dataDirectory?: string | null
 	for (const name of sensitive.filenames ?? []) add(name, "[file name hidden]");
 	add(dataDirectory, "[path hidden]");
 	const texts = (sensitive.texts ?? []).filter((text) => text.trim().length > 0);
+	const fold = (values: string[]) =>
+		[...new Set(values.map((value) => normalize(value).text.trim()))].filter(Boolean);
 	return {
-		known,
-		texts,
+		known: known.flatMap(({ value, label, boundary }) =>
+			fold(spellings(value)).map((needle) => ({ needle, label, boundary })),
+		),
+		inputs: texts.flatMap((text) =>
+			fold(spellings(text)).map((input) => ({ input, words: words(input) })),
+		),
 		held: sensitive.textHeld ?? true,
 		verified: sensitive.verifiedIds ?? new Set(),
 	};
 }
 
-function knownSpans(view: View, known: readonly Known[]) {
+/** Each exact occurrence of a known value; only a URL's slashless path needs a boundary. */
+function knownSpans(view: View, secret: Secrets) {
 	const found: Found[] = [];
-	for (const { value, label, boundary } of known)
-		for (const spelling of spellings(value)) {
-			const needle = fold(spelling);
-			// A short value counts only as a whole word, so it cannot hide every digit.
-			const edge = boundary === "none" && needle.length < 8 ? "word" : boundary;
-			found.push(...occurrences(view, needle, label, edge));
-		}
+	for (const { needle, label, boundary } of secret.known)
+		found.push(...occurrences(view, needle, label, boundary));
 	return found;
 }
 
@@ -284,50 +281,46 @@ const words = (text: string) =>
 	}));
 
 /** Echoed input (item 5): 24-character runs, whole short inputs and, optionally, word runs. */
-function echoSpans(view: View, texts: readonly string[], excerpts: boolean) {
+function echoSpans(view: View, secret: Secrets, excerpts: boolean) {
 	const found: Found[] = [];
 	const label = "[prompt hidden]";
 	const textWords = excerpts ? words(view.text) : [];
-	for (const text of texts)
-		for (const spelling of spellings(text)) {
-			const input = fold(spelling);
-			if (input.length >= 24) {
-				const runs = new Set<string>();
-				for (let i = 0; i + 24 <= input.length; i++) runs.add(input.slice(i, i + 24));
-				let start = -1;
-				let end = -1;
-				for (let i = 0; i + 24 <= view.text.length; i++) {
-					if (!runs.has(view.text.slice(i, i + 24))) continue;
-					if (i <= end) end = i + 24;
-					else {
-						if (start >= 0) found.push(original(view, start, end, label));
-						start = i;
-						end = i + 24;
-					}
+	for (const { input, words: inputWords } of secret.inputs) {
+		if (input.length >= 24) {
+			const runs = new Set<string>();
+			for (let i = 0; i + 24 <= input.length; i++) runs.add(input.slice(i, i + 24));
+			let start = -1;
+			let end = -1;
+			for (let i = 0; i + 24 <= view.text.length; i++) {
+				if (!runs.has(view.text.slice(i, i + 24))) continue;
+				if (i <= end) end = i + 24;
+				else {
+					if (start >= 0) found.push(original(view, start, end, label));
+					start = i;
+					end = i + 24;
 				}
-				if (start >= 0) found.push(original(view, start, end, label));
-			} else found.push(...occurrences(view, input, label, input.length >= 8 ? "none" : "word"));
-			if (!excerpts) continue;
-			const inputWords = words(input);
-			for (let i = 0; i < textWords.length; i++) {
-				let best = 0;
-				for (let j = 0; j < inputWords.length; j++) {
-					let k = 0;
-					let chars = 0;
-					while (
-						i + k < textWords.length &&
-						j + k < inputWords.length &&
-						textWords[i + k].word === inputWords[j + k].word
-					) {
-						chars += textWords[i + k].word.length;
-						k++;
-					}
-					if (k >= 2 && chars >= 8) best = Math.max(best, k);
-				}
-				if (best)
-					found.push(original(view, textWords[i].start, textWords[i + best - 1].end, label));
 			}
+			if (start >= 0) found.push(original(view, start, end, label));
+		} else found.push(...occurrences(view, input, label, input.length >= 8 ? "none" : "word"));
+		if (!excerpts) continue;
+		for (let i = 0; i < textWords.length; i++) {
+			let best = 0;
+			for (let j = 0; j < inputWords.length; j++) {
+				let k = 0;
+				let chars = 0;
+				while (
+					i + k < textWords.length &&
+					j + k < inputWords.length &&
+					textWords[i + k].word === inputWords[j + k].word
+				) {
+					chars += textWords[i + k].word.length;
+					k++;
+				}
+				if (k >= 2 && chars >= 8) best = Math.max(best, k);
+			}
+			if (best) found.push(original(view, textWords[i].start, textWords[i + best - 1].end, label));
 		}
+	}
 	return found;
 }
 
@@ -409,23 +402,25 @@ export function redactText(
 	secret: Secrets,
 	{ excerpts, bytes, chars }: { excerpts: boolean; bytes?: number; chars?: number },
 ): TextResult {
-	// Patterns run on the text with control characters stripped, and again on it
+	// Every pass runs on the text with control characters stripped, and again on it
 	// percent-decoded twice, each mapped back to the original.
 	const spans: Span[] = [];
-	for (const projection of projections(text))
+	for (const projection of projections(text)) {
+		const back = (start: number, end: number, label: string) => ({
+			start: projection.from[start],
+			end: projection.to[end - 1],
+			label,
+		});
 		for (const span of findPatternSpans(projection.text, { keep: isRegisteredEndpoint }))
-			spans.push({
-				start: projection.from[span.start],
-				end: projection.to[span.end - 1],
-				label: span.label,
-			});
-	const view = normalize(text);
-	for (const found of [
-		...knownSpans(view, secret.known),
-		...(secret.held ? echoSpans(view, secret.texts, excerpts) : []),
-	]) {
-		if (found === "ambiguous") return { withheld: true };
-		spans.push(found);
+			spans.push(back(span.start, span.end, span.label));
+		const view = normalize(projection.text);
+		for (const found of [
+			...knownSpans(view, secret),
+			...(secret.held ? echoSpans(view, secret, excerpts) : []),
+		]) {
+			if (found === "ambiguous") return { withheld: true };
+			spans.push(back(found.start, found.end, found.label));
+		}
 	}
 	const replaced = applySpans(text, mergeSpans(text, spans))
 		.replace(/[\t\n\v\f\r]/gu, " ")
@@ -446,8 +441,8 @@ function providerValue(value: unknown, kind: "id" | "code", secret: Secrets, exc
 		return kept ? text : null;
 	}
 	const view = normalize(text);
-	if (knownSpans(view, secret.known).length > 0) return null;
-	if (echoSpans(view, secret.texts, excerpts).length > 0) return null;
+	if (knownSpans(view, secret).length > 0) return null;
+	if (echoSpans(view, secret, excerpts).length > 0) return null;
 	const leaks = findPatternSpans(text).some(
 		(span) =>
 			span.label === "Bearer [hidden]" ||
@@ -545,7 +540,10 @@ function excerptOf(
 		if (length > limits.body) throw new Error("over the read limit");
 		parsed = JSON.parse(text);
 	} catch {
-		const type = contentType(response.contentType);
+		// The provider controls the type too; keep it only when no check would change it.
+		let type = contentType(response.contentType);
+		const checked = type ? redactText(type, secret, { excerpts }) : null;
+		if (checked && (checked.withheld || checked.text !== type)) type = null;
 		result.excerpt = { bytes: String(length), ...(type && { contentType: type }) };
 		return result;
 	}

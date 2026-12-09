@@ -94,14 +94,16 @@ export function urlSpans(text: string): { start: number; end: number }[] {
 export const placeholder =
 	/\[(?:URL|host|path|key|prompt|file name|token|email|number) hidden\]|Bearer \[hidden\]/gu;
 
-const authorizationValue = /(?<=\bauthorization\s*[:=]\s*"?)(?:[A-Za-z]+\s+)?[^\s"',;]+/giu;
+// Also a quoted header name, as in a JSON-formatted header set.
+const authorizationValue = /(?<=\bauthorization["']?\s*[:=]\s*["']?)(?:[A-Za-z]+\s+)?[^\s"',;]+/giu;
 // Also its percent-encoded and re-encoded spellings.
 const bearer = /\bbearer(?:\s+|\+|%20|%2520)[^\s"',;&]+/giu;
 const path =
 	/(?<![\p{L}\p{N}_.~/:@-])(?:~\/[^\s"'<>()]*|\/[^\s/"'<>()]+(?:\/[^\s/"'<>()]*)+|file:[^\s"'<>()]+)/gu;
 const tokenRun =
 	/(?<![A-Za-z0-9+/=_-])(?:sk-[A-Za-z0-9_-]{8,}|[A-Za-z0-9+/=_-]{24,})(?![A-Za-z0-9+/=_-])/gu;
-const email = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// Anchored at the start of a run, so a long word is scanned once.
+const email = /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 // A digit run inside a hyphenated identifier, such as a UUID, is not a phone number.
 const phone =
 	/(?<![\p{L}\p{N}_.,]|[\p{L}\p{N}]-)\+?\(?\d[\d\s().-]{5,}\d(?![\p{L}\p{N}_]|-[\p{L}\p{N}])/gu;

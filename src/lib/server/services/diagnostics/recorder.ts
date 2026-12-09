@@ -116,7 +116,18 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		}
 		// Only error and diagnostics.* events take the queue past 512, up to 1,024.
 		if (item.privileged && queue.length < recorderLimits.hardQueue) return void add();
-		drop(item.event.level);
+		discard(item);
+	}
+
+	/** Count a dropped event; a dropped `diagnostics.dropped` gives its counts back instead. */
+	function discard(item: Queued) {
+		if (item.event.type !== "diagnostics.dropped") return drop(item.event.level);
+		const { detail } = item.event;
+		for (const key of ["info", "warn", "error", "rejected"] as const)
+			dropped[key] += Number(detail[key] ?? 0);
+		const first = Number(detail.firstAtMs ?? 0);
+		if (first && (!dropped.firstAtMs || first < dropped.firstAtMs)) dropped.firstAtMs = first;
+		dropped.lastAtMs = Math.max(dropped.lastAtMs, Number(detail.lastAtMs ?? 0));
 	}
 
 	function build(input: RecordInput) {
@@ -159,7 +170,7 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		for (const item of batch) {
 			if (item.event.level === "error" && queue.length + kept.length < recorderLimits.hardQueue)
 				kept.push(item);
-			else drop(item.event.level);
+			else discard(item);
 		}
 		queue.unshift(...kept);
 	}
@@ -207,13 +218,16 @@ export async function createDiagnostics(dataDirectory: string, options: Recorder
 		let outcome = await ops.insert(events);
 		if (outcome.failure === "full") {
 			// The probe shows deletes succeed at the page cap: checkpoint, prune once, retry.
-			await ops.checkpoint().catch(() => false);
-			const pruned = await ops.prune();
-			// A failed prune takes the same pause and accounting.
-			outcome = pruned.failure ? { ...pruned, failure: "failed" } : await ops.insert(events);
+			// A blocked checkpoint or a failed or unsettled prune takes the same pause and accounting.
+			const pruned = (await ops.checkpoint().catch(() => false)) ? await ops.prune() : null;
+			outcome =
+				pruned && !pruned.failure && pruned.settled
+					? await ops.insert(events)
+					: { committed: false, failure: "failed", settled: false, rows: 0 };
 		}
 		if (outcome.failure === "budget") {
-			if (epoch === started) queue.unshift(...batch);
+			// Records may have refilled the queue meanwhile; the queue's own bounds apply.
+			if (epoch === started) for (const item of batch.toReversed()) enqueue(item, true);
 			return pause();
 		}
 		if (outcome.failure) {

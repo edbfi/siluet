@@ -20,7 +20,7 @@ const request = "1d2e3f40-5a6b-4c7d-8e9f-a0b1c2d3e4f5";
 const toapisUpload = "https://toapis.com/v1/uploads/images";
 const poyoUpload = "https://api.poyo.ai/api/common/upload/stream";
 const toapisTask = "https://toapis.com/v1/images/generations/{task_id}";
-const poyoStatus = "https://api.poyo.ai/api/generate/status";
+const poyoStatus = "https://api.poyo.ai/api/generate/status/{task_id}";
 
 const upload = (overrides: Partial<RecordInput> = {}): RecordInput => ({
 	type: "upload.attempt.failed",
@@ -175,6 +175,27 @@ describe("sentinels", () => {
 			bytes: String(Buffer.byteLength(body)),
 			contentType: "text/html",
 		});
+	});
+
+	test("a partly percent-encoded key and a key in the content type are hidden", () => {
+		// Letters only, so only the known-value pass can catch it.
+		const plain = "plainlettersecretvalue";
+		const partly = "plain%6Cetter%73ecretvalue";
+		const body = `<p>${partly}</p>`;
+		const html = event(
+			upload({
+				sensitive: { credential: plain },
+				response: { contentType: `text/x-${plain}`, body },
+			}),
+		);
+		expect(html.excerpt).toEqual({ bytes: String(Buffer.byteLength(body)) });
+		const message = event(
+			upload({
+				sensitive: { credential: plain },
+				response: { body: JSON.stringify({ success: false, message: `key ${partly}` }) },
+			}),
+		).excerpt?.message;
+		expect(message).toBe("key [key hidden]");
 	});
 
 	test("the claim token never reaches the store", () => {
@@ -401,6 +422,13 @@ describe("echoed input", () => {
 		);
 		expect(status("rejected: Moonlit Bay.", ["moonlit bay"])).toBe("rejected: [prompt hidden].");
 		expect(status("rejected: STRASSE at noon", ["Straße at noon"])).toBe(
+			"rejected: [prompt hidden]",
+		);
+		expect(status("rejected: STRAẞE at noon", ["Straße at noon"])).toBe(
+			"rejected: [prompt hidden]",
+		);
+		const hangul = "한강 다리 위의 노라";
+		expect(status(`rejected: ${hangul.normalize("NFD")}`, [hangul])).toBe(
 			"rejected: [prompt hidden]",
 		);
 	});

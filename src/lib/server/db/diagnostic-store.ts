@@ -388,16 +388,22 @@ function createStore(folder: string, wrap: Wrap, opened: Awaited<ReturnType<type
 		 */
 		clear: () =>
 			use(async () => {
+				// A checkpoint that another connection blocks, a lock, a permission error or a
+				// failed close never unlinks.
+				let ready = false;
 				try {
-					await state.connection.all("checkpoint", sql`PRAGMA wal_checkpoint(TRUNCATE)`);
+					ready = await checkpointOf(state.connection, folder);
 					await access(folder, constants.W_OK);
 				} catch {
-					state.open = false;
-					await state.connection.close().catch(() => {});
-					return false;
+					ready = false;
 				}
 				state.open = false;
-				await state.connection.close().catch(() => {});
+				try {
+					await state.connection.close();
+				} catch {
+					return false;
+				}
+				if (!ready) return false;
 				try {
 					if (!(await removeFiles(folder))) return false;
 					const next = await openFile(folder, wrap);

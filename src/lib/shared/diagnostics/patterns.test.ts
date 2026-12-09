@@ -31,6 +31,9 @@ describe("patternSpans", () => {
 		expect(hide("Authorization: Bearer abc.def-ghi")).toBe("Authorization: Bearer [hidden]");
 		expect(hide("authorization=Basic dXNlcjpwYXNz")).toBe("authorization=Bearer [hidden]");
 		expect(hide("sent bearer sk-live-123 again")).toBe("sent Bearer [hidden] again");
+		expect(hide('{"Authorization": "Basic dXNlcjpwYXNz"}')).toBe(
+			'{"Authorization": "Bearer [hidden]"}',
+		);
 	});
 
 	test("hides URLs except a registered endpoint", () => {
