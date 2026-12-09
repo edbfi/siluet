@@ -130,6 +130,19 @@ describe("patternSpans", () => {
 		);
 	});
 
+	test("keeps many registered endpoints beside many spans in linear time", () => {
+		const endpoint = "https://toapis.com/v1/uploads/images";
+		const keep = (url: string) => url === endpoint;
+		const text = `${endpoint} a@b.example.test `.repeat(12_000);
+		let hidden = "";
+		expect(
+			fastestRun(() => {
+				hidden = redactPatterns(text, { keep });
+			}),
+		).toBeLessThan(120);
+		expect(hidden).toBe(`${endpoint} [email hidden] `.repeat(12_000));
+	});
+
 	test("hides URLs except a registered endpoint", () => {
 		const keep = (url: string) => url === "https://toapis.com/v1/uploads/images";
 		expect(redactPatterns("POST https://toapis.com/v1/uploads/images failed", { keep })).toBe(

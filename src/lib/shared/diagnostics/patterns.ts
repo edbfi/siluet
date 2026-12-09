@@ -233,12 +233,23 @@ export function findPatternSpans(text: string, { keep }: PatternOptions = {}): S
 		}),
 	];
 	// Only a span wholly inside a kept endpoint is dropped. One that overlaps or holds an
-	// endpoint, such as an Authorization value quoting it, still applies.
-	return spans.filter(
-		(span) =>
-			span.label === "[URL hidden]" ||
-			!kept.some((link) => span.start >= link.start && span.end <= link.end),
-	);
+	// endpoint, such as an Authorization value quoting it, still applies. Kept endpoints are
+	// in order and never overlap, so one walk over the spans by start finds, for each span,
+	// the only endpoint that can hold it. The spans keep their order, which breaks label ties.
+	const insideKept = new Uint8Array(spans.length);
+	if (kept.length > 0) {
+		const byStart = spans.map((_, i) => i).sort((a, b) => spans[a].start - spans[b].start);
+		let link = 0;
+		for (const i of byStart) {
+			const span = spans[i];
+			while (link + 1 < kept.length && kept[link + 1].start <= span.start) link++;
+			const holder = kept[link];
+			insideKept[i] = Number(
+				span.label !== "[URL hidden]" && span.start >= holder.start && span.end <= holder.end,
+			);
+		}
+	}
+	return spans.filter((_, i) => !insideKept[i]);
 }
 
 /**
