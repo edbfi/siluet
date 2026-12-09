@@ -1,0 +1,301 @@
+import type { Level, StoredEvent } from "../../../shared/diagnostics/event";
+import {
+	type DiagnosticStore,
+	openDiagnosticStore,
+	type StoreOps,
+	storeLimits,
+	type Wrap,
+} from "../../db/diagnostic-store";
+import { type RecordInput, redactEvent } from "./redaction";
+import { type EventType, rateExempt } from "./types";
+
+/** SPEC-diagnostics "Writes" and "Caps and retention". */
+export const recorderLimits = {
+	queue: 512,
+	hardQueue: 1024,
+	flushMs: 250,
+	pauseMs: 60_000,
+	agePruneMs: 60 * 60 * 1000,
+	closeMs: 2000,
+	burst: 100,
+	perSecond: 20,
+} as const;
+
+// Of the 100-event burst, info leaves 40 tokens for warn and error, and warn leaves 20 for error.
+const reserve: Record<Level, number> = { info: 40, warn: 20, error: 0 };
+
+export type Clock = { now(): number };
+export type DiagnosticsState = "available" | "paused" | "unavailable";
+export type RecorderOptions = {
+	clock?: Clock;
+	wrap?: Wrap;
+	/** Fixed console lines; never a driver message or path. */
+	log?: (line: string) => void;
+	/** The flush timer; `null` leaves flushing to the caller, as tests do. */
+	interval?: number | null;
+	runtime?: string;
+};
+
+export const consoleLines = {
+	unavailable: "Diagnostics are unavailable for this run. See Settings › Diagnostics.",
+	paused: "Diagnostics writes are paused. See Settings › Diagnostics.",
+	resumed: "Diagnostics writes resumed.",
+} as const;
+
+type Queued = { event: StoredEvent; privileged: boolean };
+
+/**
+ * Open the store and start the recorder. `record` is synchronous and never throws; the
+ * studio never waits on, or fails because of, diagnostics.
+ */
+export async function createDiagnostics(dataDirectory: string, options: RecorderOptions = {}) {
+	const clock = options.clock ?? Date;
+	const log = options.log ?? ((line: string) => console.error(line));
+	const runtime = options.runtime ?? crypto.randomUUID();
+	let state: DiagnosticsState = "available";
+	let store: DiagnosticStore | null = null;
+	let pausedUntil = 0;
+	let nextAgePrune = 0;
+	let epoch = 0;
+	let flushing: Promise<void> | null = null;
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const queue: Queued[] = [];
+	const buckets = new Map<string, { tokens: number; at: number }>();
+	const dropped = { info: 0, warn: 0, error: 0, rejected: 0, firstAtMs: 0, lastAtMs: 0 };
+
+	function note(count: number) {
+		const now = clock.now();
+		if (!dropped.firstAtMs) dropped.firstAtMs = now;
+		dropped.lastAtMs = now;
+		return count;
+	}
+	const drop = (level: Level) => {
+		dropped[level] += note(1);
+	};
+
+	function unavailable() {
+		if (state === "unavailable") return;
+		state = "unavailable";
+		queue.length = 0;
+		clearInterval(timer);
+		log(consoleLines.unavailable);
+	}
+	function pause() {
+		pausedUntil = clock.now() + recorderLimits.pauseMs;
+		if (state !== "available") return;
+		state = "paused";
+		log(consoleLines.paused);
+	}
+
+	function admitted(type: EventType, level: Level) {
+		if (rateExempt(type)) return true;
+		const now = clock.now();
+		const bucket = buckets.get(type.category) ?? { tokens: recorderLimits.burst, at: now };
+		bucket.tokens = Math.min(
+			recorderLimits.burst,
+			bucket.tokens + ((now - bucket.at) / 1000) * recorderLimits.perSecond,
+		);
+		bucket.at = now;
+		buckets.set(type.category, bucket);
+		if (bucket.tokens - 1 < reserve[level]) return false;
+		bucket.tokens--;
+		return true;
+	}
+
+	function enqueue(item: Queued, front = false) {
+		const add = () => (front ? queue.unshift(item) : queue.push(item));
+		if (queue.length < recorderLimits.queue) return void add();
+		// Full: evict the oldest info, then, for a warn or higher, the oldest warn.
+		let victim = queue.findIndex((queued) => queued.event.level === "info" && !queued.privileged);
+		if (victim < 0 && item.event.level !== "info")
+			victim = queue.findIndex((queued) => queued.event.level === "warn" && !queued.privileged);
+		if (victim >= 0) {
+			drop(queue[victim].event.level);
+			queue.splice(victim, 1);
+			return void add();
+		}
+		// Only error and diagnostics.* events take the queue past 512, up to 1,024.
+		if (item.privileged && queue.length < recorderLimits.hardQueue) return void add();
+		drop(item.event.level);
+	}
+
+	function build(input: RecordInput) {
+		const result = redactEvent(input, { runtime, now: clock.now(), dataDirectory });
+		if (result.rejected) dropped.rejected += note(result.rejected);
+		if (!result.event || !result.type) return null;
+		return {
+			type: result.type,
+			queued: {
+				event: result.event,
+				privileged: result.event.level === "error" || result.type.category === "diagnostics",
+			},
+		};
+	}
+
+	function record(input: RecordInput) {
+		try {
+			if (state === "unavailable") return;
+			const built = build(input);
+			if (!built) return;
+			if (!admitted(built.type, built.queued.event.level)) return drop(built.queued.event.level);
+			enqueue(built.queued);
+		} catch {
+			// Diagnostics never fail the caller.
+		}
+	}
+
+	/** Queue `diagnostics.dropped` with the counts since the last one. */
+	function reportDropped() {
+		if (!dropped.info && !dropped.warn && !dropped.error && !dropped.rejected) return;
+		const detail = { ...dropped };
+		Object.assign(dropped, { info: 0, warn: 0, error: 0, rejected: 0, firstAtMs: 0, lastAtMs: 0 });
+		const built = build({ type: "diagnostics.dropped", detail });
+		if (built) enqueue(built.queued, true);
+	}
+
+	/** After a failed write: keep the batch's errors within the hard bound, drop the rest. */
+	function account(batch: readonly Queued[]) {
+		const kept: Queued[] = [];
+		for (const item of batch) {
+			if (item.event.level === "error" && queue.length + kept.length < recorderLimits.hardQueue)
+				kept.push(item);
+			else drop(item.event.level);
+		}
+		queue.unshift(...kept);
+	}
+
+	async function settle(ops: StoreOps) {
+		const complete = await ops.checkpoint().catch(() => false);
+		const room =
+			(await ops.size()) + 2 * Math.max(storeLimits.growth.insert, storeLimits.growth.prune) <=
+			storeLimits.total;
+		return complete && room;
+	}
+
+	/** Prune batches until `done`; false when a batch fails or leaves the files unsettled. */
+	async function pruneWhile(ops: StoreOps, more: () => Promise<boolean>, before?: number) {
+		while (await more()) {
+			const outcome = await ops.prune(before);
+			if (outcome.failure || !outcome.settled) {
+				pause();
+				return false;
+			}
+			if (outcome.rows === 0) return true;
+		}
+		return true;
+	}
+
+	async function flushOnce(ops: StoreOps) {
+		const now = clock.now();
+		if (state === "paused") {
+			if (now < pausedUntil) return;
+			if (!(await settle(ops))) return pause();
+			state = "available";
+			log(consoleLines.resumed);
+		}
+		if (now >= nextAgePrune) {
+			nextAgePrune = now + recorderLimits.agePruneMs;
+			// Events older than 30 days go at startup and hourly, in the same batches.
+			if (!(await pruneWhile(ops, async () => true, now - storeLimits.retentionMs))) return;
+		}
+		// With nothing else to write, a flush can still record what was dropped.
+		if (queue.length === 0) reportDropped();
+		const batch = queue.splice(0, storeLimits.insertBatch);
+		if (batch.length === 0) return;
+		const started = epoch;
+		const events = batch.map((item) => item.event);
+		let outcome = await ops.insert(events);
+		if (outcome.failure === "full") {
+			// The probe shows deletes succeed at the page cap: checkpoint, prune once, retry.
+			await ops.checkpoint().catch(() => false);
+			const pruned = await ops.prune();
+			// A failed prune takes the same pause and accounting.
+			outcome = pruned.failure ? { ...pruned, failure: "failed" } : await ops.insert(events);
+		}
+		if (outcome.failure === "budget") {
+			if (epoch === started) queue.unshift(...batch);
+			return pause();
+		}
+		if (outcome.failure) {
+			if (epoch === started) account(batch);
+			return pause();
+		}
+		if (epoch === started) reportDropped();
+		if (!outcome.settled) return pause();
+		if ((await ops.used()) > storeLimits.pruneAbove)
+			await pruneWhile(ops, async () => (await ops.used()) > storeLimits.pruneTo);
+	}
+
+	/** Write one batch, as the 250 ms timer does. */
+	function flush(): Promise<void> {
+		if (!store || state === "unavailable") return Promise.resolve();
+		const current = store;
+		flushing ??= current
+			.use(flushOnce)
+			.catch(() => pause())
+			.finally(() => {
+				flushing = null;
+			});
+		return flushing;
+	}
+
+	const opened = await openDiagnosticStore(
+		dataDirectory,
+		options.wrap ? { wrap: options.wrap } : {},
+	);
+	if (!opened.store) unavailable();
+	else {
+		store = opened.store;
+		if (opened.reset) record({ type: "diagnostics.reset", detail: { reason: opened.reset } });
+		// Delete events older than 30 days at startup.
+		await flush();
+		if (options.interval !== null)
+			timer = setInterval(() => void flush(), options.interval ?? recorderLimits.flushMs);
+		timer?.unref?.();
+	}
+
+	return {
+		runtime,
+		record,
+		flush,
+		state: () => state,
+		/** Clear is disabled while diagnostics are unavailable. */
+		canClear: () => state !== "unavailable",
+		get generation() {
+			return store?.generation ?? null;
+		},
+		/** Discard queued events and the store, then record `diagnostics.cleared`. */
+		async clear() {
+			if (!store || state === "unavailable") return false;
+			epoch++;
+			queue.length = 0;
+			if (!(await store.clear())) {
+				unavailable();
+				return false;
+			}
+			if (state === "paused") {
+				state = "available";
+				log(consoleLines.resumed);
+			}
+			const built = build({ type: "diagnostics.cleared" });
+			if (built) enqueue(built.queued, true);
+			return true;
+		},
+		/** Read one page, newest first. */
+		page(options?: { before?: number; limit?: number }) {
+			if (!store || state === "unavailable") return Promise.resolve([]);
+			return store.use((ops) => ops.page(options));
+		},
+		/** Flush for at most 2 s, then close the database. */
+		async close() {
+			clearInterval(timer);
+			if (!store) return;
+			const deadline = performance.now() + recorderLimits.closeMs;
+			while (queue.length > 0 && state === "available" && performance.now() < deadline)
+				await flush();
+			await store.close();
+			store = null;
+		},
+	};
+}
+export type Diagnostics = Awaited<ReturnType<typeof createDiagnostics>>;
