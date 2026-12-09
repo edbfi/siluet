@@ -146,15 +146,21 @@ function original(view: View, start: number, end: number, label: string): Found 
 	return { start: view.from[start], end: view.to[end - 1], label };
 }
 
-const wordCharacter = /[\p{L}\p{N}_]/u;
+// Whole code points, so a supplementary letter beside a match counts as one.
+const wordBefore = /[\p{L}\p{N}_]$/u;
+const wordAfter = /^[\p{L}\p{N}_]/u;
 const pathCharacter = /[a-z0-9._~%/-]/u;
 type Boundary = "none" | "word" | "path";
 
 function bounded(text: string, start: number, end: number, boundary: Boundary) {
 	if (boundary === "none") return true;
+	if (boundary === "word")
+		return (
+			!wordBefore.test(text.slice(Math.max(0, start - 2), start)) &&
+			!wordAfter.test(text.slice(end, end + 2))
+		);
 	const before = text[start - 1] ?? "";
 	const after = text[end] ?? "";
-	if (boundary === "word") return !wordCharacter.test(before) && !wordCharacter.test(after);
 	// A `.` touches only when another path character follows it.
 	const touchesAfter =
 		after === "." ? pathCharacter.test(text[end + 1] ?? "") : pathCharacter.test(after);

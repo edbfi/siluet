@@ -733,6 +733,15 @@ describe("characters outside the Basic Multilingual Plane", () => {
 		expect(leaked).toEqual([]);
 	});
 
+	test("an astral letter is a word character for a short input's word boundary", () => {
+		const held = secrets({ texts: ["Ilse"] });
+		const text = (value: string) => redactText(value, held, { excerpts: true });
+		expect(text("𠮷Ilse left")).toMatchObject({ text: "𠮷Ilse left" });
+		expect(text("Ilse𠮷 left")).toMatchObject({ text: "Ilse𠮷 left" });
+		expect(text("😀Ilse left")).toMatchObject({ text: "😀[prompt hidden] left" });
+		expect(text("𠮷 Ilse left")).toMatchObject({ text: "𠮷 [prompt hidden] left" });
+	});
+
 	test("the astral characters themselves survive intact", () => {
 		expect(redactText("😀 mail alice@example.test 𠮷", secrets(), { excerpts: true })).toEqual({
 			text: "😀 mail [email hidden] 𠮷",
