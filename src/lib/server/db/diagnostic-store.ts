@@ -197,7 +197,8 @@ async function openFile(folder: string, wrap: Wrap) {
 		await connection.all("page-cap", sql.raw(`PRAGMA max_page_count = ${storeLimits.pages}`));
 		if (fresh) await createSchema(connection);
 		await tighten(folder);
-		await checkpointOf(connection, folder);
+		// Validate before the first checkpoint, so an error that keeps the store leaves its
+		// files, WAL included, byte-identical.
 		const checks = await connection.all<{ quick_check: string }>(
 			"quick-check",
 			sql`PRAGMA quick_check`,
@@ -213,6 +214,7 @@ async function openFile(folder: string, wrap: Wrap) {
 			sql`SELECT generation FROM store WHERE singleton = 1`,
 		);
 		if (typeof row?.generation !== "string") throw new Error("Missing generation.");
+		await checkpointOf(connection, folder);
 		return { connection, generation: row.generation };
 	} catch (error) {
 		await connection.close().catch(() => {});

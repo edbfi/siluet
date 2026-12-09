@@ -170,6 +170,33 @@ describe("startup", () => {
 		expect(snapshot()).toEqual(before);
 	});
 
+	test("a lock error during validation leaves a store with a nonempty WAL byte-identical", async () => {
+		const { store } = await open();
+		await store.close();
+		// A process that exits without closing leaves its writes in the WAL.
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				"-e",
+				`const { connect } = await import("@tursodatabase/database"); const c = await connect(${JSON.stringify(join(folder, "diagnostics.db"))}); await c.run("INSERT INTO event (at, level, category, type, body) VALUES (1, 10, 'upload', 'upload.started', '{}')"); process.exit(0);`,
+			],
+			{ cwd: process.cwd() },
+		);
+		await child.exited;
+		expect(statSync(join(folder, "diagnostics.db-wal")).size).toBeGreaterThan(0);
+		const before = snapshot();
+		for (const step of ["quick-check", "user-version", "generation"] as const) {
+			const fault = measuring();
+			fault.state.fault = (at) => (at === step ? "database is locked" : null);
+			expect(await openDiagnosticStore(directory, { wrap: fault.wrap })).toEqual({
+				store: null,
+				reason: "failed",
+			});
+			expect(fault.state.steps).not.toContain("checkpoint");
+		}
+		expect(snapshot()).toEqual(before);
+	});
+
 	test("a symlinked or foreign-owned store file leaves diagnostics unavailable and the target untouched", async () => {
 		mkdirSync(folder, { mode: 0o700 });
 		const target = join(directory, "target");
