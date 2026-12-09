@@ -36,6 +36,9 @@ function verdictReason(model: string, verdict: KeyVerdict) {
 		return "ToAPIs does not say where to check this image's status";
 	if (verdict.state === "unknown" && verdict.question === "documented one output")
 		return "ToAPIs does not document that it returns one image";
+	// A pending verdict's reason opens with its first missing fact.
+	if (verdict.state === "pending" && verdict.reason.startsWith("request: "))
+		return "ToAPIs' request contract for this model is not typed yet";
 	throw new Error(`No picker reason for ToAPIs ${model} (${verdict.state}).`);
 }
 

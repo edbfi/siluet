@@ -658,12 +658,17 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect(toapis.accessed).toBe("2026-12-09");
 	expect(toapis.pages.catalog.accessed).toBe("2026-12-09");
 	// G11a: each inventory page on the docs host not watched above, once, at its pinned digest. The
-	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides.
+	// 30 text-to-video pages and three Phase 3 Gemini pages, less Mini's and the two Kling guides,
+	// then HappyWan's, which the ToAPIs ledger added on 2026-12-09.
 	// Model guides on toapis.com embed their fetch time and are not watched.
 	const inventoryWatched = baseline.pages.filter(({ note }) => note.startsWith("G11a inventory: "));
-	expect(inventoryWatched).toHaveLength(30);
+	expect(inventoryWatched).toHaveLength(31);
 	expect(inventoryWatched.every(({ kind }) => kind === "toapis-guide")).toBe(true);
-	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(30);
+	expect(new Set(inventoryWatched.map(({ url }) => url)).size).toBe(31);
+	expect(inventoryWatched.find(({ url }) => url.includes("/happywan/"))).toMatchObject({
+		sha256: "7b67eb41dad8ac196ef5518977b68f75c4ee2d6147a73f5e0795283f9b599c5c",
+		note: "G11a inventory: happywan, happywan-prime",
+	});
 	expect(inventoryWatched.find(({ url }) => url.includes("/minimax-h3/"))).toMatchObject({
 		sha256: "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3",
 		note: "G11a inventory: MiniMax-H3, MiniMax-H3-Highspeed, MiniMax-H3-Lite, MiniMax-H3-Max, MiniMax-H3-Max-Turbo",

@@ -95,7 +95,7 @@ test.each(providers)(
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
 				? "6e4b99d6c2e72862b022b3925645f500b84827dbbdb50584d0793b532be44a81"
-				: "33fd724ca6b90ecc7657b8c2cb895fe82cb63bcb92561fd903d5f84930a0bdb9",
+				: "919780fd0d8db12c0c2660e66dbc9a46bada4bb3ec885b60275b7c31c890bc9a",
 		);
 		const sources = [
 			...catalog.lifecycleSources,
@@ -213,7 +213,9 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	}
 	const expanded = expandKeys().filter((key) => key.provider === provider);
 	expect(expanded).toHaveLength(keys.size);
-	expect(keys.size).toBe(provider === "poyo" ? 354 : 336);
+	// The ToAPIs ledger adds HappyWan and HappyWan Prime's seven keys each and both Nano Banana 3
+	// pages' six, with the Official edition's direct upscaling (336 before).
+	expect(keys.size).toBe(provider === "poyo" ? 354 : 356);
 });
 
 test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
@@ -291,9 +293,9 @@ test.each(providers)(
 				.sort(byKey),
 		);
 		expect(catalogCoverage(provider)).toEqual({
-			discoveredIds: provider === "poyo" ? 177 : 119,
+			discoveredIds: provider === "poyo" ? 177 : 123,
 			unresolvedIds: provider === "poyo" ? 5 : 21,
-			documentedOperations: provider === "poyo" ? 354 : 336,
+			documentedOperations: provider === "poyo" ? 354 : 356,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and

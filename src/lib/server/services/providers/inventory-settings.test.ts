@@ -36,8 +36,9 @@ test("each section lists every ToAPIs ledger ID of its media, shipped first", as
 	await inventory.check("video");
 	const image = await inventorySection(inventory, "image");
 	const video = await inventorySection(inventory, "video");
-	expect(image.models).toHaveLength(58);
-	expect(video.models).toHaveLength(64);
+	// Both Nano Banana 3 IDs and both HappyWan IDs joined the ledger on 2026-12-09.
+	expect(image.models).toHaveLength(60);
+	expect(video.models).toHaveLength(66);
 	expect(image.models[0]).toEqual({ id: "doubao-seedream-5-5", status: "listed" });
 	expect(video.models[0]).toEqual({ id: "seedance-2-5", status: "listed" });
 	// Midjourney and the official Grok Imagine video rows appear in both.

@@ -62,7 +62,7 @@ test("the ToAPIs picker projection reproduces byte for byte and round-trips", ()
 	);
 });
 
-test("the picker lists the 41 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
+test("the picker lists the 43 text-to-image IDs less released Seedream 5.5 and the two retired VIP IDs", () => {
 	const textToImage = ledger.providers.toapis.rows
 		.filter(
 			(row) =>
@@ -70,14 +70,15 @@ test("the picker lists the 41 text-to-image IDs less released Seedream 5.5 and t
 				(row.operations as readonly string[]).includes("text-to-image"),
 		)
 		.flatMap((row) => row.ids);
-	expect(textToImage).toHaveLength(41);
+	// 41 until the ToAPIs ledger added both Nano Banana 3 pages on 2026-12-09.
+	expect(textToImage).toHaveLength(43);
 	const left = [
 		"doubao-seedream-5-5",
 		"gemini-3-pro-image-preview-vip",
 		"gemini-3.1-flash-image-preview-vip",
 	];
 	expect(picker.map((row) => row.model)).toEqual(textToImage.filter((id) => !left.includes(id)));
-	expect(picker).toHaveLength(38);
+	expect(picker).toHaveLength(40);
 	for (const row of picker) {
 		const ledgerRow = ledger.providers.toapis.rows.find((entry) => entry.ids.includes(row.model));
 		const queue = toapisQueueRows()
@@ -105,6 +106,9 @@ test("each ToAPIs row's reason comes from its page's verdict, else its slice", (
 	for (const model of ["flux-kontext-max", "flux-kontext-pro"])
 		expect(reason(model)).toBe("ToAPIs does not document that it returns one image");
 	expect(reason("minimax-h3-image")).toBe("This operation is available only in Review");
+	// A pending verdict names its first missing fact: no descriptor types either Nano Banana 3 page.
+	for (const model of ["gemini-nano-banana-3", "gemini-nano-banana-3-official"])
+		expect(reason(model)).toBe("ToAPIs' request contract for this model is not typed yet");
 	for (const model of ["flux-2-pro", "gpt-image-2.5-flare"])
 		expect(reason(model)).toBe("This operation is available only in Review");
 });

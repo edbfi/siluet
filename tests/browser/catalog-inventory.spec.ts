@@ -108,7 +108,7 @@ test("Settings and Review show listed, absent or unknown per exact ToAPIs model,
 			await claimOwner(page, server as Studio, crypto.randomUUID());
 			await saveKey(keys.listed, "Connect");
 			await expect(page.getByText(listed("doubao-seedream-5-5"))).toBeVisible();
-			await page.getByText("Every ToAPIs image model (58)").click();
+			await page.getByText("Every ToAPIs image model (60)").click();
 			await expect(
 				page.getByRole("listitem").filter({ hasText: /^doubao-seedream-5-5\s*· listed$/ }),
 			).toBeVisible();
