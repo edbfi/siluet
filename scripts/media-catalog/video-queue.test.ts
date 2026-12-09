@@ -36,7 +36,7 @@ import {
 	videoComposerPath,
 	videoQueuePath,
 } from "./queue";
-import { priceBinding } from "./queue-build";
+import { priceBinding, queueField } from "./queue-build";
 import catalogSource from "./sources/poyo-31c3c39.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
@@ -854,5 +854,17 @@ describe("price bindings", () => {
 			dims: ["resolution"],
 			seconds: "duration",
 		});
+	});
+});
+
+test("a video row's output_format picks a container, so Queue never reads it as Gallery's image types", () => {
+	const happywan = rows.find(({ model }) => model === "happywan");
+	const container = happywan?.options.find(({ field }) => field === "output_format");
+	if (!happywan || !container) throw new Error("Expected HappyWan's output_format.");
+	expect(container.domain.values).toEqual(["mp4", "mov"]);
+	expect(queueField(happywan, container, "text-to-video")).toMatchObject({
+		wire: "output_format",
+		values: ["mp4", "mov"],
+		preselect: "mp4",
 	});
 });
