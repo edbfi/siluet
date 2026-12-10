@@ -770,6 +770,26 @@ describe("failure records", () => {
 		);
 	});
 
+	test("an unusable or expired receipt's own URL is hidden, even when only its query value is echoed", async () => {
+		const echo = (extra: Record<string, unknown>) => {
+			const reply = receipt("poyo", 1, extra);
+			return { ...reply, body: { ...reply.body, msg: "Stored with token hidden-1" } };
+		};
+		for (const extra of [
+			{ mime_type: "image/jpeg" },
+			{ expires_at: new Date(Date.now() - 60_000).toISOString() },
+		]) {
+			const run = await uploadRun("poyo", [echo(extra)]);
+			expect(run.slots[0]?.outcome).toBe("unusable");
+			const failed = run.events.at(-1);
+			expect(failed?.type).toBe("upload.failed");
+			const kept = stored(failed);
+			const text = JSON.stringify(kept);
+			for (const marker of ["hidden-1", "private-signature", "files.example.org"])
+				expect(text).not.toContain(marker);
+		}
+	});
+
 	test("a later file's failure hides an earlier receipt's host and path", async () => {
 		const echo = `Already stored files.example.org /hosted/upload-1-private-signature-abcdef012345 for ${fixtureKey}`;
 		const run = await uploadRun(

@@ -183,7 +183,8 @@ export async function uploadWithRetries(
 						body: facts.body,
 					},
 				}),
-			sensitive: { credential: ctx.key, urls: ctx.urls() },
+			// The attempt's own receipt URL is hidden too, whether or not the job can use it.
+			sensitive: { credential: ctx.key, urls: [...ctx.urls(), ...receiptUrls(facts?.body)] },
 		});
 	};
 	const stop = (
@@ -466,6 +467,30 @@ export async function uploadWithRetries(
 }
 
 const isTransport = (value: unknown): value is CheckFetch => typeof value === "function";
+
+/**
+ * Every URL candidate in a response body: each string under a key naming a URL, and each
+ * `scheme://` run in any other string, so an unusable, expired or unjudged receipt's link hides.
+ */
+function receiptUrls(body: Uint8Array | null | undefined): string[] {
+	if (!body?.length) return [];
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(new TextDecoder().decode(body));
+	} catch {
+		return [];
+	}
+	const found: string[] = [];
+	const walk = (value: unknown, key: string, depth: number) => {
+		if (typeof value === "string") {
+			if (/url/i.test(key)) found.push(value);
+			else found.push(...(value.match(/[a-z][\w+.-]*:\/\/[^\s"'<>]+/gi) ?? []));
+		} else if (value && typeof value === "object" && depth < 8)
+			for (const [name, entry] of Object.entries(value)) walk(entry, name, depth + 1);
+	};
+	walk(parsed, "", 0);
+	return found;
+}
 
 /** Settle a receipt, or `unknown` once the shutdown's drain bound has passed. */
 function drain(receipt: Promise<UploadOutcome>, signal?: AbortSignal) {
