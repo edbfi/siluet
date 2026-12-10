@@ -364,7 +364,7 @@
 			"accessed": "2026-12-09",
 			"sha256": "a8a3e900f582e23b42b687a8b9fc5a61a35d16dc71e39c80cc6f4080819f90c9",
 			"disposition": "correlation",
-			"firstMissing": "container: the page does not state MP4 output"
+			"firstMissing": "frames: its paid check asked for 720p at 16:9, which the page's table gives as 1280×720 (191), and returned 1,920 × 1,080 charged at the 720p rate, so the table is no cell's label reading; the measured frame is evidence for its own cell alone"
 		},
 		{
 			"model": "wan3.0-video",
