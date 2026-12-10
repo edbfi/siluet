@@ -57,7 +57,11 @@ for (const {model, digest} of ${JSON.stringify(missing)} as const) {
 `,
 );
 await symlink(resolve("node_modules"), join(root, "node_modules"), "dir");
-for (const args of [["scripts/media-catalog/derive.ts"], ["run", "prepare"], ["run", "build"]]) {
+for (const args of [
+	["scripts/media-catalog/derive.ts"],
+	["run", "--bun", "prepare"],
+	["run", "--bun", "build"],
+]) {
 	const command = Bun.spawn([process.execPath, ...args], {
 		cwd: root,
 		stdout: "inherit",

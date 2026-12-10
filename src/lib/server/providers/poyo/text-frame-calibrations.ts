@@ -37,6 +37,14 @@ export function textFrameBudget(peaks: TextFramePeaks) {
 
 export function textFrameBudgets(calibration: TextFrameCalibration) {
 	if (!/^[a-f0-9]{64}$/.test(calibration.digest)) throw new Error("Invalid text-frame digest.");
+	const { model, digest, allowances } = calibration;
+	const forModel = textFrameIssuer(model, digest).allowances;
+	if (
+		allowances.length !== forModel.length ||
+		new Set(allowances).size !== allowances.length ||
+		allowances.some((id) => !forModel.includes(id))
+	)
+		throw new Error(`Invalid allowance scope for issued digest ${digest}.`);
 	const verifier = textFrameBudget(calibration.verifier);
 	if (verifier > 128 * 1024 * 1024) throw new Error("Text-frame verifier exceeds 128 MiB.");
 	return {
@@ -68,13 +76,6 @@ export function textFrameIssuer(model: TextFrameModel, digest: string): TextFram
 export const g14cTextFrameIssuers: TextFrameIssuer[] = textFrameCalibrations.map((calibration) => {
 	textFrameBudgets(calibration);
 	const { model, digest, allowances } = calibration;
-	const forModel = Object.values(textFrameProfiles[model].frames).map(({ id }) => id);
-	if (
-		!allowances.length ||
-		new Set(allowances).size !== allowances.length ||
-		allowances.some((id) => !forModel.includes(id))
-	)
-		throw new Error(`Invalid allowance scope for issued digest ${digest}.`);
 	return { model, digest, allowances };
 });
 

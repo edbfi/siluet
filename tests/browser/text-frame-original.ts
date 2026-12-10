@@ -59,6 +59,7 @@ export async function originalVideo(path: string, url: string, bearer: string, o
 	expect(refused.status).toBe(416);
 	expect(refused.headers.get("content-range")).toBe(`bytes */${identity.bytes}`);
 	expect(refused.headers.get("content-length")).toBe("0");
+	expect(refused.headers.get("x-siluet-length")).toBeNull();
 	expect(await refused.text()).toBe("");
 	const full = await get();
 	expect(full.status).toBe(200);

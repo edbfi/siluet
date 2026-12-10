@@ -170,12 +170,19 @@ test("arm64 controls derive independent budgets, and missing or oversized verifi
 	const calibration = {
 		model: "seedance-2",
 		digest: "a".repeat(64),
-		allowances: ["seedance-2-1080p-21x9-v1"],
+		allowances: textFrameIssuer("seedance-2", "a".repeat(64)).allowances,
 		verifier: peaks,
 		automaticSave: { ...peaks, macOSArm64: 100 * MiB },
 		videoDelivery: { linuxArm64: 50 * MiB, macOSArm64: 40 * MiB },
 		mixedDelivery: { linuxArm64: 520 * MiB, macOSArm64: 530 * MiB },
 	} as const;
+	for (const allowances of [
+		[],
+		calibration.allowances.slice(0, -1),
+		calibration.allowances.map(() => calibration.allowances[0]),
+		textFrameIssuer("flux-3/text-to-video", calibration.digest).allowances.slice(0, 3),
+	])
+		expect(() => textFrameBudgets({ ...calibration, allowances })).toThrow("allowance scope");
 	expect(textFrameBudgets(calibration)).toEqual({
 		verifier: 128 * MiB,
 		automaticSave: 160 * MiB,

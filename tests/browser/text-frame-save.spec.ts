@@ -141,7 +141,7 @@ for (const scenario of scenarios) {
 			await expect(video).toBeVisible();
 			if (!combined) {
 				const capable = await playsH264(video);
-				if (browserName === "chromium") expect(capable).toBe(true);
+				if (browserName === "chromium" || browserName === "webkit") expect(capable).toBe(true);
 				if (fallback) expect(capable).toBe(false);
 				if (capable) {
 					await expect
@@ -155,8 +155,13 @@ for (const scenario of scenarios) {
 						v.currentTime = v.duration / 2;
 					});
 					await expect(video).toHaveAttribute("data-seeked", "yes");
+					const sought = await video.evaluate((v: HTMLVideoElement) => v.currentTime);
+					const framesAtSeek = await framesShown(video);
 					await startPlayback(video);
-					await expect.poll(() => framesShown(video)).toBeGreaterThan(0);
+					await expect
+						.poll(() => video.evaluate((v: HTMLVideoElement) => (v.paused ? 0 : v.currentTime)))
+						.toBeGreaterThan(sought);
+					await expect.poll(() => framesShown(video)).toBeGreaterThan(framesAtSeek);
 					expect(await noteShown(video)).toBe(false);
 					await video.evaluate((v: HTMLVideoElement) => v.pause());
 				} else {
