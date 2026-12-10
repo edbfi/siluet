@@ -134,7 +134,8 @@ describe("Poyo.ai's rows leave out no field by mode", () => {
 				}
 			}
 		}
-		expect(booleans).toBe(8);
+		// Ten with Nano Banana 3's web search on its text and edit (2026-12-10).
+		expect(booleans).toBe(10);
 	});
 });
 

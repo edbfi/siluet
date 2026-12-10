@@ -922,6 +922,33 @@ export const undocumentedTiers = {
 } as const;
 
 /**
+ * A listed tier whose output size no source gives, beyond any size its row's Gallery profile could
+ * save: held as one envelope item and never offered (G13d), bound to the row's catalog schema.
+ */
+export type HeldTier = {
+	readonly model: string;
+	readonly field: string;
+	readonly values: readonly string[];
+	readonly schemaSha256: string;
+	readonly reason: string;
+};
+
+/**
+ * Nano Banana 3's docs list "`1K`, `2K`, `4K`, and `8K`" and "8K JPEG resolution" (lines 14, 25)
+ * but no 8K pixel size; any 8K frame exceeds the standard profile's 20 MP, the most a JPEG may have
+ * on any profile, so the tier is held as on ToAPIs Kling Image 4.0.
+ */
+export const heldTiers: readonly HeldTier[] = [
+	{
+		model: "nano-banana-3",
+		field: "resolution",
+		values: ["8K"],
+		schemaSha256: "7b9d2ad33342fb65a79d5c3f7ab7f8feb23a38dc5b5b26e61c3e8544ea771a04",
+		reason: "G13d: Poyo.ai documents no 8K output size",
+	},
+];
+
+/**
  * A tier whose largest output the provider documents within its row's Gallery profile, on one
  * schema.
  */
@@ -2000,6 +2027,19 @@ export const outputNotes: readonly OutputNote[] = [
 		operation,
 		quote: "Each request returns a single image.",
 		source: gptImage2Page,
+	})),
+	// Nano Banana 3, closed-absent and added at 31c3c39: its docs page's Output section (line 58)
+	// states one image per request, and its Notes repeat it (line 155). MAGI-2's one MP4 binds
+	// through its model page (G7), whose example also names the container.
+	...(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+		model: "nano-banana-3",
+		operation,
+		quote: "Each request returns one image",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md",
+			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+		} as const,
 	})),
 	{
 		model: "qwen-image-2.1",

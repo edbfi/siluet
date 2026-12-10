@@ -155,15 +155,20 @@ export function sizeScopedTiers(
 }
 
 /**
- * What the composer may offer on one operation: the narrowed domain. Every documented image value
- * is within a Gallery profile since G13b, so no envelope withholds one.
+ * What the composer may offer on one operation: the narrowed domain, less the values held back
+ * until a later slice. Those are documented tiers that no Gallery profile can save at an unstated
+ * size (G13d), such as Nano Banana 3's 8K.
  */
 export function offeredDomain(
 	row: Pick<DerivedRow, "model" | "catalog" | "rest" | "media">,
 	option: DerivedOption,
 	operation: string,
 ): Domain {
-	return narrowedDomain(row, option, operation);
+	const domain = narrowedDomain(row, option, operation);
+	const { held } = option;
+	return held && domain.values
+		? { ...domain, values: domain.values.filter((value) => !held.values.includes(value)) }
+		: domain;
 }
 
 /**

@@ -42,8 +42,9 @@ test("every derived image row sits in exactly one picker group: Queue when any o
 	// Background removal queues from G6, after the acknowledgement.
 	expect(queued).toContain("bria-rmbg-3.0");
 	// Counted per provider: ToAPIs H3 queues on its own contract.
-	// 30 with Nano Banana 3 (31c3c39).
-	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(30);
+	// 30 with Nano Banana 3 (31c3c39), and 29 once its docs page's one image queues it (2026-12-10).
+	expect(ofProvider(reviewOnlyImageRows, "poyo")).toHaveLength(29);
+	expect(queued).toContain("nano-banana-3");
 	// 8 with both ToAPIs Nano Banana 3 pages, Review-only until the owner admits them.
 	expect(ofProvider(reviewOnlyImageRows, "toapis")).toHaveLength(8);
 	expect(ofProvider(queueImageRows, "toapis")).toHaveLength(32);
@@ -103,9 +104,14 @@ const projected = [
 	"happy-horse-1.1",
 	"kling-2.5-turbo-pro",
 	"kling-2.6",
+	"kling-3.0-turbo/pro",
+	"kling-3.0-turbo/standard",
+	"kling-3.0/pro",
+	"kling-3.0/standard",
 	"kling-4.0-flash",
 	"ltx-2.5-fast",
 	"ltx-2.5-pro",
+	"magi-2",
 	"pixverse-v6-max",
 	"runway-gen-4.5",
 	"seedance-1.0-pro",

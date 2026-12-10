@@ -27,13 +27,15 @@ test("the video composer rows keep today's values and property order", () => {
 	// (`805f4435…` and order `9481c021…` before), and when its two reference rows queued
 	// (`4e3407ce…` before), and when those held 1080p (`9f2dcf74…` and order `b5b3199a…` before).
 	// The 31c3c39 re-pin moves the revision, drops retired Seedance 1.5 Pro's three rows and reads
-	// LTX 2.5's D4 from both schemas (`819d18c0…` and order `1fa37f04…` before).
+	// LTX 2.5's D4 from both schemas (`819d18c0…` and order `1fa37f04…` before). MAGI-2's and Kling
+	// 3.0's and 3.0 Turbo's Standard and Pro text rows then queued on their model pages (`30cfe2b3…`
+	// and order `97f3b6f0…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"30cfe2b358ea086c9c9c8db4f25da5a0b511bc91045bccefd81d95ac6ce67c71",
+		"c0d13ef9d4c449b06909b48ed424fece42ea77aabfb5126cdd86155bf90dd7d4",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"97f3b6f0c22a6b06d4dc6da82a79684f61e3b8d82eb18a020206d7c680810306",
+		"0897490f593c52dbcb06dfbe357b44a63b46e2c525c80c40b2517986195c4ed3",
 	);
 });
 
@@ -48,10 +50,11 @@ test("the image queue rows keep today's values and property order", () => {
 	// `37033df4…` before). Seedream 5.0 Pro's two rows then queue on their model page (`ef26c5b5…`
 	// before). The 31c3c39 re-pin moves the revision and reads Recraft V4.1's D4 from both
 	// schemas (`12659742…` before). Rows then ship their `expected` type, and Recraft V4.1's three
-	// rows their spec's WebP (`438a17a8…` before).
+	// rows their spec's WebP (`438a17a8…` before). Nano Banana 3's text and edit then queued on its
+	// docs page, its 8K held (`54d5f7a2…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"54d5f7a2a52c0a06f7b9de575f8aa2ab9ca3437a6e0f1663bbd06da5fb97137b",
+		"6033886c37a56b78e70114c0074434418e6a9486c36a5ee926575f195c749c9a",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -59,8 +62,9 @@ test("the image queue rows keep today's values and property order", () => {
 	// `22cf5e02…` after S3, `7242da9b…` after S5, `5b5b7e91…` after S6). S9 gives the Kling
 	// series fields, references with their file bounds and a price binding (`351e53df…` before),
 	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before), then Recraft V4.1's D4 at
-	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before).
-	expect(order(queueRows)).toBe("f88a284ddb89c038155c024e3bd72bef38a5a6ee52593132a7dd97d6d845dc90");
+	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
+	// Banana 3's two rows (`f88a284d…` before).
+	expect(order(queueRows)).toBe("139778fc2b7b57cb3a008448e32b0bcd86ae9e002abe817468780d27def5f91c");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
@@ -74,19 +78,21 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// anyOf duration as its reason (`60535baf…` and order `73693d00…` before; without the
 	// provider, `16ea32f3…` and `8cf834a3…`). MAGI-2 and Nano Banana 3 then say Siluet has yet to
 	// record their output count (`bcfa3f28…` and order `2f26e04b…` before; without the provider,
-	// `d105adad…` and `37a24e4b…`).
+	// `d105adad…` and `37a24e4b…`). Their one-output notes and Kling 3.0's and 3.0 Turbo's then move
+	// seven rows to Queue (`882eb7dd…` and order `38bdd9ba…` before; without the provider,
+	// `b1f15ffc…` and `cfd5cf4e…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"882eb7dd7d6d1b2789dcda014e61b24303c8b5a3239ab0f9499772f95b32f87e",
+		"f590b6972696ff9c2b5763b78b2df64eec5d2a377bbacb90db3149f42064c204",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"38bdd9badeaf5995ec71f1db0c085fc013e3d77d0dda61f42191066daa61b2b7",
+		"b89954ec26dbb736fece60f8fab4a8b24c188b2ec18fb0a54c0761780033cbcb",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"b1f15ffc3b8ce2743b1ce74c7b48e1315ac1345db9a9e06b1be4824d79b34121",
+		"b5b16c928d56a640b9ee62cc398a4d4f661694014330dab335e5ed1aabead77a",
 	);
-	expect(order(rows)).toBe("cfd5cf4ee222fa471b8cc42adee71c93d55b890d852ed8201acc2a72b6daa80f");
+	expect(order(rows)).toBe("3bea3f5c93670fd2c27d85c05a18c4e8e1dd1d75b06a1b0349f508b30dab9c01");
 });

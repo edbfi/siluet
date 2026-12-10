@@ -52,26 +52,29 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// both schemas and their contracts move (`48c8c8a0…` before). The rows then ship their
 	// `expected` type, and Recraft's spec binds its WebP (`96a2081c…` and `6eb52515…` before).
 	// Writing each row as an array of its columns changed the file's bytes, not its rows or the
-	// contract digests (`2d1ce86a…` before).
+	// contract digests (`2d1ce86a…` before). Nano Banana 3's text and edit rows then queued on its
+	// docs page, its 8K held (`ffaedbe8…` and `c4afed2a…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"ffaedbe867a7f7b207394caece2282f0a491ec4db299cde5199f09543278a543",
+		"1207fa6fd6afcd66b751004d86a1f28d5d179af19bc29da9bf978a07b9625564",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"c4afed2a2e1f1c0ff731af793bcb978f69ccb44274c5a595ce54cdb855578383",
+		"485eaf04d7475ab531561f5e00f17da88e2f77fa4aca1984fdcce6b5fd181c16",
 	);
 });
 
-test("pin the 29 text and 34 frame video rows on the server and in the composer", () => {
+test("pin the 34 text and 34 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
-	// rows leave at its retirement, and LTX 2.5's six read both schemas for D4.
-	expect(others(server.rows)).toHaveLength(63);
+	// rows leave at its retirement, and LTX 2.5's six read both schemas for D4. On 2026-12-10
+	// MAGI-2's and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queue on their model pages
+	// (`19d84e82…` and `1bc7dcc8…` before).
+	expect(others(server.rows)).toHaveLength(68);
 	expect(digest(others(server.rows))).toBe(
-		"19d84e82e92570492894fce038983c82a845bd28cfa705e083a6d8ad814db9eb",
+		"6920c6be41752524fb11db0e143205872b2094f7941742ccc6bc4ba2f0c41144",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"1bc7dcc853eac0f11a99c270453a8834ff0ab222978f81cbea8e2a3b59ea258c",
+		"c097474eb0928520582d8fdc337658addda94089fd6cb9f55d567f6d936c4cd5",
 	);
 });
 

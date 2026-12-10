@@ -92,22 +92,24 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 29 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 34 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(29);
+		expect(text).toHaveLength(34);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
 		// vendor frame bounds queue (`bdfd6dfd…`). At 31c3c39 Seedance 1.5 Pro's row leaves and both
-		// LTX 2.5 rows read both schemas for D4.
+		// LTX 2.5 rows read both schemas for D4. On 2026-12-10 MAGI-2's and Kling 3.0's and 3.0 Turbo's
+		// Standard and Pro text rows join on their model pages, Standard and Pro with their price
+		// forms (`f9872c6a…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("f9872c6ae4ed133172c6e98c395c1b2559c731641ae9d29e1a4291230acbb640");
+		).toBe("b36acdb8dad2e0d9c18dd416918f047c395d340fc29d9b2ddd6ddbaa5ab730d4");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

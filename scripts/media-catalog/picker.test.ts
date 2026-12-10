@@ -4,8 +4,8 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import { outputNotes } from "../../src/lib/shared/media-catalog/rules";
-import { deriveRows, pinned, recordedOnly } from "./derive";
-import { pickerPath, pickerRows, recordedCount, renderPicker, reviewOnlyReason } from "./picker";
+import { deriveRows, pinned } from "./derive";
+import { pickerPath, pickerRows, renderPicker, reviewOnlyReason } from "./picker";
 
 const committed = readFileSync(pickerPath, "utf8");
 const rows = deriveRows();
@@ -28,7 +28,8 @@ test("the picker projection states each repeated reason and operation list once"
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["media", "operations", "queue", "reason"]);
 	expect(file.columns).toContain("model");
-	expect(file.tables?.reason).toHaveLength(26);
+	// No row reads "Poyo.ai does not document that it returns one video" once Kling 3.0 binds.
+	expect(file.tables?.reason).toHaveLength(25);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));
@@ -40,9 +41,9 @@ test("a retired model is Review-only and says Poyo.ai retired it (31c3c39)", () 
 	expect(row?.queue).toBeUndefined();
 });
 
-test("the models added at 31c3c39 stay Review-only on their first unverified requirement", () => {
+test("HappyWan, added at 31c3c39, stays Review-only on its first unverified requirement", () => {
 	const derived = (model: string) => rows.find((row) => row.model === model);
-	for (const model of ["happywan", "happywan-prime", "magi-2", "nano-banana-3"])
+	for (const model of ["happywan", "happywan-prime"])
 		expect(picker.find((row) => row.model === model)?.queue).toBeUndefined();
 	// HappyWan documents 2–45 s (`happywan.md` lines 51 and 66), but its duration schema puts that
 	// range in an anyOf branch, so the duration schema holds it, not a missing maximum.
@@ -54,50 +55,107 @@ test("the models added at 31c3c39 stay Review-only on their first unverified req
 	}
 });
 
-test("MAGI-2 and Nano Banana 3 quote one output yet stay Review-only until Siluet records the count", () => {
-	// `magi-2.md` line 57 and `nano-banana-3.md` line 58 each state one output; page-reviews.json
-	// records those sentences, and no output note binds them, so neither row queues.
-	const operations = {
-		"magi-2": [
-			"text-to-video",
-			"first-frame-to-video",
-			"first-and-last-frame-to-video",
-			"reference-to-video",
-		],
-		"nano-banana-3": ["text-to-image", "reference-image-edit"],
-	};
-	const quotes = {
-		"magi-2": "A finished task returns one MP4 file",
-		"nano-banana-3": "Each request returns one image",
-	};
-	for (const [model, evaluated] of Object.entries(operations) as [
-		keyof typeof quotes,
-		string[],
-	][]) {
-		const row = picker.find((entry) => entry.model === model);
-		expect(row?.reason).toBe("Siluet has yet to record the output count for Queue");
-		expect(row?.reason).toBe(recordedCount);
-		expect(row?.queue).toBeUndefined();
-		const derived = rows.find((entry) => entry.model === model);
-		for (const operation of evaluated) {
-			expect(derived?.outputPending?.[operation]).toBe(
-				`no evidence of one output: ${recordedOnly}`,
-			);
-			expect(
-				Object.values(pinned.pages ?? {}).some((page) =>
-					page.outputs[model]?.[operation]?.includes(quotes[model]),
-				),
-			).toBe(true);
-			expect(outputNotes.some((note) => note.model === model && note.operation === operation)).toBe(
-				false,
-			);
-		}
+test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from its model page", () => {
+	// `nano-banana-3.md` line 58 states one image per request; the note binds the page's pinned
+	// SHA-256. MAGI-2's model page shows one MP4 under one model-level Output Schema (G7), and its
+	// docs page agrees ("A finished task returns one MP4 file", `magi-2.md` line 57).
+	const docs = "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md";
+	const derived = (model: string) => rows.find((entry) => entry.model === model);
+	for (const operation of ["text-to-image", "reference-image-edit"]) {
+		expect(derived("nano-banana-3")?.outputPending?.[operation]).toBeUndefined();
+		expect(
+			outputNotes.find((note) => note.model === "nano-banana-3" && note.operation === operation),
+		).toEqual({
+			model: "nano-banana-3",
+			operation,
+			quote: "Each request returns one image",
+			source: {
+				kind: "page",
+				url: docs,
+				sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+			},
+		});
+		expect(pinned.pages?.[docs]?.outputs["nano-banana-3"]?.[operation]).toContain(
+			"Each request returns one image",
+		);
 	}
-	// No other row reads this reason.
-	expect(picker.filter((row) => row.reason === recordedCount).map(({ model }) => model)).toEqual([
-		"magi-2",
-		"nano-banana-3",
+	const magi = "https://poyo.ai/models/magi-2/llms.txt";
+	for (const operation of [
+		"text-to-video",
+		"first-frame-to-video",
+		"first-and-last-frame-to-video",
+		"reference-to-video",
+	]) {
+		expect([operation, derived("magi-2")?.outputPending?.[operation]]).toEqual([
+			operation,
+			undefined,
+		]);
+		expect(
+			outputNotes.find((note) => note.model === "magi-2" && note.operation === operation)?.source,
+		).toEqual({
+			kind: "page",
+			url: magi,
+			sha256: "4dd1641546c505aa07c6887a4dd81e84e1de52f07832517864d84f19bcdfa191",
+		});
+		expect(derived("magi-2")?.examples?.[operation]).toBe("mp4");
+	}
+	// Nano Banana 3 queues both modes. MAGI-2's text key queues; its frame and reference keys keep
+	// their undocumented frame size.
+	expect(picker.find((row) => row.model === "nano-banana-3")?.queue).toEqual([
+		"text-to-image",
+		"reference-image-edit",
 	]);
+	expect(picker.find((row) => row.model === "magi-2")?.queue).toEqual(["text-to-video"]);
+});
+
+test("the Kling 3.0, 3.0 Turbo, O3 and 4.0 model pages bind one output for text-to-video", () => {
+	// G7: each page has one model-level Output Schema whose example `files` holds one MP4.
+	const site = "https://poyo.ai/models";
+	const pages = {
+		"kling-3-api": {
+			sha256: "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35",
+			models: ["kling-3.0/standard", "kling-3.0/pro", "kling-3.0/4K"],
+		},
+		"kling-3-0-turbo": {
+			sha256: "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe",
+			models: ["kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
+		},
+		"kling-o3-api": {
+			sha256: "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6",
+			models: ["kling-o3/standard", "kling-o3/pro", "kling-o3/4K"],
+		},
+		"kling-4-0": {
+			sha256: "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4",
+			models: ["kling-4.0"],
+		},
+	};
+	for (const [slug, { sha256, models }] of Object.entries(pages))
+		for (const model of models) {
+			const note = outputNotes.find(
+				(entry) => entry.model === model && entry.operation === "text-to-video",
+			);
+			expect([model, note?.source]).toEqual([
+				model,
+				{ kind: "page", url: `${site}/${slug}/llms.txt`, sha256 },
+			]);
+			const derived = rows.find((entry) => entry.model === model);
+			expect([model, derived?.outputPending?.["text-to-video"]]).toEqual([model, undefined]);
+			expect([model, derived?.examples?.["text-to-video"]]).toEqual([model, "mp4"]);
+		}
+	// Kling 3.0 Standard and Pro and both Turbo tiers queue text-to-video. The 4K tiers document
+	// only native 4K, over Gallery's caps, and Kling 4.0 keeps its oneOf schema.
+	for (const model of [
+		"kling-3.0/standard",
+		"kling-3.0/pro",
+		"kling-3.0-turbo/standard",
+		"kling-3.0-turbo/pro",
+	])
+		expect([model, picker.find((row) => row.model === model)?.queue]).toEqual([
+			model,
+			["text-to-video"],
+		]);
+	for (const model of ["kling-3.0/4K", "kling-o3/4K", "kling-4.0"])
+		expect([model, picker.find((row) => row.model === model)?.queue]).toEqual([model, undefined]);
 });
 
 test("each row lists exactly its Queue-eligible operations", () => {
@@ -150,8 +208,8 @@ test("each reason names the row's first blocker: its schema, its D4 state or its
 	expect(reason("ltx-2.5-fast")).toBe("Poyo.ai's input schema uses forms Siluet does not read yet");
 	// Held text keys name their hold, never the output reason.
 	expect(reason("hailuo-02")).toBe("Poyo.ai does not document this model's video frame size");
-	// Once a vendor bound lifts the hold, the output reason comes next.
-	expect(reason("kling-3.0/pro")).toBe("Poyo.ai does not document that it returns one video");
+	// Kling 3.0 Pro queues its text key on its model page; its frame keys name their hold.
+	expect(reason("kling-3.0/pro")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("kling-1.6/pro")).toBe("Poyo.ai does not document this model's video frame size");
 	expect(reason("wan2.2-text-to-video-fast")).toBe(
 		"Poyo.ai documents no maximum duration for Save",
@@ -306,8 +364,8 @@ test("every image row appears in exactly one picker group: Queue when any operat
 	expect(queueGroup.length + reviewOnly.length).toBe(listed.length);
 	// G6: 31 image rows are Review-only once bria-rmbg-3.0 queues (30 with Nano Banana 2.1), and
 	// 29 once Seedream 5.0 Pro's text and edit queue on their model page; 30 with Nano Banana 3
-	// (31c3c39).
-	expect(reviewOnly).toHaveLength(30);
+	// (31c3c39), and 29 again once Nano Banana 3's docs page binds its one image (2026-12-10).
+	expect(reviewOnly).toHaveLength(29);
 });
 
 test("a reference operation's refusals read plainly (G8b)", () => {

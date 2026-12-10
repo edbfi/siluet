@@ -33,8 +33,8 @@ import {
 	toapisSchemasPath,
 } from "./toapis-derive";
 
-test("the composer reads the 67 ToAPIs page rows after the 65 Poyo rows", () => {
-	expect(poyoQueueRows).toHaveLength(65);
+test("the composer reads the 67 ToAPIs page rows after the 67 Poyo rows", () => {
+	expect(poyoQueueRows).toHaveLength(67);
 	expect(composerRows).toEqual([...poyoQueueRows, ...toapisQueueRows()]);
 });
 

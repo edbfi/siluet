@@ -55,17 +55,19 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("48 page entries on 31 pages, 36 text notes quoting one section verbatim", () => {
+	test("58 page entries on 36 pages, 46 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
-		// Seedance 1.5 Pro's page and note left at its retirement (31c3c39).
-		expect(Object.keys(modelPages)).toHaveLength(31);
+		// Seedance 1.5 Pro's page and note left at its retirement (31c3c39). MAGI-2's, Kling 3.0's,
+		// 3.0 Turbo's, O3's and 4.0's pages bind their ten IDs (2026-12-10).
+		expect(Object.keys(modelPages)).toHaveLength(36);
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
 		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
-		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only.
-		expect(entries).toHaveLength(48);
-		expect(notes).toHaveLength(36);
+		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only. The MAGI-2, Kling 3.0, 3.0
+		// Turbo, O3 and 4.0 pages add ten.
+		expect(entries).toHaveLength(58);
+		expect(notes).toHaveLength(46);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -172,9 +174,14 @@ describe("the video queue projection", () => {
 			"happy-horse-1.1",
 			"kling-2.5-turbo-pro",
 			"kling-2.6",
+			"kling-3.0-turbo/pro",
+			"kling-3.0-turbo/standard",
+			"kling-3.0/pro",
+			"kling-3.0/standard",
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
+			"magi-2",
 			"pixverse-v6-max",
 			"runway-gen-4.5",
 			"seedance-1.0-pro",
@@ -242,7 +249,7 @@ describe("the video queue projection", () => {
 	});
 	test("closed-absent text-to-video projects through queueingD4, omitting the D4 field", () => {
 		const closed = queued.filter((entry) => entry.d4.d4 === "closed-absent");
-		// The nine closed-absent rows, after the acknowledgement.
+		// The ten closed-absent rows, after the acknowledgement; MAGI-2 joined on 2026-12-10.
 		expect(closed.map((entry) => entry.key.model).sort()).toEqual([
 			"flux-3-max/text-to-video",
 			"gemini-omni-1.1-flash",
@@ -250,6 +257,7 @@ describe("the video queue projection", () => {
 			"kling-4.0-flash",
 			"ltx-2.5-fast",
 			"ltx-2.5-pro",
+			"magi-2",
 			"pixverse-v6-max",
 			"seedance-2.5",
 			"seedance-2.5-flash",
@@ -518,7 +526,8 @@ describe("an example output Gallery cannot save holds the row", () => {
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
 	test("every queued row's bound example is an MP4", () => {
-		expect(queued).toHaveLength(29);
+		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10.
+		expect(queued).toHaveLength(34);
 		for (const entry of queued) {
 			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
 				entry.key.model,

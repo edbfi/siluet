@@ -572,6 +572,347 @@
 		}
 	},
 	{
+		"model": "magi-2",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/magi-2/examples/text-to-video-dialogue-74b0c1bb21e9.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/magi-2/llms.txt",
+			"sha256": "4dd1641546c505aa07c6887a4dd81e84e1de52f07832517864d84f19bcdfa191"
+		}
+	},
+	{
+		"model": "magi-2",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/magi-2/examples/text-to-video-dialogue-74b0c1bb21e9.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/magi-2/llms.txt",
+			"sha256": "4dd1641546c505aa07c6887a4dd81e84e1de52f07832517864d84f19bcdfa191"
+		}
+	},
+	{
+		"model": "magi-2",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/magi-2/examples/text-to-video-dialogue-74b0c1bb21e9.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/magi-2/llms.txt",
+			"sha256": "4dd1641546c505aa07c6887a4dd81e84e1de52f07832517864d84f19bcdfa191"
+		}
+	},
+	{
+		"model": "magi-2",
+		"operation": "reference-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/magi-2/examples/text-to-video-dialogue-74b0c1bb21e9.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/magi-2/llms.txt",
+			"sha256": "4dd1641546c505aa07c6887a4dd81e84e1de52f07832517864d84f19bcdfa191"
+		}
+	},
+	{
+		"model": "kling-3.0/standard",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/standard",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/standard",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/pro",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/pro",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/pro",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/4K",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/4K",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0/4K",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-api/examples/standard-ancient-ruins-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-api/llms.txt",
+			"sha256": "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35"
+		}
+	},
+	{
+		"model": "kling-3.0-turbo/standard",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-0-turbo/example-output-1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+			"sha256": "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe"
+		}
+	},
+	{
+		"model": "kling-3.0-turbo/standard",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-0-turbo/example-output-1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+			"sha256": "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe"
+		}
+	},
+	{
+		"model": "kling-3.0-turbo/pro",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-0-turbo/example-output-1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+			"sha256": "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe"
+		}
+	},
+	{
+		"model": "kling-3.0-turbo/pro",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-3-0-turbo/example-output-1.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-3-0-turbo/llms.txt",
+			"sha256": "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe"
+		}
+	},
+	{
+		"model": "kling-o3/standard",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/standard",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/standard",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/pro",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/pro",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/pro",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/4K",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/4K",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/4K",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-o3/4K",
+		"operation": "reference-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/kling-o3-api/examples/standard-walk-output.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-o3-api/llms.txt",
+			"sha256": "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6"
+		}
+	},
+	{
+		"model": "kling-4.0",
+		"operation": "text-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-0/examples/kling-4-0-default-output-1-d8acadb85c8afb54.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-0/llms.txt",
+			"sha256": "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4"
+		}
+	},
+	{
+		"model": "kling-4.0",
+		"operation": "first-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-0/examples/kling-4-0-default-output-1-d8acadb85c8afb54.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-0/llms.txt",
+			"sha256": "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4"
+		}
+	},
+	{
+		"model": "kling-4.0",
+		"operation": "first-and-last-frame-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-0/examples/kling-4-0-default-output-1-d8acadb85c8afb54.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-0/llms.txt",
+			"sha256": "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4"
+		}
+	},
+	{
+		"model": "kling-4.0",
+		"operation": "reference-to-video",
+		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-0/examples/kling-4-0-default-output-1-d8acadb85c8afb54.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",
+		"shape": "Completed media is in `data.files`.",
+		"source": {
+			"kind": "page",
+			"url": "https://poyo.ai/models/kling-4-0/llms.txt",
+			"sha256": "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4"
+		}
+	},
+	{
 		"model": "kling-4.0-flash",
 		"operation": "text-to-video",
 		"quote": "\"files\": [\n      {\n        \"file_url\": \"https://storage.poyo.ai/models/kling-4-0-flash/examples/kling-4-0-flash-default-output-1-39171475c864e959.mp4\",\n        \"file_type\": \"video\"\n      }\n    ]",

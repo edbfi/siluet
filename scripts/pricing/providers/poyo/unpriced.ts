@@ -5,8 +5,11 @@
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 
 export type Disposition = {
-	/** Permanently unknown, question 7, or unknown until Poyo.ai publishes a usable rate (G8b). */
-	readonly slice: "permanent" | "question 7" | "until published";
+	/**
+	 * Permanently unknown, question 7, unknown until Poyo.ai publishes a usable rate (G8b), or until
+	 * Siluet ships the rate kind its billing fits.
+	 */
+	readonly slice: "permanent" | "question 7" | "until published" | "until its kind ships";
 	readonly reason: string;
 };
 
@@ -63,6 +66,16 @@ export const unpriced: readonly Entry[] = [
 		slice: "permanent",
 		reason:
 			"Its billing charges input image credits beside a per-second rate, and states no formula for how reference images add to it, so its price has no exact value.",
+	},
+	{
+		// MAGI-2: `parameterized`, "duration * credits_per_second" with `credits_per_second: 14`.
+		// Kling 3.0 Turbo: `dynamic`, "duration * 17" and "duration * 22" with `credits_per_unit`.
+		// Each is one flat rate per second, which no shipped or table kind represents (2026-12-10).
+		models: ["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
+		operations: ["text-to-video"],
+		slice: "until its kind ships",
+		reason:
+			"Poyo.ai bills it at one flat rate per second of video, a kind of rate Siluet cannot quote yet, so its price is unknown.",
 	},
 	{
 		models: ["gpt-image-2.6-fixed"],
