@@ -116,7 +116,14 @@ export function createPromptStore(
 		if (!(await closeConnection())) throw new Error("Prompt store didn't close.");
 		if (damaged === revision) throw new PromptDamage("damaged");
 		try {
-			const opened = await openPromptFile(folder, revision, { create, ...files });
+			const opened = await openPromptFile(folder, revision, {
+				create,
+				...files,
+				unclosed: (connection) => {
+					unclosed = connection;
+					log(promptLines.notClosed);
+				},
+			});
 			if (opened) open = { revision, connection: opened };
 			return opened;
 		} catch (error) {

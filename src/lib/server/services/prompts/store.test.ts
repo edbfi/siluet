@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import {
 	chmod,
 	copyFile,
+	link,
 	mkdir,
 	readdir,
 	readFile,
@@ -11,6 +12,7 @@ import {
 	writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
+import { connect } from "@tursodatabase/database";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
 import { type Installation, openInstallation } from "../../db/installation";
 import { mediaCleaning } from "../../db/media-cleaning";
@@ -233,6 +235,62 @@ describe("deletion", () => {
 		});
 		await prompts.save("d", await setting(), snapshot("after-retry"));
 		expect(await listing()).toContain("2.db");
+	});
+
+	test("a close that fails after a refused open keeps its handle: turning off answers 503 until a retry closes it", async () => {
+		const first = store();
+		await first.save("c", await setting(), snapshot("refused-open-marker"));
+		await first.close();
+		// An extra table: the file opens, then fails its schema check.
+		const client = await connect(join(folder(), "0.db"));
+		await client.exec("CREATE TABLE extra (x)");
+		await client.close();
+		let opens = 0;
+		let failClose = true;
+		const prompts = store({
+			wrap: (connection: PromptConnection) => {
+				opens++;
+				return {
+					...connection,
+					close: () => (failClose ? Promise.reject(new Error("busy")) : connection.close()),
+				};
+			},
+		});
+		const privacy = promptPrivacy(installation, prompts);
+		expect(await prompts.status()).toMatchObject({ state: "unavailable", count: null });
+		expect(lines).toEqual([promptLines.notClosed]);
+		// No later operation opens a second connection while the first is unclosed.
+		expect(await prompts.read("c").catch(() => "refused")).toBe("refused");
+		await prompts.save("d", await setting(), snapshot("second-open"));
+		expect(opens).toBe(1);
+		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toMatchObject(
+			{ status: 503, reason: "off", prompts: { enabled: false, revision: 1 } },
+		);
+		expect(await prompts.status()).toMatchObject({ enabled: false, state: "deleting" });
+		failClose = false;
+		expect(await privacy.set({ enabled: false, expectedRevision: 1, confirm: true })).toMatchObject(
+			{ status: 200 },
+		);
+		expect(await listing()).toEqual([]);
+	});
+
+	test("a hard-linked store file or sidecar is refused like another user's file, never opened", async () => {
+		const first = store();
+		await first.save("c", await setting(), snapshot("linked-marker"));
+		await first.close();
+		for (const name of ["0.db", "0.db-wal"]) {
+			const alias = join(directory, `alias-${name}`);
+			await link(join(folder(), name), alias);
+			lines = [];
+			const prompts = store();
+			// Refused, not damage: the count is unknown and a save fails without opening the file.
+			expect(await prompts.status()).toMatchObject({ state: "available", count: null });
+			await prompts.save("d", await setting(), snapshot("not-through-alias"));
+			expect(lines).toEqual([promptLines.notSaved]);
+			expect((await readFile(alias)).includes("not-through-alias")).toBe(false);
+			await prompts.close();
+			await rm(alias);
+		}
 	});
 
 	test("a symlink in prompts/ is neither unlinked nor followed, and leaves the store deleting", async () => {

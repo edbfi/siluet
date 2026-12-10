@@ -46,6 +46,8 @@ export type PromptConnection = {
 };
 export type PromptFileOptions = {
 	wrap?: (connection: PromptConnection) => PromptConnection;
+	/** Takes a connection whose close failed after a refused open, to retry that close. */
+	unclosed?: (connection: PromptConnection) => void;
 	/** Unlinks one file; tests make it fail. */
 	unlink?: (path: string) => Promise<void>;
 	/** Flushes the folder's entries; tests interrupt it. */
@@ -92,13 +94,17 @@ async function prepareFolder(folder: string, create: boolean) {
 	return true;
 }
 
-/** Each of this revision's files is absent or a regular file this user owns, mode 0600. */
+/**
+ * Each of this revision's files is absent or a regular file this user owns with one link, mode
+ * 0600. A hard link elsewhere would keep the bytes a deletion of `prompts/` unlinks.
+ */
 async function checkFiles(folder: string, revision: number) {
 	let present = false;
 	for (const name of revisionFiles(revision)) {
 		const info = await inspect(join(folder, name));
 		if (!info) continue;
-		if (!info.isFile() || !owned(info)) throw new Unsafe("Prompt file refused.");
+		if (!info.isFile() || !owned(info) || info.nlink !== 1)
+			throw new Unsafe("Prompt file refused.");
 		if (info.mode & 0o077) await chmod(join(folder, name), 0o600);
 		if (name.endsWith(".db") && info.size > 0) present = true;
 	}
@@ -176,12 +182,17 @@ async function verify(db: Drizzle) {
 /**
  * Open the store file of `revision`, and no other. Without `create`, an absent folder or file
  * opens nothing and answers null. Damage throws `PromptDamage` or the driver's own error, which
- * `isDamage` recognizes; every other error is a failure of this attempt only.
+ * `isDamage` recognizes; every other error is a failure of this attempt only. A connection that
+ * fails to close after a refused open goes to `unclosed` before the error is thrown.
  */
 export async function openPromptFile(
 	folder: string,
 	revision: number,
-	{ create, wrap = (connection) => connection }: { create: boolean } & PromptFileOptions,
+	{
+		create,
+		wrap = (connection) => connection,
+		unclosed = () => {},
+	}: { create: boolean } & PromptFileOptions,
 ): Promise<PromptConnection | null> {
 	if (!(await prepareFolder(folder, create))) return null;
 	const present = await checkFiles(folder, revision);
@@ -196,7 +207,7 @@ export async function openPromptFile(
 		await verify(db);
 		return connection;
 	} catch (error) {
-		await connection.close().catch(() => {});
+		await connection.close().catch(() => unclosed(connection));
 		throw error;
 	}
 }
