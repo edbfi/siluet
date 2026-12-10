@@ -739,9 +739,12 @@ export const statedFrames: readonly StatedFrame[] = [
 	},
 ];
 
+// Re-read 2026-12-10: both pages add the same response-body tables, output and billing notes and
+// error examples, and rename "Query Task (By Cursor)" to "Query Task List". Create Task's request
+// body is unchanged, so both quoted rows still stand.
 const kling = (path: string, sha256: string, quote: string): StatedSource => ({
 	url: `https://kling.ai/document-api/api/video/${path}/text-to-video.md`,
-	accessedAt: "2026-12-08",
+	accessedAt: "2026-12-10",
 	quote,
 	sha256,
 });
@@ -888,7 +891,7 @@ export const frameBounds: readonly FrameBound[] = [
 		sources: [
 			kling(
 				"2-5-turbo",
-				"cb088f55877ae208ae0ddf58693b37a04d51ecfd25d1c7e847e226afe3b90030",
+				"240b2d2e773dba8f1a6b7da51a1ca98ecfa89e854f76e19fbc08de3d1cbd04f2",
 				klingTiers,
 			),
 		],
@@ -899,7 +902,7 @@ export const frameBounds: readonly FrameBound[] = [
 		ratios: klingRatios,
 		...labelBound("1080p"),
 		sources: [
-			kling("2-6", "8aeae18590a4857268e5c8db96c4852bc3c99cba9b537d6d5527edd64017f16b", klingTiers),
+			kling("2-6", "27fb45e002f27c44cf58ffca2b82410854f8730be9562dbd4b210b42a605b848", klingTiers),
 		],
 	},
 	// Poyo.ai states each Kling 3.0 ID's tier. Its "2K" and "1K" are those tiers' approximate widths:
