@@ -7,12 +7,12 @@ import { videoAction } from "./video-http";
 
 const [row] = videoQueueRows;
 
-function post(body: unknown) {
+function post(body: unknown, result: object = { token: "t" }) {
 	const seen: { queue: string; input: unknown }[] = [];
 	const queue = (name: string) => ({
 		review: async (_owner: string, input: unknown) => {
 			seen.push({ queue: name, input });
-			return { token: "t" };
+			return result;
 		},
 	});
 	const event = {
@@ -49,4 +49,23 @@ test("a derived text-to-video key goes to the derived queue, and H3 Max keeps it
 	expect((await shipped.response).status).toBe(200);
 	expect(shipped.seen.map(({ queue }) => queue)).toEqual(["shipped"]);
 	expect((await post({ operationKey: row.key }).response).status).toBe(400);
+});
+
+test("a queue that is shutting down answers 503, so the page says nothing was sent", async () => {
+	const draft = { ...createDerivedVideoDraft(row), prompt: "A kite over dunes" };
+	const request = { draft, operationKey: row.key, count: 1, retryLimit: 0, acceptUnknown: false };
+	const answer = await post(request, { error: "closing" }).response;
+	expect(answer.status).toBe(503);
+	expect(await answer.json()).toEqual({ error: "closing" });
+	const shipped = post(
+		{
+			draft: { prompt: "A kite over dunes", duration: 5, resolution: "768p", aspect_ratio: "16:9" },
+			operationKey: h3MaxOperation.key,
+			count: 1,
+			retryLimit: 0,
+			acceptTerms: false,
+		},
+		{ error: "closing" },
+	);
+	expect((await shipped.response).status).toBe(503);
 });
