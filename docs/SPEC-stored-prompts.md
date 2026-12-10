@@ -13,7 +13,7 @@
 
 **Choice: a separate embedded Turso file, `<data>/prompts/prompts.db`, with the setting in `studio.db`.** Prompts never enter `studio.db`, because deleting rows there cannot remove their bytes. Deleting every prompt removes `prompts.db`, `-wal` and `-shm`, which is all the owner's decision asks for.
 
-- **Setting.** `studio.db` gains `prompt_storage(singleton INTEGER PRIMARY KEY CHECK (singleton=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), revision INTEGER NOT NULL CHECK (revision>=0))`, seeded `(1,1,0)`: on by default. `installation_schema` moves to version 5 with a new fingerprint, and `verifyInstallationSchema` checks the seed. As under [D3 delivery](decisions.md#delivery-and-migrations), nothing has shipped, so there is no migration and startup refuses a development installation made before this change.
+- **Setting.** `studio.db` gains `prompt_storage(singleton INTEGER PRIMARY KEY CHECK (singleton=1), enabled INTEGER NOT NULL CHECK (enabled IN (0,1)), revision INTEGER NOT NULL CHECK (revision>=0))`, seeded `(1,1,0)`: on by default. `installation_schema` moves to version 5 with a new fingerprint, and `verifyInstallationSchema` checks the seed. `installation.id` moves to `v5`, and `inspectLayout` (`src/lib/server/db/installation.ts`) adds `v4` to the old development markers, so startup and `owner:recover` refuse an installation made before this change before taking its lock or opening its database ([D3 delivery](decisions.md#delivery-and-migrations)). Nothing has shipped, so there is no migration.
 - **Prompt file.** The folder is 0700 and the files 0600, under the same ownership and link checks as `diagnostics/`. The file has one connection, opened through the existing driver and Drizzle, and is created on the first write while storing is on. Its schema:
 
   ```sql
@@ -28,17 +28,18 @@
   ```
 
   `claim_id` is the Review ID: the job's ID, or a live batch's ID. Opening checks the fingerprint and `quick_check`. A failure makes the store `unavailable`, never resets it: Jobs and Privacy say so, new prompts are not saved, and turning storing off still deletes the files.
-- **One queue.** Every write, read, count, turn-on and turn-off runs in a single serialized prompt-store queue (`src/lib/server/services/prompts/`). A write reads `prompt_storage.enabled` inside its own slot. A turn-off commits `enabled=0` and unlinks the files inside one slot. So a write that read "on" has finished before any later unlink, and every write after it reads "off". This is the "setting and write in one transaction" rule across two files: no prompt can be written between the commit and the deletion, and no racing job can restore one.
-- **Startup.** Before serving, when `enabled=0` and any of the three files exist, Siluet unlinks them. This finishes a turn-off that a crash interrupted after its commit.
+- **One queue.** Every write, read, count, turn-on and turn-off runs in a single serialized prompt-store queue (`src/lib/server/services/prompts/`). The claim transaction reads `prompt_storage (enabled, revision)` with the binding, and the seam queues a save only when it read `enabled=1`. The save writes only if, inside its slot, `enabled=1` and the revision still equal what the claim read. A turn-off commits `enabled=0` and the revision, closes the connection and unlinks `prompts.db`, `-wal` and `-shm`, all inside one slot. If closing fails, the handle is discarded and never reused, and the unlink still runs. So no prompt can be written between the commit and the deletion, and no save from a claim made while storing was off, or before a deletion, can store one after storing is turned on again.
+- **Unfinished deletion.** While `enabled=0` and any of the three files exists, for example after a failed or partial unlink, the store is `deleting`: it opens nothing, reads nothing and writes nothing. Delete now, or a confirmed turn-off, runs the close and unlink again. Turning storing on first finishes the deletion in the same slot and commits `enabled=1` only if it succeeds; otherwise storing stays off with the failure message below.
+- **Startup.** After opening the installation and before serving, a `deleting` store runs the unlink. This finishes a turn-off that a crash interrupted after its commit. If it fails, Siluet still serves with the store `deleting`.
 
 ## What is stored and when
 
 - **When.** Only the transaction that inserted a new job or live batch leads to a write. After it commits, the seam queues `save(claimId, snapshot)` and dispatch goes ahead without waiting for it. A replay, a stale or invalid Review and a cooldown refusal write nothing. Live-batch attempts, recovery, status reads and Save never write.
-- **What.** The snapshot comes from the `live` request whose signature the claim just verified, never from a separate browser field. `prompt` is the trimmed prompt sent on the wire, or NULL for an operation without one. `draft` is a versioned allowlist: `{v: 1, provider, model, operation, options, text, count, retryLimit}`. `options` holds the reviewed enum, integer and boolean values by wire name. `text` holds every other free-text field, such as `negative_prompt`. `count` and `retryLimit` are the output count and the live-batch settings.
-- **Never in the draft:** URLs, hosts, media slots, staged handles, files and their names, private reference names, the Review token, the quote, consents, acknowledgements and the cleaning revision. A field the catalog types as a URI or media input is excluded by type.
+- **What.** The snapshot comes from the `live` request whose signature the claim just verified, never from a separate browser field. `prompt` is the trimmed prompt sent on the wire, or NULL for an operation without one, such as Bria background removal. `draft` holds only what the composer needs to prefill a fresh Review: `{v: 1, provider, model, operation, options, text}`. `options` holds the reviewed enum, integer and boolean values by wire name, including a single job's output count `n`. `text` holds the composer's other free-text inputs by wire name, such as `negative_prompt`.
+- **Never in the draft:** URLs, hosts, media slots, staged handles, files and their names, private reference names, a live batch's request count and retry limit, the Review token, the quote, consents, acknowledgements and the cleaning revision. A field the catalog types as a URI or media input is excluded by type. A link the creator typed inside the prompt or a text field is kept as written, because it is part of that text. Siluet never parses, fetches or links it, and the redaction rules below still apply.
 - **Off.** With storing off, nothing is written to any file, and Run again is unavailable for that job.
 - **Failure.** A write that fails, for example on a full disk or an `unavailable` store, leaves the job without a prompt. It never blocks, delays or fails Queue. The failure logs one fixed line, "Prompt not saved.", without content.
-- **Retention.** A prompt is kept as long as its job's history, which lasts for the installation's lifetime ([first saved image](SPEC-first-saved-image.md)). Sign-out and `owner:recover` keep it. Only turning storing off deletes prompts.
+- **Retention.** A prompt is kept as long as its job's history, which lasts for the installation's lifetime ([first saved image](SPEC-first-saved-image.md)). Sign-out and `owner:recover` keep it. Only turning storing off deletes prompts, and only from the running installation: a backup copied earlier keeps its own, and restoring it restores them and its setting.
 
 ## Save prompts in Privacy
 
@@ -51,41 +52,41 @@ Settings › Privacy shows a second row, **Save prompts**, below Remove metadata
 
 | Count | Title | Body | Confirm |
 | --- | --- | --- | --- |
-| 2 or more | Are you sure? | "Turning off Save prompts deletes all 128 saved prompts from this computer. Jobs stops showing them, and Run again can't fill them in. New jobs won't save their prompts." | Turn off and delete |
+| 2 or more | Are you sure? | "Turning off Save prompts deletes all 128 saved prompts from Siluet. Copies in a backup are not affected. Jobs stops showing them, and Run again can't fill them in. New jobs won't save their prompts." | Turn off and delete |
 | 1 | Are you sure? | The same, with "deletes the saved prompt". | Turn off and delete |
 | 0 | Are you sure? | "Siluet hasn't saved any prompts yet. New jobs won't save their prompts." | Turn off |
 | unknown | Are you sure? | The same as 2 or more, with "deletes every saved prompt". | Turn off and delete |
 
 The count is a snapshot. Confirming deletes every prompt, including one saved after the dialog opened. Cancel leaves storing on, and the switch returns to on.
 
-**Server.** The `?/prompts` action takes `enabled`, `expectedRevision` and `confirm`.
+**Server.** The `?/prompts` and `?/offer` actions both take the prompt `enabled`, `expectedRevision` and `confirm`, and apply these rules before either changes any setting:
 
-- A turn-off without `confirm=delete` answers 409 and changes nothing, whatever else the request says.
+- A request that leaves Save prompts off without `confirm=delete` answers 409 and changes nothing, whatever else it says.
 - A stale `expectedRevision` answers 409 "Changed in another tab".
-- A confirmed turn-off runs the slot above, then answers with the new state. If an unlink fails, storing stays off, the dialog shows "Storing is off, but Siluet couldn't delete the saved prompts. Try again.", and the row offers Delete now.
-- Delete now and any confirmed turn-off while storing is already off run the unlink again, with the same 409 rules.
+- A confirmed turn-off runs the slot above, then answers with the new state. If closing or unlinking fails, storing stays off, the dialog shows "Storing is off, but Siluet couldn't delete the saved prompts. Try again.", and the row offers Delete now.
+- Delete now and any confirmed turn-off while storing is already off run the close and unlink again, with the same 409 rules.
 
-**Setup offer.** `/settings/privacy?offer` shows both rows. Continue posts both choices to `?/offer`. If Save prompts is off, Continue first opens the dialog, normally with the zero-count copy. The action checks both revisions, saves both settings in one `studio.db` transaction inside the prompt-store slot, unlinks any prompt files and redirects to Studio home. Cancel keeps the offer open, with Save prompts back on.
+**Setup offer.** `/settings/privacy?offer` shows both rows. Continue posts both choices to `?/offer`. If Save prompts is off, Continue first opens the dialog, normally with the zero-count copy. The action checks both revisions, saves both settings in one `studio.db` transaction inside the prompt-store slot and unlinks any prompt files. As the default action does today (`src/routes/settings/privacy/+page.server.ts`), a changed cleaning revision then retires every file staged under an earlier one. It redirects to Studio home only after all of that succeeds; a failed deletion keeps the offer open with the dialog's failure message. Cancel keeps the offer open, with Save prompts back on.
 
 ## Jobs
 
-- **Preview.** Each job, and each live batch once, shows "Prompt" with its first 160 code points on one line, whitespace collapsed, ending with "…" when cut. The history load reads the previews for the listed claim IDs in one query. It never reads full prompts, so the 2 s reload stays small.
-- **Full prompt.** A native `<details>` labelled "Show full prompt" fetches `GET /jobs/[jobId]/prompt` on first open. The endpoint is owner-only, added to admission's `endpointRoutes`, and answers `private, no-store` with `{prompt, text}`, or 404 when nothing is stored. Text renders as plain text (`white-space: pre-wrap`), never as HTML or links. URLs inside it are shown as written: the page is the owner's own.
-- **No prompt.** Otherwise the job shows "Prompt not saved.", or "Saved prompts are unavailable." with a link to Settings › Privacy. A deletion takes effect at the next reload, and an open disclosure's fetch then gets 404.
+- **Preview.** Each job, and each live batch once, shows "Prompt" with its first 160 code points on one line, whitespace collapsed, ending with "…" when cut. The history load reads the previews for the listed claim IDs in one query. It never reads full prompts, so the 2 s reload stays small. A row whose operation takes no prompt, such as Bria background removal, shows no Prompt line and no "Prompt not saved.", and Privacy's count includes it.
+- **Full prompt.** A native `<details>` labelled "Show full prompt" fetches `GET /jobs/[jobId]/prompt` on each open. The endpoint is owner-only, added to admission's `endpointRoutes`, and answers `private, no-store` with `{prompt}` only, or 404 when nothing is stored. The other free text stays in the store for Run again. The prompt renders as plain text (`white-space: pre-wrap`), never as HTML or links. URLs inside it are shown as written: the page is the owner's own.
+- **No prompt.** Otherwise the job shows "Prompt not saved.", or "Saved prompts are unavailable." with a link to Settings › Privacy. Settled history stops reloading, so the page also reloads `studio:jobs` when its tab becomes visible again. A reload or fetch that finds no row closes the disclosure, discards its loaded text and removes Run again.
 
 ## Run again
 
 Run again starts a fresh Review prefilled from the stored prompt and options. It never resubmits, replays or changes the old job.
 
-- **Where.** A link, named "Run again" and described by the job's title, on a job whose state is `failed`, `rejected` or `unsent`. A live batch shows it once it has ended with at least one request failed, rejected or not submitted. It appears only when a prompt row exists. Uncertain (`unknown`) and completed jobs don't offer it ([open question 1](#open-questions)).
-- **Prefill.** The link opens `/image?from=<claimId>` or `/video?from=<claimId>`, chosen by the stored `studio`. The URL carries only the ID. The page load checks the ID's shape, reads the draft from the store and returns it in page data with `private, no-store`. The composer applies it as it does a model switch:
+- **Where.** A link, named "Run again" and described by the job's title, on a job whose state is `failed`, `rejected` or `unsent`. In a live batch, it sits on each request that ended failed, rejected or not submitted, and prefills one request with no retries: never the batch's count or retry limit. It appears only when a prompt row exists, including one with a NULL prompt. Uncertain (`unknown`) and completed jobs and requests don't offer it ([open question 1](#open-questions)).
+- **Prefill.** The link opens `/image?from=<id>` or `/video?from=<id>`, chosen by the stored `studio`, where `<id>` is the job's ID; a batch request is an `image_job` row with a `batch_id`. The URL carries only the ID. The page load checks that the ID names a job in one of the eligible states above, then reads the draft stored under that job's claim ID, or its batch's, and returns it in page data with `private, no-store`. Any other ID gets the missing-row notice below. The composer applies the draft as it does a model switch:
   - the prompt and free text are always restored;
   - a model or operation no longer offered keeps the prompt only, with "This model is no longer available. Your prompt is filled in.";
   - options that no longer validate return to the model's defaults, with "Some options changed back to their defaults.";
   - media slots start empty, with "Attach the files or links again. Siluet doesn't keep them.";
   - an unconnected provider follows the composer's existing Settings link.
 - **After prefill.** The composer removes `from` with `replaceState`, so reloading discards the draft as it does today. With no stored row, for example after a deletion, the composer opens empty with "This job's prompt is no longer saved."
-- **Review.** Review and Queue are unchanged: a new Review ID, quote, consent, acknowledgements and cleaning revision, and a new job that saves its own prompt if storing is on.
+- **Review.** The prefilled composer starts at the draft, never at Review. Review and Queue are unchanged: a new Review ID, quote, consent, acknowledgements and cleaning revision, and a new job that saves its own prompt if storing is on. A single multi-output job keeps its reviewed `n`, shown again in that fresh Review.
 
 ## Not-yet-submitted jobs
 
@@ -113,16 +114,16 @@ There is no new dependency and no new Ark part. The dialog is the shipped `Confi
   - With storing on, the markers appear in `prompts.db` or its WAL and nowhere else under the data directory, scanned as raw bytes: `studio.db*`, `diagnostics/`, scratch and Gallery included.
   - After a confirmed turn-off, and with storing off from the start, no marker appears in any file under the data directory, and the three prompt files do not exist.
   - No marker appears in console output, diagnostics events, the report's copy or download, `/activity` or browser storage.
-- **Atomicity.** A write queued before a turn-off is deleted by it. A claim that commits before a turn-off but writes after it stores nothing. A turn-off interrupted after its commit is completed at startup before serving. A failed unlink leaves storing off and offers Delete now.
-- **Server rules.** A turn-off without `confirm=delete` is refused with 409 and changes nothing, from the page or a hand-made POST. A stale revision is refused with 409. Replays, stale Reviews and cooldown refusals write nothing. A failed write never blocks Queue.
+- **Atomicity.** A write queued before a turn-off is deleted by it. A claim that commits before a turn-off but writes after it stores nothing, also after storing is turned on again, and so does a claim made while storing was off. A turn-off interrupted after its commit is completed at startup before serving. A failed close, a partial unlink and a restart with leftover files each leave storing off, the store `deleting` with no reads or writes, and Delete now offered; turning storing on then deletes the leftovers first or stays off.
+- **Server rules.** A turn-off without `confirm=delete` is refused with 409 and changes nothing, from the page or a hand-made POST to `?/prompts` or `?/offer`. A stale revision is refused with 409. The offer retires stages under an earlier cleaning revision and redirects only after a successful deletion. Replays, stale Reviews and cooldown refusals write nothing. A failed write never blocks Queue.
 - **Not yet sent.** A job waiting in line when storing is turned off sends a POST body with its reviewed prompt, byte for byte, and then shows "Prompt not saved.".
-- **Jobs.** The preview is cut at 160 code points, the full prompt loads on open, and the endpoint returns 404 after deletion and without an owner. Run again appears only on the listed states and only when a prompt is stored.
-- **Run again.** The prefill restores the prompt, text and valid options. It covers a retired model, an invalid option and a missing row, and leaves media slots empty. A new Review is required, and the old job's row and binding are unchanged.
+- **Jobs.** The preview is cut at 160 code points, and the full prompt loads on open as `{prompt}` only. Unauthenticated, the endpoint answers 401 with no prompt data; authenticated, it answers 404 after deletion. With a settled job open in two tabs, turning storing off in one makes the other, once visible again, drop the preview, the loaded disclosure and Run again. A Bria job shows no Prompt line, is in Privacy's count and offers Run again after a failure. Run again appears only on the listed states and only when a row is stored.
+- **Run again.** The prefill restores the prompt, text and valid options. It covers a retired model, an invalid option and a missing row, and leaves media slots empty. From a batch with one failed request among completed and uncertain ones, it prefills one request with no retries. A `from` naming a completed, uncertain or pending job prefills nothing. A new Review is required, and the old job's row and binding are unchanged.
 - **Privacy, in Chromium and Firefox with one worker.** The row shows its count. The dialog always opens, with the zero, one and many copy. Cancel restores the switch, and confirming deletes. Both rows appear in the setup offer and save on Continue. Everything works by keyboard at 320 px, in light and dark.
 
 ## Slices
 
-1. **Store, setting and deletion.** `prompt_storage` and schema version 5, the prompt store and its queue, writes at the five claim seams, the Privacy row and dialog, the setup offer, startup completion, and the sentinel and atomicity tests. The README's privacy section says prompts are saved locally by default and how to turn this off.
+1. **Store, setting and deletion.** `prompt_storage`, schema version 5 and marker `v5`, the prompt store and its queue, writes at the five claim seams, the Privacy row and dialog, the setup offer, startup completion, and the sentinel and atomicity tests. The README says prompts are saved locally by default and how to turn this off, and its backup line adds that saved prompts are in `prompts/`, which a backup can leave out.
 2. **Jobs.** The preview, the full-prompt endpoint and the "not saved" and "unavailable" states.
 3. **Run again.** The link, the `from` prefill in Image and Video Studio, and its notices.
 

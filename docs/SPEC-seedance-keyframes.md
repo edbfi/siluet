@@ -34,7 +34,7 @@ Review shows the operation label, "one clip, zero retries, zero uploads" beside 
 
 Both operations use ToAPIs' advertised rate for generation without video input ($10 per million total tokens, observed 2026-11-21); Review says actual usage and account charges are unknown. A price never unlocks Queue; the 30-day cutoff applies.
 
-The acceptance reads: "I accept the unknown price and Gallery Save limitations." The existing video Review signature binds the owner, exact operation key and ordered body including `image_with_roles`; the terms digest binds credential revision, access state, quote and disclosures. Changing model, operation or a frame, or a new Review, clears acceptance. Queue requires the current key revision's successful video access check. An identical replay returns the same job, also after restart; a mismatched replay is refused. Frame URLs, frame hosts, prompts and keys stay out of durable job data, logs and browser storage.
+The acceptance reads: "I accept the unknown price and Gallery Save limitations." The existing video Review signature binds the owner, exact operation key and ordered body including `image_with_roles`; the terms digest binds credential revision, access state, quote and disclosures. Changing model, operation or a frame, or a new Review, clears acceptance. Queue requires the current key revision's successful video access check. An identical replay returns the same job, also after restart; a mismatched replay is refused. Frame URLs, frame hosts, prompts and keys stay out of durable job data, logs and browser storage; a prompt is kept only in the [prompt store](SPEC-stored-prompts.md).
 
 ## Jobs and Save
 
