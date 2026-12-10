@@ -72,7 +72,7 @@ const inputs: ReviewPricingInput[] = [
 		provider: "toapis",
 		model: "doubao-seedream-5-5",
 		operation: "generate",
-		options: { size: "2K", output_format: "png" },
+		options: { size: "2K", metadata: { output_format: "png" } },
 		sourceCount: 0,
 	},
 	{
@@ -117,4 +117,20 @@ test("Review quotes the decoded feeds as it quotes the published ones", () => {
 				);
 			}
 	expect(known).toBeGreaterThan(0);
+});
+
+test("the parity fixtures reach their rate lookups", () => {
+	const now = Date.parse(poyoFeed.sourceDate) + 1_000;
+	const once = { count: 1, retryLimit: 0 };
+	const quote = (model: string, operation: string) => {
+		const input = inputs.find((entry) => entry.model === model && entry.operation === operation);
+		if (!input) throw new Error(`no fixture for ${model} ${operation}`);
+		return estimateDecodedReviewPrice(decoded, input, once, now);
+	};
+	expect(quote("h3-max", "generate")).toMatchObject({ status: "known", perRequest: "80" });
+	expect(quote("doubao-seedream-5-5", "generate").status).toBe("known");
+	expect(quote("seedance-2-mini", "generate")).toMatchObject({
+		status: "unknown",
+		reason: "token-usage-unknown",
+	});
 });
