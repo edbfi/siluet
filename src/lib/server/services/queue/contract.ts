@@ -215,8 +215,8 @@ export function toapisVideoJobContract(
 		/** Decision 2: no business ID; the job reads only by its acknowledged task ID. */
 		uncorrelated?: true;
 		/**
-		 * The submit objects the acknowledgement may carry, stored whatever the recovery so replay
-		 * applies the same rule. Uncorrelated recovery requires them.
+		 * The acknowledgement objects this job accepted at submission, stored whatever the recovery
+		 * as a record of the rule it was submitted under. Uncorrelated recovery requires them.
 		 */
 		submitObjects?: readonly ToapisSubmitObject[];
 		/** The container rests on a paid check, so a completed `format` other than MP4 is held. */
