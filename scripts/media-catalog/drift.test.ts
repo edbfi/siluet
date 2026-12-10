@@ -1754,67 +1754,75 @@ describe("frame source pages", () => {
 			for (const { sha256 } of [...sectionsOf(guideUrl), ...sectionsOf(apiUrl)])
 				expect(sha256).toMatch(/^[0-9a-f]{64}$/);
 		});
-		test("an added restriction anywhere in Wan 3.0's reference-image subsection is drift; a new trace ID or example prompt is not", () => {
+		test("an added restriction anywhere in Wan 3.0's reference-image subsection is drift; a new trace ID, example prompt or SDK version is not", () => {
 			const watched = sectionsOf(guideUrl).find(
 				({ from }) => from === "All-Modality Reference-to-Video",
 			);
 			if (!watched) throw new Error("the reference-mode section is not watched");
-			expect(watched.without).toEqual(["table", "pre"]);
 			const intro = [
 				"<h3>All-Modality Reference-to-Video</h3>",
 				"<p>You can input up to 20 reference assets.</p>",
 				"<p><b>Parameter settings</b>: <code>ratio</code> is recommended to be set to <code>adaptive</code> (adaptive to the reference assets), and <code>duration</code> to 2~30 s or -1.</p>",
 				"<h5>1. Reference image/video/audio</h5>",
 			];
-			// The examples table, then the SDK tabs: a note and a code sample each, whose prompts are
-			// not settings.
-			const examples = (prompt: string) => [
+			const sdkNote = (sdk: string, version: string) =>
+				`<div class="note note-important"><p><strong>Important</strong>Update the DashScope ${sdk} SDK to <strong>${version}</strong> or later before running the following code. For update instructions, see <a href="#">Install the SDK</a>.</p></div>`;
+			// The examples table, then the SDK tabs: a minimum-version note and a code sample each,
+			// whose prompts and versions are not settings.
+			const examples = (prompt: string, { python = "2.0.1", java = "2.22.31" } = {}) => [
 				"<table><tr><th>Capability</th><th>Input prompt</th><th>Input reference assets</th><th>Output video</th></tr>",
 				`<tr><td>Reference image</td><td>${prompt}</td></tr></table>`,
-				"<section><h4>Python SDK</h4><p><strong>Important</strong>Update the SDK.</p>",
+				`<section><h4>Python SDK</h4>${sdkNote("Python", python)}`,
 				`<pre data-tag="codeblock"><code>prompt='${prompt}', ratio="adaptive"</code></pre></section>`,
+				`<section><h4>Java SDK</h4>${sdkNote("Java", java)}`,
+				`<pre data-tag="codeblock"><code>.prompt("${prompt}")</code></pre></section>`,
 			];
 			const subsection = examples("视频1抱着图3");
 			const page = (trace: string, lines = [...intro, ...subsection]) =>
 				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5><table><tr><td>Prompt</td></tr></table></body></html>`;
-			// The section as plain text without its table and code: markup as spaces, whitespace runs
-			// as one space, trimmed.
+			// The section as plain text without its examples table, code and SDK notes: markup as
+			// spaces, whitespace runs as one space, trimmed.
 			const text =
-				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Python SDK Important Update the SDK.";
+				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Python SDK Java SDK";
 			const quoted = {
 				quotes: [],
 				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
 			};
-			expect(quoteProblems(page("2b6db2b217967466378134495e"), quoted)).toEqual([]);
+			const trace = "2b6db2b217967466378134495e";
+			expect(quoteProblems(page(trace), quoted)).toEqual([]);
 			expect(quoteProblems(page("2b6db29617967466533458701e"), quoted)).toEqual([]);
 			// The re-read of 2026-12-10 translated the example prompt into English, in the table and
-			// in the code: not drift.
+			// in the code: not drift. Nor is a raised minimum SDK version.
 			const translated = [...intro, ...examples("Video 1 holds Image 3")];
-			expect(quoteProblems(page("2b6db2b217967466378134495e", translated), quoted)).toEqual([]);
+			expect(quoteProblems(page(trace, translated), quoted)).toEqual([]);
+			const bumped = [...intro, ...examples("视频1抱着图3", { python: "2.1", java: "2.23.0" })];
+			expect(quoteProblems(page(trace, bumped), quoted)).toEqual([]);
+			const changed = ["section changed: All-Modality Reference-to-Video"];
 			const restriction =
 				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>";
-			// An adaptive-only restriction written under the reference-image heading, before or after
-			// the examples, still falls inside the watched text.
+			// A restriction written under the reference-image heading, before or after the examples,
+			// as a sentence, as a table of its own or as an Important note in an SDK tab, still falls
+			// inside the watched text.
+			const restrictionTable =
+				"<table><tr><th>Parameter</th><th>Restriction</th></tr><tr><td>ratio</td><td>Image references support only adaptive</td></tr></table>";
+			const restrictionNote =
+				'<div class="note note-important"><p><strong>Important</strong>Image references support only the adaptive ratio.</p></div>';
 			for (const restricted of [
 				[...intro, restriction, ...subsection],
 				[...intro, ...subsection, restriction],
+				[...intro, restrictionTable, ...subsection],
+				[...intro, ...subsection, restrictionTable],
+				[...intro, ...subsection.slice(0, 3), restrictionNote, ...subsection.slice(3)],
 			])
-				expect(quoteProblems(page("2b6db2b217967466378134495e", restricted), quoted)).toEqual([
-					"section changed: All-Modality Reference-to-Video",
-				]);
-			expect(
-				quoteProblems(
-					page("2b6db2b217967466378134495e", [...intro, ...subsection].slice(1)),
-					quoted,
-				),
-			).toEqual(["section not found: All-Modality Reference-to-Video"]);
-			// Against the committed page, the same restriction is a finding on the live digest's page.
-			expect(
-				findings(
-					guideUrl,
-					page("2b6db2b217967466378134495e", [...intro, ...subsection, restriction]),
-				),
-			).toContain("section changed: All-Modality Reference-to-Video");
+				expect(quoteProblems(page(trace, restricted), quoted)).toEqual(changed);
+			expect(quoteProblems(page(trace, [...intro, ...subsection].slice(1)), quoted)).toEqual([
+				"section not found: All-Modality Reference-to-Video",
+			]);
+			// Against the committed page, the same restrictions are findings on the live digest's page.
+			for (const added of [restriction, restrictionTable])
+				expect(findings(guideUrl, page(trace, [...intro, ...subsection, added]))).toContain(
+					changed[0],
+				);
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
 			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";
