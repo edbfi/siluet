@@ -172,6 +172,13 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 		const file = page.getByLabel("Reference image 1", { exact: true });
 		const staged = Promise.withResolvers<void>();
 		const release = Promise.withResolvers<void>();
+		const resumeStarted = Promise.withResolvers<void>();
+		const resumeAllowed = Promise.withResolvers<void>();
+		await page.route("**/owner/resume", async (route) => {
+			resumeStarted.resolve();
+			await resumeAllowed.promise;
+			await route.continue();
+		});
 		const sent: { url: string; size: number }[] = [];
 		await page.route("**/image/files/*", async (route) => {
 			const request = route.request();
@@ -195,12 +202,17 @@ test("busy waits and a bearer refusal resends the file in the same staging draft
 		try {
 			await file.setInputFiles(source);
 			await expect(file).toHaveAccessibleDescription(/Waiting for Siluet/);
+			await resumeStarted.promise;
+			await expect(file).toHaveAccessibleDescription(/Waiting · file 1 of 1/);
+			await expect(page.getByRole("progressbar")).toHaveCount(0);
+			resumeAllowed.resolve();
 			await staged.promise;
 			await expect(file).toHaveAccessibleDescription(/Sending again/);
 			await second.setInputFiles(await markedFile("jpeg"));
 			await expect(second).toHaveAccessibleDescription(/Waiting · file 2 of 2/);
 			expect(sent).toEqual(Array(3).fill({ url: sent[0].url, size: source.buffer.length }));
 		} finally {
+			resumeAllowed.resolve();
 			release.resolve();
 		}
 		await expect(file).toHaveAccessibleDescription(/Cleaned copy ready\./);

@@ -355,8 +355,7 @@ export class LocalCopy {
 				},
 				onEnd: () => {
 					clearTimeout(reveal);
-					if (this.#preparing === abort && this.#preparation.phase === "sending")
-						this.#preparation = { ...this.#preparation, bytes: null };
+					if (this.#preparing === abort) this.#preparation = { phase: "waiting" };
 				},
 				onSent: () => {
 					clearTimeout(reveal);
@@ -537,7 +536,14 @@ export class LocalCopies {
 
 	/** The slot's status with its ordinal among attached files (URL slots do not count). */
 	statusAt(position: number) {
-		const index = this.files.findIndex((slot) => slot.position === position);
+		return this.#status(this.files.findIndex((slot) => slot.position === position));
+	}
+
+	statusForSlot(key: number) {
+		return this.#status(this.files.findIndex((slot) => slot.key === key));
+	}
+
+	#status(index: number) {
 		return this.files[index]?.copy.status(index + 1, this.files.length) ?? "";
 	}
 
