@@ -9,6 +9,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import { createOwnerDirectory } from "../../../../../tests/fixtures/owner-directory";
+import { type ImageCount, imageCounts } from "../../../shared/media-catalog/image-counts";
 import { imageJobStore } from "../../db/image-job-store";
 import { recordSnapshot } from "../../db/inventory-store";
 import { providerStore } from "../../db/provider-store";
@@ -367,6 +368,22 @@ describe.each(sequentialSetRows.map((each) => [each.label, each] as const))(
 describe("doubao-seedream-4-0, the D2 representative", () => {
 	beforeEach(() => {
 		row = sequentialSetRows[0];
+	});
+
+	test("replay of a claimed set survives the removal of its Images admission", async () => {
+		const { id, token } = await queue();
+		const admissions = imageCounts as ImageCount[];
+		const at = admissions.findIndex(
+			({ key }) => key.model === row.key.model && key.operation === row.key.operation,
+		);
+		const [removed] = admissions.splice(at, 1);
+		try {
+			// Replay reads the signed claim, never the current admission, and sends nothing.
+			expect(await claim(token)).toEqual({ jobId: id });
+		} finally {
+			admissions.splice(at, 0, removed);
+		}
+		sentOnce();
 	});
 
 	test.each([

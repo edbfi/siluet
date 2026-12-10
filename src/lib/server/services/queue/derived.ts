@@ -10,7 +10,6 @@ import {
 	validateDerivedDraft,
 } from "../../../shared/image-studio/derived";
 import { maxReferenceSlots, parseReferenceUrl } from "../../../shared/image-studio/references";
-import { imageCountFor } from "../../../shared/media-catalog/image-counts";
 import { queueRowFor } from "../../../shared/media-catalog/image-queue";
 import type {
 	ContractedImageRow,
@@ -160,9 +159,9 @@ export function derivedShape(
 		resolveOperationKey(key) !== undefined
 	)
 		return null;
-	// The Kling series and ToAPIs' Seedream sequential sets (T3), each by its Images admission.
+	// The Kling series and ToAPIs' Seedream sequential sets (T3). A new claim needs the current row
+	// and schemas; replay reads only the signed claim, so no admission is looked up here.
 	const orderedSet = key.operation === klingSetKey.operation;
-	if (orderedSet && !imageCountFor(key)) return null;
 	// A series may carry references like an edit (S9); one claimed before S9 carries none.
 	const edit =
 		key.operation !== "text-to-image" &&
