@@ -2,7 +2,7 @@
 
 For the implementer of Settings. Settings is split into five categories, each a separate route under one shared layout. Sources: the owner's [decisions of 2026-12-09](decisions.md#owner-decisions-2026-12-09) (grouped by topic, prompt opt-out under Privacy) and [2026-12-10](decisions.md#owner-decisions-2026-12-10) (a tab row; providers tabbed per provider with General and a second tab for other options; a design pass, then a council whose result is final), [D10](decisions.md#d10--cleaning-is-a-standing-opt-out), [Diagnostics](decisions.md#diagnostics) and [Browser credential](decisions.md#browser-credential). The council of 2026-12-10 (Opus, Sol, Neon) reviewed the design pass; its required changes and decisions are folded in below.
 
-The Save prompts row and prompt storage belong to M2 and are not part of this module.
+The Save prompts row and prompt storage belong to M2 and are not part of this module; [stored prompts](SPEC-stored-prompts.md#save-prompts-in-privacy) specifies them.
 
 ## Categories
 

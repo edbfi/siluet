@@ -212,7 +212,7 @@ Then confirm the delta against the regenerated count.
 
 ## Boundaries
 
-- **Always:** keep set member files and the manifest private. Keep result URLs, keys and prompts out of the manifest, Jobs, logs and browser storage.
+- **Always:** keep set member files and the manifest private. Keep result URLs, keys and prompts out of the manifest, Jobs, logs and browser storage; Jobs shows a prompt only from the [prompt store](SPEC-stored-prompts.md) ([owner decisions](decisions.md#owner-decisions-2026-12-09)).
 - **Ask first:** the `v3` schema bump, which invalidates development installations, and any paid check, which needs a heads-up under [docs first](decisions.md#docs-first).
 - **Never:** quote N from a rate that does not read `n`, retry generation to recover a set, or save more images than were requested.
 
