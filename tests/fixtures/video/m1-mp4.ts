@@ -6,6 +6,11 @@ import { box, payload, replaceBox, rewrite, setField, topLevelBox } from "./mp4-
 // ffmpeg -f lavfi -i testsrc2=size=854x480:rate=24 -t 4 -an -c:v libx264 -threads 2
 //   -pix_fmt yuv420p -crf 35 -movflags +faststart tests/fixtures/video/m1-video-only.mp4
 export const m1ClipPath = join(import.meta.dir, "m1-video-only.mp4");
+// Same FFmpeg 9.1 command with
+// -x264-params slices=3:nal-hrd=vbr:vbv-maxrate=1000:vbv-bufsize=1000:pic-struct=1.
+// Swap the first two length-prefixed NALs in the first sample in place so the
+// buffering period comes before x264's user data, as required by H.264 §7.4.1.2.3.
+export const m1MultislicePath = join(import.meta.dir, "m1-multislice.mp4");
 export const m1Clip = () => readFileSync(m1ClipPath);
 export const trak = "moov/trak";
 export const mdia = `${trak}/mdia`;
@@ -21,8 +26,7 @@ export function words(...values: number[]) {
 export const nal = (unit: Buffer) => Buffer.concat([words(unit.length), unit]);
 
 /** The committed clip has one chunk and an explicit size per sample. */
-export function fixtureSamples(): Buffer[] {
-	const bytes = m1Clip();
+export function fixtureSamples(bytes = m1Clip()): Buffer[] {
 	const media = payload(bytes, "mdat");
 	const sizes = payload(bytes, `${stbl}/stsz`);
 	let at = 0;
@@ -35,6 +39,7 @@ export function fixtureSamples(): Buffer[] {
 
 /** Lay out synthetic sample tables without allocating the media payload. */
 export function fixtureLayout({
+	source = m1Clip(),
 	sizes,
 	chunkCounts,
 	fixed = false,
@@ -43,6 +48,7 @@ export function fixtureLayout({
 	fullTables = false,
 	movieBytes,
 }: {
+	source?: Buffer;
 	sizes: number[];
 	chunkCounts: number[];
 	fixed?: boolean;
@@ -51,7 +57,6 @@ export function fixtureLayout({
 	fullTables?: boolean;
 	movieBytes?: number;
 }) {
-	let source = m1Clip();
 	const count = sizes.length;
 	const offsets = Buffer.alloc(8 + chunkCounts.length * (wide ? 8 : 4));
 	offsets.writeUInt32BE(chunkCounts.length, 4);
@@ -114,7 +119,7 @@ export function fixtureLayout({
 
 export function clipWithSamples(
 	samples: Buffer[],
-	options: { wide?: boolean; fixed?: boolean } = {},
+	options: { source?: Buffer; wide?: boolean; fixed?: boolean } = {},
 ) {
 	const chunkCounts = [2, samples.length - 2];
 	const mark = Buffer.from("M1-unreferenced-media");

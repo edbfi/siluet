@@ -3,6 +3,7 @@ import { payload } from "../../../../../tests/fixtures/video/mp4-boxes";
 import { recordedMovie } from "../../../../../tests/fixtures/video/real-clips";
 import { checkAacConfig } from "./aac";
 import { checkAvcConfig, readSps } from "./avc";
+import { readSlice } from "./avc-slice";
 import { UnsupportedVideoError } from "./errors";
 
 // Copied from tests/fixtures/video/h264-aac.mp4: High profile 96×64 and AAC-LC 48 kHz mono.
@@ -16,6 +17,8 @@ const fixtureEsds = Buffer.from(
 );
 
 type Sps = {
+	id?: number;
+	level?: number;
 	profile?: number;
 	chroma?: number;
 	depth?: number;
@@ -52,12 +55,23 @@ function bitWriter() {
 	};
 }
 /** A minimal SPS NAL unit, with emulation prevention applied. */
-function sps({ profile = 100, chroma = 1, depth = 8, scaling, width, height, crop, vui }: Sps) {
+function sps({
+	id = 0,
+	level = 40,
+	profile = 100,
+	chroma = 1,
+	depth = 8,
+	scaling,
+	width,
+	height,
+	crop,
+	vui,
+}: Sps) {
 	const w = bitWriter();
 	w.put(profile, 8);
 	w.put(0, 8);
-	w.put(40, 8);
-	w.ue(0);
+	w.put(level, 8);
+	w.ue(id);
 	if (profile >= 100) {
 		w.ue(chroma);
 		if (chroma === 3) w.put(0, 1);
@@ -147,6 +161,38 @@ function asc(type: number, index: number, channels: number, explicit = 0, shortF
 	return w.bytes().slice(0, index === 15 ? 5 : 2);
 }
 const refuses = (work: () => unknown) => expect(work).toThrow(UnsupportedVideoError);
+
+test("the avcC aggregate level covers every SPS, with Level 1b ordered by capability", () => {
+	const size = { width: 96, height: 64 };
+	const config = avcC([sps({ ...size, level: 30 }), sps({ ...size, id: 1, level: 41 })]);
+	expect(() => checkAvcConfig(config, 96, 64, true)).toThrow(
+		"avcC level is lower than an SPS level",
+	);
+	expect(() => checkAvcConfig(config, 96, 64)).not.toThrow(); // Gallery Save profile
+	config[3] = 41;
+	expect(() => checkAvcConfig(config, 96, 64, true)).not.toThrow();
+	const level1b = avcC([sps({ ...size, level: 9 })]);
+	level1b[3] = 10;
+	expect(() => checkAvcConfig(level1b, 96, 64, true)).toThrow(
+		"avcC level is lower than an SPS level",
+	);
+	level1b[3] = 11;
+	expect(() => checkAvcConfig(level1b, 96, 64, true)).not.toThrow();
+});
+
+test("accepts a short CABAC slice whose initial decoder read includes the stop bit", () => {
+	// FFmpeg 9.1: -f lavfi -i color=black:size=854x480:rate=24 -t 4 -an
+	// -c:v libx264 -threads 2 -pix_fmt yuv420p -crf 35 -x264-params slice-max-mbs=4:level=6.2
+	// The configuration and sample four's first slice are copied from the decoded clip.
+	const config = Buffer.from(
+		"0164003effe1001b6764003eacd940d83de6f011000003000100000300300f0804196001000668ebe094b22cfdf8f800",
+		"hex",
+	);
+	const slice = Buffer.from("019e617442bf9d80", "hex");
+	expect(readSlice(slice, checkAvcConfig(config, 854, 480, true))).toMatchObject({
+		firstMacroblock: 0,
+	});
+});
 
 test("the fixture declares 8-bit 4:2:0 High profile video and AAC-LC 48 kHz mono", () => {
 	expect(() => checkAvcConfig(fixtureAvcC, 96, 64)).not.toThrow();

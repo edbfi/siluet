@@ -8,6 +8,7 @@ import {
 	fixtureSamples,
 	m1Clip,
 	m1ClipPath,
+	m1MultislicePath,
 	mdia,
 	nal,
 	stbl,
@@ -105,6 +106,103 @@ test("remuxes the decodable four-second 854×480 clip and keeps Save compatible"
 	expect(payload(await readFile(cleanedPath), "mdat")).toEqual(Buffer.concat(samples));
 });
 
+function sampleNals(sample: Buffer) {
+	const units: Buffer[] = [];
+	for (let at = 0; at < sample.length; ) {
+		const end = at + 4 + sample.readUInt32BE(at);
+		units.push(sample.subarray(at, end));
+		at = end;
+	}
+	return units;
+}
+
+const isUserSei = (unit: Buffer) => nalType(unit) === 6 && unit[5] === 5;
+
+test("keeps all three coded slices and timing SEI in each sample of a decodable multislice clip", async () => {
+	const bytes = await readFile(m1MultislicePath);
+	const retained = fixtureSamples(bytes).flatMap((sample) => {
+		const units = sampleNals(sample);
+		const types = units.map(nalType);
+		expect(types.slice(-3)).toEqual(Array<number>(3).fill(types[types.length - 1]));
+		expect([1, 5]).toContain(types[types.length - 1]);
+		expect(types.slice(0, -3).every((type) => type === 6)).toBe(true);
+		return units.filter((unit) => !isUserSei(unit));
+	});
+	await Bun.write(source, bytes);
+	expect(await prepareMp4(source)).toMatchObject({ bytes: bytes.length });
+	expect(await readFile(source)).toEqual(bytes);
+	await prepareMp4(source, { cleanedPath });
+	expect(await verifyVideoFile(cleanedPath, 15)).toMatchObject({ duration: 4 });
+	expect(payload(await readFile(cleanedPath), "mdat")).toEqual(Buffer.concat(retained));
+});
+
+test("refuses a slice truncated after its frame number or after CABAC alignment", async () => {
+	// In this FFmpeg-generated IDR, frame_num ends in byte three, and CABAC
+	// alignment ends in byte five. A stop bit alone cannot supply slice data.
+	const truncated = (size: number, trailing: Buffer) =>
+		firstSample((sample) => {
+			const [, coded] = sampleNals(sample);
+			return nal(Buffer.concat([coded.subarray(4, 4 + size), trailing]));
+		});
+	await refuse(truncated(3, Buffer.alloc(0)), "slice header ends early");
+	await refuse(truncated(5, Buffer.of(0x80)), "coded slice lacks slice data");
+});
+
+test("refuses two ordinary coded pictures in one sample", () =>
+	refuse(
+		firstSample((sample) => Buffer.concat([sample, fixtureSamples()[1]])),
+		"sample contains more than one coded picture",
+	));
+
+test("distinguishes slice picture order when frame number and reference status agree", async () => {
+	const bytes = await readFile(m1MultislicePath);
+	const samples = fixtureSamples(bytes);
+	// FFmpeg trace_headers reports frame_num 9 and nal_ref_idc 0 for both
+	// pictures, with pic_order_cnt_lsb 10 and 14. The slice addresses still increase.
+	const [timing, firstSlice] = sampleNals(samples[39]);
+	const [, , secondSlice, thirdSlice] = sampleNals(samples[40]);
+	samples[39] = Buffer.concat([timing, firstSlice, secondSlice, thirdSlice]);
+	await refuse(
+		clipWithSamples(samples, { source: bytes }),
+		"sample contains more than one coded picture",
+	);
+});
+
+test("refuses SEI, including removable user data, after the picture", async () => {
+	for (const sei of [userSei(), Buffer.of(6, 1, 0, 0x80)])
+		await refuse(
+			firstSample((sample) => Buffer.concat([sample, nal(sei)])),
+			"SEI after coded slices",
+		);
+});
+
+test("refuses a buffering period after another SEI payload", async () => {
+	const earlyTiming = Buffer.of(6, 1, 0, 0x80);
+	const lateBuffering = Buffer.of(6, 0, 1, 0xc0, 0x80);
+	const sameNal = nal(Buffer.concat([earlyTiming.subarray(0, -1), lateBuffering.subarray(1)]));
+	const nextNal = Buffer.concat([nal(userSei()), nal(lateBuffering)]);
+	for (const sei of [sameNal, nextNal])
+		await refuse(
+			firstSample((sample) => Buffer.concat([sei, sample])),
+			"SEI buffering period order",
+		);
+});
+
+test("checks the advertised avcC level against the SPS level", async () => {
+	const withLevel = (level: number) =>
+		rewrite(m1Clip(), avcC, (config) => {
+			const bytes = Buffer.from(config);
+			bytes[3] = level;
+			return bytes;
+		});
+	await refuse(withLevel(10), "avcC level is lower than an SPS level");
+	await refuse(withLevel(255), "avcC level indication");
+	const bytes = withLevel(31);
+	await Bun.write(source, bytes);
+	await prepareMp4(source, { cleanedPath });
+	expect(payload(await readFile(cleanedPath), avcC)).toEqual(payload(bytes, avcC));
+});
+
 test("cleaning off keeps the admitted bytes, including metadata and credentials", async () => {
 	const bytes = afterFileType(m1Clip(), c2paBox(256));
 	await Bun.write(source, bytes);
@@ -130,6 +228,16 @@ test("admits a self-contained unprotected metadata item and drops it only when c
 	await prepareMp4(source, { cleanedPath });
 	expect((await readFile(cleanedPath)).includes("text/plain")).toBe(false);
 	expect(await readFile(source)).toEqual(bytes);
+});
+
+test("refuses empty metadata references and requires the self-contained URL layout", async () => {
+	const withReferences = (dref: Buffer) =>
+		appendChild(m1Clip(), trak, box("meta", words(0), box("dinf", dref)));
+	await refuse(withReferences(box("dref", words(0, 0))), "metadata data reference count");
+	await refuse(
+		withReferences(box("dref", words(0, 1), box("urn ", words(1)))),
+		"external metadata data reference",
+	);
 });
 
 test("never overwrites a destination", async () => {
@@ -232,7 +340,7 @@ for (const wide of [false, true]) {
 			filler[0] = 12;
 			filler[filler.length - 1] = 0x80;
 			expected[i] = Buffer.concat([sample, nal(filler)]);
-			return i ? expected[i] : Buffer.concat([sample, nal(userSei()), nal(filler)]);
+			return i ? expected[i] : Buffer.concat([nal(userSei()), expected[i]]);
 		});
 		const bytes = clipWithSamples(uniform, { wide, fixed: true });
 		expect(payload(bytes, `${stbl}/stsz`).readUInt32BE(4)).toBe(size);
@@ -553,7 +661,11 @@ for (const [name, bytes, detail] of [
 ] as const) {
 	test(`refuses ${name}`, () =>
 		refuse(
-			firstSample((sample) => Buffer.concat([nal(bytes), sample])),
+			firstSample((sample) =>
+				(bytes[0] & 31) === 10 || (bytes[0] & 31) === 12
+					? Buffer.concat([sample, nal(bytes)])
+					: Buffer.concat([nal(bytes), sample]),
+			),
 			detail,
 		));
 }
@@ -623,32 +735,17 @@ test("accepts retained SEI, matching in-band sets and emulation prevention", asy
 });
 
 test("validates SEI delay lengths and picture structure against the active SPS", async () => {
-	// High profile 854×480 x264 SPS with NAL HRD and pic_struct_present_flag.
-	const sps = Buffer.from(
-		"6764001eac6d01b07bcde02200000300020000030060c08001e848003d09494401f162ea",
-		"hex",
-	);
-	const buffering = nal(Buffer.from("06000593c670465380", "hex"));
-	const timing = nal(Buffer.from("06010300000480", "hex"));
+	const bytes = await readFile(m1MultislicePath);
+	const samples = fixtureSamples(bytes);
+	const [buffering, userData, timing, ...slices] = sampleNals(samples[0]);
+	expect([buffering[5], userData[5], timing[5]]).toEqual([0, 5, 1]);
 	const withTiming = (timingNal: Buffer) =>
-		rewrite(
-			firstSample((sample) => Buffer.concat([buffering, timingNal, sample])),
-			avcC,
-			(config) =>
-				Buffer.concat([
-					config.subarray(0, 6),
-					u16(sps.length),
-					sps,
-					config.subarray(8 + config.readUInt16BE(6)),
-				]),
+		clipWithSamples(
+			[Buffer.concat([buffering, userData, timingNal, ...slices]), ...samples.slice(1)],
+			{ source: bytes },
 		);
 	await refuse(withTiming(nal(Buffer.from("060102000080", "hex"))), "SEI payload ends early");
-	await refuse(withTiming(nal(Buffer.from("0601030000a480", "hex"))), "SEI picture structure");
-	await Bun.write(source, withTiming(timing));
-	await prepareMp4(source, { cleanedPath });
-	expect(
-		payload(await readFile(cleanedPath), "mdat").subarray(0, buffering.length + timing.length),
-	).toEqual(Buffer.concat([buffering, timing]));
+	await refuse(withTiming(nal(Buffer.from("06010400004a4080", "hex"))), "SEI picture structure");
 });
 
 test("the cleaned profile separately refuses loose bytes in its single mdat", async () => {

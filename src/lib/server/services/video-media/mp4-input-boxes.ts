@@ -130,17 +130,15 @@ const forbiddenMetadataBoxes = new Set([
 	"saio",
 ]);
 
-// ISO/IEC 14496-12 §8.7.2. Metadata can have its own data references.
+// ISO/IEC 14496-12:2026 §8.7.2. Self-contained data references use the URL form.
 function checkMetadataReferences(walk: ReturnType<typeof boxWalker>, box: Box) {
 	fullBox(box);
 	const count = fields(box).u32(4);
 	const entries = walk.entries(box, 8);
-	check(count === entries.length, "metadata data reference count");
+	check(count > 0 && count === entries.length, "metadata data reference count");
 	for (const entry of entries)
 		check(
-			(entry.type === "url " || entry.type === "urn ") &&
-				entry.data.length === 4 &&
-				fields(entry).u32(0) === 1,
+			entry.type === "url " && entry.data.length === 4 && fields(entry).u32(0) === 1,
 			"external metadata data reference",
 		);
 	return count;

@@ -31,7 +31,7 @@ export function checkEbsp(nal: Buffer, vcl = false) {
 }
 
 /** Remove emulation-prevention bytes (0x000003) from a NAL unit payload. */
-function rbsp(payload: Buffer) {
+export function rbsp(payload: Buffer) {
 	const out = new Uint8Array(payload.length);
 	let length = 0;
 	let zeros = 0;
@@ -131,7 +131,7 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	const profile = read.bits(8);
 	const constraints = read.bits(8);
 	if (fixedReasons) check(!(constraints & 3), "SPS reserved bits");
-	read.bits(8); // level_idc
+	const level = read.bits(8);
 	check(
 		profiles.has(profile),
 		fixedReasons ? "unsupported H.264 profile" : `H.264 profile ${profile}`,
@@ -150,21 +150,26 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	check(frameNumberBits <= 16, "frame number size");
 	const order = read.ue();
 	check(order <= 2, "picture order count type");
-	if (order === 0) check(read.ue() <= 12, "picture order count size");
+	const orderBits = order === 0 ? read.ue() + 4 : 0;
+	check(orderBits <= 16, "picture order count size");
+	let deltaOrderAlwaysZero = false;
 	if (order === 1) {
-		read.bit();
+		deltaOrderAlwaysZero = Boolean(read.bit());
 		read.se();
 		read.se();
 		const cycle = read.ue();
 		check(cycle <= 255, "picture order count cycle");
 		for (let i = 0; i < cycle; i++) read.se();
 	}
-	read.ue(); // max_num_ref_frames
+	const maxReferences = read.ue();
+	if (fixedReasons) check(maxReferences <= 16, "SPS reference frame count");
 	read.bit(); // gaps_in_frame_num_value_allowed_flag
 	const widthMbs = read.ue() + 1;
 	const heightUnits = read.ue() + 1;
-	const frames = read.bit();
-	if (!frames) read.bit(); // mb_adaptive_frame_field_flag
+	const frames = read.bit(); // frame_mbs_only_flag
+	const mbaff = !frames && Boolean(read.bit());
+	if (fixedReasons)
+		check(widthMbs * heightUnits * (2 - frames) <= 139_264, "SPS coded picture size");
 	read.bit(); // direct_8x8_inference_flag
 	let [left, right, top, bottom] = [0, 0, 0, 0];
 	if (read.bit()) [left, right, top, bottom] = [read.ue(), read.ue(), read.ue(), read.ue()];
@@ -174,7 +179,24 @@ export function readSps(nal: Buffer, fixedReasons = false) {
 	check(width > 0 && height > 0, "cropped picture size");
 	const vui = read.bit() ? readVui(read, fixedReasons) : undefined;
 	if (fixedReasons) trailingBits(read, "SPS trailing bits");
-	return { id, profile, constraints, width, height, widthMbs, heightUnits, frameNumberBits, vui };
+	return {
+		id,
+		profile,
+		constraints,
+		level,
+		width,
+		height,
+		widthMbs,
+		heightUnits,
+		frames,
+		mbaff,
+		frameNumberBits,
+		order,
+		orderBits,
+		deltaOrderAlwaysZero,
+		maxReferences,
+		vui,
+	};
 }
 
 export type SequenceParameters = ReturnType<typeof readSps>;
@@ -208,10 +230,12 @@ function checkSliceGroups(read: Reader, groups: number, sequence: SequenceParame
 			break;
 		case 3:
 		case 4:
-		case 5:
+		case 5: {
 			read.bit(); // slice_group_change_direction_flag
-			check(groups === 2 && read.ue() < mapUnits, "PPS changing slice groups");
-			return true;
+			const rate = read.ue() + 1;
+			check(groups === 2 && rate <= mapUnits, "PPS changing slice groups");
+			return rate;
+		}
 		case 6: {
 			const entries = read.ue() + 1;
 			const bits = Math.ceil(Math.log2(groups));
@@ -222,7 +246,7 @@ function checkSliceGroups(read: Reader, groups: number, sequence: SequenceParame
 		default:
 			check(false, "PPS slice group map type");
 	}
-	return false;
+	return 0;
 }
 
 /** H.264 §7.3.2.2, for the supported 8-bit 4:2:0 profiles. */
@@ -236,22 +260,32 @@ function readPps(nal: Buffer, sequences: ReadonlyMap<number, SequenceParameters>
 	check(sequence, "PPS sequence parameter set");
 	const cabac = read.bit();
 	check(!cabac || sequence.profile !== 66, "Baseline PPS entropy coding");
-	read.bit(); // bottom_field_pic_order_in_frame_present_flag
+	const bottomFieldOrderPresent = Boolean(read.bit());
 	const groups = read.ue() + 1;
-	const changingSliceGroups = groups > 1 && checkSliceGroups(read, groups, sequence);
-	check(read.ue() <= 31 && read.ue() <= 31, "PPS reference index count");
+	const sliceGroupChangeRate = groups > 1 ? checkSliceGroups(read, groups, sequence) : 0;
+	const refsL0 = read.ue() + 1;
+	const refsL1 = read.ue() + 1;
+	check(refsL0 <= 32 && refsL1 <= 32, "PPS reference index count");
 	const weighted = read.bit();
 	const bipred = read.bits(2);
 	check(
 		bipred <= 2 && (sequence.profile !== 66 || (!weighted && !bipred)),
 		"PPS weighted prediction",
 	);
-	for (let i = 0; i < 3; i++) {
-		const offset = read.se();
-		check(i === 2 ? Math.abs(offset) <= 12 : offset >= -26 && offset <= 25, "PPS quantizer offset");
-	}
-	read.bits(2); // deblocking_filter_control_present_flag, constrained_intra_pred_flag
-	check(!read.bit() || sequence.profile === 66, "PPS redundant picture count");
+	const initialQp = 26 + read.se();
+	const initialQs = 26 + read.se();
+	check(
+		initialQp >= 0 &&
+			initialQp <= 51 &&
+			initialQs >= 0 &&
+			initialQs <= 51 &&
+			Math.abs(read.se()) <= 12,
+		"PPS quantizer offset",
+	);
+	const deblockingPresent = Boolean(read.bit());
+	read.bit(); // constrained_intra_pred_flag
+	const redundantCountPresent = Boolean(read.bit());
+	check(!redundantCountPresent || sequence.profile === 66, "PPS redundant picture count");
 	const last = bytes[bytes.length - 1];
 	check(last !== 0, "PPS trailing bits");
 	const stopAndPadding = 32 - Math.clz32(last & -last);
@@ -263,11 +297,33 @@ function readPps(nal: Buffer, sequences: ReadonlyMap<number, SequenceParameters>
 	}
 	check(read.remaining() === stopAndPadding, "PPS trailing bits");
 	trailingBits(read, "PPS trailing bits");
-	return { sequence, id, changingSliceGroups };
+	return {
+		sequence,
+		id,
+		cabac,
+		bottomFieldOrderPresent,
+		sliceGroupChangeRate,
+		refsL0,
+		refsL1,
+		weighted,
+		bipred,
+		initialQp,
+		deblockingPresent,
+		redundantCountPresent,
+	};
 }
 
 export type PictureParameters = ReturnType<typeof readPps>;
-export const slicePrefixBytes = 25; // NAL header and up to 24 EBSP bytes.
+
+// ITU-T H.264 Annex A, Table A-1. Level 1b ranks between 1.0 and 1.1 and
+// has different signalling for Baseline/Main and High.
+const levels = new Set([
+	10, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62,
+]);
+function levelRank(profile: number, constraints: number, level: number, reason: string) {
+	check(profiles.has(profile) && (levels.has(level) || (profile === 100 && level === 9)), reason);
+	return level === 9 || (profile !== 100 && level === 11 && constraints & 0x10) ? 10.5 : level;
+}
 
 /** Check every SPS in an avcC record and require at least one SPS and one PPS. */
 export function checkAvcConfig(avcC: Buffer, width: number, height: number, strict = false) {
@@ -296,10 +352,19 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 	check(sps.length > 0 && pps.length > 0, "missing SPS or PPS");
 	const sequences = new Map<number, SequenceParameters>();
 	const pictures = new Map<number, PictureParameters>();
+	const advertisedLevel = strict
+		? levelRank(read.u8(1), read.u8(2), read.u8(3), "avcC level indication")
+		: 0;
 	for (const unit of sps) {
 		const facts = readSps(unit, strict);
 		check(facts.width === width && facts.height === height, "SPS size differs from the track");
 		if (strict) {
+			// ISO/IEC 14496-15:2024 §5.3.2.1: avcC advertises at least the highest SPS level.
+			check(
+				levelRank(facts.profile, facts.constraints, facts.level, "SPS level indication") <=
+					advertisedLevel,
+				"avcC level is lower than an SPS level",
+			);
 			check(!sequences.has(facts.id), "duplicate SPS ID");
 			sequences.set(facts.id, facts);
 		}
@@ -323,19 +388,4 @@ export function checkAvcConfig(avcC: Buffer, width: number, height: number, stri
 		);
 	}
 	return { lengthBytes, sps, pps, sequences, pictures };
-}
-
-/** Read the profile-independent prefix of a coded slice header (H.264 §7.3.3). */
-export function sliceParameters(nal: Buffer, idr: boolean, avc: ReturnType<typeof checkAvcConfig>) {
-	// Covers the macroblock address, slice type, PPS ID and frame number with escaping.
-	const read = bitReader(rbsp(nal.subarray(1, slicePrefixBytes)), "slice header");
-	const firstMacroblock = read.ue();
-	const type = read.ue();
-	check(type <= 9 && (!idr || type % 5 === 2 || type % 5 === 4), "slice type");
-	const picture = avc.pictures.get(read.ue());
-	check(picture, "slice parameter set ID");
-	const { widthMbs, heightUnits, frameNumberBits } = picture.sequence;
-	check(firstMacroblock < 2 * widthMbs * heightUnits, "first slice macroblock");
-	read.bits(frameNumberBits);
-	return picture;
 }

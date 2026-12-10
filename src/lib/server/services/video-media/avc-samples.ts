@@ -1,10 +1,5 @@
-import {
-	type checkAvcConfig,
-	checkEbsp,
-	type PictureParameters,
-	sliceParameters,
-	slicePrefixBytes,
-} from "./avc";
+import type { checkAvcConfig, PictureParameters } from "./avc";
+import { readSlice } from "./avc-slice";
 import { bitReader } from "./bits";
 import { check } from "./errors";
 
@@ -65,7 +60,7 @@ function checkSeiPayload(type: number, payload: Uint8Array, avc: Avc, active: Pi
 		case 6:
 			check(read.ue() < 2 ** frameNumberBits, "SEI recovery frame count");
 			read.bits(2); // exact_match_flag, broken_link_flag
-			check(read.bits(2) <= (active.changingSliceGroups ? 2 : 0), "SEI recovery slice group");
+			check(read.bits(2) <= (active.sliceGroupChangeRate ? 2 : 0), "SEI recovery slice group");
 			break;
 	}
 	// No payload extension is defined for these messages in this profile. Allow only
@@ -76,7 +71,7 @@ function checkSeiPayload(type: number, payload: Uint8Array, avc: Avc, active: Pi
 
 // ITU-T H.264 §7.3.1, §7.3.2 and Annex D. Read SEI payload lengths in RBSP
 // bytes without allocating a second copy of a potentially large NAL unit.
-function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters) {
+function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters, firstSei: boolean) {
 	let at = 0;
 	let zeros = 0;
 	function byte() {
@@ -107,6 +102,7 @@ function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters) {
 	while (at < bytes.length - 1) {
 		const type = extended();
 		check(type === 0 || type === 1 || type === 5 || type === 6, "unsupported SEI payload type");
+		check(type !== 0 || (firstSei && !user && !other), "SEI buffering period order");
 		const size = extended();
 		check(size >= (type === 5 ? 16 : type === 1 ? 0 : 1), "SEI payload is too short");
 		check(size <= bytes.length - at - 1, "SEI payload exceeds its NAL unit");
@@ -128,24 +124,9 @@ function removableSei(bytes: Buffer, avc: Avc, active: PictureParameters) {
 	return user;
 }
 
-function removeNal(nal: Buffer, avc: Avc, active: PictureParameters) {
-	const header = nal[0];
-	const type = header & 0x1f;
-	const referenced = (header & 0x60) !== 0;
-	check(header < 0x80, "forbidden NAL header bit");
+function checkNonVcl(nal: Buffer, type: number, avc: Avc) {
+	const referenced = (nal[0] & 0x60) !== 0;
 	switch (type) {
-		case 1:
-		case 5: {
-			check(nal.length > 1 && (type === 1 || referenced), "coded slice NAL header or size");
-			checkEbsp(nal, true);
-			check(nal[nal.length - 1] !== 0, "coded slice trailing byte");
-			const picture = sliceParameters(nal, type === 5, avc);
-			check(picture.sequence === active.sequence, "sample changes sequence parameter set");
-			break;
-		}
-		case 6:
-			check(!referenced, "SEI NAL header");
-			return removableSei(nal.subarray(1), avc, active);
 		case 7:
 		case 8:
 			check(
@@ -172,7 +153,6 @@ function removeNal(nal: Buffer, avc: Avc, active: PictureParameters) {
 		default:
 			check(false, "unsupported NAL type");
 	}
-	return false;
 }
 
 function nalEnd(sample: Buffer, at: number, lengthBytes: number) {
@@ -184,24 +164,96 @@ function nalEnd(sample: Buffer, at: number, lengthBytes: number) {
 	return end;
 }
 
-/** SEI can precede its picture, so read the first coded slice's parameter-set ID up front. */
-function sampleSequence(sample: Buffer, avc: Avc) {
+/** Resolve the first picture's parameter sets before validating its prefix SEI. */
+function firstSlice(sample: Buffer, avc: Avc) {
 	let at = 0;
 	while (at < sample.length) {
 		const end = nalEnd(sample, at, avc.lengthBytes);
 		const start = at + avc.lengthBytes;
-		const type = sample[start] & 0x1f;
-		if (type === 1 || type === 5) {
-			const nal = sample.subarray(start, end);
-			check(nal[0] < 0x80, "forbidden NAL header bit");
-			check(nal.length > 1 && (type === 1 || nal[0] & 0x60), "coded slice NAL header or size");
-			// Check the slice prefix's byte framing before interpreting it.
-			checkEbsp(nal.subarray(0, slicePrefixBytes), true);
-			return sliceParameters(nal, type === 5, avc);
-		}
+		const header = sample[start];
+		check(header < 0x80, "forbidden NAL header bit");
+		const type = header & 0x1f;
+		if (type === 1 || type === 5) return { at, slice: readSlice(sample.subarray(start, end), avc) };
 		at = end;
 	}
 	check(false, "sample lacks a coded picture");
+}
+
+type Slice = ReturnType<typeof readSlice>;
+
+// ITU-T H.264 §7.4.1.2.4. Only zero vs nonzero nal_ref_idc identifies a boundary.
+function samePicture(first: Slice, next: Slice) {
+	return (
+		first.picture === next.picture &&
+		first.frame === next.frame &&
+		first.field === next.field &&
+		first.bottom === next.bottom &&
+		first.referenced === next.referenced &&
+		first.order === next.order &&
+		first.deltaOrder === next.deltaOrder &&
+		first.idr === next.idr &&
+		first.idrId === next.idrId
+	);
+}
+
+function accessUnit(primary: Slice) {
+	check(primary.redundant === 0, "sample starts with a redundant coded picture");
+	let current = primary;
+	let lastMacroblock = -1;
+	let sliceTypes = 0;
+	let uniformSliceType = false;
+	// Annex A permits arbitrary slice order for Baseline without Main compatibility.
+	const { sequence } = primary.picture;
+	const arbitraryOrder = sequence.profile === 66 && !(sequence.constraints & 0x40);
+	const addresses = arbitraryOrder ? new Set<number>() : undefined;
+	return {
+		visit(slice: Slice) {
+			if (slice.redundant === current.redundant) {
+				check(samePicture(current, slice), "sample contains more than one coded picture");
+				check(
+					slice.groupCycle === current.groupCycle,
+					"slice group change cycle differs within picture",
+				);
+			} else {
+				check(
+					slice.redundant > current.redundant &&
+						slice.picture.sequence === sequence &&
+						slice.picture.bottomFieldOrderPresent === primary.picture.bottomFieldOrderPresent &&
+						slice.field === primary.field &&
+						slice.bottom === primary.bottom &&
+						slice.referenced === primary.referenced &&
+						(!primary.idr || !slice.idr || slice.idrId === primary.idrId),
+					"sample redundant picture order or identity",
+				);
+				if (current === primary && addresses)
+					check(addresses.has(0), "primary picture lacks its first macroblock");
+				current = slice;
+				lastMacroblock = -1;
+				sliceTypes = 0;
+				uniformSliceType = false;
+				addresses?.clear();
+			}
+			if (addresses) {
+				check(!addresses.has(slice.firstMacroblock), "duplicate slice macroblock address");
+				addresses.add(slice.firstMacroblock);
+			} else {
+				check(
+					slice !== primary || slice.firstMacroblock === 0,
+					"primary picture lacks its first macroblock",
+				);
+				check(slice.firstMacroblock > lastMacroblock, "slice macroblock order");
+				lastMacroblock = slice.firstMacroblock;
+			}
+			const typeBit = 1 << (slice.sliceType % 5);
+			sliceTypes |= typeBit;
+			uniformSliceType ||= slice.sliceType >= 5;
+			check(!uniformSliceType || sliceTypes === typeBit, "slice types differ within picture");
+		},
+		finish() {
+			if (current === primary && addresses)
+				check(addresses.has(0), "primary picture lacks its first macroblock");
+		},
+	};
 }
 
 /** Visit original byte ranges that survive cleaning, including their NAL length prefixes. */
@@ -210,20 +262,47 @@ export function scanAvcSample(
 	avc: Avc,
 	keep?: (start: number, end: number) => void,
 ) {
-	const active = sampleSequence(sample, avc);
+	const { at: firstVcl, slice: primary } = firstSlice(sample, avc);
+	const picture = accessUnit(primary);
+	let firstSei = true;
+	let endedSequence = false;
 	let at = 0;
 	let run = 0;
 	let removed = 0;
 	while (at < sample.length) {
 		const start = at + avc.lengthBytes;
 		const end = nalEnd(sample, at, avc.lengthBytes);
-		if (removeNal(sample.subarray(start, end), avc, active)) {
-			if (run < at) keep?.(run, at);
-			removed += end - at;
-			run = end;
+		const nal = sample.subarray(start, end);
+		const header = nal[0];
+		check(header < 0x80, "forbidden NAL header bit");
+		const type = header & 0x1f;
+		if (type === 1 || type === 5) {
+			check(!endedSequence, "coded slice after end of sequence");
+			const slice = at === firstVcl ? primary : readSlice(nal, avc);
+			picture.visit(slice);
+		} else if (type === 6) {
+			check(at < firstVcl, "SEI after coded slices");
+			check(!(header & 0x60), "SEI NAL header");
+			if (removableSei(nal.subarray(1), avc, primary.picture, firstSei)) {
+				if (run < at) keep?.(run, at);
+				removed += end - at;
+				run = end;
+			}
+			firstSei = false;
+		} else {
+			checkNonVcl(nal, type, avc);
+			if (type === 7 || type === 8) check(at < firstVcl, "parameter set after coded slices");
+			if (type === 9) check(at === 0, "access unit delimiter is not first");
+			if (type === 10) {
+				check(at > firstVcl && !endedSequence, "end of sequence NAL order");
+				endedSequence = true;
+			}
+			if (type === 11) check(end === sample.length, "end of stream is not last");
+			if (type === 12) check(at > firstVcl, "filler before coded slices");
 		}
 		at = end;
 	}
+	picture.finish();
 	if (run < at) keep?.(run, at);
 	return sample.length - removed;
 }
