@@ -186,11 +186,10 @@ test("ToAPIs Kling Image 4.0 Images starts on one, steps within 1–9 and Review
 		await page.getByLabel("Model", { exact: true }).selectOption("toapis:kling-image-4.0");
 		await page.getByLabel("Operation", { exact: true }).selectOption("text-to-image");
 		// One output by default (owner decision, 2026-12-09): the count starts on one image, the
-		// down button stays there, and the field holds the page's 1–9.
+		// down button is disabled there, and the field holds the page's 1–9.
 		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
 		await expect(count).toHaveValue("1");
-		await page.getByRole("button", { name: "Fewer images" }).click();
-		await expect(count).toHaveValue("1");
+		await expect(page.getByRole("button", { name: "Fewer images" })).toBeDisabled();
 		await count.fill("12");
 		await count.blur();
 		await expect(count).toHaveValue("9");
