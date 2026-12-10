@@ -985,6 +985,9 @@ export const textAutoNotes: readonly AutoNote[] = [
  * 4:3 and 3:4 may exceed it.
  */
 export const areaTiers: readonly AreaTier[] = [
+	// MAGI-2's 1:1 at 1080p's area comes out around 1440 × 1440, exactly at the 2,073,600 px cap,
+	// so it stays offered, as H3 Max's does. A frame rounded up past the cap fails D6 at Save rather
+	// than being charged at another tier's price.
 	{
 		model: "magi-2",
 		tier: "1080p",
