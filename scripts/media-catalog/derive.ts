@@ -4,6 +4,7 @@
 // only cross-checks them and fails on any disagreement.
 import { writeFileSync } from "node:fs";
 import ledger from "../../docs/media-catalog.v1.json";
+import { retiredPoyoVideoPages } from "../../src/lib/server/providers/poyo/retired-video";
 import { maxReferenceSlots, referenceCap } from "../../src/lib/shared/image-studio/references";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import type { CustomRange } from "../../src/lib/shared/media-catalog/custom-size";
@@ -84,7 +85,7 @@ import { excludedOn, narrowedDomain } from "./domains";
 import { sha256 } from "./project";
 import pageReviews from "./sources/page-reviews.json";
 import catalog from "./sources/poyo-31c3c39.json";
-import openapi from "./sources/poyo-openapi-2026-12-09.json";
+import openapi from "./sources/poyo-openapi-2026-12-10.json";
 import record from "./sources/sources.json";
 import { verifiedOptions } from "./verified";
 
@@ -794,6 +795,11 @@ function pageQuoted(
 		throw new Error(`${rule.id} quotes page text its pinned review lacks.`);
 }
 
+/** IDs a Poyo.ai docs page retired: their rows never queue, whatever the catalog lists. */
+const retiredPoyoIds = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
+/** The pending reason of a retired ID's row. */
+export const retiredReason = "retired by Poyo.ai";
+
 /** A ledger row's fields a derived row keeps. */
 export type LedgerRow = { media: string; route: string | null; operations: string[] };
 /** A catalog entry's projected fields. */
@@ -888,6 +894,8 @@ export function deriveRow(
 		),
 	] as string[];
 	const pending: string[] = [];
+	// A docs page's retirement notice outranks a pinned catalog that still lists the ID.
+	if (retiredPoyoIds.has(model)) pending.push(retiredReason);
 	if (!entry) pending.push("not in the pinned catalog");
 	if (entry && (entry.service_type !== "generate" || entry.execution_mode !== "async"))
 		pending.push(`service ${entry.service_type}/${entry.execution_mode}`);

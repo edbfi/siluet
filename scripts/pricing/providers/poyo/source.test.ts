@@ -652,10 +652,9 @@ const g8Rates: Record<string, unknown> = {
 					["first-frame-to-video", "first-and-last-frame-to-video"],
 					"wan3.0-text-to-video",
 				],
-				["veo3.1-fast", ["first-and-last-frame-to-video"]],
-				["veo3.1-quality", ["first-and-last-frame-to-video"]],
 				// T7 adds Seedance 2's first and last frame, and the Gemini rows. Seedance 1.5 Pro's left
-				// at its retirement (31c3c39).
+				// at its retirement (31c3c39), and Veo 3.1 Fast's and Quality's first and last frames at
+				// theirs (2026-12-10).
 				["seedance-2", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["gemini-omni-1.1-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
 				["gemini-omni-1.2-flash", ["first-frame-to-video", "first-and-last-frame-to-video"]],
@@ -939,13 +938,14 @@ describe("reviewed price forms", () => {
 		return gaps;
 	};
 
-	test("each of the 103 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
+	test("each of the 99 forms emits its pinned rate, every billing cell of its operation, and its digest", async () => {
 		// G8b T6 and T7 add four reference-to-video forms each, and Kling 2.5 Turbo Pro and 2.6 two
 		// text forms. Wan 3.0's two reference forms take their text siblings'. Seedance 1.5 Pro's
 		// three left at its retirement (31c3c39). Kling 3.0 Standard's and Pro's text add two
-		// (2026-12-10).
-		expect(formOperations).toHaveLength(103);
-		expect(new Set(formKeys).size).toBe(103);
+		// (2026-12-10), and Veo 3.1 Fast's and Quality's text and first-and-last-frame forms leave at
+		// their retirement the same day.
+		expect(formOperations).toHaveLength(99);
+		expect(new Set(formKeys).size).toBe(99);
 		const { feed, basis } = await collect(entriesOf(formOperations), formOperations);
 		const g7cForms = Object.fromEntries(
 			formKeys.flatMap((key) => (key in g7cRates ? [[key, g7cRates[key]]] : [])),
@@ -1008,10 +1008,18 @@ describe("reviewed price forms", () => {
 			expect((bundledFeed.rates as Record<string, unknown>)[key]).toEqual(g8Rates[key]);
 			expect(feed.rates[key] as unknown).toEqual(g8Rates[key]);
 		}
-		// The re-bundle at 31c3c39 dropped retired Seedance 1.5 Pro's three rates and digests.
+		// The re-bundle at 31c3c39 dropped retired Seedance 1.5 Pro's three rates and digests. It still
+		// carries Veo 3.1 Fast's and Quality's four, which Poyo.ai retired on 2026-12-10 while the
+		// catalog lists them; the collector no longer publishes them, and the next re-bundle drops them.
 		const retiredKeys = Object.keys(published).filter((key) => !(key in current(published)));
-		expect(retiredKeys).toEqual([]);
-		expect(Object.keys(feed.rates).filter((key) => key.startsWith("seedance-1.5-pro"))).toEqual([]);
+		expect(retiredKeys.sort()).toEqual([
+			"veo3.1-fast",
+			"veo3.1-fast:first-and-last-frame-to-video",
+			"veo3.1-quality",
+			"veo3.1-quality:first-and-last-frame-to-video",
+		]);
+		for (const model of ["seedance-1.5-pro", "veo3.1-fast", "veo3.1-quality"])
+			expect(Object.keys(feed.rates).filter((key) => key.split(":")[0] === model)).toEqual([]);
 		for (const [key, rate] of Object.entries(current(published)))
 			expect([key, canonicalJson(feed.rates[key])]).toEqual([key, canonicalJson(rate)]);
 		for (const [key, digest] of Object.entries(current(bundledBasis.digests)))
@@ -1095,7 +1103,7 @@ describe("reviewed price forms", () => {
 		],
 		[
 			"an extra key",
-			"veo3.1-fast",
+			"veo3.1-lite",
 			(billing) => {
 				billing.audio_credits = 2;
 			},
@@ -1111,7 +1119,7 @@ describe("reviewed price forms", () => {
 		],
 		[
 			"a missing tier",
-			"veo3.1-fast",
+			"veo3.1-lite",
 			(billing) => {
 				delete table(billing, "resolution_credits")["4k"];
 			},

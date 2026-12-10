@@ -55,7 +55,7 @@ import { excludedOn, narrowedDomain, offeredDomain, verifiedTiers } from "./doma
 import { firstHold, holds, saveSeconds, videoCells, videoClass } from "./holds";
 import { sha256 } from "./project";
 import catalog from "./sources/poyo-31c3c39.json";
-import openapi from "./sources/poyo-openapi-2026-12-09.json";
+import openapi from "./sources/poyo-openapi-2026-12-10.json";
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 

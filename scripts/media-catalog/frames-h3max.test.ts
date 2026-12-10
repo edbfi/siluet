@@ -69,7 +69,7 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		);
 	});
 
-	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 34 queued frame keys (G8c)", () => {
+	test("local frames: registered in place on H3 Max's two frame entries, and on exactly the 32 queued frame keys (G8c)", () => {
 		const h3 = derivedVerifiedOperations.filter(
 			({ key }) => key.model === "h3-max" && key.operation !== "reference-to-video",
 		);
@@ -82,22 +82,23 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 			entry.key.model === "h3-max" ? { ...entry, classes: ["frames"] } : entry,
 		);
 		expect(videoQualifiedClasses(without)).not.toContain("local frames");
-		// 36 until Seedance 1.5 Pro's two left at its retirement (31c3c39).
+		// 36 until Seedance 1.5 Pro's two left at its retirement (31c3c39), 34 until Veo 3.1 Fast's and
+		// Quality's first and last frames left at theirs (2026-12-10).
 		const framed = queueProjection(rows).rows.filter(({ frames }) => frames);
-		expect(framed).toHaveLength(34);
-		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(34);
-		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(34);
+		expect(framed).toHaveLength(32);
+		expect(framed.filter(({ localFrames }) => localFrames)).toHaveLength(32);
+		expect(queueProjection(rows).rows.filter(({ localFrames }) => localFrames)).toHaveLength(32);
 		const built = queueRow(row("h3-max"), ff, { classes: videoQualifiedClasses(without) });
 		expect(typeof built === "object" && built.localFrames).toBeFalsy();
 		expect(typeof built === "object" && built.frames?.length).toBe(1);
 	});
 
-	test("the 34 text-to-video contract digests include the G14b Seedance text qualification", () => {
+	test("the 32 text-to-video contract digests include the G14b Seedance text qualification", () => {
 		const server = JSON.parse(readFileSync(videoQueuePath, "utf8")) as {
 			rows: { key: { operation: string }; contract: string }[];
 		};
 		const text = server.rows.filter(({ key }) => key.operation === "text-to-video");
-		expect(text).toHaveLength(34);
+		expect(text).toHaveLength(32);
 		// The contract digests of the rows, joined in order: main's at 7ab9d54a, then G16 T4's,
 		// which starts 18 of them on their largest tier (largest-output.test.ts lists them),
 		// G14b, which qualifies two Seedance 2 text cells on a single row, and the five text rows
@@ -105,12 +106,13 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// LTX 2.5 rows read both schemas for D4. On 2026-12-10 MAGI-2's and Kling 3.0's and 3.0 Turbo's
 		// Standard and Pro text rows join on their model pages, Standard and Pro with their price
 		// forms (`f9872c6a…` before), and MAGI-2's text then drops `auto` (`b36acdb8…` before) and holds 21:9, 4:3 and 3:4
-		// (`68a22f28…` before).
+		// (`68a22f28…` before). On 2026-12-10 too, retired Veo 3.1 Fast's and Quality's text rows leave,
+		// and Lite's contract binds its own spec input, which sends the same 8 s (`a2c7455f…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("a2c7455fbf6b1956b1206d4e57ae786f9c55e79ede4001d4a4fed1eea5766d5c");
+		).toBe("9824cf786a772f8388a6d60021d6bf0054b2d90681f6f98da3129c27b65f667e");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

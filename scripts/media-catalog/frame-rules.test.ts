@@ -655,7 +655,11 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 				2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 				8 - // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
-				2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
+				31 + // Veo 3.1 Fast and Quality, retired on 2026-12-10: their three held keys and 28 open options leave,
+				7 + // and their seven keys are provider unsupported.
+				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+				1, // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
 		);
 		const elements = result.items.filter(
 			(item) =>

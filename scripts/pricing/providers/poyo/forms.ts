@@ -802,38 +802,6 @@ const textAndEditForms: readonly PriceForm[] = [
 		quote: "audio",
 	},
 	{
-		model: "veo3.1-fast",
-		kind: "per-request-table",
-		rule: {
-			credits: null,
-			formula: "resolution_credits[resolution]",
-			input_credits: null,
-			output_credits: null,
-			type: "tiered",
-			unit: "video",
-		},
-		prices: {
-			field: "resolution_credits",
-			steps: [{ wire: "resolution", keys: ["1080p", "4k", "720p"] }],
-		},
-	},
-	{
-		model: "veo3.1-quality",
-		kind: "per-request-table",
-		rule: {
-			credits: null,
-			formula: "resolution_credits[resolution]",
-			input_credits: null,
-			output_credits: null,
-			type: "tiered",
-			unit: "video",
-		},
-		prices: {
-			field: "resolution_credits",
-			steps: [{ wire: "resolution", keys: ["1080p", "4k", "720p"] }],
-		},
-	},
-	{
 		model: "veo3.1-lite",
 		kind: "per-request-table",
 		rule: {
@@ -1330,8 +1298,6 @@ const frameScoped: readonly [
 	["wan2.7-image-to-video", both, "wan2.7-text-to-video"],
 	["wan3.0-image-to-video", both, "wan3.0-text-to-video"],
 	["wan3.0-prime-image-to-video", both, "wan3.0-prime-text-to-video"],
-	["veo3.1-fast", last],
-	["veo3.1-quality", last],
 	["seedance-2", first],
 	["seedance-2-fast", both],
 	// The explicit-ratio frame rows.

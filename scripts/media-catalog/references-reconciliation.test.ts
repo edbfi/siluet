@@ -42,7 +42,7 @@ test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", 
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 16 Review-only reference keys, each with its reason", () => {
+test("the 15 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
@@ -62,7 +62,6 @@ test("the 16 Review-only reference keys, each with its reason", () => {
 		"seedance-2": keys["seedance-2"],
 		"seedance-2-mini": keys["seedance-2-mini"],
 		"seedance-2.5": keys["seedance-2.5"],
-		"veo3.1-fast": keys["veo3.1-fast"],
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
@@ -79,12 +78,17 @@ test("the 16 Review-only reference keys, each with its reason", () => {
 		"seedance-2": frame,
 		"seedance-2-mini": frame,
 		"seedance-2.5": frame,
-		"veo3.1-fast": frame,
 		"vidu-q4": ["unknown", "Poyo.ai's example output for this model names no file", 11],
 	});
 	// Its row schema keeps Kling 4.0 pending (R).
 	expect(keys["kling-4.0"]?.[0]).toBe("pending");
 	expect(keys["kling-4.0"]?.[1]).toContain("schema uses oneOf in allOf");
+	// Veo 3.1 Fast's, held on its frame until its retirement (2026-12-10), is provider unsupported.
+	expect(keys["veo3.1-fast"]).toEqual([
+		"unsupported",
+		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
+		null,
+	]);
 	expect(Object.keys(keys)).toHaveLength(28);
 });
 

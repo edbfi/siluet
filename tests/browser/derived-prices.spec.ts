@@ -91,8 +91,8 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 	const studio = await pricedStudio(page, "cached");
 	try {
 		// The composer starts on 1080p, one request.
-		const perRequest = credits(bundled.rates["veo3.1-fast"].table["1080p"]);
-		await chooseVideo(page, studio.origin, "veo3.1-fast");
+		const perRequest = credits(bundled.rates["veo3.1-lite"].table["1080p"]);
+		await chooseVideo(page, studio.origin, "veo3.1-lite");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await expect(
@@ -109,7 +109,7 @@ test("a priced derived video shows its estimate and queues one POST without unkn
 		const db = await openInstallation(studio.directory);
 		try {
 			const [job] = await imageJobStore(db).list();
-			expect(job).toMatchObject({ model: "veo3.1-fast", accepted_unknown: 0 });
+			expect(job).toMatchObject({ model: "veo3.1-lite", accepted_unknown: 0 });
 			expect(JSON.parse(job.quote)).toMatchObject({ status: "known", perRequest });
 		} finally {
 			await db.close();
@@ -164,7 +164,7 @@ test("a refreshed feed without its price basis leaves a derived video's total un
 	test.setTimeout(90_000);
 	const studio = await pricedStudio(page, "no-basis");
 	try {
-		await chooseVideo(page, studio.origin, "veo3.1-fast");
+		await chooseVideo(page, studio.origin, "veo3.1-lite");
 		const review = page.getByRole("region", { name: "Review", exact: true });
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await expect(review.getByText(/^Total unknown\./)).toBeVisible();

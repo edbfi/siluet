@@ -273,7 +273,7 @@ describe("holds", () => {
 		});
 	});
 	test("an offering key without a hold still reads the output reason", () => {
-		for (const model of ["veo3.1-fast", "gemini-omni-1.2-flash"])
+		for (const model of ["veo3.1-lite", "gemini-omni-1.2-flash"])
 			expect(keyReasons(withOutput(model), "text-to-video")).toEqual([noOutput]);
 	});
 });

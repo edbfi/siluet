@@ -118,8 +118,6 @@ function oracle(model: string, input: Input): string | undefined {
 			const audio = input.audio === true ? "audio" : input.audio === false ? "silent" : "";
 			return times(at(b, "audio_resolution_credits_per_second", resolution, audio), duration);
 		}
-		case "veo3.1-fast":
-		case "veo3.1-quality":
 		case "veo3.1-lite":
 			return times(at(b, "resolution_credits", resolution));
 		case "runway-gen-4.5":
@@ -268,7 +266,7 @@ const quoteOf = (
 test.each<[string, Input, string]>([
 	["gemini-omni-1.2-flash", { resolution: "360p", duration: 15 }, "81.9"],
 	["wan3.0-prime-text-to-video", { resolution: "480p", duration: 30 }, "408"],
-	["veo3.1-fast", { resolution: "720p", duration: 8 }, "36"],
+	["veo3.1-lite", { resolution: "720p", duration: 8 }, "20"],
 	["seedance-2", { resolution: "480p", duration: 5 }, "100"],
 	// Booleans, integers, case and the `*` normalisation reach the table's keys.
 	["pixverse-v6-max", { audio: true, resolution: "720P", duration: 5 }, "60"],
@@ -350,7 +348,7 @@ describe("an unknown quote, with its reason", () => {
 		];
 		for (const [bound, expected] of cases)
 			expect(reason(quoteOf(bound, { ...input, size: "1:1" }, feedsFor(bound)))).toBe(expected);
-		const veo = videoRow("veo3.1-fast");
+		const veo = videoRow("veo3.1-lite");
 		expect(
 			reason(quoteOf({ ...veo, price: { dims: ["resolution"], seconds: "duration" } }, input)),
 		).toBe("rate-unavailable");
@@ -392,7 +390,7 @@ test("G16's video and frame defaults quote from the bundled feed", () => {
 	expect(credits("seedance-2")).toBe("360");
 	expect(credits("pixverse-v6-max")).toBe("88");
 	expect(credits("wan2.5-text-to-video")).toBe("90");
-	expect(credits("veo3.1-fast")).toBe("36");
+	expect(credits("veo3.1-lite")).toBe("20");
 	// The bundle at 30fb3ca carries G8's frame rates.
 	expect(credits("seedance-2", "first-frame-to-video")).toBe("160");
 	expect(credits("seedance-2", "first-and-last-frame-to-video")).toBe("360");

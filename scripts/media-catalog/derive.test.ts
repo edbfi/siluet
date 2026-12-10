@@ -44,6 +44,7 @@ import {
 	qualifierProblems,
 	type RowSources,
 	renderRows,
+	retiredReason,
 	rowsPath,
 	staleBindings,
 } from "./derive";
@@ -51,7 +52,7 @@ import { sha256 } from "./project";
 import { queueProjection } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
 import catalogSource from "./sources/poyo-31c3c39.json";
-import openapiSource from "./sources/poyo-openapi-2026-12-09.json";
+import openapiSource from "./sources/poyo-openapi-2026-12-10.json";
 import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
 const committed = readFileSync(rowsPath, "utf8");
@@ -557,7 +558,11 @@ test("the Gemini Omni Flash rows close in the catalog and stay open in the API s
 });
 
 test("the eight IDs added at ec73207 without an OpenAPI spec close in both schemas once 31c3c39 adds their specs", () => {
-	expect(rows.filter((row) => row.d4.catalogOnly).map((row) => row.model)).toEqual([]);
+	// Veo 3.1 Fast and Quality left their spec at their retirement (2026-12-10); the catalog still
+	// lists them, and their rows never queue.
+	const catalogOnly = rows.filter((row) => row.d4.catalogOnly);
+	expect(catalogOnly.map((row) => row.model)).toEqual(["veo3.1-fast", "veo3.1-quality"]);
+	for (const row of catalogOnly) expect(row.pending[0]).toBe(retiredReason);
 	for (const [model, spec] of [
 		["ltx-2.5-fast", "/api-manual/video-series/ltx-2-5.json"],
 		["ltx-2.5-pro", "/api-manual/video-series/ltx-2-5.json"],

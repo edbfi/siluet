@@ -45,12 +45,12 @@ describe("G8b: 59 reference input items", () => {
 		// T6's five keys leave too, but Wan 2.7, whose maximum no source states, keeps its tail.
 		// T7's four keys offer their documented maximum whole, so theirs leave as well, and so do
 		// Wan 3.0's two, which offer their documented 1–10 whole. The re-pin to 31c3c39 adds
-		// HappyWan, HappyWan Prime and MAGI-2, each pending its whole range.
-		expect(count).toHaveLength(17);
+		// HappyWan, HappyWan Prime and MAGI-2, each pending its whole range. Veo 3.1 Fast's left with
+		// its key at its retirement (2026-12-10).
+		expect(count).toHaveLength(16);
 		expect(count.some((item) => item.model === "h3-max")).toBe(false);
 		expect(count.filter((item) => item.option === "image_urls").map(({ model }) => model)).toEqual([
 			"omni-flash",
-			"veo3.1-fast",
 			"veo3.1-fast-official",
 			"veo3.1-quality-official",
 		]);
@@ -65,11 +65,10 @@ describe("G8b: 59 reference input items", () => {
 			question: 11,
 		});
 		expect(count.find((item) => item.model === "seedance-2.5")?.values).toBe("1–30");
-		for (const model of ["omni-flash", "veo3.1-fast"])
-			expect(count.find((item) => item.model === model)).toMatchObject({
-				state: "pending",
-				reason: "reference role not quoted",
-			});
+		expect(count.find((item) => item.model === "omni-flash")).toMatchObject({
+			state: "pending",
+			reason: "reference role not quoted",
+		});
 	});
 
 	test("24 video or audio reference items: reference_video_urls on 14 keys and reference_audio_urls on 10", () => {
@@ -120,8 +119,9 @@ describe("G8b: 59 reference input items", () => {
 	});
 
 	test("59 in all at T4, counted once each; 58 once H3 Max is verified (T5), 54 after T6, 50 after T7, 48 once Wan 3.0's queue", () => {
-		// 57 once 31c3c39 adds HappyWan, HappyWan Prime and MAGI-2's three items each.
-		expect(items).toHaveLength(57);
+		// 57 once 31c3c39 adds HappyWan, HappyWan Prime and MAGI-2's three items each, 56 once Veo 3.1
+		// Fast's count item leaves with its retired key (2026-12-10).
+		expect(items).toHaveLength(56);
 		// The running total lives in the reconciliation tests (1,880 at T4).
 	});
 });

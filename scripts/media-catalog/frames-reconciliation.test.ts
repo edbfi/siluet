@@ -1,16 +1,15 @@
-// G8 T8: every Poyo.ai frame key by name. 34 queue (H3 Max's two verified, 32 contract-covered)
-// and 60 stay Review-only, each with the reason the plan gives it; the inventory regenerated at
-// 1,831, and G8b's reconciliation holds the figure since.
+// G8 T8: every Poyo.ai frame key by name. 34 queued (H3 Max's two verified, 32 contract-covered)
+// and 60 stayed Review-only, each with the reason the plan gives it; the inventory regenerated at
+// 1,831, and G8b's reconciliation holds the figure since. Since Veo 3.1 Fast and Quality retired
+// (2026-12-10), 32 queue and 58 stay Review-only.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { videoQualifiedClasses } from "../../src/lib/shared/media-catalog/eligibility";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
 import { followingRecord } from "../../src/lib/shared/video-studio/frames";
 import { coverage, inventoryPath, renderInventory } from "./coverage";
 import { deriveRows } from "./derive";
 import { narrowedDomain } from "./domains";
 import { countingBlockers, holdSentences, holds, videoCells } from "./holds";
-import { frameRefusal } from "./queue-build";
 
 const rows = deriveRows();
 const result = coverage({ rows });
@@ -45,14 +44,12 @@ const queueing = [
 	...both("seedance-2-fast"),
 	...both("seedance-2-mini"),
 	...both("seedance-2.5-flash"),
-	`veo3.1-fast ${flf}`,
-	`veo3.1-quality ${flf}`,
 	...both("wan2.7-image-to-video"),
 	...both("wan3.0-image-to-video"),
 	...both("wan3.0-prime-image-to-video"),
 ];
 
-/** The 60 Review-only keys by the reason the plan gives each. */
+/** The 58 Review-only keys by the reason the plan gives each. */
 const reviewOnly = {
 	// Poyo.ai's example output is WebM (question 11).
 	webm: [
@@ -61,8 +58,6 @@ const reviewOnly = {
 		...both("veo3.1-lite-official"),
 		...both("veo3.1-quality-official"),
 	],
-	// "Frame mode: first image is the start frame" binds two images, not one (question 11).
-	veoFirstFrame: [`veo3.1-fast ${ff}`, `veo3.1-quality ${ff}`],
 	// Its schema keeps the row pending.
 	schema: both("kling-4.0"),
 	// Framing follows the image, but no tier is an `Np` tier with a shape bound (question 11).
@@ -114,9 +109,11 @@ const split = (key: string) => {
 
 /** Seedance 1.5 Pro's frame keys, provider unsupported since its retirement (31c3c39). */
 const retired = both("seedance-1.5-pro");
+/** Veo 3.1 Fast's and Quality's, provider unsupported since their retirement (2026-12-10). */
+const retiredVeo = [...both("veo3.1-fast"), ...both("veo3.1-quality")];
 
 describe("every Poyo.ai frame key by name", () => {
-	test("96 frame keys: 34 queue, 60 stay Review-only and 2 are retired", () => {
+	test("96 frame keys: 32 queue, 58 stay Review-only and 6 are retired", () => {
 		const frameKeys = rows.flatMap((candidate) =>
 			candidate.operations
 				.filter(isFrameOperation)
@@ -124,14 +121,15 @@ describe("every Poyo.ai frame key by name", () => {
 		);
 		expect(frameKeys).toHaveLength(96);
 		const held = Object.values(reviewOnly).flat();
-		expect(queueing).toHaveLength(32);
-		expect(held).toHaveLength(60);
-		expect([...queueing, ...both("h3-max"), ...held, ...retired].sort()).toEqual(frameKeys.sort());
+		expect(queueing).toHaveLength(30);
+		expect(held).toHaveLength(58);
+		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
+			frameKeys.sort(),
+		);
 		expect(
 			Object.fromEntries(Object.entries(reviewOnly).map(([name, keys]) => [name, keys.length])),
 		).toEqual({
 			webm: 7,
-			veoFirstFrame: 2,
 			schema: 2,
 			noTier: 8,
 			autoNotQuoted: 2,
@@ -142,7 +140,7 @@ describe("every Poyo.ai frame key by name", () => {
 		});
 	});
 
-	test("the 34 that queue: H3 Max verified, the rest contract-covered", () => {
+	test("the 32 that queue: H3 Max verified, the rest contract-covered", () => {
 		for (const key of both("h3-max")) expect(keyItem(...split(key))?.state).toBe("verified");
 		for (const key of queueing)
 			expect([key, keyItem(...split(key))?.state]).toEqual([key, "contract-covered"]);
@@ -156,20 +154,23 @@ describe("every Poyo.ai frame key by name", () => {
 			});
 	});
 
-	test("the 60 Review-only keys, each with its reason", () => {
+	test("Veo 3.1 Fast's and Quality's four frame keys are provider unsupported, with the retirement line", () => {
+		for (const key of retiredVeo) {
+			expect(keyItem(...split(key))).toMatchObject({
+				state: "unsupported",
+				reason: "Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
+			});
+			expect(keyItem(...split(key))?.evidence).toContain("line 11, observed 2026-12-10");
+		}
+	});
+
+	test("the 58 Review-only keys, each with its reason", () => {
 		const frame = (key: string) => holds(row(split(key)[0]), split(key)[1]);
 		for (const key of reviewOnly.webm) {
 			expect(frame(key).output).toBe(
 				"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",
 			);
 			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", question: 11 });
-		}
-		for (const key of reviewOnly.veoFirstFrame) {
-			const [model, operation] = split(key);
-			expect(frameRefusal(row(model), operation, videoQualifiedClasses())).toBe(
-				"role not quoted: one image",
-			);
-			expect(keyItem(model, operation)).toMatchObject({ state: "unknown", question: 11 });
 		}
 		for (const key of reviewOnly.schema)
 			expect(keyItem(...split(key))?.reason).toMatch(/schema uses oneOf in allOf/);

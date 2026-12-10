@@ -477,13 +477,20 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 	expect([...rest, ...models].map(({ url, sha256 }) => ({ url, sha256 }))).toEqual(
 		reviews.pages.map(({ url, sha256 }: WatchedPage) => ({ url, sha256 })),
 	);
-	// The docs page whose retirement notice makes Seedance 1.5 Pro's keys provider unsupported.
+	// The docs pages whose retirement notices make Seedance 1.5 Pro's keys and, since 2026-12-10,
+	// Veo 3.1 Fast's and Quality's provider unsupported. The Veo page also holds a question-10 review.
 	expect(retired.map(({ kind, url, sha256, note }) => ({ kind, url, sha256, note }))).toEqual([
 		{
 			kind: "rest",
 			url: "https://docs.poyo.ai/api-manual/video-series/seedance-1-5-pro.md",
 			sha256: "51a130b7497c18ca2bdfd19e1125262d15628b9a0541eba0600d756545cc079d",
 			note: "retired: seedance-1.5-pro",
+		},
+		{
+			kind: "rest",
+			url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1.md",
+			sha256: "0a1ae036c63d2b181338c69d2fc7e5f9bb929bcd9dbeebf8890b722982564064",
+			note: "retired: veo3.1-fast, veo3.1-quality",
 		},
 	]);
 	// G7: the 36 Poyo.ai model pages behind the video rows' one-output evidence, G8b's held
@@ -655,7 +662,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		// Nano Banana 3's rendered model page, watched by digest for its 8K sizes and rates.
 		{
 			url: "https://poyo.ai/models/nano-banana-3",
-			sha256: "e5dc42e03198c5a5aef7cfce7dc8c28885749284a88f72c77e9d407418661b58",
+			sha256: "cc069475c9ec336de79c2c8abbfcf0d5e7f9c25ad69c0d4257a487d5ea3737bd",
 			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
 	]);
@@ -725,11 +732,11 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 			sha256: "243eb7accb971c1a3aaf732225465a9be0468e02b0bc193dc18ced4c788bca0a",
 		},
 		// G11a admission review, read 2026-12-08: lines 98–99 (100–101 from 2026-12-09) list only the
-		// 2.5 and 2 Ext pages.
+		// 2.5 and 2 Ext pages. On 2026-12-10 only line 43, the Nano Banana 3 Official summary, changed.
 		{
 			kind: "toapis-index",
 			url: "https://docs.toapis.com/llms.txt",
-			sha256: "b7d344f4af8156fc58272a817309c872d2414cafb5cca0e771b43a91922b487a",
+			sha256: "eea7acb2506b64b2c8faa0f4827001919589ce8d6b0b0b5a10eea9b5788c12f6",
 		},
 		{
 			kind: "toapis-guide",
@@ -1646,7 +1653,7 @@ test("drift watches Nano Banana 3's model pages, which carry its 8K sizes and di
 		{
 			kind: "rest",
 			url: "https://poyo.ai/models/nano-banana-3",
-			sha256: "e5dc42e03198c5a5aef7cfce7dc8c28885749284a88f72c77e9d407418661b58",
+			sha256: "cc069475c9ec336de79c2c8abbfcf0d5e7f9c25ad69c0d4257a487d5ea3737bd",
 			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
 	]);

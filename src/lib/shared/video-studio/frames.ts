@@ -722,10 +722,10 @@ export const statedFrames: readonly StatedFrame[] = [
 			// Runway hosts the same model and states its three 4K text sizes.
 			{
 				url: "https://docs.dev.runwayml.com/api.md",
-				accessedAt: "2026-12-09",
+				accessedAt: "2026-12-10",
 				quote:
 					"`ratio` (string, required) - one of `3840:2160`, `2160:3840`, `2880:2880`. The resolution of the output video.",
-				sha256: "6f4bb67e723be9969c65359719e3dd306e8cf2b82531f7ecdfca3f198d46a94c",
+				sha256: "6f437cf078785bc928d9cb39964fa48fc712b78612b52e6d8b4a8b1b1a386292",
 			},
 		],
 	})),
@@ -758,12 +758,15 @@ const poyoDocs = (slug: string, sha256: string, quote: string): StatedSource => 
 	sha256,
 });
 // Re-read 2026-12-09 (`07778eb` to `6f4bb67`): the page now prints descriptions it had cut
-// short and changed other models' fields; every quoted ratio line is unchanged.
+// short and changed other models' fields; every quoted ratio line is unchanged. Re-read 2026-12-10
+// (`6f4bb67` to `6f437cf`): it changes other models' fields again, such as HappyWan's edit mode and
+// music, while the Gen-4.5, Kling 3.0 and Kling O3 4K text sections only print descriptions in
+// full; every quoted ratio line still stands under its own model.
 const runway = (quote: string): StatedSource => ({
 	url: "https://docs.dev.runwayml.com/api.md",
-	accessedAt: "2026-12-09",
+	accessedAt: "2026-12-10",
 	quote,
-	sha256: "6f4bb67e723be9969c65359719e3dd306e8cf2b82531f7ecdfca3f198d46a94c",
+	sha256: "6f437cf078785bc928d9cb39964fa48fc712b78612b52e6d8b4a8b1b1a386292",
 });
 /** A tier's label reading as a bound: its 16:9 frame's long edge and area. */
 const labelBound = (tier: "720p" | "1080p" | "4k") =>

@@ -1976,7 +1976,10 @@
 					"contract": "documented",
 					"sources": ["veo-3-1"],
 					"catalogCategory": "img2vid",
-					"d4": "open-absent"
+					"d4": "open-absent",
+					"gaps": [
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite; catalog 31c3c39, still the upstream head, lists both."
+					]
 				},
 				{
 					"ids": ["veo3.1-fast-official", "veo3.1-quality-official"],
@@ -2021,7 +2024,10 @@
 					"contract": "documented",
 					"sources": ["veo-3-1"],
 					"catalogCategory": "img2vid",
-					"d4": "open-absent"
+					"d4": "open-absent",
+					"gaps": [
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite; catalog 31c3c39, still the upstream head, lists both."
+					]
 				},
 				{
 					"ids": ["vidu-q4"],
@@ -2912,7 +2918,7 @@
 					"operations": ["text-to-image", "reference-image-edit"],
 					"contract": "documented",
 					"sources": ["banana3"],
-					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions. Mask, grounding, thinking and multi-turn fields are refused (line 124, read 2026-12-09)."
+					"variant": "Standard edition: image_urls takes 0–14 public references; metadata.resolution 1K, 2K, 4K or 8K, with no stated 8K dimensions; background auto, transparent or opaque since 2026-12-10 (lines 91–103). Mask, grounding, thinking and multi-turn fields are refused (line 138, read 2026-12-10)."
 				},
 				{
 					"ids": ["gemini-nano-banana-3-official"],
@@ -2922,13 +2928,14 @@
 						"text-to-image",
 						"reference-image-edit",
 						"mask-image-edit",
-						"image-upscaling"
+						"image-upscaling",
+						"text-to-svg"
 					],
 					"contract": "documented",
 					"sources": ["banana3o"],
-					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes. task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (lines 25, 111, 132, 246).",
+					"variant": "quality 1K–8K with a per-ratio dimension table; mask_url beside image_urls selects hard-mask editing of image_urls[0]; background, grounding, thinking level and imageOutputOptions in standard modes. task: \"upscale\" selects direct upscaling: no prompt, 1–14 public image_urls, n omitted or equal to their count, quality 2K, 4K or 8K, each output keeping its source's aspect ratio and returned in input order (lines 25, 113, 134, 248). task: \"svg_layering\", documented since 2026-12-10, selects layered SVG generation: a required prompt, 0–14 optional image_urls, n fixed at 1, quality 1K–8K, returning an editable SVG and a flattened PNG preview in result.data[0] and [1] (lines 26, 64, 478).",
 					"gaps": [
-						"Multi-turn continuation (previous_task_id, a completed parent task of this model with n: 1, lines 134–140, read 2026-12-09) is an optional field of the standard text and edit mode, not a mode of its own in the page's Input Modes table (lines 21–25), so it has no operation key.",
+						"Multi-turn continuation (previous_task_id, a completed parent task of this model with n: 1, lines 136–142, read 2026-12-10) is an optional field of the standard text and edit mode, not a mode of its own in the page's Input Modes table (lines 21–26), so it has no operation key.",
 						"The page still names https://toapis.com/v1/images/generations (line 5) and toapis.cn for mainland China (line 13), not the api.toapis.com host the docs index states since 2026-12-09."
 					]
 				},

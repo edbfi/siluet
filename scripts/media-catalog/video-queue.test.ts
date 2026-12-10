@@ -55,7 +55,7 @@ const derive = (model: string, changes: Partial<RowSources>) =>
 describe("one output per request: per-row model-page evidence", () => {
 	const pages = pinned.pages ?? {};
 	const notes = outputNotes.filter((note) => note.operation === "text-to-video");
-	test("58 page entries on 36 pages, 46 text notes quoting one section verbatim", () => {
+	test("56 page entries on 36 pages, 44 text notes quoting one section verbatim", () => {
 		const entries = Object.entries(modelPages).flatMap(([slug, { models }]) =>
 			models.map((model) => ({ url: modelPageUrl(slug), model })),
 		);
@@ -65,9 +65,10 @@ describe("one output per request: per-row model-page evidence", () => {
 		// G8 T6 adds the six frame-only IDs the pages also document (Flux 3's and Wan's image IDs),
 		// and G8b the three Wan reference IDs. The Kling 2.1, 2.5 Turbo Pro, 2.6, Hailuo 02 and
 		// Hailuo 2.3 pages add seven IDs, Kling 2.1's two frame-only. The MAGI-2, Kling 3.0, 3.0
-		// Turbo, O3 and 4.0 pages add ten.
-		expect(entries).toHaveLength(58);
-		expect(notes).toHaveLength(46);
+		// Turbo, O3 and 4.0 pages add ten. Veo 3.1 Fast's and Quality's entries and notes left at their
+		// retirement (2026-12-10); the Veo 3.1 page binds Lite alone.
+		expect(entries).toHaveLength(56);
+		expect(notes).toHaveLength(44);
 		for (const { url, model } of entries) {
 			const section = pages[url]?.outputs[model]?.["text-to-video"];
 			// G8 also records the frame modes' verdict where the page's rows take frame operations.
@@ -190,9 +191,7 @@ describe("the video queue projection", () => {
 			"seedance-2-mini",
 			"seedance-2.5",
 			"seedance-2.5-flash",
-			"veo3.1-fast",
 			"veo3.1-lite",
-			"veo3.1-quality",
 			"wan2.5-text-to-video",
 			"wan2.6-text-to-video",
 			"wan2.7-text-to-video",
@@ -433,7 +432,8 @@ describe("the video queue projection", () => {
 		expect(composerRows.filter((entry) => entry.localFrames)).toEqual(
 			composerRows.filter((entry) => entry.frames),
 		);
-		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(34);
+		// 32 since Veo 3.1 Fast's and Quality's first and last frames left at their retirement.
+		expect(composerRows.filter((entry) => entry.localFrames)).toHaveLength(32);
 		// The server keeps every row whole: held cells, the Save quote and the deriver's digest.
 		for (const entry of server.rows) {
 			const built = queueRow(row(entry.key.model), entry.key.operation);
@@ -493,7 +493,7 @@ describe("the picker with the video composer (T7)", () => {
 	});
 	test("a video row without one-output evidence and without a hold reads 'returns one video'", () => {
 		const injected = {
-			...row("veo3.1-fast"),
+			...row("veo3.1-lite"),
 			counts: undefined,
 			outputPending: { "text-to-video": "no evidence of one output" },
 		};
@@ -526,8 +526,9 @@ describe("an example output Gallery cannot save holds the row", () => {
 		expect(row("wan3.0-text-to-video").examples).toEqual({ "text-to-video": "mp4" });
 	});
 	test("every queued row's bound example is an MP4", () => {
-		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10.
-		expect(queued).toHaveLength(34);
+		// MAGI-2 and Kling 3.0's and 3.0 Turbo's Standard and Pro joined on 2026-12-10, and retired
+		// Veo 3.1 Fast and Quality left the same day.
+		expect(queued).toHaveLength(32);
 		for (const entry of queued) {
 			expect([entry.key.model, example(entry.key.model)?.endsWith(".mp4")]).toEqual([
 				entry.key.model,

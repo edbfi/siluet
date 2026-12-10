@@ -31,13 +31,14 @@ test("the video composer rows keep today's values and property order", () => {
 	// 3.0's and 3.0 Turbo's Standard and Pro text rows then queued on their model pages (`30cfe2b3…`
 	// and order `97f3b6f0…` before). MAGI-2's text then drops `auto` (`c0d13ef9…` and order `0897490f…` before),
 	// then holds 21:9 over the caps and 4:3 and 3:4 as an area tier (`73617218…` and order `e3e6ddb1…`
-	// before).
+	// before). The 2026-12-10 re-pin drops retired Veo 3.1 Fast's and Quality's four rows, and Lite's
+	// contract binds its own spec input (`8e89b6d8…` and order `1d79c176…` before).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"8e89b6d83828fee25b09dba2f14afddc508d3a666ac8759feca7fca2f0fa0d91",
+		"1a64f26ecbaafd95b2b6d5d589b51e2735ec5fb7d3cce74f4445dd961303252d",
 	);
 	expect(order(videoQueueRows)).toBe(
-		"1d79c176f7f1405cb77d2655bda2ef5260ce8060524d50ef7755e536b7b0cc76",
+		"c0dd2ecf9a106e0d8917952e22ddb0dbc1e9ff7bc43c33bc7fc866d35ccb1e00",
 	);
 });
 
@@ -83,19 +84,21 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// record their output count (`bcfa3f28…` and order `2f26e04b…` before; without the provider,
 	// `d105adad…` and `37a24e4b…`). Their one-output notes and Kling 3.0's and 3.0 Turbo's then move
 	// seven rows to Queue (`882eb7dd…` and order `38bdd9ba…` before; without the provider,
-	// `b1f15ffc…` and `cfd5cf4e…`).
+	// `b1f15ffc…` and `cfd5cf4e…`). The 2026-12-10 re-pin says Poyo.ai retired Veo 3.1 Fast and
+	// Quality, which leave Queue (`f590b697…` and order `b89954ec…` before; without the provider,
+	// `b5b16c92…` and `3bea3f5c…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"f590b6972696ff9c2b5763b78b2df64eec5d2a377bbacb90db3149f42064c204",
+		"01c1960618aba722c0031334259cb605b8070d82250211c0227393b3f364c3d8",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"b89954ec26dbb736fece60f8fab4a8b24c188b2ec18fb0a54c0761780033cbcb",
+		"1058c0071e24daa1f498810567c626b27899ba704d318b47ed26224ce0e76466",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"b5b16c928d56a640b9ee62cc398a4d4f661694014330dab335e5ed1aabead77a",
+		"7ded494c5a5e8e24669572ba14a68033be2e26353bc13cf32a8d13505d70bae3",
 	);
-	expect(order(rows)).toBe("3bea3f5c93670fd2c27d85c05a18c4e8e1dd1d75b06a1b0349f508b30dab9c01");
+	expect(order(rows)).toBe("6463d48b7e202d86484e46f0e0357886648cb3f7309b5b9851304c032aed0e86");
 });

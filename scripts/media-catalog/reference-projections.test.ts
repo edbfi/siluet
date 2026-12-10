@@ -63,7 +63,7 @@ test("the image projection and its contract digests are byte-identical", () => {
 	);
 });
 
-test("pin the 34 text and 34 frame video rows on the server and in the composer", () => {
+test("pin the 32 text and 32 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
@@ -71,13 +71,15 @@ test("pin the 34 text and 34 frame video rows on the server and in the composer"
 	// MAGI-2's and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queue on their model pages
 	// (`19d84e82…` and `1bc7dcc8…` before), and MAGI-2's text then drops `auto` (`6920c6be…` and `c097474e…` before),
 	// then holds 21:9 over the caps and 4:3 and 3:4 as an area tier (`db1758ad…` and `77d23367…` before), and its and Turbo's
-	// unpriced reason now names the missing resolution table (`9ae0beae…` before).
-	expect(others(server.rows)).toHaveLength(68);
+	// unpriced reason now names the missing resolution table (`9ae0beae…` before). Later that day
+	// Veo 3.1 Fast's and Quality's text and first-and-last-frame rows leave at their retirement, and
+	// Lite's text contract binds its own spec input (`61ac0d17…` and `f7ef67d1…` before).
+	expect(others(server.rows)).toHaveLength(64);
 	expect(digest(others(server.rows))).toBe(
-		"61ac0d17ee4c9da89c4c82d48870f0a4f079afd5bbc567ef9879d7ea273bcfac",
+		"8694f737bf37c48dd29323025c230c47a5b51941967769d3834f922cfdbc3810",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"f7ef67d185f6f46c9faf1dead80df5f79289a6296f0c12456092377b50330349",
+		"937adbf0c782e65641226fbc8e0bd39513c177581c98705a953e98dca2007595",
 	);
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import catalog from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
-import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-09.json";
+import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-10.json";
 import { happyHorsePromptLimit } from "../video-studio/prompt-limit";
 import { canonicalJson } from "./canonical";
 import type { ImageQueueRow, QueueRow } from "./queue-row";

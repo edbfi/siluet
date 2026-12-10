@@ -81,24 +81,27 @@ test("the OpenAPI projection holds the full manifest and only in-scope inputs", 
 	const projection = JSON.parse(openapiFile);
 	expect(projection.manifest).toHaveLength(173);
 	expect(projection.index.sha256).toBe(
-		"d9f29299eb3dde4c9b650f87d42da973b460722f14ce16d84e36596c9fd4a86b",
+		"381701660b18109b1da033d1903ec4eb5db91767169e66cf2e51a6cb20b43d29",
 	);
 	// The SHA-256 of the `sha256  path` list in index order, as the inventory records it.
 	expect(projection.manifestSha256).toBe(
-		"8df45593f7f69e489b700161ba852a7c09443e801507b6d7fb5a3b4bfa6f2f63",
+		"b759dcc81e98f214252564e96dc8752642da0c4d7907e805d7b6ee55cdd3df0f",
 	);
 	const scope = openApiScope(catalogFile);
 	const models = Object.keys(projection.models);
 	expect(models.every((id) => scope.has(id))).toBe(true);
-	// 171 of the 176 catalog entries have a spec: only the five discovery-only IDs have none. The
-	// eight IDs added at ec73207 without one (LTX, Recraft and Sync) gained specs by 31c3c39.
-	expect(models).toHaveLength(171);
+	// 169 of the 176 catalog entries have a spec: the five discovery-only IDs have none, nor, since
+	// 2026-12-10, the two Veo 3.1 IDs Poyo.ai retired that day. The eight IDs added at ec73207
+	// without one (LTX, Recraft and Sync) gained specs by 31c3c39.
+	expect(models).toHaveLength(169);
 	expect([...scope].filter((id) => !models.includes(id)).sort()).toEqual([
 		"gpt-image-1-edit-official",
 		"gpt-image-1-official",
 		"gpt-image-1.5-edit-official",
 		"gpt-image-1.5-official",
 		"veo3.1-extend",
+		"veo3.1-fast",
+		"veo3.1-quality",
 	]);
 	// Each in-scope spec's own `info.description`, keyed by its path, so reviewers' one-output
 	// quotes are substring-checked offline.
@@ -315,9 +318,15 @@ test("the OpenAPI scope adds only the recorded documented IDs the pinned catalog
 	const documented = ledger.providers.poyo.rows
 		.filter((row) => row.contract === "documented")
 		.flatMap((row) => row.ids);
-	// A retired ID keeps its ledger row for its provider-unsupported keys, and no spec lists it.
+	// A retired ID keeps its ledger row for its provider-unsupported keys, and no spec lists it. The
+	// catalog may still list one: Veo 3.1 Fast and Quality, retired on 2026-12-10, are in 31c3c39.
 	const retired = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
-	expect([...retired].filter((id) => pinned.has(id))).toEqual([]);
+	expect([...retired].filter((id) => pinned.has(id)).sort()).toEqual([
+		"veo3.1-fast",
+		"veo3.1-quality",
+	]);
+	const specs = JSON.parse(openapiFile).models;
+	expect([...retired].filter((id) => Object.hasOwn(specs, id))).toEqual([]);
 	// None at 31c3c39, so the recorded list's JSON type is `never[]`.
 	const extra: string[] = record.openapi.extraIds.ids;
 	expect(extra).toEqual(documented.filter((id) => !pinned.has(id) && !retired.has(id)).sort());

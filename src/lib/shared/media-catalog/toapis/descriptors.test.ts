@@ -14,9 +14,9 @@ const linkLine =
 	"The `id` in the submit response is the task ID. Use the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) to get the status and the final image.";
 const retired = (id: string, page: string, official: string, standard: string) =>
 	`**Deprecation Notice:** \`${id}\` has been retired from the active model catalog. Please migrate to [Official](/docs/en/api-reference/images/${page}-official/generation) (\`${official}\`, token billing with native controls and Search grounding) or [Standard](/docs/en/api-reference/images/${page}/generation) (\`${standard}\`).`;
-// Nano Banana 3 Official's line 458 names the status route and links its page.
+// Nano Banana 3 Official's line 475 names the status route and links its page.
 const official = {
-	line: 458,
+	line: 475,
 	quote:
 		"Use the `id` returned on submission with the [Image Task Status endpoint](/docs/en/api-reference/tasks/image-status) (`GET /v1/images/generations/{task_id}`, also compatible with `GET /v1/tasks/{task_id}`) or [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks).",
 };
@@ -144,17 +144,17 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 			),
 		),
 	},
-	// Listed in the public catalog since 2026-12-09 and read that day: each stays pending until the
-	// owner admits it.
+	// Listed in the public catalog since 2026-12-09 and read that day, and re-read on 2026-12-10
+	// after both pages added a mode or field: each stays pending until a descriptor types it.
 	"gemini-nano-banana-3": {
 		url: `${base}gemini-nano-banana-3/generation`,
-		markdownSha256: "668efcd169d0a707e624b3acb3bbe3ee25187402c06cf778c1da4132066000aa",
+		markdownSha256: "237c82b31673c630744a3c28b5113d773e9fec76d6bf5e8b5e4bf390cb8f3a5b",
 		models: ["gemini-nano-banana-3"],
 		status: {
 			names: [],
 			links: [
 				{
-					line: 281,
+					line: 313,
 					quote:
 						'The `id` in the submission response is the task ID. Poll the [Image Task Status API](/docs/en/api-reference/tasks/image-status) to retrieve the task status and final image URLs. Read the output image URLs once `status` is `completed`; note that a status query can return HTTP `200` even when the task itself has `status: "failed"`, so always rely on the JSON `status` field. See [Task Webhooks](/docs/en/api-reference/webhooks/task-webhooks) for asynchronous callbacks.',
 				},
@@ -170,7 +170,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 	},
 	"gemini-nano-banana-3-official": {
 		url: `${base}gemini-nano-banana-3-official/generation`,
-		markdownSha256: "63109a2735dcdd5ef9bfe1f34cbe1e0ad4f6077cea07d917383e15521a340173",
+		markdownSha256: "44c44d574b9ece676455fb5e620d6e2406aa433f3e86a0fc57a27c72c4efd5bb",
 		models: ["gemini-nano-banana-3-official"],
 		status: { names: [official], links: [official] },
 		verdicts: {
@@ -187,8 +187,11 @@ for (const [model, page] of Object.entries(expected))
 	test(`the ${model} stub records its page, digest, status route and verdicts`, () => {
 		const stub = toapisStubPages.find((candidate) => candidate.models.includes(model));
 		expect(stub?.url).toBe(page.url);
-		// Every stub page changed only its API host on 2026-12-09 and was re-pinned that day.
-		expect(stub?.accessed).toBe("2026-12-09");
+		// Every stub page changed only its API host on 2026-12-09 and was re-pinned that day. Both
+		// Nano Banana 3 pages changed again on 2026-12-10 and were re-read that day.
+		expect(stub?.accessed).toBe(
+			model.startsWith("gemini-nano-banana-3") ? "2026-12-10" : "2026-12-09",
+		);
 		expect(stub?.markdownSha256).toBe(page.markdownSha256);
 		expect(stub?.models).toEqual(page.models);
 		expect(stub?.status).toEqual(page.status);

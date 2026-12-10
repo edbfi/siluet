@@ -11,10 +11,23 @@ const seedance15: KeyVerdict = {
 	observedOn: "2026-12-09",
 };
 
+// https://docs.poyo.ai/api-manual/video-series/veo-3-1.md, read 2026-12-10: the page and its
+// OpenAPI spec now document `veo3.1-lite` alone, and the model page lists only that ID. Catalog
+// 31c3c39, still the upstream head, lists both retired IDs.
+const veo31: KeyVerdict = {
+	state: "unsupported",
+	reason: "Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
+	line: 11,
+	quote:
+		"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.",
+	observedOn: "2026-12-10",
+};
+
 /**
  * Poyo.ai docs pages whose IDs Poyo.ai retired: each records its documented keys as provider
- * unsupported, quoting the page's Markdown at the digest `catalog:drift` watches. A stored job
- * for such a key still replays, recovers and saves from its contract.
+ * unsupported, quoting the page's Markdown at the digest `catalog:drift` watches. A retired ID's
+ * derived row never queues, even while the pinned catalog still lists it. A stored job for such a
+ * key still replays, recovers and saves from its contract.
  */
 export const retiredPoyoVideoPages: readonly ToapisPage[] = [
 	{
@@ -27,6 +40,19 @@ export const retiredPoyoVideoPages: readonly ToapisPage[] = [
 			"text-to-video": seedance15,
 			"first-frame-to-video": seedance15,
 			"first-and-last-frame-to-video": seedance15,
+		},
+	},
+	{
+		url: "https://docs.poyo.ai/api-manual/video-series/veo-3-1",
+		accessed: "2026-12-10",
+		markdownSha256: "0a1ae036c63d2b181338c69d2fc7e5f9bb929bcd9dbeebf8890b722982564064",
+		models: ["veo3.1-fast", "veo3.1-quality"],
+		status: { names: [], links: [] },
+		verdicts: {
+			"text-to-video": veo31,
+			"first-frame-to-video": veo31,
+			"first-and-last-frame-to-video": veo31,
+			"reference-to-video": veo31,
 		},
 	},
 ];

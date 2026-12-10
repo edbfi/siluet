@@ -94,7 +94,7 @@ describe("every documented frame cell has one state", () => {
 
 describe("the hold resolver reads the cells", () => {
 	test("a key whose every cell is undocumented is frame-held, ahead of the output reason", () => {
-		const base = row("veo3.1-fast");
+		const base = row("gemini-omni-1.2-flash");
 		const narrowed: DerivedRow = {
 			...base,
 			options: base.options.map((option) =>
@@ -107,8 +107,8 @@ describe("the hold resolver reads the cells", () => {
 		expect(queueRow(narrowed, "text-to-video")).toBe(holdSentences.frame);
 		expect(keyReasons(narrowed, "text-to-video")).toEqual([]);
 	});
-	test("veo3.1-fast and gemini-omni-1.2-flash offer cells, so their held 4k cells are no hold", () => {
-		for (const model of ["veo3.1-fast", "gemini-omni-1.2-flash"]) {
+	test("gemini-omni-1.1-flash and 1.2-flash offer cells, so their held 4k cells are no hold", () => {
+		for (const model of ["gemini-omni-1.1-flash", "gemini-omni-1.2-flash"]) {
 			const cells = videoCells(row(model), "text-to-video");
 			expect(cells.offered.length).toBeGreaterThan(0);
 			expect(cells.held.map(({ cell }) => cell.resolution)).toEqual(["4k", "4k"]);

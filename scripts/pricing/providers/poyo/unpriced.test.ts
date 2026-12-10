@@ -84,12 +84,13 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// then queue seven (2026-12-10): Kling 3.0 Standard's and Pro's text, each priced by its form;
 	// MAGI-2's and both Kling 3.0 Turbo tiers' text, whose flat per-second rate no shipped kind
 	// quotes; and Nano Banana 3's text and edit, whose catalog and model page disagree on its rates.
-	expect(queued.length).toBe(147);
-	expect(derivedOperations).toHaveLength(147);
+	// Veo 3.1 Fast's and Quality's four priced operations left at their retirement (2026-12-10).
+	expect(queued.length).toBe(143);
+	expect(derivedOperations).toHaveLength(143);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(128);
+	expect(queued.filter(collected)).toHaveLength(124);
 	expect(queued.filter((row) => !collected(row))).toHaveLength(19);
 });
 
