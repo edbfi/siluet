@@ -394,12 +394,13 @@ const flare = {
 		],
 	},
 } as const;
-const transparentFormats = (quote: string) => ({
+const transparentFormats = (
+	quote: string,
+	message = "transparent requires png or webp output",
+) => ({
 	quote,
 	check: (value: unknown, body: Body) =>
-		value === "transparent" && body.output_format === "jpeg"
-			? "transparent requires png or webp output"
-			: null,
+		value === "transparent" && body.output_format === "jpeg" ? message : null,
 	combinations: [{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } }],
 });
 function flareRules(version: "2.5" | "2.6"): ReviewedRule[] {
@@ -905,6 +906,30 @@ const imageRules: readonly ReviewedRule[] = [
 	gptImage2("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
 	gptImage2("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
 	...closedAbsentRules,
+	// Nano Banana 3 offers png and jpeg; its schemas require png for a transparent background.
+	...(
+		[
+			[
+				"catalog",
+				"7b9d2ad33342fb65a79d5c3f7ab7f8feb23a38dc5b5b26e61c3e8544ea771a04",
+				"Use transparent at 1K, 2K, or 4K with output_format png",
+			],
+			[
+				"rest",
+				"6729a2757e61002e9cba612d3423c8fc495293f73b11ecfa41e17a8d11de8b7c",
+				"Pair transparent with 1K, 2K, or 4K resolution and output_format png",
+			],
+		] as const
+	).map(([source, schemaSha256, quote]) =>
+		checkRule({
+			id: `nano-banana-3-background-${source}`,
+			model: "nano-banana-3",
+			source,
+			schemaSha256,
+			field: "background",
+			...transparentFormats(quote, "transparent requires png output"),
+		}),
+	),
 ];
 
 export const reviewedRules: readonly ReviewedRule[] = [...imageRules.map(named), ...videoRules];

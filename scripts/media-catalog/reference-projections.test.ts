@@ -53,12 +53,13 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// `expected` type, and Recraft's spec binds its WebP (`96a2081c…` and `6eb52515…` before).
 	// Writing each row as an array of its columns changed the file's bytes, not its rows or the
 	// contract digests (`2d1ce86a…` before). Nano Banana 3's text and edit rows then queued on its
-	// docs page, its 8K held (`ffaedbe8…` and `c4afed2a…` before).
+	// docs page, its 8K held (`ffaedbe8…` and `c4afed2a…` before), and refused a transparent JPEG
+	// (`1207fa6f…` and `485eaf04…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"1207fa6fd6afcd66b751004d86a1f28d5d179af19bc29da9bf978a07b9625564",
+		"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"485eaf04d7475ab531561f5e00f17da88e2f77fa4aca1984fdcce6b5fd181c16",
+		"e8d7b5e96200c3053eaf9c51e65f72257aeb18d61aac4da46bd138289eccba2b",
 	);
 });
 

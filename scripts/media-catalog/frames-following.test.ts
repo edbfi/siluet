@@ -186,9 +186,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		// At 31c3c39 Recraft V4.1's three rows read both schemas for D4, then their spec's WebP, and
 		// the rows ship their `expected` type for Review. Writing each row as an array of its columns
 		// changed the bytes but not the rows (`2d1ce86a…` before). Nano Banana 3's text and edit rows
-		// then queued on its docs page, its 8K held (`ffaedbe8…` before).
+		// then queued on its docs page, its 8K held (`ffaedbe8…` before), and refused a transparent
+		// JPEG (`1207fa6f…` before).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"1207fa6fd6afcd66b751004d86a1f28d5d179af19bc29da9bf978a07b9625564",
+			"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
 		);
 	});
 

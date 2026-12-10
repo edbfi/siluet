@@ -51,10 +51,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// before). The 31c3c39 re-pin moves the revision and reads Recraft V4.1's D4 from both
 	// schemas (`12659742…` before). Rows then ship their `expected` type, and Recraft V4.1's three
 	// rows their spec's WebP (`438a17a8…` before). Nano Banana 3's text and edit then queued on its
-	// docs page, its 8K held (`54d5f7a2…` before).
+	// docs page, its 8K held (`54d5f7a2…` before), and refused a transparent JPEG (`6033886c…` before).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"6033886c37a56b78e70114c0074434418e6a9486c36a5ee926575f195c749c9a",
+		"75b25cffb34e393d9ba12774da8116b2f12fe8f20966d010734098a5381ec457",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -63,8 +63,9 @@ test("the image queue rows keep today's values and property order", () => {
 	// series fields, references with their file bounds and a price binding (`351e53df…` before),
 	// and Seedream 5.0 Pro's two rows follow (`9f965b98…` before), then Recraft V4.1's D4 at
 	// 31c3c39 (`e8554c34…` before), and the shipped `expected` type (`3853287d…` before), then Nano
-	// Banana 3's two rows (`f88a284d…` before).
-	expect(order(queueRows)).toBe("139778fc2b7b57cb3a008448e32b0bcd86ae9e002abe817468780d27def5f91c");
+	// Banana 3's two rows (`f88a284d…` before) and their transparent-JPEG combination (`139778fc…`
+	// before).
+	expect(order(queueRows)).toBe("f7de8400c10a638786b917009aee6d0129ce7c6b02e531d2b9c101e2d6b2a40f");
 });
 
 test("Poyo.ai's picker rows keep today's values and property order, with their provider", () => {
