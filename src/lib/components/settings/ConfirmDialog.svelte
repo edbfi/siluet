@@ -5,7 +5,8 @@ import type { Snippet } from "svelte";
 /**
  * Confirms one destructive action (docs/SPEC-settings.md "Accessibility"). Render it inside the
  * action's form: the confirm button submits that form. Cancel takes focus first, and focus
- * returns to the trigger, or to `fallback` if a refresh disabled it. While the action runs,
+ * returns to the trigger, or to `fallback` if a refresh disabled it. Without a `trigger`, the
+ * caller opens it, such as a switch turned off, and focus returns to `returnFocus`. While the action runs,
  * nothing closes the dialog. Its classes come from the confirmDialog recipe
  * (src/lib/shared/styles/settings-recipes.ts).
  */
@@ -21,12 +22,14 @@ let {
 	pendingLabel,
 	pending = false,
 	error = null,
+	returnFocus,
+	onCancel,
 	children,
 }: {
 	open?: boolean;
 	title: string;
-	/** The trigger's label. */
-	trigger: string;
+	/** The trigger's label; without one, the caller opens the dialog. */
+	trigger?: string;
 	triggerClass?: string;
 	/** Turns off the trigger and the confirm button (the form must ignore its submit); Cancel stays. */
 	disabled?: boolean;
@@ -42,6 +45,10 @@ let {
 	pending?: boolean;
 	/** A failure shown in the dialog as an alert. */
 	error?: string | null;
+	/** Where focus returns without a trigger. */
+	returnFocus?: () => HTMLElement | null;
+	/** Runs when the creator dismisses the dialog: Cancel, Escape or an outside click. */
+	onCancel?: () => void;
 	/** The description: every paragraph the dialog reads. */
 	children: Snippet;
 } = $props();
@@ -53,15 +60,21 @@ let cancel = $state<HTMLButtonElement>();
 	bind:open
 	role="alertdialog"
 	initialFocusEl={() => cancel ?? null}
-	finalFocusEl={() => (disabled && fallback ? document.getElementById(fallback) : null)}
+	finalFocusEl={() =>
+		returnFocus?.() ?? (disabled && fallback ? document.getElementById(fallback) : null)}
+	onOpenChange={({ open: opened }) => {
+		if (!opened && !pending) onCancel?.();
+	}}
 	closeOnEscape={!pending}
 	closeOnInteractOutside={!pending}
 	lazyMount
 	unmountOnExit
 >
-	<Dialog.Trigger type="button" class={triggerClass} {disabled} aria-describedby={describedBy}
-		>{trigger}</Dialog.Trigger
-	>
+	{#if trigger}
+		<Dialog.Trigger type="button" class={triggerClass} {disabled} aria-describedby={describedBy}
+			>{trigger}</Dialog.Trigger
+		>
+	{/if}
 	<Dialog.Backdrop class="confirm-dialog__backdrop" />
 	<Dialog.Positioner class="confirm-dialog__positioner">
 		<Dialog.Content class="confirm-dialog__content">
@@ -79,7 +92,9 @@ let cancel = $state<HTMLButtonElement>();
 					class="studio-button--appearance_secondary"
 					aria-disabled={pending}
 					onclick={() => {
-						if (!pending) open = false;
+						if (pending) return;
+						open = false;
+						onCancel?.();
 					}}
 				>
 					Cancel

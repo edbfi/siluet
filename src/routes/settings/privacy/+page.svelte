@@ -1,128 +1,375 @@
 <script lang="ts">
 import { untrack } from "svelte";
-import { applyAction, enhance } from "$app/forms";
+import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import {
+	dialogBody,
+	type PromptsView,
+	promptCopy,
+	savedCount,
+} from "#lib/shared/prompts/privacy.ts";
+import { type ActionResult, applyAction, enhance, type SubmitFunction } from "$app/forms";
 import type { PageProps } from "./$types";
 
 let { data }: PageProps = $props();
-// The stored value and revision this tab last saw. A save or a conflict updates them in place.
+// The stored values and revisions this tab last saw. A save or a conflict updates them in place.
 let stored = $state.raw(untrack(() => ({ enabled: data.enabled, revision: data.revision })));
 let enabled = $state(untrack(() => data.enabled));
+let prompts = $state.raw<PromptsView>(untrack(() => data.prompts));
+let promptsOn = $state(untrack(() => data.prompts.enabled));
 let status = $state<string | null>(null);
 let pending = $state(false);
+let promptPending = $state(false);
+let dialogOpen = $state(false);
+let dialogCount = $state<number | null>(null);
+let dialogError = $state<string | null>(null);
+let rowError = $state<string | null>(null);
 let element: HTMLFormElement;
+let promptsElement = $state<HTMLFormElement>();
+let promptSwitch = $state<HTMLInputElement>();
 $effect(() => {
-	// A load brings the stored value.
+	// A load brings the stored values.
 	stored = { enabled: data.enabled, revision: data.revision };
 	enabled = data.enabled;
+	prompts = data.prompts;
+	promptsOn = data.prompts.enabled;
 });
-async function readStored() {
+
+type StoredState = {
+	enabled: boolean;
+	revision: number;
+	prompts: Pick<PromptsView, "enabled" | "revision" | "count" | "state"> | null;
+};
+async function readState(): Promise<StoredState | null> {
 	const response = await fetch("/settings/privacy/state", { cache: "no-store" }).catch(() => null);
-	const value: { enabled?: unknown; revision?: unknown } | null = response?.ok
+	const value: Partial<StoredState> | null = response?.ok
 		? await response.json().catch(() => null)
 		: null;
-	return typeof value?.enabled === "boolean" &&
-		typeof value.revision === "number" &&
-		Number.isSafeInteger(value.revision)
-		? { enabled: value.enabled, revision: value.revision }
-		: null;
+	if (
+		typeof value?.enabled !== "boolean" ||
+		typeof value.revision !== "number" ||
+		!Number.isSafeInteger(value.revision)
+	)
+		return null;
+	const row = value.prompts;
+	const valid =
+		row &&
+		typeof row.enabled === "boolean" &&
+		Number.isSafeInteger(row.revision) &&
+		(row.count === null || Number.isSafeInteger(row.count));
+	return { enabled: value.enabled, revision: value.revision, prompts: valid ? row : null };
 }
+const readStored = async () => {
+	const current = await readState();
+	return current && { enabled: current.enabled, revision: current.revision };
+};
+
+/** A sign-in redirect or an access error replaces the page. */
+const replacesPage = (result: ActionResult) =>
+	result.type === "redirect" ||
+	(result.type === "error" &&
+		typeof result.error === "object" &&
+		result.error !== null &&
+		"recoveryRequired" in result.error);
+
+/** Opening re-reads the count; the dialog opens at once, even at zero. */
+async function openDialog() {
+	dialogError = null;
+	dialogCount = null;
+	dialogOpen = true;
+	const current = await readState();
+	if (dialogOpen && current?.prompts) dialogCount = current.prompts.count;
+}
+
+function showPrompts(next: PromptsView) {
+	prompts = next;
+	promptsOn = next.enabled;
+}
+
+/** The answer to a Save prompts action, from the page or the dialog. */
+async function settlePrompts(result: ActionResult, fromDialog: boolean) {
+	const answer = (
+		(result.type === "success" || result.type === "failure") && result.data ? result.data : {}
+	) as { prompts?: PromptsView; message?: string };
+	if (answer.prompts) {
+		showPrompts(answer.prompts);
+		if (result.type === "success") {
+			rowError = null;
+			status = answer.message ?? "Saved.";
+			if (fromDialog) dialogOpen = false;
+		} else if (fromDialog) dialogError = answer.message ?? null;
+		else rowError = answer.message ?? null;
+		return;
+	}
+	// With no stored value in the answer the change may still have committed, so read it.
+	const current = await readState();
+	if (!current?.prompts) {
+		const message =
+			"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
+		if (fromDialog) dialogError = message;
+		else status = message;
+		return;
+	}
+	showPrompts({ ...prompts, ...current.prompts });
+	if (fromDialog && !current.prompts.enabled) dialogOpen = false;
+	status = "Saved.";
+}
+
+const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
+	if (promptPending) return cancel();
+	const action = submitter instanceof HTMLElement ? submitter.dataset.action : undefined;
+	const fromDialog = dialogOpen;
+	formData.set("promptsRevision", String(prompts.revision));
+	// The dialog's confirm and Delete now delete; the switch turned on asks for storing.
+	if (fromDialog || action === "delete") formData.set("confirm", "delete");
+	else if (promptsOn) formData.set("prompts", "on");
+	promptPending = true;
+	if (fromDialog) dialogError = null;
+	return async ({ result }) => {
+		try {
+			if (replacesPage(result)) {
+				dialogOpen = false;
+				return await applyAction(result);
+			}
+			await settlePrompts(result, fromDialog);
+		} finally {
+			promptPending = false;
+		}
+	};
+};
+
+const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
+	if (pending || promptPending) return cancel();
+	// Turning Save prompts off asks first, normally with the zero-count copy.
+	if (!promptsOn && !dialogOpen) {
+		cancel();
+		void openDialog();
+		return;
+	}
+	const fromDialog = dialogOpen;
+	formData.set("cleaningRevision", String(stored.revision));
+	formData.set("promptsRevision", String(prompts.revision));
+	if (enabled) formData.set("cleaning", "on");
+	if (promptsOn) formData.set("prompts", "on");
+	else formData.set("confirm", "delete");
+	pending = true;
+	promptPending = true;
+	if (fromDialog) dialogError = null;
+	const choice = { cleaning: enabled, prompts: promptsOn };
+	return async ({ result }) => {
+		try {
+			if (replacesPage(result)) {
+				dialogOpen = false;
+				return await applyAction(result);
+			}
+			const answer = (result.type === "failure" && result.data ? result.data : {}) as {
+				cleaning?: { enabled: boolean; revision: number };
+				prompts?: PromptsView;
+				message?: string;
+			};
+			if (answer.cleaning && answer.prompts) {
+				// Both rows update in place; the choices stay as the creator left them.
+				stored = answer.cleaning;
+				prompts = answer.prompts;
+				if (fromDialog) dialogError = answer.message ?? null;
+				else rowError = answer.message ?? null;
+				return;
+			}
+			// With no stored values in the answer the save may still have committed, so read them.
+			const current = await readState();
+			if (!current) {
+				status =
+					"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
+				return;
+			}
+			stored = { enabled: current.enabled, revision: current.revision };
+			if (current.prompts) prompts = { ...prompts, ...current.prompts };
+			const committed =
+				current.enabled === choice.cleaning && current.prompts?.enabled === choice.prompts;
+			if (committed) dialogOpen = false;
+			status = committed
+				? "Saved."
+				: (answer.message ?? "Siluet could not save this setting. Try again.");
+		} finally {
+			pending = false;
+			promptPending = false;
+		}
+	};
+};
+
+const countText = $derived(
+	prompts.enabled && prompts.state === "unavailable"
+		? promptCopy.unavailable
+		: prompts.state === "deleting"
+			? promptCopy.deleting
+			: prompts.count === null
+				? "Siluet couldn't count the saved prompts."
+				: savedCount(prompts.count),
+);
 </script>
 
-<svelte:head><title>Privacy · Settings · Siluet</title></svelte:head>
-<section class="studio-panel settings__panel" aria-labelledby="metadata-title">
-	<form
-		method="POST"
-		bind:this={element}
-		use:enhance={() => {
-			pending = true;
-			return async ({ result }) => {
-				// A sign-in redirect or an access error replaces the page. Any other error, a lost
-				// answer included, may follow a committed save, so the setting is read below.
-				if (
-					result.type === "redirect" ||
-					(result.type === "error" &&
-						typeof result.error === "object" &&
-						result.error !== null &&
-						"recoveryRequired" in result.error)
-				) {
-					pending = false;
-					return applyAction(result);
-				}
-				const saved = (
-					(result.type === "success" || result.type === "failure") && result.data ? result.data : {}
-				) as { enabled?: boolean; revision?: number; message?: string };
-				if (typeof saved.revision === "number") {
-					stored = { enabled: !!saved.enabled, revision: saved.revision };
-					enabled = stored.enabled;
-					status = saved.message ?? null;
-					pending = false;
-					return;
-				}
-				// With no stored value in the answer the save may still have committed, so
-				// read it. Outside the offer the switch shows it; the offer keeps the choice
-				// until Continue.
-				const current = await readStored();
-				pending = false;
-				if (!current) {
-					status =
-						"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
-					return;
-				}
-				// The stored value matches the choice: saved, or already stored (a kept default).
-				const committed = current.enabled === enabled;
-				stored = current;
-				if (!data.offer) enabled = stored.enabled;
-				status = committed
-					? "Saved."
-					: (saved.message ?? "Siluet could not save this setting. Try again.");
-			};
+{#snippet promptDialog()}
+	<ConfirmDialog
+		bind:open={dialogOpen}
+		title={promptCopy.title}
+		confirm={promptCopy.confirm}
+		pendingLabel={promptCopy.pending}
+		pending={promptPending}
+		error={dialogError}
+		returnFocus={() => promptSwitch ?? null}
+		onCancel={() => {
+			// Cancel leaves storing as stored: on, unless it is already off.
+			promptsOn = prompts.enabled;
 		}}
 	>
-		<input type="hidden" name="expectedRevision" value={stored.revision}>
-		<div class="settings__row">
-			<div class="settings__text">
-				<div class="settings__title">
-					<h2 id="metadata-title">Remove metadata before upload</h2>
+		<p>{dialogBody(dialogCount)}</p>
+	</ConfirmDialog>
+{/snippet}
+
+<svelte:head><title>Privacy · Settings · Siluet</title></svelte:head>
+<section class="studio-panel settings__panel" aria-label="Privacy">
+	<div class="settings__rows">
+		<form
+			method="POST"
+			action="?/cleaning"
+			bind:this={element}
+			use:enhance={({ cancel }) => {
+				// In the offer, only Continue saves.
+				if (data.offer) return cancel();
+				pending = true;
+				return async ({ result }) => {
+					// A sign-in redirect or an access error replaces the page. Any other error, a lost
+					// answer included, may follow a committed save, so the setting is read below.
+					if (replacesPage(result)) {
+						pending = false;
+						return applyAction(result);
+					}
+					const saved = (
+						(result.type === "success" || result.type === "failure") && result.data
+							? result.data
+							: {}
+					) as { enabled?: boolean; revision?: number; message?: string };
+					if (typeof saved.revision === "number") {
+						stored = { enabled: !!saved.enabled, revision: saved.revision };
+						enabled = stored.enabled;
+						status = saved.message ?? null;
+						pending = false;
+						return;
+					}
+					const current = await readStored();
+					pending = false;
+					if (!current) {
+						status =
+							"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
+						return;
+					}
+					// The stored value matches the choice: saved, or already stored.
+					const committed = current.enabled === enabled;
+					stored = current;
+					enabled = stored.enabled;
+					status = committed
+						? "Saved."
+						: (saved.message ?? "Siluet could not save this setting. Try again.");
+				};
+			}}
+		>
+			<input type="hidden" name="expectedRevision" value={stored.revision}>
+			<div class="settings__row">
+				<div class="settings__text">
+					<div class="settings__title">
+						<h2 id="metadata-title">Remove metadata before upload</h2>
+					</div>
+					<p id="attached-files-effect" class="settings__para">
+						{#if enabled}
+							Siluet sends only a cleaned private copy, without location, camera, authorship or
+							AI-source tags. An embedded color profile stays; its creator, copyright and device
+							fields can survive.
+						{:else}
+							Siluet sends each file exactly as attached, including that metadata. Files are still
+							checked on this computer first.
+						{/if}
+					</p>
+					<p id="attached-files-review" class="settings__para">
+						Changing this needs a new Review; jobs already queued keep the file they reviewed.
+					</p>
 				</div>
-				<p id="attached-files-effect" class="settings__para">
-					{#if enabled}
-						Siluet sends only a cleaned private copy, without location, camera, authorship or
-						AI-source tags. An embedded color profile stays; its creator, copyright and device
-						fields can survive.
-					{:else}
-						Siluet sends each file exactly as attached, including that metadata. Files are still
-						checked on this computer first.
+				<label class="settings__toggle">
+					<input
+						class="setting-switch"
+						type="checkbox"
+						role="switch"
+						aria-checked={enabled}
+						name="enabled"
+						bind:checked={enabled}
+						aria-labelledby="metadata-title"
+						aria-describedby="attached-files-effect attached-files-review"
+						disabled={pending}
+						onchange={() => {
+							if (!data.offer) element.requestSubmit();
+						}}
+					>
+					<span aria-hidden="true">{enabled ? "On" : "Off"}</span>
+				</label>
+			</div>
+		</form>
+		<form method="POST" action="?/prompts" bind:this={promptsElement} use:enhance={promptsEnhance}>
+			<div class="settings__row">
+				<div class="settings__text">
+					<div class="settings__title"><h2 id="prompts-title">Save prompts</h2></div>
+					<p id="prompts-effect" class="settings__para">{promptCopy.effect}</p>
+					<p id="prompts-count" class="settings__para">{countText}</p>
+					{#if prompts.remains && prompts.enabled}
+						<p class="settings__para">{promptCopy.remains}</p>
 					{/if}
-				</p>
-				<p id="attached-files-review" class="settings__para">
-					Changing this needs a new Review; jobs already queued keep the file they reviewed.
-				</p>
+					{#if rowError}
+						<p class="settings__alert" role="alert">{rowError}</p>
+					{/if}
+					{#if prompts.state === "deleting" || (prompts.remains && prompts.enabled)}
+						<div class="settings__control">
+							<button
+								type="submit"
+								class="studio-button--appearance_secondary settings__action"
+								data-action={prompts.enabled ? "sweep" : "delete"}
+								formaction={prompts.enabled ? "?/sweep" : "?/prompts"}
+								aria-disabled={promptPending}
+							>
+								Delete now
+							</button>
+						</div>
+					{/if}
+				</div>
+				<label class="settings__toggle">
+					<input
+						class="setting-switch"
+						type="checkbox"
+						role="switch"
+						aria-checked={promptsOn}
+						bind:checked={promptsOn}
+						bind:this={promptSwitch}
+						aria-labelledby="prompts-title"
+						aria-describedby="prompts-effect prompts-count"
+						disabled={promptPending}
+						onchange={() => {
+							rowError = null;
+							if (data.offer) return;
+							if (promptsOn) promptsElement?.requestSubmit();
+							else void openDialog();
+						}}
+					>
+					<span aria-hidden="true">{promptsOn ? "On" : "Off"}</span>
+				</label>
 			</div>
-			<label class="settings__toggle">
-				<input
-					class="setting-switch"
-					type="checkbox"
-					role="switch"
-					aria-checked={enabled}
-					name="enabled"
-					bind:checked={enabled}
-					aria-labelledby="metadata-title"
-					aria-describedby="attached-files-effect attached-files-review"
-					disabled={pending}
-					onchange={() => {
-						if (!data.offer) element.requestSubmit();
-					}}
-				>
-				<span aria-hidden="true">{enabled ? "On" : "Off"}</span>
-			</label>
-		</div>
-		{#if data.offer}
-			<div class="settings__band">
-				<button class="settings__action" type="submit" disabled={pending}>
-					Continue to studio
-				</button>
-			</div>
-		{/if}
-		<p class="settings__para settings__band" role="status">{status ?? ""}</p>
-	</form>
+			{#if !data.offer}
+				{@render promptDialog()}
+			{/if}
+		</form>
+	</div>
+	{#if data.offer}
+		<form class="settings__band" method="POST" action="?/offer" use:enhance={offerEnhance}>
+			{@render promptDialog()}
+			<button class="settings__action" type="submit" disabled={pending || promptPending}>
+				Continue to studio
+			</button>
+		</form>
+	{/if}
+	<p class="settings__para settings__band" role="status">{status ?? ""}</p>
 </section>

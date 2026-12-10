@@ -1,3 +1,4 @@
+import type { PromptStoreState, PromptsView } from "../../../shared/prompts/privacy";
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import {
 	type PromptStorage,
@@ -15,18 +16,8 @@ import {
 } from "../../db/prompt-store";
 import type { PromptSnapshot } from "./snapshot";
 
-/**
- * `deleting`: storing is off and a deletion is unfinished, so nothing is opened, read or written.
- * `unavailable`: the current file is damaged; only turning storing off removes it.
- */
-export type PromptState = "available" | "unavailable" | "deleting";
-export type PromptStatus = PromptStorage & {
-	/** Saved prompts, or null when unknown. */
-	count: number | null;
-	state: PromptState;
-	/** A startup or turn-on sweep left an earlier revision's file behind. */
-	remains: boolean;
-};
+export type PromptState = PromptStoreState;
+export type PromptStatus = PromptsView;
 
 /** The fixed console lines; none carries content (SPEC-stored-prompts "Redaction"). */
 export const promptLines = {

@@ -1,0 +1,245 @@
+// Settings › Privacy › Save prompts (SPEC-stored-prompts "Save prompts in Privacy"): the row's
+// count, the confirmation dialog's copy, Cancel and confirm, the setup offer, and the keyboard
+// at 320 px in light and dark. Prompts are planted in the store's file while the studio is stopped;
+// no provider is called.
+import { randomUUID } from "node:crypto";
+import { readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { openPromptFile } from "../../src/lib/server/db/prompt-store";
+import { createOwnerDirectory } from "../fixtures/owner-directory";
+import { startStudio } from "./built-studio";
+import { ownerRequest, signInOwner } from "./owner-session";
+import { test } from "./studio-test";
+
+type Studio = Awaited<ReturnType<typeof startStudio>>;
+
+async function claim(page: Page, studio: Studio, password = randomUUID()) {
+	await expect.poll(studio.token).not.toBe("");
+	await page.goto(new URL("/setup", studio.origin).href);
+	await page.getByLabel("Claim token").fill(studio.token());
+	await page.getByLabel("Username").fill("owner");
+	await page.getByLabel("Password", { exact: true }).fill(password);
+	await page.getByRole("button", { name: "Claim studio" }).click();
+	await expect(page).toHaveURL(/\/settings\/security\?offer$/);
+	return password;
+}
+
+/** Save `count` prompts in the current period's file while the studio is stopped. */
+async function plant(directory: string, count: number, revision = 0) {
+	const connection = await openPromptFile(join(directory, "prompts"), revision, { create: true });
+	if (!connection) throw new Error("No prompt store.");
+	try {
+		for (let index = 0; index < count; index++)
+			await connection.insert({
+				claimId: randomUUID(),
+				savedAt: Date.now(),
+				studio: "image",
+				prompt: `planted prompt ${index}`,
+				draft: JSON.stringify({
+					v: 1,
+					provider: "poyo",
+					model: "m",
+					operation: "o",
+					options: {},
+					text: {},
+				}),
+			});
+	} finally {
+		await connection.close();
+	}
+}
+
+/** A claimed studio holding `count` saved prompts, signed in on `page`. */
+async function studioWith(
+	page: Page,
+	count: number,
+	run: (studio: Studio, directory: string) => Promise<void>,
+) {
+	const directory = await createOwnerDirectory();
+	let studio = await startStudio(directory, "0", false);
+	try {
+		const password = await claim(page, studio);
+		await studio.stop();
+		await plant(directory, count);
+		studio = await startStudio(directory, "0", false);
+		await signInOwner(page, studio.origin.href, password, "owner");
+		await run(studio, directory);
+	} finally {
+		await studio.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+}
+
+const promptSwitch = (page: Page) => page.getByRole("switch", { name: "Save prompts" });
+const dialog = (page: Page) => page.getByRole("alertdialog", { name: "Are you sure?" });
+const body = (count: string | null) =>
+	[
+		"Turning off Save prompts deletes every saved prompt from Siluet.",
+		count,
+		"Copies in a backup are not affected. Jobs stops showing them, and Run again can't fill them in. New jobs won't save their prompts.",
+	]
+		.filter(Boolean)
+		.join(" ");
+async function promptState(page: Page, origin: string) {
+	return (
+		await (await ownerRequest(page).get(new URL("/settings/privacy/state", origin).href)).json()
+	).prompts;
+}
+
+test("the row shows its count; the dialog asks first, Cancel restores the switch and confirming deletes", async ({
+	page,
+}) => {
+	await studioWith(page, 128, async (studio, directory) => {
+		const { origin } = studio;
+		await page.goto(new URL("/settings/privacy", origin).href);
+		await expect(promptSwitch(page)).toBeChecked();
+		await expect(promptSwitch(page)).toHaveAccessibleDescription(
+			/^Keep each job's prompt and options on this computer.*support reports\. 128 saved prompts$/,
+		);
+		await promptSwitch(page).click();
+		await expect(dialog(page)).toBeVisible();
+		await expect(dialog(page)).toContainText(body("128 prompts are saved right now."));
+		await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+		await dialog(page).getByRole("button", { name: "Cancel" }).click();
+		await expect(dialog(page)).toHaveCount(0);
+		await expect(promptSwitch(page)).toBeChecked();
+		await expect(promptSwitch(page)).toBeFocused();
+		expect(await promptState(page, origin.href)).toEqual({
+			enabled: true,
+			revision: 0,
+			count: 128,
+			state: "available",
+		});
+		await promptSwitch(page).click();
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(dialog(page)).toHaveCount(0);
+		await expect(promptSwitch(page)).not.toBeChecked();
+		await expect(page.getByText("No saved prompts")).toBeVisible();
+		await expect(page.getByRole("status")).toHaveText("Saved.");
+		expect(await readdir(join(directory, "prompts"))).toEqual([]);
+		expect(await promptState(page, origin.href)).toEqual({
+			enabled: false,
+			revision: 1,
+			count: 0,
+			state: "available",
+		});
+		// Turning on saves at once, with no dialog.
+		await promptSwitch(page).click();
+		await expect(promptSwitch(page)).toBeChecked();
+		await expect(dialog(page)).toHaveCount(0);
+		await expect.poll(async () => (await promptState(page, origin.href)).revision).toBe(2);
+	});
+});
+
+test("the dialog says one, zero or leaves the count out when it is unknown", async ({ page }) => {
+	await studioWith(page, 1, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy", origin).href);
+		await expect(page.getByText("1 saved prompt", { exact: true })).toBeVisible();
+		await promptSwitch(page).click();
+		await expect(dialog(page)).toContainText(body("1 prompt is saved right now."));
+		await page.keyboard.press("Escape");
+		await expect(promptSwitch(page)).toBeChecked();
+		// The count is re-read on opening: unknown leaves its sentence out.
+		await page.route("**/settings/privacy/state", (route) => route.abort());
+		await promptSwitch(page).click();
+		await expect(dialog(page).locator("p").first()).toHaveText(body(null));
+		await dialog(page).getByRole("button", { name: "Cancel" }).click();
+		await page.unroute("**/settings/privacy/state");
+		await promptSwitch(page).click();
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(promptSwitch(page)).not.toBeChecked();
+		await promptSwitch(page).click();
+		await expect(promptSwitch(page)).toBeChecked();
+		await expect(page.getByText("No saved prompts")).toBeVisible();
+		// Even at zero the dialog opens, and says a prompt saved meanwhile is deleted too.
+		await promptSwitch(page).click();
+		await expect(dialog(page)).toContainText(
+			body("No prompts are saved right now. Any prompt saved before you confirm will be deleted."),
+		);
+	});
+});
+
+test("the setup offer shows both rows, asks before turning Save prompts off, and saves both on Continue", async ({
+	page,
+}) => {
+	const directory = await createOwnerDirectory();
+	const studio = await startStudio(directory, "0", false);
+	try {
+		const { origin } = studio;
+		await claim(page, studio);
+		await page.getByRole("link", { name: "Skip for now" }).click();
+		await expect(page).toHaveURL(/\/settings\/privacy\?offer$/);
+		await expect(page.getByRole("switch", { name: "Remove metadata before upload" })).toBeChecked();
+		await expect(promptSwitch(page)).toBeChecked();
+		// The switch changes only this page until Continue.
+		await promptSwitch(page).click();
+		await expect(dialog(page)).toHaveCount(0);
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await expect(dialog(page)).toContainText(
+			body("No prompts are saved right now. Any prompt saved before you confirm will be deleted."),
+		);
+		// Cancel keeps the offer open, with Save prompts back on.
+		await dialog(page).getByRole("button", { name: "Cancel" }).click();
+		await expect(page).toHaveURL(/\/settings\/privacy\?offer$/);
+		await expect(promptSwitch(page)).toBeChecked();
+		expect(await promptState(page, origin.href)).toMatchObject({ enabled: true, revision: 0 });
+		await page.getByRole("switch", { name: "Remove metadata before upload" }).click();
+		await promptSwitch(page).click();
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(page).toHaveURL(origin.href);
+		const state = await (
+			await ownerRequest(page).get(new URL("/settings/privacy/state", origin).href)
+		).json();
+		expect(state).toEqual({
+			enabled: false,
+			revision: 1,
+			prompts: { enabled: false, revision: 1, count: 0, state: "available" },
+		});
+	} finally {
+		await studio.stop();
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+for (const appearance of ["light", "dark"] as const)
+	test(`Save prompts works by keyboard at 320 px in ${appearance}`, async ({ page }) => {
+		await page.setViewportSize({ width: 320, height: 640 });
+		await page.addInitScript(
+			(value) => localStorage.setItem("siluet-appearance", value),
+			appearance,
+		);
+		await studioWith(page, 2, async ({ origin }) => {
+			await page.goto(new URL("/settings/privacy", origin).href);
+			await expect(page.locator("html")).toHaveAttribute("data-appearance", appearance);
+			await promptSwitch(page).focus();
+			await page.keyboard.press("Space");
+			await expect(dialog(page)).toBeVisible();
+			await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+			await page.keyboard.press("Enter");
+			await expect(dialog(page)).toHaveCount(0);
+			await expect(promptSwitch(page)).toBeChecked();
+			await expect(promptSwitch(page)).toBeFocused();
+			await page.keyboard.press("Space");
+			await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
+			await page.keyboard.press("Tab");
+			await expect(dialog(page).getByRole("button", { name: "Turn off and delete" })).toBeFocused();
+			// Both buttons stay in view at 320 px, and nothing scrolls sideways.
+			for (const name of ["Cancel", "Turn off and delete"])
+				await expect(dialog(page).getByRole("button", { name })).toBeInViewport();
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+				320,
+			);
+			await page.keyboard.press("Enter");
+			await expect(dialog(page)).toHaveCount(0);
+			await expect(promptSwitch(page)).not.toBeChecked();
+			await expect(page.getByText("No saved prompts")).toBeVisible();
+			// Every control is at least 44 px tall.
+			const box = await page
+				.getByRole("switch", { name: "Save prompts" })
+				.locator("..")
+				.boundingBox();
+			expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+		});
+	});
