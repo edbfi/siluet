@@ -12,6 +12,7 @@ const root = resolve(import.meta.dir, "../..");
 const harnesses = [
 	"scripts/gallery/measure-video-save.ts",
 	"scripts/gallery/measure-bria-webp.ts",
+	"scripts/media-cleanup/measure-wav.ts",
 	// Spawned by measure-bria-webp.ts and budget.test.ts.
 	"scripts/gallery/measure-save.ts",
 	"src/lib/server/services/gallery/budget.test.ts",

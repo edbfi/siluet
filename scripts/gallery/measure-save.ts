@@ -25,6 +25,7 @@
 // - combined <file> <file> <saved file> <cleanup image>: two reads finish and leave their buffers
 //   to the collector, then the two saves run while two more reads hold their buffers and the D7
 //   cleanup slot prepares the image during a verification. Nothing forces a collection between.
+// - combined-wav <file> <file> <saved file> <WAV>: W1 uses that same preparation slot.
 import { createHash } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
 import { appendFile, mkdtemp, rm, stat } from "node:fs/promises";
@@ -34,6 +35,7 @@ import type { RuntimeInstallation } from "../../src/lib/server/db/runtime-instal
 import type { Transport } from "../../src/lib/server/services/gallery/download";
 import { imageJobContract } from "../../src/lib/server/services/queue/contract";
 import { galleryProfile, largeImageKeys } from "../../src/lib/shared/gallery/limits";
+import type { WavPreparationMeasurement } from "../media-cleanup/wav-preparation";
 
 // The calibration runs before the database, sharp and the Gallery modules load, because their
 // start-up peak would otherwise hide it; they load afterwards.
@@ -60,6 +62,7 @@ export const scenarios = [
 	"saves",
 	"reads",
 	"combined",
+	"combined-wav",
 	"prepare",
 	"sets",
 	"backoff",
@@ -283,7 +286,11 @@ async function workerSaves(
 		},
 		verify: (...args) =>
 			verifications.around(() => {
-				verifying({ verifications: verifications.running });
+				verifying({
+					get verifications() {
+						return verifications.running;
+					},
+				});
 				return timed(stages, `verify${++verified}`, () => modules.verifyImage(...args));
 			}),
 	});
@@ -655,6 +662,7 @@ type Run = {
 	outcomes: (string | null)[];
 	concurrency?: Concurrency;
 	disk?: Awaited<ReturnType<typeof backoffSaves>>["disk"];
+	wav?: WavPreparationMeasurement;
 };
 
 async function run(
@@ -744,7 +752,10 @@ async function run(
 	}
 	const [first, second, readPath, cleanupPath] = paths;
 	if (!first || !second || !readPath || !cleanupPath || paths.length !== 4)
-		throw new Error("The combined scenario takes two saves, a saved file and a cleanup image.");
+		throw new Error("The combined scenario takes two saves, a saved file and a file to prepare.");
+	const wavPreparation =
+		scenario === "combined-wav" ? await import("../media-cleanup/wav-preparation") : undefined;
+	let wav: WavPreparationMeasurement | undefined;
 	const saved = await seedSaved(modules, installation, readPath);
 	await setup();
 	const reads = counter(concurrency, "reads");
@@ -756,6 +767,7 @@ async function run(
 	// The next pair holds its buffers until the saves and the cleanup finish.
 	const held = await Promise.all([0, 1].map(() => openRead(modules, gallery, saved.id, reads)));
 	const cleanup = Promise.withResolvers<string>();
+	void cleanup.promise.catch(() => {}); // The saves settle before the cleanup result is checked.
 	let cleaning: Promise<string> | undefined;
 	concurrency.overlapped = false;
 	const outcomes = await timed(stages, "combined", async () => {
@@ -770,11 +782,20 @@ async function run(
 				// The cleanup starts with the first verification, so their decodes overlap.
 				if (cleaning) return;
 				concurrency.overlapped = running.verifications === 1 && reads.running === 2;
-				cleaning = timed(stages, "cleanup", () => prepare(modules, installation, cleanupPath));
+				cleaning = timed(stages, "cleanup", async () => {
+					if (!wavPreparation) return prepare(modules, installation, cleanupPath);
+					using slot = modules.acquirePreparation(installation);
+					wav = await slot.track(
+						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
+					);
+					concurrency.wavDuringVerify = running.verifications === 1 && reads.running === 2;
+					return wav.outcome;
+				});
 				cleaning.then(cleanup.resolve, cleanup.reject);
 			},
 		);
 		const saveOutcomes = await saves;
+		if (!cleaning) throw new Error("No Save verification started the preparation.");
 		const prepared = await cleanup.promise;
 		const digests = [...finished, ...(await Promise.all(held.map(drain)))];
 		return [
@@ -783,7 +804,7 @@ async function run(
 			prepared,
 		];
 	});
-	return { outcomes, concurrency };
+	return { outcomes, concurrency, wav };
 }
 
 export async function measure(scenario: Scenario, profile: ProfileName, paths: readonly string[]) {
@@ -805,7 +826,7 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			before = peak() * calibration.unit;
 			start = performance.now();
 		};
-		const { outcomes, concurrency, disk } = await run(
+		const { outcomes, concurrency, disk, wav } = await run(
 			scenario,
 			profileJobs[profile],
 			modules,
@@ -825,6 +846,7 @@ export async function measure(scenario: Scenario, profile: ProfileName, paths: r
 			outcomes,
 			...(concurrency && { concurrency }),
 			...(disk && { disk }),
+			...(wav && { wav }),
 			runner: { platform: process.platform, arch: process.arch, bun: Bun.version },
 			calibration,
 			maxRSS: { before, after },
