@@ -125,7 +125,7 @@ describe("deletion", () => {
 			confirm: true,
 		});
 		await queued;
-		expect(outcome).toEqual({ status: 200, prompts: { enabled: false, revision: 1 } });
+		expect(outcome).toMatchObject({ status: 200, prompts: { enabled: false, revision: 1 } });
 		expect(await listing()).toEqual([]);
 		const bytes = await bytesUnder(installation.directory);
 		for (const marker of ["marker-a", "marker-b", "marker-c"])
@@ -149,10 +149,12 @@ describe("deletion", () => {
 		const privacy = promptPrivacy(installation, prompts);
 		await prompts.save("old", await setting(), snapshot("old-marker"));
 		await privacy.set({ enabled: false, expectedRevision: 0, confirm: true });
-		expect(await privacy.set({ enabled: true, expectedRevision: 1, confirm: false })).toEqual({
-			status: 200,
-			prompts: { enabled: true, revision: 2 },
-		});
+		expect(await privacy.set({ enabled: true, expectedRevision: 1, confirm: false })).toMatchObject(
+			{
+				status: 200,
+				prompts: { enabled: true, revision: 2 },
+			},
+		);
 		expect((await prompts.status()).count).toBe(0);
 		await prompts.save("new", await setting(), snapshot("new-marker"));
 		expect(await listing()).toContain("2.db");
@@ -209,30 +211,38 @@ describe("deletion", () => {
 		});
 		const privacy = promptPrivacy(installation, prompts);
 		await prompts.save("c", await setting(), snapshot("close-marker"));
-		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toEqual({
-			status: 503,
-			reason: "off",
-			prompts: { enabled: false, revision: 1 },
-		});
+		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toMatchObject(
+			{
+				status: 503,
+				reason: "off",
+				prompts: { enabled: false, revision: 1 },
+			},
+		);
 		expect(lines).toEqual([promptLines.notClosed]);
 		expect(await prompts.status()).toMatchObject({ enabled: false, state: "deleting" });
 		// Turning on while the close still fails keeps storing off.
-		expect(await privacy.set({ enabled: true, expectedRevision: 1, confirm: false })).toEqual({
-			status: 503,
-			reason: "on",
-			prompts: { enabled: false, revision: 1 },
-		});
+		expect(await privacy.set({ enabled: true, expectedRevision: 1, confirm: false })).toMatchObject(
+			{
+				status: 503,
+				reason: "on",
+				prompts: { enabled: false, revision: 1 },
+			},
+		);
 		failClose = false;
 		// Delete now: a confirmed turn-off while storing is already off.
-		expect(await privacy.set({ enabled: false, expectedRevision: 1, confirm: true })).toEqual({
-			status: 200,
-			prompts: { enabled: false, revision: 1 },
-		});
+		expect(await privacy.set({ enabled: false, expectedRevision: 1, confirm: true })).toMatchObject(
+			{
+				status: 200,
+				prompts: { enabled: false, revision: 1 },
+			},
+		);
 		expect(await listing()).toEqual([]);
-		expect(await privacy.set({ enabled: true, expectedRevision: 1, confirm: false })).toEqual({
-			status: 200,
-			prompts: { enabled: true, revision: 2 },
-		});
+		expect(await privacy.set({ enabled: true, expectedRevision: 1, confirm: false })).toMatchObject(
+			{
+				status: 200,
+				prompts: { enabled: true, revision: 2 },
+			},
+		);
 		await prompts.save("d", await setting(), snapshot("after-retry"));
 		expect(await listing()).toContain("2.db");
 	});
@@ -338,7 +348,7 @@ describe("deletion", () => {
 			{ enabled: true, expectedRevision: 0 },
 			{ enabled: false, expectedRevision: 0, confirm: true },
 		);
-		expect(outcome).toEqual({
+		expect(outcome).toMatchObject({
 			status: 200,
 			prompts: { enabled: false, revision: 1 },
 			cleaning: { enabled: true, revision: 0 },
@@ -420,7 +430,7 @@ describe("startup", () => {
 		expect(lines).toContain(promptLines.notDeleted);
 		expect(await restarted.status()).toMatchObject({ enabled: true, remains: true, count: 0 });
 		fail = false;
-		expect(await promptPrivacy(installation, restarted).sweep(2)).toEqual({
+		expect(await promptPrivacy(installation, restarted).sweep(2)).toMatchObject({
 			status: 200,
 			prompts: { enabled: true, revision: 2 },
 		});
@@ -469,7 +479,9 @@ describe("server rules", () => {
 		const prompts = store();
 		await prompts.save("c", await setting(), snapshot("kept"));
 		const privacy = promptPrivacy(installation, prompts);
-		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: false })).toEqual({
+		expect(
+			await privacy.set({ enabled: false, expectedRevision: 0, confirm: false }),
+		).toMatchObject({
 			status: 409,
 			reason: "confirm",
 			prompts: { enabled: true, revision: 0 },
@@ -486,11 +498,13 @@ describe("server rules", () => {
 
 	test("a stale revision is refused with 409", async () => {
 		const privacy = promptPrivacy(installation, store());
-		expect(await privacy.set({ enabled: false, expectedRevision: 7, confirm: true })).toEqual({
-			status: 409,
-			reason: "stale",
-			prompts: { enabled: true, revision: 0 },
-		});
+		expect(await privacy.set({ enabled: false, expectedRevision: 7, confirm: true })).toMatchObject(
+			{
+				status: 409,
+				reason: "stale",
+				prompts: { enabled: true, revision: 0 },
+			},
+		);
 		expect(
 			await privacy.offer(
 				{ enabled: true, expectedRevision: 3 },
@@ -510,7 +524,7 @@ describe("server rules", () => {
 				{ enabled: false, expectedRevision: 0 },
 				{ enabled: true, expectedRevision: 0, confirm: false },
 			),
-		).toEqual({
+		).toMatchObject({
 			status: 200,
 			prompts: { enabled: true, revision: 0 },
 			cleaning: { enabled: false, revision: 1 },
@@ -530,7 +544,7 @@ describe("server rules", () => {
 			{ enabled: false, expectedRevision: 0 },
 			{ enabled: false, expectedRevision: 0, confirm: true },
 		);
-		expect(failed).toEqual({
+		expect(failed).toMatchObject({
 			status: 503,
 			reason: "off",
 			prompts: { enabled: false, revision: 1 },
@@ -542,7 +556,7 @@ describe("server rules", () => {
 				{ enabled: false, expectedRevision: failed.cleaning.revision },
 				{ enabled: false, expectedRevision: failed.prompts.revision, confirm: true },
 			),
-		).toEqual({
+		).toMatchObject({
 			status: 200,
 			prompts: { enabled: false, revision: 1 },
 			cleaning: { enabled: false, revision: 1 },
@@ -560,7 +574,7 @@ describe("server rules", () => {
 				{ enabled: false, expectedRevision: 0 },
 				{ enabled: true, expectedRevision: 1, confirm: false },
 			),
-		).toEqual({
+		).toMatchObject({
 			status: 503,
 			reason: "on",
 			prompts: { enabled: false, revision: 1 },

@@ -200,8 +200,9 @@ export function createPromptStore(
 				commit: typeof commit;
 				deletion: typeof deletion;
 				sweep: typeof sweep;
+				status: typeof status;
 			}) => Promise<T>,
-		) => slot(() => work({ read, commit, deletion, sweep })),
+		) => slot(() => work({ read, commit, deletion, sweep, status })),
 		/** Drain the queue and close the connection; later saves write nothing. */
 		close: () =>
 			slot(async () => {

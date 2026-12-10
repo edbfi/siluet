@@ -25,10 +25,9 @@ const promptRequest = (data: FormData) => ({
 	confirm: confirmed(data.get("confirm")),
 });
 
-/** The Save prompts row after an action: the committed setting with its count and state. */
-async function answer(locals: App.Locals, outcome: PromptOutcome) {
-	const status = await locals.studio.prompts.status().catch(() => null);
-	const prompts = status ?? { ...outcome.prompts, count: null, state: "available", remains: false };
+/** The Save prompts row after an action, as the action's own slot left it. */
+function answer(outcome: PromptOutcome) {
+	const prompts = outcome.view;
 	if (outcome.status === 200) return { prompts, message: "Saved." };
 	return fail(outcome.status, { prompts, message: promptMessages[outcome.reason] });
 }
@@ -52,7 +51,7 @@ export const actions = {
 		const data = await request.formData();
 		const outcome = await locals.studio.prompts.privacy.set(promptRequest(data)).catch(() => null);
 		if (!outcome) return fail(503, { message: "Siluet could not save this setting. Try again." });
-		return answer(locals, outcome);
+		return answer(outcome);
 	},
 	/** Delete now for files an earlier period left behind while storing is on. */
 	sweep: async ({ locals, request }) => {
@@ -61,7 +60,7 @@ export const actions = {
 			.sweep(revision(data, "promptsRevision"))
 			.catch(() => null);
 		if (!outcome) return fail(503, { message: "Siluet couldn't delete the files. Try again." });
-		return answer(locals, outcome);
+		return answer(outcome);
 	},
 	/** Setup's Continue: both settings in one transaction, then Studio home. */
 	offer: async ({ locals, request }) => {
@@ -78,15 +77,9 @@ export const actions = {
 		if (outcome.status !== 409 && outcome.cleaning.revision !== cleaning.expectedRevision)
 			await locals.studio.stages.retireAll(outcome.cleaning.revision);
 		if (outcome.status === 200) redirect(303, "/");
-		const prompts = (await locals.studio.prompts.status().catch(() => null)) ?? {
-			...outcome.prompts,
-			count: null,
-			state: "available" as const,
-			remains: false,
-		};
 		return fail(outcome.status, {
 			cleaning: outcome.cleaning,
-			prompts,
+			prompts: outcome.view,
 			message: promptMessages[outcome.reason],
 		});
 	},

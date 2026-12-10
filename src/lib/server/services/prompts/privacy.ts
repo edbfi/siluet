@@ -1,4 +1,5 @@
 import type { CleaningSetting } from "../../../shared/media-staging/cleaning";
+import type { PromptsView } from "../../../shared/prompts/privacy";
 import type { Installation } from "../../db/installation";
 import { readCleaningIn, writeCleaningIn } from "../../db/media-cleaning";
 import type { PromptStorage } from "../../db/prompt-storage";
@@ -14,10 +15,15 @@ type Answer =
 	| { status: 200 }
 	/** Off without confirmation, or a stale revision: nothing changed. */
 	| { status: 409; reason: "confirm" | "stale" }
-	/** Storing is off and the deletion is unfinished; `on` when a turn-on could not finish it. */
-	| { status: 503; reason: "off" | "on" };
-export type PromptOutcome = Answer & { prompts: PromptStorage };
-export type OfferOutcome = Answer & { prompts: PromptStorage; cleaning: CleaningSetting };
+	/**
+	 * Storing is off and the deletion is unfinished; `on` when a turn-on could not finish it.
+	 * `remains`: storing is on and an earlier period's file is still there.
+	 */
+	| { status: 503; reason: "off" | "on" | "remains" };
+type Settled = Answer & { prompts: PromptStorage };
+/** `view`: the row as the action's own slot left it, with its count and state. */
+export type PromptOutcome = Settled & { view: PromptsView };
+export type OfferOutcome = PromptOutcome & { cleaning: CleaningSetting };
 
 /** The confirmation travels as `confirm=delete`; any other value confirms nothing. */
 export const confirmed = (value: unknown) => value === "delete";
@@ -28,38 +34,61 @@ class StaleCleaning extends Error {
 	}
 }
 
+/** The row after `answer`, read in the same slot; a failed read leaves the count unknown. */
+async function withView<A extends Settled>(answer: A, status: () => Promise<PromptsView>) {
+	const remains = answer.status === 503 && answer.reason === "remains";
+	const view = await status().catch(
+		(): PromptsView => ({
+			...answer.prompts,
+			count: null,
+			state: answer.status === 503 && !remains ? "deleting" : "available",
+			remains,
+		}),
+	);
+	return { ...answer, view };
+}
+
 export function promptPrivacy(installation: Pick<Installation, "use">, store: PromptStore) {
 	return {
 		/** `?/prompts`: turn storing on or off, or run Delete now while it is off. */
 		set(request: PromptRequest) {
-			return store.exclusive(async ({ read, commit, deletion }): Promise<PromptOutcome> => {
-				const stored = await read();
-				if (!request.enabled && !request.confirm)
-					return { status: 409, reason: "confirm", prompts: stored };
-				if (stored.revision !== request.expectedRevision)
-					return { status: 409, reason: "stale", prompts: stored };
-				if (request.enabled) {
-					if (stored.enabled) return { status: 200, prompts: stored };
-					// Turning on first finishes any unfinished deletion, and commits only if it did.
-					if (!(await deletion())) return { status: 503, reason: "on", prompts: stored };
-					return { status: 200, prompts: await commit(true) };
-				}
-				const committed = await commit(false);
-				return (await deletion())
-					? { status: 200, prompts: committed }
-					: { status: 503, reason: "off", prompts: committed };
+			return store.exclusive(async ({ read, commit, deletion, status }) => {
+				const settle = async (): Promise<Settled> => {
+					const stored = await read();
+					if (!request.enabled && !request.confirm)
+						return { status: 409, reason: "confirm", prompts: stored };
+					if (stored.revision !== request.expectedRevision)
+						return { status: 409, reason: "stale", prompts: stored };
+					if (request.enabled) {
+						if (stored.enabled) return { status: 200, prompts: stored };
+						// Turning on first finishes any unfinished deletion, and commits only if it did.
+						if (!(await deletion())) return { status: 503, reason: "on", prompts: stored };
+						return { status: 200, prompts: await commit(true) };
+					}
+					const committed = await commit(false);
+					return (await deletion())
+						? { status: 200, prompts: committed }
+						: { status: 503, reason: "off", prompts: committed };
+				};
+				return withView(await settle(), status) satisfies Promise<PromptOutcome>;
 			});
 		},
-		/** Delete now for files an earlier period left behind while storing is on. */
+		/**
+		 * Delete now for files an earlier period left behind while storing is on. While it is off,
+		 * deleting needs the confirmed `?/prompts`, so this refuses like an unconfirmed turn-off.
+		 */
 		sweep(expectedRevision: number) {
-			return store.exclusive(async ({ read, deletion, sweep }): Promise<PromptOutcome> => {
-				const stored = await read();
-				if (stored.revision !== expectedRevision)
-					return { status: 409, reason: "stale", prompts: stored };
-				const done = stored.enabled ? await sweep(stored.revision) : await deletion();
-				return done
-					? { status: 200, prompts: stored }
-					: { status: 503, reason: stored.enabled ? "on" : "off", prompts: stored };
+			return store.exclusive(async ({ read, sweep, status }) => {
+				const settle = async (): Promise<Settled> => {
+					const stored = await read();
+					if (stored.revision !== expectedRevision)
+						return { status: 409, reason: "stale", prompts: stored };
+					if (!stored.enabled) return { status: 409, reason: "confirm", prompts: stored };
+					return (await sweep(stored.revision))
+						? { status: 200, prompts: stored }
+						: { status: 503, reason: "remains", prompts: stored };
+				};
+				return withView(await settle(), status) satisfies Promise<PromptOutcome>;
 			});
 		},
 		/**
@@ -67,17 +96,19 @@ export function promptPrivacy(installation: Pick<Installation, "use">, store: Pr
 		 * that cannot finish a deletion commits Remove metadata before upload alone.
 		 */
 		offer(cleaning: { enabled: boolean; expectedRevision: number }, request: PromptRequest) {
-			return store.exclusive(async ({ read, commit, deletion }): Promise<OfferOutcome> => {
+			return store.exclusive(async ({ read, commit, deletion, status }): Promise<OfferOutcome> => {
+				const answer = (settled: Settled & { cleaning: CleaningSetting }) =>
+					withView(settled, status);
 				const stored = await read();
 				const storedCleaning = await installation.use((db) => readCleaningIn(db));
 				const both = { prompts: stored, cleaning: storedCleaning };
 				if (!request.enabled && !request.confirm)
-					return { status: 409, reason: "confirm", ...both };
+					return answer({ status: 409, reason: "confirm", ...both });
 				if (
 					stored.revision !== request.expectedRevision ||
 					storedCleaning.revision !== cleaning.expectedRevision
 				)
-					return { status: 409, reason: "stale", ...both };
+					return answer({ status: 409, reason: "stale", ...both });
 				const finished = request.enabled && !stored.enabled ? await deletion() : true;
 				let committedCleaning = storedCleaning;
 				let prompts: PromptStorage;
@@ -92,13 +123,13 @@ export function promptPrivacy(installation: Pick<Installation, "use">, store: Pr
 					);
 				} catch (error) {
 					if (!(error instanceof StaleCleaning)) throw error;
-					return { status: 409, reason: "stale", prompts: stored, cleaning: error.stored };
+					return answer({ status: 409, reason: "stale", prompts: stored, cleaning: error.stored });
 				}
 				const committed = { prompts, cleaning: committedCleaning };
-				if (!finished) return { status: 503, reason: "on", ...committed };
+				if (!finished) return answer({ status: 503, reason: "on", ...committed });
 				if (!request.enabled && !(await deletion()))
-					return { status: 503, reason: "off", ...committed };
-				return { status: 200, ...committed };
+					return answer({ status: 503, reason: "off", ...committed });
+				return answer({ status: 200, ...committed });
 			});
 		},
 	};

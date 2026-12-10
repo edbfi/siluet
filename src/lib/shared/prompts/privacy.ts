@@ -18,6 +18,7 @@ export const promptMessages = {
 	stale: "Changed in another tab",
 	off: "Storing is off, but Siluet couldn't delete the saved prompts. Try again.",
 	on: "Siluet couldn't delete the saved prompts, so Save prompts stays off. Try again.",
+	remains: "Siluet couldn't delete the remaining prompt files. Try again.",
 } as const;
 
 export const promptCopy = {

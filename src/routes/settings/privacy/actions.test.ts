@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readdir, readFile, rm } from "node:fs/promises";
+import { readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { isRedirect } from "@sveltejs/kit";
 import { type Installation, openInstallation } from "#lib/server/db/installation.ts";
@@ -172,6 +172,58 @@ describe("Settings › Privacy server rules", () => {
 		expect(
 			unwrap(await actions.prompts(event({ promptsRevision: "1", confirm: "delete" }))),
 		).toMatchObject({ status: 200, prompts: { enabled: false, state: "available", count: 0 } });
+	});
+
+	test("a failed turn-off answers from its own slot, even when a re-enable runs right after it", async () => {
+		await store.close();
+		let failures = 1;
+		open({ unlink: (path) => (failures-- > 0 ? Promise.reject(new Error("EIO")) : rm(path)) });
+		await saveOne("raced-marker");
+		const [off, on] = await Promise.all([
+			actions.prompts(event({ promptsRevision: "0", confirm: "delete" })),
+			actions.prompts(event({ promptsRevision: "1", prompts: "on" })),
+		]);
+		expect(unwrap(off)).toEqual({
+			status: 503,
+			prompts: { enabled: false, revision: 1, count: null, state: "deleting", remains: false },
+			message: "Storing is off, but Siluet couldn't delete the saved prompts. Try again.",
+		});
+		expect(unwrap(on)).toMatchObject({ status: 200, prompts: { enabled: true, revision: 2 } });
+	});
+
+	test("?/sweep never deletes while storing is off: that needs the confirmed ?/prompts", async () => {
+		await store.close();
+		let fail = true;
+		open({ unlink: (path) => (fail ? Promise.reject(new Error("EIO")) : rm(path)) });
+		await saveOne("unconfirmed-marker");
+		await actions.prompts(event({ promptsRevision: "0", confirm: "delete" }));
+		fail = false;
+		expect(unwrap(await actions.sweep(event({ promptsRevision: "1" })))).toMatchObject({
+			status: 409,
+			prompts: { enabled: false, revision: 1, state: "deleting" },
+			message:
+				"Turning off Save prompts deletes every saved prompt, so it needs your confirmation.",
+		});
+		expect(await files()).not.toEqual([]);
+	});
+
+	test("a failed sweep while storing is on says files remain, not that storing stays off", async () => {
+		await store.close();
+		let fail = true;
+		open({ unlink: (path) => (fail ? Promise.reject(new Error("EIO")) : rm(path)) });
+		await saveOne("kept-on-marker");
+		await writeFile(join(directory, "prompts", "7.db"), "an earlier period");
+		expect(unwrap(await actions.sweep(event({ promptsRevision: "0" })))).toEqual({
+			status: 503,
+			prompts: { enabled: true, revision: 0, count: 1, state: "available", remains: true },
+			message: "Siluet couldn't delete the remaining prompt files. Try again.",
+		});
+		fail = false;
+		expect(unwrap(await actions.sweep(event({ promptsRevision: "0" })))).toMatchObject({
+			status: 200,
+			prompts: { enabled: true, remains: false, count: 1 },
+		});
+		expect((await files()).sort()).not.toContain("7.db");
 	});
 
 	test("continuing the offer with Save prompts on keeps every saved prompt and its file", async () => {
