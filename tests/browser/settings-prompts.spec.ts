@@ -107,6 +107,13 @@ test("the row shows its count; the dialog asks first, Cancel restores the switch
 		);
 		await promptSwitch(page).click();
 		await expect(dialog(page)).toBeVisible();
+		// The count is in the description the dialog is announced with, from the first frame.
+		expect(
+			await dialog(page).evaluate((element) => {
+				const ids = element.getAttribute("aria-describedby")?.split(" ") ?? [];
+				return ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+			}),
+		).toContain("128 prompts are saved right now.");
 		await expect(dialog(page)).toContainText(body("128 prompts are saved right now."));
 		await expect(dialog(page).getByRole("button", { name: "Cancel" })).toBeFocused();
 		await dialog(page).getByRole("button", { name: "Cancel" }).click();
@@ -289,6 +296,9 @@ test("a lost answer to Delete now while storing is on reads the remaining files,
 		async ({ origin }) => {
 			await page.goto(new URL("/settings/privacy", origin).href);
 			await expect(page.getByText("Some deleted prompt files remain.")).toBeVisible();
+			await expect(promptSwitch(page)).toHaveAccessibleDescription(
+				/saved prompts? Some deleted prompt files remain\.$/,
+			);
 			await page.route(
 				(url) => url.pathname === "/settings/privacy" && url.search === "?/sweep",
 				async (route) => {
@@ -322,6 +332,7 @@ test("an offer whose turn-on fails shows Save prompts off again, with the failur
 			await promptSwitch(page).click();
 			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
 			await expect(dialog(page).getByRole("alert")).toHaveText(offFailed);
+			await expect(page.getByText(/in a backup made with hard links, remove it/)).toBeVisible();
 			await page.goto(new URL("/settings/privacy?offer", origin).href);
 			await expect(promptSwitch(page)).not.toBeChecked();
 			await promptSwitch(page).click();
@@ -381,3 +392,75 @@ for (const appearance of ["light", "dark"] as const)
 			expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
 		});
 	});
+
+test("a conflict in the offer's dialog refreshes the count and still turns off only on a fresh confirmation", async ({
+	page,
+}) => {
+	await studioWith(page, 2, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy?offer", origin).href);
+		await promptSwitch(page).click();
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await expect(dialog(page)).toContainText("2 prompts are saved right now.");
+		// Another tab turns Save prompts off and on again, so this tab's revision is stale.
+		const other = await page.context().newPage();
+		await other.goto(new URL("/settings/privacy", origin).href);
+		await promptSwitch(other).click();
+		await dialog(other).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(promptSwitch(other)).not.toBeChecked();
+		await promptSwitch(other).click();
+		await expect(promptSwitch(other)).toBeChecked();
+		await expect.poll(async () => (await promptState(page, origin.href)).revision).toBe(2);
+		await other.close();
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(dialog(page).getByRole("alert")).toHaveText("Changed in another tab");
+		await expect(dialog(page)).toContainText(
+			"No prompts are saved right now. Any prompt saved before you confirm will be deleted.",
+		);
+		expect(await promptState(page, origin.href)).toMatchObject({ enabled: true, revision: 2 });
+		// Confirming again turns storing off, never Continue with it on.
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(page).toHaveURL(origin.href);
+		expect(await promptState(page, origin.href)).toMatchObject({
+			enabled: false,
+			revision: 3,
+			state: "available",
+		});
+	});
+});
+
+test("an offer whose answer is lost and that saved nothing shows the failure in the dialog, with both switches as stored", async ({
+	page,
+}) => {
+	await studioWith(page, 2, async ({ origin }) => {
+		await page.goto(new URL("/settings/privacy?offer", origin).href);
+		// The request never reaches the server.
+		await page.route(
+			(url) => url.pathname === "/settings/privacy" && url.search === "?/offer",
+			(route) => route.abort(),
+		);
+		const cleaning = page.getByRole("switch", { name: "Remove metadata before upload" });
+		await cleaning.click();
+		await expect(cleaning).not.toBeChecked();
+		await promptSwitch(page).click();
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(dialog(page).getByRole("alert")).toHaveText(
+			"Siluet could not save this setting. Try again.",
+		);
+		await expect(page.getByRole("status")).toHaveText("");
+		// Behind the modal, both switches show what is stored.
+		await dialog(page).getByRole("button", { name: "Cancel" }).click();
+		await expect(cleaning).toBeChecked();
+		await expect(promptSwitch(page)).toBeChecked();
+		// An answer that cannot be checked either is reported in the dialog too.
+		await page.route("**/settings/privacy/state", (route) => route.abort());
+		await promptSwitch(page).click();
+		await page.getByRole("button", { name: "Continue to studio" }).click();
+		await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(dialog(page).getByRole("alert")).toHaveText(
+			"Siluet could not confirm whether this setting was saved. Reload Settings to check.",
+		);
+		await page.unroute("**/settings/privacy/state");
+		expect(await promptState(page, origin.href)).toMatchObject({ enabled: true, revision: 0 });
+	});
+});

@@ -26,7 +26,8 @@ export const promptCopy = {
 		"Keep each job's prompt and options on this computer, so Jobs can show them and run a failed job again. Saved prompts never go into diagnostics or support reports.",
 	unavailable:
 		"Saved prompts are unavailable. Turning Save prompts off deletes them, and you can then turn it on again.",
-	deleting: "Storing is off, but saved prompts are still on this computer.",
+	deleting:
+		"Storing is off, but saved prompts are still on this computer. If another link to a prompt file exists, for example in a backup made with hard links, remove it, then use Delete now.",
 	remains: "Some deleted prompt files remain.",
 	title: "Are you sure?",
 	confirm: "Turn off and delete",

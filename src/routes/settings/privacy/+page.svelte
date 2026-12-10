@@ -42,8 +42,10 @@ type StoredState = {
 	revision: number;
 	prompts: Pick<PromptsView, "enabled" | "revision" | "count" | "state" | "remains"> | null;
 };
-async function readState(): Promise<StoredState | null> {
-	const response = await fetch("/settings/privacy/state", { cache: "no-store" }).catch(() => null);
+async function readState(signal?: AbortSignal): Promise<StoredState | null> {
+	const response = await fetch("/settings/privacy/state", { cache: "no-store", signal }).catch(
+		() => null,
+	);
 	const value: Partial<StoredState> | null = response?.ok
 		? await response.json().catch(() => null)
 		: null;
@@ -75,13 +77,23 @@ const replacesPage = (result: ActionResult) =>
 		result.error !== null &&
 		"recoveryRequired" in result.error);
 
-/** Opening re-reads the count; the dialog opens at once, even at zero. */
+let opening = false;
+/**
+ * Opening re-reads the count first, so the dialog's description holds it when the dialog mounts
+ * and is announced. A read that fails or takes over two seconds leaves the count out; the dialog
+ * always opens, even at zero.
+ */
 async function openDialog() {
-	dialogError = null;
-	dialogCount = null;
-	dialogOpen = true;
-	const current = await readState();
-	if (dialogOpen && current?.prompts) dialogCount = current.prompts.count;
+	if (opening || dialogOpen) return;
+	opening = true;
+	try {
+		const current = await readState(AbortSignal.timeout(2000)).catch(() => null);
+		dialogError = null;
+		dialogCount = current?.prompts?.count ?? null;
+		dialogOpen = true;
+	} finally {
+		opening = false;
+	}
 }
 
 function showPrompts(next: PromptsView) {
@@ -100,8 +112,12 @@ async function settlePrompts(result: ActionResult, fromDialog: boolean, intent: 
 			rowError = null;
 			status = answer.message ?? "Saved.";
 			if (fromDialog) dialogOpen = false;
-		} else if (fromDialog) dialogError = answer.message ?? null;
-		else rowError = answer.message ?? null;
+		} else if (fromDialog) {
+			// A refusal, such as a change in another tab, shows the count read now; confirming again
+			// is a fresh confirmation.
+			if (result.type === "failure" && result.status === 409) dialogCount = answer.prompts.count;
+			dialogError = answer.message ?? null;
+		} else rowError = answer.message ?? null;
 		return;
 	}
 	// With no stored value in the answer the change may still have committed, so read it.
@@ -137,8 +153,9 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 	if (intent === "on") formData.set("prompts", "on");
 	else if (intent === "off") formData.set("confirm", "delete");
 	promptPending = true;
-	// A new answer replaces the last one: an earlier "Saved." never sits beside this action's error.
+	// A new answer replaces the last one: an earlier "Saved." or error never sits beside this one.
 	status = null;
+	rowError = null;
 	if (fromDialog) dialogError = null;
 	return async ({ result }) => {
 		try {
@@ -161,16 +178,24 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 		void openDialog();
 		return;
 	}
+	// Only the dialog's confirm turns Save prompts off; Continue outside it keeps it on.
 	const fromDialog = dialogOpen;
+	const choice = { cleaning: enabled, prompts: !fromDialog };
 	formData.set("cleaningRevision", String(stored.revision));
 	formData.set("promptsRevision", String(prompts.revision));
-	if (enabled) formData.set("cleaning", "on");
-	if (promptsOn) formData.set("prompts", "on");
+	if (choice.cleaning) formData.set("cleaning", "on");
+	if (choice.prompts) formData.set("prompts", "on");
 	else formData.set("confirm", "delete");
 	pending = true;
 	promptPending = true;
+	status = null;
+	rowError = null;
 	if (fromDialog) dialogError = null;
-	const choice = { cleaning: enabled, prompts: promptsOn };
+	/** A failure goes where the creator is looking: in the dialog, or under the row. */
+	const fail = (message: string) => {
+		if (fromDialog) dialogError = message;
+		else rowError = message;
+	};
 	return async ({ result }) => {
 		try {
 			if (replacesPage(result)) {
@@ -183,19 +208,21 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 				message?: string;
 			};
 			if (answer.cleaning && answer.prompts) {
-				// Both rows and their switches show what is stored, as a failed turn-on left it.
+				// Both rows and their switches show what is stored, as a failed turn-on left it. A
+				// refusal in the dialog shows the count read now; confirming again is a fresh
+				// confirmation.
 				stored = answer.cleaning;
 				enabled = stored.enabled;
 				showPrompts(answer.prompts);
-				if (fromDialog) dialogError = answer.message ?? null;
-				else rowError = answer.message ?? null;
+				if (fromDialog && result.type === "failure" && result.status === 409)
+					dialogCount = answer.prompts.count;
+				fail(answer.message ?? "Siluet could not save this setting. Try again.");
 				return;
 			}
 			// With no stored values in the answer the save may still have committed, so read them.
 			const current = await readState();
 			if (!current) {
-				status =
-					"Siluet could not confirm whether this setting was saved. Reload Settings to check.";
+				fail("Siluet could not confirm whether this setting was saved. Reload Settings to check.");
 				return;
 			}
 			stored = { enabled: current.enabled, revision: current.revision };
@@ -211,14 +238,14 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 				status = "Saved.";
 				return;
 			}
-			if (deleting) {
-				promptsOn = prompts.enabled;
-				const message = promptMessages[choice.prompts ? "on" : "off"];
-				if (fromDialog) dialogError = message;
-				else rowError = message;
-				return;
-			}
-			status = answer.message ?? "Siluet could not save this setting. Try again.";
+			// Not finished: both switches show what is stored.
+			enabled = stored.enabled;
+			promptsOn = prompts.enabled;
+			fail(
+				deleting
+					? promptMessages[choice.prompts ? "on" : "off"]
+					: (answer.message ?? "Siluet could not save this setting. Try again."),
+			);
 		} finally {
 			pending = false;
 			promptPending = false;
@@ -226,6 +253,7 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 	};
 };
 
+const remainsShown = $derived(prompts.remains && prompts.enabled);
 const countText = $derived(
 	prompts.enabled && prompts.state === "unavailable"
 		? promptCopy.unavailable
@@ -347,13 +375,13 @@ const countText = $derived(
 					<div class="settings__title"><h2 id="prompts-title">Save prompts</h2></div>
 					<p id="prompts-effect" class="settings__para">{promptCopy.effect}</p>
 					<p id="prompts-count" class="settings__para">{countText}</p>
-					{#if prompts.remains && prompts.enabled}
-						<p class="settings__para">{promptCopy.remains}</p>
+					{#if remainsShown}
+						<p id="prompts-remains" class="settings__para">{promptCopy.remains}</p>
 					{/if}
 					{#if rowError}
 						<p class="settings__alert" role="alert">{rowError}</p>
 					{/if}
-					{#if prompts.state === "deleting" || (prompts.remains && prompts.enabled)}
+					{#if prompts.state === "deleting" || remainsShown}
 						<div class="settings__control">
 							<button
 								type="submit"
@@ -376,7 +404,9 @@ const countText = $derived(
 						bind:checked={promptsOn}
 						bind:this={promptSwitch}
 						aria-labelledby="prompts-title"
-						aria-describedby="prompts-effect prompts-count"
+						aria-describedby={remainsShown
+							? "prompts-effect prompts-count prompts-remains"
+							: "prompts-effect prompts-count"}
 						disabled={promptPending}
 						onchange={() => {
 							rowError = null;
