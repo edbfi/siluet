@@ -79,13 +79,8 @@ test("GPT Image 1.5 Images: one image quotes 2 credits, four need unknown-price 
 		await page.getByRole("textbox", { name: "Prompt", exact: true }).fill(gptPrompt);
 		const count = page.getByRole("spinbutton", { name: "Images", exact: true });
 		await expect(count).toHaveValue("1");
-		await count.fill("7");
-		await count.blur();
-		await expect(count).toHaveValue("4");
 
 		// One image keeps the fixed per-request quote and needs no consent.
-		await count.fill("1");
-		await count.blur();
 		await page.getByRole("button", { name: "Review request" }).click();
 		const price = page.locator("[data-studio-price]");
 		await expect(
@@ -96,8 +91,9 @@ test("GPT Image 1.5 Images: one image quotes 2 credits, four need unknown-price 
 		await expect(page.getByRole("button", { name: "Queue 1 request" })).toBeEnabled();
 
 		// Four images: the rate is per request and the unit for N is undocumented, so no total.
-		await count.fill("4");
+		await count.fill("7");
 		await count.blur();
+		await expect(count).toHaveValue("4");
 		await page.getByRole("button", { name: "Review request" }).click();
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"4 independent images, in delivery order. Gallery saves them as one set by position.",
