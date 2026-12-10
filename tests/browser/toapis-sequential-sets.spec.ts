@@ -73,6 +73,13 @@ test("ToAPIs Seedream 4.0 sequential set: starts on two, four with a reference n
 
 		const review = page.getByRole("region", { name: "Review request" });
 		await review.getByRole("button", { name: "Review request" }).click();
+		// A Seedream series with a reference is still a series, as the composer calls it.
+		await expect(
+			page
+				.getByRole("term")
+				.filter({ hasText: /^Operation$/ })
+				.locator("xpath=following-sibling::dd[1]"),
+		).toHaveText("Image series");
 		await expect(page.locator("[data-studio-images]")).toHaveText([
 			"A series of 4 images, in delivery order. Gallery saves them as one set by position.",
 			"Expected size of each image: 4096 × 4096.",
