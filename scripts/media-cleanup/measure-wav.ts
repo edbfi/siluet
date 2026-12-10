@@ -12,13 +12,15 @@ import {
 	checkWavBudget,
 	deriveWavCeilings,
 	MiB,
+	type WavCase,
 	wavCase,
 	wavSizes,
 } from "./wav-budgets";
-import { measureWavPreparation } from "./wav-preparation";
+import { measureWavPreparation, type WavPreparationMeasurement } from "./wav-preparation";
 
 const prefix = "WAV-BUDGET ";
 const runner = { platform: process.platform, arch: process.arch, bun: Bun.version };
+type Measurement = { name: WavCase; peakBytes: number; elapsedMs: number };
 
 async function isolated(script: string, ...args: string[]) {
 	// Fork from a small shell so Linux does not inherit the fixture author's high-water RSS.
@@ -37,12 +39,12 @@ async function isolated(script: string, ...args: string[]) {
 }
 
 async function report(
-	name: Parameters<typeof checkWavBudget>[0],
+	name: WavCase,
 	peakBytes: number,
-	result: NonNullable<Awaited<ReturnType<typeof measure>>["wav"]>,
+	result: WavPreparationMeasurement,
+	ceilings: ReturnType<typeof deriveWavCeilings>,
 	details: Record<string, unknown> = {},
-) {
-	const ceilings = deriveWavCeilings(figures);
+): Promise<Measurement> {
 	const line =
 		prefix +
 		JSON.stringify({
@@ -58,7 +60,29 @@ async function report(
 	console.log(line);
 	if (process.env.GITHUB_STEP_SUMMARY)
 		await appendFile(process.env.GITHUB_STEP_SUMMARY, `\n\`\`\`\n${line}\n\`\`\`\n`);
-	checkWavBudget(name, peakBytes, result.elapsedMs, ceilings);
+	return { name, peakBytes, elapsedMs: result.elapsedMs };
+}
+
+async function measureCombined(path: string) {
+	const { generateGalleryBounds } = await import("../../tests/fixtures/gallery-bounds");
+	const bounds = await generateGalleryBounds(["png67", "adam7at67"]);
+	try {
+		const { png67, adam7at67 } = bounds.files;
+		const line = await isolated(
+			"../gallery/measure-save.ts",
+			"combined-wav",
+			"8k",
+			png67.path,
+			adam7at67.path,
+			png67.path,
+			path,
+		);
+		const galleryPrefix = "GALLERY-BUDGET ";
+		if (!line.startsWith(galleryPrefix)) throw new Error("Missing D5 combined figures.");
+		return JSON.parse(line.slice(galleryPrefix.length)) as Awaited<ReturnType<typeof measure>>;
+	} finally {
+		await bounds.remove();
+	}
 }
 
 async function measureAll(standalone: boolean) {
@@ -66,8 +90,10 @@ async function measureAll(standalone: boolean) {
 	// pages must stay outside the measured process for these smaller standalone cases.
 	const unit = await isolated("../gallery/measure-video-save.ts", "--calibrate");
 	if (unit !== "1" && unit !== "1024") throw new Error("Invalid maxRSS unit.");
+	const ceilings = deriveWavCeilings(figures);
 	const directory = await mkdtemp(join(tmpdir(), "siluet-w1-measure-"));
 	const path = join(directory, "fixture.wav");
+	const measurements: Measurement[] = [];
 	try {
 		const format = pcmFormat({ size: 40, rate: 48_000, bits: 24, channels: 2, mask: 3 });
 		const data = pcmSamples(15 * 48_000, 2, 24);
@@ -95,36 +121,21 @@ async function measureAll(standalone: boolean) {
 						clean ? "clean" : "original",
 						unit,
 					),
-				) as Awaited<ReturnType<typeof measureWavPreparation>> & { peakBytes: number };
+				) as WavPreparationMeasurement & { peakBytes: number };
 				const { peakBytes, ...prepared } = result;
-				await report(wavCase(clean, size), peakBytes, prepared);
+				measurements.push(await report(wavCase(clean, size), peakBytes, prepared, ceilings));
 			}
 		}
-		if (standalone) return;
-		const { generateGalleryBounds } = await import("../../tests/fixtures/gallery-bounds");
-		const bounds = await generateGalleryBounds(["png67", "adam7at67"]);
-		try {
-			const { png67, adam7at67 } = bounds.files;
-			const line = await isolated(
-				"../gallery/measure-save.ts",
-				"combined-wav",
-				"8k",
-				png67.path,
-				adam7at67.path,
-				png67.path,
-				path,
-			);
-			const galleryPrefix = "GALLERY-BUDGET ";
-			if (!line.startsWith(galleryPrefix)) throw new Error("Missing D5 combined figures.");
-			const combined = JSON.parse(line.slice(galleryPrefix.length)) as Awaited<
-				ReturnType<typeof measure>
-			>;
+		if (!standalone) {
+			const combined = await measureCombined(path);
 			if (!combined.wav) throw new Error("Missing W1 preparation in the D5 combined run.");
-			await report("combined", combined.maxRSS.after, combined.wav, {
-				concurrency: combined.concurrency,
-				outcomes: combined.outcomes,
-				stagesMs: combined.stagesMs,
-			});
+			measurements.push(
+				await report("combined", combined.maxRSS.after, combined.wav, ceilings, {
+					concurrency: combined.concurrency,
+					outcomes: combined.outcomes,
+					stagesMs: combined.stagesMs,
+				}),
+			);
 			if (
 				combined.outcomes.join() !== "saved,saved,read,read,read,read,prepared" ||
 				combined.concurrency?.transfers !== 2 ||
@@ -135,12 +146,12 @@ async function measureAll(standalone: boolean) {
 			) {
 				throw new Error("The D5 workload did not complete with concurrent W1 preparation.");
 			}
-		} finally {
-			await bounds.remove();
 		}
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
+	for (const { name, peakBytes, elapsedMs } of measurements)
+		checkWavBudget(name, peakBytes, elapsedMs, ceilings);
 }
 
 if (import.meta.main) {

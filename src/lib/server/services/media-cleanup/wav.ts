@@ -12,6 +12,7 @@ const refusals = {
 	pcm: "The WAV sample format is unsupported.",
 	playback: "The WAV contains an unsupported playback or size chunk.",
 	duration: "Choose a WAV between 2 and 15 seconds long.",
+	"attachment-length": "The WAV body must match its declared byte length.",
 	"attached-size": "The attached WAV exceeds 32 MB.",
 	"sent-size": "The WAV to upload exceeds 15 MB.",
 	verification: "The cleaned WAV could not be verified.",

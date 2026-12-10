@@ -24,7 +24,8 @@ test("W1 collects measurements before calibration and enforces the hard time and
 	expect(deriveWavCeilings(null)).toBeNull();
 	expect(() => checkWavBudget("clean-8000000", 70 * MiB, 100, null)).not.toThrow();
 	expect(() => checkWavBudget("clean-8000000", 70 * MiB, 30_001, null)).toThrow("30 s");
-	expect(() => checkWavBudget("combined", 1655 * MiB, 100, null)).not.toThrow();
+	expect(() => checkWavBudget("combined", 1642 * MiB, 100, null)).not.toThrow();
+	expect(() => checkWavBudget("combined", 1_742_647_296, 100, null)).toThrow("2496 MiB");
 	expect(() => checkWavBudget("combined", 2464 * MiB + 1, 100, null)).toThrow("2,464 MiB");
 });
 

@@ -11,8 +11,8 @@ import { verifyImage } from "../gallery/verify-image";
 import { createScratchPool, scratchFullMessage } from "./scratch";
 import { createStages } from "./stages";
 
-test("the scratch path shared by W1 rolls back reservation and ENOSPC failures beside D9 Save staging", async () => {
-	const directory = await createOwnerDirectory("siluet-w1-scratch-");
+test("shared scratch rolls back image reservation and ENOSPC failures beside D9 Save staging", async () => {
+	const directory = await createOwnerDirectory("siluet-shared-scratch-");
 	const installation = await openRuntimeInstallation(directory);
 	try {
 		const image = await sharp({

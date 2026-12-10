@@ -9,7 +9,7 @@ export const wavRunners = ["linux-x64", "linux-arm64", "darwin-arm64"] as const;
 
 export const wavCase = (clean: boolean, bytes: WavSize) =>
 	`${clean ? "clean" : "original"}-${bytes}` as const;
-type WavCase = ReturnType<typeof wavCase> | "combined";
+export type WavCase = ReturnType<typeof wavCase> | "combined";
 export const wavCases: readonly WavCase[] = [
 	...wavSizes.flatMap((bytes) => [wavCase(true, bytes), wavCase(false, bytes)]),
 	"combined",
@@ -60,6 +60,11 @@ export function checkWavBudget(
 	if (elapsedMs > wavPreparationMs) throw new Error(`W1 ${name} exceeded 30 s.`);
 	if (name === "combined" && peakBytes > rssCeilingsMiB.combined * MiB)
 		throw new Error("The W1 combined peak RSS must stay within 2,464 MiB.");
+	if (name === "combined" && ceilings === null) {
+		const candidate = candidateCeilingMiB(peakBytes);
+		if (candidate > rssCeilingsMiB.combined)
+			throw new Error(`The W1 combined peak derives a ${candidate} MiB ceiling, above 2,464 MiB.`);
+	}
 	const ceiling = ceilings?.[name];
 	if (ceiling !== undefined && peakBytes > ceiling * MiB)
 		throw new Error(`W1 ${name} exceeded ${ceiling} MiB RSS.`);

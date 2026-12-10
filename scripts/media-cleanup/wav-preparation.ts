@@ -1,26 +1,22 @@
-import { readBounded } from "../../src/lib/server/http/read-bounded";
 import {
 	assertWavSendSize,
-	maxWavAttachedBytes,
 	maxWavSentBytes,
 	prepareWav,
 	WavPreparationError,
 } from "../../src/lib/server/services/media-cleanup/wav";
+import { readWavAttachment } from "../../src/lib/server/services/media-cleanup/wav-attachment";
 import { type WavSize, wavPreparationMs } from "./wav-budgets";
 
 export async function measureWavPreparation(path: string, attachedBytes: WavSize, clean: boolean) {
 	const start = performance.now();
 	const deadline = start + wavPreparationMs;
-	const signal = AbortSignal.timeout(wavPreparationMs);
-	const check = () => {
-		if (performance.now() >= deadline) throw new Error("W1 preparation exceeded 30 s.");
-	};
 	const file = Bun.file(path);
 	if (file.size !== attachedBytes) throw new Error("Unexpected W1 attachment size.");
-	// Same bounded full-body reader as image staging. Includes the input buffer in the peak.
-	const input = await readBounded(file.stream(), maxWavAttachedBytes, check, signal);
-	if (input.length !== attachedBytes) throw new Error("Incomplete W1 fixture.");
-	const result = prepareWav(input, { clean, signal, deadline });
+	const input = await readWavAttachment(
+		{ body: file.stream(), headers: new Headers({ "content-length": String(attachedBytes) }) },
+		{ deadline },
+	);
+	const result = prepareWav(input, { clean, deadline });
 	const elapsedMs = performance.now() - start;
 	const preparedBytes = clean ? 68 + 15 * 48_000 * 2 * 3 : attachedBytes;
 	if (

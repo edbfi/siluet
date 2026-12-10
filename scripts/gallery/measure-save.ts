@@ -248,7 +248,7 @@ async function workerSaves(
 	concurrency: Concurrency,
 	stages: Record<string, number>,
 	job: ProfileJob,
-	verifying: (running: { verifications: number }) => void = () => {},
+	verifying: (isActive: () => boolean) => void = () => {},
 	members = 0,
 ) {
 	const ids = paths.map(() => crypto.randomUUID());
@@ -286,12 +286,9 @@ async function workerSaves(
 		},
 		verify: (...args) =>
 			verifications.around(() => {
-				verifying({
-					get verifications() {
-						return verifications.running;
-					},
-				});
-				return timed(stages, `verify${++verified}`, () => modules.verifyImage(...args));
+				const number = ++verified;
+				verifying(() => verifications.running === 1 && verified === number);
+				return timed(stages, `verify${number}`, () => modules.verifyImage(...args));
 			}),
 	});
 	for (const id of ids)
@@ -778,17 +775,19 @@ async function run(
 			concurrency,
 			stages,
 			job,
-			(running) => {
-				// The cleanup starts with the first verification, so their decodes overlap.
+			(isVerifying) => {
+				// Start preparation when the first verification takes its slot.
 				if (cleaning) return;
-				concurrency.overlapped = running.verifications === 1 && reads.running === 2;
+				concurrency.overlapped = isVerifying() && reads.running === 2;
 				cleaning = timed(stages, "cleanup", async () => {
 					if (!wavPreparation) return prepare(modules, installation, cleanupPath);
 					using slot = modules.acquirePreparation(installation);
 					wav = await slot.track(
 						wavPreparation.measureWavPreparation(cleanupPath, 32_000_000, true),
 					);
-					concurrency.wavDuringVerify = running.verifications === 1 && reads.running === 2;
+					// Check that WAV preparation finished while the first verification was
+					// still running and both Gallery reads still held their buffers.
+					concurrency.wavDuringVerify = isVerifying() && reads.running === 2;
 					return wav.outcome;
 				});
 				cleaning.then(cleanup.resolve, cleanup.reject);
