@@ -1,0 +1,89 @@
+import { type SQL, sql } from "drizzle-orm";
+import { type DiagnosticEvent, type StoredEvent, severity } from "../../shared/diagnostics/event";
+import type { Queries } from "./diagnostic-store";
+
+// Current diagnostics cover single-job uploads. Numbered copies require a durable assignment
+// lookup to establish membership and exclude cancellations before the transfer grant.
+const singleJob = sql`json_extract(body, '$.detail.copy') IS NULL`;
+const eligible = sql`provider IS NOT NULL AND ${singleJob}`;
+const problem = sql`${eligible} AND level >= ${severity.warn}`;
+
+function where(...clauses: SQL[]) {
+	return sql.join(clauses, sql` AND `);
+}
+
+export async function readEvents(db: Queries, clauses: SQL, ascending: boolean, limit: number) {
+	const rows = await db.all<{ id: number; body: string }>(
+		"read",
+		sql`SELECT id, body FROM event WHERE ${clauses}
+			ORDER BY id ${ascending ? sql`ASC` : sql`DESC`} LIMIT ${limit}`,
+	);
+	return rows.map(({ id, body }) => ({ ...(JSON.parse(body) as StoredEvent), id }));
+}
+
+export async function reportAnchor(db: Queries, job: string | undefined, id?: number) {
+	const membership = job === undefined ? sql`1` : sql`job_id = ${job}`;
+	const selection = id === undefined ? problem : where(eligible, sql`id = ${id}`);
+	return (await readEvents(db, where(membership, selection), false, 1))[0];
+}
+
+export async function reportableJobs(db: Queries) {
+	const rows = await db.all<{ job_id: string }>(
+		"read",
+		sql`SELECT DISTINCT job_id FROM event WHERE job_id IS NOT NULL AND ${problem}`,
+	);
+	return new Set(rows.map(({ job_id }) => job_id));
+}
+
+export async function reportableIds(db: Queries, ids: number[]) {
+	if (!ids.length) return [];
+	const subset = sql.join(
+		ids.map((id) => sql`${id}`),
+		sql`, `,
+	);
+	const rows = await db.all<{ id: number }>(
+		"read",
+		sql`SELECT id FROM event WHERE ${eligible} AND id IN (${subset})`,
+	);
+	return rows.map(({ id }) => id);
+}
+
+export async function reportTimeline(db: Queries, anchor: DiagnosticEvent, limit: number) {
+	const { job, request } = anchor.ids;
+	if (!job && !request) return { first: anchor, terminal: undefined, earlier: [], count: 0 };
+
+	const scope = [singleJob];
+	scope.push(job ? sql`job_id = ${job}` : sql`json_extract(body, '$.ids.request') = ${request}`);
+	const position = job ? anchor.detail.position : undefined;
+	if (typeof position === "number") {
+		scope.push(sql`category = 'upload' AND json_extract(body, '$.detail.position') = ${position}`);
+	}
+	const matches = where(...scope);
+	const start =
+		anchor.category === "upload"
+			? (await readEvents(db, where(matches, sql`type = 'upload.started'`), true, 1))[0]
+			: undefined;
+	const first = start ?? (await readEvents(db, matches, true, 1))[0] ?? anchor;
+	const terminal =
+		anchor.category === "upload"
+			? (
+					await readEvents(
+						db,
+						where(matches, sql`type IN ('upload.failed', 'upload.succeeded')`),
+						false,
+						1,
+					)
+				)[0]
+			: undefined;
+	const older = where(matches, sql`id < ${anchor.id}`);
+	const [total] = await db.all<{ count: number }>(
+		"read",
+		sql`SELECT count(*) AS count FROM event WHERE ${older}`,
+	);
+	return {
+		first,
+		terminal,
+		earlier: await readEvents(db, older, false, limit),
+		count: total.count,
+	};
+}

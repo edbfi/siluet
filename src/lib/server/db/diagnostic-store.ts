@@ -6,12 +6,19 @@ import { type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/tursodatabase/database";
 import {
 	type Category,
-	type DiagnosticEvent,
 	type DiagnosticProvider,
 	type Level,
 	type StoredEvent,
 	severity,
 } from "../../shared/diagnostics/event";
+
+import {
+	readEvents,
+	reportAnchor,
+	reportableIds,
+	reportableJobs,
+	reportTimeline,
+} from "./diagnostic-reports";
 
 const KiB = 1024;
 const MiB = 1024 * KiB;
@@ -394,16 +401,18 @@ function storeOps(folder: string, state: { connection: Connection }) {
 			const ascending = before === undefined && after !== undefined;
 			if (before !== undefined) filters.push(sql`id < ${before}`);
 			else if (after !== undefined) filters.push(sql`id > ${after}`);
-			const where = filters.length ? sql`WHERE ${sql.join(filters, sql` AND `)}` : sql``;
-			const rows = await state.connection.all<{ id: number; body: string }>(
-				"read",
-				sql`SELECT id, body FROM event ${where}
-					ORDER BY id ${ascending ? sql`ASC` : sql`DESC`} LIMIT ${limit}`,
-			);
-			return rows.map(
-				({ id, body }) => ({ ...(JSON.parse(body) as StoredEvent), id }) as DiagnosticEvent,
+			return readEvents(
+				state.connection,
+				filters.length ? sql.join(filters, sql` AND `) : sql`1`,
+				ascending,
+				limit,
 			);
 		},
+		reportAnchor: (job: string | undefined, id?: number) => reportAnchor(state.connection, job, id),
+		reportableJobs: () => reportableJobs(state.connection),
+		reportableIds: (ids: number[]) => reportableIds(state.connection, ids),
+		reportTimeline: (anchor: StoredEvent & { id: number }, limit: number) =>
+			reportTimeline(state.connection, anchor, limit),
 	};
 }
 

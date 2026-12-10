@@ -251,6 +251,8 @@ import type { Plugin } from "vite";
  * Reusing the field tables for both providers' image rows and sharing the video cells' wire names
  * and values reduced the standalone M5 build to 710,043 emitted bytes, 14,949 under the ceiling.
  * Expanded rows retain their values and property order.
+ * The provider support report on the Diagnostics log base emitted 719,746 bytes,
+ * leaving 5,246 bytes under the same ceiling.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

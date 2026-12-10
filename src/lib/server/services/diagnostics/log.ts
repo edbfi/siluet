@@ -1,6 +1,7 @@
 import { categories, levels } from "../../../shared/diagnostics/event";
 import type { LogFilters, LogView } from "../../../shared/diagnostics/log";
 import type { Diagnostics, LogCursor } from "./recorder";
+import type { ReportSelector } from "./report";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const providers = ["poyo", "toapis"] as const;
@@ -22,21 +23,35 @@ function utc(input: string, field: "from" | "to") {
 	return { ms, value: canonical.slice(0, -1) };
 }
 
-function cursorFrom(params: URLSearchParams): LogCursor | undefined {
-	const before = params.get("before");
-	const direction = before === null ? "after" : "before";
-	const raw = before ?? params.get("after");
+function eventKey(raw: string | null) {
 	const [generation, sequence, extra] = raw?.split(".", 3) ?? [];
 	if (!generation || !uuid.test(generation) || !sequence || extra !== undefined) return;
 	const id = Number(sequence);
 	if (/^[1-9]\d{0,15}$/u.test(sequence) && Number.isSafeInteger(id))
-		return { direction, generation: generation.toLowerCase(), id };
+		return { generation: generation.toLowerCase(), id };
+}
+
+function cursorFrom(params: URLSearchParams): LogCursor | undefined {
+	const before = params.get("before");
+	const key = eventKey(before ?? params.get("after"));
+	if (key) return { ...key, direction: before === null ? "after" : "before" };
 }
 
 export async function readLog(diagnostics: Pick<Diagnostics, "logPage">, params: URLSearchParams) {
 	const filters: LogFilters = {};
 	const errors: LogView["errors"] = {};
-	const view: LogView = { filters, errors, events: [], older: null, newer: null, notice: null };
+	const report = params.get("report");
+	const selector: ReportSelector | undefined = report === "latest" ? report : eventKey(report);
+	const view: LogView = {
+		filters,
+		errors,
+		events: [],
+		reportIds: {},
+		report: report === null ? null : "unavailable",
+		older: null,
+		newer: null,
+		notice: null,
+	};
 
 	function choice<T extends string>(
 		field: "level" | "category" | "provider",
@@ -75,12 +90,14 @@ export async function readLog(diagnostics: Pick<Diagnostics, "logPage">, params:
 
 	const cursor = cursorFrom(params);
 	const page = await diagnostics
-		.logPage({ level, category, provider, job: filters.job, from, to }, cursor)
+		.logPage({ level, category, provider, job: filters.job, from, to }, cursor, selector)
 		.catch(() => undefined);
 	if (page === undefined) view.notice = "read-failed";
 	if (!page) return view;
 
 	view.events = page.events;
+	view.reportIds = page.reportIds;
+	view.report = page.report ?? view.report;
 	view.older = page.older;
 	view.newer = page.newer;
 	if (page.cleared) view.notice = "cleared";

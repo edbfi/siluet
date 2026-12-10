@@ -176,6 +176,7 @@ function submit(id: string, action: Action): SubmitFunction {
 		)}
 		{@const provider = seedreamProviderNames[job.provider]}
 		{@const saved = job.library === "saved"}
+		{@const hasReport = data.reports.includes(job.id)}
 		{@const unsaved = ["waiting", "saving", "failed", "needs-key", "paused"].includes(job.library)}
 		{@const cooldown = job.nextReadAt && job.nextReadAt > data.now ? job.nextReadAt : null}
 		<article class={styles.job} aria-labelledby={`job-${job.id}-title`} id={`job-${job.id}`}>
@@ -383,12 +384,21 @@ function submit(id: string, action: Action): SubmitFunction {
 					{@render date(cooldown)}.
 				</p>
 			{/if}
-			{#if saved ||
+			{#if hasReport ||
+				saved ||
 				job.retryable ||
 				job.canRefresh ||
 				job.state === "unknown" ||
 				(job.video && job.state === "unsent")}
 				<div class={styles.actions}>
+					{#if hasReport}
+						<a
+							class={styles.link}
+							href="/settings/diagnostics?job={job.id}&report=latest"
+							data-sveltekit-preload-data="off"
+							>Report problem</a
+						>
+					{/if}
 					{#if saved}
 						<a class={styles.link} href={`/gallery/${encodeURIComponent(job.id)}`}
 							>Open saved {job.video ? "video" : job.set ? "images" : "image"}</a

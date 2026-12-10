@@ -95,6 +95,7 @@ export type UploadContext = {
 	readonly provider: SeedreamProvider;
 	readonly key: string;
 	readonly model: string | null;
+	readonly operation: string | null;
 	readonly files: number;
 	readonly pin: PinPost;
 	readonly upload: Upload;
@@ -190,6 +191,7 @@ export async function uploadWithRetries(
 			type,
 			provider,
 			model: ctx.model,
+			operation: ctx.operation,
 			ids: { job: id, request: crypto.randomUUID() },
 			attempt: attempt === null ? null : { n: attempt, of: sentAttemptLimit },
 			http:

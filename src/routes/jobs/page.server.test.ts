@@ -10,7 +10,7 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 				history: async () => {
 					// The retry finishes, and its new saved count commits, just after this read.
 					read = true;
-					return { jobs: [{ id: "set" }] };
+					return { jobs: [{ id: "set" }], batches: [] };
 				},
 			},
 			autoSave: {

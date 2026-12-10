@@ -19,7 +19,26 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 		if (retriedBefore.has(job.id) || locals.studio.autoSave.retryingMissing(job.id))
 			retrying[job.id] = true;
 	}
-	return { ...history, saving, retrying, now: Date.now() };
+	const failures = [
+		...history.jobs,
+		...history.batches.flatMap((batch) => batch.requests.flatMap((request) => request.attempts)),
+	]
+		.filter(
+			(job) =>
+				job.state === "failed" ||
+				job.state === "rejected" ||
+				job.state === "unknown" ||
+				job.state === "unsent" ||
+				job.library === "failed",
+		)
+		.map(({ id }) => id);
+	let reports: string[] = [];
+	if (failures.length) {
+		const { diagnostics } = locals.studio;
+		await diagnostics.ready;
+		reports = await diagnostics.jobsWithReports(failures).catch(() => []);
+	}
+	return { ...history, saving, retrying, reports, now: Date.now() };
 };
 
 async function jobId({ request }: RequestEvent) {
