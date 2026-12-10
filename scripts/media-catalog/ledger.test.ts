@@ -94,7 +94,7 @@ test.each(providers)(
 		// Counts alone miss a case change or one ID silently replacing another.
 		expect(createHash("sha256").update(JSON.stringify(ids)).digest("hex")).toBe(
 			provider === "poyo"
-				? "6e4b99d6c2e72862b022b3925645f500b84827dbbdb50584d0793b532be44a81"
+				? "51fc9ab1d444ab9c693bd3a278b243eb6cc8f7f843cba296a2379f5d307d65b5"
 				: "919780fd0d8db12c0c2660e66dbc9a46bada4bb3ec885b60275b7c31c890bc9a",
 		);
 		const sources = [
@@ -215,8 +215,9 @@ test.each(providers)("%s documents each route, alias and operation once", (provi
 	expect(expanded).toHaveLength(keys.size);
 	// The ToAPIs ledger adds HappyWan and HappyWan Prime's seven keys each and both Nano Banana 3
 	// pages' six, with the Official edition's direct upscaling (336 before), and the Official
-	// edition's layered SVG generation since 2026-12-10.
-	expect(keys.size).toBe(provider === "poyo" ? 354 : 357);
+	// edition's layered SVG generation since 2026-12-10. Poyo.ai's Flux 3.1 IDs add one key each
+	// that day (350 before).
+	expect(keys.size).toBe(provider === "poyo" ? 358 : 357);
 });
 
 test("G11c assigns and promotes only standard Mini's exact multimodal key", () => {
@@ -297,9 +298,10 @@ test.each(providers)(
 				.sort(byKey),
 		);
 		expect(catalogCoverage(provider)).toEqual({
-			discoveredIds: provider === "poyo" ? 177 : 123,
+			// Poyo.ai's four Flux 3.1 IDs and their four keys joined on 2026-12-10.
+			discoveredIds: provider === "poyo" ? 181 : 123,
 			unresolvedIds: provider === "poyo" ? 5 : 21,
-			documentedOperations: provider === "poyo" ? 354 : 357,
+			documentedOperations: provider === "poyo" ? 358 : 357,
 			prerequisiteBound: provider === "poyo" ? 2 : 17,
 			// G6 adds mai-image-2.7's text-to-image, verified for custom sizes, on Poyo.ai, G7
 			// wan3.0-text-to-video's, verified for boolean and optional seed, and

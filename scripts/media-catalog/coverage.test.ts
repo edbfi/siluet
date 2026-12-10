@@ -87,8 +87,9 @@ test("every expanded key and option has exactly one state", () => {
 	// 31c3c39 adds HappyWan and HappyWan Prime's seven keys each, MAGI-2's four and Nano Banana 3's
 	// three (669 before). The ToAPIs ledger then adds HappyWan and HappyWan Prime's seven keys each,
 	// Nano Banana 3's two and Nano Banana 3 Official's four, with its direct upscaling. On 2026-12-10
-	// the Official page added layered SVG generation, its fifth key.
-	expect(keys).toHaveLength(711);
+	// the Official page added layered SVG generation, its fifth key, and the docs index listed Flux
+	// 3.1's four IDs, one key each.
+	expect(keys).toHaveLength(715);
 });
 
 test("a route alias adds no key", () => {
@@ -184,8 +185,9 @@ test("the tag-blocking count matches the ledger", () => {
 			item.provider === "poyo" &&
 			frameOperations.includes(item.operation),
 	);
-	// 96 from 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each, all held.
-	expect(heldFrames).toHaveLength(96);
+	// 96 from 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each, all held. Flux 3.1's
+	// first-frame key (2026-12-10) makes 97.
+	expect(heldFrames).toHaveLength(97);
 	expect(
 		heldFrames.filter((item) => item.state !== "unknown").map(({ model, state }) => [model, state]),
 	).toEqual(
@@ -201,6 +203,8 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-1.6/standard", "pending"],
 			["kling-4.0", "pending"],
 			["kling-4.0", "pending"],
+			// The catalog does not list Flux 3.1 (2026-12-10), so its key is pending (R), not held.
+			["flux-3.1/image-to-video", "pending"],
 			// HappyWan's anyOf duration keeps its frame keys pending (R), with the frame hold (31c3c39
 			// review).
 			["happywan", "pending"],
@@ -629,7 +633,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 + // MAGI-2's text never sends auto, which its schema reserves for image_urls mode.
 			1 - // MAGI-2's 21:9 leaves for the envelope (−1); its 4:3 and 3:4 are held as an area tier (+2).
 			28 + // 2026-12-10: Veo 3.1 Fast and Quality are retired; three held keys and 25 options leave.
-			1, // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+			1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
+			4, // Flux 3.1's four prompt limits (question 10).
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -730,7 +735,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // Rule 7: both Kling 4.0 keys are covered (−2), listing 4.0's three auto cells and Flash's auto ratio (+4).
 			2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's 1–9, text and edit.
 			3 + // 2026-12-10: the retired Veo 3.1 Fast and Quality keys' three pending image inputs leave.
-			1, // Nano Banana 3 Official's layered SVG generation, text-to-svg, is a pending Phase 3 key.
+			1 + // Nano Banana 3 Official's layered SVG generation, text-to-svg, is a pending Phase 3 key.
+			19, // Flux 3.1's four keys and 15 options, pending while the catalog does not list them.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -810,7 +816,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			28 - // 2026-12-10: the retired Veo keys' 28 items without a path above leave,
 			3 + // and their three pending items.
 			1 + // veo3.1-lite's duration dispute (question 8).
-			1, // Nano Banana 3 Official's pending text-to-svg key.
+			1 + // Nano Banana 3 Official's pending text-to-svg key.
+			23, // Flux 3.1's 19 pending items and four prompts without a path above.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1115,7 +1122,7 @@ test("disputed values are their own unknown obligations", () => {
 
 test("the expanded operation keys partition into engine slices, Phase 3 and evidence questions", () => {
 	const keys = result.items.filter((item) => item.option === undefined);
-	expect(keys).toHaveLength(711);
+	expect(keys).toHaveLength(715);
 	// Vendor frame bounds move eleven text keys from the frame question to G7, and Wan 3.0's two
 	// reference keys to G8b. 31c3c39's 21 keys add three to the slices (Nano Banana 3's two G6 and
 	// MAGI-2's G7 text), seven to Phase 3 and eleven to questions. Its review moves HappyWan's eight
@@ -1125,8 +1132,9 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// (the Official mask edit and direct upscaling, and HappyWan's last frame, references and
 	// extension on both IDs). On 2026-12-10 the three frame-held keys of the retired Veo 3.1 Fast and
 	// Quality leave the frame question for their slices, G8 and G8b, as provider unsupported, and the
-	// Official page's layered SVG generation adds one Phase 3 key.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(459);
+	// Official page's layered SVG generation adds one Phase 3 key. Flux 3.1's four keys add four to the
+	// slices: two G7 text keys, one G8 frame key and one G8b reference key.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(463);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(170);
 	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(82);
 	const toapisText = keys.filter(
@@ -1280,8 +1288,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// text keys. One-output notes queue Nano Banana 3's text and edit, MAGI-2's text and Kling 3.0's
 	// and 3.0 Turbo's Standard and Pro text keys (−7, 2026-12-10). Rule 7 covers Kling 4.0's and 4.0 Flash's.
 	// The 2026-12-10 re-pin adds Nano Banana 3 Official's text-to-svg; the retired Veo 3.1 keys were
-	// never pending.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(345);
+	// never pending. Flux 3.1's four keys join pending: the catalog does not list them.
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(349);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2433,14 +2441,15 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// `n` 1–9 on text and edit (pending −2). The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality,
 	// whose three held keys and 25 options leave (without a path −28) with three pending image inputs
 	// (pending −3); veo3.1-lite's duration becomes a question-8 dispute (without a path +1), and Nano
-	// Banana 3 Official's text-to-svg joins (pending +1).
+	// Banana 3 Official's text-to-svg joins (pending +1). Flux 3.1's four keys and 15 options join
+	// pending (+19), and its four prompts take question 10 (without a path +4).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1390,
+		pending: 1409,
 		envelope: 76,
-		withoutPath: 686,
-		total: 2152,
+		withoutPath: 690,
+		total: 2175,
 	});
-	// Of 711 keys, 227 can queue, 20 are provider-unsupported and 44 are listed gaps.
+	// Of 715 keys, 227 can queue, 20 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
 	// now count separately under C for options that previously shared the one B item.
 	// G11c moves the image-and-audio key from A to one C and one D.
@@ -2495,8 +2504,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality: their four queued keys, under D for
 	// their 4k cells, and three Blocking frame and reference keys become provider unsupported (D −4,
 	// A −3), and Nano Banana 3 Official's layered SVG generation is a Blocking key (A +1): 558 → 552.
-	expect(result.tagBlocking).toBe(552);
-	expect(result.blocking).toEqual({ A: 399, B: 14, "B-local": 6, C: 66, D: 67, E: 0 });
+	// The docs index then lists Flux 3.1's four IDs, which the catalog lacks, so each key is
+	// Blocking (A +4): 552 → 556.
+	expect(result.tagBlocking).toBe(556);
+	expect(result.blocking).toEqual({ A: 403, B: 14, "B-local": 6, C: 66, D: 67, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2577,13 +2588,14 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// MAGI-2's text then excludes `auto` (without a path −1), and its frames follow the test above
 	// (envelope +1, without a path +1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
 	// One output by default offers ToAPIs Kling Image 4.0's `n` (pending −2). The 2026-12-10 re-pin
-	// follows the measured figure above (pending −2, without a path −27).
+	// follows the measured figure above (pending −2, without a path −27), and so do Flux 3.1's
+	// placements (pending +19, without a path +4).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 76,
-		pending: 1395,
-		withoutPath: 686,
-		total: 2157,
+		pending: 1414,
+		withoutPath: 690,
+		total: 2180,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3623,9 +3635,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// covers Seedream 4.0's, 4.5's and 5.0's sequential sets. One-output notes cover seven more:
 	// Nano Banana 3's text and edit, MAGI-2's text and four Kling 3.0 and 3.0 Turbo text keys. Rule 7 covers both Kling 4.0 text keys.
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality: four contract-covered and three
-	// unknown keys are provider unsupported. Nano Banana 3 Official's text-to-svg key is pending.
+	// unknown keys are provider unsupported. Nano Banana 3 Official's text-to-svg key is pending, and
+	// so are Flux 3.1's four.
 	expect(report).toContain(
-		"Keys: verified 33, contract-covered 215, pending 345, unsupported 20, unknown 98.",
+		"Keys: verified 33, contract-covered 215, pending 349, unsupported 20, unknown 98.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3672,15 +3685,17 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// output by default offers Kling Image 4.0's `n` 1–9 on text and edit (pending −2, covered +2).
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast's and Quality's 38 option items (contract-covered
 	// −10, pending −3, unknown −25), and veo3.1-lite's duration becomes a question-8 dispute
-	// (unknown +1).
+	// (unknown +1). Flux 3.1's four keys add 19: 15 pending while the catalog does not list them, and
+	// four prompts without a documented limit (unknown, question 10).
 	expect(report).toContain(
-		"2769 (Poyo.ai 1989, ToAPIs 780); verified 138, contract-covered 926, pending 1117, unsupported 0, unknown 588.",
+		"2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1132, unsupported 0, unknown 592.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
 	// Batch 2: −1. One-output notes: −7 A, +3 D. Rule 7: +1. One output by default: −2 C.
-	// The 2026-12-10 re-pin: −3 A and −4 D for the retired Veo keys, +1 A for text-to-svg.
-	expect(result.tagBlocking).toBe(552);
+	// The 2026-12-10 re-pin: −3 A and −4 D for the retired Veo keys, +1 A for text-to-svg. Flux
+	// 3.1's four keys: +4 A.
+	expect(result.tagBlocking).toBe(556);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3892,8 +3907,8 @@ describe("G11a admission review", () => {
 		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
 		// measured-figure test), rule 3's admissions −1, T3 −9 and batch 2's −1; the one-output
 		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C); the
-		// 2026-12-10 re-pin −6 (A −2, D −4).
-		expect(result.tagBlocking).toBe(552);
+		// 2026-12-10 re-pin −6 (A −2, D −4); Flux 3.1's four keys +4 (A).
+		expect(result.tagBlocking).toBe(556);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {

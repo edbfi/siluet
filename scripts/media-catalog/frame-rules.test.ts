@@ -659,7 +659,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				31 + // Veo 3.1 Fast and Quality, retired on 2026-12-10: their three held keys and 28 open options leave,
 				7 + // and their seven keys are provider unsupported.
 				1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
-				1, // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
+				1 + // Nano Banana 3 Official's layered SVG generation (text-to-svg), pending in Phase 3.
+				23, // Flux 3.1's four keys and 19 options, placed on 2026-12-10 (15 pending, four question 10).
 		);
 		const elements = result.items.filter(
 			(item) =>

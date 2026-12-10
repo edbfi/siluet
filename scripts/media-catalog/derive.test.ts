@@ -511,7 +511,7 @@ test("each documented Poyo.ai ID has one row whose D4 state is the ledger's", ()
 			);
 });
 
-test("the migrated ledger matches the inventory query: 52 closed-absent, 31 declared, 88 open-absent, 1 unknown", () => {
+test("the migrated ledger matches the inventory query: 56 closed-absent, 31 declared, 88 open-absent, 1 unknown", () => {
 	// jq '[.providers.poyo.rows[] | select(.contract == "documented") | . as $r | .ids[]
 	//   | "\($r.d4 // "-")/\($r.catalogD4 // "-")"] | group_by(.) | map({(.[0]): length}) | add'
 	const groups: Record<string, number> = {};
@@ -520,9 +520,10 @@ test("the migrated ledger matches the inventory query: 52 closed-absent, 31 decl
 			const key = `${row.d4 ?? "-"}/${("catalogD4" in row && row.catalogD4) || "-"}`;
 			groups[key] = (groups[key] ?? 0) + 1;
 		}
-	// 31c3c39 adds four closed-absent IDs, and retired Seedance 1.5 Pro has no schema to read.
+	// 31c3c39 adds four closed-absent IDs, and retired Seedance 1.5 Pro has no schema to read. The
+	// four Flux 3.1 IDs (2026-12-10) are closed-absent on their OpenAPI input alone.
 	expect(groups).toEqual({
-		"closed-absent/-": 52,
+		"closed-absent/-": 56,
 		"declared/-": 31,
 		"open-absent/-": 88,
 		"unknown/-": 1,

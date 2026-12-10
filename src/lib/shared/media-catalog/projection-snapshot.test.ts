@@ -86,19 +86,21 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// seven rows to Queue (`882eb7dd…` and order `38bdd9ba…` before; without the provider,
 	// `b1f15ffc…` and `cfd5cf4e…`). The 2026-12-10 re-pin says Poyo.ai retired Veo 3.1 Fast and
 	// Quality, which leave Queue (`f590b697…` and order `b89954ec…` before; without the provider,
-	// `b5b16c92…` and `3bea3f5c…`).
+	// `b5b16c92…` and `3bea3f5c…`). Flux 3.1's four IDs then join as Review-only rows that the
+	// catalog does not list (`01c19606…` and order `1058c007…` before; without the provider,
+	// `7ded494c…` and `6463d48b…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"01c1960618aba722c0031334259cb605b8070d82250211c0227393b3f364c3d8",
+		"06cacc67df69de2ec64954ad7c048ef3ca807cf4013179ad34713156167cf1ec",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"1058c0071e24daa1f498810567c626b27899ba704d318b47ed26224ce0e76466",
+		"e58c6847ca7ad4b9836cb0864216d645040f4ca720d6b98a248879116fc01e49",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"7ded494c5a5e8e24669572ba14a68033be2e26353bc13cf32a8d13505d70bae3",
+		"18dbc7016c4800623d2abb96a24c0edb3787b8639d905f44c67402d24f6acc90",
 	);
-	expect(order(rows)).toBe("6463d48b7e202d86484e46f0e0357886648cb3f7309b5b9851304c032aed0e86");
+	expect(order(rows)).toBe("66a625bce9d75dc95c782e1cd88e8416f2f37db9ac78f41f4743f026f50e66ed");
 });

@@ -36,7 +36,7 @@ test("both projections are canonical compact JSON under the 500 KB hook with the
 	expect(read(record.catalog.license)).toContain("MIT License");
 });
 
-test("the catalog is pinned to Poyo.ai's 31c3c39, and every documented ID is in it", () => {
+test("the catalog is pinned to Poyo.ai's 31c3c39, and every documented ID but Flux 3.1's is in it", () => {
 	expect(record.catalog.revision).toBe("31c3c39f90dbe5c9582efff0b1a8d0c068384140");
 	expect(record.catalog.publishedAt).toBe("2026-12-09T06:52:41Z");
 	expect(record.catalog.upstreamSha256).toBe(
@@ -44,7 +44,13 @@ test("the catalog is pinned to Poyo.ai's 31c3c39, and every documented ID is in 
 	);
 	expect(record.catalog.upstream).toContain(record.catalog.revision);
 	expect(record.catalog.file).toBe("poyo-31c3c39.json");
-	expect(record.openapi.extraIds.ids).toEqual([]);
+	// The docs index lists Flux 3.1's spec since 2026-12-10; 31c3c39 predates it.
+	expect(record.openapi.extraIds.ids).toEqual([
+		"flux-3.1-fast/text-to-video",
+		"flux-3.1/image-to-video",
+		"flux-3.1/reference-to-video",
+		"flux-3.1/text-to-video",
+	]);
 });
 
 test("the bundled Poyo.ai price feed is no older than the catalog pin", () => {
@@ -79,21 +85,22 @@ test("the catalog projection holds the 176 in-scope entries with only the projec
 
 test("the OpenAPI projection holds the full manifest and only in-scope inputs", () => {
 	const projection = JSON.parse(openapiFile);
-	expect(projection.manifest).toHaveLength(173);
+	expect(projection.manifest).toHaveLength(174);
 	expect(projection.index.sha256).toBe(
-		"381701660b18109b1da033d1903ec4eb5db91767169e66cf2e51a6cb20b43d29",
+		"fdb6cdb7de0385d999b93cff4878ddf5144d9976048dee6f4695bfc82baabe86",
 	);
 	// The SHA-256 of the `sha256  path` list in index order, as the inventory records it.
 	expect(projection.manifestSha256).toBe(
-		"b759dcc81e98f214252564e96dc8752642da0c4d7907e805d7b6ee55cdd3df0f",
+		"12ec600e74a70df47f685bb2a427fa10e4086090b0427e75513e19d1fb603c95",
 	);
 	const scope = openApiScope(catalogFile);
 	const models = Object.keys(projection.models);
 	expect(models.every((id) => scope.has(id))).toBe(true);
 	// 169 of the 176 catalog entries have a spec: the five discovery-only IDs have none, nor, since
 	// 2026-12-10, the two Veo 3.1 IDs Poyo.ai retired that day. The eight IDs added at ec73207
-	// without one (LTX, Recraft and Sync) gained specs by 31c3c39.
-	expect(models).toHaveLength(169);
+	// without one (LTX, Recraft and Sync) gained specs by 31c3c39. The four Flux 3.1 IDs the
+	// catalog lacks are projected from their 2026-12-10 spec.
+	expect(models).toHaveLength(173);
 	expect([...scope].filter((id) => !models.includes(id)).sort()).toEqual([
 		"gpt-image-1-edit-official",
 		"gpt-image-1-official",
@@ -327,7 +334,6 @@ test("the OpenAPI scope adds only the recorded documented IDs the pinned catalog
 	]);
 	const specs = JSON.parse(openapiFile).models;
 	expect([...retired].filter((id) => Object.hasOwn(specs, id))).toEqual([]);
-	// None at 31c3c39, so the recorded list's JSON type is `never[]`.
 	const extra: string[] = record.openapi.extraIds.ids;
 	expect(extra).toEqual(documented.filter((id) => !pinned.has(id) && !retired.has(id)).sort());
 	expect(record.openapi.extraIds.reason).toBeTruthy();

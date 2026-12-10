@@ -28,8 +28,9 @@ test("the picker projection states each repeated reason and operation list once"
 	expect(file.shared).toEqual({ provider: "poyo" });
 	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["media", "operations", "queue", "reason"]);
 	expect(file.columns).toContain("model");
-	// No row reads "Poyo.ai does not document that it returns one video" once Kling 3.0 binds.
-	expect(file.tables?.reason).toHaveLength(25);
+	// No row reads "Poyo.ai does not document that it returns one video" once Kling 3.0 binds. Flux
+	// 3.1's rows (2026-12-10) add "Siluet's copy of Poyo.ai's catalog does not list it".
+	expect(file.tables?.reason).toHaveLength(26);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
 	expect(JSON.stringify(expanded)).toBe(canonicalJson(picker));

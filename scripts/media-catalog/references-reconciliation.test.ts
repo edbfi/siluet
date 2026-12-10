@@ -1,5 +1,5 @@
 // G8b T8: every Poyo.ai reference key by name. 10 queue (H3 Max verified, 9 contract-covered) and
-// 15 stay Review-only, each with the reason the plan gives it.
+// 15 stay Review-only, each with the reason the plan gives it. Flux 3.1's, placed on 2026-12-10, makes 16.
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { coverage, inventoryPath, poyoLinkOnlyVideoReferences, renderInventory } from "./coverage";
@@ -42,8 +42,10 @@ test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", 
 		expect([model, keys[model]]).toEqual([model, covered]);
 });
 
-test("the 15 Review-only reference keys, each with its reason, and one retired", () => {
+test("the 16 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
+		// Placed on 2026-12-10: the pinned catalog does not list it (R).
+		"flux-3.1/reference-to-video": keys["flux-3.1/reference-to-video"],
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
 		// Added at 31c3c39: no reviewed frame size yet (q11). HappyWan's anyOf duration keeps its
@@ -65,6 +67,7 @@ test("the 15 Review-only reference keys, each with its reason, and one retired",
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
+		"flux-3.1/reference-to-video": ["pending", "G8b; not in the pinned catalog", null],
 		"hailuo-03": frame,
 		happywan: ["pending", "G8b", null],
 		"happywan-prime": ["pending", "G8b", null],
@@ -89,7 +92,7 @@ test("the 15 Review-only reference keys, each with its reason, and one retired",
 		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
 		null,
 	]);
-	expect(Object.keys(keys)).toHaveLength(28);
+	expect(Object.keys(keys)).toHaveLength(29);
 });
 
 test("catalog:coverage regenerates the inventory", () => {

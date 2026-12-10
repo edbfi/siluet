@@ -1,7 +1,7 @@
 // G8 T8: every Poyo.ai frame key by name. 34 queued (H3 Max's two verified, 32 contract-covered)
 // and 60 stayed Review-only, each with the reason the plan gives it; the inventory regenerated at
 // 1,831, and G8b's reconciliation holds the figure since. Since Veo 3.1 Fast and Quality retired
-// (2026-12-10), 32 queue and 58 stay Review-only.
+// (2026-12-10), 32 queue and 58 stay Review-only, and Flux 3.1's frame key, placed that day, makes 59.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { isFrameOperation } from "../../src/lib/shared/media-catalog/frame-roles";
@@ -49,7 +49,7 @@ const queueing = [
 	...both("wan3.0-prime-image-to-video"),
 ];
 
-/** The 58 Review-only keys by the reason the plan gives each. */
+/** The 59 Review-only keys by the reason the plan gives each. */
 const reviewOnly = {
 	// Poyo.ai's example output is WebM (question 11).
 	webm: [
@@ -97,6 +97,8 @@ const reviewOnly = {
 	// Frame-held too, but its output_format container, a class no video representative qualifies,
 	// and its 2–45 s in an anyOf keep it pending (31c3c39 review).
 	unread: [...both("happywan"), ...both("happywan-prime")],
+	// Listed by the docs index since 2026-12-10, but not by the pinned catalog.
+	uncatalogued: [`flux-3.1/image-to-video ${ff}`],
 	// Poyo.ai documents no maximum duration for Save.
 	noSave: [...both("hailuo-02-pro"), `wan2.2-image-to-video-fast ${ff}`],
 	// Its `cfg_scale` is a number, a class no representative qualifies (question 3).
@@ -113,16 +115,16 @@ const retired = both("seedance-1.5-pro");
 const retiredVeo = [...both("veo3.1-fast"), ...both("veo3.1-quality")];
 
 describe("every Poyo.ai frame key by name", () => {
-	test("96 frame keys: 32 queue, 58 stay Review-only and 6 are retired", () => {
+	test("97 frame keys: 32 queue, 59 stay Review-only and 6 are retired", () => {
 		const frameKeys = rows.flatMap((candidate) =>
 			candidate.operations
 				.filter(isFrameOperation)
 				.map((operation) => `${candidate.model} ${operation}`),
 		);
-		expect(frameKeys).toHaveLength(96);
+		expect(frameKeys).toHaveLength(97);
 		const held = Object.values(reviewOnly).flat();
 		expect(queueing).toHaveLength(30);
-		expect(held).toHaveLength(58);
+		expect(held).toHaveLength(59);
 		expect([...queueing, ...both("h3-max"), ...held, ...retired, ...retiredVeo].sort()).toEqual(
 			frameKeys.sort(),
 		);
@@ -136,6 +138,7 @@ describe("every Poyo.ai frame key by name", () => {
 			noFrame: 29,
 			noSave: 3,
 			unread: 4,
+			uncatalogued: 1,
 			number: 3,
 		});
 	});
@@ -164,7 +167,7 @@ describe("every Poyo.ai frame key by name", () => {
 		}
 	});
 
-	test("the 58 Review-only keys, each with its reason", () => {
+	test("the 59 Review-only keys, each with its reason", () => {
 		const frame = (key: string) => holds(row(split(key)[0]), split(key)[1]);
 		for (const key of reviewOnly.webm) {
 			expect(frame(key).output).toBe(
@@ -223,6 +226,11 @@ describe("every Poyo.ai frame key by name", () => {
 			]);
 			expect(keyItem(model, operation)?.state).toBe("pending");
 		}
+		for (const key of reviewOnly.uncatalogued)
+			expect(keyItem(...split(key))).toMatchObject({
+				state: "pending",
+				reason: "G8; not in the pinned catalog",
+			});
 		for (const key of reviewOnly.number) {
 			const [model, operation] = split(key);
 			expect(countingBlockers(row(model), operation)).toContain("class not yet qualified: number");

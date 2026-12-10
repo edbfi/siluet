@@ -1,6 +1,6 @@
 {
 	"accessed": "2026-11-26",
-	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs, `disputed` records a docs page's side of a combination Poyo.ai's sources dispute (the four gpt-image-2.5/2.6 Flare and Sunburst pages, read 2026-11-28 and re-read at the same SHA-256 on 2026-11-29), and Nano Banana 2.1's page (\"generates an image from a prompt\", no count for either mode) on 2026-11-29, and Ideogram 4.6 Edit's page, whose `roles` records its sentence on what `reference_image_urls` does (read 2026-11-29 and re-read anonymously at the same SHA-256 on 2026-11-30), and Kling Image 4.0's page, whose `constraints` record its 8K size, PNG output and timing for G13b's 8K profile (read anonymously on 2026-11-30 at the SHA-256 the plan recorded). MAGI-2's and Nano Banana 3's docs pages were read anonymously on 2026-12-09 at the `31c3c39` re-pin, and their `outputs` record each page's one-output sentence. On 2026-12-10 Nano Banana 3's text and edit notes bind its docs page, and MAGI-2's notes bind its model page, which its docs page agrees with.",
+	"note": "Model pages read before assigning question 10, each silent on the listed fields' limits, and the conditional image pages read for one-output evidence. `outputs` records, per ID and operation, the page's one-output quote or that it is silent on the output count. A page without its own `accessed` date was read on the top-level date; the eight output pages were re-read anonymously on 2026-11-28 at their pinned SHA-256 for the edit IDs, `disputed` records a docs page's side of a combination Poyo.ai's sources dispute (the four gpt-image-2.5/2.6 Flare and Sunburst pages, read 2026-11-28 and re-read at the same SHA-256 on 2026-11-29), and Nano Banana 2.1's page (\"generates an image from a prompt\", no count for either mode) on 2026-11-29, and Ideogram 4.6 Edit's page, whose `roles` records its sentence on what `reference_image_urls` does (read 2026-11-29 and re-read anonymously at the same SHA-256 on 2026-11-30), and Kling Image 4.0's page, whose `constraints` record its 8K size, PNG output and timing for G13b's 8K profile (read anonymously on 2026-11-30 at the SHA-256 the plan recorded). MAGI-2's and Nano Banana 3's docs pages were read anonymously on 2026-12-09 at the `31c3c39` re-pin, and their `outputs` record each page's one-output sentence. On 2026-12-10 Nano Banana 3's text and edit notes bind its docs page, and MAGI-2's notes bind its model page, which its docs page agrees with. Flux 3.1's docs page was read anonymously on 2026-12-10, when the docs index first listed its spec, for question 10 on its four IDs.",
 	"pages": [
 		{
 			"url": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
@@ -159,6 +159,18 @@
 				"flux-3-max/keyframes-to-video": ["prompt"],
 				"flux-3-max/text-to-video": ["prompt"]
 			}
+		},
+		{
+			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
+			"sha256": "325abe3b3be150c1f32d8126ef8d35de93c7cab219449d6c29910e1fef58c38f",
+			"accessed": "2026-12-10",
+			"silent": {
+				"flux-3.1-fast/text-to-video": ["prompt"],
+				"flux-3.1/image-to-video": ["prompt"],
+				"flux-3.1/reference-to-video": ["prompt"],
+				"flux-3.1/text-to-video": ["prompt"]
+			},
+			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 does not list the four IDs. It requires a non-empty prompt (line 45) but states no limit. Its Output section (line 62) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field, so no one-output evidence is recorded."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",

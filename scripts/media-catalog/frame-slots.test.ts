@@ -41,6 +41,8 @@ const pair = { [ff]: urls("s"), [flf]: urls("s", "e") };
 /** Every frame row's slots by operation, or null where a role is not quoted. */
 const expected: Record<string, Record<string, Slot[] | null>> = {
 	"flux-3-max/image-to-video": pair,
+	// Placed on 2026-12-10 without a role note: the catalog does not list it.
+	"flux-3.1/image-to-video": { [ff]: null },
 	"flux-3/first-last-frame-to-video": { [flf]: urls("s", "e") },
 	"flux-3/image-to-video": { [ff]: urls("s") },
 	"gemini-omni-1.1-flash": pair,
@@ -104,8 +106,8 @@ const expected: Record<string, Record<string, Slot[] | null>> = {
 const frameRows = rows.filter((candidate) => candidate.operations.some(isFrameOperation));
 
 describe("frame slots come from reviewed role notes", () => {
-	test("each of the 58 frame rows' slots, in role order", () => {
-		expect(frameRows).toHaveLength(58);
+	test("each of the 59 frame rows' slots, in role order", () => {
+		expect(frameRows).toHaveLength(59);
 		expect(frameRows.map(({ model }) => model)).toEqual(Object.keys(expected).sort());
 		for (const candidate of frameRows) {
 			const operations: string[] = candidate.operations.filter(isFrameOperation);
