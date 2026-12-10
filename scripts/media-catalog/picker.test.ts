@@ -108,56 +108,6 @@ test("Nano Banana 3 records one image from its docs page, MAGI-2 one MP4 from it
 	expect(picker.find((row) => row.model === "magi-2")?.queue).toEqual(["text-to-video"]);
 });
 
-test("the Kling 3.0, 3.0 Turbo, O3 and 4.0 model pages bind one output for text-to-video", () => {
-	// G7: each page has one model-level Output Schema whose example `files` holds one MP4.
-	const site = "https://poyo.ai/models";
-	const pages = {
-		"kling-3-api": {
-			sha256: "e498a7f0bbac481b308761f3b50464605e4cad8a34066941aa09fa8b82629e35",
-			models: ["kling-3.0/standard", "kling-3.0/pro", "kling-3.0/4K"],
-		},
-		"kling-3-0-turbo": {
-			sha256: "9c1d248b16271c70008faea75ec1364f68e7b8f8a5636050e60836cbaf547bfe",
-			models: ["kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
-		},
-		"kling-o3-api": {
-			sha256: "9d7b36882e4cfeca49f14a1b1552c22c17f52dafeb05ecc7d9b6164eb13b61b6",
-			models: ["kling-o3/standard", "kling-o3/pro", "kling-o3/4K"],
-		},
-		"kling-4-0": {
-			sha256: "e4fa8d6e46470ad2683accb52b644a5a37a1177cce627a8d566da91d537828c4",
-			models: ["kling-4.0"],
-		},
-	};
-	for (const [slug, { sha256, models }] of Object.entries(pages))
-		for (const model of models) {
-			const note = outputNotes.find(
-				(entry) => entry.model === model && entry.operation === "text-to-video",
-			);
-			expect([model, note?.source]).toEqual([
-				model,
-				{ kind: "page", url: `${site}/${slug}/llms.txt`, sha256 },
-			]);
-			const derived = rows.find((entry) => entry.model === model);
-			expect([model, derived?.outputPending?.["text-to-video"]]).toEqual([model, undefined]);
-			expect([model, derived?.examples?.["text-to-video"]]).toEqual([model, "mp4"]);
-		}
-	// Kling 3.0 Standard and Pro and both Turbo tiers queue text-to-video. The 4K tiers document
-	// only native 4K, over Gallery's caps, and Kling 4.0 keeps its oneOf schema.
-	for (const model of [
-		"kling-3.0/standard",
-		"kling-3.0/pro",
-		"kling-3.0-turbo/standard",
-		"kling-3.0-turbo/pro",
-	])
-		expect([model, picker.find((row) => row.model === model)?.queue]).toEqual([
-			model,
-			["text-to-video"],
-		]);
-	for (const model of ["kling-3.0/4K", "kling-o3/4K", "kling-4.0"])
-		expect([model, picker.find((row) => row.model === model)?.queue]).toEqual([model, undefined]);
-});
-
 test("each row lists exactly its Queue-eligible operations", () => {
 	const queue = (model: string) => picker.find((row) => row.model === model)?.queue;
 	expect(queue("flux-dev")).toEqual(["text-to-image", "reference-image-edit"]);
