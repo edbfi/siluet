@@ -382,14 +382,18 @@ describe("the video queue projection", () => {
 		// route once, each repeated property or key field once in its table, and each row as an
 		// array of its columns.
 		expect(Object.keys(client.tables ?? {}).sort()).toEqual([
-			"cells",
 			"frames",
+			"key.model",
 			"key.operation",
 			"prompt",
 			"references",
 		]);
 		expect(client.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 		expect(client.columns).toContain("key.model");
+		const cellTable = client.cellTable;
+		if (!cellTable) throw new Error("The video projection has no cell table.");
+		expect(new Set(cellTable.fields).size).toBe(cellTable.fields.length);
+		expect(new Set(cellTable.values).size).toBe(cellTable.values.length);
 		// Encoded, no row repeats Poyo.ai's provider or route: without `shared`, a key has neither.
 		expect(client.shared).toEqual({
 			combinations: [],

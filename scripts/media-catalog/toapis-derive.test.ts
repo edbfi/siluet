@@ -14,6 +14,10 @@ import {
 } from "../../src/lib/shared/media-catalog/image-queue";
 import { largestOffered, tierField } from "../../src/lib/shared/media-catalog/largest-output";
 import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
+import {
+	expandQueueRows,
+	type TabulatedQueue,
+} from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import type { ToapisImageRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { validateBody } from "../../src/lib/shared/media-catalog/schema";
 import type { AdmittedPage } from "../../src/lib/shared/media-catalog/toapis/descriptor";
@@ -148,7 +152,8 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 	});
 
 	test("the queue projection round-trips, shares ToAPIs' route and carries no contract", () => {
-		const file = JSON.parse(readFileSync(toapisQueuePath, "utf8")) as Tabulated;
+		const file = JSON.parse(readFileSync(toapisQueuePath, "utf8")) as TabulatedQueue;
+		expect(file.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 		expect(file.shared).toEqual({
 			key: { provider: "toapis", route: "POST /v1/images/generations" },
 		});
@@ -157,7 +162,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 				"combinations",
 				"count",
 				"d4",
-				"fields",
+				"key.model",
 				"key.operation",
 				"page",
 				"prompt",
@@ -166,7 +171,7 @@ describe("the typed ToAPIs rows (G10a T4)", () => {
 			].sort(),
 		);
 		expect(file.columns).toContain("key.model");
-		const expanded = expandRows(file);
+		const expanded = expandQueueRows(file);
 		expect(expanded).toStrictEqual(rows);
 		expect(JSON.stringify(expanded)).toBe(canonicalJson(rows));
 		expect(rows).toHaveLength(67);

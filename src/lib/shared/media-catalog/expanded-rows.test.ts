@@ -29,6 +29,7 @@ import {
 	reviewOnlyVideoRows,
 } from "./picker";
 import { expandRows, type Tabulated } from "./projection-tables";
+import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
 import type { ImageQueueRow } from "./queue-row";
 import { expandVideoComposerRows } from "./video-cells-projection";
 import { videoQueueRows } from "./video-queue";
@@ -90,7 +91,13 @@ test("the video composer's helpers never write to a row", () => {
 });
 
 test("the image composer's and Review's helpers never write to a row", () => {
-	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
+	const rows = deepFreeze(
+		expandQueueRows<ImageQueueRow>(
+			JSON.parse(
+				readFileSync(new URL("./poyo-queue.json", import.meta.url), "utf8"),
+			) as TabulatedQueue,
+		),
+	);
 	expect(rows).toStrictEqual([...queueRows]);
 	// 67 with Nano Banana 3's text and edit (2026-12-10).
 	expect(rows).toHaveLength(67);

@@ -1,33 +1,57 @@
-import { expandRows, type Tabulated } from "./projection-tables";
+import { expandQueueRows, type TabulatedQueue } from "./queue-fields-projection";
 import type { ComposerCells, VideoComposerRow } from "./queue-row";
 
-type CellValues = string | number | boolean;
+type CellValue = string | number | boolean;
 
-/** A cell table writes each field name once and each offered cell as values in that order. */
-type CompactCells = {
+type VideoCellTable = {
 	readonly fields: readonly string[];
-	readonly offered: readonly (readonly CellValues[])[];
+	readonly values: readonly CellValue[];
+	/** Each entry stores field indices and all its cells' value indices in row order. */
+	readonly rows: readonly (readonly [readonly number[], readonly number[]])[];
 };
 
-export type TabulatedVideoComposer = Tabulated & { readonly fieldTable?: Tabulated };
+export type TabulatedVideoComposer = TabulatedQueue & { readonly cellTable?: VideoCellTable };
 
-/** Encode the offered combinations when generating the browser projection. */
-export function compactVideoCells({ fields, offered }: ComposerCells): CompactCells {
-	return { fields, offered: offered.map((cell) => fields.map((field) => cell[field])) };
+/** Encode offered combinations using one field and value dictionary for the projection. */
+export function compactVideoCells(cells: readonly ComposerCells[]): VideoCellTable {
+	const fields = [...new Set(cells.flatMap((cell) => cell.fields))];
+	const values = [
+		...new Set(
+			cells.flatMap((cell) =>
+				cell.offered.flatMap((row) => cell.fields.map((field) => row[field])),
+			),
+		),
+	];
+	return {
+		fields,
+		values,
+		rows: cells.map((cell) => [
+			cell.fields.map((field) => fields.indexOf(field)),
+			cell.offered.flatMap((row) => cell.fields.map((field) => values.indexOf(row[field]))),
+		]),
+	};
 }
 
-/** Restore cell and field objects before expanding the shared row tables. */
-export function expandVideoComposerRows(projection: TabulatedVideoComposer): VideoComposerRow[] {
-	const { fieldTable, ...rowTable } = projection;
-	const tables = { ...rowTable.tables };
-	if (fieldTable) tables.fields = expandRows(fieldTable);
-	const cells = tables.cells as readonly CompactCells[] | undefined;
-	if (cells)
-		tables.cells = cells.map(({ fields, offered }) => ({
-			fields,
-			offered: offered.map((values) =>
-				Object.fromEntries(fields.map((field, index) => [field, values[index]])),
+/** Restore offered cell objects in field order before expanding the queue rows. */
+export function expandVideoComposerRows({
+	cellTable,
+	tables,
+	...rows
+}: TabulatedVideoComposer): VideoComposerRow[] {
+	const cells = cellTable?.rows.map(([fieldIndices, valueIndices]) => {
+		const fields = fieldIndices.map((index) => cellTable.fields[index]);
+		const offered = Array.from({ length: valueIndices.length / fields.length }, (_, row) =>
+			Object.fromEntries(
+				fields.map((field, index) => [
+					field,
+					cellTable.values[valueIndices[row * fields.length + index]],
+				]),
 			),
-		}));
-	return expandRows<VideoComposerRow>({ ...rowTable, tables });
+		);
+		return { fields, offered };
+	});
+	return expandQueueRows<VideoComposerRow>({
+		...rows,
+		tables: cells ? { ...tables, cells } : tables,
+	});
 }

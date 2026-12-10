@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import { slotPlaceholder } from "../../src/lib/shared/image-studio/file-edit";
 import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { imageCountFor, imagesField } from "../../src/lib/shared/media-catalog/image-counts";
-import { expandRows, type Tabulated } from "../../src/lib/shared/media-catalog/projection-tables";
+import {
+	expandQueueRows,
+	type TabulatedQueue,
+} from "../../src/lib/shared/media-catalog/queue-fields-projection";
 import type { ImageQueueRow } from "../../src/lib/shared/media-catalog/queue-row";
 import { reviewedRules } from "../../src/lib/shared/media-catalog/rules";
 import { type Schema, validateBody } from "../../src/lib/shared/media-catalog/schema";
@@ -91,7 +94,8 @@ test("both queue projections reproduce byte for byte, canonical and small", () =
 });
 
 test("the shipped rows leave out the schema digests, the order quote, the contract digest and the unread output fields", () => {
-	const file = JSON.parse(readFileSync(queuePath, "utf8")) as Tabulated;
+	const file = JSON.parse(readFileSync(queuePath, "utf8")) as TabulatedQueue;
+	expect(file.fieldTable?.columns).toEqual(expect.arrayContaining(["wire", "kind"]));
 	// The rows share their repeated values (projection-tables.ts): Poyo.ai's provider and route
 	// once, each repeated property or key field once in its table, and each row as an array of
 	// its columns.
@@ -103,16 +107,15 @@ test("the shipped rows leave out the schema digests, the order quote, the contra
 		"combinations",
 		"count",
 		"d4",
-		"fields",
 		"key.operation",
 		"price",
 		"prompt",
 		"references",
 	]);
 	expect(file.columns).toContain("key.model");
-	for (const entry of expandRows<ImageQueueRow>({ ...file, shared: {} }))
+	for (const entry of expandQueueRows<ImageQueueRow>({ ...file, shared: {} }))
 		expect(Object.keys(entry.key)).toEqual(["model", "operation"]);
-	const shipped = expandRows<Record<string, unknown>>(file);
+	const shipped = expandQueueRows<Record<string, unknown>>(file);
 	expect(shipped).toStrictEqual(shippedImageRowsOf(projected));
 	expect(JSON.stringify(shipped)).toBe(canonicalJson(shippedImageRowsOf(projected)));
 	expect(shipped).toHaveLength(projection.rows.length);
