@@ -134,7 +134,7 @@ const adopted = (
 	d6: { clip: string; frame: { width: number; height: number }; duration: number },
 ): ContainerNote => ({
 	...checked(model, record, page),
-	rule7: { page: statement, d6: { ran: "2026-12-10", clip: d6.clip, passed: true, ...d6 } },
+	rule7: { page: statement, d6: { ran: "2026-12-10", passed: true, ...d6 } },
 });
 const h3Page = "82b777cdef26df159938ce3fa9f602e21faf26f5341872701fdc8f0cb0e688e3";
 const viduPage = "4580b5cbd9c40eeadccda06936813a4dbc104f6cdfc552dcdce33cdd22f443cb";
