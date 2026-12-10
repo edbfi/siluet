@@ -238,6 +238,12 @@ import type { Plugin } from "vite";
  * under it. The five browser projections then wrote each row as an array of its columns
  * (`projection-tables.ts`), each key's operation in a table: the client measured 697,312 bytes the
  * same day, 27,680 under it. The budget stays, as headroom for the slices waiting to merge.
+ * On fefc3c7 the client measured 707,745 bytes on 2026-12-10, 17,247 under it. The Video page's
+ * bare `studioButton()` calls, which Panda's transform leaves to the runtime, then became their
+ * class, so no page bundles Panda's recipe runtime and helpers (a build that does now fails), and
+ * the released models' offline quote in Review read the feeds the server had already decoded, as
+ * the derived offline quote does, so the browser no longer ships the feed decoders: 693,556 bytes,
+ * 31,436 under it. The budget stays.
  *
  * Headroom policy: a change that leaves less than 2 KiB under the budget first stops shipping
  * what the browser never reads. Only when nothing is left to trim does the budget rise, on

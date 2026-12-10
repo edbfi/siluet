@@ -32,7 +32,7 @@ import {
 import type { ImageReviewData, ReviewOperation } from "#lib/shared/image-studio/review.ts";
 import { imageReviewFiltering } from "#lib/shared/image-studio/review-filtering.ts";
 import {
-	estimateReviewPrice,
+	estimateDecodedReviewPrice,
 	maximumReviewAttempts,
 	quotedCredits,
 	quotedImagesLine,
@@ -326,7 +326,7 @@ const offlineQuote = $derived(
 					draft as DerivedDraft,
 					browserNow ?? nowMs,
 				)
-			: estimateReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
+			: estimateDecodedReviewPrice(feeds, review.pricing, batch, browserNow ?? nowMs)),
 );
 const expiry = $derived.by(() => {
 	const price = reviewPriceExpiry(terms?.quote ?? offlineQuote ?? undefined);
