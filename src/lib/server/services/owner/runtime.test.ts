@@ -157,6 +157,37 @@ test("a failed dev start leaves the next dev reload free to open", async () => {
 	await next.close();
 });
 
+test("a failed start closes the prompt store before studio.db", async () => {
+	const order: string[] = [];
+	const open = runtimeInstallation.openRuntimeInstallation;
+	spyOn(runtimeInstallation, "openRuntimeInstallation").mockImplementationOnce(async (...args) => {
+		const installation = await open(...args);
+		const close = installation.close;
+		return Object.assign(installation, {
+			close: () => {
+				order.push("installation.close");
+				return close();
+			},
+		});
+	});
+	const createStore = promptStores.createPromptStore;
+	spyOn(promptStores, "createPromptStore").mockImplementationOnce((...args) => {
+		const store = createStore(...args);
+		return {
+			...store,
+			close: () => {
+				order.push("prompts.close");
+				return store.close();
+			},
+		};
+	});
+	(console.info as Mock<typeof console.info>).mockImplementationOnce(() => {
+		throw new Error("announce failed");
+	});
+	await expect(initializeOwner(true)).rejects.toThrow("announce failed");
+	expect(order).toEqual(["prompts.close", "installation.close"]);
+});
+
 test("overlapping dev reloads close and open the runtime one at a time", async () => {
 	const first = await initializeOwner(true);
 	const [second, third] = await Promise.all([initializeOwner(true), initializeOwner(true)]);

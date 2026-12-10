@@ -32,8 +32,9 @@ export type PromptStoreOptions = PromptFileOptions & {
 };
 
 // A dev reload re-evaluates this module and creates a new store in the same process. A connection
-// whose close failed at shutdown is kept here, keyed by folder, so the next store adopts it and
-// must close it before any deletion is done.
+// whose close failed is kept here, keyed by folder, until a close succeeds, so every later store
+// adopts it and must close it before any deletion is done, even after a store that adopted it
+// was dropped by a failed start.
 const unclosedKey = Symbol.for("siluet.prompt-store.unclosed");
 const host = process as typeof process & { [unclosedKey]?: Map<string, PromptConnection> };
 const unclosedHandles = () => {
@@ -57,7 +58,11 @@ export function createPromptStore(
 	 * to retry the close.
 	 */
 	let unclosed: PromptConnection | null = unclosedHandles().get(folder) ?? null;
-	unclosedHandles().delete(folder);
+	/** Keep a connection whose close failed, here and in the registry. */
+	function hold(connection: PromptConnection) {
+		unclosed = connection;
+		unclosedHandles().set(folder, connection);
+	}
 	let damaged: number | null = null;
 	let deleting = false;
 	let remains = false;
@@ -86,16 +91,16 @@ export function createPromptStore(
 		);
 
 	async function closeConnection() {
-		if (open) {
-			unclosed = open.connection;
-			open = null;
-		}
-		if (!unclosed) return true;
+		const closing = open?.connection ?? unclosed;
+		open = null;
+		if (!closing) return true;
 		try {
-			await unclosed.close();
+			await closing.close();
 			unclosed = null;
+			if (unclosedHandles().get(folder) === closing) unclosedHandles().delete(folder);
 			return true;
 		} catch {
+			hold(closing);
 			log(promptLines.notClosed);
 			return false;
 		}
@@ -134,7 +139,7 @@ export function createPromptStore(
 				create,
 				...files,
 				unclosed: (connection) => {
-					unclosed = connection;
+					hold(connection);
 					log(promptLines.notClosed);
 				},
 			});
@@ -241,7 +246,7 @@ export function createPromptStore(
 		close: () =>
 			slot(async () => {
 				closed = true;
-				if (!(await closeConnection()) && unclosed) unclosedHandles().set(folder, unclosed);
+				await closeConnection();
 			}),
 	};
 }

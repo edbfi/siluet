@@ -24,7 +24,7 @@ import { createScratchPool } from "../media-staging/scratch";
 import { createStages } from "../media-staging/stages";
 import { createClaimAdmission, promptClaims } from "../prompts/claims";
 import { promptPrivacy } from "../prompts/privacy";
-import { createPromptStore } from "../prompts/store";
+import { createPromptStore, type PromptStore } from "../prompts/store";
 import { createProviderConnections } from "../providers/connections";
 import { createInventory } from "../providers/inventory";
 import { inventorySection } from "../providers/inventory-settings";
@@ -81,6 +81,7 @@ async function openOwner(dev: boolean) {
 	// store that cannot open leaves diagnostics unavailable while the studio keeps serving.
 	const diagnostics = startDiagnostics(installation.directory);
 	const { record } = diagnostics;
+	let started: PromptStore | undefined;
 	try {
 		// Only this runtime holds the registry entry and Turso's lock, so leftovers
 		// from an interrupted process can be reclaimed before any staging.
@@ -88,6 +89,7 @@ async function openOwner(dev: boolean) {
 		await scratch.reclaim();
 		// Before serving, finish a turn-off a crash interrupted, or sweep earlier periods' files.
 		const promptStore = createPromptStore(installation);
+		started = promptStore;
 		await promptStore.startup();
 		const claimAdmission = createClaimAdmission();
 		const prompts = promptClaims(claimAdmission, promptStore);
@@ -315,6 +317,8 @@ async function openOwner(dev: boolean) {
 		};
 	} catch (e) {
 		try {
+			// A connection that fails to close stays registered for the next store to close.
+			await started?.close().catch(() => {});
 			await installation.close();
 		} finally {
 			await diagnostics.close().catch(() => {});

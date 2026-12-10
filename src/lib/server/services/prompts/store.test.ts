@@ -283,6 +283,30 @@ describe("deletion", () => {
 		).toMatchObject({ status: 200 });
 	});
 
+	test("an adopted handle stays registered when its store is dropped without closing it, so the next store must close it", async () => {
+		let failClose = true;
+		const first = store({
+			wrap: (connection: PromptConnection) => ({
+				...connection,
+				close: () => (failClose ? Promise.reject(new Error("busy")) : connection.close()),
+			}),
+		});
+		await first.save("c", await setting(), snapshot("dropped-marker"));
+		await first.close();
+		// A reload adopts the handle, then its startup fails and the store is never closed.
+		store();
+		const next = store();
+		const privacy = promptPrivacy(installation, next);
+		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toMatchObject(
+			{ status: 503, reason: "off" },
+		);
+		failClose = false;
+		expect(await privacy.set({ enabled: false, expectedRevision: 1, confirm: true })).toMatchObject(
+			{ status: 200 },
+		);
+		expect(await listing()).toEqual([]);
+	});
+
 	test("a close that fails after a refused open keeps its handle: turning off answers 503 until a retry closes it", async () => {
 		const first = store();
 		await first.save("c", await setting(), snapshot("refused-open-marker"));
