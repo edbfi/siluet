@@ -51,7 +51,7 @@ import {
 import { sha256 } from "./project";
 import { queueProjection } from "./queue";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 import openapiSource from "./sources/poyo-openapi-2026-12-10.json";
 import { derivedOffered, verifiedOptions as optionsOf } from "./verified";
 
@@ -511,7 +511,7 @@ test("each documented Poyo.ai ID has one row whose D4 state is the ledger's", ()
 			);
 });
 
-test("the migrated ledger matches the inventory query: 56 closed-absent, 31 declared, 88 open-absent, 1 unknown", () => {
+test("the migrated ledger matches the inventory query: 56 closed-absent, 31 declared, 86 open-absent, 3 unknown", () => {
 	// jq '[.providers.poyo.rows[] | select(.contract == "documented") | . as $r | .ids[]
 	//   | "\($r.d4 // "-")/\($r.catalogD4 // "-")"] | group_by(.) | map({(.[0]): length}) | add'
 	const groups: Record<string, number> = {};
@@ -521,12 +521,13 @@ test("the migrated ledger matches the inventory query: 56 closed-absent, 31 decl
 			groups[key] = (groups[key] ?? 0) + 1;
 		}
 	// 31c3c39 adds four closed-absent IDs, and retired Seedance 1.5 Pro has no schema to read. The
-	// four Flux 3.1 IDs (2026-12-10) are closed-absent on their OpenAPI input alone.
+	// four Flux 3.1 IDs (2026-12-10) are closed-absent. At c7d4ccd retired Veo 3.1 Fast and Quality
+	// leave the catalog, their last schema, so they are unknown too.
 	expect(groups).toEqual({
 		"closed-absent/-": 56,
 		"declared/-": 31,
-		"open-absent/-": 88,
-		"unknown/-": 1,
+		"open-absent/-": 86,
+		"unknown/-": 3,
 	});
 	for (const provider of ["poyo", "toapis"] as const)
 		for (const row of ledger.providers[provider].rows) {
@@ -558,12 +559,40 @@ test("the Gemini Omni Flash rows close in the catalog and stay open in the API s
 	}
 });
 
+test("c7d4ccd lists Flux 3.1's four IDs, so they close in both schemas", () => {
+	// The docs index listed their spec on 2026-12-10 before any catalog did, so until this re-pin
+	// they read their OpenAPI input alone. picker.test.ts checks that they stay Review-only.
+	for (const model of [
+		"flux-3.1-fast/text-to-video",
+		"flux-3.1/image-to-video",
+		"flux-3.1/reference-to-video",
+		"flux-3.1/text-to-video",
+	]) {
+		const row = rows.find((derived) => derived.model === model);
+		expect([model, row?.category, row?.d4, row?.spec]).toEqual([
+			model,
+			"video",
+			{ d4: "closed-absent", closedBy: "both" },
+			"/api-manual/video-series/flux-3-1.json",
+		]);
+		expect(row?.catalog).toMatch(/^[0-9a-f]{64}$/);
+		expect(row?.pending.join()).not.toContain("not in the pinned catalog");
+	}
+});
+
 test("the eight IDs added at ec73207 without an OpenAPI spec close in both schemas once 31c3c39 adds their specs", () => {
-	// Veo 3.1 Fast and Quality left their spec at their retirement (2026-12-10); the catalog still
-	// lists them, and their rows never queue.
-	const catalogOnly = rows.filter((row) => row.d4.catalogOnly);
-	expect(catalogOnly.map((row) => row.model)).toEqual(["veo3.1-fast", "veo3.1-quality"]);
-	for (const row of catalogOnly) expect(row.pending[0]).toBe(retiredReason);
+	// No row reads the catalog alone. Veo 3.1 Fast and Quality did from their retirement, when they
+	// left their spec (2026-12-10), until c7d4ccd dropped them from the catalog too.
+	expect(rows.filter((row) => row.d4.catalogOnly)).toEqual([]);
+	for (const model of ["veo3.1-fast", "veo3.1-quality"]) {
+		const row = rows.find((derived) => derived.model === model);
+		expect([model, row?.d4, row?.catalog, row?.pending[0]]).toEqual([
+			model,
+			{ d4: "unknown" },
+			null,
+			retiredReason,
+		]);
+	}
 	for (const [model, spec] of [
 		["ltx-2.5-fast", "/api-manual/video-series/ltx-2-5.json"],
 		["ltx-2.5-pro", "/api-manual/video-series/ltx-2-5.json"],
@@ -2053,7 +2082,7 @@ describe("Ideogram's second-role references (G6b)", () => {
 
 const catalogSchemaOf = (model: string) =>
 	(
-		JSON.parse(readFileSync(new URL("./sources/poyo-31c3c39.json", import.meta.url), "utf8")) as {
+		JSON.parse(readFileSync(new URL("./sources/poyo-c7d4ccd.json", import.meta.url), "utf8")) as {
 			entries: { model_id: string; input_schema: Schema }[];
 		}
 	).entries.find((entry) => entry.model_id === model)?.input_schema as Schema;

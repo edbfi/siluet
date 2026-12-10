@@ -52,7 +52,7 @@ test("the frozen discovery scope accounts for snapshot, regional and documentati
 	const discovery = poyo.discovery;
 	expect(poyo.sources.catalog).toContain(discovery.snapshot.revision);
 	expect(discovery.snapshot.sha256).toBe(
-		"b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
+		"4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
 	);
 	expect(
 		poyo.rows

@@ -22,7 +22,7 @@ import {
 import { cellVerdicts, holdSentences } from "./holds";
 import { queueRow } from "./queue";
 import { imageReferencesClass, referenceRefusal } from "./queue-build";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {

@@ -187,9 +187,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		// the rows ship their `expected` type for Review. Writing each row as an array of its columns
 		// changed the bytes but not the rows (`2d1ce86a…` before). Nano Banana 3's text and edit rows
 		// then queued on its docs page, its 8K held (`ffaedbe8…` before), and refused a transparent
-		// JPEG (`1207fa6f…` before).
+		// JPEG (`1207fa6f…` before). The c7d4ccd re-pin moves only its revision and date
+		// (`10d0ca07…` before).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
+			"35ca8fdc837a87d8427c6be7368a77bf171c80206250eb3129ed2c1a825c8c2a",
 		);
 	});
 

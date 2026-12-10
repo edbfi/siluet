@@ -95,7 +95,7 @@ function credits(value: unknown): string {
 }
 
 // Reviewed inputs and billing at the pinned catalog revision:
-// https://github.com/PoyoAPI/poyo-devtools/blob/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json
+// https://github.com/PoyoAPI/poyo-devtools/blob/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json
 const modelFields = [
 	"billing",
 	"category",

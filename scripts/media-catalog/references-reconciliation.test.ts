@@ -44,10 +44,10 @@ test("the 12 queueing reference keys: H3 Max verified and 11 contract-covered", 
 
 test("the 16 Review-only reference keys, each with its reason, and one retired", () => {
 	expect({
-		// Placed on 2026-12-10: the pinned catalog does not list it (R).
-		"flux-3.1/reference-to-video": keys["flux-3.1/reference-to-video"],
 		// Frame hold: no tier, or a tier over the cap, and model pages that return 404 (W, q11).
 		"hailuo-03": keys["hailuo-03"],
+		// Placed on 2026-12-10 and listed by catalog c7d4ccd: no documented frame size (q11).
+		"flux-3.1/reference-to-video": keys["flux-3.1/reference-to-video"],
 		// Added at 31c3c39: no reviewed frame size yet (q11). HappyWan's anyOf duration keeps its
 		// keys pending (R) behind that hold.
 		happywan: keys.happywan,
@@ -67,7 +67,7 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 		// Its example names no file: a held page (q11).
 		"vidu-q4": keys["vidu-q4"],
 	}).toEqual({
-		"flux-3.1/reference-to-video": ["pending", "G8b; not in the pinned catalog", null],
+		"flux-3.1/reference-to-video": frame,
 		"hailuo-03": frame,
 		happywan: ["pending", "G8b", null],
 		"happywan-prime": ["pending", "G8b", null],
@@ -89,7 +89,7 @@ test("the 16 Review-only reference keys, each with its reason, and one retired",
 	// Veo 3.1 Fast's, held on its frame until its retirement (2026-12-10), is provider unsupported.
 	expect(keys["veo3.1-fast"]).toEqual([
 		"unsupported",
-		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
+		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its catalog and docs no longer list them",
 		null,
 	]);
 	expect(Object.keys(keys)).toHaveLength(29);

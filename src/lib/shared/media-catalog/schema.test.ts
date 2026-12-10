@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-c7d4ccd.json";
 import openapi from "../../../../scripts/media-catalog/sources/poyo-openapi-2026-12-10.json";
 import { canonicalJson } from "./canonical";
 import { reviewedRules } from "./rules";

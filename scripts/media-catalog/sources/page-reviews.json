@@ -170,7 +170,7 @@
 				"flux-3.1/reference-to-video": ["prompt"],
 				"flux-3.1/text-to-video": ["prompt"]
 			},
-			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 does not list the four IDs. It requires a non-empty prompt (line 45) but states no limit. Its Output section (line 62) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field, so no one-output evidence is recorded."
+			"note": "Read anonymously on 2026-12-10 when the docs index first listed flux-3-1.json; catalog 31c3c39 did not list the four IDs, and c7d4ccd, published later that day, lists them. It requires a non-empty prompt (line 45) but states no limit. Its Output section (line 62) reads \"A finished task returns an MP4 video file at 24 fps with a synchronized audio track included in every generated video.\" It states no count and the input has no count field, so no one-output evidence is recorded."
 		},
 		{
 			"url": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
@@ -469,11 +469,11 @@
 		},
 		{
 			"url": "https://poyo.ai/models/nano-banana-3",
-			"sha256": "cc069475c9ec336de79c2c8abbfcf0d5e7f9c25ad69c0d4257a487d5ea3737bd",
+			"sha256": "8ca14d37292f72089ee3a76a7da8be94b7aa9ba39904c15fca81cc28d88da64d",
 			"accessed": "2026-12-10",
 			"silent": {},
 			"watched": "nano-banana-3 8K sizes and 4K and 8K rates",
-			"note": "The rendered model page, read anonymously twice on 2026-12-10 at the same digest. It states \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and prices 4K at 9 credits and 8K at 18, against the catalog's 10 and 30, so its rows stay unpriced. Watched so drift flags a change to either. Re-read later on 2026-12-10 at a new digest (e5dc42e… → dada665…), twice at the same bytes: both statements stand word for word. The earlier body was not kept, so what else changed is unknown. Re-read again that day (dada665… → cc06947…): the site's build hashes changed and its footer links FLUX 3.1 Video; both statements stand word for word."
+			"note": "The rendered model page, read anonymously twice on 2026-12-10 at the same digest. It states \"Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9\", which Nano Banana 3's held 8K cites, and prices 4K at 9 credits and 8K at 18, against the catalog's 10 and 30, so its rows stay unpriced. Watched so drift flags a change to either. Re-read later on 2026-12-10 at a new digest (e5dc42e… → dada665…), twice at the same bytes: both statements stand word for word. The earlier body was not kept, so what else changed is unknown. Re-read again that day (dada665… → cc06947…): the site's build hashes changed and its footer links FLUX 3.1 Video; both statements stand word for word. Re-read once more at the c7d4ccd re-pin (cc06947… → 8ca14d3…, twice at the same bytes): against the kept cc06947… body, only the build ID, two asset hashes and the render time differ, and the visible text is identical."
 		},
 		{
 			"url": "https://poyo.ai/models/ltx-2-5/llms.txt",

@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { videoQueueRows } from "../../../../src/lib/server/providers/poyo/video-queue.ts";
 import { poyoQueueRows as queueRows } from "../../../../src/lib/shared/media-catalog/image-queue.ts";
 import type { ReadQueueRow } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
-import pinned from "../../../media-catalog/sources/poyo-31c3c39.json";
+import pinned from "../../../media-catalog/sources/poyo-c7d4ccd.json";
 import { derivedOperations, normalizeRates } from "./catalog.ts";
 import { unpriced, unpricedFor } from "./unpriced.ts";
 

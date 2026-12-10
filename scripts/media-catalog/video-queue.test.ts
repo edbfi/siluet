@@ -37,7 +37,7 @@ import {
 	videoQueuePath,
 } from "./queue";
 import { priceBinding, queueField } from "./queue-build";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 import { queueRowOffered, verifiedOptions } from "./verified";
 
 const rows = deriveRows();

@@ -32,10 +32,11 @@ test("the video composer rows keep today's values and property order", () => {
 	// and order `97f3b6f0…` before). MAGI-2's text then drops `auto` (`c0d13ef9…` and order `0897490f…` before),
 	// then holds 21:9 over the caps and 4:3 and 3:4 as an area tier (`73617218…` and order `e3e6ddb1…`
 	// before). The 2026-12-10 re-pin drops retired Veo 3.1 Fast's and Quality's four rows, and Lite's
-	// contract binds its own spec input (`8e89b6d8…` and order `1d79c176…` before).
+	// contract binds its own spec input (`8e89b6d8…` and order `1d79c176…` before). The c7d4ccd
+	// re-pin moves the revision and date alone (`1a64f26e…` before; the order stands).
 	const { publishedAt } = videoProjection;
 	expect(canonical({ publishedAt, revision: videoQueueRevision, rows: videoQueueRows })).toBe(
-		"1a64f26ecbaafd95b2b6d5d589b51e2735ec5fb7d3cce74f4445dd961303252d",
+		"ddb7c47b6bfd55e052a5f58e69d8a4fd6f1289144aa19d8402f5a9bf48747025",
 	);
 	expect(order(videoQueueRows)).toBe(
 		"c0dd2ecf9a106e0d8917952e22ddb0dbc1e9ff7bc43c33bc7fc866d35ccb1e00",
@@ -55,9 +56,10 @@ test("the image queue rows keep today's values and property order", () => {
 	// schemas (`12659742…` before). Rows then ship their `expected` type, and Recraft V4.1's three
 	// rows their spec's WebP (`438a17a8…` before). Nano Banana 3's text and edit then queued on its
 	// docs page, its 8K held (`54d5f7a2…` before), and refused a transparent JPEG (`6033886c…` before).
+	// The c7d4ccd re-pin moves the revision and date alone (`75b25cff…` before; the order stands).
 	const { publishedAt } = imageProjection;
 	expect(canonical({ publishedAt, revision: queueRevision, rows: queueRows })).toBe(
-		"75b25cffb34e393d9ba12774da8116b2f12fe8f20966d010734098a5381ec457",
+		"6a570a1ee8e5dfca86c60e87db15ee9b43d4c249446ffeada76ab8833baf4f5a",
 	);
 	// S2 adds a price binding to the two Flux 3 Klein rows, and S4–S7 an integer Images field to
 	// the six GPT, six Seedream, three Kling O and four Wan 2.7 rows, so their property order
@@ -88,19 +90,21 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// Quality, which leave Queue (`f590b697…` and order `b89954ec…` before; without the provider,
 	// `b5b16c92…` and `3bea3f5c…`). Flux 3.1's four IDs then join as Review-only rows that the
 	// catalog does not list (`01c19606…` and order `1058c007…` before; without the provider,
-	// `7ded494c…` and `6463d48b…`).
+	// `7ded494c…` and `6463d48b…`). At c7d4ccd the catalog lists them, so each names its next
+	// missing fact: one output for text, a frame size for the frame and reference modes
+	// (`06cacc67…` and order `e58c6847…` before; without the provider, `18dbc701…` and `66a625bc…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"06cacc67df69de2ec64954ad7c048ef3ca807cf4013179ad34713156167cf1ec",
+		"e425ee8ad4942b2ec681bcec269c0b7411d096548b44fe3d105d3f2785fd1ed5",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"e58c6847ca7ad4b9836cb0864216d645040f4ca720d6b98a248879116fc01e49",
+		"922de1098d1e6b746bbcfc15bed8bd9d1e2e83515c476dce2f14088a35c47485",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"18dbc7016c4800623d2abb96a24c0edb3787b8639d905f44c67402d24f6acc90",
+		"09617dfadba3ac99359ee210572ae19e6e053e509826ebd745c77e14e3d9019c",
 	);
-	expect(order(rows)).toBe("66a625bce9d75dc95c782e1cd88e8416f2f37db9ac78f41f4743f026f50e66ed");
+	expect(order(rows)).toBe("fdec284a55d789d2988cfab30be0f9069811631f98f7be3afe68f08b1df49bf5");
 });

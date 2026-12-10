@@ -662,7 +662,7 @@ test("the committed baseline watches every reviewed REST page, the ToAPIs index 
 		// Nano Banana 3's rendered model page, watched by digest for its 8K sizes and rates.
 		{
 			url: "https://poyo.ai/models/nano-banana-3",
-			sha256: "cc069475c9ec336de79c2c8abbfcf0d5e7f9c25ad69c0d4257a487d5ea3737bd",
+			sha256: "8ca14d37292f72089ee3a76a7da8be94b7aa9ba39904c15fca81cc28d88da64d",
 			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
 	]);
@@ -1653,7 +1653,7 @@ test("drift watches Nano Banana 3's model pages, which carry its 8K sizes and di
 		{
 			kind: "rest",
 			url: "https://poyo.ai/models/nano-banana-3",
-			sha256: "cc069475c9ec336de79c2c8abbfcf0d5e7f9c25ad69c0d4257a487d5ea3737bd",
+			sha256: "8ca14d37292f72089ee3a76a7da8be94b7aa9ba39904c15fca81cc28d88da64d",
 			note: "watched: nano-banana-3 8K sizes and 4K and 8K rates",
 		},
 	]);

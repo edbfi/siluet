@@ -279,12 +279,6 @@ export const inputFollowing: readonly InputFollowing[] = [
 				both,
 				"46fae0dfb47db7ac30c168e6619786b4ff3e1361cbb9ae00d9c038c631741919",
 			],
-			...["veo3.1-fast", "veo3.1-quality"].map((model) => [
-				model,
-				["first-and-last-frame-to-video"],
-				"e3883faddd946ea13e450bed81f2f8a02a0f870c897c05f5867ca26a172cbd86",
-				"Video aspect ratio",
-			]),
 			// Seedance 2's one frame-mode example sends a ratio with two frames (T7); its first frame
 			// and seedance-2-fast have none.
 			[

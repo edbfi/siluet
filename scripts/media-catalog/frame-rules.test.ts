@@ -28,7 +28,7 @@ import {
 } from "./derive";
 import { rowSchemas } from "./queue-build";
 import pageReviews from "./sources/page-reviews.json";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {
@@ -124,7 +124,7 @@ describe("frame narrowings", () => {
 		}
 	});
 
-	test("value overrides: Seedance 2.5 Flash and Seedance 2.5 frames send auto, Veo first-and-last sends frame", () => {
+	test("value overrides: Seedance 2.5 Flash and Seedance 2.5 frames send auto", () => {
 		for (const model of ["seedance-2.5-flash", "seedance-2.5"])
 			for (const operation of [ff, flf]) {
 				expect(narrowedDomain(row(model), option(model, "aspect_ratio"), operation).values).toEqual(
@@ -134,15 +134,8 @@ describe("frame narrowings", () => {
 					narrowedDomain(row(model), option(model, "aspect_ratio"), "text-to-video").values,
 				).toContain("16:9");
 			}
-		for (const model of ["veo3.1-fast", "veo3.1-quality"]) {
-			expect(narrowedDomain(row(model), option(model, "generation_type"), flf).values).toEqual([
-				"frame",
-			]);
-			expect(narrowedDomain(row(model), option(model, "generation_type"), ff).values).toEqual([
-				"frame",
-				"reference",
-			]);
-		}
+		// Veo 3.1 Fast's and Quality's first-and-last `generation_type: "frame"` left with their
+		// catalog entries at c7d4ccd, after their retirement.
 		expect(
 			frameOverrides.map(({ model, field, operation }) => `${model} ${field} ${operation}`).sort(),
 		).toEqual([
@@ -150,8 +143,6 @@ describe("frame narrowings", () => {
 			"seedance-2.5 aspect_ratio first-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-and-last-frame-to-video",
 			"seedance-2.5-flash aspect_ratio first-frame-to-video",
-			"veo3.1-fast generation_type first-and-last-frame-to-video",
-			"veo3.1-quality generation_type first-and-last-frame-to-video",
 		]);
 	});
 
@@ -531,15 +522,6 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				key("hailuo-03", ff),
 				row("hailuo-03"),
 				option("hailuo-03", "resolution"),
-				undefined,
-				"G8",
-			),
-		).toEqual([]);
-		expect(
-			optionObligations(
-				key("veo3.1-fast", flf),
-				row("veo3.1-fast"),
-				option("veo3.1-fast", "generation_type"),
 				undefined,
 				"G8",
 			),

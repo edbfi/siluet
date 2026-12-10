@@ -500,19 +500,21 @@ describe("G8b: the per-row rules of reference mode", () => {
 			return narrowedDomain(row(model), option, r2v).values;
 		};
 		expect(domain("grok-imagine-video-1.5", "resolution")).toEqual(["480p", "720p"]);
-		for (const model of ["veo3.1-fast", "veo3.1-fast-official", "veo3.1-quality-official"])
+		// Retired Veo 3.1 Fast's reference override left with its catalog entry (c7d4ccd).
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official"])
 			expect([model, domain(model, "generation_type")]).toEqual([model, ["reference"]]);
-		expect(domain("veo3.1-fast", "duration")).toEqual([8]);
 		expect(
 			reviewedOverrides.filter((entry) => entry.operation === r2v).map(({ model }) => model),
 		).toEqual(
 			expect.arrayContaining([
 				"grok-imagine-video-1.5",
-				"veo3.1-fast",
 				"veo3.1-fast-official",
 				"veo3.1-quality-official",
 			]),
 		);
+		expect(
+			reviewedOverrides.some(({ model }) => model === "veo3.1-fast" || model === "veo3.1-quality"),
+		).toBe(false);
 	});
 
 	test("reviewed duration rules: Veo Official 8, Seedance 2 4–15, Wan 2.7 2–10", () => {

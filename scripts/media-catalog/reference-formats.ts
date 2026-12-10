@@ -3,7 +3,7 @@ import { canonicalJson } from "../../src/lib/shared/media-catalog/canonical";
 import { toapisAdmittedPages } from "../../src/lib/shared/media-catalog/toapis/descriptors";
 import type { CoverageItem } from "./coverage";
 import { pinned } from "./derive";
-import catalog from "./sources/poyo-31c3c39.json";
+import catalog from "./sources/poyo-c7d4ccd.json";
 
 type Format = "WebP" | "GIF";
 type InputQuote = {

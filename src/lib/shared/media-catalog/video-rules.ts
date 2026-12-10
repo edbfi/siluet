@@ -607,9 +607,7 @@ const kling304k = "a50b59b2c7d464410d00be018c298ba92633582664c23e524d0e4a1b2e209
 
 /** Fields text-to-video does not take, each with the words that limit it to other modes. */
 export const videoExclusions: readonly ReviewedFieldExclusion[] = [
-	...["veo3.1-fast", "veo3.1-quality", "veo3.1-lite"].map((model) =>
-		exclusion(model, "generation_type", veo, "Frame-to-video (two images)"),
-	),
+	exclusion("veo3.1-lite", "generation_type", veo, "Frame-to-video (two images)"),
 	...veoOfficialModels.map((model) =>
 		exclusion(model, "generation_type", veoOfficial, "for image-guided generation"),
 	),
@@ -805,34 +803,15 @@ export type OverridePage = { readonly url: string; readonly sha256: string };
 
 /** Values text-to-video does not take, each with the provider's words. */
 export const videoOverrides: readonly ReviewedOverride[] = [
-	// The page's 8 seconds binds every mode each model offers, not text-to-video alone.
-	...(
-		[
-			[
-				"veo3.1-fast",
-				[
-					"text-to-video",
-					"first-frame-to-video",
-					"first-and-last-frame-to-video",
-					"reference-to-video",
-				],
-			],
-			[
-				"veo3.1-quality",
-				["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
-			],
-			["veo3.1-lite", ["text-to-video"]],
-		] as const
-	).flatMap(([model, operations]) =>
-		operations.map((operation) => ({
-			model,
-			operation,
-			field: "duration",
-			schemaSha256: veo,
-			excludes: [4, 6],
-			quote: "VEO 3.1 models on this page use 8 seconds.",
-		})),
-	),
+	// The page's 8 seconds binds every mode a model offers; veo3.1-lite offers text-to-video alone.
+	{
+		model: "veo3.1-lite",
+		operation: "text-to-video",
+		field: "duration",
+		schemaSha256: veo,
+		excludes: [4, 6],
+		quote: "VEO 3.1 models on this page use 8 seconds.",
+	},
 	...veoOfficialModels.map((model) => ({
 		model,
 		operation: "text-to-video",
@@ -872,15 +851,6 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 			sha256: "9e40988d886523078b8698a1f7a408e43153684e8cf9f2799d684a8135a370b7",
 		},
 	})),
-	// Two frames are `frame` mode; `reference` takes three images (G8b).
-	...["veo3.1-fast", "veo3.1-quality"].map((model) => ({
-		model,
-		operation: flf,
-		field: "generation_type",
-		schemaSha256: veo,
-		excludes: ["reference"],
-		quote: "`frame`: Frame-to-video (two images).",
-	})),
 	// The words stand on the docs page, not in the catalog's description.
 	...["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"].map(
 		(operation) => ({
@@ -918,14 +888,6 @@ export const videoOverrides: readonly ReviewedOverride[] = [
 		schemaSha256: "2ce8f7e1cae03236586697aab234a4bf2a7d3af28a71afe4d07a9f4a8a1b0748",
 		excludes: ["1080p"],
 		quote: "Reference-to-video supports only 480p and 720p.",
-	},
-	{
-		model: "veo3.1-fast",
-		operation: r2v,
-		field: "generation_type",
-		schemaSha256: veo,
-		excludes: ["frame"],
-		quote: "`reference`: Reference image-to-video (three images).",
 	},
 	...["veo3.1-fast-official", "veo3.1-quality-official"].map((model) => ({
 		model,

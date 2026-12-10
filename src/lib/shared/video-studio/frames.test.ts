@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import catalog from "../../../../scripts/media-catalog/sources/poyo-31c3c39.json";
+import catalog from "../../../../scripts/media-catalog/sources/poyo-c7d4ccd.json";
 import {
 	cellVerdict,
 	codecReason,

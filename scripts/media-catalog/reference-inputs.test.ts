@@ -10,7 +10,7 @@ import {
 	inputObligations,
 } from "./coverage";
 import { deriveRows } from "./derive";
-import catalogSource from "./sources/poyo-31c3c39.json";
+import catalogSource from "./sources/poyo-c7d4ccd.json";
 
 const rows = deriveRows();
 const row = (model: string) => {

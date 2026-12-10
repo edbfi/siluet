@@ -13,10 +13,11 @@ const seedance15: KeyVerdict = {
 
 // https://docs.poyo.ai/api-manual/video-series/veo-3-1.md, read 2026-12-10: the page and its
 // OpenAPI spec now document `veo3.1-lite` alone, and the model page lists only that ID. Catalog
-// 31c3c39, still the upstream head, lists both retired IDs.
+// 31c3c39 still listed both retired IDs; c7d4ccd, published later that day, lists neither.
 const veo31: KeyVerdict = {
 	state: "unsupported",
-	reason: "Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
+	reason:
+		"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its catalog and docs no longer list them",
 	line: 11,
 	quote:
 		"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.",

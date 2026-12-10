@@ -260,11 +260,11 @@
 			"discovery": {
 				"snapshot": {
 					"source": "catalog",
-					"revision": "31c3c39f90dbe5c9582efff0b1a8d0c068384140",
-					"publishedAt": "2026-12-09T06:52:41Z",
-					"schemaVersion": "v1-ee243c8e4f4d",
-					"sha256": "b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
-					"rows": 275
+					"revision": "c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",
+					"publishedAt": "2026-12-10T08:55:08Z",
+					"schemaVersion": "v1-7c7c94497e7e",
+					"sha256": "4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
+					"rows": 277
 				},
 				"index": "index",
 				"keyContract": null,
@@ -277,13 +277,7 @@
 					"moderation": 1,
 					"text2audio": 11
 				},
-				"docsOnlyIds": [
-					"flux-3.1-fast/text-to-video",
-					"flux-3.1/image-to-video",
-					"flux-3.1/reference-to-video",
-					"flux-3.1/text-to-video",
-					"seedance-1.5-pro"
-				],
+				"docsOnlyIds": ["seedance-1.5-pro", "veo3.1-fast", "veo3.1-quality"],
 				"catalogDocs": "capability"
 			},
 			"lifecycleSources": [
@@ -324,7 +318,7 @@
 			"sources": {
 				"bria-rmbg-3-0": "https://docs.poyo.ai/api-manual/image-series/bria-rmbg-3-0.md",
 				"capability": "https://docs.poyo.ai/integrations/catalog",
-				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json",
+				"catalog": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json",
 				"flux-2": "https://docs.poyo.ai/api-manual/image-series/flux-2.md",
 				"flux-3": "https://docs.poyo.ai/api-manual/video-series/flux-3.md",
 				"flux-3-1": "https://docs.poyo.ai/api-manual/video-series/flux-3-1.md",
@@ -1333,8 +1327,9 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
 					"d4": "closed-absent",
-					"variant": "Listed by the docs index since 2026-12-10; catalog 31c3c39 does not list it, so the OpenAPI input is the only contract."
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day."
 				},
 				{
 					"ids": ["flux-3.1/image-to-video"],
@@ -1343,8 +1338,9 @@
 					"operations": ["first-frame-to-video"],
 					"contract": "documented",
 					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
 					"d4": "closed-absent",
-					"variant": "Listed by the docs index since 2026-12-10; catalog 31c3c39 does not list it, so the OpenAPI input is the only contract. image_urls takes exactly one starting frame."
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day. image_urls takes exactly one starting frame."
 				},
 				{
 					"ids": ["flux-3.1/reference-to-video"],
@@ -1353,8 +1349,9 @@
 					"operations": ["reference-to-video"],
 					"contract": "documented",
 					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
 					"d4": "closed-absent",
-					"variant": "Listed by the docs index since 2026-12-10; catalog 31c3c39 does not list it, so the OpenAPI input is the only contract. image_urls, reference_video_urls and reference_audio_urls take 1 to 8 references combined."
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day. image_urls, reference_video_urls and reference_audio_urls take 1 to 8 references combined."
 				},
 				{
 					"ids": ["flux-3.1/text-to-video"],
@@ -1363,8 +1360,9 @@
 					"operations": ["text-to-video"],
 					"contract": "documented",
 					"sources": ["flux-3-1"],
+					"catalogCategory": "video",
 					"d4": "closed-absent",
-					"variant": "Listed by the docs index since 2026-12-10; catalog 31c3c39 does not list it, so the OpenAPI input is the only contract."
+					"variant": "Listed by the docs index on 2026-12-10, before catalog c7d4ccd listed it the same day."
 				},
 				{
 					"ids": ["flux-3/extend-video"],
@@ -2022,10 +2020,9 @@
 					],
 					"contract": "documented",
 					"sources": ["veo-3-1"],
-					"catalogCategory": "img2vid",
-					"d4": "open-absent",
+					"d4": "unknown",
 					"gaps": [
-						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite; catalog 31c3c39, still the upstream head, lists both."
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
 					]
 				},
 				{
@@ -2070,10 +2067,9 @@
 					"operations": ["text-to-video", "first-frame-to-video", "first-and-last-frame-to-video"],
 					"contract": "documented",
 					"sources": ["veo-3-1"],
-					"catalogCategory": "img2vid",
-					"d4": "open-absent",
+					"d4": "unknown",
 					"gaps": [
-						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite; catalog 31c3c39, still the upstream head, lists both."
+						"Provider unsupported: the docs page says \"`veo3.1-fast` and `veo3.1-quality` were retired on December 10, 2026. Requests using those model IDs return a `Model not found` error and are not charged.\" (line 11, read 2026-12-10). Its OpenAPI spec and model page list only veo3.1-lite, and catalog c7d4ccd (2026-12-10) no longer lists either ID."
 					]
 				},
 				{

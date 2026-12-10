@@ -93,12 +93,12 @@ const reviewOnly = {
 		...both("kling-o3/standard"),
 		// Added at 31c3c39.
 		...both("magi-2"),
+		// Listed by the docs index on 2026-12-10, then by catalog c7d4ccd.
+		`flux-3.1/image-to-video ${ff}`,
 	],
 	// Frame-held too, but its output_format container, a class no video representative qualifies,
 	// and its 2–45 s in an anyOf keep it pending (31c3c39 review).
 	unread: [...both("happywan"), ...both("happywan-prime")],
-	// Listed by the docs index since 2026-12-10, but not by the pinned catalog.
-	uncatalogued: [`flux-3.1/image-to-video ${ff}`],
 	// Poyo.ai documents no maximum duration for Save.
 	noSave: [...both("hailuo-02-pro"), `wan2.2-image-to-video-fast ${ff}`],
 	// Its `cfg_scale` is a number, a class no representative qualifies (question 3).
@@ -135,10 +135,9 @@ describe("every Poyo.ai frame key by name", () => {
 			schema: 2,
 			noTier: 8,
 			autoNotQuoted: 2,
-			noFrame: 29,
+			noFrame: 30,
 			noSave: 3,
 			unread: 4,
-			uncatalogued: 1,
 			number: 3,
 		});
 	});
@@ -161,7 +160,8 @@ describe("every Poyo.ai frame key by name", () => {
 		for (const key of retiredVeo) {
 			expect(keyItem(...split(key))).toMatchObject({
 				state: "unsupported",
-				reason: "Poyo.ai retired veo3.1-fast and veo3.1-quality, and its docs no longer list them",
+				reason:
+					"Poyo.ai retired veo3.1-fast and veo3.1-quality, and its catalog and docs no longer list them",
 			});
 			expect(keyItem(...split(key))?.evidence).toContain("line 11, observed 2026-12-10");
 		}
@@ -226,11 +226,6 @@ describe("every Poyo.ai frame key by name", () => {
 			]);
 			expect(keyItem(model, operation)?.state).toBe("pending");
 		}
-		for (const key of reviewOnly.uncatalogued)
-			expect(keyItem(...split(key))).toMatchObject({
-				state: "pending",
-				reason: "G8; not in the pinned catalog",
-			});
 		for (const key of reviewOnly.number) {
 			const [model, operation] = split(key);
 			expect(countingBlockers(row(model), operation)).toContain("class not yet qualified: number");

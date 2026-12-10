@@ -241,7 +241,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await page.getByRole("button", { name: "Review request" }).press("Enter");
 		await expect(
 			videoReview.getByText(
-				/^Same request path as verified H3 Max on Poyo\.ai\. Options from Poyo\.ai's schema dated 2026-12-09 \(31c3c39\)\. This model was not tested individually\.$/,
+				/^Same request path as verified H3 Max on Poyo\.ai\. Options from Poyo\.ai's schema dated 2026-12-10 \(c7d4ccd\)\. This model was not tested individually\.$/,
 			),
 		).toBeVisible();
 		await expect(videoReview.getByText(/MP4 files up to 15 seconds/)).toBeVisible();

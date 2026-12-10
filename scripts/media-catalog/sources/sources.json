@@ -1,11 +1,11 @@
 {
 	"catalog": {
-		"file": "poyo-31c3c39.json",
-		"revision": "31c3c39f90dbe5c9582efff0b1a8d0c068384140",
-		"publishedAt": "2026-12-09T06:52:41Z",
-		"upstream": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json",
-		"upstreamSha256": "b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
-		"projectionSha256": "fc466532e0e88631c4fad9d02277d2a8689e481881656b6a568261f43f7f0636",
+		"file": "poyo-c7d4ccd.json",
+		"revision": "c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3",
+		"publishedAt": "2026-12-10T08:55:08Z",
+		"upstream": "https://raw.githubusercontent.com/PoyoAPI/poyo-devtools/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json",
+		"upstreamSha256": "4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
+		"projectionSha256": "fb2cb2860627d0e7fc8d28543e88742c6b867f1ce19ebf337ad5d9276ed40e00",
 		"license": "LICENSE.poyo"
 	},
 	"openapi": {
@@ -14,13 +14,8 @@
 		"index": "https://docs.poyo.ai/llms.txt",
 		"projectionSha256": "8c8aa24de7c291d3e63cd3c3b6dd65d4c085b3c38e98c39cc505fce3be0d5c26",
 		"extraIds": {
-			"ids": [
-				"flux-3.1-fast/text-to-video",
-				"flux-3.1/image-to-video",
-				"flux-3.1/reference-to-video",
-				"flux-3.1/text-to-video"
-			],
-			"reason": "Documented ledger IDs that the pinned catalog lacks; projected so they keep a REST state until a re-pin lists them. At 31c3c39, the four Flux 3.1 IDs that the docs index's flux-3-1.json spec lists since 2026-12-10."
+			"ids": [],
+			"reason": "Documented ledger IDs that the pinned catalog lacks; projected so they keep a REST state until a re-pin lists them. None at c7d4ccd, which lists the four Flux 3.1 IDs."
 		},
 		"noModelSpecs": {
 			"paths": [

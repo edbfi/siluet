@@ -36,21 +36,16 @@ test("both projections are canonical compact JSON under the 500 KB hook with the
 	expect(read(record.catalog.license)).toContain("MIT License");
 });
 
-test("the catalog is pinned to Poyo.ai's 31c3c39, and every documented ID but Flux 3.1's is in it", () => {
-	expect(record.catalog.revision).toBe("31c3c39f90dbe5c9582efff0b1a8d0c068384140");
-	expect(record.catalog.publishedAt).toBe("2026-12-09T06:52:41Z");
+test("the catalog is pinned to Poyo.ai's c7d4ccd, and every documented ID is in it", () => {
+	expect(record.catalog.revision).toBe("c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3");
+	expect(record.catalog.publishedAt).toBe("2026-12-10T08:55:08Z");
 	expect(record.catalog.upstreamSha256).toBe(
-		"b3b8dbe46b6edb1b7c3f7176aef4586603749ad05c5dc906117e6bfa252de943",
+		"4dbd5702c90ee51c18dc08822af7a301fc4c2d178f6d5cfb6f32ad4fd2a7f11a",
 	);
 	expect(record.catalog.upstream).toContain(record.catalog.revision);
-	expect(record.catalog.file).toBe("poyo-31c3c39.json");
-	// The docs index lists Flux 3.1's spec since 2026-12-10; 31c3c39 predates it.
-	expect(record.openapi.extraIds.ids).toEqual([
-		"flux-3.1-fast/text-to-video",
-		"flux-3.1/image-to-video",
-		"flux-3.1/reference-to-video",
-		"flux-3.1/text-to-video",
-	]);
+	expect(record.catalog.file).toBe("poyo-c7d4ccd.json");
+	// c7d4ccd lists the four Flux 3.1 IDs the docs index's spec listed first on 2026-12-10.
+	expect(record.openapi.extraIds.ids).toEqual([]);
 });
 
 test("the bundled Poyo.ai price feed is no older than the catalog pin", () => {
@@ -63,10 +58,10 @@ test("the bundled Poyo.ai price feed is no older than the catalog pin", () => {
 		expect(poyoFeed.sourceDate).toBe(record.catalog.publishedAt);
 });
 
-test("the catalog projection holds the 176 in-scope entries with only the projected fields", () => {
+test("the catalog projection holds the 178 in-scope entries with only the projected fields", () => {
 	const { entries, revision } = JSON.parse(catalogFile);
 	expect(revision).toBe(record.catalog.revision);
-	expect(entries).toHaveLength(176);
+	expect(entries).toHaveLength(178);
 	for (const entry of entries)
 		expect(Object.keys(entry).sort()).toEqual([
 			"billing",
@@ -96,10 +91,10 @@ test("the OpenAPI projection holds the full manifest and only in-scope inputs", 
 	const scope = openApiScope(catalogFile);
 	const models = Object.keys(projection.models);
 	expect(models.every((id) => scope.has(id))).toBe(true);
-	// 169 of the 176 catalog entries have a spec: the five discovery-only IDs have none, nor, since
-	// 2026-12-10, the two Veo 3.1 IDs Poyo.ai retired that day. The eight IDs added at ec73207
-	// without one (LTX, Recraft and Sync) gained specs by 31c3c39. The four Flux 3.1 IDs the
-	// catalog lacks are projected from their 2026-12-10 spec.
+	// 173 of the 178 catalog entries have a spec: the five discovery-only IDs have none. The eight
+	// IDs added at ec73207 without one (LTX, Recraft and Sync) gained specs by 31c3c39, and the four
+	// Flux 3.1 IDs c7d4ccd adds have their 2026-12-10 spec. The two Veo 3.1 IDs Poyo.ai retired on
+	// 2026-12-10 left the spec that day and the catalog at c7d4ccd.
 	expect(models).toHaveLength(173);
 	expect([...scope].filter((id) => !models.includes(id)).sort()).toEqual([
 		"gpt-image-1-edit-official",
@@ -107,8 +102,6 @@ test("the OpenAPI projection holds the full manifest and only in-scope inputs", 
 		"gpt-image-1.5-edit-official",
 		"gpt-image-1.5-official",
 		"veo3.1-extend",
-		"veo3.1-fast",
-		"veo3.1-quality",
 	]);
 	// Each in-scope spec's own `info.description`, keyed by its path, so reviewers' one-output
 	// quotes are substring-checked offline.
@@ -326,12 +319,10 @@ test("the OpenAPI scope adds only the recorded documented IDs the pinned catalog
 		.filter((row) => row.contract === "documented")
 		.flatMap((row) => row.ids);
 	// A retired ID keeps its ledger row for its provider-unsupported keys, and no spec lists it. The
-	// catalog may still list one: Veo 3.1 Fast and Quality, retired on 2026-12-10, are in 31c3c39.
+	// catalog may still list one, as 31c3c39 listed Veo 3.1 Fast and Quality, retired on
+	// 2026-12-10; c7d4ccd lists none.
 	const retired = new Set(retiredPoyoVideoPages.flatMap(({ models }) => models));
-	expect([...retired].filter((id) => pinned.has(id)).sort()).toEqual([
-		"veo3.1-fast",
-		"veo3.1-quality",
-	]);
+	expect([...retired].filter((id) => pinned.has(id)).sort()).toEqual([]);
 	const specs = JSON.parse(openapiFile).models;
 	expect([...retired].filter((id) => Object.hasOwn(specs, id))).toEqual([]);
 	const extra: string[] = record.openapi.extraIds.ids;

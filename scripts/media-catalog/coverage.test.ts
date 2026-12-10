@@ -186,7 +186,7 @@ test("the tag-blocking count matches the ledger", () => {
 			frameOperations.includes(item.operation),
 	);
 	// 96 from 31c3c39: HappyWan, HappyWan Prime and MAGI-2 add two each, all held. Flux 3.1's
-	// first-frame key (2026-12-10) makes 97.
+	// first-frame key (2026-12-10) makes 97: pending while no catalog listed it, held since c7d4ccd.
 	expect(heldFrames).toHaveLength(97);
 	expect(
 		heldFrames.filter((item) => item.state !== "unknown").map(({ model, state }) => [model, state]),
@@ -203,8 +203,6 @@ test("the tag-blocking count matches the ledger", () => {
 			["kling-1.6/standard", "pending"],
 			["kling-4.0", "pending"],
 			["kling-4.0", "pending"],
-			// The catalog does not list Flux 3.1 (2026-12-10), so its key is pending (R), not held.
-			["flux-3.1/image-to-video", "pending"],
 			// HappyWan's anyOf duration keeps its frame keys pending (R), with the frame hold (31c3c39
 			// review).
 			["happywan", "pending"],
@@ -298,6 +296,8 @@ test("the tag-blocking count matches the ledger", () => {
 			// 31c3c39: MAGI-2's reference key has no documented frame size (question 11). HappyWan's
 			// documents its 2–45 s in an anyOf, which keeps its text and reference keys pending.
 			["magi-2", "reference-to-video", 11],
+			// c7d4ccd lists Flux 3.1, whose reference key has no documented frame size either.
+			["flux-3.1/reference-to-video", "reference-to-video", 11],
 		].sort(byJson),
 	);
 	// H3 Max's 1080p 21:9 cell. G7: the A1 text cells over the frame caps on the offered keys (§8
@@ -634,7 +634,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			1 - // MAGI-2's 21:9 leaves for the envelope (−1); its 4:3 and 3:4 are held as an area tier (+2).
 			28 + // 2026-12-10: Veo 3.1 Fast and Quality are retired; three held keys and 25 options leave.
 			1 + // veo3.1-lite's duration: its spec's 8 alone against the catalog's 4, 6 and 8 (question 8).
-			4, // Flux 3.1's four prompt limits (question 10).
+			4 + // Flux 3.1's four prompt limits (question 10).
+			6, // c7d4ccd lists Flux 3.1: its frame and reference keys, with their ratio and resolution, take the frame hold.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -736,7 +737,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's 1–9, text and edit.
 			3 + // 2026-12-10: the retired Veo 3.1 Fast and Quality keys' three pending image inputs leave.
 			1 + // Nano Banana 3 Official's layered SVG generation, text-to-svg, is a pending Phase 3 key.
-			19, // Flux 3.1's four keys and 15 options, pending while the catalog does not list them.
+			19 - // Flux 3.1's four keys and 15 options, pending while the catalog does not list them.
+			6, // c7d4ccd lists them: the frame and reference keys and their ratio and resolution take the frame hold.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -1133,10 +1135,11 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// extension on both IDs). On 2026-12-10 the three frame-held keys of the retired Veo 3.1 Fast and
 	// Quality leave the frame question for their slices, G8 and G8b, as provider unsupported, and the
 	// Official page's layered SVG generation adds one Phase 3 key. Flux 3.1's four keys add four to the
-	// slices: two G7 text keys, one G8 frame key and one G8b reference key.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(463);
+	// slices: two G7 text keys, one G8 frame key and one G8b reference key. At c7d4ccd the catalog
+	// lists them, so the frame and reference keys move to the frame-size question.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(461);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(170);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(82);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(84);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1288,8 +1291,9 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// text keys. One-output notes queue Nano Banana 3's text and edit, MAGI-2's text and Kling 3.0's
 	// and 3.0 Turbo's Standard and Pro text keys (−7, 2026-12-10). Rule 7 covers Kling 4.0's and 4.0 Flash's.
 	// The 2026-12-10 re-pin adds Nano Banana 3 Official's text-to-svg; the retired Veo 3.1 keys were
-	// never pending. Flux 3.1's four keys join pending: the catalog does not list them.
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(349);
+	// never pending. Flux 3.1's four keys join pending: the catalog does not list them. Once c7d4ccd
+	// lists them, the frame and reference keys are held on their frame size (−2).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(347);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2442,11 +2446,13 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// whose three held keys and 25 options leave (without a path −28) with three pending image inputs
 	// (pending −3); veo3.1-lite's duration becomes a question-8 dispute (without a path +1), and Nano
 	// Banana 3 Official's text-to-svg joins (pending +1). Flux 3.1's four keys and 15 options join
-	// pending (+19), and its four prompts take question 10 (without a path +4).
+	// pending (+19), and its four prompts take question 10 (without a path +4). Once c7d4ccd lists
+	// Flux 3.1, its frame and reference keys and their ratio and resolution take the frame hold
+	// (pending −6, without a path +6).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1409,
+		pending: 1403,
 		envelope: 76,
-		withoutPath: 690,
+		withoutPath: 696,
 		total: 2175,
 	});
 	// Of 715 keys, 227 can queue, 20 are provider-unsupported and 44 are listed gaps.
@@ -2589,12 +2595,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// (envelope +1, without a path +1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
 	// One output by default offers ToAPIs Kling Image 4.0's `n` (pending −2). The 2026-12-10 re-pin
 	// follows the measured figure above (pending −2, without a path −27), and so do Flux 3.1's
-	// placements (pending +19, without a path +4).
+	// placements (pending +19, without a path +4) and their frame hold at c7d4ccd (pending −6,
+	// without a path +6).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 76,
-		pending: 1414,
-		withoutPath: 690,
+		pending: 1408,
+		withoutPath: 696,
 		total: 2180,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -3636,9 +3643,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// Nano Banana 3's text and edit, MAGI-2's text and four Kling 3.0 and 3.0 Turbo text keys. Rule 7 covers both Kling 4.0 text keys.
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast and Quality: four contract-covered and three
 	// unknown keys are provider unsupported. Nano Banana 3 Official's text-to-svg key is pending, and
-	// so are Flux 3.1's four.
+	// so are Flux 3.1's four until c7d4ccd lists them; then its frame and reference keys are unknown
+	// on their frame size.
 	expect(report).toContain(
-		"Keys: verified 33, contract-covered 215, pending 349, unsupported 20, unknown 98.",
+		"Keys: verified 33, contract-covered 215, pending 347, unsupported 20, unknown 100.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3686,15 +3694,16 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// The 2026-12-10 re-pin retires Veo 3.1 Fast's and Quality's 38 option items (contract-covered
 	// −10, pending −3, unknown −25), and veo3.1-lite's duration becomes a question-8 dispute
 	// (unknown +1). Flux 3.1's four keys add 19: 15 pending while the catalog does not list them, and
-	// four prompts without a documented limit (unknown, question 10).
+	// four prompts without a documented limit (unknown, question 10). At c7d4ccd the frame and
+	// reference keys' ratio and resolution take the frame hold (pending −4, unknown +4).
 	expect(report).toContain(
-		"2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1132, unsupported 0, unknown 592.",
+		"2788 (Poyo.ai 2008, ToAPIs 780); verified 138, contract-covered 926, pending 1128, unsupported 0, unknown 596.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
 	// Batch 2: −1. One-output notes: −7 A, +3 D. Rule 7: +1. One output by default: −2 C.
 	// The 2026-12-10 re-pin: −3 A and −4 D for the retired Veo keys, +1 A for text-to-svg. Flux
-	// 3.1's four keys: +4 A.
+	// 3.1's four keys: +4 A, which stay A when c7d4ccd lists them.
 	expect(result.tagBlocking).toBe(556);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&

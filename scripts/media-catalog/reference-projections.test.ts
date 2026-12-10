@@ -54,9 +54,10 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// Writing each row as an array of its columns changed the file's bytes, not its rows or the
 	// contract digests (`2d1ce86a…` before). Nano Banana 3's text and edit rows then queued on its
 	// docs page, its 8K held (`ffaedbe8…` and `c4afed2a…` before), and refused a transparent JPEG
-	// (`1207fa6f…` and `485eaf04…` before).
+	// (`1207fa6f…` and `485eaf04…` before). The c7d4ccd re-pin moves the file's revision and date
+	// alone (`10d0ca07…` before); the contract digests stand.
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
+		"35ca8fdc837a87d8427c6be7368a77bf171c80206250eb3129ed2c1a825c8c2a",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
 		"e8d7b5e96200c3053eaf9c51e65f72257aeb18d61aac4da46bd138289eccba2b",

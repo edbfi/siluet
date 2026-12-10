@@ -4,8 +4,8 @@
 // image; an edit sends its references, which a per-reference charge counts by role. The collector
 // emits every billing cell of that operation from the form, and `queue-build.ts` binds the row's
 // `price` from the same form.
-// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/31c3c39f90dbe5c9582efff0b1a8d0c068384140/artifacts/capability-catalog.json
-// (each queued entry unchanged since ec73207)
+// Billing at https://github.com/PoyoAPI/poyo-devtools/blob/c7d4ccd0d394cc2d9c4d089666cd567fb6b4b3f3/artifacts/capability-catalog.json
+// (each queued entry unchanged since ec73207; c7d4ccd changes no entry 31c3c39 lists)
 
 import type { QueueOperation } from "../../../../src/lib/shared/media-catalog/queue-row.ts";
 import type { BilledTier } from "../../../../src/lib/shared/media-catalog/schema.ts";
