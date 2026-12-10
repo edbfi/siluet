@@ -175,3 +175,56 @@ test("the dev server refuses a link that reaches the prompt store under another 
 		await rm(root, { recursive: true, force: true });
 	}
 });
+
+test("the dev server refuses a directory whose index file links to the prompt store", async () => {
+	const { createServer } = await import("vite");
+	const root = await mkdtemp(join(tmpdir(), "siluet-dev-index-"));
+	const store = join(root, "data", "prompts", "3.db");
+	await mkdir(join(root, "data", "prompts"), { recursive: true });
+	await writeFile(store, "sentinel prompt bytes");
+	await mkdir(join(root, "pub"));
+	for (const name of ["index", "index.html", "index.js", "index.ts", "index.json"])
+		await symlink(store, join(root, "pub", name));
+	await symlink(store, join(root, "page.html"));
+	await symlink(store, join(root, "module.ts"));
+	await symlink(join(root, "pub"), join(root, "linked-pub"));
+	const server = await createServer({
+		root,
+		configFile: false,
+		appType: "custom",
+		optimizeDeps: { noDiscovery: true },
+		plugins: [refuseStorageAliases()],
+		server: {
+			host: "127.0.0.1",
+			port: 0,
+			watch: null,
+			hmr: false,
+			fs: { deny: ownerStorageDeny },
+		},
+	});
+	try {
+		await server.listen();
+		const origin = server.resolvedUrls?.local[0];
+		if (!origin) throw new Error("Missing dev server address.");
+		const leaks: string[] = [];
+		for (const path of [
+			"pub",
+			"pub/",
+			"pub?import",
+			"pub?raw",
+			"linked-pub",
+			"page",
+			"module",
+			"module?import",
+			`@fs${root}/pub`,
+			`@fs${root}/linked-pub`,
+		]) {
+			const response = await fetch(new URL(path, origin));
+			if ((await response.text()).includes("sentinel")) leaks.push(path);
+		}
+		expect(leaks).toEqual([]);
+	} finally {
+		await server.close();
+		await rm(root, { recursive: true, force: true });
+	}
+});

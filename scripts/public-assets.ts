@@ -1,7 +1,9 @@
 import { lstatSync, readdirSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { readdir, realpath, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isFileLoadingAllowed, type Plugin } from "vite";
+
+type ServingConfig = Parameters<typeof isFileLoadingAllowed>[0];
 
 /**
  * Vite's dev-server fs.deny, which replaces Vite's defaults: its credential exclusions, then the
@@ -84,12 +86,19 @@ function requestedPath(root: string, url: string | undefined) {
 	return pathname.startsWith("/@fs/") ? pathname.slice("/@fs".length) : join(root, pathname);
 }
 
+/** Whether a link at `path` reaches a file the deny list refuses. */
+async function linksToDenied(config: ServingConfig, path: string) {
+	const real = await realpath(path).catch(() => null);
+	return !!real && real !== resolve(path) && !isFileLoadingAllowed(config, join(config.root, real));
+}
+
 /**
  * Vite matches fs.deny against the requested path, while its static handler follows links. A
  * link in the checkout could serve the prompt store or studio.db under another name, so a
  * request whose real path differs is refused when that real path is denied. Every deny pattern
  * matches at any depth, so the real path is checked as if under the root, where only the deny
- * list can refuse it.
+ * list can refuse it. A directory request serves the directory's `index` file (sirv), or one of
+ * its `index.*` modules (the resolver, the HTML fallback), so each of those is checked too.
  */
 export function refuseStorageAliases(): Plugin {
 	return {
@@ -99,16 +108,26 @@ export function refuseStorageAliases(): Plugin {
 			const config = server.environments.client.config;
 			server.middlewares.use(async (req, res, next) => {
 				const path = requestedPath(config.root, req.url);
-				const real = path && (await realpath(path).catch(() => null));
-				if (path && real && real !== resolve(path)) {
-					if (!isFileLoadingAllowed(config, join(config.root, real))) {
-						res.writeHead(403, { "cache-control": "no-store" });
-						res.end("Refused.");
-						return;
-					}
+				if (path && (await refused(config, path))) {
+					res.writeHead(403, { "cache-control": "no-store" });
+					res.end("Refused.");
+					return;
 				}
 				next();
 			});
 		},
 	};
+}
+
+async function refused(config: ServingConfig, path: string) {
+	if (await linksToDenied(config, path)) return true;
+	if (!(await stat(path).catch(() => null))?.isDirectory()) return false;
+	const names = await readdir(path).catch(() => []);
+	for (const name of names)
+		if (
+			(name === "index" || name.startsWith("index.")) &&
+			(await linksToDenied(config, join(path, name)))
+		)
+			return true;
+	return false;
 }
