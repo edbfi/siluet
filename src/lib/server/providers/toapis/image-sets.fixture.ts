@@ -24,6 +24,14 @@ import type { QueueKey } from "../../../shared/media-catalog/queue-row";
 //   0b5564d8b2fe9f47252451a9d21675e5cbafb7ce808f06874ec8b26f82aab018
 //   :208–215 a completed task's `expires_at` and `result: {type: "image", data: [{url}]}`;
 //   :359–361 "Image URL expiration time"; :365 `result.type` is "always `image`".
+// https://docs.toapis.com/docs/en/api-reference/images/kling-image-4.0/generation.md
+//   46a2bf71ee5f1bc521ee6400737bd494cefe0b16abab85d49168fa338e59c89c (read again 2026-12-10)
+//   :65 `n` "Accepts an integer from `1` to `9` (default `1`)"; :83 "1 to 9 images per request".
+//   :98 "final settlement is calculated from the **actual number of images successfully
+//       delivered**, and any unused pre-authorized amount is refunded automatically".
+//   :132 `result.data[].url` is the "URL of each generated image in a completed task (up to `n`
+//       items)". The example result is a PNG (:211). It states no position, no
+//       `failed_images` and no order, so its set keeps delivery order like the Official IDs'.
 // Unknown and kept unknown: the Official IDs' failure reporting for one image of several, and
 // whether either model refunds an image it does not deliver. Neither page orders `result.data[]`
 // for the Official IDs, so their set keeps delivery order. Every value below is invented.
@@ -40,8 +48,12 @@ export type ToapisSetRow = {
 	readonly max: number;
 	/** H3 places each image by `image_index`; the Official IDs keep delivery order. */
 	readonly indexed: boolean;
-	/** The MIME type its default output format asks for. */
+	/** The MIME type its default output format asks for, or its example's without a format. */
 	readonly mime: "image/jpeg" | "image/png";
+	/** The types its Save contract accepts, where more than `mime`: Kling names no format. */
+	readonly mimes?: readonly string[];
+	/** Whether its page documents a refund for each image it does not deliver. */
+	readonly refunded?: true;
 	/** The exact submit body for `n` images from the composer's starting options. */
 	readonly body: (n: number) => unknown;
 };
@@ -87,7 +99,26 @@ const official = (model: string, operation: Operation): ToapisSetRow => ({
 	}),
 });
 
-/** T2's six rows, each with the exact body its composer sends. */
+const kling = (operation: Operation): ToapisSetRow => ({
+	label: operation === "text-to-image" ? "kling-image-4.0" : "kling-image-4.0 edit",
+	key: { provider: "toapis", model: "kling-image-4.0", route, operation } as QueueKey,
+	max: 9,
+	indexed: false,
+	mime: "image/png",
+	mimes: ["image/png", "image/jpeg", "image/webp"],
+	refunded: true,
+	body: (n) => ({
+		model: "kling-image-4.0",
+		prompt: toapisSetPrompt,
+		resolution: "4K",
+		aspect_ratio: "auto",
+		n,
+		disable_nsfw: false,
+		...(operation === "reference-image-edit" && { image_urls: [toapisSetSource] }),
+	}),
+});
+
+/** T2's six rows and Kling Image 4.0's two, each with the exact body its composer sends. */
 export const toapisSetRows: readonly ToapisSetRow[] = [
 	h3("text-to-image"),
 	h3("reference-image-edit"),
@@ -95,6 +126,8 @@ export const toapisSetRows: readonly ToapisSetRow[] = [
 	official("gpt-image-2.6-flare-official", "reference-image-edit"),
 	official("gpt-image-2.6-sunburst-official", "text-to-image"),
 	official("gpt-image-2.6-sunburst-official", "reference-image-edit"),
+	kling("text-to-image"),
+	kling("reference-image-edit"),
 ];
 
 // Deliberately reverse lexical path order: neither the path nor the array orders the set.

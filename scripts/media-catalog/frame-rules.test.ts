@@ -654,7 +654,8 @@ describe("single-value frame enums are fixed values, not obligations", () => {
 				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
 				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 				2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
-				8, // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
+				8 - // Rule 7's two Kling 4.0 keys: 4.0's HDR, five held cells and three auto cells, and Flash's auto ratio, less the two keys.
+				2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's `n` 1–9 on its two keys.
 		);
 		const elements = result.items.filter(
 			(item) =>

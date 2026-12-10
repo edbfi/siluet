@@ -1,6 +1,6 @@
 // D2 fixtures for T2's Images rows (multi-output image sets spec, T2): ToAPIs MiniMax H3 Image
-// (1–10) and GPT-Image-2.6 Flare and Sunburst Official (1–4), text and edit. Every count stays
-// unknown before output (G10c), so a set never quotes a total. Each row: exact bodies at one image
+// (1–10), GPT-Image-2.6 Flare and Sunburst Official (1–4) and Kling Image 4.0 (1–9), text and
+// edit. More than one image stays unknown before output (G10c), so a set never quotes a total. Each row: exact bodies at one image
 // and at both ends of its range, Review's set lines, a set saved by position and replayed across
 // restart with one POST, and one image on the single-image contract. H3 text-to-image, the D2
 // representative, and one Official row also cover the submission outcomes, structural holds, a
@@ -71,7 +71,7 @@ const setSave = (row: ToapisSetRow, count: number) => ({
 	version: 2,
 	kind: "ordered-image-set",
 	count,
-	mimes: [row.mime],
+	mimes: row.mimes ?? [row.mime],
 	profile: "standard",
 });
 /** A status read on the simulated clock: the links expire 30 days after `epoch`. */
@@ -270,8 +270,13 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 
 	test("D2 acceptance: three images quote unknown, save by position and replay with one POST", async () => {
 		const unused = await review();
-		// G10c leaves these IDs unknown before output; more than one image is the count reason.
-		expect(unused.quote).toEqual({ status: "unknown", reason: "count-unpriced", maxAttempts: 1 });
+		// G10c quotes no count: more than one image is unknown for the count reason, which is
+		// `count-unestimated` where the page refunds undelivered images (Kling) and `count-unpriced` otherwise.
+		expect(unused.quote).toEqual({
+			status: "unknown",
+			reason: each.refunded ? "count-unestimated" : "count-unpriced",
+			maxAttempts: 1,
+		});
 		expect(unused.requiresConsent).toBe(true);
 		expect(unused.wording.images).toEqual([
 			each.indexed
@@ -279,7 +284,9 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 				: "3 independent images, in delivery order. Gallery saves them as one set by position.",
 			"ToAPIs does not document each image's size.",
 			"Each image saves on its own within the Gallery limit. Each Save attempt downloads at most 240 MiB for the set: 3 × 80 MiB. Save may retry a failed download.",
-			"ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
+			each.refunded
+				? "ToAPIs may deliver fewer than 3 images, and refunds each image it does not deliver."
+				: "ToAPIs may deliver fewer than 3 images. A refund for an image it does not deliver is not documented.",
 		]);
 		// Without consent the claim is refused before any provider contact.
 		expect(await claim(unused.token, 3, false)).toEqual({ error: "invalid" });
@@ -319,6 +326,7 @@ describe.each(toapisSetRows.map((each) => [each.label, each] as const))("%s", (_
 		const reviewed = await review(1);
 		expect(reviewed.quote).toMatchObject({ status: "unknown" });
 		expect(reviewed.quote).not.toMatchObject({ reason: "count-unpriced" });
+		expect(reviewed.quote).not.toMatchObject({ reason: "count-unestimated" });
 		expect(reviewed.wording.images).toBeUndefined();
 		const result = await claim(reviewed.token, 1);
 		if (!("jobId" in result)) throw new Error("Expected a job.");

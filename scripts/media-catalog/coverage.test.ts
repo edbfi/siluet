@@ -718,7 +718,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			4 - // Both Gemini Omni keys are covered (−2), each listing temperature, topP and task (+6).
 			5 - // T3: Seedream 4.0's, 4.5's and 5.0's sets queue (−3), their text and edit pin `n` (−6), and the sets list four nested objects (+4).
 			40 + // One-output notes: Nano Banana 3's text and edit (−15), MAGI-2's text (−7) and four Kling 3.0 and 3.0 Turbo text keys (−18) queue.
-			2, // Rule 7: both Kling 4.0 keys are covered (−2), listing 4.0's three auto cells and Flash's auto ratio (+4).
+			2 - // Rule 7: both Kling 4.0 keys are covered (−2), listing 4.0's three auto cells and Flash's auto ratio (+4).
+			2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's 1–9, text and edit.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -793,7 +794,8 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			33 - // One-output notes: 40 pending items leave; three held 8K and four question items join.
 			1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
 			2 + // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
-			8, // Rule 7: both Kling 4.0 keys leave; 4.0's six held items and four auto items join.
+			8 - // Rule 7: both Kling 4.0 keys leave; 4.0's six held items and four auto items join.
+			2, // One output by default (2026-12-10): Images offers ToAPIs Kling Image 4.0's 1–9.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -2400,12 +2402,13 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// 2182 × 950, holds that cell over the caps (envelope +1, without a path −1), and 1080p is an
 	// area tier, so 4:3 and 3:4 are held (without a path +2). Rule 7 covers both Kling 4.0 text keys (pending −2), leaves
 	// Kling 4.0's three auto cells and Flash's auto ratio pending (+4) and holds 4.0's HDR, 1080p at
-	// 21:9 and 4k (envelope +6).
+	// 21:9 and 4k (envelope +6). One output by default (2026-12-10) offers ToAPIs Kling Image 4.0's
+	// `n` 1–9 on text and edit (pending −2).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1394,
+		pending: 1392,
 		envelope: 76,
 		withoutPath: 713,
-		total: 2183,
+		total: 2181,
 	});
 	// Of 710 keys, 231 can queue, 13 are provider-unsupported and 44 are listed gaps.
 	// The verified Kling pair qualifies multiple outputs. Thirty other incomplete composers
@@ -2457,9 +2460,10 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// One-output notes (2026-12-10) queue Kling 3.0's and 3.0 Turbo's Standard and Pro text keys
 	// (A −4), MAGI-2's text, to one D for its 1080p at 21:9 and auto (A −1, D +1), and Nano Banana
 	// 3's text and edit, each to one D for its held 8K (A −2, D +2): 563 → 559. Rule 7 admits both Kling 4.0 text keys (A −2): each leaves `auto` out (C +2), and
-	// 4.0 holds HDR, 1080p at 21:9 and 4k (D +1): 559 → 560.
-	expect(result.tagBlocking).toBe(560);
-	expect(result.blocking).toEqual({ A: 401, B: 14, "B-local": 6, C: 68, D: 71, E: 0 });
+	// 4.0 holds HDR, 1080p at 21:9 and 4k (D +1): 559 → 560. One output by default offers ToAPIs
+	// Kling Image 4.0's `n` 1–9 on text and edit (C −2): 560 → 558.
+	expect(result.tagBlocking).toBe(558);
+	expect(result.blocking).toEqual({ A: 401, B: 14, "B-local": 6, C: 66, D: 71, E: 0 });
 	expect(result.listed.filter((gap) => gap.category === 1)).toHaveLength(36);
 	const unqualified = coverage({
 		rows,
@@ -2539,12 +2543,13 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// path +4), but without G6b Nano Banana 3's edit keeps its 11–14 references pending (pending +1).
 	// MAGI-2's text then excludes `auto` (without a path −1), and its frames follow the test above
 	// (envelope +1, without a path +1). Rule 7 admits both Kling 4.0 text keys (pending +2, envelope +6).
+	// One output by default offers ToAPIs Kling Image 4.0's `n` (pending −2).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 76,
-		pending: 1399,
+		pending: 1397,
 		withoutPath: 713,
-		total: 2188,
+		total: 2186,
 	});
 	// Without G6b's two registrations, each class is one more B item.
 	expect(g7.tagBlocking).toBe(result.tagBlocking + 2);
@@ -3230,7 +3235,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		// MiniMax-H3's 2K tier and Gemini Omni Flash's omitted duration (+2). T3 pins Seedream 4.0's,
 		// 4.5's and 5.0's `n` to 1 (−6). Batch 2 adds both Vidu Q3 keys' ratios awaiting a reviewed
 		// rule (+2), and Kling v3 Omni's (+1). Rule 7 adds Kling 4.0's and 4.0 Flash's `auto` (+2).
-		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(40);
+		// One output by default offers Kling Image 4.0's `n` on text and edit (−2).
+		expect(ofKind(result, "C").filter((item) => item.key?.provider === "toapis")).toHaveLength(38);
 		// Custom sizes with no documented range set the saved file's size.
 		expect(kindsOf("seedream-5.0-lite-edit", "reference-image-edit")).toEqual(["C"]);
 		// wan2.5-text-to-video's prompt limit (question 10), and its seed and audio with no documented
@@ -3246,7 +3252,7 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 		expect(kindsOf("wan2.5-text-to-video", "text-to-video")).toEqual([]);
 	});
 
-	test("T2: ToAPIs qualifies more than one output, so each `n` still held counts as C", () => {
+	test("T2: ToAPIs qualifies more than one output, so a held `n` counts as C, and B without the registration", () => {
 		const outputs = "P3 · multi-output and image sets";
 		const nOf = (model: string, operation: string) =>
 			result.items.find(
@@ -3256,23 +3262,17 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 					item.operation === operation &&
 					item.option === "n",
 			);
-		// H3 Image's and both Official IDs' counts are offered in full, so `n` adds no item.
+		// H3 Image's, both Official IDs' and Kling Image 4.0's counts are offered in full, so `n` adds
+		// no item. Kling Image 4.0's page opened `n` to 1–9 on 2026-12-09, after the spec counted; its
+		// two stayed C until one output by default offered them (2026-12-10).
 		for (const [model, max, state] of [
 			["minimax-h3-image", 10, "verified"],
 			["gpt-image-2.6-flare-official", 4, "contract-covered"],
 			["gpt-image-2.6-sunburst-official", 4, "contract-covered"],
+			["kling-image-4.0", 9, "contract-covered"],
 		] as const)
 			for (const operation of ["text-to-image", "reference-image-edit"]) {
 				expect(nOf(model, operation)).toMatchObject({ values: `2–${max}`, state });
-				expect(kindsOf(model, operation, result, "toapis")).not.toContain("C");
-			}
-		// Kling Image 4.0's page opened `n` to 1–9 on 2026-12-09, after the spec counted twelve
-		// operations. Each stays C, counted by the tag while held, and none is B. T3 clears the six
-		// Seedream 4.0, 4.5 and 5.0 counts T2 held (see the T3 test below).
-		const held = [["kling-image-4.0", "2–9"]] as const;
-		for (const [model, values] of held)
-			for (const operation of ["text-to-image", "reference-image-edit"]) {
-				expect(nOf(model, operation)).toMatchObject({ values, state: "pending", reason: outputs });
 				expect(
 					ofKind(result, "C").filter(
 						(item) =>
@@ -3281,16 +3281,33 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 							item.key.operation === operation &&
 							item.reason === outputs,
 					),
-				).toHaveLength(1);
+				).toEqual([]);
 			}
-		expect(ofKind(result, "C").filter((item) => item.reason === outputs)).toHaveLength(2);
+		expect(ofKind(result, "C").filter((item) => item.reason === outputs)).toEqual([]);
 		expect(ofKind(result, "B").filter((item) => item.class === untestedClasses.outputs)).toEqual(
 			[],
 		);
-		// Without H3's registration the class is one B item for the family again, and the held and
-		// offered counts are B with it: T2's delta was −1 B and +8 C, and after T3 Kling's two remain.
+		// Guard: hold Kling Image 4.0's counts again by taking `n` out of its two offered contracts.
+		// With H3's registration each is one C item; without it the class is one B item for the
+		// family, so a lost registration or a broken B-to-C classification moves the figure.
+		const contract = contractOptions(rows).map((entry) => {
+			if (entry.key.provider !== "toapis" || entry.key.model !== "kling-image-4.0") return entry;
+			const { n: _n, ...offered } = entry.offered;
+			return { ...entry, offered };
+		});
+		const held = coverage({ rows, contract });
+		expect(held.tagBlocking).toBe(result.tagBlocking + 2);
+		const heldC = ofKind(held, "C").filter((item) => item.reason === outputs);
+		expect(heldC.map((item) => [item.key?.provider, item.key?.model, item.key?.operation])).toEqual(
+			[
+				["toapis", "kling-image-4.0", "text-to-image"],
+				["toapis", "kling-image-4.0", "reference-image-edit"],
+			],
+		);
+		expect(ofKind(held, "B").filter((item) => item.class === untestedClasses.outputs)).toEqual([]);
 		const unregistered = coverage({
 			rows,
+			contract,
 			toapisQualified: qualifiedClasses(undefined, "toapis").filter(
 				(name) => name !== untestedClasses.outputs,
 			),
@@ -3300,8 +3317,8 @@ describe("the tag-blocking count counts operations, not options (docs-first rule
 				.filter((item) => item.class === untestedClasses.outputs)
 				.map((item) => item.family),
 		).toEqual(["ToAPIs image"]);
-		expect(ofKind(unregistered, "C").length).toBe(ofKind(result, "C").length - 2);
-		expect(unregistered.tagBlocking).toBe(result.tagBlocking - 1);
+		expect(ofKind(unregistered, "C").filter((item) => item.reason === outputs)).toEqual([]);
+		expect(unregistered.tagBlocking).toBe(held.tagBlocking - 1);
 	});
 
 	test("T3: Seedream 4.0, 4.5 and 5.0 queue their sequential sets and pin text and edit `n` to 1", () => {
@@ -3610,14 +3627,15 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// 4K tiers). MAGI-2's text then excludes `auto`, so its 1080p × auto cell leaves (−1). Its stated
 	// 21:9 frame holds that cell over the caps (pending +1, unknown −1), and its 4:3 and 3:4 are held
 	// as an area tier (unknown +2). Rule 7's two Kling 4.0 keys add 20: ten contract-covered and ten
-	// pending (4.0's HDR, its five held cells and three auto cells, and Flash's auto ratio).
+	// pending (4.0's HDR, its five held cells and three auto cells, and Flash's auto ratio). One
+	// output by default offers Kling Image 4.0's `n` 1–9 on text and edit (pending −2, covered +2).
 	expect(report).toContain(
-		"2806 (Poyo.ai 2026, ToAPIs 780); verified 138, contract-covered 934, pending 1122, unsupported 0, unknown 612.",
+		"2806 (Poyo.ai 2026, ToAPIs 780); verified 138, contract-covered 936, pending 1120, unsupported 0, unknown 612.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.
-	// Batch 2: −1. One-output notes: −7 A, +3 D. Rule 7: +1.
-	expect(result.tagBlocking).toBe(560);
+	// Batch 2: −1. One-output notes: −7 A, +3 D. Rule 7: +1. One output by default: −2 C.
+	expect(result.tagBlocking).toBe(558);
 	const isText = (key: Pick<CoverageItem, "provider" | "model" | "operation">) =>
 		key.provider === "toapis" &&
 		key.model === "seedance-2-mini" &&
@@ -3828,8 +3846,8 @@ describe("G11a admission review", () => {
 		// 529 on its own, S9 −1, Wan 3.0's video keys −2 and the Wan 3.0 amendment +3; the 31c3c39
 		// re-pin +18, the ToAPIs ledger's HappyWan and Nano Banana 3 keys +20 and T2 +7 (coverage's
 		// measured-figure test), rule 3's admissions −1, T3 −9 and batch 2's −1; the one-output
-		// notes of 2026-12-10 −4 (A −7, D +3) and rule 7's +1.
-		expect(result.tagBlocking).toBe(560);
+		// notes of 2026-12-10 −4 (A −7, D +3), rule 7's +1 and one output by default's −2 (C).
+		expect(result.tagBlocking).toBe(558);
 	});
 
 	test("the Wan 3.0 amendment: each text key leaves A for C and D, and free text is one B", () => {
