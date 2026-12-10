@@ -180,12 +180,14 @@ const wan3FrameModes = alibabaWan3(
 // `6f437cf`): it changes other models' fields again, such as HappyWan's edit mode and music, while
 // the Gen-4.5, Kling 3.0 and Kling O3 4K text sections only print descriptions in full; every quoted
 // ratio line still stands under its own model. Its Seedance 2.0, 2.0 Mini, 2.5 and Kling O3 entries,
-// read the same day at `6f437cf`, carry the lines quoted below.
+// read the same day at `6f437cf`, carry the lines quoted below. Re-read later that day (`6f437cf` to
+// `73f0a2c`): it adds a Nano Banana 3 image entry and usage-pricing fields, and extends Seedance
+// drafts from 7 to 14 days; every quoted line stands unchanged under its own model.
 const runway = (quote: string): StatedSource => ({
 	url: "https://docs.dev.runwayml.com/api.md",
 	accessedAt: "2026-12-10",
 	quote,
-	sha256: "6f437cf078785bc928d9cb39964fa48fc712b78612b52e6d8b4a8b1b1a386292",
+	sha256: "73f0a2c583245fa55376109426b6a05fd8ebd1fd9b481081423fa8055865e259",
 });
 /** A Poyo.ai docs page read 2026-12-10 at its digest. */
 const poyoDocsPage = (slug: string, sha256: string, quote: string): StatedSource => ({
@@ -866,7 +868,7 @@ export const statedFrames: readonly StatedFrame[] = [
 				accessedAt: "2026-12-10",
 				quote:
 					"`ratio` (string, required) - one of `3840:2160`, `2160:3840`, `2880:2880`. The resolution of the output video.",
-				sha256: "6f437cf078785bc928d9cb39964fa48fc712b78612b52e6d8b4a8b1b1a386292",
+				sha256: "73f0a2c583245fa55376109426b6a05fd8ebd1fd9b481081423fa8055865e259",
 			},
 		],
 	})),

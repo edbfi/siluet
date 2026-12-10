@@ -208,7 +208,9 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 	// Wan 3.0's mode table, its frame mode's settings, its reference mode's settings through the
 	// whole reference-image subsection and its output section on the guide, and its mode rules and
 	// ratio parameter on the API reference, read 2026-12-08: a mode's added restriction is drift
-	// even where every quote still stands.
+	// even where every quote still stands. Re-read 2026-12-10: the reference section's Python SDK
+	// example now gives its prompt in English rather than Chinese (`b5787ec…` to `73a3651…`); its
+	// settings and every quote are unchanged.
 	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
 		sections: [
 			{
@@ -224,7 +226,7 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "All-Modality Reference-to-Video",
 				to: "2. Reference file or web page",
-				sha256: "b5787eca450e696baf4ee85e66446e1228d3b7c60b54598a1ba075304507e750",
+				sha256: "73a3651dd159c6c130a54a873eb16a8e12aaa7036265cd28deb26c06ea97ea24",
 			},
 			{
 				from: "Input media",
