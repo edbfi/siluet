@@ -24,6 +24,7 @@ import {
 	UploadTransportError,
 } from "../../providers/upload-post";
 import type { RecordInput } from "../diagnostics/redaction";
+import { receiptUrls } from "./receipt-urls";
 import { fileSendBoundary } from "./send-boundary";
 import type { UploadProgress } from "./transfer";
 import {
@@ -120,10 +121,10 @@ type BoundaryStop =
  * Upload one file under SPEC-upload-activity §5: wait outside the send lock for any hold,
  * submit cooldown and, on Poyo.ai, room in the window; pin; pass the send boundary; classify the
  * outcome; and retry only the table's retryable rows, with backoff, up to 6 attempts.
- * Proven-unsent failures use no retry until 10 minutes after the first try, and an ordinary one
- * after that. Before every attempt, and again under the send lock and at handoff, earlier
- * receipts' expiry, the 90-minute cap and shutdown are rechecked; a wait that would end at or
- * after the cap or an earlier receipt's expiry stops at once instead.
+ * The first attempt is never a retry. Proven-unsent failures use no retry until 10 minutes after
+ * the first try, and an ordinary one after that. Before every attempt, and again under the send
+ * lock and at handoff, earlier receipts' expiry, the 90-minute cap and shutdown are rechecked; a
+ * wait that would end at or after the cap or an earlier receipt's expiry stops at once instead.
  * Every attempt is recorded in diagnostics.
  */
 export async function uploadWithRetries(
@@ -141,8 +142,10 @@ export async function uploadWithRetries(
 	let capAt = Number.POSITIVE_INFINITY;
 	/** Sent attempts: each one is uncertain until a receipt settles it. */
 	let sent = 0;
-	/** Proven-unsent failures past the 10-minute window, each using a retry. */
-	let lateUnsent = 0;
+	/** Attempts that reached an outcome, a failed lookup included. */
+	let tries = 0;
+	/** The retries this file used, as `charge` counts them. */
+	let retries = 0;
 	let failures = 0;
 	let retryAt = 0;
 	let waiting: string | undefined;
@@ -164,11 +167,8 @@ export async function uploadWithRetries(
 				timeoutMs: facts.timeoutMs,
 			}),
 			...detail,
-			// A terminal event counts the retries this file used: each sent attempt after its
-			// first sent one, and each not-sent failure past 10 minutes.
-			...((type === "upload.failed" || type === "upload.succeeded") && {
-				retriesUsed: Math.min(sentAttemptLimit - 1, sent > 0 ? sent - 1 + lateUnsent : lateUnsent),
-			}),
+			// A terminal event counts the retries this file used.
+			...((type === "upload.failed" || type === "upload.succeeded") && { retriesUsed: retries }),
 		}))
 			if (value !== undefined && value !== null) kept[name] = value;
 		const response = facts?.status != null || facts?.headers.has("cf-ray");
@@ -210,12 +210,14 @@ export async function uploadWithRetries(
 		return { kind: "stop", end };
 	};
 	/**
-	 * SPEC-upload-activity §5: a proven-unsent failure is free until 10 minutes after the first
-	 * try and uses one of the 5 retries after that; true once this file has none left.
+	 * SPEC-upload-activity §5: count one attempt's outcome. The file's first attempt is never a
+	 * retry. Every later one uses a retry, except a proven-unsent one until 10 minutes after the
+	 * first try. True once this file has used its 5 retries, so it makes at most 6 such attempts.
 	 */
-	const spentUnsent = () => {
-		if (now() >= (firstTry ?? now()) + unsentRetryMs) lateUnsent++;
-		return sent + lateUnsent >= sentAttemptLimit;
+	const charge = (wasSent: boolean) => {
+		const free = !wasSent && now() < (firstTry ?? now()) + unsentRetryMs;
+		if (tries++ > 0 && !free) retries++;
+		return retries >= sentAttemptLimit - 1;
 	};
 	/** "Stopped before it was sent" fits only a slot with no sent attempt. */
 	const interrupted = (): StopFileJob => (sent > 0 ? {} : { stop: "interrupted", slot: position });
@@ -300,7 +302,7 @@ export async function uploadWithRetries(
 				(read instanceof UploadTransportError && read.failure === "dns") || facts.failure === "dns";
 			if (!dns) return stop(unreached(), facts, null, "policy");
 			const outcome = transportOutcome("dns", true, false);
-			if (spentUnsent()) return stop(unreached(), facts, null, "dns", { sent: false });
+			if (charge(false)) return stop(unreached(), facts, null, "dns", { sent: false });
 			retryAt = now() + backoffMs(++failures, ctx.random);
 			event("upload.attempt.failed", facts, null, {
 				reason: outcome.reason,
@@ -377,6 +379,7 @@ export async function uploadWithRetries(
 		);
 		const unsent = outcome.kind === "unknown" && outcome.sent === false;
 		if (!unsent) sent = attempt;
+		const spent = charge(!unsent);
 		// Every response may carry a hold, even on a file's final attempt.
 		const hold =
 			facts.status !== null
@@ -452,7 +455,7 @@ export async function uploadWithRetries(
 				"throttled",
 				sentDetail,
 			);
-		if (unsent ? spentUnsent() : sent + lateUnsent >= sentAttemptLimit)
+		if (spent)
 			return stop(
 				unsent ? { ...failed, ...unreached() } : failed,
 				facts,
@@ -480,64 +483,6 @@ export async function uploadWithRetries(
 }
 
 const isTransport = (value: unknown): value is CheckFetch => typeof value === "function";
-
-/**
- * Every URL candidate in a response body: each string under a key naming a URL, and each
- * `scheme://` link in any other string, so an unusable, expired or unjudged receipt's link and
- * its query values hide.
- */
-function receiptUrls(body: Uint8Array | null | undefined): string[] {
-	if (!body?.length) return [];
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(new TextDecoder().decode(body));
-	} catch {
-		return [];
-	}
-	const found: string[] = [];
-	const walk = (value: unknown, key: string, depth: number) => {
-		if (typeof value === "string") {
-			if (/url/i.test(key)) found.push(value);
-			else found.push(...embeddedLinks(value));
-		} else if (value && typeof value === "object" && depth < 8)
-			for (const [name, entry] of Object.entries(value)) walk(entry, name, depth + 1);
-	};
-	walk(parsed, "", 0);
-	return found;
-}
-
-/** A scheme's start: each one opens a new link, so adjacent links split. */
-const schemeStart = /[a-z][a-z\d+.-]*:\/\//giu;
-const openers = new Map([
-	[")", "("],
-	["]", "["],
-	["}", "{"],
-]);
-const count = (text: string, char: string) => text.split(char).length - 1;
-
-/**
- * The `scheme://` links in a receipt's prose, registered as sensitive values only. Each ends at
- * whitespace, a quote, an angle bracket or the next scheme, so neither markup nor an adjacent
- * link joins it, and without trailing sentence punctuation or a closing bracket it does not open.
- */
-function embeddedLinks(text: string): string[] {
-	const links: string[] = [];
-	for (const piece of text.split(/[\s<>"']+/u)) {
-		const starts = [...piece.matchAll(schemeStart)].map((match) => match.index);
-		for (const [i, from] of starts.entries()) {
-			let link = piece.slice(from, starts[i + 1]);
-			for (;;) {
-				const last = link.at(-1) ?? "";
-				const opener = openers.get(last);
-				if (/[.,;:!?]/u.test(last) || (opener && count(link, last) > count(link, opener)))
-					link = link.slice(0, -1);
-				else break;
-			}
-			if (!link.endsWith("://")) links.push(link);
-		}
-	}
-	return links;
-}
 
 /** Settle a receipt, or `unknown` once the shutdown's drain bound has passed. */
 function drain(receipt: Promise<UploadOutcome>, signal?: AbortSignal) {

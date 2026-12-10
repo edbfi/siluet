@@ -217,6 +217,16 @@ function rawHost(raw: string, hostname: string) {
 	}
 }
 
+/**
+ * The query values as `raw` spells them. The URL parser rewrites some, such as an isolated
+ * surrogate, which a provider can still echo unchanged.
+ */
+function rawQueryValues(raw: string) {
+	const query = /\?([^#]*)/u.exec(raw)?.[1];
+	if (!query) return [];
+	return query.split("&").map((pair) => pair.slice(pair.indexOf("=") + 1));
+}
+
 function urlParts(raw: string): Known[] {
 	let url: URL;
 	try {
@@ -250,7 +260,7 @@ function urlParts(raw: string): Known[] {
 	if (url.password) parts.push({ value: url.password, label: "[URL hidden]", boundary: "none" });
 	// Like the fragment, a query value carries a credential only from 8 characters; a
 	// shorter one, such as `v=1`, would hide every matching digit in the event.
-	for (const value of url.searchParams.values())
+	for (const value of [...url.searchParams.values(), ...rawQueryValues(raw)])
 		if (value.length >= 8) parts.push({ value, label: "[URL hidden]", boundary: "none" });
 	const fragment = url.hash.slice(1);
 	if (fragment.length >= 8)

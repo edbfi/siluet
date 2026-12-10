@@ -280,7 +280,10 @@ describe("attempt counts", () => {
 			...Array.from({ length: 5 }, () => "upload.attempt.failed"),
 			"upload.failed",
 		]);
-		expect(run.events.at(-1)?.attempt).toEqual({ n: 6, of: 6 });
+		expect(run.events.at(-1)).toMatchObject({
+			attempt: { n: 6, of: 6 },
+			detail: { retriesUsed: 5 },
+		});
 	});
 
 	test("a DNS failure is not sent and uses no window start; it is free for 10 minutes, then uses a retry", async () => {
@@ -296,15 +299,19 @@ describe("attempt counts", () => {
 		expect(run.job.file_phase).toBe("unsent");
 		expect(run.job.file_stop).toBe("destination");
 		expect(run.slots).toEqual([{ position: 1, outcome: "unsent", attempts: 0, uncertain: 0 }]);
-		// Backoff doubles to its 60 s cap; from 10 minutes after the first try each failure uses
-		// one of the 6 attempts.
-		expect(lookups.filter((at) => at >= 10 * 60_000)).toHaveLength(6);
+		// Backoff doubles to its 60 s cap. The first try is no retry, and from 10 minutes after it
+		// each failure uses one of the 5 retries, so the file stops after its fifth late one.
+		expect(lookups.filter((at) => at >= 10 * 60_000)).toHaveLength(5);
 		expect(lookups.filter((at) => at < 10 * 60_000).length).toBeGreaterThan(6);
 		const failures = run.events.filter((event) => event.type === "upload.attempt.failed");
 		expect(
 			failures.every((event) => event.attempt === null && event.detail?.sent === false),
 		).toBeTrue();
-		expect(run.events.at(-1)).toMatchObject({ type: "upload.failed", attempt: null });
+		expect(run.events.at(-1)).toMatchObject({
+			type: "upload.failed",
+			attempt: null,
+			detail: { retriesUsed: 5 },
+		});
 	});
 
 	test("an uncertain attempt followed by proven-unsent ones still ends unknown", async () => {
