@@ -23,9 +23,6 @@ const slices: Record<string, string> = {
 	G8b: "Poyo.ai image references are",
 };
 
-/** A page quotes one output, but Siluet has not recorded the count a Queue key needs. */
-export const recordedCount = "Siluet has yet to record the output count for Queue";
-
 // One plain sentence for each kind of pending reason the deriver or the Queue projection records.
 // poyo-rows.json keeps the technical detail.
 const pendingReasons: [kind: RegExp, reason: string][] = [
@@ -37,7 +34,6 @@ const pendingReasons: [kind: RegExp, reason: string][] = [
 	[/^D4 unknown$/, "the filtering field is not derived yet"],
 	[/^D4 refused$/, "Poyo.ai refuses the filtering field"],
 	[/^no valid minimal request\b/, "Siluet cannot build a valid request from Poyo.ai's schemas yet"],
-	[/^no evidence of one output: page quote recorded, no output note$/, recordedCount],
 	[/^no evidence of one output\b/, "Poyo.ai does not document that it returns one image"],
 	[
 		/^no documented limit: read the model page$/,

@@ -52,26 +52,32 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// both schemas and their contracts move (`48c8c8a0…` before). The rows then ship their
 	// `expected` type, and Recraft's spec binds its WebP (`96a2081c…` and `6eb52515…` before).
 	// Writing each row as an array of its columns changed the file's bytes, not its rows or the
-	// contract digests (`2d1ce86a…` before).
+	// contract digests (`2d1ce86a…` before). Nano Banana 3's text and edit rows then queued on its
+	// docs page, its 8K held (`ffaedbe8…` and `c4afed2a…` before), and refused a transparent JPEG
+	// (`1207fa6f…` and `485eaf04…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"ffaedbe867a7f7b207394caece2282f0a491ec4db299cde5199f09543278a543",
+		"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
-		"c4afed2a2e1f1c0ff731af793bcb978f69ccb44274c5a595ce54cdb855578383",
+		"e8d7b5e96200c3053eaf9c51e65f72257aeb18d61aac4da46bd138289eccba2b",
 	);
 });
 
-test("pin the 29 text and 34 frame video rows on the server and in the composer", () => {
+test("pin the 34 text and 34 frame video rows on the server and in the composer", () => {
 	// Runway Gen-4.5, Seedance 1.0 Pro, Wan 2.6, Kling 2.5 Turbo Pro and Kling 2.6 queue their text
 	// on vendor frame bounds. Wan 3.0's four frame rows then offer adaptive at 480p and 720p
 	// (`51c6072c…`, `0a94a949…` in the composer). At 31c3c39 Seedance 1.5 Pro's text and two frame
-	// rows leave at its retirement, and LTX 2.5's six read both schemas for D4.
-	expect(others(server.rows)).toHaveLength(63);
+	// rows leave at its retirement, and LTX 2.5's six read both schemas for D4. On 2026-12-10
+	// MAGI-2's and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queue on their model pages
+	// (`19d84e82…` and `1bc7dcc8…` before), and MAGI-2's text then drops `auto` (`6920c6be…` and `c097474e…` before),
+	// then holds 21:9 over the caps and 4:3 and 3:4 as an area tier (`db1758ad…` and `77d23367…` before), and its and Turbo's
+	// unpriced reason now names the missing resolution table (`9ae0beae…` before).
+	expect(others(server.rows)).toHaveLength(68);
 	expect(digest(others(server.rows))).toBe(
-		"19d84e82e92570492894fce038983c82a845bd28cfa705e083a6d8ad814db9eb",
+		"61ac0d17ee4c9da89c4c82d48870f0a4f079afd5bbc567ef9879d7ea273bcfac",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
-		"1bc7dcc853eac0f11a99c270453a8834ff0ab222978f81cbea8e2a3b59ea258c",
+		"f7ef67d185f6f46c9faf1dead80df5f79289a6296f0c12456092377b50330349",
 	);
 });
 

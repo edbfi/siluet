@@ -35,7 +35,7 @@ const videoOperations = [
 const isImage = (row: { key: { operation: string } }) =>
 	!videoOperations.includes(row.key.operation);
 
-/** The 45 image rows (44, and the Kling series from S9) whose start G16 moves: each moved field, from and to (plan §1). */
+/** The 47 image rows (44, the Kling series from S9 and Nano Banana 3's two) whose start G16 moves: each moved field, from and to (plan §1). */
 const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"flux-3-klein text-to-image": { resolution: ["1K", "4K"] },
 	"flux-3-klein-edit reference-image-edit": { resolution: ["1K", "4K"] },
@@ -71,6 +71,9 @@ const changedImage: Record<string, Record<string, [Json, Json]>> = {
 	"minimax-h3-image reference-image-edit": { resolution: ["2K", "4K"] },
 	"nano-banana-2 text-to-image": { resolution: ["1K", "4K"] },
 	"nano-banana-2-edit reference-image-edit": { resolution: ["1K", "4K"] },
+	// Nano Banana 3 queues on its docs page (2026-12-10); its 8K is held, so 4K is its largest.
+	"nano-banana-3 text-to-image": { resolution: ["1K", "4K"] },
+	"nano-banana-3 reference-image-edit": { resolution: ["1K", "4K"] },
 	"nano-banana-pro text-to-image": { resolution: ["1K", "4K"] },
 	"nano-banana-pro-edit reference-image-edit": { resolution: ["1K", "4K"] },
 	"qwen-image-2.1 text-to-image": { resolution: ["1K", "2K"] },
@@ -151,7 +154,7 @@ const changedVideo: Record<string, Record<string, [Json, Json]>> = {
 	"wan3.0-text-to-video text-to-video": { resolution: ["720p", "1080p"] },
 };
 
-/** The 32 video rows G16 leaves, with the reason (plan §1). */
+/** The 48 video rows G16 leaves, with the reason (plan §1). */
 const unchangedVideo: Record<string, string> = {
 	// G8b: Grok's reference mode offers 720p at most, and Happy Horse and 1.1 already start at 1080p.
 	"grok-imagine-video-1.5 reference-to-video": "already on its largest offered tier",
@@ -180,6 +183,13 @@ const unchangedVideo: Record<string, string> = {
 	"ltx-2.5-pro first-and-last-frame-to-video": "1080p is held or not offered",
 	"kling-2.5-turbo-pro text-to-video": "no tier",
 	"kling-2.6 text-to-video": "no tier",
+	// Kling 3.0's and 3.0 Turbo's text rows queue on their model pages (2026-12-10) with no tier
+	// field, and MAGI-2's offers only 1080p.
+	"kling-3.0-turbo/pro text-to-video": "no tier",
+	"kling-3.0-turbo/standard text-to-video": "no tier",
+	"kling-3.0/pro text-to-video": "no tier",
+	"kling-3.0/standard text-to-video": "no tier",
+	"magi-2 text-to-video": "already on its largest offered tier",
 	"runway-gen-4.5 text-to-video": "no tier",
 	"seedance-1.0-pro text-to-video": "already at its highest tier that is not held",
 	"seedance-2-mini text-to-video": "already at its highest tier that is not held",
@@ -208,9 +218,9 @@ const image = built.rows.filter(isImage);
 const imageBefore = before.rows.filter(isImage);
 
 describe("G16 T3: image rows start on their largest verifiable tier", () => {
-	test("exactly the 45 listed image rows change, each as listed; the 20 others keep their start", () => {
-		expect(image).toHaveLength(65);
-		expect(Object.keys(changedImage)).toHaveLength(45);
+	test("exactly the 47 listed image rows change, each as listed; the 20 others keep their start", () => {
+		expect(image).toHaveLength(67);
+		expect(Object.keys(changedImage)).toHaveLength(47);
 		expect(Object.keys(unchangedImage)).toHaveLength(20);
 		for (const row of image) {
 			const was = imageBefore.find((other) => id(other) === id(row));
@@ -341,10 +351,10 @@ const videoBefore = before.rows.filter((row) => !isImage(row));
 
 describe("G16 T4: video rows start on their largest offered tier", () => {
 	// Seedance 1.5 Pro's three rows, which moved from 480p to 1080p, left at its retirement (31c3c39).
-	test("exactly the 32 listed video rows change, each as listed; the 43 others keep their start", () => {
-		expect(video).toHaveLength(75);
+	test("exactly the 32 listed video rows change, each as listed; the 48 others keep their start", () => {
+		expect(video).toHaveLength(80);
 		expect(Object.keys(changedVideo)).toHaveLength(32);
-		expect(Object.keys(unchangedVideo)).toHaveLength(43);
+		expect(Object.keys(unchangedVideo)).toHaveLength(48);
 		for (const row of video) {
 			const was = videoBefore.find((other) => id(other) === id(row));
 			const now = preselects(row.fields);

@@ -191,6 +191,7 @@ const closedAbsentText = [
 	"mai-image-2.7",
 	"mai-image-2.7-flash",
 	"minimax-h3-image",
+	"nano-banana-3",
 	"recraft-v4.1",
 	"recraft-v4.1-flash",
 	"recraft-v4.1-pro",
@@ -204,9 +205,10 @@ const closedAbsentEdits = [
 	"mai-image-2.7",
 	"mai-image-2.7-flash",
 	"minimax-h3-image",
+	"nano-banana-3",
 ];
 
-test("thirty-six text-to-image rows queue: G4's firm set, gpt-image-2, G6's seventeen and Seedream 5.0 Pro", () => {
+test("thirty-seven text-to-image rows queue: G4's firm set, gpt-image-2, G6's eighteen and Seedream 5.0 Pro", () => {
 	expect(text.map(({ key }) => key.model)).toEqual(
 		[
 			"flux-3-klein",
@@ -231,7 +233,7 @@ test("thirty-six text-to-image rows queue: G4's firm set, gpt-image-2, G6's seve
 			...closedAbsentText,
 		].sort(),
 	);
-	// Six declared, thirteen open-absent and seventeen closed-absent.
+	// Six declared, thirteen open-absent and eighteen closed-absent, with Nano Banana 3 (2026-12-10).
 	const states = text.map(({ d4 }) => d4.d4);
 	expect(states.filter((state) => state === "declared")).toHaveLength(6);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(13);
@@ -253,7 +255,7 @@ test("thirty-six text-to-image rows queue: G4's firm set, gpt-image-2, G6's seve
 	]);
 });
 
-test("twenty-seven edit keys queue: the firm count-field set, gpt-image-2-edit, G6's eight and Seedream 5.0 Pro", () => {
+test("twenty-eight edit keys queue: the firm count-field set, gpt-image-2-edit, G6's nine and Seedream 5.0 Pro", () => {
 	expect(edits.map(({ key }) => key.model)).toEqual(
 		[
 			"flux-3-klein-edit",
@@ -278,7 +280,7 @@ test("twenty-seven edit keys queue: the firm count-field set, gpt-image-2-edit, 
 			...closedAbsentEdits,
 		].sort(),
 	);
-	// Four declared, fifteen open-absent and eight closed-absent.
+	// Four declared, fifteen open-absent and nine closed-absent, with Nano Banana 3 (2026-12-10).
 	const states = edits.map(({ d4 }) => d4.d4);
 	expect(states.filter((state) => state === "declared")).toHaveLength(4);
 	expect(states.filter((state) => state === "open-absent")).toHaveLength(15);
@@ -339,7 +341,8 @@ test("each image row's contract digest stays on the server, in image-contracts.j
 	);
 	for (const built of projection.rows)
 		expect(digests[`${built.key.model} ${built.key.operation}`]).toBe(built.contract);
-	expect(projection.rows).toHaveLength(65);
+	// Nano Banana 3's text and edit joined on 2026-12-10.
+	expect(projection.rows).toHaveLength(67);
 });
 
 test("flux-dev projects both keys with their own contract digests", () => {

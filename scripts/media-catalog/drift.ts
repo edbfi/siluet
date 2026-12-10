@@ -358,8 +358,11 @@ export function committedBaseline(): Baseline {
 		readFileSync(new URL(`./sources/${file}`, import.meta.url), "utf8");
 	const rest = pageReviews.pages.map(
 		(page): WatchedPage => ({
-			// A site model page carries a text-to-video row's one-output evidence (G7).
-			kind: new URL(page.url).host === "poyo.ai" ? "poyo-model" : "rest",
+			// A site model page carries a text-to-video row's one-output evidence (G7). Another
+			// poyo.ai page, such as a rendered model page, is watched by its digest alone.
+			kind: /^https:\/\/poyo\.ai\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/.test(page.url)
+				? "poyo-model"
+				: "rest",
 			url: page.url,
 			sha256: page.sha256,
 			...("outputSchema" in page &&
@@ -466,6 +469,8 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
+				// What a page is watched for when no rule or note quotes it.
+				...("watched" in page && page.watched ? [`watched: ${page.watched}`] : []),
 				// A docs page's side of a combination Poyo.ai's sources dispute (question 8).
 				...("disputed" in page && page.disputed
 					? [
@@ -592,8 +597,9 @@ const pageHosts = new Set([
 	"docs.byteplus.com",
 	"www.alibabacloud.com",
 ]);
-/** The only path a `poyo.ai` page may have: one model's agent-readable page. */
+/** The paths a `poyo.ai` page may have: one model's agent-readable page, or its rendered page. */
 const modelPage = /^\/models\/[a-z0-9][a-z0-9-]*\/llms\.txt$/;
+const renderedModelPage = /^\/models\/[a-z0-9][a-z0-9-]*$/;
 const safePath = (path: string) =>
 	path.startsWith("/") &&
 	path
@@ -613,15 +619,20 @@ export function mirrorPath(url: string) {
 		parsed.password ||
 		!(
 			pageHosts.has(parsed.host) ||
-			(parsed.host === "poyo.ai" && modelPage.test(parsed.pathname))
+			(parsed.host === "poyo.ai" &&
+				(modelPage.test(parsed.pathname) || renderedModelPage.test(parsed.pathname)))
 		) ||
 		parsed.search ||
 		parsed.hash ||
 		!safePath(parsed.pathname) ||
-		parsed.href !== url
+		// A bare `?` or `#` leaves `search` and `hash` empty but stays in `href`, so compare the
+		// URL with its origin and path alone.
+		url !== `${parsed.origin}${parsed.pathname}`
 	)
 		throw new Error(`Refusing unsafe page URL ${url}.`);
-	return `pages/${parsed.host}${parsed.pathname}`;
+	// A rendered model page sits beside its slug's folder, which holds the slug's llms.txt.
+	const rendered = parsed.host === "poyo.ai" && renderedModelPage.test(parsed.pathname);
+	return `pages/${parsed.host}${parsed.pathname}${rendered ? ".html" : ""}`;
 }
 
 /** The mirror path of a spec the docs index lists, or null for an unsafe path. */

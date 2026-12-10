@@ -30,6 +30,7 @@ import type { StatedType, ValueMatch } from "../../src/lib/shared/media-catalog/
 import { releasedOperations } from "../../src/lib/shared/media-catalog/registry";
 import {
 	documentedTiers,
+	heldTiers,
 	type OutputNote,
 	outputNotes,
 	outputQuestions,
@@ -711,12 +712,6 @@ function noted(
 	});
 }
 
-/**
- * The pending reason of an operation whose page review quotes one output while no output note
- * names it: the quote is evidence, but the output count for Queue is not recorded yet.
- */
-export const recordedOnly = "page quote recorded, no output note";
-
 /** The image operations a model page's one-output note may bind. */
 const imageOperations = ["text-to-image", "reference-image-edit"];
 
@@ -1042,6 +1037,22 @@ export function deriveRow(
 					? { state: "pending", reason: `domain only in prose: ${route}` }
 					: { state: "unknown", reason: "domain not documented", question: 11 };
 		}
+		// A listed tier no Gallery profile can save, whether its size is unstated or over the limit, is
+		// held, never offered (G13d).
+		const tier = heldTiers.find((entry) => entry.model === model && entry.field === field);
+		if (tier) {
+			if (
+				tier.schemaSha256 !== catalogSha ||
+				!tier.values.every((value) => domain.values?.includes(value))
+			)
+				throw new Error(`The ${model} ${field} held tier is stale: review it against the schema.`);
+			option.held = {
+				values: [...tier.values],
+				slice: "G13d",
+				reason: tier.reason,
+				envelope: true,
+			};
+		}
 		options.push(option);
 	}
 
@@ -1132,17 +1143,7 @@ export function deriveRow(
 						? "no evidence of one output (page reviewed, silent)"
 						: pageCondition(model, operation, sources)
 							? `no evidence of one output: ${pageCondition(model, operation, sources)}`
-							: // A page review records the page's one-output sentence, but no output note names it.
-								!(sources.outputNotes ?? []).some(
-										(entry) => entry.model === model && entry.operation === operation,
-									) &&
-									Object.values(sources.pages ?? {}).some(
-										(page) =>
-											typeof page.outputs[model]?.[operation] === "string" &&
-											page.outputs[model]?.[operation] !== "silent",
-									)
-								? `no evidence of one output: ${recordedOnly}`
-								: "no evidence of one output";
+							: "no evidence of one output";
 		}
 	}
 
@@ -1905,7 +1906,7 @@ export function staleBindings(
 		field: string;
 		schemaSha256: string;
 		page?: { url: string; sha256: string };
-	}[] = [...reviewedOverrides, ...reviewedFieldExclusions, ...documentedTiers],
+	}[] = [...reviewedOverrides, ...reviewedFieldExclusions, ...documentedTiers, ...heldTiers],
 	notes: readonly ReferenceNote[] = reviewedReferenceNotes,
 	rules: readonly ReviewedRule[] = reviewedRules,
 	dispositions: readonly ConstructDisposition[] = videoDispositions,

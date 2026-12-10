@@ -164,9 +164,15 @@ describe("T5: the input-following rows without a ratio", () => {
 	});
 
 	test("the five shipped single-value rows and the 25 text rows keep their projections and digests", () => {
-		// No text-to-video or image row carries a fixed value from G8.
+		// No text-to-video or image row carries a fixed value from G8. Kling 3.0's Standard and Pro text
+		// rows, queued on their model page (2026-12-10), send the required `multi_shots` as `false`
+		// under their reviewed exclusion ("When false, use prompt string.").
+		const multiShot = ["kling-3.0/pro", "kling-3.0/standard"];
 		for (const entry of queued.filter(({ key }) => key.operation === "text-to-video"))
-			expect([entry.key.model, entry.fixed]).toEqual([entry.key.model, undefined]);
+			expect([entry.key.model, entry.fixed]).toEqual([
+				entry.key.model,
+				multiShot.includes(entry.key.model) ? { multi_shots: false } : undefined,
+			]);
 		const kling = videoQueueRows.find(
 			({ key }) => key.model === "kling-4.0-flash" && key.operation === "text-to-video",
 		);
@@ -179,9 +185,11 @@ describe("T5: the input-following rows without a ratio", () => {
 		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), then Seedream 5.0 Pro's model-page note, changed it on purpose.
 		// At 31c3c39 Recraft V4.1's three rows read both schemas for D4, then their spec's WebP, and
 		// the rows ship their `expected` type for Review. Writing each row as an array of its columns
-		// changed the bytes but not the rows (`2d1ce86a…` before).
+		// changed the bytes but not the rows (`2d1ce86a…` before). Nano Banana 3's text and edit rows
+		// then queued on its docs page, its 8K held (`ffaedbe8…` before), and refused a transparent
+		// JPEG (`1207fa6f…` before).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"ffaedbe867a7f7b207394caece2282f0a491ec4db299cde5199f09543278a543",
+			"10d0ca074857c68aff9fcb27c95f5534c5b4b3f075651dc84fb4a64792a98669",
 		);
 	});
 
@@ -252,7 +260,10 @@ describe("T5: the input-following rows without a ratio", () => {
 				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
 				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 				26 + // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
-				13, // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
+				13 - // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
+				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
+				2, // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 		);
 	});
 });
@@ -489,7 +500,10 @@ describe("T6: the input-following rows with a ratio", () => {
 				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
 				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 				26 + // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
-				13, // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
+				13 - // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
+				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
+				2, // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 		);
 	});
 });
@@ -692,7 +706,10 @@ describe("T7: the explicit-ratio rows", () => {
 				2 + // happyhorse-1.1 is verified, holding 1080P at 9:21 and 21:9 and its top-level seed 0.
 				9 + // Both Gemini Omni Official keys are covered: their metadata, prompt limits, Flash's omitted duration and 1.1's 4K.
 				26 + // Batch 2's two Vidu Q3 keys are covered: their metadata, twelve ratio cells awaiting a ratio rule and seed bounds each.
-				13, // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
+				13 - // The four Kling keys: four metadata items, three negative prompts, six 4k cells and Omni's four ratio cells, less the four keys.
+				33 - // One-output notes: seven keys' 40 pending items are covered; Nano Banana 3's held 8K and 4K and MAGI-2's two 1080p cells join.
+				1 + // MAGI-2's text never sends auto, so its 1080p × auto item leaves.
+				2, // MAGI-2's 21:9 is held over the caps, and its 4:3 and 3:4 as an area tier.
 		);
 	});
 });

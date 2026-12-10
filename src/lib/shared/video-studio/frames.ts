@@ -622,6 +622,29 @@ export const statedFrames: readonly StatedFrame[] = [
 		height,
 		sources: [byteplus],
 	})),
+	// MAGI-2's docs page states its 1080p frames, and the 21:9 one is over Gallery's limits.
+	...(
+		[
+			["16:9", 1920, 1080],
+			["9:16", 1080, 1920],
+			["21:9", 2182, 950],
+		] as const
+	).map(([ratio, width, height]) => ({
+		models: ["magi-2"],
+		tier: "1080p",
+		ratio,
+		width,
+		height,
+		sources: [
+			{
+				url: "https://docs.poyo.ai/api-manual/video-series/magi-2.md",
+				accessedAt: "2026-12-10",
+				quote:
+					"The frame size follows the aspect ratio, for example 1920×1080 at 16:9, 1080×1920 at 9:16 and 2182×950 at 21:9.",
+				sha256: "e559e723505ec4b88ec839f5bfe3442bbbfedd70c55f4a357203f5a7843f2f9a",
+			},
+		],
+	})),
 	{
 		models: ["h3-max"],
 		tier: "1080p",
@@ -957,8 +980,21 @@ export const textAutoNotes: readonly AutoNote[] = [
 	{ model: "kling-4.0", quote: "Text defaults to 16:9 and treats auto as 16:9" },
 ];
 
-/** H3 Max's 1080p has 1920×1080's area at 21:9 (2200 × 942), so 4:3 and 3:4 may exceed it. */
+/**
+ * H3 Max's 1080p has 1920×1080's area at 21:9 (2200 × 942), and MAGI-2's at 21:9 (2182 × 950), so
+ * 4:3 and 3:4 may exceed it.
+ */
 export const areaTiers: readonly AreaTier[] = [
+	// MAGI-2's 1:1 at 1080p's area comes out around 1440 × 1440, exactly at the 2,073,600 px cap,
+	// so it stays offered, as H3 Max's does. A frame rounded up past the cap fails D6 at Save rather
+	// than being charged at another tier's price.
+	{
+		model: "magi-2",
+		tier: "1080p",
+		ratios: ["4:3", "3:4"],
+		reason:
+			"1080p is an area tier: 21:9 comes out at 2182×950, so this ratio may exceed the area cap",
+	},
 	{
 		model: "h3-max",
 		tier: "1080p",

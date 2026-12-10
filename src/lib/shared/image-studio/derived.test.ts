@@ -725,6 +725,53 @@ test("every queue row's built body validates against both of its schemas", () =>
 	).not.toEqual([]);
 });
 
+test("Nano Banana 3 refuses a transparent JPEG in the composer and at Queue, on both modes", () => {
+	// Its schemas: "Use transparent at 1K, 2K, or 4K with output_format png" (catalog) and "Pair
+	// transparent with 1K, 2K, or 4K resolution and output_format png" (REST).
+	for (const operation of ["text-to-image", "reference-image-edit"] as const) {
+		const target = row("nano-banana-3", operation);
+		expect(target.combinations).toContainEqual({
+			when: { background: "transparent" },
+			refuses: { output_format: ["jpeg"] },
+		});
+		const base = { ...createDerivedDraft(target), prompt };
+		const references =
+			operation === "reference-image-edit"
+				? { references: [{ kind: "url", url: "https://example.com/source.png" }] }
+				: {};
+		const chosen = (output_format: string) => ({
+			...base,
+			...references,
+			options: { ...base.options, background: "transparent", output_format },
+		});
+		expect([operation, errors(target, chosen("jpeg"))]).toEqual([
+			operation,
+			{ output_format: "This model does not offer jpeg with a transparent background." },
+		]);
+		expect([operation, errors(target, chosen("png"))]).toEqual([operation, null]);
+		const body = (output_format: string) => ({
+			prompt,
+			background: "transparent",
+			output_format,
+			...(operation === "reference-image-edit" && {
+				image_urls: ["https://media.example/source.png"],
+			}),
+		});
+		const refused = validateBody(pinned("nano-banana-3"), body("jpeg"), reviewedRules, {
+			model: "nano-banana-3",
+			operation,
+		});
+		expect(refused).toContain("catalog: background transparent requires png output");
+		expect(refused).toContain("API: background transparent requires png output");
+		expect(
+			validateBody(pinned("nano-banana-3"), body("png"), reviewedRules, {
+				model: "nano-banana-3",
+				operation,
+			}),
+		).toEqual([]);
+	}
+});
+
 test("a catalog-only field fails against a closed REST input", () => {
 	const fixed = pinned("gpt-image-2.6-fixed");
 	expect(validateBody(fixed, { prompt, resolution: "1K" })).toContain(

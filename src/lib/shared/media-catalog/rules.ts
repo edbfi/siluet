@@ -394,12 +394,13 @@ const flare = {
 		],
 	},
 } as const;
-const transparentFormats = (quote: string) => ({
+const transparentFormats = (
+	quote: string,
+	message = "transparent requires png or webp output",
+) => ({
 	quote,
 	check: (value: unknown, body: Body) =>
-		value === "transparent" && body.output_format === "jpeg"
-			? "transparent requires png or webp output"
-			: null,
+		value === "transparent" && body.output_format === "jpeg" ? message : null,
 	combinations: [{ when: { background: "transparent" }, refuses: { output_format: ["jpeg"] } }],
 });
 function flareRules(version: "2.5" | "2.6"): ReviewedRule[] {
@@ -905,6 +906,30 @@ const imageRules: readonly ReviewedRule[] = [
 	gptImage2("catalog", "c4276e0f15562652e10d52e884b3747a6cbe2634ed013b8865e9d6aef1f9a330"),
 	gptImage2("rest", "b3f7168cd33c4f140d158960d5b5c0f54623eb54621e39550b5a85e739064883"),
 	...closedAbsentRules,
+	// Nano Banana 3 offers png and jpeg; its schemas require png for a transparent background.
+	...(
+		[
+			[
+				"catalog",
+				"7b9d2ad33342fb65a79d5c3f7ab7f8feb23a38dc5b5b26e61c3e8544ea771a04",
+				"Use transparent at 1K, 2K, or 4K with output_format png",
+			],
+			[
+				"rest",
+				"6729a2757e61002e9cba612d3423c8fc495293f73b11ecfa41e17a8d11de8b7c",
+				"Pair transparent with 1K, 2K, or 4K resolution and output_format png",
+			],
+		] as const
+	).map(([source, schemaSha256, quote]) =>
+		checkRule({
+			id: `nano-banana-3-background-${source}`,
+			model: "nano-banana-3",
+			source,
+			schemaSha256,
+			field: "background",
+			...transparentFormats(quote, "transparent requires png output"),
+		}),
+	),
 ];
 
 export const reviewedRules: readonly ReviewedRule[] = [...imageRules.map(named), ...videoRules];
@@ -920,6 +945,35 @@ export const undocumentedTiers = {
 	reason: "4K: output size not documented; Review states Gallery's limit",
 	question: 11,
 } as const;
+
+/**
+ * A listed tier no Gallery profile can save, whether its size is unstated or over the limit: held as
+ * one envelope item and never offered (G13d), bound to the row's catalog schema.
+ */
+export type HeldTier = {
+	readonly model: string;
+	readonly field: string;
+	readonly values: readonly string[];
+	readonly schemaSha256: string;
+	readonly reason: string;
+};
+
+/**
+ * Nano Banana 3's 8K is JPEG only ("`8K` defaults to and uses `jpeg`", docs line 45), and its model
+ * page publishes it "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9"
+ * (https://poyo.ai/models/nano-banana-3, sha256 e5dc42e0…, read 2026-12-10): 67,108,864 and
+ * 66,585,600 px, each over the 20,000,000 px every profile saves as JPEG. So the tier is held.
+ */
+export const heldTiers: readonly HeldTier[] = [
+	{
+		model: "nano-banana-3",
+		field: "resolution",
+		values: ["8K"],
+		schemaSha256: "7b9d2ad33342fb65a79d5c3f7ab7f8feb23a38dc5b5b26e61c3e8544ea771a04",
+		reason:
+			"G13d: 8K is 8192 × 8192 at 1:1 and 10880 × 6120 at 16:9, both over the 20 MP Gallery saves as JPEG",
+	},
+];
 
 /**
  * A tier whose largest output the provider documents within its row's Gallery profile, on one
@@ -2000,6 +2054,19 @@ export const outputNotes: readonly OutputNote[] = [
 		operation,
 		quote: "Each request returns a single image.",
 		source: gptImage2Page,
+	})),
+	// Nano Banana 3, closed-absent and added at 31c3c39: its docs page's Output section (line 58)
+	// states one image per request, and its Notes repeat it (line 155). MAGI-2's one MP4 binds
+	// through its model page (G7), whose example also names the container.
+	...(["text-to-image", "reference-image-edit"] as const).map((operation) => ({
+		model: "nano-banana-3",
+		operation,
+		quote: "Each request returns one image",
+		source: {
+			kind: "page",
+			url: "https://docs.poyo.ai/api-manual/image-series/nano-banana-3.md",
+			sha256: "62c4b07f55bfb3cc913eb557aa6bd9bd866b0129c748b3f0cf62148cc138a94d",
+		} as const,
 	})),
 	{
 		model: "qwen-image-2.1",

@@ -62,8 +62,9 @@ test("the video composer's helpers never write to a row", () => {
 		),
 	);
 	expect(rows).toStrictEqual([...videoQueueRows]);
-	// 75 since Seedance 1.5 Pro's three rows left at its retirement (31c3c39).
-	expect(rows).toHaveLength(75);
+	// 75 since Seedance 1.5 Pro's three rows left at its retirement (31c3c39), and 80 since MAGI-2's
+	// and Kling 3.0's and 3.0 Turbo's Standard and Pro text rows queued (2026-12-10).
+	expect(rows).toHaveLength(80);
 	const link = (name: string) => `https://media.example.com/${name}.png`;
 	for (const row of rows) {
 		// A frame or reference row validates whole only with its links.
@@ -89,7 +90,8 @@ test("the video composer's helpers never write to a row", () => {
 test("the image composer's and Review's helpers never write to a row", () => {
 	const rows = frozenRows<ImageQueueRow>("./poyo-queue.json");
 	expect(rows).toStrictEqual([...queueRows]);
-	expect(rows).toHaveLength(65);
+	// 67 with Nano Banana 3's text and edit (2026-12-10).
+	expect(rows).toHaveLength(67);
 	const links = (count = 0) =>
 		Array.from({ length: count }, (_, index) => ({
 			kind: "url" as const,

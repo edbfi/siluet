@@ -111,6 +111,26 @@ export const modelPages: Readonly<Record<string, ModelPage>> = {
 		models: ["gemini-omni-1.2-flash"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `balloon_first_last_frames-a729878aa2716a74.mp4`, a first-and-last-frame example that counts under the one model-level section; no text-mode sentence promises several outputs.",
 	},
+	"magi-2": {
+		models: ["magi-2"],
+		note: 'Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `text-to-video-dialogue-74b0c1bb21e9.mp4`, a text-to-video example; no text-mode sentence promises several outputs, and the one reference-mode sentence that counts videos counts the input\'s. Its docs page agrees: "A finished task returns one MP4 file" (`magi-2.md` line 57).',
+	},
+	"kling-3-api": {
+		models: ["kling-3.0/standard", "kling-3.0/pro", "kling-3.0/4K"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-ancient-ruins-output.mp4`, a standard-model example whose name states no mode, counting for all three IDs, which the Overview lists, under the one model-level section; no text-mode sentence promises several outputs, and multi-shot is one storyboarded clip whose shots share one duration.",
+	},
+	"kling-3-0-turbo": {
+		models: ["kling-3.0-turbo/standard", "kling-3.0-turbo/pro"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `example-output-1.mp4`, whose name states no mode, counting for both IDs under the one model-level section; no text-mode sentence promises several outputs, and multi-shot is one storyboarded clip whose shots share one duration.",
+	},
+	"kling-o3-api": {
+		models: ["kling-o3/standard", "kling-o3/pro", "kling-o3/4K"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `standard-walk-output.mp4`, a standard-model example whose name states no mode, counting for all three IDs, which the Overview lists, under the one model-level section; no text-mode sentence promises several outputs, and multi-shot is one storyboarded clip whose shots share one duration.",
+	},
+	"kling-4-0": {
+		models: ["kling-4.0"],
+		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `kling-4-0-default-output-1-d8acadb85c8afb54.mp4`, whose name states no mode; no text-mode sentence promises several outputs, and the sentences that count videos count the reference input's.",
+	},
 	"kling-4-0-flash": {
 		models: ["kling-4.0-flash"],
 		note: "Output Schema read by hand: one model-level section with a response-field list and one example response whose `files` holds one video, `kling-4-0-flash-default-output-1-39171475c864e959.mp4`, whose name states no mode; no text-mode sentence promises several outputs.",

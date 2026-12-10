@@ -80,14 +80,17 @@ test("every queued Poyo.ai operation has exactly one price disposition", () => {
 	// 1.0 Pro and Wan 2.6. Model-page one-output notes then queue Kling 2.5 Turbo Pro and 2.6,
 	// and Seedream 5.0 Pro's text and edit, each at its fixed charge per request. Wan 3.0's two
 	// reference keys then queue on Alibaba Cloud's ratio, priced by their text siblings' forms.
-	// Seedance 1.5 Pro's three priced operations left at its retirement (31c3c39).
-	expect(queued.length).toBe(140);
-	expect(derivedOperations).toHaveLength(140);
+	// Seedance 1.5 Pro's three priced operations left at its retirement (31c3c39). One-output notes
+	// then queue seven (2026-12-10): Kling 3.0 Standard's and Pro's text, each priced by its form;
+	// MAGI-2's and both Kling 3.0 Turbo tiers' text, whose flat per-second rate no shipped kind
+	// quotes; and Nano Banana 3's text and edit, whose catalog and model page disagree on its rates.
+	expect(queued.length).toBe(147);
+	expect(derivedOperations).toHaveLength(147);
 	expect(undisposed(queued)).toEqual([]);
 	// Every row carries its rate key: the bare model for text, `<model>:<operation>` otherwise.
 	expect(queued.filter(({ rateKey }) => rateKey === null)).toEqual([]);
-	expect(queued.filter(collected)).toHaveLength(126);
-	expect(queued.filter((row) => !collected(row))).toHaveLength(14);
+	expect(queued.filter(collected)).toHaveLength(128);
+	expect(queued.filter((row) => !collected(row))).toHaveLength(19);
 });
 
 test("the maximum rows are exactly Flare and Sunburst's reserves and ideogram-v4.6-edit at auto", () => {
@@ -140,4 +143,17 @@ test("H3 Max's reference mode is unknown until Poyo.ai publishes a usable token 
 		reason:
 			"H3 Max bills reference tokens that Poyo.ai computes on its server and never takes from the request, so its price is unknown until Poyo.ai publishes a usable token formula or rate.",
 	});
+});
+
+test("MAGI-2 and Kling 3.0 Turbo stay unpriced because the catalog gives no resolution table to read", () => {
+	// MAGI-2: "duration * credits_per_second"; Turbo: `dynamic`, "duration * 17" and "* 22".
+	for (const model of ["magi-2", "kling-3.0-turbo/standard", "kling-3.0-turbo/pro"])
+		expect([model, unpricedFor(model, "text-to-video")]).toMatchObject([
+			model,
+			{
+				slice: "until its kind ships",
+				reason:
+					"Poyo.ai's catalog bills it at one rate per second of video, with no resolution table for Siluet to read, so its price is unknown.",
+			},
+		]);
 });

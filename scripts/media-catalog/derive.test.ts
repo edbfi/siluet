@@ -1520,8 +1520,17 @@ describe("listed sizes and the Gallery envelope", () => {
 		]);
 	});
 	test("image rows offer their 4K tiers within G13's 20 MP, and only kling-4.0-image offers 8K (G13b)", () => {
-		// Nano Banana 3 (31c3c39) lists 8K too, on a row that cannot queue yet.
-		const eightKRows = ["kling-4.0-image", "nano-banana-3"];
+		// Nano Banana 3 (31c3c39) lists 8K too, JPEG only, at sizes over the 20 MP any profile saves
+		// as JPEG, so the tier is held as one envelope item (G13d) and never offered.
+		const eightKRows = ["kling-4.0-image"];
+		const nanoBanana3 = rows.find((item) => item.model === "nano-banana-3");
+		expect(nanoBanana3?.options.find((item) => item.field === "resolution")?.held).toEqual({
+			values: ["8K"],
+			slice: "G13d",
+			reason:
+				"G13d: 8K is 8192 × 8192 at 1:1 and 10880 × 6120 at 16:9, both over the 20 MP Gallery saves as JPEG",
+			envelope: true,
+		});
 		for (const candidate of rows.filter((item) => item.media === "image"))
 			for (const item of candidate.options)
 				for (const operation of candidate.operations)
@@ -1896,17 +1905,20 @@ describe("references on edit rows", () => {
 		const queued = queueProjection(rows).rows.filter(({ key }) =>
 			above.some(([model]) => model === key.model),
 		);
-		// Only minimax's and Pro's edits queue; the others' keys are text-to-image or absent.
+		// Only minimax's, Nano Banana 3's (2026-12-10) and Pro's edits queue; the others' keys are
+		// text-to-image or absent.
+		const edits = ["minimax-h3-image", "nano-banana-3", "nano-banana-pro-edit"];
 		expect(
 			queued
 				.filter((entry) => entry.references)
 				.map(({ key, references }) => [key.model, references?.max]),
 		).toEqual([
 			["minimax-h3-image", 16],
+			["nano-banana-3", 14],
 			["nano-banana-pro-edit", 14],
 		]);
 		for (const entry of queued)
-			if (!["minimax-h3-image", "nano-banana-pro-edit"].includes(entry.key.model))
+			if (!edits.includes(entry.key.model) || entry.key.operation !== "reference-image-edit")
 				expect([entry.key.model, entry.key.operation, entry.references]).toEqual([
 					entry.key.model,
 					"text-to-image",

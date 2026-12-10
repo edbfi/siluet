@@ -889,6 +889,23 @@ const textAndEditForms: readonly PriceForm[] = [
 		prices: { field: "sound_credits", steps: [{ wire: "sound", keys: ["false", "true"] }] },
 		seconds: "duration",
 	},
+	// Kling 3.0 Standard and Pro bill as 2.6 does; their text queues on its model page (2026-12-10).
+	...["kling-3.0/standard", "kling-3.0/pro"].map(
+		(model): PriceForm => ({
+			model,
+			kind: "per-second-table",
+			rule: {
+				credits: null,
+				formula: "duration * sound_credits[sound]",
+				input_credits: null,
+				output_credits: null,
+				type: "parameterized",
+				unit: "second",
+			},
+			prices: { field: "sound_credits", steps: [{ wire: "sound", keys: ["false", "true"] }] },
+			seconds: "duration",
+		}),
+	),
 	{
 		model: "seedance-1.0-pro",
 		kind: "per-request-table",
