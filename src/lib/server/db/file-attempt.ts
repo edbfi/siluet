@@ -338,6 +338,9 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 							if (prior.file_phase === "uploading") {
 								// An attempt left in flight counts as uncertain; one in backoff follows the
 								// one terminal rule. The recovery time stands in for the attempt's end.
+								const backoff = await tx.get(
+									sql`SELECT 1 FROM file_slot WHERE job_id=${prior.id} AND outcome='retrying'`,
+								);
 								const flight = await tx.get(sql`UPDATE file_slot
 									SET attempts=MAX(attempts,uncertain+1),uncertain=uncertain+1
 									WHERE job_id=${prior.id} AND outcome='uploading' RETURNING position`);
@@ -350,9 +353,12 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 								await tx.run(sql`UPDATE file_slot
 									SET outcome=CASE WHEN uncertain>0 THEN 'unknown' ELSE 'unsent' END
 									WHERE job_id=${prior.id} AND outcome IN ('uploading','retrying')`);
-								const unknown = await tx.get(
-									sql`SELECT 1 FROM file_slot WHERE job_id=${prior.id} AND outcome='unknown'`,
-								);
+								// Without a slot in backoff, the job's own marker is the only evidence: unknown.
+								const unknown =
+									(!flight && !backoff) ||
+									(await tx.get(
+										sql`SELECT 1 FROM file_slot WHERE job_id=${prior.id} AND outcome='unknown'`,
+									));
 								if (!unknown) {
 									const stored = await tx.get(
 										sql`SELECT 1 FROM file_slot WHERE job_id=${prior.id} AND outcome='stored'`,
