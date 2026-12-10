@@ -8,6 +8,7 @@ import {
 	queueImageRows,
 	queueVideoRows,
 	reviewOnlyFamily,
+	reviewOnlyGroups,
 	reviewOnlyImageRows,
 	reviewOnlyVideoRows,
 	videoRowLabel,
@@ -192,4 +193,16 @@ test("a ToAPIs text key held after its container settled is listed Review-only w
 	expect(entry && "firstMissing" in entry && entry.firstMissing).toMatch(/^frames: /);
 	expect(queuedVideoChoices.some((row) => pickerToken(row) === pickerToken(held[0]))).toBe(false);
 	expect(reviewOnlyFamily("video", "toapis")).toBe("ToAPIs video");
+});
+
+test("the video picker's Review-only groups list each provider with rows, and none empty", () => {
+	expect(
+		reviewOnlyGroups(reviewOnlyVideoRows).map(({ provider, rows }) => [provider, rows.length]),
+	).toEqual([
+		["poyo", ofProvider(reviewOnlyVideoRows, "poyo").length],
+		["toapis", 1],
+	]);
+	const poyoOnly = ofProvider(reviewOnlyVideoRows, "poyo");
+	expect(reviewOnlyGroups(poyoOnly).map(({ provider }) => provider)).toEqual(["poyo"]);
+	expect(reviewOnlyGroups([])).toEqual([]);
 });

@@ -31,6 +31,7 @@ import {
 	pickerToken,
 	queuedVideoChoices,
 	reviewOnlyFamily,
+	reviewOnlyGroups,
 	reviewOnlyVideoRows,
 	videoRowLabel,
 } from "#lib/shared/media-catalog/picker.ts";
@@ -973,10 +974,10 @@ const frame = css({
 							{/each}
 						</optgroup>
 					{/each}
-					{#each queueProviders as id (id)}
-						<optgroup label={reviewOnlyFamily("video", id)}>
-							{#each reviewOnlyVideoRows.filter((row) => row.provider === id) as row (row.model)}
-								<option value={derivedPickerValue(id, row.model)}>
+					{#each reviewOnlyGroups(reviewOnlyVideoRows) as group (group.provider)}
+						<optgroup label={reviewOnlyFamily("video", group.provider)}>
+							{#each group.rows as row (row.model)}
+								<option value={derivedPickerValue(group.provider, row.model)}>
 									{row.model} (Review only: {row.reason})
 								</option>
 							{/each}

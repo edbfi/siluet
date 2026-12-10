@@ -96,5 +96,10 @@ export const reviewOnlyVideoRows: readonly ReviewOnlyRow[] = [
 	...groups.reviewOnlyVideoRows,
 	...toapisHeldVideoRows,
 ];
+/** Review-only rows grouped by provider, in picker order, leaving out a provider with none. */
+export const reviewOnlyGroups = (rows: readonly ReviewOnlyRow[]) =>
+	(Object.keys(providerNames) as PickerProvider[])
+		.map((provider) => ({ provider, rows: rows.filter((row) => row.provider === provider) }))
+		.filter((group) => group.rows.length > 0);
 /** A queueable derived video row as the picker lists it: its model and its MP4 output. */
 export const videoRowLabel = (model: string) => `${model} · MP4`;
