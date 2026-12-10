@@ -792,7 +792,7 @@ Without such a record, every non-codec cell of a reference key is unknown, "no d
 
 ### Largest output by default (G16)
 
-**Owner direction, 2026-12-01:** "The model should always default to the largest output available." This covers resolution or size only: the highest tier a model offers. Duration, count, quality and every other option keep their defaults. *Counts superseded on 2026-12-09:* every count starts at 1 or the smallest count the docs allow ([decision](decisions.md#owner-decisions-2026-12-09)); the change goes through council before implementation.
+**Owner direction, 2026-12-01:** "The model should always default to the largest output available." This covers resolution or size only: the highest tier a model offers. Duration, quality and every other option keep their defaults. **Counts start at one (owner, 2026-12-09; implemented 2026-12-10).** Every count control starts at 1, or at the smallest count the provider's docs allow, whatever the schema default: the Kling series and the ToAPIs Seedream sets start at 2 ([decision](decisions.md#owner-decisions-2026-12-09)). Each is an Ark UI number field with up and down buttons over the offered domain.
 
 **What counts as a tier.** A value ranks only by a number its label or source states, matched case-insensitively. There are two rank kinds, and they never compare with each other:
 
