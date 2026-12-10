@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { RequestEvent } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
@@ -12,14 +13,23 @@ const routeId = (file: string) => {
 	return dir === "." ? "/" : `/${dir}`;
 };
 const routes = (pattern: string) => [...new Glob(pattern).scanSync("src/routes")].map(routeId);
+/** Routes whose server module of this kind exports a `load`: an actions-only module sends no data request. */
+const loading = (pattern: string) =>
+	[...new Glob(pattern).scanSync("src/routes")]
+		.filter((file) =>
+			/export (?:const|(?:async )?function) load\b/.test(
+				readFileSync(`src/routes/${file}`, "utf8"),
+			),
+		)
+		.map(routeId);
 
 describe("the route tree", () => {
 	test("the page set equals the +page.svelte routes", () => {
 		expect([...pageRoutes].sort()).toEqual(routes("**/+page.svelte").sort());
 	});
 	test("every page has a server load, so opening it sends a data request admission checks", () => {
-		const pages = new Set(routes("**/+page.server.ts"));
-		const layouts = new Set(routes("**/+layout.server.ts"));
+		const pages = new Set(loading("**/+page.server.ts"));
+		const layouts = new Set(loading("**/+layout.server.ts"));
 		const ancestors = (id: string) =>
 			id.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/") || "/");
 		for (const id of routes("**/+page.svelte"))
