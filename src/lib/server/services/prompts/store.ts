@@ -226,7 +226,7 @@ export function createPromptStore(
 		},
 		status: () => slot(status),
 		async previews(claimIds: readonly string[]) {
-			const { value, ...state } = await readForJobs<Record<string, string>>({}, (opened) =>
+			const { value, ...state } = await readForJobs<Record<string, string | null>>({}, (opened) =>
 				claimIds.length ? opened.previews(claimIds) : Promise.resolve({}),
 			);
 			return { ...state, previews: value };

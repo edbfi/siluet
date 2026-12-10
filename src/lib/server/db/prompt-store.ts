@@ -42,7 +42,7 @@ export type PromptConnection = {
 	/** The row saved under one claim ID, or null. */
 	get(claimId: string): Promise<PromptRow | null>;
 	fullPrompt(claimId: string): Promise<string | null>;
-	previews(claimIds: readonly string[]): Promise<Record<string, string>>;
+	previews(claimIds: readonly string[]): Promise<Record<string, string | null>>;
 	count(): Promise<number>;
 	close(): Promise<void>;
 };
@@ -124,22 +124,21 @@ const normalizedPrompt = [...whitespace].reduce<SQL>(
 	sql`prompt`,
 );
 
-/** Collapse runs of whitespace and stop at 160 code points inside the database. */
+/** Collapse whitespace, cut at 160 code points and keep stored NULL distinct from a missing row. */
 async function readPreviews(db: Drizzle, claimIds: readonly string[]) {
 	// SQLite's text substr stops at NUL. Handle the prefix before each NUL as text,
 	// then advance past the NUL by slicing bytes. Most prompts need just the final SELECT.
 	const nul = sql`instr(rest, char(0))`;
 	const segment = sql`substr(rest, 1, remaining)`;
-	const rows = await db.all<{ id: string; preview: string }>(sql`
+	const rows = await db.all<{ id: string; preview: string | null }>(sql`
 		WITH RECURSIVE collapse(id, rest) AS (
 			SELECT claim_id, trim(${normalizedPrompt})
 			FROM job_prompt
 			WHERE claim_id IN (SELECT value FROM json_each(${JSON.stringify(claimIds)}))
-				AND prompt IS NOT NULL
 			UNION ALL
 			SELECT id, replace(rest, '  ', ' ') FROM collapse WHERE instr(rest, '  ') > 0
 		), preview(id, text, rest, remaining) AS (
-			SELECT id, '', rest, ${previewLimit} FROM collapse WHERE instr(rest, '  ') = 0
+			SELECT id, '', rest, ${previewLimit} FROM collapse WHERE rest IS NULL OR instr(rest, '  ') = 0
 			UNION ALL
 			SELECT id, text || ${segment} || char(0),
 				CAST(substr(CAST(rest AS BLOB), length(CAST(${segment} AS BLOB)) + 2) AS TEXT),
@@ -148,7 +147,7 @@ async function readPreviews(db: Drizzle, claimIds: readonly string[]) {
 		)
 		SELECT id, text || ${segment} ||
 			CASE WHEN length(rest) > remaining OR ${nul} > remaining THEN '…' ELSE '' END AS preview
-		FROM preview WHERE ${nul} = 0 OR ${nul} > remaining
+		FROM preview WHERE rest IS NULL OR ${nul} = 0 OR ${nul} > remaining
 	`);
 	return Object.fromEntries(rows.map(({ id, preview }) => [id, preview]));
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { sql } from "drizzle-orm";
@@ -86,10 +86,10 @@ async function withStudio(
 		studio = await startStudio(directory);
 		const password = randomUUID();
 		await claimOwner(page, studio, password);
-		const port = studio.origin.port;
 		await studio.stop();
 		await seed(directory, fault);
-		studio = await startStudio(directory, port);
+		// Use a fresh listener for sign-in so Firefox cannot reuse the stopped connection.
+		studio = await startStudio(directory);
 		await signInOwner(page, studio.origin.origin, password);
 		await run(studio.origin.origin, directory);
 		expect(studio.diagnostics()).not.toContain(privateOption);
@@ -260,6 +260,7 @@ test("the setup offer notifies Jobs before redirecting after a confirmed deletio
 	await withStudio(page, async (origin) => {
 		const privacy = await context.newPage();
 		const mounting = await context.newPage();
+		await mounting.addInitScript(() => Object.assign(window, { BroadcastChannel: undefined }));
 		await privacy.goto(`${origin}/settings/privacy?offer`);
 		await page.goto(`${origin}/jobs`);
 		await expect(disclosure(page)).toBeVisible();
@@ -278,6 +279,11 @@ test("the setup offer notifies Jobs before redirecting after a confirmed deletio
 		);
 		await mounting.goto(`${origin}/jobs`, { waitUntil: "domcontentloaded" });
 		await captured.promise;
+		const releaseFresh = Promise.withResolvers<void>();
+		await mounting.route(jobsData, async (route) => {
+			await releaseFresh.promise;
+			await route.fallback().catch(() => {});
+		});
 		try {
 			await privacy.getByRole("switch", { name: "Save prompts" }).click();
 			await privacy.getByRole("button", { name: "Continue" }).click();
@@ -285,8 +291,14 @@ test("the setup offer notifies Jobs before redirecting after a confirmed deletio
 			await privacy.getByRole("button", { name: "Turn off and delete" }).click();
 			await expect(privacy).toHaveURL(`${origin}/`);
 			await changed;
+			const reloading = mounting.waitForRequest(jobsData);
+			release.resolve();
+			await reloading;
+			await expect(mounting.locator("#job-image")).toBeVisible();
+			await expect(disclosure(mounting)).toHaveCount(0);
 		} finally {
 			release.resolve();
+			releaseFresh.resolve();
 		}
 		for (const tab of [page, mounting]) {
 			await expect(tab.locator("#job-image")).toContainText("Prompt not saved.");
@@ -324,6 +336,104 @@ test("a notice from before a backup restore lets fresh Jobs data establish the r
 		await expect(disclosure(page)).toHaveCount(0);
 		await expect(page.locator("#job-image")).toContainText("Prompt not saved.");
 	});
+});
+
+test("mounted Jobs recovers from a restored backup after receiving a live revision 3 notice", async ({
+	page,
+	context,
+}) => {
+	const scratch = await createOwnerDirectory();
+	const directory = join(scratch, "live");
+	const backup = join(scratch, "backup");
+	await mkdir(directory, { mode: 0o700 });
+	let studio = await startStudio(directory);
+	const { origin, port } = studio.origin;
+	try {
+		await claimOwner(page, studio, randomUUID());
+		await studio.stop();
+		await seed(directory);
+		await cp(directory, backup, { recursive: true });
+		studio = await startStudio(directory, port);
+
+		// Use only storage and delay the first real notice until after the restore.
+		await page.addInitScript(() => {
+			Object.assign(window, { BroadcastChannel: undefined });
+			window.addEventListener("storage", function holdFirstNotice(event: StorageEvent) {
+				if (!event.key?.startsWith("siluet-prompts-") || !event.newValue) return;
+				event.stopImmediatePropagation();
+				window.removeEventListener("storage", holdFirstNotice);
+				document.body.setAttribute(
+					"data-delayed-prompt-notice",
+					JSON.parse(event.newValue).revision,
+				);
+				const delayed = new StorageEvent("storage", { key: event.key, newValue: event.newValue });
+				addEventListener("deliver-prompt-notice", () => dispatchEvent(delayed), { once: true });
+			});
+		});
+		await page.goto(`${origin}/jobs`);
+		const job = page.locator("#job-image");
+		const summary = disclosure(page).locator("summary");
+		await expect(summary).toBeVisible();
+		await job.evaluate((element) => element.setAttribute("data-mounted-jobs", "true"));
+
+		const privacy = await context.newPage();
+		await privacy.goto(`${origin}/settings/privacy`);
+		const toggle = privacy.getByRole("switch", { name: "Save prompts" });
+		const confirm = privacy.getByRole("button", { name: "Turn off and delete" });
+		await toggle.click();
+		await confirm.click();
+		await expect(privacy.getByText("No saved prompts")).toBeVisible();
+		await expect(page.locator("body")).toHaveAttribute("data-delayed-prompt-notice", "1");
+		await toggle.click();
+		await expect(privacy.getByText("Saved.")).toBeVisible();
+
+		await toggle.click();
+		const noticed = page.waitForRequest(jobsData);
+		await confirm.click();
+		await noticed;
+		await expect(job).toContainText("Prompt not saved.");
+		const latestRevision = await privacy.evaluate(() => {
+			const key = Object.keys(localStorage).find((key) => key.startsWith("siluet-prompts-"));
+			return key && JSON.parse(localStorage.getItem(key) ?? "{}").revision;
+		});
+		expect(latestRevision).toBe(3);
+
+		await studio.stop();
+		await rename(directory, join(scratch, "deleted"));
+		await rename(backup, directory);
+		studio = await startStudio(directory, port);
+		const refreshed = page.waitForResponse(
+			(response) => response.url().includes("/jobs/__data.json") && response.ok(),
+		);
+		await page.evaluate(() => {
+			Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+			document.dispatchEvent(new Event("visibilitychange"));
+		});
+		await refreshed;
+		await expect(summary).toBeVisible();
+		await summary.click();
+		await expect(disclosure(page).locator("p")).toHaveText(full);
+
+		const releaseLate = Promise.withResolvers<void>();
+		await page.route(jobsData, async (route) => {
+			await releaseLate.promise;
+			await route.fallback().catch(() => {});
+		});
+		try {
+			const reloading = page.waitForRequest(jobsData);
+			await page.evaluate(() => dispatchEvent(new Event("deliver-prompt-notice")));
+			await reloading;
+			await expect(disclosure(page)).toHaveCount(0);
+		} finally {
+			releaseLate.resolve();
+		}
+		await expect(summary).toBeVisible();
+		await expect(disclosure(page).locator("p")).toHaveCount(0);
+		await expect(job).toHaveAttribute("data-mounted-jobs", "true");
+	} finally {
+		await studio.stop();
+		await rm(scratch, { recursive: true, force: true });
+	}
 });
 
 test("Jobs links to Privacy when the store is unavailable", async ({ page }) => {

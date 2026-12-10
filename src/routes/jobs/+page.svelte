@@ -7,6 +7,7 @@ import { quotedCredits, reviewPriceReason } from "#lib/shared/image-studio/revie
 import { seedreamProviderNames } from "#lib/shared/image-studio/seedream-options.ts";
 import { pickerToken } from "#lib/shared/media-catalog/picker.ts";
 import { releasedModels, releasedOperations } from "#lib/shared/media-catalog/registry.ts";
+import { advancePromptRead, promptReadGeneration } from "#lib/shared/prompts/jobs-read.ts";
 import { subscribePromptNotices } from "#lib/shared/prompts/notices.ts";
 import { enhance, type SubmitFunction } from "$app/forms";
 import { invalidate } from "$app/navigation";
@@ -15,34 +16,26 @@ import { fileCountLabel, fileStateLabel } from "./file-state.ts";
 import { styles } from "./jobs-styles.ts";
 
 let { data, form }: PageProps = $props();
-let minimumPromptRevision = $state(0);
-let hiddenPrompts = $state.raw<PageProps["data"]["prompts"] | null>(null);
-// Drop the mounted disclosures while refreshing, and keep pre-deletion data out even
-// if a Jobs reload had already captured it when the notice arrived.
-const prompts = $derived(
-	data.prompts !== hiddenPrompts &&
-		(data.prompts.revision === null || data.prompts.revision >= minimumPromptRevision)
-		? data.prompts
-		: null,
-);
+let promptRead = $state(-1);
+// A notice revokes the current view and every Jobs request started before its delivery.
+// A request started afterwards can use the current store even if a restore lowered its revision.
+const prompts = $derived(data.promptRead === promptRead ? data.prompts : null);
 $effect(() => {
-	if (hiddenPrompts && data.prompts !== hiddenPrompts) hiddenPrompts = null;
+	if (promptRead >= 0 && data.promptRead !== promptRead) void invalidate("studio:jobs");
 });
-function refreshPrompts(revision: number | null) {
-	if (revision !== null) minimumPromptRevision = Math.max(minimumPromptRevision, revision);
-	hiddenPrompts = data.prompts;
-	void invalidate("studio:jobs");
-}
 onMount(() => {
-	const unsubscribe = subscribePromptNotices(refreshPrompts);
+	promptRead = promptReadGeneration;
+	const unsubscribe = subscribePromptNotices(() => {
+		promptRead = advancePromptRead();
+	});
 	const visible = () => {
 		if (document.visibilityState === "visible") void invalidate("studio:jobs");
 	};
 	const hide = (event: PageTransitionEvent) => {
-		if (event.persisted) hiddenPrompts = data.prompts;
+		if (event.persisted) promptRead = -1;
 	};
 	const restore = (event: PageTransitionEvent) => {
-		if (event.persisted) visible();
+		if (event.persisted) promptRead = advancePromptRead();
 	};
 	document.addEventListener("visibilitychange", visible);
 	addEventListener("pagehide", hide);

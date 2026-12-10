@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { advancePromptRead, promptReadHeader } from "../prompts/jobs-read";
 import { authenticatedFetch } from "./authenticated-fetch";
 import { toBase64Url } from "./key-message";
 import type { BrowserKey } from "./key-store";
@@ -131,6 +132,23 @@ describe("a keyed tab", () => {
 		// A live bearer goes out without another resume.
 		await h.fetch("/settings/privacy/state");
 		expect(h.sent[1].headers.get("authorization")).toBe("Bearer bearer-s1");
+	});
+
+	test("a Jobs read keeps its generation through renewal after a notice", async () => {
+		const h = harness();
+		h.resumes.push(session("s1"), session("s1", "bearer-2"));
+		const generation = advancePromptRead();
+		h.routes.push(() => {
+			advancePromptRead();
+			return refused();
+		});
+		await h.fetch("/jobs/__data.json");
+		await h.fetch("/jobs/__data.json");
+		expect(h.sent.map((request) => request.headers.get(promptReadHeader))).toEqual([
+			String(generation),
+			String(generation),
+			String(generation + 1),
+		]);
 	});
 
 	test("a hook refusal is resent once with a renewed bearer; a second refusal fails", async () => {

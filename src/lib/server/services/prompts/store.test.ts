@@ -121,7 +121,7 @@ describe("reading for Jobs", () => {
 		expect(await prompts.previews(["long", "exact", "edge", "null", "absent", "exact"])).toEqual({
 			revision: 0,
 			state: "available",
-			previews: { exact: `${prefix}\0C`, long: `${prefix}\0C…`, edge: `${edge}…` },
+			previews: { exact: `${prefix}\0C`, long: `${prefix}\0C…`, edge: `${edge}…`, null: null },
 		});
 		expect(await prompts.fullPrompt("long")).toEqual({
 			revision: 0,

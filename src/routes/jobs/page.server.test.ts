@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { promptReadHeader } from "#lib/shared/prompts/jobs-read.ts";
 import { load } from "./+page.server";
 
 test("Jobs keeps refreshing a set whose Retry missing positions finished during the history read", async () => {
@@ -26,7 +27,12 @@ test("Jobs keeps refreshing a set whose Retry missing positions finished during 
 			},
 		},
 	};
-	const data = (await load({ locals, depends: () => {} } as never)) as Record<string, unknown>;
+	const request = new Request("http://localhost/jobs", { headers: { [promptReadHeader]: "4" } });
+	const data = (await load({ locals, request, depends: () => {} } as never)) as Record<
+		string,
+		unknown
+	>;
+	expect(data.promptRead).toBe(4);
 	expect(data.retrying).toEqual({ set: true });
 	expect(data.prompts).toEqual({ state: "available", revision: 3, previews: { set: "preview" } });
 });
