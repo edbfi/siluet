@@ -268,20 +268,18 @@ export type QueueSaveBound =
 /**
  * Decision rule 7's adoption step, recorded in a container note beside a check record that keeps
  * its own outcome: the page's unhedged statement of the submit object, and D6's result. D6 ran once,
- * at adoption, on the clip kept outside Git, against its SHA-256; where that clip is gone, the
- * record's own "D6 passed" note against `file.sha256` stands in.
+ * at adoption, on the clip kept outside Git; the note states the SHA-256 it read, which the record's
+ * file must match.
  */
 export type Rule7Adoption = {
 	readonly page: { readonly line: number; readonly quote: string };
-	readonly d6:
-		| {
-				readonly ran: string;
-				readonly clip: string;
-				readonly passed: true;
-				readonly frame: { readonly width: number; readonly height: number };
-				readonly duration: number;
-		  }
-		| { readonly recordNote: "D6 passed" };
+	readonly d6: {
+		readonly ran: string;
+		readonly clip: string;
+		readonly passed: true;
+		readonly frame: { readonly width: number; readonly height: number };
+		readonly duration: number;
+	};
 };
 
 export type QueueRow<Op extends QueueOperation = QueueOperation> = {

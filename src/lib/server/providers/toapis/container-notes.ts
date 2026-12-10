@@ -294,8 +294,8 @@ const succeeded = (status: number) => status >= 200 && status < 300;
  * documented state with the same ID (and `task_id`, where present), model and business ID, with
  * `success` not false and no `error` unless it failed; a completed read with `result.type: "video"`
  * and one item whose `format` is `mp4`, compared case-insensitively and not trimmed; a download
- * whose SHA-256 is the file's; and D6's result, recorded at adoption on that clip's SHA-256, or the
- * record's own "D6 passed" note once the clip is gone.
+ * whose SHA-256 is the file's; and D6's result, recorded at adoption against the SHA-256 of the
+ * clip it read.
  */
 function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
 	const { request, acknowledgement: ack, download, file, model } = record;
@@ -352,14 +352,16 @@ function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
 		(file.bytes !== undefined && download.bytes !== file.bytes)
 	)
 		return false;
+	// Only the digest D6 observed attests: a record's own "D6 passed" note names no clip.
 	const { d6 } = adoption;
-	return "clip" in d6
-		? d6.passed === true &&
-				d6.clip === file.sha256 &&
-				d6.frame.width === file.frame.width &&
-				d6.frame.height === file.frame.height &&
-				d6.duration === file.duration
-		: (record.notes ?? []).some(({ note }) => note.includes(d6.recordNote));
+	return (
+		isRecord(d6) &&
+		d6.passed === true &&
+		d6.clip === file.sha256 &&
+		d6.frame.width === file.frame.width &&
+		d6.frame.height === file.frame.height &&
+		d6.duration === file.duration
+	);
 }
 
 /**

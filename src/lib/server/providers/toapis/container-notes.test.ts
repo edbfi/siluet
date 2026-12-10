@@ -642,7 +642,7 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 	test("the adoption needs an unhedged page statement and D6's result on this record's file", () => {
 		const row = adoptedRow("kling-4.0");
 		const rule7 = row.containerNote.rule7;
-		if (!rule7 || !("clip" in rule7.d6)) throw new Error("Missing kling-4.0's adoption.");
+		if (!rule7) throw new Error("Missing kling-4.0's adoption.");
 		const held = (edit: object) =>
 			containerNoteProblem({
 				...row,
@@ -663,37 +663,23 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 			expect(held({ d6 })).toBe(containerNoteBlocker);
 	});
 
-	test("with the clip gone, the record's own D6 note against file.sha256 stands in", () => {
+	test("only D6's literal clip digest attests: a record's own D6 note never stands in", () => {
 		const row = adoptedRow("kling-4.0-flash");
 		const rule7 = row.containerNote.rule7;
 		if (!rule7) throw new Error("Missing kling-4.0-flash's adoption.");
+		// The record's notes say "D6 passed", but a note's text names no clip, so a rebound record
+		// could carry it to another file.
+		expect(
+			adoptedRecord("kling-4.0-flash").notes?.some(({ note }) => note.includes("D6 passed")),
+		).toBe(true);
 		const fallback = {
 			...row,
 			containerNote: {
 				...row.containerNote,
-				rule7: { ...rule7, d6: { recordNote: "D6 passed" as const } },
+				rule7: { ...rule7, d6: { recordNote: "D6 passed" } } as unknown as typeof rule7,
 			},
 		};
-		expect(containerNoteProblem(fallback)).toBeNull();
-		// Without that note in the record, nothing stands in.
-		const record = adoptedRecord("kling-4.0-flash");
-		const silent = {
-			...record,
-			notes: record.notes?.map(({ note, ...rest }) => ({
-				...rest,
-				note: note.replace("D6 passed", ""),
-			})),
-		};
-		expect(
-			containerNoteProblem(
-				{
-					...fallback,
-					containerNote: { ...fallback.containerNote, record: containerRecordDigest(silent) },
-				},
-				videoStatusGuide.sha256,
-				[silent],
-			),
-		).toBe(containerNoteBlocker);
+		expect(containerNoteProblem(fallback)).toBe(containerNoteBlocker);
 	});
 });
 
@@ -740,7 +726,7 @@ test("each rule 7 note states the clip SHA-256 its D6 run observed, not one read
 	const source = readFileSync(new URL("container-notes.ts", import.meta.url), "utf8");
 	for (const [model, clip] of Object.entries(observed)) {
 		const d6 = containerNotes.find((note) => note.model === model)?.rule7?.d6;
-		expect(d6 && "clip" in d6 && d6.clip).toBe(clip);
+		expect(d6?.clip).toBe(clip);
 		expect(source).toContain(`"${clip}"`);
 	}
 	// The note's clip is a literal, so a record edited to name another file no longer matches it.
