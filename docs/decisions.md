@@ -181,9 +181,10 @@ Local media is measured after preparation and before transfer under the exact ro
 ### Browser projections share repeated values
 
 Agreed with the council on 2026-12-04 (client trim). D2's coverage grows the derived rows the browser bundles, and the client budget's policy trims what it can before the budget rises. So each browser projection states a value repeated across rows once:
-- A property every row shares, or a default most rows take, goes in `shared`. A projection with one provider states it there once: `shared.key = { provider, route }` on queue rows. Picker rows carry no provider yet; the first that needs one states it as `shared.provider`.
+- A property every row shares, or a default most rows take, goes in `shared`. A projection with one provider states it there once: `shared.key = { provider, route }` on queue rows and `shared.provider` on picker rows.
 - A repeated property goes in `tables`, and each row holds its index.
 - A property has one home, never both.
+- Each row is an array of its values under `columns`, which names the properties once. A key's own fields are columns of their own (`key.model`, `key.operation`), so a repeated operation is tabled too. On 2026-12-10 this took the client from 721,806 to 697,312 bytes.
 
 The reader expands each row once, at module load, with today's values and property order, so consumers and the stored `image_job.contract` key bytes are unchanged. [`projection-tables.ts`](../src/lib/shared/media-catalog/projection-tables.ts) defines the format. New browser projections use it from their first commit.
 

@@ -178,9 +178,10 @@ describe("T5: the input-following rows without a ratio", () => {
 		// client trim then wrote the file in the compact format; its rows with the Kling series hash to `d02ebc16…`
 		// (projection-snapshot.test.ts). Ideogram 4.6's Images, then S2's, S4's, Kling 4.0's (S3), S5's, Kling O's (S6) Wan 2.7's (S7) and the Kling series' (S9), then Seedream 5.0 Pro's model-page note, changed it on purpose.
 		// At 31c3c39 Recraft V4.1's three rows read both schemas for D4, then their spec's WebP, and
-		// the rows ship their `expected` type for Review.
+		// the rows ship their `expected` type for Review. Writing each row as an array of its columns
+		// changed the bytes but not the rows (`2d1ce86a…` before).
 		expect(createHash("sha256").update(readFileSync(queuePath)).digest("hex")).toBe(
-			"2d1ce86a7e879fef3045f6db0061dfac54e789fea57e4ae7ef98f002dbff6513",
+			"ffaedbe867a7f7b207394caece2282f0a491ec4db299cde5199f09543278a543",
 		);
 	});
 

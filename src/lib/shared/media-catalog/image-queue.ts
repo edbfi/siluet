@@ -2,10 +2,6 @@
 // format of projection-tables.ts). The deriver never imports it: it writes the projection this
 // module reads. Released operations stay in the registry; a derived row resolves only here.
 import projection from "./poyo-queue.json";
-import toapisProjection from "./toapis-queue.json";
-
-export { toapisProjection };
-
 import { expandRows, type Tabulated } from "./projection-tables";
 import {
 	type ImageQueueOperation,
@@ -15,6 +11,7 @@ import {
 	sameQueueKey,
 	type ToapisImageRow,
 } from "./queue-row";
+import toapisProjection from "./toapis-queue.json";
 
 const queue = projection as unknown as Omit<
 	QueueProjection<ImageQueueOperation, ImageQueueRow>,

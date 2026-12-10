@@ -193,3 +193,76 @@ describe("tabulate", () => {
 		expect(() => tabulate([{ "01": 1, "1.5": 2, "-1": 3 }])).not.toThrow();
 	});
 });
+
+describe("columns", () => {
+	const rows = [
+		{
+			combinations: [],
+			fields: [{ wire: "duration" }, { wire: "seed" }],
+			key: key("a"),
+			prompt: { maxChars: 500 },
+		},
+		{
+			combinations: [{ when: { duration: 5 } }],
+			fields: [{ wire: "seed" }],
+			following: true,
+			key: key("b", "first-frame-to-video"),
+			prompt: { maxChars: 2000 },
+		},
+		{ combinations: [], fields: [], key: key("c"), prompt: { maxChars: 500 } },
+	];
+	const options = {
+		shared: { combinations: [], key: { provider: "poyo", route: "POST /api/generate/submit" } },
+		tables: ["fields", "key.operation", "prompt"],
+		columns: true,
+	};
+
+	test("each row is an array of its columns, those more rows write first", () => {
+		expect(tabulate(rows, options)).toStrictEqual({
+			columns: ["fields", "key.model", "key.operation", "prompt", "combinations", "following"],
+			rows: [
+				[[0, 1], "a", 0, 0],
+				[[1], "b", 1, 1, [{ when: { duration: 5 } }], true],
+				[[], "c", 0, 0],
+			],
+			shared: options.shared,
+			tables: {
+				fields: [{ wire: "duration" }, { wire: "seed" }],
+				"key.operation": ["text-to-video", "first-frame-to-video"],
+				prompt: [{ maxChars: 500 }, { maxChars: 2000 }],
+			},
+		});
+	});
+
+	test("expanding the column rows gives them back, values and order", () => {
+		expectSame(roundTrip(rows, options), rows);
+		expectSame(roundTrip(rows, { ...options, tables: [] }), rows);
+		expectSame(roundTrip(rows, { columns: true }), rows);
+	});
+
+	test("a null between columns is a property the row leaves out", () => {
+		const tabulated: Tabulated = {
+			columns: ["a", "b", "c"],
+			rows: [
+				[1, null, 3],
+				[null, 2],
+			],
+		};
+		expectSame(expandRows(tabulated), [{ a: 1, c: 3 }, { b: 2 }]);
+	});
+
+	test("it throws on a column row the reader could not restore exactly", () => {
+		// A column reads null as absent, unless its table holds the null.
+		expect(() => tabulate([{ a: null }], { columns: true })).toThrow(
+			"rows[0].a is null, which a column reads as absent.",
+		);
+		expectSame(roundTrip([{ a: null }, { a: 1 }], { columns: true, tables: ["a"] }), [
+			{ a: null },
+			{ a: 1 },
+		]);
+		// A dotted column names a field of a shared object.
+		expect(() => tabulate([{ "a.b": 1 }], { columns: true })).toThrow(
+			"rows[0] has the key a.b, which a column reads as a field.",
+		);
+	});
+});

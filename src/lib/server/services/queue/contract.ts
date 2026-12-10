@@ -18,6 +18,7 @@ import {
 	type SlotSources,
 	validSources,
 } from "../../../shared/image-studio/references";
+import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import { expectedImageType } from "../../../shared/media-catalog/formats";
 import {
 	type FrameRole,
@@ -25,7 +26,8 @@ import {
 	operationRoles,
 } from "../../../shared/media-catalog/frame-roles";
 import { imageCountFor } from "../../../shared/media-catalog/image-counts";
-import { queueRevision, toapisProjection } from "../../../shared/media-catalog/image-queue";
+import { queueRevision, toapisQueueRows } from "../../../shared/media-catalog/image-queue";
+import { tabulate } from "../../../shared/media-catalog/projection-tables";
 import { miniVideoReferenceLimits } from "../../../shared/media-catalog/toapis-video-rows";
 import { videoQueueRevision } from "../../../shared/media-catalog/video-queue";
 import {
@@ -45,8 +47,23 @@ import {
 } from "../../providers/poyo/seedance-frame-qualification";
 import { type FrameAllowance, h3MaxWidescreenAllowance } from "../video-media/limits";
 
+/**
+ * The frozen object-row encoding `toapis-queue.json` had until 2026-12-10. The revision below is
+ * hashed in it, so never sync it with `toapis-derive.ts`: any change here, or to `tabulate`'s
+ * object-row output, moves every new ToAPIs image contract's revision.
+ */
+const legacyToapisEncoding = {
+	shared: { key: { provider: "toapis", route: "POST /v1/images/generations" } },
+	tables: ["fields", "combinations", "d4", "prompt", "page", "saveBound", "references"],
+};
+
+/**
+ * The revision each ToAPIs image contract stores: SHA-256 of ToAPIs' expanded image rows in
+ * `legacyToapisEncoding`, with one final LF. It hashes the rows, not the file, so a new encoding
+ * of the file leaves it unchanged. contract.test.ts pins it against main's value.
+ */
 const toapisRevision = createHash("sha256")
-	.update(`${JSON.stringify(toapisProjection)}\n`)
+	.update(`${canonicalJson(tabulate(toapisQueueRows, legacyToapisEncoding))}\n`)
 	.digest("hex");
 
 /** The Poyo.ai image adapter this build reads: its submit, status route and result envelope. */

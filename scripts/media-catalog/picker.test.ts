@@ -22,10 +22,12 @@ test("the picker projection reproduces byte for byte, canonical and far smaller 
 });
 
 test("the picker projection states each repeated reason and operation list once", () => {
-	// The compact format of projection-tables.ts: tables, and the one provider in `shared` (G10a).
+	// The compact format of projection-tables.ts: tables, the one provider in `shared` (G10a) and
+	// each row as an array of its columns.
 	const file = JSON.parse(committed) as Tabulated;
 	expect(file.shared).toEqual({ provider: "poyo" });
-	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["operations", "queue", "reason"]);
+	expect(Object.keys(file.tables ?? {}).sort()).toEqual(["media", "operations", "queue", "reason"]);
+	expect(file.columns).toContain("model");
 	expect(file.tables?.reason).toHaveLength(26);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);

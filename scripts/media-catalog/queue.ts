@@ -108,15 +108,26 @@ export function shippedImageRowsOf({ rows }: { rows: readonly BuiltQueueRow[] })
 
 /**
  * Canonical compact JSON of the browser's image queue rows, with one final newline, in the
- * compact format (projection-tables.ts): Poyo.ai's provider and route and the one-image count
- * once, and each repeated value once in its table.
+ * compact format (projection-tables.ts): Poyo.ai's provider and route once in `shared`, each
+ * repeated value once in its table, and each row as an array in `columns` order.
  */
 export function renderQueue(rows?: DerivedRow[]) {
 	const projection = queueProjection(rows);
 	const { revision, publishedAt } = projection;
 	const tabulated = tabulate(shippedImageRowsOf(projection), {
-		shared: { count: 1, key: sharedKey },
-		tables: ["basis", "combinations", "d4", "fields", "price", "prompt", "references"],
+		shared: { key: sharedKey },
+		tables: [
+			"basis",
+			"combinations",
+			"count",
+			"d4",
+			"fields",
+			"key.operation",
+			"price",
+			"prompt",
+			"references",
+		],
+		columns: true,
 	});
 	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
 }
@@ -217,7 +228,8 @@ export function renderVideoComposer(rows?: DerivedRow[]) {
 	});
 	const tabulated = tabulate(composer, {
 		shared: { combinations: [], key: sharedKey },
-		tables: ["cells", "fields", "frames", "prompt", "references"],
+		tables: ["cells", "fields", "frames", "key.operation", "prompt", "references"],
+		columns: true,
 	});
 	return `${canonicalJson({ revision, publishedAt, ...tabulated })}\n`;
 }

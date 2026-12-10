@@ -51,8 +51,10 @@ test("the image projection and its contract digests are byte-identical", () => {
 	// At 31c3c39 Recraft V4.1's three rows gained an OpenAPI spec, so their D4 evidence reads
 	// both schemas and their contracts move (`48c8c8a0…` before). The rows then ship their
 	// `expected` type, and Recraft's spec binds its WebP (`96a2081c…` and `6eb52515…` before).
+	// Writing each row as an array of its columns changed the file's bytes, not its rows or the
+	// contract digests (`2d1ce86a…` before).
 	expect(file("../../src/lib/shared/media-catalog/poyo-queue.json")).toBe(
-		"2d1ce86a7e879fef3045f6db0061dfac54e789fea57e4ae7ef98f002dbff6513",
+		"ffaedbe867a7f7b207394caece2282f0a491ec4db299cde5199f09543278a543",
 	);
 	expect(file("../../src/lib/server/providers/poyo/image-contracts.json")).toBe(
 		"c4afed2a2e1f1c0ff731af793bcb978f69ccb44274c5a595ce54cdb855578383",

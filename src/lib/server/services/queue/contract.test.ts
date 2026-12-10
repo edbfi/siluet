@@ -445,3 +445,27 @@ test("an uncorrelated ToAPIs video contract stores its submit objects and checke
 		expect(contractRecovery(edited)).toBeNull();
 	}
 });
+
+test("each image contract stores the revision its provider's rows had on main, whatever the file's encoding", () => {
+	// The revisions a stored image contract carries, as `main` (13e6343) wrote them before the
+	// browser projections became column arrays. Poyo.ai's is the pinned catalog commit; ToAPIs'
+	// hashes its rows in the object-row encoding of that commit, so a later encoding of the file
+	// cannot move it. A change to the rows themselves does, on purpose.
+	const revision = (provider: "poyo" | "toapis", route: string) =>
+		JSON.parse(
+			imageJobContract(
+				{ provider, model: "fixture-model", route, operation: "text-to-image" },
+				"a".repeat(64),
+				"png",
+			),
+		).revision;
+	expect(revision("poyo", "POST /api/generate/submit")).toBe(
+		"31c3c39f90dbe5c9582efff0b1a8d0c068384140",
+	);
+	expect(revision("toapis", "POST /v1/images/generations")).toBe(
+		"4e95460a58c19fdcd982265cfbf3dd52daebff6cb1bf58706dc81b1d0123c347",
+	);
+	expect(JSON.parse(videoJobContract(key("text-to-video"), null)).revision).toBe(
+		"31c3c39f90dbe5c9582efff0b1a8d0c068384140",
+	);
+});

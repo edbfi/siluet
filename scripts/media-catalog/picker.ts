@@ -166,7 +166,8 @@ export function renderPicker(rows?: DerivedRow[]) {
 	return `${canonicalJson(
 		tabulate(pickerRows(rows), {
 			shared: { provider: "poyo" },
-			tables: ["operations", "queue", "reason"],
+			tables: ["media", "operations", "queue", "reason"],
+			columns: true,
 		}),
 	)}\n`;
 }
