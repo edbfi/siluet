@@ -45,18 +45,13 @@ export function postPromptNotice(revision: number) {
 		channel?.postMessage(notice);
 	} catch {}
 	channel?.close();
-	// A Jobs page that was still mounting can read the latest revision it missed.
+	// Every change wakes storage-only tabs, including the first one after a backup restore.
 	try {
-		const last = parse(localStorage.getItem(name));
-		if (!isNotice(last) || last.revision <= revision)
-			localStorage.setItem(name, JSON.stringify(notice));
+		localStorage.setItem(name, JSON.stringify(notice));
 	} catch {}
 }
 
-export function subscribePromptNotices(
-	revision: number | null,
-	receive: (revision: number | null) => void,
-) {
+export function subscribePromptNotices(receive: (revision: number | null) => void) {
 	const name = noticeKey();
 	if (!name) return () => {};
 	const seen = new Set<string>();
@@ -73,8 +68,8 @@ export function subscribePromptNotices(
 	addEventListener("storage", onStorage);
 	try {
 		const last = parse(localStorage.getItem(name));
-		if (isNotice(last) && last.revision > (revision ?? -1)) {
-			// A restored backup can have a lower revision than the last notice on this browser.
+		if (isNotice(last)) {
+			// Stored notices can predate a restore or arrive out of order. Reload current data.
 			seen.add(last.id);
 			receive(null);
 		}

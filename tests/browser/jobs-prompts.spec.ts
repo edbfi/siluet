@@ -297,8 +297,10 @@ test("the setup offer notifies Jobs before redirecting after a confirmed deletio
 
 test("a notice from before a backup restore lets fresh Jobs data establish the revision", async ({
 	page,
+	context,
 }) => {
 	await withStudio(page, async (origin) => {
+		await page.addInitScript(() => Object.assign(window, { BroadcastChannel: undefined }));
 		await page.goto(origin);
 		await page.evaluate(() => {
 			const id = document.querySelector<HTMLMetaElement>(
@@ -307,13 +309,20 @@ test("a notice from before a backup restore lets fresh Jobs data establish the r
 			if (!id) throw new Error("Missing installation ID.");
 			localStorage.setItem(
 				`siluet-prompts-${id}`,
-				JSON.stringify({ id: crypto.randomUUID(), revision: 1 }),
+				JSON.stringify({ id: crypto.randomUUID(), revision: 3 }),
 			);
 		});
 		await page.goto(`${origin}/jobs`);
 		await expect(disclosure(page).locator("summary")).toBeVisible();
 		await disclosure(page).locator("summary").click();
 		await expect(disclosure(page).locator("p")).toHaveText(full);
+
+		const privacy = await context.newPage();
+		await privacy.goto(`${origin}/settings/privacy`);
+		await privacy.getByRole("switch", { name: "Save prompts" }).click();
+		await privacy.getByRole("button", { name: "Turn off and delete" }).click();
+		await expect(disclosure(page)).toHaveCount(0);
+		await expect(page.locator("#job-image")).toContainText("Prompt not saved.");
 	});
 });
 

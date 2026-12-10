@@ -34,7 +34,7 @@ function refreshPrompts(revision: number | null) {
 	void invalidate("studio:jobs");
 }
 onMount(() => {
-	const unsubscribe = subscribePromptNotices(data.prompts.revision, refreshPrompts);
+	const unsubscribe = subscribePromptNotices(refreshPrompts);
 	const visible = () => {
 		if (document.visibilityState === "visible") void invalidate("studio:jobs");
 	};
