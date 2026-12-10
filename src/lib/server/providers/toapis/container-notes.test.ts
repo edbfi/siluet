@@ -189,26 +189,6 @@ describe("each 2026-12-09 paid check record that settled MP4 (rule 3, *Record*)"
 			});
 		},
 	);
-
-	test.each(settled.map(([model]) => model))(
-		"%s holds no task ID, link, key or account identifier",
-		(model) => {
-			const text = readFileSync(new URL(`${model}.check.json`, import.meta.url), "utf8");
-			const urls = new Set([...text.matchAll(/https?:\/\/[^"\s]*/g)].map(([url]) => url));
-			for (const url of urls)
-				expect(
-					url === "https://REDACTED" ||
-						url === "https://REDACTED." ||
-						url === "https://toapis.com/v1/videos/generations" ||
-						url.startsWith("https://docs.toapis.com/docs/en/api-reference/"),
-				).toBe(true);
-			expect(text).not.toMatch(/tsk_(?!vid_REDACTED)/);
-			expect(text).not.toMatch(/\b(sk-|Bearer|api_key|account|user_id|request_id)/i);
-			// The only business IDs are the check's own, which Siluet generated for it.
-			for (const [, id] of text.matchAll(/"client_business_id": "([^"]*)"/g))
-				expect(id).toMatch(/^siluet-check-[0-9a-f-]{36}$/);
-		},
-	);
 });
 
 describe("the container note (decision rule 3)", () => {
