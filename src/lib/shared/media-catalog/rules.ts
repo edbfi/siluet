@@ -959,9 +959,10 @@ export type HeldTier = {
 };
 
 /**
- * Nano Banana 3's docs list "`1K`, `2K`, `4K`, and `8K`" and "8K JPEG resolution" (lines 14, 25)
- * but no 8K pixel size; any 8K frame exceeds the standard profile's 20 MP, the most a JPEG may have
- * on any profile, so the tier is held as on ToAPIs Kling Image 4.0.
+ * Nano Banana 3's 8K is JPEG only ("`8K` defaults to and uses `jpeg`", docs line 45), and its model
+ * page publishes it "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9"
+ * (https://poyo.ai/models/nano-banana-3, sha256 e5dc42e0…, read 2026-12-10): 67,108,864 and
+ * 66,585,600 px, each over the 20,000,000 px every profile saves as JPEG. So the tier is held.
  */
 export const heldTiers: readonly HeldTier[] = [
 	{
@@ -969,7 +970,8 @@ export const heldTiers: readonly HeldTier[] = [
 		field: "resolution",
 		values: ["8K"],
 		schemaSha256: "7b9d2ad33342fb65a79d5c3f7ab7f8feb23a38dc5b5b26e61c3e8544ea771a04",
-		reason: "G13d: Poyo.ai documents no 8K output size",
+		reason:
+			"G13d: 8K is 8192 × 8192 at 1:1 and 10880 × 6120 at 16:9, both over the 20 MP Gallery saves as JPEG",
 	},
 ];
 

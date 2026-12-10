@@ -1520,14 +1520,15 @@ describe("listed sizes and the Gallery envelope", () => {
 		]);
 	});
 	test("image rows offer their 4K tiers within G13's 20 MP, and only kling-4.0-image offers 8K (G13b)", () => {
-		// Nano Banana 3 (31c3c39) lists 8K too, but its docs give no 8K output size, so the tier is
-		// held as one envelope item (G13d, as on ToAPIs Kling Image 4.0) and never offered.
+		// Nano Banana 3 (31c3c39) lists 8K too, JPEG only, at sizes over the 20 MP any profile saves
+		// as JPEG, so the tier is held as one envelope item (G13d) and never offered.
 		const eightKRows = ["kling-4.0-image"];
 		const nanoBanana3 = rows.find((item) => item.model === "nano-banana-3");
 		expect(nanoBanana3?.options.find((item) => item.field === "resolution")?.held).toEqual({
 			values: ["8K"],
 			slice: "G13d",
-			reason: "G13d: Poyo.ai documents no 8K output size",
+			reason:
+				"G13d: 8K is 8192 × 8192 at 1:1 and 10880 × 6120 at 16:9, both over the 20 MP Gallery saves as JPEG",
 			envelope: true,
 		});
 		for (const candidate of rows.filter((item) => item.media === "image"))
