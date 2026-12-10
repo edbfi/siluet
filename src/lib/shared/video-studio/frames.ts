@@ -49,6 +49,11 @@ export type FrameBound = {
 	 */
 	readonly defaultRatio?: string;
 	readonly sources: readonly StatedSource[];
+	/**
+	 * The host whose pages alone size the row, serving the model under its name (owner decisions,
+	 * 2026-12-10); Review names it beside the bound.
+	 */
+	readonly host?: string;
 };
 
 /** A row whose text mode reads `auto` as 16:9, in the row's own words. */
@@ -634,7 +639,8 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 	// and so does `auto`; Seedance 2's 1080p cells read the stated frames above. Their 480p and 720p
 	// cells read their labels, which differ from the sizes Runway and BytePlus list (853 × 480 against
 	// 2.0's 864 × 496 at 480p 16:9, 1680 × 720 against 1470 × 630 at 720p 21:9); every listed size
-	// fits D6, so D6's check of the file, not the label, decides Save.
+	// fits D6, so D6's check of the file, not the label, decides Save, and Review promises no label
+	// size there.
 	...(
 		[
 			[
@@ -671,28 +677,21 @@ export const explicitRatios: readonly ExplicitRatio[] = [
 			},
 		}),
 	),
-	// Kling O3's own field ties its ratio to reference mode. Its pro and standard read their cells
-	// through the text bounds Runway's O3 entries state, and 4K's stated frames hold every cell (D).
-	...(
-		[
-			["kling-o3/pro", "image-reference-to-video"],
-			["kling-o3/standard", "image-reference-to-video"],
-			["kling-o3/4K", "reference-to-video"],
-		] as const
-	).map(
-		([model, operation]): ExplicitRatio => ({
-			model,
-			operations: [operation],
-			rule: "prose",
-			source: {
-				kind: "schema",
-				source: "catalog",
-				field: "aspect_ratio",
-				sha256: "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225",
-				quote: "Supported in `text-to-video` and `reference-to-video`.",
-			},
-		}),
-	),
+	// Kling O3's own field ties its ratio to reference mode, and 4K's stated frames hold every cell (D).
+	// Its pro and standard stay frame-held there: Runway sizes only their text requests, and its
+	// image endpoint requires a starting image, so no source sizes a reference-only request.
+	{
+		model: "kling-o3/4K",
+		operations: ["reference-to-video"],
+		rule: "prose",
+		source: {
+			kind: "schema",
+			source: "catalog",
+			field: "aspect_ratio",
+			sha256: "9964baaeadb18556a7291ad8f3b4340ccbabf2d3eacf85f5d6570faf63c93225",
+			quote: "Supported in `text-to-video` and `reference-to-video`.",
+		},
+	},
 	{
 		model: "vidu-q4",
 		operations: reference,
@@ -1103,6 +1102,7 @@ export const frameBounds: readonly FrameBound[] = [
 			tier: null,
 			ratios: klingRatios,
 			...labelBound(tier),
+			host: "Runway",
 			sources: [
 				klingO3(
 					"**Aspect Ratios**: `1:1`, `16:9`, and `9:16` are supported for text-to-video and reference-to-video. `aspect_ratio` is ignored in image-to-video",
@@ -1123,6 +1123,7 @@ export const frameBounds: readonly FrameBound[] = [
 		model: "hailuo-02",
 		tier: null,
 		...labelBound("1080p"),
+		host: "AI/ML API",
 		sources: [
 			{
 				url: "https://docs.aimlapi.com/api-references/video-models/minimax/hailuo-02.md",
@@ -1252,7 +1253,12 @@ export type CellVerdict =
 	| { readonly state: "unknown"; readonly question: 11; readonly reason: string };
 export type FrameBasis =
 	| { readonly kind: "stated"; readonly sources: readonly FrameSource[] }
-	| { readonly kind: "bound"; readonly sources: readonly StatedSource[] }
+	| {
+			readonly kind: "bound";
+			readonly sources: readonly StatedSource[];
+			/** The host whose pages alone state the bound, as the bound names it. */
+			readonly host?: string;
+	  }
 	| { readonly kind: "explicit" }
 	| { readonly kind: "label"; readonly note?: LabelNote }
 	/** An input-following frame operation's tier, offered within its stated shape (G8). */
@@ -1458,12 +1464,17 @@ export function cellVerdict(
 		);
 		if (!bound) return unknown(`${label}: no documented frame bound`);
 		const frame = { width: bound.edge, height: Math.floor(bound.area / bound.edge) };
+		const basis: FrameBasis = {
+			kind: "bound",
+			sources: bound.sources,
+			...(bound.host && { host: bound.host }),
+		};
 		return bound.edge <= labelFrameLimits.edge && bound.area <= labelFrameLimits.area
-			? { state: "offered", frame, basis: { kind: "bound", sources: bound.sources } }
+			? { state: "offered", frame, basis }
 			: {
 					state: "envelope",
 					frame,
-					basis: { kind: "bound", sources: bound.sources },
+					basis,
 					reason: `${label}: bound over Gallery's video frame limits`,
 				};
 	}

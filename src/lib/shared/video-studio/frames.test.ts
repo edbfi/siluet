@@ -361,16 +361,37 @@ describe("text rows without a ratio or tier field take their vendor's documented
 			question: 11,
 		});
 	});
-	test("Kling O3's reference modes read as text does on Poyo.ai's own words, 4K over the caps", () => {
-		for (const model of ["kling-o3/pro", "kling-o3/standard"])
-			expect(
-				cellVerdict(model, { aspect_ratio: "1:1" }, {}, "image-reference-to-video"),
-			).toMatchObject({ state: "offered", basis: { kind: "bound" } });
+	test("Kling O3's pro and standard references stay frame-held; 4K reads its own page over the caps", () => {
+		// Runway sizes only O3's text requests, and its image endpoint requires a starting image, so no
+		// source sizes a reference-only request at these IDs.
+		for (const model of ["kling-o3/pro", "kling-o3/standard"]) {
+			expect(explicitRatios.some((entry) => entry.model === model)).toBe(false);
+			for (const aspect_ratio of ["16:9", "9:16", "1:1"])
+				expect(cellVerdict(model, { aspect_ratio }, {}, "image-reference-to-video")).toMatchObject({
+					state: "unknown",
+					question: 11,
+				});
+		}
 		expect(
 			cellVerdict("kling-o3/4K", { aspect_ratio: "16:9" }, {}, "reference-to-video"),
 		).toMatchObject({ state: "envelope", frame: { width: 3840, height: 2160 } });
 		// Image mode ignores the ratio and Poyo.ai states no tier there: still unknown.
 		expect(cellVerdict("kling-o3/standard", {}, {}, "first-frame-to-video").state).toBe("unknown");
+	});
+	test("a bound only a host's pages state names the host", () => {
+		expect(
+			Object.fromEntries(
+				frameBounds.filter((entry) => entry.host).map(({ model, host }) => [model, host]),
+			),
+		).toEqual({
+			"kling-o3/pro": "Runway",
+			"kling-o3/standard": "Runway",
+			"hailuo-02": "AI/ML API",
+		});
+		expect(cellVerdict("hailuo-02", {})).toMatchObject({
+			state: "offered",
+			basis: { kind: "bound", host: "AI/ML API" },
+		});
 	});
 	test("Seedance 2.5's frame auto follows on BytePlus' words at 480p and 720p alone", () => {
 		for (const operation of ["first-frame-to-video", "first-and-last-frame-to-video"]) {

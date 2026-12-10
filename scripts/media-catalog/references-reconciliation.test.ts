@@ -53,8 +53,9 @@ test("the 13 Review-only reference keys, each with its reason, and one retired",
 		happywan: keys.happywan,
 		"happywan-prime": keys["happywan-prime"],
 		"magi-2": keys["magi-2"],
-		// Poyo.ai's own field ties their ratio to reference mode (2026-12-10): pro and standard read
-		// Runway's O3 sizes and lack one-output evidence, and 4K's stated frames are all over the caps.
+		// Poyo.ai's own field ties 4K's ratio to reference mode (2026-12-10), and its stated frames are
+		// all over the caps. Pro's and standard's stay frame-held: no source sizes a reference-only
+		// request (W, q11).
 		"kling-o3/4K": keys["kling-o3/4K"],
 		"kling-o3/pro": keys["kling-o3/pro"],
 		"kling-o3/standard": keys["kling-o3/standard"],
@@ -72,8 +73,8 @@ test("the 13 Review-only reference keys, each with its reason, and one retired",
 		"happywan-prime": ["pending", "G8b", null],
 		"magi-2": frame,
 		"kling-o3/4K": ["pending", "G8b", null],
-		"kling-o3/pro": ["pending", "G8b", null],
-		"kling-o3/standard": ["pending", "G8b", null],
+		"kling-o3/pro": frame,
+		"kling-o3/standard": frame,
 		"omni-flash": [
 			"unknown",
 			"Poyo.ai's example output for this model is WebM, which Gallery cannot save yet",

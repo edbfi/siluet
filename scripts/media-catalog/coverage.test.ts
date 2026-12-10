@@ -120,11 +120,14 @@ const g7HeldKeys = ["grok-imagine", "hailuo-02-pro", "hailuo-03", "hailuo-2.3"];
 /**
  * G8b's reference keys held by their frame or output hold. Wan 3.0's two queue on Alibaba Cloud's
  * reference-mode ratio. Veo 3.1 Fast's, retired on 2026-12-10, is provider unsupported. Host
- * documentation (2026-12-10) queues Seedance 2.0's, 2.0 Mini's and 2.5's, and lifts Kling O3's
- * three frame holds, leaving them pending on their queue rows' reasons.
+ * documentation (2026-12-10) queues Seedance 2.0's, 2.0 Mini's and 2.5's, and lifts Kling O3 4K's
+ * frame hold, leaving it pending on its queue row's reason. No source sizes Kling O3 Pro's or
+ * Standard's reference-only request, so theirs stay.
  */
 const g8bHeldKeys = [
 	"hailuo-03",
+	"kling-o3/pro",
+	"kling-o3/standard",
 	"omni-flash",
 	"veo3.1-fast-official",
 	"veo3.1-quality-official",
@@ -275,7 +278,11 @@ test("the tag-blocking count matches the ledger", () => {
 			),
 			// G8b: the reference keys held by their frame or output hold (question 11). Kling 4.0's
 			// schema keeps its key pending (R); H3 Max and the eleven derived reference rows queue.
-			...g8bHeldKeys.map((model) => [model, "reference-to-video", 11]),
+			...g8bHeldKeys.map((model) => [
+				model,
+				model.startsWith("kling-o3/") ? "image-reference-to-video" : "reference-to-video",
+				11,
+			]),
 			// 31c3c39: MAGI-2's reference key has no documented frame size (question 11). HappyWan's
 			// documents its 2–45 s in an anyOf, which keeps its text and reference keys pending.
 			["magi-2", "reference-to-video", 11],
@@ -636,7 +643,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 + // wan2.2-text-to-video-fast's measured Save limit moves its key and seed off question 11 to one-output evidence.
 			2 + // The WebM example holds lift: four text keys queue (−4), and Fast's, Quality's and Omni Flash's 4k cells have no stated frame (+6).
 			8 - // ToAPIs Nano Banana 3: four prompt caps, two Standard 4K tiers and two free-text gaps.
-			17, // Host and maker frame documentation (2026-12-10) lifts eleven keys' frame holds.
+			13, // Host and maker frame documentation (2026-12-10) lifts nine keys' frame holds.
 	);
 	// T7: bria-rmbg-3.0 queues, so its key and its prompt leave (−2). T8: the custom-size class
 	// qualifies on mai-image-2.7, releasing fifteen G6 custom ranges, flux-3-klein*'s and
@@ -743,7 +750,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			2 - // wan2.2-text-to-video-fast's measured Save limit leaves its key and seed pending on one-output evidence.
 			16 + // The WebM example holds lift: four text keys' 16 pending options are contract-covered.
 			4 + // ToAPIs Nano Banana 3 covers four keys and adds eight pending non-envelope options.
-			12, // Host and maker frame documentation (2026-12-10) lifts eleven frame holds: their keys and options leave question 11.
+			8, // Host and maker frame documentation (2026-12-10) lifts nine frame holds: their keys and options leave question 11.
 	);
 	expect(uncovered(result.items).total).toBe(
 		2133 -
@@ -827,7 +834,7 @@ test("G13 moves the image 4K tiers out of the envelope, and G13b offers kling-4.
 			23 - // Flux 3.1's 19 pending items and four prompts without a path above.
 			14 + // The WebM example holds lift: four text keys and 16 options leave, and six 4k cells join.
 			16 - // ToAPIs Nano Banana 3: four more pending items, four envelope items and eight without a path.
-			2, // Host and maker frame documentation (2026-12-10): pending +12, envelope +3, without a path −17.
+			2, // Host and maker frame documentation (2026-12-10): pending +8, envelope +3, without a path −13.
 	);
 	const kling = (operation: string) =>
 		result.items
@@ -1148,12 +1155,12 @@ test("the expanded operation keys partition into engine slices, Phase 3 and evid
 	// limit moves wan2.2-text-to-video-fast's text key from the Save-bound question to G7, and the
 	// lifted WebM example holds move four text keys from the MP4-output question to G7; their frame
 	// and reference keys stay on the frame-size question. Host and maker documentation (2026-12-10)
-	// moves eleven keys from the frame-size question to their slices: Kling O3's two text, two image
-	// reference and 4K reference keys, Seedance 2.5's two frame and three Seedance reference keys, and
-	// Hailuo 02's text.
-	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(477);
+	// moves nine keys from the frame-size question to their slices: Kling O3's two text and 4K
+	// reference keys, Seedance 2.5's two frame and three Seedance reference keys, and Hailuo 02's text.
+	// Kling O3 Pro's and Standard's image reference keys stay: no source sizes a reference-only request.
+	expect(keys.filter(({ slice }) => /^G\d/.test(slice))).toHaveLength(475);
 	expect(keys.filter(({ slice }) => slice.startsWith("P3"))).toHaveLength(170);
-	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(68);
+	expect(keys.filter(({ slice }) => slice.startsWith("Q"))).toHaveLength(70);
 	const toapisText = keys.filter(
 		({ provider, operation }) => provider === "toapis" && operation === "text-to-image",
 	);
@@ -1323,8 +1330,8 @@ test("Kling v2.6 and non-Omni v3 account for aliases, unsupported pairs and Phas
 	// Four ToAPIs Nano Banana 3 keys become contract-covered.
 	// limit leaves wan2.2-text-to-video-fast's text key pending on one-output evidence (+1). Host and
 	// maker documentation lifts the frame hold of Seedance 2.5's two frame keys, pending on their role
-	// notes, and Kling O3's three reference keys, pending on one output or no offered cell (+5).
-	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(349);
+	// notes, and Kling O3 4K's reference key, pending on no offered cell (+3).
+	expect(result.items.filter((item) => !item.option && item.state === "pending")).toHaveLength(347);
 });
 
 test("coverage refuses malformed Kling verdicts before counting unsupported operations", () => {
@@ -2485,13 +2492,13 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// and seed off question 11 to one-output evidence (pending +2, without a path −2). The lifted
 	// WebM example holds cover four text keys and their 16 pending options (pending −16), and Fast's,
 	// Quality's and Omni Flash's 4k cells have no stated frame (without a path +6, less the four keys).
-	// Host and maker frame documentation (2026-12-10) lifts frame holds on eleven keys: their
-	// options leave question 11 for their slices (pending +12, without a path −17), and Seedance 2's
+	// Host and maker frame documentation (2026-12-10) lifts frame holds on nine keys: their
+	// options leave question 11 for their slices (pending +8, without a path −13), and Seedance 2's
 	// reference mode holds its stated 1080p at 21:9, 4:3 and 3:4 (envelope +3).
 	expect(uncovered(result.items)).toEqual({
-		pending: 1405,
+		pending: 1401,
 		envelope: 83,
-		withoutPath: 687,
+		withoutPath: 691,
 		total: 2175,
 	});
 	// Of 715 keys, 231 can queue, 20 are provider-unsupported and 44 are listed gaps.
@@ -2553,7 +2560,7 @@ test("the measured figure, 526, and without each G6b registration its class retu
 	// Blocking (A +4): 552 → 556. The WebM example holds lift on documentation: Lite's text key
 	// leaves, and Fast's, Quality's and Omni Flash's move to D for their 4k cells (A −4, D +3): 555.
 	// Nano Banana 3's ordinary ToAPIs keys move from A to D for 8K, and Official adds two C: 557.
-	// Host and maker frame documentation (2026-12-10) lifts eleven frame holds. Kling O3 Standard's
+	// Host and maker frame documentation (2026-12-10) lifts nine frame holds. Kling O3 Standard's
 	// and Pro's text and Hailuo 02's text leave the tag (A −3). Seedance 2.0's, 2.0 Mini's and 2.5's
 	// reference keys queue (A −3): each leaves `auto` out (C +3), Seedance 2 holds its stated 1080p
 	// over the caps and 2.5 its 1080p and 4k codec (D +2), and 2.5's up to 30 references are the
@@ -2645,11 +2652,11 @@ test("G7's figure so far, with G8 T3: 1877 = 1627 pending / 15 envelope / 235 wi
 	// without a path +6), and so does wan2.2-text-to-video-fast's measured Save limit (pending +2,
 	// without a path −2), and the lifted WebM example holds (pending −16, without a path +2).
 	const g7 = coverage({ rows, qualified: qualifiedClasses(g7Representatives) });
-	// Host and maker frame documentation (2026-12-10): pending +12, without a path −17, envelope +3.
+	// Host and maker frame documentation (2026-12-10): pending +8, without a path −13, envelope +3.
 	expect(uncovered(g7.items)).toEqual({
 		envelope: 83,
-		pending: 1410,
-		withoutPath: 687,
+		pending: 1406,
+		withoutPath: 691,
 		total: 2180,
 	});
 	// Without G6b's two registrations, each class is one more B item.
@@ -3702,9 +3709,9 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// ToAPIs Nano Banana 3 turns four pending text and edit keys into contract-covered keys.
 	// on their frame size. The lifted WebM example holds cover four unknown text keys. Host and maker
 	// frame documentation (2026-12-10) covers six unknown keys (Kling O3's and Hailuo 02's text and
-	// three Seedance reference keys) and leaves five pending.
+	// three Seedance reference keys) and leaves three pending.
 	expect(report).toContain(
-		"Keys: verified 33, contract-covered 229, pending 349, unsupported 20, unknown 84.",
+		"Keys: verified 33, contract-covered 229, pending 347, unsupported 20, unknown 86.",
 	);
 	// G11c's image-and-audio key adds 15 option items: three verified, nine pending, three unknown.
 	// S2's, S4's and S5's Images each cover six count items, S3's Kling 4.0 Images two more and
@@ -3758,10 +3765,10 @@ test("Mini text scalar promotion, G14a–b, Kling and G11c recount the full chec
 	// rather than its unstated maximum (pending +1, unknown −1). The lifted WebM example holds cover
 	// 16 options on four text keys (pending −16, contract-covered +16) and add six 4k cells without a
 	// stated frame (unknown +6). Host and maker frame documentation (2026-12-10) reads the cells of
-	// eleven frame-held keys: 29 option items more (contract-covered +25, pending +10, unknown −6).
+	// nine frame-held keys: 29 option items more (contract-covered +25, pending +8, unknown −4).
 	// ToAPIs Nano Banana 3 adds 36 options (16 covered, 12 pending, eight unknown).
 	expect(report).toContain(
-		"2859 (Poyo.ai 2043, ToAPIs 816); verified 138, contract-covered 983, pending 1135, unsupported 0, unknown 603.",
+		"2859 (Poyo.ai 2043, ToAPIs 816); verified 138, contract-covered 983, pending 1133, unsupported 0, unknown 605.",
 	);
 	// The ToAPIs ledger's 20 HappyWan and Nano Banana 3 keys add no option items: no descriptor
 	// types them yet. T2 qualifies ToAPIs' more than one output: −1 B, +8 C. T3: −3 A, −6 C.

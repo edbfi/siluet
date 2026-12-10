@@ -408,6 +408,9 @@ describe("the Review-only reference keys and their holds", () => {
 	// reference key keeps its WebM hold, read before its frame hold.
 	const expected: Record<string, string> = {
 		"hailuo-03": frame,
+		// Runway sizes only O3's text requests, so no source sizes a reference-only request.
+		"kling-o3/pro": frame,
+		"kling-o3/standard": frame,
 		"omni-flash": holdSentences.output("webm"),
 		"veo3.1-fast-official": frame,
 		"veo3.1-quality-official": frame,
@@ -415,16 +418,9 @@ describe("the Review-only reference keys and their holds", () => {
 		"vidu-q4": holdSentences.output("none"),
 	};
 	// Host documentation lifts the frame hold (owner decisions, 2026-12-10): Seedance 2.0, 2.0 Mini
-	// and 2.5 queue, and Kling O3's three reference keys stay Review-only on their queue row's
-	// reasons, one-output evidence for pro and standard and no offered cell for 4K.
-	const lifted = [
-		"seedance-2",
-		"seedance-2-mini",
-		"seedance-2.5",
-		"kling-o3/4K",
-		"kling-o3/pro",
-		"kling-o3/standard",
-	];
+	// and 2.5 queue, and Kling O3 4K's reference key, lifted on Poyo.ai's own 4K statement, stays
+	// Review-only on its queue row's reason: no offered cell.
+	const lifted = ["seedance-2", "seedance-2-mini", "seedance-2.5", "kling-o3/4K"];
 
 	test("each key's first hold, the output hold before the frame hold", () => {
 		for (const [model, sentence] of Object.entries(expected)) {
