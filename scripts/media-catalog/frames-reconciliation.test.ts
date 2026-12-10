@@ -51,9 +51,9 @@ const queueing = [
 
 /** The 59 Review-only keys by the reason the plan gives each. */
 const reviewOnly = {
-	// Poyo.ai's example output is WebM, a hold Google's Veo 3.1 page lifts for every Veo operation
-	// (2026-12-10); Poyo.ai documents no frame size for them (question 11). Omni Flash's stays held:
-	// Google's Gemini Omni statement covers text to video alone.
+	// Poyo.ai's example output is WebM, a hold Google's Veo 3.1 page lifts for every Veo 3.1 and Fast
+	// operation (2026-12-10); Poyo.ai documents no frame size for them (question 11). Omni Flash's
+	// and Lite's stay held: Google's statements cover their text to video alone.
 	webm: [
 		`omni-flash ${ff}`,
 		...both("veo3.1-fast-official"),
@@ -172,8 +172,9 @@ describe("every Poyo.ai frame key by name", () => {
 	test("the 59 Review-only keys, each with its reason", () => {
 		const frame = (key: string) => holds(row(split(key)[0]), split(key)[1]);
 		for (const key of reviewOnly.webm) {
+			// Google's Veo page covers Lite's text alone, so Lite's frame keys keep their WebM hold.
 			expect(frame(key).output).toBe(
-				key.startsWith("omni-flash ") ? holdSentences.output("webm") : undefined,
+				/^(omni-flash|veo3\.1-lite-official) /.test(key) ? holdSentences.output("webm") : undefined,
 			);
 			expect(frame(key).frame).toBe(holdSentences.frame);
 			expect(keyItem(...split(key))).toMatchObject({ state: "unknown", question: 11 });

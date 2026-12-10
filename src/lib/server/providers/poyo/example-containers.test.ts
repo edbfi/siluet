@@ -41,18 +41,32 @@ describe("the WebM example holds lifted on documentation (owner decisions, 2026-
 		expect(veo.stated?.maker).toBe("Google");
 		const [vertex] = veo.stated?.sources ?? [];
 		expect(vertex.quote).toBe("Supported MIME types: video/mp4");
-		// Each ID is read under its own heading by its capabilities and its MIME line alone.
-		expect(vertex.sections.map(({ within, from }) => `${within} › ${from}`)).toEqual(
+		// Each ID is read under its own heading, up to the next model's, by its modalities, its
+		// capabilities and its MIME line alone.
+		expect(vertex.sections.map(({ within, from }) => `${within?.from} › ${from}`)).toEqual(
 			["veo-3.1-generate-001", "veo-3.1-fast-generate-001", "veo-3.1-lite-generate-001"].flatMap(
-				(id) => [`Model ID ${id} › Capabilities`, `Model ID ${id} › Supported MIME types`],
+				(id) => [
+					`Model ID ${id} › Modalities`,
+					`Model ID ${id} › Capabilities`,
+					`Model ID ${id} › Supported MIME types`,
+				],
 			),
 		);
-		expect(vertex.operations).toEqual([
+		for (const { within } of vertex.sections) expect(within?.to).toBe("Model ID ");
+		// Veo 3.1 and Fast cover every operation. Lite's page contradicts itself on image input
+		// (Modalities "Image Not supported" against its capabilities), so it covers text alone.
+		const every = [
 			"text-to-video",
 			"first-frame-to-video",
 			"first-and-last-frame-to-video",
 			"reference-to-video",
-		]);
+		];
+		expect(vertex.operations).toEqual({
+			"veo3.1-quality-official": every,
+			"veo3.1-fast-official": every,
+			"veo3.1-lite-official": ["text-to-video"],
+		});
+		expect(vertex.covers).toContain("Image Not supported");
 		// The Veo IDs name their model, so no Poyo.ai page needs to.
 		expect(veo.stated?.named).toBeUndefined();
 		expect(omni.stated?.maker).toBe("Google");
@@ -68,7 +82,7 @@ describe("the WebM example holds lifted on documentation (owner decisions, 2026-
 		expect(gemini.sections.map(({ from, to }) => [from, to])).toEqual([
 			[
 				"The following models support generating video from a text prompt:",
-				".vertex-ai-not-ga-icon",
+				"Veo Click to expand supported models",
 			],
 			[
 				"When you configure &quot;delivery&quot;: &quot;uri&quot;",
@@ -77,7 +91,7 @@ describe("the WebM example holds lifted on documentation (owner decisions, 2026-
 			["OUTPUT_RESOLUTION", "DURATION"],
 		]);
 		// Google's page is about text to video alone, so it covers no frame or reference key.
-		expect(gemini.operations).toEqual(["text-to-video"]);
+		expect(gemini.operations).toEqual({ "omni-flash": ["text-to-video"] });
 		// Poyo.ai's page is read by its FAQ sentence and its comparison table's Provider row.
 		expect(omni.stated?.named?.sections.map(({ from }) => from)).toEqual([
 			"Omni Flash is commonly used to refer to",
@@ -159,10 +173,19 @@ describe("the WebM example holds lifted on documentation (owner decisions, 2026-
 
 	test("each source and check lifts only the operations it covers", () => {
 		const frames = ["first-frame-to-video", "first-and-last-frame-to-video"];
-		// Google's Veo page covers every Veo 3.1 operation Poyo.ai offers.
-		for (const model of veoIds)
+		// Google's Veo page covers every Veo 3.1 and Fast operation Poyo.ai offers.
+		for (const model of ["veo3.1-fast-official", "veo3.1-quality-official"])
 			for (const operation of frames)
 				expect(exampleContainerReview(model, operation, "webm", pinned)).toBe(veo);
+		// Lite's frame keys keep their WebM hold until Google's page agrees with itself on image input.
+		for (const operation of frames) {
+			expect(
+				exampleContainerReview("veo3.1-lite-official", operation, "webm", pinned),
+			).toBeUndefined();
+			expect(
+				exampleContainerProblem(veo, "veo3.1-lite-official", operation, "webm", veo.example.sha256),
+			).toBe("no source or check covers the operation");
+		}
 		expect(
 			exampleContainerReview("veo3.1-fast-official", "reference-to-video", "webm", pinned),
 		).toBe(veo);
@@ -212,8 +235,8 @@ describe("the WebM example holds lifted on documentation (owner decisions, 2026-
 		);
 		const lite = `${head} Siluet's check of this model on 2026-12-09, one 4-second 720p 16:9 text-to-video request without sound, returned an MP4. ${google} ${tail}`;
 		expect(exampleContainerStatement(veo, "veo3.1-lite-official", text)).toBe(lite);
-		// Lite's frame keys cite Google's page alone: its check ran text to video.
-		expect(exampleContainerStatement(veo, "veo3.1-lite-official", "first-frame-to-video")).toBe(
+		// Fast's frame keys cite Google's page alone: no check ran them.
+		expect(exampleContainerStatement(veo, "veo3.1-fast-official", "first-frame-to-video")).toBe(
 			`${head} ${google} ${tail}`,
 		);
 		// Only Lite's check scopes its own path sentence: H3 Max stays the family's representative.

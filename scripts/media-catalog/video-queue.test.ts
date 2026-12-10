@@ -570,20 +570,27 @@ describe("an example output Gallery cannot save holds the row", () => {
 			).not.toBe("Q · documented MP4 output");
 		}
 		// Their frame and reference keys stay held: Poyo.ai documents no frame size for them. Google's
-		// Gemini Omni statement covers text to video alone, so Omni Flash's keep their WebM hold too,
-		// which the picker reads first.
+		// Gemini Omni statement covers text to video alone, and its Veo page covers Lite's text alone
+		// (its Modalities row says "Image Not supported"), so Omni Flash's and Lite's keep their WebM
+		// hold too, which the picker reads first.
 		const picker = pickerRows(rows);
+		const webmHeld = ["omni-flash", "veo3.1-lite-official"];
 		for (const model of webm)
 			expect(picker.find((entry) => entry.model === model)?.reason).toBe(
-				model === "omni-flash" ? holdSentences.output("webm") : holdSentences.frame,
+				webmHeld.includes(model) ? holdSentences.output("webm") : holdSentences.frame,
 			);
 		expect(holds(row("omni-flash"), "first-frame-to-video")).toEqual({
 			frame: holdSentences.frame,
 			output: holdSentences.output("webm"),
 		});
 		expect(liftedExample(row("omni-flash"), "first-frame-to-video")).toBeUndefined();
-		expect(liftedExample(row("veo3.1-lite-official"), "first-frame-to-video")?.models).toContain(
-			"veo3.1-lite-official",
+		expect(holds(row("veo3.1-lite-official"), "first-frame-to-video")).toMatchObject({
+			frame: holdSentences.frame,
+			output: holdSentences.output("webm"),
+		});
+		expect(liftedExample(row("veo3.1-lite-official"), "first-frame-to-video")).toBeUndefined();
+		expect(liftedExample(row("veo3.1-fast-official"), "first-frame-to-video")?.models).toContain(
+			"veo3.1-fast-official",
 		);
 	});
 	test("the lift moves only the four rows: with MP4 examples they project the same, without the container sentence", () => {

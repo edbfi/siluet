@@ -1458,7 +1458,7 @@ describe("evidence source pages", () => {
 				url: google,
 				sha256: undefined,
 				note: "example container: veo3.1-fast-official, veo3.1-quality-official, veo3.1-lite-official",
-				sections: 6,
+				sections: 9,
 			},
 			{
 				url: "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
@@ -1502,6 +1502,28 @@ describe("evidence source pages", () => {
 		const uriFormat = deliveryProblems(delivery(" URI delivery writes a WebM file."));
 		expect(uriFormat).toContain(passage);
 		expect(uriFormat.filter((problem) => problem.startsWith("quote not found"))).toEqual([]);
+		// The Gemini Omni model list is read as text, from its intro sentence to the Veo list's
+		// heading: the page's inline style rule is not text, so a renamed CSS class is not drift, and
+		// a model added to or dropped from the list is.
+		const list = (ids: string, style = ".vertex-ai-not-ga-icon.google-symbols") =>
+			`<p>The following models support generating video from a text prompt:</p>
+			<p><strong>Gemini Omni</strong></p><devsite-expandable><h4>Click to expand supported models</h4>
+			<ul>${ids}</ul></devsite-expandable>
+			<style>\n  ${style} {\n    color: #747775;\n  }\n</style>
+			<p><strong>Veo</strong></p><devsite-expandable><h4>Click to expand supported models</h4>
+			<ul><li>veo-3.1-lite-generate-001</li></ul></devsite-expandable>`;
+		const ids =
+			"<li>gemini-omni-flash-preview <span>preview</span></li><li>gemini-omni-1.2-flash</li><li>gemini-omni-1.1-flash-preview <span>preview</span></li>";
+		const models =
+			"section changed: The following models support generating video from a text prompt:";
+		expect(deliveryProblems(list(ids))).not.toContain(models);
+		expect(deliveryProblems(list(ids, ".siluet-renamed-icon.google-symbols"))).not.toContain(
+			models,
+		);
+		expect(deliveryProblems(list(`${ids}<li>gemini-omni-1.3-flash</li>`))).toContain(models);
+		expect(deliveryProblems(list(ids.replace("<li>gemini-omni-1.2-flash</li>", "")))).toContain(
+			models,
+		);
 		// The Veo docs page is already a reviewed REST page at the review's digest.
 		expect(
 			baseline.pages.find(
@@ -1541,6 +1563,16 @@ describe("evidence source pages", () => {
 		expect(veoProblems(withoutLite)).toContain(
 			`section not found: ${mime("veo-3.1-lite-generate-001")}`,
 		);
+		// Nor is the first or a middle ID's, its MIME and prompt-language rows both gone: each ID is
+		// read only up to the next model heading, never into the next model's identical MIME line.
+		for (const id of ["veo-3.1-generate-001", "veo-3.1-fast-generate-001"]) {
+			const without = body("video/mp4").replace(
+				new RegExp(`(Model ID ${id}<.*?)<b>Supported MIME types:</b> video/mp4 Prompt languages`),
+				"$1",
+			);
+			expect(without).not.toBe(body("video/mp4"));
+			expect(veoProblems(without)).toContain(`section not found: ${mime(id)}`);
+		}
 	});
 
 	test("a docs page already watched by digest is not watched twice, for a measured Save as for a container review", () => {

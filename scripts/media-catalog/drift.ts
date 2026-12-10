@@ -133,10 +133,16 @@ export type Quoted = {
 };
 /**
  * A section of a quoted page read whole, from its marker to the next end marker. With `within`, a
- * marker that repeats on the page, such as one per model, is read only between `within` and the
- * next end marker after it, so a section missing under its own heading is not found elsewhere.
+ * marker that repeats on the page, such as one per model, is read only from `within.from` to the
+ * next `within.to` after it, such as the next model's heading, or to the page's end, so a section
+ * missing under its own heading is never read from another's.
  */
-export type QuotedSection = { within?: string; from: string; to: string; sha256: string };
+export type QuotedSection = {
+	within?: { from: string; to: string };
+	from: string;
+	to: string;
+	sha256: string;
+};
 /**
  * One list of frames on a page, from its marker to the next end marker. A frame is read with or
  * without spaces around its `*`, `×` or `x` and reported with the list's own separator.
@@ -299,8 +305,15 @@ export function frameSourcePages(): WatchedPage[] {
 	});
 }
 
-/** Text with markup tags as spaces and whitespace runs as one space. */
-const plain = (text: string) => text.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+/**
+ * Text with style rules and markup tags as spaces and whitespace runs as one space, so a page's
+ * restyling, such as a renamed CSS class, never changes its text.
+ */
+const plain = (text: string) =>
+	text
+		.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
+		.replace(/<[^>]*>/g, " ")
+		.replace(/\s+/g, " ");
 
 /** The text from a marker to the next end marker, or to the end; undefined without the marker. */
 function between(text: string, { from, to }: { from: string; to: string }) {
@@ -329,9 +342,9 @@ export function quoteProblems(
 ) {
 	let body = plain(text);
 	const whole = sections.flatMap(({ within, from, to, sha256: recorded }) => {
-		const scope = within === undefined ? body : between(body, { from: within, to });
+		const scope = within === undefined ? body : between(body, within);
 		const part = scope === undefined ? undefined : between(scope, { from, to });
-		const name = within === undefined ? from : `${within} › ${from}`;
+		const name = within === undefined ? from : `${within.from} › ${from}`;
 		if (part === undefined) return [`section not found: ${name}`];
 		return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
 	});

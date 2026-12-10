@@ -48,10 +48,11 @@ Reference counts and Kling elements are counted per key. Each Poyo.ai `reference
 | G11c | ToAPIs | `frame-and-image-reference-to-video` | 2 |  |
 | G11c | ToAPIs | `multimodal-reference-to-video` | 1 | 1 |
 | G11d | ToAPIs | `video-edit` | 11 | 1 |
+| Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 2 |  |
 | Q · documented MP4 output | Poyo.ai | `reference-to-video` | 2 |  |
-| Q · documented MP4 output | Poyo.ai | `first-frame-to-video` | 1 |  |
-| Q · documented frame size | Poyo.ai | `first-frame-to-video` | 32 |  |
-| Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 17 |  |
+| Q · documented MP4 output | Poyo.ai | `first-and-last-frame-to-video` | 1 |  |
+| Q · documented frame size | Poyo.ai | `first-frame-to-video` | 31 |  |
+| Q · documented frame size | Poyo.ai | `first-and-last-frame-to-video` | 16 |  |
 | Q · documented frame size | Poyo.ai | `reference-to-video` | 9 |  |
 | Q · documented frame size | Poyo.ai | `text-to-video` | 7 |  |
 | Q · documented frame size | Poyo.ai | `image-reference-to-video` | 2 |  |

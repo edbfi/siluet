@@ -427,19 +427,25 @@ describe("the 12 Review-only reference keys and their holds", () => {
 		expect(holds(row("omni-flash"), r2v)).toEqual({ frame, output: holdSentences.output("webm") });
 	});
 
-	test("G8's six Veo WebM frame keys report the frame hold, their WebM output hold lifted, and Omni Flash's keeps its WebM hold", () => {
-		expect(firstHold(holds(row("omni-flash"), "first-frame-to-video"))).toBe(
-			holdSentences.output("webm"),
-		);
+	test("G8's four Veo 3.1 and Fast WebM frame keys report the frame hold, their WebM output hold lifted, and Omni Flash's and Lite's keep their WebM hold", () => {
+		// Google's Veo page covers Lite's text alone: its Modalities row says "Image Not supported".
+		for (const [model, operation] of [
+			["omni-flash", "first-frame-to-video"],
+			["veo3.1-lite-official", "first-frame-to-video"],
+			["veo3.1-lite-official", "first-and-last-frame-to-video"],
+		])
+			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
+				model,
+				operation,
+				holdSentences.output("webm"),
+			]);
 		const keys = [
-			...["veo3.1-fast-official", "veo3.1-quality-official", "veo3.1-lite-official"].flatMap(
-				(model) => [
-					[model, "first-frame-to-video"],
-					[model, "first-and-last-frame-to-video"],
-				],
-			),
+			...["veo3.1-fast-official", "veo3.1-quality-official"].flatMap((model) => [
+				[model, "first-frame-to-video"],
+				[model, "first-and-last-frame-to-video"],
+			]),
 		] as const;
-		expect(keys).toHaveLength(6);
+		expect(keys).toHaveLength(4);
 		for (const [model, operation] of keys)
 			expect([model, operation, firstHold(holds(row(model), operation))]).toEqual([
 				model,

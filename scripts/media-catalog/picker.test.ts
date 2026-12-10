@@ -32,8 +32,9 @@ test("the picker projection states each repeated reason and operation list once"
 	// Flux 3.1's rows (2026-12-10) added "Siluet's copy of Poyo.ai's catalog does not list it". At
 	// c7d4ccd the catalog lists them, and their two text rows read the first reason again. The
 	// measured Save limit (2026-12-10) leaves no row on "Poyo.ai documents no maximum duration for
-	// Save". The lifted WebM example holds leave only Omni Flash on "Poyo.ai's example output for
-	// this model is WebM, which Gallery cannot save yet": Google's statement covers its text alone.
+	// Save". The lifted WebM example holds leave only Omni Flash and Veo 3.1 Lite on "Poyo.ai's
+	// example output for this model is WebM, which Gallery cannot save yet": Google's statements
+	// cover their text alone.
 	expect(file.tables?.reason).toHaveLength(25);
 	const expanded = expandRows(file);
 	expect(expanded).toStrictEqual(picker);
