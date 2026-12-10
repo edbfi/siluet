@@ -18,6 +18,7 @@ import {
 	rowPromptLimit,
 	selectableValue,
 	validateDerivedVideoDraft,
+	videoChangeAnnouncement,
 } from "./derived-video";
 
 const keyOf = (model: string): QueueKey<"text-to-video"> => ({
@@ -307,6 +308,13 @@ test("H3 Max refuses a watermark at 1080P: moving to 1080P turns it off, and at 
 		options: { ...at768, resolution: "1080P", watermark: false },
 		changes: [{ wire: "watermark", from: true, to: false }],
 	});
+	// The announcement says on and off, as the rest of the composer does.
+	const moved = chooseVideoOption(row, at768, "resolution", "1080P");
+	expect(videoChangeAnnouncement(moved.changes, "resolution", "1080P")).toBe(
+		"Watermark changed from on to off, which this model offers with 1080P.",
+	);
+	expect(frameValueLabel("watermark", true)).toBe("on");
+	expect(frameValueLabel("watermark", false)).toBe("off");
 	// At 1080P a watermark is not offered, with the composer's reason.
 	const at1080 = { ...at768, resolution: "1080P", watermark: false };
 	expect(selectableValue(row, at1080, "watermark", true)).toBe(false);

@@ -338,10 +338,29 @@ export function buildToapisDerivedVideoBody(row: VideoQueueRow, draft: DerivedVi
 	};
 }
 
-/** A frame value as the composer shows it: an explicit `W*H` aspect ratio is a frame. */
+/**
+ * A value as the composer shows it: an explicit `W*H` aspect ratio is a frame, and a switch is on
+ * or off.
+ */
 export function frameValueLabel(wire: string, value: Value) {
+	if (typeof value === "boolean") return value ? "on" : "off";
 	const frame = wire === "aspect_ratio" && /^(\d+)\*(\d+)$/.exec(String(value));
 	return frame ? `${frame[1]}×${frame[2]} frame` : String(value);
+}
+
+/** What the composer announces when a choice moves other fields: one sentence per move. */
+export function videoChangeAnnouncement(
+	changes: readonly VideoReset[],
+	wire: string,
+	value: Value,
+) {
+	const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+	return changes
+		.map(
+			(change) =>
+				`${sentence(fieldLabel(change.wire))} changed from ${frameValueLabel(change.wire, change.from)} to ${frameValueLabel(change.wire, change.to)}, which this model offers with ${frameValueLabel(wire, value)}.`,
+		)
+		.join(" ");
 }
 
 const frameFields = (row: VideoComposerRow) => row.cells?.fields ?? [];
