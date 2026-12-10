@@ -3,7 +3,7 @@
 // at 320 px in light and dark. Prompts are planted in the store's file while the studio is stopped;
 // no provider is called.
 import { randomUUID } from "node:crypto";
-import { readdir, rm } from "node:fs/promises";
+import { readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { openPromptFile } from "../../src/lib/server/db/prompt-store";
@@ -50,11 +50,15 @@ async function plant(directory: string, count: number, revision = 0) {
 	}
 }
 
-/** A claimed studio holding `count` saved prompts, signed in on `page`. */
+/**
+ * A claimed studio holding `count` saved prompts, signed in on `page`. `stuck` adds a link to
+ * `prompts/`, which a deletion never unlinks, so every deletion is left unfinished.
+ */
 async function studioWith(
 	page: Page,
 	count: number,
 	run: (studio: Studio, directory: string) => Promise<void>,
+	stuck = false,
 ) {
 	const directory = await createOwnerDirectory();
 	let studio = await startStudio(directory, "0", false);
@@ -62,6 +66,10 @@ async function studioWith(
 		const password = await claim(page, studio);
 		await studio.stop();
 		await plant(directory, count);
+		if (stuck) {
+			await writeFile(join(directory, "outside.txt"), "kept");
+			await symlink(join(directory, "outside.txt"), join(directory, "prompts", "link"));
+		}
 		studio = await startStudio(directory, "0", false);
 		await signInOwner(page, studio.origin.href, password, "owner");
 		await run(studio, directory);
@@ -206,6 +214,97 @@ test("the setup offer shows both rows, asks before turning Save prompts off, and
 		await studio.stop();
 		await rm(directory, { recursive: true, force: true });
 	}
+});
+
+const offFailed = "Storing is off, but Siluet couldn't delete the saved prompts. Try again.";
+
+test("a lost answer to a turn-off whose deletion failed keeps the dialog open with the failure", async ({
+	page,
+}) => {
+	await studioWith(
+		page,
+		3,
+		async ({ origin }) => {
+			await page.goto(new URL("/settings/privacy", origin).href);
+			// The server commits and answers; the browser never sees the answer.
+			await page.route(
+				(url) => url.pathname === "/settings/privacy" && url.search === "?/prompts",
+				async (route) => {
+					await route.fetch();
+					await route.abort();
+				},
+			);
+			await promptSwitch(page).click();
+			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+			await expect(dialog(page).getByRole("alert")).toHaveText(offFailed);
+			await expect(dialog(page)).toBeVisible();
+			await expect(page.getByRole("status")).not.toHaveText("Saved.");
+			expect(await promptState(page, origin.href)).toMatchObject({
+				enabled: false,
+				state: "deleting",
+			});
+		},
+		true,
+	);
+});
+
+test("a lost answer to an offer whose deletion failed keeps the dialog open with the failure", async ({
+	page,
+}) => {
+	await studioWith(
+		page,
+		3,
+		async ({ origin }) => {
+			await page.goto(new URL("/settings/privacy?offer", origin).href);
+			await page.route(
+				(url) => url.pathname === "/settings/privacy" && url.search === "?/offer",
+				async (route) => {
+					await route.fetch();
+					await route.abort();
+				},
+			);
+			await promptSwitch(page).click();
+			await page.getByRole("button", { name: "Continue to studio" }).click();
+			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+			await expect(dialog(page).getByRole("alert")).toHaveText(offFailed);
+			await expect(page.getByRole("status")).not.toHaveText("Saved.");
+			expect(await promptState(page, origin.href)).toMatchObject({
+				enabled: false,
+				state: "deleting",
+			});
+		},
+		true,
+	);
+});
+
+test("an offer whose turn-on fails shows Save prompts off again, with the failure under the row", async ({
+	page,
+}) => {
+	await studioWith(
+		page,
+		2,
+		async ({ origin }) => {
+			await page.goto(new URL("/settings/privacy", origin).href);
+			await promptSwitch(page).click();
+			await dialog(page).getByRole("button", { name: "Turn off and delete" }).click();
+			await expect(dialog(page).getByRole("alert")).toHaveText(offFailed);
+			await page.goto(new URL("/settings/privacy?offer", origin).href);
+			await expect(promptSwitch(page)).not.toBeChecked();
+			await promptSwitch(page).click();
+			await expect(promptSwitch(page)).toBeChecked();
+			await page.getByRole("button", { name: "Continue to studio" }).click();
+			await expect(page.getByRole("alert")).toHaveText(
+				"Siluet couldn't delete the saved prompts, so Save prompts stays off. Try again.",
+			);
+			await expect(promptSwitch(page)).not.toBeChecked();
+			await expect(page).toHaveURL(/\/settings\/privacy\?offer$/);
+			expect(await promptState(page, origin.href)).toMatchObject({
+				enabled: false,
+				state: "deleting",
+			});
+		},
+		true,
+	);
 });
 
 for (const appearance of ["light", "dark"] as const)

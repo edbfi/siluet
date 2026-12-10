@@ -5,6 +5,7 @@ import {
 	dialogBody,
 	type PromptsView,
 	promptCopy,
+	promptMessages,
 	savedCount,
 } from "#lib/shared/prompts/privacy.ts";
 import { type ActionResult, applyAction, enhance, type SubmitFunction } from "$app/forms";
@@ -85,8 +86,8 @@ function showPrompts(next: PromptsView) {
 	promptsOn = next.enabled;
 }
 
-/** The answer to a Save prompts action, from the page or the dialog. */
-async function settlePrompts(result: ActionResult, fromDialog: boolean) {
+/** The answer to a Save prompts action, from the page or the dialog; `on` asked to turn it on. */
+async function settlePrompts(result: ActionResult, fromDialog: boolean, on: boolean) {
 	const answer = (
 		(result.type === "success" || result.type === "failure") && result.data ? result.data : {}
 	) as { prompts?: PromptsView; message?: string };
@@ -110,8 +111,19 @@ async function settlePrompts(result: ActionResult, fromDialog: boolean) {
 		return;
 	}
 	showPrompts({ ...prompts, ...current.prompts });
-	if (fromDialog && !current.prompts.enabled) dialogOpen = false;
-	status = "Saved.";
+	// A turn-off or Delete now is done only once its deletion is; a turn-on once storing is on.
+	const deleting = current.prompts.state === "deleting";
+	if (on ? current.prompts.enabled : !current.prompts.enabled && !deleting) {
+		if (fromDialog) dialogOpen = false;
+		rowError = null;
+		status = "Saved.";
+		return;
+	}
+	const message = deleting
+		? promptMessages[on ? "on" : "off"]
+		: "Siluet could not save this setting. Try again.";
+	if (fromDialog) dialogError = message;
+	else rowError = message;
 }
 
 const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
@@ -120,8 +132,9 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 	const fromDialog = dialogOpen;
 	formData.set("promptsRevision", String(prompts.revision));
 	// The dialog's confirm and Delete now delete; the switch turned on asks for storing.
-	if (fromDialog || action === "delete") formData.set("confirm", "delete");
-	else if (promptsOn) formData.set("prompts", "on");
+	const on = !(fromDialog || action === "delete") && promptsOn;
+	if (on) formData.set("prompts", "on");
+	else if (fromDialog || action === "delete") formData.set("confirm", "delete");
 	promptPending = true;
 	if (fromDialog) dialogError = null;
 	return async ({ result }) => {
@@ -130,7 +143,7 @@ const promptsEnhance: SubmitFunction = ({ formData, submitter, cancel }) => {
 				dialogOpen = false;
 				return await applyAction(result);
 			}
-			await settlePrompts(result, fromDialog);
+			await settlePrompts(result, fromDialog, on);
 		} finally {
 			promptPending = false;
 		}
@@ -167,9 +180,10 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 				message?: string;
 			};
 			if (answer.cleaning && answer.prompts) {
-				// Both rows update in place; the choices stay as the creator left them.
+				// Both rows and their switches show what is stored, as a failed turn-on left it.
 				stored = answer.cleaning;
-				prompts = answer.prompts;
+				enabled = stored.enabled;
+				showPrompts(answer.prompts);
 				if (fromDialog) dialogError = answer.message ?? null;
 				else rowError = answer.message ?? null;
 				return;
@@ -183,12 +197,25 @@ const offerEnhance: SubmitFunction = ({ formData, cancel }) => {
 			}
 			stored = { enabled: current.enabled, revision: current.revision };
 			if (current.prompts) prompts = { ...prompts, ...current.prompts };
+			// A deletion left unfinished is a failure, even with both settings as chosen.
+			const deleting = current.prompts?.state === "deleting";
 			const committed =
-				current.enabled === choice.cleaning && current.prompts?.enabled === choice.prompts;
-			if (committed) dialogOpen = false;
-			status = committed
-				? "Saved."
-				: (answer.message ?? "Siluet could not save this setting. Try again.");
+				current.enabled === choice.cleaning &&
+				current.prompts?.enabled === choice.prompts &&
+				!deleting;
+			if (committed) {
+				dialogOpen = false;
+				status = "Saved.";
+				return;
+			}
+			if (deleting) {
+				promptsOn = prompts.enabled;
+				const message = promptMessages[choice.prompts ? "on" : "off"];
+				if (fromDialog) dialogError = message;
+				else rowError = message;
+				return;
+			}
+			status = answer.message ?? "Siluet could not save this setting. Try again.";
 		} finally {
 			pending = false;
 			promptPending = false;
