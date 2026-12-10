@@ -340,8 +340,9 @@ function passesRule7(record: ContainerRecord, adoption: Rule7Adoption) {
  * Why a row whose container rests on a paid check cannot queue, or null. Its note must bind the
  * row's page digest, the status guide digest Siluet watches now and the digest of a committed
  * record for the same ID, which ran under the digests the note names. That record settled MP4
- * (rule 3), or its note adopts it under rule 7 and it passes rule 3 and rule 7; otherwise the row
- * is Review-only.
+ * (rule 3), or its note adopts it under rule 7 and it passes rule 3 and rule 7. An adopted note
+ * names the digests the record ran under itself, so any re-pin drops it. Otherwise the row is
+ * Review-only.
  */
 export function containerNoteProblem(
 	row: Pick<QueueRow, "key" | "page" | "containerNote">,
@@ -351,6 +352,9 @@ export function containerNoteProblem(
 	const note = row.containerNote;
 	if (note === undefined) return null;
 	const record = records.find((candidate) => candidate.model === row.key.model);
+	// Rule 7: a re-pin of the page or status guide drops the adoption, so an adopted note binds the
+	// current digests directly and never carries a host-only rebind.
+	if (note?.rule7 && note.recordRanUnder) return containerNoteBlocker;
 	const ranUnder = note?.recordRanUnder ?? note;
 	return note &&
 		ranUnder &&

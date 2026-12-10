@@ -643,3 +643,36 @@ describe("rule 7 adopts the three video acknowledgements on unhedged pages", () 
 		).toBe(containerNoteBlocker);
 	});
 });
+
+test("a re-pin drops a rule 7 adoption: a host-only rebind never carries it", () => {
+	const row = adoptedRow("kling-4.0");
+	const { page, statusGuide } = row.containerNote;
+	const ranUnder = { page, statusGuide };
+	const newPage = "0".repeat(64);
+	const newGuide = "f".repeat(64);
+	// The rebind a rule 3 note may carry after a host-only re-pin of either digest.
+	for (const [pin, guide] of [
+		[newPage, statusGuide],
+		[page, newGuide],
+		[newPage, newGuide],
+	] as const) {
+		const rebound = {
+			...row,
+			page: { ...row.page, sha256: pin },
+			containerNote: {
+				...row.containerNote,
+				page: pin,
+				statusGuide: guide,
+				recordRanUnder: ranUnder,
+			},
+		};
+		expect(containerNoteProblem(rebound, guide)).toBe(containerNoteBlocker);
+	}
+	// Even naming the current digests, an adopted note may not carry earlier ones.
+	expect(
+		containerNoteProblem({
+			...row,
+			containerNote: { ...row.containerNote, recordRanUnder: ranUnder },
+		}),
+	).toBe(containerNoteBlocker);
+});
