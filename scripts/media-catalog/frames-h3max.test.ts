@@ -109,12 +109,14 @@ describe("H3 Max's frames derive beside its shipped text", () => {
 		// forms (`f9872c6a…` before), and MAGI-2's text then drops `auto` (`b36acdb8…` before) and holds 21:9, 4:3 and 3:4
 		// (`68a22f28…` before). On 2026-12-10 too, retired Veo 3.1 Fast's and Quality's text rows leave,
 		// and Lite's contract binds its own spec input, which sends the same 8 s (`a2c7455f…` before).
-		// The four rows whose WebM example hold lifted on documentation then join (`9824cf78…` before).
+		// The four rows whose WebM example hold lifted on documentation then join (`9824cf78…` before),
+		// and their Review names Google's statement for Omni Flash and Lite's checked request
+		// (`67fdfbc8…` before).
 		expect(
 			createHash("sha256")
 				.update(text.map(({ contract }) => contract).join(""))
 				.digest("hex"),
-		).toBe("67fdfbc8b8a4e8126bdface474d8e9328b4fd7eea78b599cc78cd8f17d348cd6");
+		).toBe("2e4369d9ce368e62d12d715ca7ae7123926e351321771f6aa8bb67adbbfbd934");
 	});
 
 	test("its forms price each frame operation at reference_tokens 0", () => {

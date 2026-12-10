@@ -569,10 +569,11 @@ export function committedBaseline(): Baseline {
 /**
  * The pages behind reviewed evidence rules outside the frame bounds (owner decisions, 2026-12-10):
  * each measured Save limit's docs page, which states no output length at the digest its record ran
- * under, and each lifted example container's Poyo.ai docs page, which states no container, and its
- * model maker's page, read by its quoted sections, which states MP4. A page that comes to state a
- * length or another container is drift. A docs page already watched as a reviewed REST page is not
- * watched twice; its digest must agree.
+ * under, and each lifted example container's Poyo.ai docs page, which states no container, the
+ * Poyo.ai page that names its maker's model where the ID does not, and its model maker's page,
+ * each read by its quoted sections, which states MP4. A page that comes to state a length or
+ * another container, or to name another model, is drift. A docs page already watched as a
+ * reviewed REST page is not watched twice; its digest must agree.
  */
 export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedPage[] {
 	const measured = measuredSaves.map(
@@ -592,7 +593,7 @@ export function evidenceSourcePages(rest: readonly WatchedPage[] = []): WatchedP
 			...(watched
 				? []
 				: [{ kind: "evidence-source" as const, url: docs.url, sha256: docs.sha256, note }]),
-			...(stated?.sources ?? []).map(
+			...[...(stated?.named ? [stated.named] : []), ...(stated?.sources ?? [])].map(
 				({ url, quote, sections }): WatchedPage => ({
 					kind: "evidence-source",
 					url,
@@ -646,7 +647,8 @@ const pageHosts = new Set([
 	"docs.dev.runwayml.com",
 	"docs.byteplus.com",
 	"www.alibabacloud.com",
-	// Google's Veo 3.1 page, which states MP4 for the Poyo.ai Veo 3.1 Official IDs' family.
+	// Google's Veo 3.1 and text-to-video pages, which state MP4 for the Poyo.ai Veo 3.1 Official
+	// IDs' family and for Gemini Omni, which Poyo.ai names as Omni Flash's model.
 	"docs.cloud.google.com",
 ]);
 /** The paths a `poyo.ai` page may have: one model's agent-readable page, or its rendered page. */

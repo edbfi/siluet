@@ -1435,9 +1435,11 @@ describe("evidence source pages", () => {
 		expect(changed.findings.some((finding) => finding.subject === page.url)).toBe(true);
 	});
 
-	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 sections state MP4", () => {
+	test("each lifted WebM example's docs page states no container, and Google's Veo 3.1 and Gemini Omni sections state MP4", () => {
 		const google =
 			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate";
+		const gemini =
+			"https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text";
 		expect(
 			pages
 				.filter(({ note }) => note.startsWith("example container: "))
@@ -1460,7 +1462,33 @@ describe("evidence source pages", () => {
 				note: "example container: omni-flash",
 				sections: undefined,
 			},
+			// Poyo.ai's rendered page, which names Omni Flash as Google's Gemini Omni Flash.
+			{
+				url: "https://poyo.ai/models/omni-flash",
+				sha256: undefined,
+				note: "example container: omni-flash",
+				sections: 2,
+			},
+			{
+				url: gemini,
+				sha256: undefined,
+				note: "example container: omni-flash",
+				sections: 3,
+			},
 		]);
+		expect(mirrorPath(gemini)).toBe(
+			"pages/docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+		);
+		expect(mirrorPath("https://poyo.ai/models/omni-flash")).toBe(
+			"pages/poyo.ai/models/omni-flash.html",
+		);
+		// A Google page whose inline delivery comes to name another MIME type is drift.
+		const omniPage = pages.find(({ url }) => url === gemini);
+		const omniBody = (mime: string) =>
+			`<p>When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;${mime}&quot; in steps[].content[].data</p> Unlike text or audio deltas`;
+		expect(omniPage?.quoted && quoteProblems(omniBody("video/webm"), omniPage.quoted)).toContain(
+			"section changed: When inline delivery is used, video output is returned",
+		);
 		// The Veo docs page is already a reviewed REST page at the review's digest.
 		expect(
 			baseline.pages.find(

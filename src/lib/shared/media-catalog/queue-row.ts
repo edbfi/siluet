@@ -385,6 +385,11 @@ export type QueueRow<Op extends QueueOperation = QueueOperation> = {
 	 * decisions, 2026-12-10). Server rows only.
 	 */
 	readonly outputNote?: string;
+	/**
+	 * Review's scope for a lifted row whose model a container check ran on, in place of "not tested
+	 * individually" on its same-path sentence: what the check covers. Server rows only.
+	 */
+	readonly samePathNote?: string;
 	/** A video row's frame cells: the composer offers only these, and Queue refuses a held one. */
 	readonly cells?: OfferedCells;
 	/** A frame operation's slots in role order, each with its wire and quoted role (G8). */

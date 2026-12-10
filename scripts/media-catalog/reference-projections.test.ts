@@ -77,9 +77,11 @@ test("pin the 36 text and 32 frame video rows on the server and in the composer"
 	// Lite's text contract binds its own spec input (`61ac0d17…` and `f7ef67d1…` before). The text
 	// rows of Veo 3.1 Fast, Quality and Lite Official and Omni Flash then join, their WebM example
 	// holds lifted on documentation; without them the 64 rows keep `8694f737…` and `937adbf0…`.
+	// Their Review then names Google's statement for Omni Flash and Lite's checked request
+	// (`7a1fb707…` before); the composer's rows do not change.
 	expect(others(server.rows)).toHaveLength(68);
 	expect(digest(others(server.rows))).toBe(
-		"7a1fb707b411da81308625c7fb2157cfc5d626aeceb5436228d298d84b7d52ed",
+		"459f567e043e62bc6eb6c845bea9d38d3e973625778ccfffc244227d1c3944e0",
 	);
 	expect(digest(others(videoQueueRows))).toBe(
 		"1d0994c1952f6f2e7211acbb7d48b7ec61ec9c58fb727c6c332689a1b7c384af",

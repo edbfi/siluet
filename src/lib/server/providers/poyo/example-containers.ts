@@ -8,11 +8,11 @@ import { canonicalJson } from "../../../shared/media-catalog/canonical";
 import veoLiteOfficial from "./veo3.1-lite-official.check.json";
 
 /**
- * A model maker's page stating an output container. Its body does not reproduce (Google renders
- * attributes in a varying order), so `catalog:drift` reads each quoted section whole as text,
- * markup removed, at the digest the review read.
+ * A page read by its quoted sections. Its body does not reproduce (Google renders attributes in a
+ * varying order), so `catalog:drift` reads each section whole as text, markup removed, at the
+ * digest the review read.
  */
-export type MakerSource = {
+export type QuotedSource = {
 	readonly url: string;
 	readonly read: string;
 	readonly quote: string;
@@ -21,6 +21,12 @@ export type MakerSource = {
 		readonly to: string;
 		readonly sha256: string;
 	}[];
+};
+
+/** A model maker's page stating an output container, and what that statement covers. */
+export type MakerSource = QuotedSource & {
+	/** The delivery modes, IDs and tiers the statement covers, and what it leaves open. */
+	readonly covers: string;
 };
 
 /** A recorded check of one exact model whose file shows the container the example does not. */
@@ -43,6 +49,8 @@ export type ExampleContainerReview = {
 	readonly stated: {
 		readonly container: "mp4";
 		readonly maker: string;
+		/** The Poyo.ai page naming the maker's model, where the model ID does not name it. */
+		readonly named?: QuotedSource;
 		readonly sources: readonly MakerSource[];
 	} | null;
 	readonly checks: readonly ContainerCheck[];
@@ -64,6 +72,8 @@ const vertexVeo31: MakerSource = {
 	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/veo/3-1-generate",
 	read: "2026-12-10",
 	quote: "Supported MIME types: video/mp4",
+	covers:
+		"Each of the three IDs' video output, with no condition on delivery, tier or duration. Poyo.ai does not say which ID its route calls.",
 	sections: [
 		{
 			from: "Model ID veo-3.1-generate-001",
@@ -79,6 +89,58 @@ const vertexVeo31: MakerSource = {
 			from: "Model ID veo-3.1-lite-generate-001",
 			to: "Prompt languages",
 			sha256: "5ba72f3e1ce444af94243406b9160bed625e47d01b426467c1945f9d444a8803",
+		},
+	],
+};
+
+// Poyo.ai's rendered Omni Flash page answers "What is Omni Flash?" with Google's model and lists its
+// provider as "Google Gemini Omni" in its comparison table, read on 2026-12-10 and again at the same
+// digests that day. Its llms.txt and docs page name no maker.
+const poyoOmniFlash: QuotedSource = {
+	url: "https://poyo.ai/models/omni-flash",
+	read: "2026-12-10",
+	quote: "Omni Flash is commonly used to refer to Google's Gemini Omni Flash.",
+	sections: [
+		{
+			from: "Omni Flash is commonly used to refer to",
+			to: "The Google DeepMind model card",
+			sha256: "8294983708cb5525b28f4b321dc1ed49f0025362e4becebe2f08c3544f58f77a",
+		},
+		{
+			from: "Omni Flash vs Veo 3.1 vs Seedance 2.0",
+			to: "Best For",
+			sha256: "836701b4cb4807584aad9f1f5e5b0424f2c6b46e886577748ad04311065ca1de",
+		},
+	],
+};
+
+// Google's text-to-video page lists the three Gemini Omni IDs and, under "Generate videos using
+// Gemini Omni", states MP4 for inline delivery. Its sections run from the model list to the prompt
+// guide, from the inline-delivery sentence to "Unlike text or audio deltas", and over the output
+// resolutions, read on 2026-12-10 and again at the same digests that day. The quote keeps the
+// page's own `&quot;` entities, since drift reads text with markup removed, not decoded.
+const vertexGeminiOmni: MakerSource = {
+	url: "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/video/generate-videos-from-text",
+	read: "2026-12-10",
+	quote:
+		"When inline delivery is used, video output is returned as a base64-encoded byte string alongside &quot;mime_type&quot;: &quot;video/mp4&quot;",
+	covers:
+		'Inline delivery ("delivery": "inline") of gemini-omni-flash-preview, gemini-omni-1.2-flash and gemini-omni-1.1-flash-preview, in prose. For URI delivery to Cloud Storage only the example responses show video/mp4 and an .mp4 URI. It names no tier: gemini-omni-flash-preview "only supports "720p"", and the other two IDs offer 360p, 720p, 1080p and 4k. Poyo.ai offers 720p, 1080p and 4k and does not say which ID or delivery its route uses, so it is a ceiling for every offered tier.',
+	sections: [
+		{
+			from: "The following models support generating video from a text prompt:",
+			to: "For more information about writing effective text prompts",
+			sha256: "1e8ba1f87269dd1436c5641f2f3cd0c0641f7d60c052ed5c6b5932c02909c5b2",
+		},
+		{
+			from: "When inline delivery is used, video output is returned",
+			to: "Unlike text or audio deltas",
+			sha256: "68004742d22188b5852d9ecf741cfff2cd91bd05581bd8da8d2477bc3a52f0dc",
+		},
+		{
+			from: "OUTPUT_RESOLUTION",
+			to: "DURATION",
+			sha256: "b2d15784d13648f5aa7c049f7f3a8fbc978905f06bed67aa19f43127e084999b",
 		},
 	],
 };
@@ -110,7 +172,9 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 		],
 		reviewed: "2026-12-10",
 	},
-	// No source names Omni Flash's maker or container, so Review says the container is unstated.
+	// Poyo.ai's page and OpenAPI name no container, and its llms.txt names no maker. Its rendered
+	// page names Google's Gemini Omni Flash, and Google states MP4 for Gemini Omni's inline delivery,
+	// a ceiling like Veo's: Poyo.ai does not say its route returns Google's file.
 	{
 		models: ["omni-flash"],
 		container: "webm",
@@ -123,7 +187,12 @@ export const exampleContainerReviews: readonly ExampleContainerReview[] = [
 			url: "https://docs.poyo.ai/api-manual/video-series/omni-flash.md",
 			sha256: "7c91129a9f2fe43953cc2738d27ee2eb296e5aa2aebd556398a2d0f88c67dc7e",
 		},
-		stated: null,
+		stated: {
+			container: "mp4",
+			maker: "Google",
+			named: poyoOmniFlash,
+			sources: [vertexGeminiOmni],
+		},
 		checks: [],
 		reviewed: "2026-12-10",
 	},
@@ -178,10 +247,14 @@ export const exampleContainerReview = (
 
 /** Review's sentence on a lifted model's output container, beside the one-video sentence. */
 export function exampleContainerStatement(review: ExampleContainerReview, model: string) {
-	const check = review.checks.find((entry) => entry.model === model);
+	const record = checkRecord(review, model);
 	return [
 		"Poyo.ai does not state this model's file format, and its example output is a WebM file.",
-		...(check ? [`Siluet's check of this model on ${checkDate(check)} returned an MP4.`] : []),
+		...(record
+			? [
+					`Siluet's check of this model on ${record.date}, ${checkedRequest(record)}, returned an MP4.`,
+				]
+			: []),
 		...(review.stated
 			? [
 					`${review.stated.maker} documents MP4 for this model family, but Poyo.ai does not confirm that its route returns ${review.stated.maker}'s file.`,
@@ -191,5 +264,25 @@ export function exampleContainerStatement(review: ExampleContainerReview, model:
 	].join(" ");
 }
 
-const checkDate = (check: ContainerCheck) =>
-	containerCheckRecords.find((record) => record.model === check.model)?.date ?? "";
+/**
+ * Review's scope for a model checked here, in place of "This model was not tested individually."
+ * on its same-path sentence: the family's verified representative stays the one named, and the
+ * check counts for its file format on the one request it ran. Undefined for an unchecked model.
+ */
+export function exampleContainerCheckScope(review: ExampleContainerReview, model: string) {
+	const record = checkRecord(review, model);
+	return record
+		? `This model's options were not tested individually. Siluet checked only its file format, on ${checkedRequest(record)}.`
+		: undefined;
+}
+
+const checkRecord = (review: ExampleContainerReview, model: string) =>
+	review.checks.some((entry) => entry.model === model)
+		? containerCheckRecords.find((record) => record.model === model)
+		: undefined;
+
+/** The one request a check ran, as its recorded body sent it. */
+function checkedRequest({ request: { body } }: CheckRecord) {
+	const { duration, resolution, aspect_ratio, sound } = body.input;
+	return `one ${duration}-second ${resolution} ${aspect_ratio} request ${sound ? "with" : "without"} sound`;
+}

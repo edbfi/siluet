@@ -546,6 +546,8 @@ describe("an example output Gallery cannot save holds the row", () => {
 			]).toEqual([entry.key.model, true]);
 			expect(row(entry.key.model).examples?.["text-to-video"]).toBe(lifted ? "webm" : "mp4");
 			expect(entry.outputNote === undefined).toBe(!lifted);
+			// Only Lite's own container check scopes its same-path sentence.
+			expect(entry.samePathNote === undefined).toBe(entry.key.model !== "veo3.1-lite-official");
 		}
 	});
 	test("an example file is not a container statement: the four WebM rows queue on their reviews (owner decisions, 2026-12-10)", () => {
@@ -584,7 +586,12 @@ describe("an example output Gallery cannot save holds the row", () => {
 		const restored = queueProjection(mp4).rows.filter(
 			(entry) => entry.key.operation === "text-to-video",
 		);
-		const bare = ({ contract: _, outputNote: __, ...rest }: (typeof queued)[number]) => rest;
+		const bare = ({
+			contract: _,
+			outputNote: __,
+			samePathNote: ___,
+			...rest
+		}: (typeof queued)[number]) => rest;
 		expect(restored.map(bare)).toEqual(queued.map(bare));
 		expect(
 			restored.filter((entry) => webm.includes(entry.key.model)).map(({ key }) => key.model),
