@@ -850,6 +850,18 @@ async function act(queue: boolean, replay?: string) {
 					return;
 				}
 			}
+			// Shutting down claims nothing, so an earlier interrupted request's Retry stays.
+			if (queue && response.status === 503) {
+				const answer = await response
+					.clone()
+					.json()
+					.catch(() => null);
+				const hold = answer?.error === "closing" && frameHold(503, answer, queue, body === attempt);
+				if (hold) {
+					notice = hold;
+					return;
+				}
+			}
 			if (queue && response.status >= 500) throw new Error("Queue interrupted.");
 			// Only the Queue service's own refusal proves that a token was never claimed.
 			// A session, origin or size refusal comes before the token is looked up.

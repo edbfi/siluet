@@ -556,9 +556,10 @@ describe("store errors", () => {
 	const userObjects = async () => {
 		const client = await connect(join(folder(), "0.db"));
 		try {
-			return await client
-				.prepare("SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'")
-				.all();
+			const statement = await client.prepare(
+				"SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'",
+			);
+			return await statement.all();
 		} finally {
 			await client.close();
 		}
