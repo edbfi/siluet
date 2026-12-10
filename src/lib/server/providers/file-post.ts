@@ -3,14 +3,20 @@ import { parseReferenceUrl } from "../../shared/image-studio/references";
 import type { CheckFetch } from "./connection-check";
 
 const failed = () => new Error("Provider transfer unavailable.");
+/** Why a pin failed: the lookup itself, or a destination Siluet refuses to reach. */
+export class PinError extends Error {
+	constructor(readonly stage: "dns" | "destination") {
+		super("Provider transfer unavailable.");
+	}
+}
 const limit = 64 * 1024;
-type Resolve = (host: string) => Promise<string | undefined>;
-type Send = (url: URL, init: BunFetchRequestInit) => Promise<Response>;
-const lookup: Resolve = async (host) => (await Bun.dns.lookup(host))[0]?.address;
-const transport: Send = (url, init) => fetch(url, init);
+export type Resolve = (host: string) => Promise<string | undefined>;
+export type Send = (url: URL, init: BunFetchRequestInit) => Promise<Response>;
+export const lookup: Resolve = async (host) => (await Bun.dns.lookup(host))[0]?.address;
+export const transport: Send = (url, init) => fetch(url, init);
 
 type DestinationStop = { reason: "destination" };
-type Pin = { expired: () => boolean; sent: boolean; permitted?: () => boolean };
+export type Pin = { expired: () => boolean; sent: boolean; permitted?: () => boolean };
 const pins = new WeakMap<CheckFetch, Pin>();
 
 // Keep a positive pre-transport refusal distinguishable from a lost response.
@@ -48,6 +54,40 @@ export function filePost(
 	};
 }
 
+/**
+ * Resolve the endpoint's host once, within `timeout`, to a public address. The returned target
+ * carries the address; the TLS server name stays the host.
+ */
+export async function resolvePin(endpoint: string, timeout: number, resolve = lookup) {
+	const target = new URL(endpoint);
+	if (target.protocol !== "https:" || target.port || !parseReferenceUrl(endpoint))
+		throw new PinError("destination");
+	const hostname = target.hostname;
+	const deadline = Promise.withResolvers<never>();
+	const timer = setTimeout(() => deadline.reject(new PinError("dns")), timeout);
+	try {
+		const address = await Promise.race([
+			resolve(hostname).catch(() => {
+				throw new PinError("dns");
+			}),
+			deadline.promise,
+		]);
+		if (!address) throw new PinError("dns");
+		const family = isIP(address);
+		const literal = family === 6 ? `[${address}]` : address;
+		if (!family || !parseReferenceUrl(`https://${literal}/`)) throw new PinError("destination");
+		target.hostname = literal;
+	} finally {
+		clearTimeout(timer);
+	}
+	return { target, hostname };
+}
+
+/** Register a pinned transport so `guardFilePost` can tell a refused handoff from a sent one. */
+export function registerPin(read: CheckFetch, pin: Pin) {
+	pins.set(read, pin);
+}
+
 // https://bun.com/docs/runtime/networking/fetch#connecting-to-a-specific-address
 export async function pinFilePost(
 	endpoint: string,
@@ -56,21 +96,8 @@ export async function pinFilePost(
 	send = transport,
 	monotonic = () => performance.now(),
 ): Promise<CheckFetch> {
-	const target = new URL(endpoint);
-	if (target.protocol !== "https:" || target.port || !parseReferenceUrl(endpoint)) throw failed();
-	const hostname = target.hostname;
-	const deadline = Promise.withResolvers<never>();
 	const until = monotonic() + timeout;
-	const timer = setTimeout(() => deadline.reject(failed()), timeout);
-	try {
-		const address = await Promise.race([resolve(hostname), deadline.promise]);
-		const family = address && isIP(address);
-		const literal = family === 6 ? `[${address}]` : address;
-		if (!literal || !family || !parseReferenceUrl(`https://${literal}/`)) throw failed();
-		target.hostname = literal;
-	} finally {
-		clearTimeout(timer);
-	}
+	const { target, hostname } = await resolvePin(endpoint, timeout, resolve);
 	const pin: Pin = { expired: () => monotonic() >= until, sent: false };
 	let used = false;
 	const pinned: CheckFetch = async (url, init) => {
@@ -153,6 +180,6 @@ export async function pinFilePost(
 			controller.abort();
 		}
 	};
-	pins.set(pinned, pin);
+	registerPin(pinned, pin);
 	return pinned;
 }

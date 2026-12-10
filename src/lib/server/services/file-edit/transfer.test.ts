@@ -41,8 +41,9 @@ test("a slow upload reads its own bytes, and a later file never reaches a body s
 		if (first.value) received.push(first.value);
 		return accepted(200_000);
 	};
-	expect(await uploadFile("poyo", "key", file(200_000), buffer, early)).toEqual({
+	expect(await uploadFile("poyo", "key", file(200_000), buffer, early)).toMatchObject({
 		kind: "unknown",
+		row: 4,
 	});
 	// The dispatcher now reuses the buffer for a smaller second file.
 	buffer.subarray(0, 3).set([7, 7, 7]);
@@ -72,7 +73,11 @@ test("a transport that fails before reading leaves no chunk to read later", asyn
 		stream = init?.body as ReadableStream<Uint8Array>;
 		throw new Error("reset");
 	};
-	expect(await uploadFile("toapis", "key", file(3), buffer, failing)).toEqual({ kind: "unknown" });
+	expect(await uploadFile("toapis", "key", file(3), buffer, failing)).toMatchObject({
+		kind: "unknown",
+		row: 4,
+		retry: true,
+	});
 	const reader = stream?.getReader();
 	const chunks: number[] = [];
 	try {
@@ -117,14 +122,18 @@ test("a success that arrived before the whole body is no receipt, even if the bo
 		const answer = accepted(3);
 		// The rest of the body is drained only while the response body is parsed.
 		return Object.assign(answer, {
-			json: async () => {
+			bytes: async () => {
 				while (!(await reader.read()).done);
-				return Response.prototype.json.call(answer);
+				return Response.prototype.bytes.call(answer);
 			},
 		});
 	};
+	// Row 4: uncertain and retried, never a receipt.
 	expect(await uploadFile("poyo", "key", file(3), new Uint8Array([1, 2, 3]), late)).toEqual({
 		kind: "unknown",
+		row: 4,
+		retry: true,
+		reason: "reset",
 	});
 });
 

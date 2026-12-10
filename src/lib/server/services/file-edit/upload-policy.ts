@@ -1,7 +1,8 @@
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
-import type { UploadReason } from "../../providers/file-upload";
+import type { UploadOutcome, UploadReason } from "../../providers/file-upload";
 import { retryAfterMs } from "../../providers/retry-after";
 import { uploadLimit } from "../../providers/toapis/rate-limits";
+import type { UploadFailure } from "../../providers/upload-post";
 
 /** SPEC-upload-activity §5: the first attempt and 5 retries. */
 export const sentAttemptLimit = 6;
@@ -82,4 +83,38 @@ export function uploadHold(provider: SeedreamProvider, evidence: HoldEvidence, n
 		retryAfterMs: retryAfter,
 		throttled: retryAfter !== null && retryAfter > throttleStopMs,
 	};
+}
+
+/**
+ * An attempt that ended without a complete response, by its row: DNS (2) and a proven-unsent
+ * connect failure (3) are not sent; any other connect failure (3), a bound or a reset before the
+ * whole body was produced (4), and a lost acknowledgement (5) are uncertain and retried; a policy
+ * violation (1) and shutdown (12) stop.
+ */
+export function transportOutcome(
+	failure: UploadFailure,
+	unsent: boolean,
+	produced: boolean,
+): Extract<UploadOutcome, { kind: "unknown" }> {
+	switch (failure) {
+		case "dns":
+			return { kind: "unknown", row: 2, retry: true, reason: "dns", sent: false };
+		case "connect":
+			return unsent
+				? { kind: "unknown", row: 3, retry: true, reason: "connect", sent: false }
+				: { kind: "unknown", row: 3, retry: true, reason: "connect" };
+		case "stall":
+		case "receipt":
+		case "ceiling":
+			return { kind: "unknown", row: 4, retry: true, reason: failure };
+		case "reset":
+			return produced
+				? { kind: "unknown", row: 5, retry: true, reason: "acknowledgement" }
+				: { kind: "unknown", row: 4, retry: true, reason: "reset" };
+		case "shutdown":
+			return { kind: "unknown", row: 12, retry: false, reason: "shutdown" };
+		case "destination":
+		case "policy":
+			return { kind: "unknown", row: 1, retry: false, reason: "policy" };
+	}
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { retryAfterMs } from "../../providers/retry-after";
-import { backoffMs, uploadBounds, uploadHold } from "./upload-policy";
+import { backoffMs, transportOutcome, uploadBounds, uploadHold } from "./upload-policy";
 
 const now = Date.UTC(2026, 11, 10, 12, 0, 0);
 const minute = 60_000;
@@ -165,4 +165,40 @@ describe("holds", () => {
 			).until,
 		).toBeNull();
 	});
+});
+
+test("transport failures route to rows 1–5 and 12", () => {
+	expect(transportOutcome("dns", true, false)).toEqual({
+		kind: "unknown",
+		row: 2,
+		retry: true,
+		reason: "dns",
+		sent: false,
+	});
+	expect(transportOutcome("connect", true, false)).toMatchObject({
+		row: 3,
+		retry: true,
+		sent: false,
+	});
+	expect(transportOutcome("connect", false, false)).toEqual({
+		kind: "unknown",
+		row: 3,
+		retry: true,
+		reason: "connect",
+	});
+	for (const failure of ["stall", "receipt", "ceiling"] as const)
+		expect(transportOutcome(failure, false, failure === "receipt")).toEqual({
+			kind: "unknown",
+			row: 4,
+			retry: true,
+			reason: failure,
+		});
+	expect(transportOutcome("reset", false, false)).toMatchObject({ row: 4, reason: "reset" });
+	expect(transportOutcome("reset", false, true)).toMatchObject({
+		row: 5,
+		retry: true,
+		reason: "acknowledgement",
+	});
+	expect(transportOutcome("policy", false, true)).toMatchObject({ row: 1, retry: false });
+	expect(transportOutcome("shutdown", false, true)).toMatchObject({ row: 12, retry: false });
 });

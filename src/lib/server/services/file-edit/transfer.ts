@@ -7,7 +7,7 @@ import type { SeedreamProvider } from "../../../shared/image-studio/seedream-opt
 import type { PoyoVideoBody } from "../../../shared/video-studio/poyo-video";
 import type { CheckFetch } from "../../providers/connection-check";
 import { filePost } from "../../providers/file-post";
-import { type UploadOutcome, uncertainUpload } from "../../providers/file-upload";
+import type { UploadOutcome } from "../../providers/file-upload";
 import type { ReviewedImageRequest } from "../../providers/image-job";
 import { createPoyoImage } from "../../providers/poyo/image";
 import { interpretPoyoUpload } from "../../providers/poyo/upload";
@@ -19,6 +19,8 @@ import {
 	type ToapisVideoBody,
 	type toapisVideoSubmitUrl,
 } from "../../providers/toapis/video";
+import { UploadTransportError } from "../../providers/upload-post";
+import { transportOutcome } from "./upload-policy";
 
 // Bytes copied out of the shared dispatch buffer per pull.
 const chunkBytes = 65_536;
@@ -102,16 +104,26 @@ export async function uploadFile(
 		// Whether the body was complete when the response arrived, not after its JSON was read.
 		const complete = produced;
 		const interpret = provider === "poyo" ? interpretPoyoUpload : interpretToapisUpload;
-		const outcome = interpret(response.status, await response.json(), file);
-		// A success before the whole body was produced cannot describe the reviewed file.
+		const outcome = interpret(response.status, parseJson(await response.bytes()), file);
+		// A success before the whole body was produced cannot describe the reviewed file: row 4.
 		return complete || outcome.kind === "rejected" || outcome.kind === "unknown"
 			? outcome
-			: uncertainUpload;
-	} catch {
-		return uncertainUpload;
+			: transportOutcome("reset", false, false);
+	} catch (error) {
+		return error instanceof UploadTransportError
+			? transportOutcome(error.failure, error.unsent, produced)
+			: transportOutcome("reset", false, produced);
 	} finally {
 		// From here on, no chunk of this buffer reaches the body.
 		stopped = true;
+	}
+}
+
+function parseJson(bytes: Uint8Array): unknown {
+	try {
+		return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+	} catch {
+		return undefined;
 	}
 }
 
