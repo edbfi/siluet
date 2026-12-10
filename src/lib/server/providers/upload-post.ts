@@ -191,6 +191,8 @@ export async function pinUploadPost(
 		signal?.addEventListener("abort", shutdown, { once: true });
 		// Observe every pull Bun makes of the caller's body without reading ahead of it.
 		const source = init.body instanceof ReadableStream ? init.body.getReader() : null;
+		// A cancel resolves a pending read as done: that end is not the body produced.
+		let cancelled = false;
 		const body = source
 			? new ReadableStream<Uint8Array>(
 					{
@@ -205,6 +207,7 @@ export async function pinUploadPost(
 							if (produced === undefined)
 								arm("stall", time + bounds.stallMs, "stall", bounds.stallMs);
 							const chunk = await source.read();
+							if (cancelled) return;
 							if (chunk.done) {
 								produced = monotonic();
 								facts.produced = true;
@@ -215,6 +218,7 @@ export async function pinUploadPost(
 							} else controller.enqueue(chunk.value);
 						},
 						cancel(reason) {
+							cancelled = true;
 							return source.cancel(reason);
 						},
 					},

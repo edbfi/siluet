@@ -150,6 +150,37 @@ describe("metadata and failures", () => {
 		});
 	});
 
+	test("a body cancelled while its async source is mid-read is never marked produced", async () => {
+		const facts = createUploadFacts();
+		const slow = new ReadableStream<Uint8Array>(
+			{
+				async pull(controller) {
+					await new Promise((wake) => setTimeout(wake, 50));
+					controller.enqueue(new Uint8Array(1000));
+				},
+			},
+			{ highWaterMark: 0 },
+		);
+		// The client stops the body while the source's read is still pending, then answers.
+		const send: Send = async (_target, init) => {
+			const reader = (init.body as ReadableStream<Uint8Array>).getReader();
+			const pending = reader.read();
+			await new Promise((wake) => setTimeout(wake, 10));
+			await reader.cancel();
+			await pending;
+			await new Promise((wake) => setTimeout(wake, 0));
+			return new Response("{}", { status: 200 });
+		};
+		const read = await pinUploadPost(
+			endpoint,
+			{ connectMs: 5000, stallMs: 5000, receiptMs: 30, ceilingMs: 10_000, idleMs: 70_000 },
+			{ resolve, facts, send },
+		);
+		const response = await read(endpoint, { method: "POST", body: slow });
+		expect(response.status).toBe(200);
+		expect(facts).toMatchObject({ pulled: true, produced: false, sendMs: null, failure: null });
+	});
+
 	test("a reset before the whole body was produced is not a lost acknowledgement", async () => {
 		const { error, facts } = await attempt({}, async (_target, init) => {
 			await pull(init, 1);
