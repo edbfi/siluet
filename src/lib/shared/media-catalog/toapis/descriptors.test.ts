@@ -164,7 +164,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 			"text-to-image": {
 				state: "pending" as const,
 				reason:
-					"request: no descriptor types the page's fields, and the owner has not admitted the ID",
+					"request: no descriptor types the page's fields",
 			},
 		},
 	},
@@ -177,7 +177,7 @@ const expected: Record<string, Omit<ToapisPage, "accessed">> = {
 			"text-to-image": {
 				state: "pending" as const,
 				reason:
-					"request: no descriptor types the page's fields, and the owner has not admitted the ID; the page's `POST https://toapis.com/v1/images/generations` (line 5) predates the docs index's `api.toapis.com`, which Siluet records as a ledger gap",
+					"request: no descriptor types the page's fields; the page's `POST https://toapis.com/v1/images/generations` (line 5) predates the docs index's `api.toapis.com`, which Siluet records as a ledger gap",
 			},
 		},
 	},

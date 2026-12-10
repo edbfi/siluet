@@ -25,7 +25,7 @@ export const geminiNanoBanana3Page: ToapisPage = {
 		"text-to-image": {
 			state: "pending",
 			reason:
-				"request: no descriptor types the page's fields, and the owner has not admitted the ID",
+				"request: no descriptor types the page's fields",
 		},
 	},
 };

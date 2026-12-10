@@ -3907,7 +3907,7 @@ describe("G11a admission review", () => {
 			);
 		for (const model of ["happywan", "happywan-prime"])
 			expect(keyItem(model, "text-to-video")?.reason).toBe(
-				"G11a; first missing fact: request: no descriptor types the page's fields, and the owner has not admitted the ID",
+				"G11a; first missing fact: request: no descriptor types the page's fields",
 			);
 		expect(keyItem("seedance-2-fast-ext", "text-to-video")?.reason).toBe(
 			"G11a; first missing fact: availability: a 308 to seedance-2-ext, and absent from the public catalog and llms.txt",
