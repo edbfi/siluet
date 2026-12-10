@@ -247,6 +247,42 @@ describe("deletion", () => {
 		expect(await listing()).toContain("2.db");
 	});
 
+	test("a shutdown whose close fails hands its handle to the next runtime's store, which closes it before confirming deletion", async () => {
+		let failClose = true;
+		const first = store({
+			wrap: (connection: PromptConnection) => ({
+				...connection,
+				close: () => (failClose ? Promise.reject(new Error("busy")) : connection.close()),
+			}),
+		});
+		await first.save("c", await setting(), snapshot("reload-marker"));
+		await first.close();
+		expect(lines).toEqual([promptLines.notClosed]);
+		// A dev reload: the next runtime's store, created after the failed shutdown.
+		const next = store();
+		const privacy = promptPrivacy(installation, next);
+		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toMatchObject(
+			{ status: 503, reason: "off", prompts: { enabled: false, revision: 1 } },
+		);
+		expect(await next.status()).toMatchObject({ enabled: false, state: "deleting" });
+		failClose = false;
+		expect(await privacy.set({ enabled: false, expectedRevision: 1, confirm: true })).toMatchObject(
+			{ status: 200 },
+		);
+		expect(await listing()).toEqual([]);
+		// Closed once, the handle is no longer handed on.
+		await next.close();
+		failClose = true;
+		const after = store();
+		expect(
+			await promptPrivacy(installation, after).set({
+				enabled: false,
+				expectedRevision: 1,
+				confirm: true,
+			}),
+		).toMatchObject({ status: 200 });
+	});
+
 	test("a close that fails after a refused open keeps its handle: turning off answers 503 until a retry closes it", async () => {
 		const first = store();
 		await first.save("c", await setting(), snapshot("refused-open-marker"));
@@ -481,6 +517,53 @@ describe("store errors", () => {
 		await privacy.set({ enabled: true, expectedRevision: 1, confirm: false });
 		await reopened.save("y", await setting(), snapshot("fresh"));
 		expect(await reopened.status()).toMatchObject({ state: "available", count: 1 });
+	});
+
+	test("a first creation that failed after the header write is never created, not damage: the next write creates the schema", async () => {
+		await mkdir(folder(), { mode: 0o700 });
+		// A database file with a header and no user object, as a creation interrupted before its
+		// schema transaction committed leaves it.
+		const client = await connect(join(folder(), "0.db"));
+		await client.exec("CREATE TABLE interrupted (x); DROP TABLE interrupted;");
+		await client.close();
+		await rm(join(folder(), "0.db-wal"), { force: true });
+		expect((await fs.stat(join(folder(), "0.db"))).size).toBeGreaterThan(0);
+		const prompts = store();
+		expect(await prompts.status()).toMatchObject({ state: "available", count: 0 });
+		await prompts.save("c", await setting(), snapshot("after-interrupted-create"));
+		expect(lines).toEqual([]);
+		expect(await prompts.status()).toMatchObject({ state: "available", count: 1 });
+	});
+
+	test("a query that finds damage latches the store unavailable and drops its connection", async () => {
+		let closes = 0;
+		let damage = false;
+		const prompts = store({
+			wrap: (connection: PromptConnection) => ({
+				...connection,
+				count: () =>
+					damage ? Promise.reject(new Error("Corrupt database: page 3")) : connection.count(),
+				close: () => {
+					closes++;
+					return connection.close();
+				},
+			}),
+		});
+		await prompts.save("c", await setting(), snapshot("latched"));
+		damage = true;
+		expect(await prompts.status()).toMatchObject({ state: "unavailable", count: null });
+		expect(closes).toBe(1);
+		// Latched: a later save writes nothing and opens no new connection.
+		damage = false;
+		await prompts.save("d", await setting(), snapshot("after-damage"));
+		expect(lines).toEqual([promptLines.notSaved]);
+		expect(await prompts.status()).toMatchObject({ state: "unavailable", count: null });
+		expect(closes).toBe(1);
+		const privacy = promptPrivacy(installation, prompts);
+		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toMatchObject(
+			{ status: 200 },
+		);
+		expect(await listing()).toEqual([]);
 	});
 
 	test("a permission error on open fails only that write, and the next one opens the store", async () => {

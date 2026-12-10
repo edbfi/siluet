@@ -31,6 +31,16 @@ export type PromptStoreOptions = PromptFileOptions & {
 	log?: (line: (typeof promptLines)[keyof typeof promptLines]) => void;
 };
 
+// A dev reload re-evaluates this module and creates a new store in the same process. A connection
+// whose close failed at shutdown is kept here, keyed by folder, so the next store adopts it and
+// must close it before any deletion is done.
+const unclosedKey = Symbol.for("siluet.prompt-store.unclosed");
+const host = process as typeof process & { [unclosedKey]?: Map<string, PromptConnection> };
+const unclosedHandles = () => {
+	host[unclosedKey] ??= new Map();
+	return host[unclosedKey];
+};
+
 /**
  * The prompt store and its one serialized queue (SPEC-stored-prompts "One queue"): every write,
  * read, count, turn-on, turn-off and close runs in a single slot, so no prompt is written between
@@ -42,8 +52,12 @@ export function createPromptStore(
 ) {
 	const folder = promptFolder(installation.directory);
 	let open: { revision: number; connection: PromptConnection } | null = null;
-	/** A connection whose close failed: it is used again only to retry the close. */
-	let unclosed: PromptConnection | null = null;
+	/**
+	 * A connection whose close failed, here or in an earlier runtime's store: it is used again only
+	 * to retry the close.
+	 */
+	let unclosed: PromptConnection | null = unclosedHandles().get(folder) ?? null;
+	unclosedHandles().delete(folder);
 	let damaged: number | null = null;
 	let deleting = false;
 	let remains = false;
@@ -132,6 +146,19 @@ export function createPromptStore(
 		}
 	}
 
+	/** A query that finds damage latches it and drops the connection, as a refused open does. */
+	async function query<T>(revision: number, run: () => Promise<T>) {
+		try {
+			return await run();
+		} catch (error) {
+			if (isDamage(error)) {
+				damaged = revision;
+				await closeConnection();
+			}
+			throw error;
+		}
+	}
+
 	async function status(): Promise<PromptStatus> {
 		const setting = await read();
 		if (!setting.enabled)
@@ -140,7 +167,8 @@ export function createPromptStore(
 				: { ...setting, count: 0, state: "available", remains };
 		try {
 			const opened = await connection(setting.revision, false);
-			return { ...setting, count: opened ? await opened.count() : 0, state: "available", remains };
+			const count = opened ? await query(setting.revision, () => opened.count()) : 0;
+			return { ...setting, count, state: "available", remains };
 		} catch (error) {
 			return {
 				...setting,
@@ -164,13 +192,15 @@ export function createPromptStore(
 				const setting = await read();
 				if (!setting.enabled || setting.revision !== claimed.revision) return;
 				const opened = await connection(setting.revision, true);
-				await opened?.insert({
+				if (!opened) return;
+				const row = {
 					claimId,
 					savedAt: now(),
 					studio: snapshot.studio,
 					prompt: snapshot.prompt,
 					draft: JSON.stringify(snapshot.draft),
-				});
+				};
+				await query(setting.revision, () => opened.insert(row));
 			}).catch(() => {
 				log(promptLines.notSaved);
 			});
@@ -181,7 +211,8 @@ export function createPromptStore(
 			slot(async () => {
 				const setting = await read();
 				if (!setting.enabled) return null;
-				return (await connection(setting.revision, false))?.get(claimId) ?? null;
+				const opened = await connection(setting.revision, false);
+				return opened ? await query(setting.revision, () => opened.get(claimId)) : null;
 			}),
 		/** Finish a turn-off a crash interrupted, or sweep earlier periods' files, before serving. */
 		startup: () =>
@@ -203,11 +234,14 @@ export function createPromptStore(
 				status: typeof status;
 			}) => Promise<T>,
 		) => slot(() => work({ read, commit, deletion, sweep, status })),
-		/** Drain the queue and close the connection; later saves write nothing. */
+		/**
+		 * Drain the queue and close the connection; later saves write nothing. A connection that
+		 * fails to close passes to the next store for this folder.
+		 */
 		close: () =>
 			slot(async () => {
 				closed = true;
-				await closeConnection();
+				if (!(await closeConnection()) && unclosed) unclosedHandles().set(folder, unclosed);
 			}),
 	};
 }

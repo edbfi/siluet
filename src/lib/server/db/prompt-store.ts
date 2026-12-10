@@ -202,7 +202,9 @@ export async function openPromptFile(
 	const db = drizzle({ client });
 	const connection = wrap(promptConnection(db, () => client.close()));
 	try {
-		if (!present) await createSchema(db);
+		// A file whose schema holds no user object was never created: a first creation that failed
+		// after the header write left it, and it holds no prompt. It is created now, never damage.
+		if (!present || (await objectsOf(db)).length === 0) await createSchema(db);
 		await checkFiles(folder, revision);
 		await verify(db);
 		return connection;
