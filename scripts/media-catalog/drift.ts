@@ -469,9 +469,9 @@ export function committedBaseline(): Baseline {
 								.join(", ")}`,
 						]
 					: []),
-				// A docs page's side of a combination Poyo.ai's sources dispute (question 8).
 				// What a page is watched for when no rule or note quotes it.
 				...("watched" in page && page.watched ? [`watched: ${page.watched}`] : []),
+				// A docs page's side of a combination Poyo.ai's sources dispute (question 8).
 				...("disputed" in page && page.disputed
 					? [
 							`disputed: ${Object.entries(page.disputed)
