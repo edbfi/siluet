@@ -99,19 +99,22 @@ test("Poyo.ai's picker rows keep today's values and property order, with their p
 	// lifted WebM example holds queue four text keys whose other modes read the frame hold
 	// (`e425ee8a…` and order `922de109…` before; without the provider, `09617dfa…` and `fdec284a…`).
 	// Google's Gemini Omni statement covers text to video alone, so Omni Flash's other modes read its
-	// WebM hold again (`9bc86a73…` and order `a9f0c8b0…` before; without the provider, `c7870287…` and `d581fb13…`).
+	// WebM hold again (`9bc86a73…` and order `a9f0c8b0…` before; without the provider, `c7870287…` and
+	// `d581fb13…`), and so do Veo 3.1 Lite Official's, since Google's page contradicts itself on its
+	// image inputs (`1aee5ba4…` and order `38227ed8…` before; without the provider, `6484287e…` and
+	// `ab21bcc4…`).
 	expect(canonical({ rows: poyoPickerRows })).toBe(
-		"1aee5ba4ee5f71abf98d611d3872a7806462d00aaf04615e43215be50a39722b",
+		"ac07fc6bbabc760f528a8521f1c9246c314e55687cfd425243d2652235c90fd6",
 	);
 	expect(order(poyoPickerRows)).toBe(
-		"38227ed83bea9b871bffead704ad066edb4a1b8fb3492803732efe5cbc2b91c1",
+		"1f2392f742d0ca97ad864ac832bbfe113fb28f4122b84f3d7e35f860edf1672b",
 	);
 });
 
 test("without their provider, Poyo.ai's picker rows match the current compact projection", () => {
 	const rows = poyoPickerRows.map(({ provider: _provider, ...row }) => row);
 	expect(canonical({ rows })).toBe(
-		"6484287ed20fe6e55a28f6cbf0d2bb8fae1554c6d97dd5b142180c2010e0e451",
+		"b6a815b7aee4dba41ca8731bbb02fef954d707b5c96b98b3bf443d46f67de7fd",
 	);
-	expect(order(rows)).toBe("ab21bcc481e345c5b2ff6c9fa4bdbafdd0060fb6ffd412decc2b47ab6ba04033");
+	expect(order(rows)).toBe("c94196b9182e16eca324601009ae211e295a6f6f1df6ed5879485607c5e4b862");
 });
