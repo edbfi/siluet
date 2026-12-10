@@ -1295,6 +1295,11 @@ describe("Poyo.ai model pages (G7)", () => {
 			"https://poyo.ai/models/wan-3-0/",
 			"https://poyo.ai/models/wan-3-0/other",
 			"https://poyo.ai/models/wan-3-0?x=1",
+			// A bare delimiter leaves `search` and `hash` empty but stays in the URL.
+			"https://poyo.ai/models/nano-banana-3?",
+			"https://poyo.ai/models/nano-banana-3#",
+			"https://poyo.ai/models/nano-banana-3?#",
+			"https://poyo.ai/models/wan-3-0/llms.txt?",
 			"https://poyo.ai/pricing",
 			"https://poyo.ai/models/wan-3-0/llms.txt?x=1",
 			"https://poyo.ai/models/../llms.txt",
@@ -1624,6 +1629,9 @@ describe("frame source pages", () => {
 			"https://docs.byteplus.com/en/docs/modelark/model-pricing#seedance-1-0-pro-price-examples",
 			"https://www.kling.ai/document-api/api/video/2-6/text-to-video.md",
 			"https://docs.dev.runwayml.com/api.md?x=1",
+			"https://docs.dev.runwayml.com/api.md?",
+			"https://docs.dev.runwayml.com/api.md#",
+			"https://docs.dev.runwayml.com/api.md?#",
 		])
 			expect(() => mirrorPath(url)).toThrow("Refusing unsafe page URL");
 	});

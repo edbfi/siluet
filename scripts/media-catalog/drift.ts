@@ -625,7 +625,9 @@ export function mirrorPath(url: string) {
 		parsed.search ||
 		parsed.hash ||
 		!safePath(parsed.pathname) ||
-		parsed.href !== url
+		// A bare `?` or `#` leaves `search` and `hash` empty but stays in `href`, so compare the
+		// URL with its origin and path alone.
+		url !== `${parsed.origin}${parsed.pathname}`
 	)
 		throw new Error(`Refusing unsafe page URL ${url}.`);
 	// A rendered model page sits beside its slug's folder, which holds the slug's llms.txt.
