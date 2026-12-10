@@ -1,3 +1,7 @@
+import type { PromptStorage } from "../../db/prompt-storage";
+import type { PromptSnapshot } from "./snapshot";
+import { type PromptStore, promptLines } from "./store";
+
 /**
  * Admission at the five claim seams (SPEC-stored-prompts "Shutdown"). A seam enters before its
  * claim transaction and leaves once it has queued its save or skipped it. `close` stops new
@@ -34,3 +38,32 @@ export function createClaimAdmission() {
 }
 export type ClaimAdmission = ReturnType<typeof createClaimAdmission>;
 export type ClaimTicket = NonNullable<ReturnType<ClaimAdmission["enter"]>>;
+
+/** What a claim seam needs of the prompt store (SPEC-stored-prompts "What is stored and when"). */
+export type PromptClaims = {
+	/** A ticket for one claim, or null once shutdown has begun: the seam answers `closing`. */
+	enter(): ClaimTicket | null;
+	/**
+	 * Queue the save of a claim this seam's transaction inserted, with the setting that
+	 * transaction read. Dispatch never waits for it, and nothing it does reaches Queue.
+	 */
+	save(claimId: string, storage: PromptStorage, snapshot: () => PromptSnapshot): void;
+};
+
+export function promptClaims(
+	admission: ClaimAdmission,
+	store: Pick<PromptStore, "save">,
+	log: (line: typeof promptLines.notSaved) => void = (line) => console.error(line),
+): PromptClaims {
+	return {
+		enter: () => admission.enter(),
+		save(claimId, storage, snapshot) {
+			if (!storage.enabled) return;
+			try {
+				void store.save(claimId, storage, snapshot());
+			} catch {
+				log(promptLines.notSaved);
+			}
+		},
+	};
+}

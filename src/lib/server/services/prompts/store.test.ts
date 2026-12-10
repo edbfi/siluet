@@ -259,12 +259,9 @@ describe("deletion", () => {
 		const prompts = store();
 		await prompts.save("c", await setting(), snapshot("foreign"));
 		await writeFile(join(folder(), "foreign.db"), "x");
-		const real = fs.lstat;
-		using _ = spyOn(fs, "lstat").mockImplementation((async (path: string, ...rest: unknown[]) => {
-			const info = await (real as (p: string, ...r: unknown[]) => Promise<fs.FileHandle>)(
-				path,
-				...rest,
-			);
+		const real = fs.lstat as (path: string) => Promise<import("node:fs").Stats>;
+		using _ = spyOn(fs, "lstat").mockImplementation((async (path: string) => {
+			const info = await real(path);
 			if (String(path).endsWith("foreign.db")) Object.assign(info, { uid: 4242 });
 			return info;
 		}) as unknown as typeof fs.lstat);
@@ -465,7 +462,7 @@ describe("server rules", () => {
 	test("a failed deletion on the offer answers both committed settings, and a retry with them completes", async () => {
 		let fail = true;
 		const prompts = store({
-			unlink: (path) => (fail ? Promise.reject(new Error("EIO")) : fs.unlink(path)),
+			unlink: (path: string) => (fail ? Promise.reject(new Error("EIO")) : fs.unlink(path)),
 		});
 		await prompts.save("c", await setting(), snapshot("offer-fail"));
 		const privacy = promptPrivacy(installation, prompts);

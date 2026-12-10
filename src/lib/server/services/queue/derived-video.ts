@@ -50,6 +50,7 @@ import {
 import type { Installation, InstallationTransaction } from "../../db/installation";
 import { inventoryAccess } from "../../db/inventory-store";
 import { videoClaimWindowMs } from "../../db/poll-windows";
+import { readPromptStorageIn } from "../../db/prompt-storage";
 import { nextProviderStart } from "../../db/provider-gate";
 import { queueSchemas } from "../../providers/poyo/queue-schemas";
 import { seedanceFrameIssuanceDigests } from "../../providers/poyo/seedance-frame-calibrations";
@@ -64,6 +65,8 @@ import { countNoteProblem } from "../../providers/toapis/count-notes";
 import { defaultModelListOrigin } from "../../providers/toapis/model-list";
 import { toapisVideoQueueRowFor } from "../../providers/toapis/video-rows";
 import { loadStudioPricingFeeds } from "../pricing/studio-feeds";
+import type { PromptClaims } from "../prompts/claims";
+import { fieldSnapshot } from "../prompts/snapshot";
 import type { Inventory } from "../providers/inventory";
 import {
 	type createVideoAccess,
@@ -348,6 +351,8 @@ export type DerivedVideoOptions = {
 	/** The pricing feeds a quote reads: the studio's cached or bundled pair by default. */
 	readonly feeds?: (now: number) => Promise<PricingFeeds>;
 	readonly inventory?: Pick<Inventory, "review" | "origin">;
+	/** Saves each new claim's prompt, and stops admission at shutdown. */
+	readonly prompts?: PromptClaims;
 };
 
 export async function createDerivedVideoQueue(
@@ -361,10 +366,13 @@ export async function createDerivedVideoQueue(
 		now = Date.now,
 		feeds = loadStudioPricingFeeds,
 		inventory,
+		prompts,
 	}: DerivedVideoOptions = {},
 ) {
 	const sign = await reviewSigner(installation);
 	const invalid = { error: "invalid" } as const;
+	/** Shutdown has stopped admission; nothing was claimed or sent. */
+	const closing = { error: "closing" } as const;
 	const stale = { error: "stale" } as const;
 	const origin = inventory?.origin ?? defaultModelListOrigin;
 	/** derived-video-review-v1 signs what a submit carries, so a claimed Review replays without its row. */
@@ -590,62 +598,79 @@ export async function createDerivedVideoQueue(
 		// acknowledged task ID, and a lost acknowledgement stays uncertain.
 		const uncorrelated = provider === "toapis" && row.recovery === "uncorrelated";
 		const business = provider === "toapis" && !uncorrelated ? `siluet-${id}` : null;
-		const claim = await installation.use((db) =>
-			db.transaction(
-				async (tx) => {
-					const competing = await tx.get<{ binding: string }>(existing);
-					if (competing) return replay(competing);
-					const time = now();
-					// The key's record and revision, and the feeds, are read again in this transaction.
-					const evidence = await readEvidence(tx, live.key, context.saved?.revision ?? null, time);
-					const revision =
-						evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
-					const current = terms(resolved, evidence, await feeds(time), time);
-					if (
-						!context.saved ||
-						revision !== context.saved.revision ||
-						current.digest !== reviewed ||
-						current.blockers.length
-					)
-						return stale;
-					// Consent is checked after the digest, so an expired known price is stale, not invalid.
-					if (current.requiresConsent && !live.acceptUnknown) return invalid;
-					const until = await nextProviderStart(tx, provider, "submit", time);
-					if (until > time) return { error: "cooldown" as const, until };
-					const save = row.save?.seconds ?? null;
-					const contract =
-						live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
-							? toapisVideoJobContract(
-									{ ...live.key, provider: live.key.provider, route: live.key.route },
-									row.contract,
-									row.basis,
-									// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
-									row.fixed?.output_format === "mp4" ? "mp4" : undefined,
-									{
-										...(seedanceReferenceKind(row.key) === "image-audio"
-											? { mediaCounts: seedanceImageAudioCounts }
-											: { references: references.length || undefined }),
-										...(uncorrelated
-											? {
-													uncorrelated: true as const,
-													submitObjects: row.submitObjects ?? ["generation.task"],
-												}
-											: row.submitObjects && { submitObjects: row.submitObjects }),
-										...(row.containerNote !== undefined && { containerChecked: true as const }),
-									},
-								)
-							: videoJobContract(row.key, row.contract, {
-									frames: row.frames?.map(({ role }) => role),
-									references: row.references ? references.length : undefined,
-									frameAllowance: current.allowance,
-								});
-					await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
+		const ticket = prompts?.enter();
+		if (ticket === null) return closing;
+		const claim = await installation
+			.use((db) =>
+				db.transaction(
+					async (tx) => {
+						const competing = await tx.get<{ binding: string }>(existing);
+						if (competing) return replay(competing);
+						const time = now();
+						// The key's record and revision, and the feeds, are read again in this transaction.
+						const evidence = await readEvidence(
+							tx,
+							live.key,
+							context.saved?.revision ?? null,
+							time,
+						);
+						const revision =
+							evidence.provider === "poyo" ? evidence.record?.revision : evidence.access.revision;
+						const current = terms(resolved, evidence, await feeds(time), time);
+						if (
+							!context.saved ||
+							revision !== context.saved.revision ||
+							current.digest !== reviewed ||
+							current.blockers.length
+						)
+							return stale;
+						// Consent is checked after the digest, so an expired known price is stale, not invalid.
+						if (current.requiresConsent && !live.acceptUnknown) return invalid;
+						const until = await nextProviderStart(tx, provider, "submit", time);
+						if (until > time) return { error: "cooldown" as const, until };
+						const save = row.save?.seconds ?? null;
+						const contract =
+							live.key.provider === "toapis" && live.key.route === "POST /v1/videos/generations"
+								? toapisVideoJobContract(
+										{ ...live.key, provider: live.key.provider, route: live.key.route },
+										row.contract,
+										row.basis,
+										// 2.5 flash sends its documented default `output_format: "mp4"` explicitly.
+										row.fixed?.output_format === "mp4" ? "mp4" : undefined,
+										{
+											...(seedanceReferenceKind(row.key) === "image-audio"
+												? { mediaCounts: seedanceImageAudioCounts }
+												: { references: references.length || undefined }),
+											...(uncorrelated
+												? {
+														uncorrelated: true as const,
+														submitObjects: row.submitObjects ?? ["generation.task"],
+													}
+												: row.submitObjects && { submitObjects: row.submitObjects }),
+											...(row.containerNote !== undefined && { containerChecked: true as const }),
+										},
+									)
+								: videoJobContract(row.key, row.contract, {
+										frames: row.frames?.map(({ role }) => role),
+										references: row.references ? references.length : undefined,
+										frameAllowance: current.allowance,
+									});
+						await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,model,operation,quote,accepted_unknown,state,created_at,poll_deadline,video_terms,business_id,save_seconds,contract)
 						VALUES(${id},${binding},${provider},${context.saved.revision},${row.key.model},${row.key.operation},${JSON.stringify(current.quote)},${Number(live.acceptUnknown)},'submitting',${time},${time + videoClaimWindowMs},${JSON.stringify(statements(current.jobWording))},${business},${save},${contract})`);
-					return { key: context.saved.key };
-				},
-				{ behavior: "immediate" },
-			),
-		);
+						return { key: context.saved.key, storage: prompts && (await readPromptStorageIn(tx)) };
+					},
+					{ behavior: "immediate" },
+				),
+			)
+			// The save is queued before the claim leaves admission, so shutdown drains it.
+			.then((result) => {
+				if ("storage" in result && result.storage)
+					prompts?.save(id, result.storage, () =>
+						fieldSnapshot("video", row.key, body, live.draft.options, row.fields),
+					);
+				return result;
+			})
+			.finally(() => ticket?.leave());
 		// A stale claim answers with a fresh Review, which sends nothing to the provider.
 		if ("error" in claim && claim.error === "stale") {
 			const fresh = await review(owner, live, false);

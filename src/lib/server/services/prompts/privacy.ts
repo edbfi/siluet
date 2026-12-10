@@ -10,17 +10,14 @@ import type { PromptStore } from "./store";
 /** A Save prompts request: the choice, the revision the page saw and `confirm=delete`. */
 export type PromptRequest = { enabled: boolean; expectedRevision: number; confirm: boolean };
 
-export type PromptOutcome =
-	| { status: 200; prompts: PromptStorage }
+type Answer =
+	| { status: 200 }
 	/** Off without confirmation, or a stale revision: nothing changed. */
-	| { status: 409; reason: "confirm" | "stale"; prompts: PromptStorage }
+	| { status: 409; reason: "confirm" | "stale" }
 	/** Storing is off and the deletion is unfinished; `on` when a turn-on could not finish it. */
-	| { status: 503; reason: "off" | "on"; prompts: PromptStorage };
-
-export type OfferOutcome = Omit<PromptOutcome, "prompts"> & {
-	prompts: PromptStorage;
-	cleaning: CleaningSetting;
-};
+	| { status: 503; reason: "off" | "on" };
+export type PromptOutcome = Answer & { prompts: PromptStorage };
+export type OfferOutcome = Answer & { prompts: PromptStorage; cleaning: CleaningSetting };
 
 /** The confirmation travels as `confirm=delete`; any other value confirms nothing. */
 export const confirmed = (value: unknown) => value === "delete";
