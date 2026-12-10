@@ -295,7 +295,14 @@ export function derivedWording(
 		samePath:
 			verifiedSentence(row) ??
 			(toapis
-				? `${toapisPage(row)} Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually.`
+				? `${toapisPage(row)} ${
+						// Seedream 4.0's set carries the sequential fixtures for all three sets (T3).
+						row.key.operation !== "sequential-image-set"
+							? "Same request path as verified minimax-h3-image on ToAPIs. This model was not tested individually."
+							: row.key.model === "doubao-seedream-4-0"
+								? "This sequential set is fixture-verified on ToAPIs."
+								: "Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs. This model was not tested individually."
+					}`
 				: samePathSentence),
 		d4: d4Wording(row.key.provider, row.d4) ?? [],
 		...(row.accountRegion && {

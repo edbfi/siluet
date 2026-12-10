@@ -582,3 +582,26 @@ test("a Seedream sequential set states the sizes its page lists for 1:1 and 16:9
 			.images?.[1],
 	).toBe(undocumented);
 });
+
+test("Seedream 4.0's sequential set is the fixture-verified path for the three sets; text stays H3's (T3)", () => {
+	expect(derivedWording(seedreamSet("doubao-seedream-4-0").row).samePath).toEndWith(
+		" This sequential set is fixture-verified on ToAPIs.",
+	);
+	for (const model of ["doubao-seedream-4-5", "doubao-seedream-5-0"])
+		expect([model, derivedWording(seedreamSet(model).row).samePath]).toEqual([
+			model,
+			expect.stringMatching(
+				/ Same request path as doubao-seedream-4-0's fixture-verified sequential set on ToAPIs\. This model was not tested individually\.$/,
+			),
+		]);
+	const text = queueRowFor({
+		provider: "toapis",
+		model: "doubao-seedream-4-5",
+		route: "POST /v1/images/generations",
+		operation: "text-to-image",
+	});
+	if (!text) throw new Error("Missing Seedream 4.5 text.");
+	expect(derivedWording(text).samePath).toContain(
+		"Same request path as verified minimax-h3-image on ToAPIs.",
+	);
+});
