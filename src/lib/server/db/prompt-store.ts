@@ -214,7 +214,8 @@ export async function openPromptFile(
 
 /**
  * Unlink every file in `prompts/` but `keep`'s, then flush the folder. A link, another user's
- * entry or a directory is never unlinked or followed, and leaves the removal unfinished. An
+ * entry, a directory or a file with another hard link, whose bytes an unlink would not remove,
+ * is never unlinked or followed, and leaves the removal unfinished. An
  * absent folder is already empty. Answers whether the folder now holds only `keep`'s files and
  * any flush returned.
  */
@@ -240,7 +241,7 @@ export async function removePromptFiles(
 			try {
 				const entry = await inspect(path);
 				if (!entry) continue;
-				if (!entry.isFile() || !owned(entry)) {
+				if (!entry.isFile() || !owned(entry) || entry.nlink !== 1) {
 					complete = false;
 					continue;
 				}

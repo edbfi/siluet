@@ -323,6 +323,29 @@ describe("deletion", () => {
 		);
 	});
 
+	test("a hard-linked file in prompts/ is never unlinked and leaves the store deleting", async () => {
+		const first = store();
+		await first.save("c", await setting(), snapshot("hard-link-marker"));
+		await first.close();
+		// The bytes would survive an unlink under this other name.
+		const alias = join(directory, "alias.db");
+		await link(join(folder(), "0.db"), alias);
+		const prompts = store();
+		const privacy = promptPrivacy(installation, prompts);
+		expect(await privacy.set({ enabled: false, expectedRevision: 0, confirm: true })).toMatchObject(
+			{ status: 503, reason: "off", view: { enabled: false, state: "deleting" } },
+		);
+		expect(await listing()).toContain("0.db");
+		expect(lines).toEqual([promptLines.notDeleted]);
+		expect((await prompts.status()).state).toBe("deleting");
+		// Once the other name is gone, a retry finishes the deletion.
+		await rm(alias);
+		expect(await privacy.set({ enabled: false, expectedRevision: 1, confirm: true })).toMatchObject(
+			{ status: 200 },
+		);
+		expect(await listing()).toEqual([]);
+	});
+
 	test("another user's file is never unlinked and leaves the store deleting", async () => {
 		const prompts = store();
 		await prompts.save("c", await setting(), snapshot("foreign"));
