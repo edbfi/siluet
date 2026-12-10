@@ -98,18 +98,14 @@ const kept = [
 
 /**
  * Failures Bun 1.4.5 reports before any request byte leaves: a refused TCP connect, and a
- * certificate the TLS handshake rejects, before the request head is encrypted. Established by
- * upload-connect.test.ts on loopback; ECONNRESET is not here, since it also follows a sent head.
+ * certificate the TLS handshake rejects, before the request head is encrypted. Only the codes
+ * upload-connect.test.ts establishes on loopback are here. ECONNRESET is not: it also follows a
+ * sent head. Any other connect failure stays uncertain.
  */
 export const provenUnsentCodes: ReadonlySet<string> = new Set([
 	"ECONNREFUSED",
 	"DEPTH_ZERO_SELF_SIGNED_CERT",
-	"SELF_SIGNED_CERT_IN_CHAIN",
-	"UNABLE_TO_GET_ISSUER_CERT",
-	"UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-	"UNABLE_TO_VERIFY_LEAF_SIGNATURE",
 	"CERT_HAS_EXPIRED",
-	"CERT_NOT_YET_VALID",
 	"ERR_TLS_CERT_ALTNAME_INVALID",
 ]);
 

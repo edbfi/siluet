@@ -29,7 +29,7 @@ const time = (tag: 0x17 | 0x18, text: string) => tlv(tag, Buffer.from(text));
 const ecdsaSha256 = sequence(oid("1.2.840.10045.4.3.2"));
 
 /** A fresh certificate and key, PEM-encoded for `Bun.listen` and a client's `ca`. */
-export function loopbackCertificate() {
+export function loopbackCertificate({ expired = false } = {}) {
 	const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 	const spki = publicKey.export({ type: "spki", format: "der" });
 	const names = sequence(
@@ -41,7 +41,9 @@ export function loopbackCertificate() {
 		tlv(0x02, Buffer.from([1])),
 		ecdsaSha256,
 		name("localhost"),
-		sequence(time(0x17, "250101000000Z"), time(0x18, "20991231000000Z")),
+		expired
+			? sequence(time(0x17, "200101000000Z"), time(0x17, "200102000000Z"))
+			: sequence(time(0x17, "250101000000Z"), time(0x18, "20991231000000Z")),
 		name("localhost"),
 		spki,
 		tlv(0xa3, sequence(sequence(oid("2.5.29.17"), tlv(0x04, names)))),

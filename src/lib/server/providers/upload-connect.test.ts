@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Socket, TCPSocketListener } from "bun";
 import { loopbackCertificate } from "./loopback-tls.fixture";
-import { createUploadFacts, pinUploadPost, UploadTransportError } from "./upload-post";
+import {
+	createUploadFacts,
+	pinUploadPost,
+	provenUnsentCodes,
+	UploadTransportError,
+} from "./upload-post";
 
 // SPEC-upload-activity §9 slice 3: establish on Bun 1.4.5 whether a connect or TLS failure after
 // the pin is provably unsent, before row 3 relies on it. Loopback only.
@@ -87,6 +92,33 @@ describe("Bun 1.4.5 connect failures on loopback", () => {
 		}).catch((error: { code?: unknown }) => String(error.code));
 		expect(wrongName).toBe("ERR_TLS_CERT_ALTNAME_INVALID");
 		expect(received).toBe(0);
+	});
+
+	test("an expired certificate fails before any pull and before any request byte", async () => {
+		const expired = loopbackCertificate({ expired: true });
+		let received = 0;
+		const server = Bun.listen({
+			hostname: "127.0.0.1",
+			port: 0,
+			tls: expired,
+			socket: {
+				data: (_socket, data) => {
+					received += data.length;
+				},
+			},
+		});
+		listeners.push(server);
+		expect(await post(server.port, expired.cert)).toEqual({ code: "CERT_HAS_EXPIRED", pulls: 0 });
+		expect(received).toBe(0);
+	});
+
+	test("every code the transport counts as unsent is one established here", () => {
+		expect([...provenUnsentCodes].sort()).toEqual([
+			"CERT_HAS_EXPIRED",
+			"DEPTH_ZERO_SELF_SIGNED_CERT",
+			"ECONNREFUSED",
+			"ERR_TLS_CERT_ALTNAME_INVALID",
+		]);
 	});
 
 	test("ECONNRESET also follows a sent request head, so it proves nothing", async () => {
