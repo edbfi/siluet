@@ -58,6 +58,7 @@ import {
 import pageReviews from "./sources/page-reviews.json";
 import sourceRecord from "./sources/sources.json";
 import toapisPages from "./sources/toapis-pages.json";
+import { vendorFrameReviews } from "./vendor-frame-reviews";
 
 const short = (digest: string) => `${digest.slice(0, 12)}…`;
 
@@ -248,7 +249,8 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 /**
  * The vendor and Poyo.ai pages behind each frame bound, each stated frame with a digest and each
  * vendor quote on `auto` or a reference mode's ratio, one per URL without its fragment: at that
- * digest, or, where no source has one, by every quote.
+ * digest, or, where no source has one, by every quote. Then each vendor page reviewed without a
+ * bound, at its digest.
  */
 export function frameSourcePages(): WatchedPage[] {
 	const pages = new Map<string, { sha256?: string; quotes: string[]; models: Set<string> }>();
@@ -279,7 +281,7 @@ export function frameSourcePages(): WatchedPage[] {
 		page.models.add(model);
 		pages.set(url, page);
 	}
-	return [...pages].map(([url, { sha256, quotes, models }]): WatchedPage => {
+	const bound = [...pages].map(([url, { sha256, quotes, models }]): WatchedPage => {
 		const note = `frames: ${[...models].join(", ")}`;
 		if (sha256 !== undefined) return { kind: "frame-source", url, sha256, note };
 		return {
@@ -289,6 +291,13 @@ export function frameSourcePages(): WatchedPage[] {
 			quoted: { quotes: [...new Set(quotes)], ...quotedPages[url] },
 		};
 	});
+	// A vendor page read without a bound: a change is the cue to read it again for its held keys.
+	const reviewed = vendorFrameReviews.map(({ url, sha256, keys }): WatchedPage => {
+		if (pages.has(url)) throw new Error(`Frame sources record ${url} as both bound and reviewed.`);
+		const models = keys.map(({ model }) => model).join(", ");
+		return { kind: "frame-source", url, sha256, note: `frames reviewed, none bound: ${models}` };
+	});
+	return [...bound, ...reviewed];
 }
 
 /** Text with markup tags as spaces and whitespace runs as one space. */

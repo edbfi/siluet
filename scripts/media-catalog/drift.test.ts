@@ -34,6 +34,7 @@ import {
 } from "./drift";
 import { projectCatalog, projectOpenApi, sha256 } from "./project";
 import record from "./sources/sources.json";
+import { vendorFrameReviews } from "./vendor-frame-reviews";
 
 // Fresh fixtures: a three-entry catalog, a docs index with two specs, two reviewed REST pages,
 // one ToAPIs descriptor page, the ToAPIs model list, public catalog and docs index.
@@ -1427,6 +1428,23 @@ describe("frame source pages", () => {
 		expect(runway?.note).toBe(
 			"frames: runway-gen-4.5, kling-3.0/pro, kling-3.0/standard, kling-o3/4K",
 		);
+	});
+	test("a vendor page reviewed without a bound is watched at its digest, naming the keys it holds", () => {
+		for (const review of vendorFrameReviews) {
+			const page = pages.find(({ url }) => url === review.url);
+			expect(page?.sha256).toBe(review.sha256);
+			expect(page?.note).toBe(
+				`frames reviewed, none bound: ${review.keys.map(({ model }) => model).join(", ")}`,
+			);
+		}
+		const page = pages.find(({ url }) => url.endsWith("/2-6/image-to-video.md"));
+		if (!page) throw new Error("no Kling 2.6 image-to-video page");
+		const findings = drift({ ...committedBaseline(), pages: [page] }, (path) =>
+			path === mirrorPath(page.url) ? "changed page" : undefined,
+		).findings.filter((finding) => finding.subject === page.url);
+		expect(findings.map(({ detail }) => detail)).toEqual([
+			"sha256 b01726dfe678… → 0f6738d1c747…; reviewed for frames reviewed, none bound: kling-2.6",
+		]);
 	});
 	test("a changed digest page is a finding naming the frames it bounds", () => {
 		const page = pages.find((entry) => entry.url.endsWith("/2-6/text-to-video.md"));
