@@ -135,23 +135,17 @@ export type Quoted = {
  * A section of a quoted page read whole, from its marker to the next end marker. With `within`, a
  * marker that repeats on the page, such as one per model, is read only from `within.from` to the
  * next `within.to` after it, such as the next model's heading, or to the page's end, so a section
- * missing under its own heading is never read from another's. With `without`, each element it
- * names, such as an examples table and its code samples, whose prompts are not settings, is left out
- * of the page before the section is read; every other sentence in it still counts.
+ * missing under its own heading is never read from another's. A table section retains row and
+ * cell boundaries so a price moved into another model's column changes the digest.
  */
 export type QuotedSection = {
 	within?: { from: string; to: string };
 	from: string;
 	to: string;
-	without?: readonly Omitted[];
+	tableCells?: boolean;
+	wanExamples?: boolean;
 	sha256: string;
 };
-/**
- * Elements of one tag a watched section leaves out: each of them, or with `text`, only those whose
- * plain text, trimmed, matches it, so another element of the tag, such as a new table of
- * restrictions beside an examples table, still counts. `text` is anchored and never global.
- */
-export type Omitted = { tag: "table" | "pre" | "p"; text?: RegExp };
 /**
  * One list of frames on a page, from its marker to the next end marker. A frame is read with or
  * without spaces around its `*`, `×` or `x` and reported with the list's own separator.
@@ -194,19 +188,63 @@ const pageSources: Record<WatchedPage["kind"], string> = {
 	"evidence-source": "Evidence source page",
 };
 
-/**
- * What Wan 3.0's reference-image subsection shows only as an example: the table of example prompts,
- * the SDK and curl samples, and each SDK tab's note naming its minimum version.
- */
-const wan3ReferenceExamples: readonly Omitted[] = [
-	{ tag: "table", text: /^Capability Input prompt Input reference assets Output video\b/ },
-	{ tag: "pre" },
-	{
-		tag: "p",
-		text: /^Important Update the DashScope (?:Python|Java) SDK to \d+(?:\.\d+)* or later before running the following code\. For update instructions, see Install the SDK ?\.$/,
-	},
-];
+/** Exclude the two translated prompt cells, marked SDK code samples and exact SDK version notes. */
+function withoutWanExamples(html: string) {
+	return html
+		.replace(/<table\b[^>]*>[\s\S]*?<\/table>/gi, (table) => {
+			if (
+				!plain(table)
+					.trim()
+					.startsWith("Capability Input prompt Input reference assets Output video ")
+			)
+				return table;
+			return table.replace(/<tr\b[^>]*>[\s\S]*?<\/tr>/gi, (row) => {
+				const cells = [...row.matchAll(/<td\b[^>]*>[\s\S]*?<\/td>/gi)];
+				if (
+					cells.length !== 4 ||
+					!["Reference image", "Reference image + video + audio"].includes(
+						plain(cells[0][0]).trim(),
+					)
+				)
+					return row;
+				const prompt = cells[1];
+				return (
+					row.slice(0, prompt.index) +
+					"<td>Example prompt</td>" +
+					row.slice(prompt.index + prompt[0].length)
+				);
+			});
+		})
+		.replace(/<pre\b(?=[^>]*\sdata-tag=["']codeblock["'])[^>]*>[\s\S]*?<\/pre\s*>/gi, " ")
+		.replace(/<p\b[^>]*>[\s\S]*?<\/p>/gi, (note) =>
+			/^Important Update the DashScope (?:Python|Java) SDK to \d+(?:\.\d+)* or later before running the following code\. For update instructions, see Install the SDK ?\.$/.test(
+				plain(note).trim(),
+			)
+				? " "
+				: note,
+		);
+}
 
+/** Delimit the cells and retain spans. Markup used to style a cell has no effect on its value. */
+function tableText(html: string) {
+	const marked = new HTMLRewriter()
+		.on("th, td", {
+			element(cell) {
+				const spans = ["rowspan", "colspan"].flatMap((name) => {
+					const span = cell.getAttribute(name);
+					return span && span !== "1" ? [`${name}=${span}`] : [];
+				});
+				cell.before(` | ${spans.join(" ")} `);
+			},
+		})
+		.on("tr", {
+			element(row) {
+				row.append(" | ");
+			},
+		})
+		.transform(html);
+	return plain(marked);
+}
 /**
  * How to read a frame source whose body does not reproduce. BytePlus' pricing page repeats the
  * Seedance 1.0 Pro rows under Seedance 1.0 Pro Fast, so they are read only under the 1.0 Pro
@@ -231,10 +269,10 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 	// reference-image subsection and its output section on the guide, and its mode rules and ratio
 	// parameter on the API reference, read 2026-12-10: a mode's added restriction is drift even
 	// where every quote still stands. The frame mode's section ends at its examples table. The
-	// reference subsection is read without its examples table, named by its header, its SDK and
-	// curl samples and its SDK tabs' minimum-version notes, so a translated example prompt, as on
+	// reference subsection keeps the examples table except its two translated prompt cells. Its SDK and
+	// curl samples and its SDK tabs' minimum-version notes are omitted, so a translated prompt, as on
 	// 2026-12-10, or an SDK version bump is not drift; any other table or note in it still counts.
-	// Its digest was re-pinned on 2026-12-10 when the SDK notes left it; the page did not change.
+	// Row and cell boundaries keep additions inside the examples table visible.
 	"https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide": {
 		sections: [
 			{
@@ -250,8 +288,9 @@ const quotedPages: Readonly<Record<string, Pick<Quoted, "section" | "lists" | "s
 			{
 				from: "All-Modality Reference-to-Video",
 				to: "2. Reference file or web page",
-				without: wan3ReferenceExamples,
-				sha256: "fd055e5a85a654e14b1a4b37029b7fae0ef602c8057ac0c52ee745f9f7329af3",
+				wanExamples: true,
+				tableCells: true,
+				sha256: "2f637592aa25dfacc6f82100cb31bab4b899e482b5d069040fbb13a95c2eaa36",
 			},
 			{
 				from: "Input media",
@@ -406,21 +445,16 @@ export function quoteProblems(
 	{ quotes, section, lists = [], sections = [] }: Quoted,
 ) {
 	let body = plain(text);
-	const whole = sections.flatMap(({ within, from, to, without = [], sha256: recorded }) => {
-		const kept = without.reduce(
-			(page, { tag, text: only }) =>
-				page.replace(new RegExp(`<${tag}\\b[^>]*>[\\s\\S]*?</${tag}\\s*>`, "gi"), (element) =>
-					only === undefined || only.test(plain(element).trim()) ? " " : element,
-				),
-			text,
-		);
-		const read = without.length === 0 ? body : plain(kept);
-		const scope = within === undefined ? read : between(read, within);
-		const part = scope === undefined ? undefined : between(scope, { from, to });
-		const name = within === undefined ? from : `${within.from} › ${from}`;
-		if (part === undefined) return [`section not found: ${name}`];
-		return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
-	});
+	const whole = sections.flatMap(
+		({ within, from, to, tableCells, wanExamples, sha256: recorded }) => {
+			const read = tableCells ? tableText(wanExamples ? withoutWanExamples(text) : text) : body;
+			const scope = within === undefined ? read : between(read, within);
+			const part = scope === undefined ? undefined : between(scope, { from, to });
+			const name = within === undefined ? from : `${within.from} › ${from}`;
+			if (part === undefined) return [`section not found: ${name}`];
+			return sha256(part.trim()) === recorded ? [] : [`section changed: ${name}`];
+		},
+	);
 	if (section) {
 		const part = between(body, section);
 		if (part === undefined) return [`section not found: ${section.from}`, ...whole];

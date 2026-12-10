@@ -1771,7 +1771,7 @@ describe("frame source pages", () => {
 			// whose prompts and versions are not settings.
 			const examples = (prompt: string, { python = "2.0.1", java = "2.22.31" } = {}) => [
 				"<table><tr><th>Capability</th><th>Input prompt</th><th>Input reference assets</th><th>Output video</th></tr>",
-				`<tr><td>Reference image</td><td>${prompt}</td></tr></table>`,
+				`<tr><td>Reference image</td><td>${prompt}</td><td></td><td></td></tr></table>`,
 				`<section><h4>Python SDK</h4>${sdkNote("Python", python)}`,
 				`<pre data-tag="codeblock"><code>prompt='${prompt}', ratio="adaptive"</code></pre></section>`,
 				`<section><h4>Java SDK</h4>${sdkNote("Java", java)}`,
@@ -1780,10 +1780,10 @@ describe("frame source pages", () => {
 			const subsection = examples("视频1抱着图3");
 			const page = (trace: string, lines = [...intro, ...subsection]) =>
 				`<html traceid="${trace}"><body><p>Before.</p>\n${lines.join("\n")}\n<h5>2. Reference file or web page</h5><table><tr><td>Prompt</td></tr></table></body></html>`;
-			// The section as plain text without its examples table, code and SDK notes: markup as
+			// The section retains table boundaries, excluding example prompts, code and SDK notes: markup as
 			// spaces, whitespace runs as one space, trimmed.
 			const text =
-				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio Python SDK Java SDK";
+				"All-Modality Reference-to-Video You can input up to 20 reference assets. Parameter settings : ratio is recommended to be set to adaptive (adaptive to the reference assets), and duration to 2~30 s or -1. 1. Reference image/video/audio | Capability | Input prompt | Input reference assets | Output video | | Reference image | Example prompt | | | Python SDK Java SDK";
 			const quoted = {
 				quotes: [],
 				sections: [{ ...watched, sha256: createHash("sha256").update(text).digest("hex") }],
@@ -1798,6 +1798,15 @@ describe("frame source pages", () => {
 			const bumped = [...intro, ...examples("视频1抱着图3", { python: "2.1", java: "2.23.0" })];
 			expect(quoteProblems(page(trace, bumped), quoted)).toEqual([]);
 			const changed = ["section changed: All-Modality Reference-to-Video"];
+			expect(
+				quoteProblems(
+					page(trace).replace(
+						"</table>",
+						'<tr><td colspan="4">Image references support only adaptive.</td></tr></table>',
+					),
+					quoted,
+				),
+			).toEqual(changed);
 			const restriction =
 				"<p>In reference mode, <code>ratio</code> supports only <code>adaptive</code>.</p>";
 			// A restriction written under the reference-image heading, before or after the examples,
@@ -1811,6 +1820,7 @@ describe("frame source pages", () => {
 				[...intro, restriction, ...subsection],
 				[...intro, ...subsection, restriction],
 				[...intro, restrictionTable, ...subsection],
+				[...intro, "<pre>Image references support only adaptive.</pre>", ...subsection],
 				[...intro, ...subsection, restrictionTable],
 				[...intro, ...subsection.slice(0, 3), restrictionNote, ...subsection.slice(3)],
 			])
@@ -1818,11 +1828,6 @@ describe("frame source pages", () => {
 			expect(quoteProblems(page(trace, [...intro, ...subsection].slice(1)), quoted)).toEqual([
 				"section not found: All-Modality Reference-to-Video",
 			]);
-			// Against the committed page, the same restrictions are findings on the live digest's page.
-			for (const added of [restriction, restrictionTable])
-				expect(findings(guideUrl, page(trace, [...intro, ...subsection, added]))).toContain(
-					changed[0],
-				);
 		});
 		test("BytePlus: every Seedance-1.0-pro 720p and 1080p row under its heading", () => {
 			const url = "https://docs.byteplus.com/en/docs/modelark/model-pricing";
@@ -1923,7 +1928,10 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 	const sizes = "Up to 8192×8192 pixels at 1:1 and 10880×6120 at 16:9";
 	const rates =
 		"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09)";
-	const header = "Feature Nano Banana 3 Nano Banana 2.1 Nano Banana Pro";
+	const header = "| Feature | Nano Banana 3 | Nano Banana 2.1 | Nano Banana Pro |";
+	const priceRow =
+		"| Price on PoYo | 1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) · 8K: 18 credits ($0.09) | 1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045) | Standard: 8 credits ($0.04, 1K/2K) · 14 credits ($0.07, 4K); Official: 18 / 35 credits |";
+
 	test("the rendered page is watched by the sections that read its 8K sizes, its column and its rates", () => {
 		// Each site deploy rewrites its build hashes, so it is watched by text, not by digest.
 		expect(watched(url)).toEqual([
@@ -1942,15 +1950,16 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 						},
 						// The comparison's header fixes Nano Banana 3's column, whose price cell is read next.
 						{
-							from: "Feature Nano Banana 3",
-							to: " Best For",
+							tableCells: true,
+							from: "| Feature | Nano Banana 3 |",
+							to: " | Best For |",
 							sha256: createHash("sha256").update(header).digest("hex"),
 						},
 						{
-							within: { from: "Price on PoYo", to: "All three Google Nano Banana models" },
-							from: "1K:",
-							to: "1K:",
-							sha256: createHash("sha256").update(rates).digest("hex"),
+							tableCells: true,
+							from: "| Price on PoYo |",
+							to: "All three Google Nano Banana models",
+							sha256: createHash("sha256").update(priceRow).digest("hex"),
 						},
 					],
 				},
@@ -1984,7 +1993,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"<tr><td>Price on PoYo</td>",
 			`<td>${rates}</td>`,
 			"<td>1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045)</td>",
-			"<td>Standard: 8 credits ($0.04, 1K/2K)</td></tr></table>",
+			"<td>Standard: 8 credits ($0.04, 1K/2K) · 14 credits ($0.07, 4K); Official: 18 / 35 credits</td></tr></table>",
 			"<p>All three Google Nano Banana models are live on PoYo.</p>",
 			`<script>self.__next_f.push([1,"buildId:${build}"])</script></body></html>`,
 		].join("\n");
@@ -1999,17 +2008,38 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 		expect(findings(render("8ca14d37"))).toEqual([]);
 		expect(findings(render("ffcd0e33"))).toEqual([]);
 	});
+	test("a renamed price row or a moved price-cell boundary is drift", () => {
+		const page = render("ffcd0e33");
+		expect(findings(page.replace(">Price on PoYo<", ">Previous Price on PoYo<"))).toHaveLength(1);
+		expect(
+			findings(
+				page
+					.replace(`${rates}</td>`, `${rates} `)
+					.replace(
+						"<td>1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045)</td>",
+						"1K: 4 credits ($0.02) · 2K: 6 credits ($0.03) · 4K: 9 credits ($0.045)</td>",
+					),
+			),
+		).toHaveLength(1);
+	});
+	test("new rates before the former prices are drift", () => {
+		const page = render("ffcd0e33").replace(
+			`<td>${rates}`,
+			`<td>4K: 10 credits. Previous rates: ${rates}`,
+		);
+		expect(findings(page)).toHaveLength(1);
+	});
 	test("a changed number in either fact is drift", () => {
 		const page = render("ffcd0e33");
 		expect(findings(page.replace("10880×6120", "10880×6144"))).toEqual([
 			"section changed: Four resolution tiers: › Up to ",
 		]);
 		expect(findings(page.replace("8K: 18 credits", "8K: 30 credits"))).toEqual([
-			"section changed: Price on PoYo › 1K:",
+			"section changed: | Price on PoYo |",
 		]);
 		expect(
 			findings(page.replace("4K: 9 credits ($0.045) · 8K", "4K: 10 credits ($0.05) · 8K")),
-		).toEqual(["section changed: Price on PoYo › 1K:"]);
+		).toEqual(["section changed: | Price on PoYo |"]);
 	});
 	test("a swapped column header is drift, even where the first price cell stands", () => {
 		const page = render("ffcd0e33");
@@ -2020,7 +2050,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 					"<th>Nano Banana 2.1</th><th>Nano Banana 3</th>",
 				),
 			),
-		).toEqual(["section not found: Feature Nano Banana 3"]);
+		).toEqual(["section not found: | Feature | Nano Banana 3 |"]);
 		expect(
 			findings(
 				page.replace(
@@ -2028,7 +2058,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 					"<th>Nano Banana 3 Pro</th><th>Nano Banana Pro</th>",
 				),
 			),
-		).toEqual(["section changed: Feature Nano Banana 3"]);
+		).toEqual(["section changed: | Feature | Nano Banana 3 |"]);
 	});
 	test("a missing section is not found", () => {
 		const page = render("ffcd0e33");
@@ -2036,7 +2066,7 @@ describe("drift watches Nano Banana 3's model pages, which carry its 8K sizes an
 			"section not found: Four resolution tiers: › Up to ",
 		]);
 		expect(findings(page.replace("<td>Price on PoYo</td>", "<td>Pricing</td>"))).toEqual([
-			"section not found: Price on PoYo › 1K:",
+			"section not found: | Price on PoYo |",
 		]);
 	});
 });

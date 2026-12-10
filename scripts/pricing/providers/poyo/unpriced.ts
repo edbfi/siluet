@@ -84,7 +84,7 @@ export const unpriced: readonly Entry[] = [
 		// anonymously on 2026-12-10, says "4K: 9 credits ($0.045) per image" and "8K: 18 credits
 		// ($0.090) per image" (https://poyo.ai/models/nano-banana-3/llms.txt lines 22–23, sha256
 		// 9d23bc0a…; the page https://poyo.ai/models/nano-banana-3 agrees in its price row, the quoted
-		// section `Price on PoYo › 1K:`, sha256 d983cafd…).
+		// section `Price on PoYo`, sha256 79e50af4…).
 		// 1K and 2K agree. A disputed rate is never quoted, so both modes stay unknown.
 		models: ["nano-banana-3"],
 		operations: ["text-to-image", "reference-image-edit"],
