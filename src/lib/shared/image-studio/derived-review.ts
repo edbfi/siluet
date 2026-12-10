@@ -248,11 +248,12 @@ export function derivedWording(
 			"Poyo.ai publishes the series rate for 2K without references, so any other request has an unknown price.",
 		);
 	// The count the request sends, with a missing `n` at its default (T3).
-	const images = setLines(row, withImages(row, options), references);
+	const withCount = withImages(row, options);
+	const images = setLines(row, withCount, references);
 	// Only a rate that reads `n` estimates N images; a fixed per-request rate is unknown above 1.
 	// The series' rate covers one tier only, so Review states its note beside a known quote.
 	if (images && row.price?.count && !series)
-		priceNotes.push(`The estimate assumes all ${options.n} images are delivered.`);
+		priceNotes.push(`The estimate assumes all ${withCount.n} images are delivered.`);
 	const grounding = options["metadata.grounding"];
 	if (
 		toapis &&
