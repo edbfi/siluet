@@ -601,7 +601,7 @@ test("R1b bodies: Review is invalid, an unused Queue is stale, a claimed one rep
 		db.transaction(async (tx) => {
 			await tx.run(sql`INSERT INTO image_job(id,binding,provider,revision,quote,state,model,created_at,poll_deadline,file_owner,file_phase,file_references,task_id,submission_recorded_at)
 				VALUES(${id},${binding},'poyo',0,'{}','waiting','seedream-5.5',1,120003,'r1b','edit-recorded',1,'task',3)`);
-			await tx.run(sql`INSERT INTO file_slot VALUES(${id},1,'stored')`);
+			await tx.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES(${id},1,'stored')`);
 		}),
 	);
 	expect(await h.queue.submit(owner, live)).toEqual({ jobId: id });

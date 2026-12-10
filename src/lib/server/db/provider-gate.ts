@@ -53,3 +53,27 @@ export function retryTime(value: string | null, now: number) {
 	const absolute = Date.parse(value);
 	return Number.isFinite(absolute) ? Math.max(now, absolute) : now;
 }
+
+/**
+ * A durable provider hold before which no upload starts (SPEC-upload-activity §5). Holds merge
+ * to the later deadline and carry across jobs and restarts. Uploads never write `submit_after`.
+ */
+export async function recordUploadHold(
+	tx: Pick<InstallationTransaction, "run">,
+	provider: ProviderId,
+	until: number,
+) {
+	await tx.run(
+		sql`UPDATE provider_gate SET upload_after=MAX(upload_after,${until}) WHERE provider=${provider}`,
+	);
+}
+
+export async function readUploadHold(
+	tx: Pick<InstallationTransaction, "get">,
+	provider: ProviderId,
+) {
+	const gate = await tx.get<{ upload_after: number }>(
+		sql`SELECT upload_after FROM provider_gate WHERE provider=${provider}`,
+	);
+	return gate?.upload_after ?? 0;
+}

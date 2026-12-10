@@ -105,6 +105,9 @@ export type ImageJob = {
 	wallet_after_at: number | null;
 	/** The claimed Poyo.ai image job's recoverable contract (JSON), or NULL for shipped paths. */
 	contract: string | null;
+	/** The start of the first uncertain upload attempt, and the end of the last one plus 10 min. */
+	uncertain_from: number | null;
+	uncertain_until: number | null;
 };
 
 type JobKind = Partial<Pick<ImageJob, "business_id" | "video_terms">>;

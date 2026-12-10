@@ -44,7 +44,7 @@ async function seeded(directory: string) {
 				VALUES ('file-uploading','file-binding','poyo',1,'{}','submitting','minimax-h3-image','reference-image-edit',
 					${claimed},${claimed + window},'old','uploading',1,3,'{"v":1}')`);
 			await db.run(
-				sql`INSERT INTO file_slot VALUES ('file-uploading',1,'stored'),('file-uploading',3,'uploading')`,
+				sql`INSERT INTO file_slot(job_id,position,outcome) VALUES ('file-uploading',1,'stored'),('file-uploading',3,'uploading')`,
 			);
 			// A ToAPIs video with its own deadline, and an acknowledged Poyo.ai video without one.
 			await db.run(sql`INSERT INTO image_job

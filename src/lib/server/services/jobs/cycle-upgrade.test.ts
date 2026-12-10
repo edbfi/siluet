@@ -42,7 +42,7 @@ async function seed(run: (statement: ReturnType<typeof sql>) => Promise<unknown>
 		VALUES ('file-uploading','file-binding','poyo',1,'{}','submitting','minimax-h3-image','reference-image-edit',
 			${claimed},${claimed + legacy},'old','uploading',1,3,'{"v":1}')`);
 	await run(
-		sql`INSERT INTO file_slot VALUES ('file-uploading',1,'stored'),('file-uploading',3,'uploading')`,
+		sql`INSERT INTO file_slot(job_id,position,outcome) VALUES ('file-uploading',1,'stored'),('file-uploading',3,'uploading')`,
 	);
 	// A ToAPIs video with its own deadline, an acknowledged Poyo.ai video without one, and a
 	// local-frame Poyo.ai video (G8c) recorded through its file phase.
@@ -62,7 +62,7 @@ async function seed(run: (statement: ReturnType<typeof sql>) => Promise<unknown>
 		VALUES ('video-frames','video-frames-binding','poyo',1,'{}','waiting','h3-max','first-and-last-frame-to-video',${claimed},
 			${claimed},${acknowledged},'video-frames-task',${acknowledged + 5_000},${acknowledged + legacy},'[]',15,'old','edit-recorded',2)`);
 	await run(
-		sql`INSERT INTO file_slot VALUES ('video-frames',1,'stored'),('video-frames',2,'stored')`,
+		sql`INSERT INTO file_slot(job_id,position,outcome) VALUES ('video-frames',1,'stored'),('video-frames',2,'stored')`,
 	);
 	// An uncertain ToAPIs video claim: no task ID, only its correlation ID.
 	await run(sql`INSERT INTO image_job

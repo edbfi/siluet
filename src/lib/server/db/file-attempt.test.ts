@@ -181,9 +181,15 @@ test("slot positions stay within 16 references, at most 10 of them files", async
 		{ job: [1, 11, 16] },
 		async (db) => {
 			expect(await slots(db, "job")).toHaveLength(3);
-			await db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',12,'unsent')`));
+			await db.use((c) =>
+				c.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('job',12,'unsent')`),
+			);
 			await expect(
-				db.use((c) => c.run(sql`INSERT INTO file_slot VALUES('job',17,'unsent')`).execute()),
+				db.use((c) =>
+					c
+						.run(sql`INSERT INTO file_slot(job_id,position,outcome) VALUES('job',17,'unsent')`)
+						.execute(),
+				),
 			).rejects.toThrow();
 		},
 		16,

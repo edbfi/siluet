@@ -15,8 +15,17 @@ export type FilePhase =
 	| "upload-rejected"
 	| "edit-unknown"
 	| "edit-recorded";
-/** One file slot's upload: unsent, in flight, or how its receipt ended. */
-export type SlotOutcome = "unsent" | "uploading" | "stored" | "unusable" | "unknown" | "rejected";
+/** One file slot's upload: unsent, in flight, in backoff, or how its receipt ended. */
+export type SlotOutcome =
+	| "unsent"
+	| "uploading"
+	| "retrying"
+	| "stored"
+	| "unusable"
+	| "unknown"
+	| "rejected";
+/** An uncertain attempt widens the job's uncertain window to 10 minutes past its end. */
+const uncertainSpanMs = 10 * 60_000;
 /** Why a file job stopped before its edit, when no slot outcome says it. */
 export type FileStop =
 	| "stage-changed"
@@ -52,7 +61,9 @@ export async function claimFileSlots(
 	)
 		throw new Error("Invalid file slots.");
 	for (const position of positions)
-		await tx.run(sql`INSERT INTO file_slot VALUES(${id},${position},'unsent')`);
+		await tx.run(
+			sql`INSERT INTO file_slot(job_id,position,outcome) VALUES(${id},${position},'unsent')`,
+		);
 	await tx.run(sql`UPDATE image_job SET file_references=${references} WHERE id=${id}`);
 }
 
@@ -77,8 +88,9 @@ export async function readFileSlots(tx: Pick<Tx, "all">, jobs: readonly ImageJob
 }
 
 /**
- * At an upload's send boundary: the job moves to `uploading` and this slot from `unsent`
- * to `uploading`, in the caller's transaction. Every earlier file slot must be stored.
+ * At an upload's send boundary: the job moves to `uploading` and this slot from `unsent` or
+ * `retrying` to `uploading`, counting one more sent attempt, in the caller's transaction. Every
+ * earlier file slot must be stored, and a slot never starts a seventh attempt.
  */
 export async function startFileUpload(
 	tx: Tx,
@@ -87,21 +99,28 @@ export async function startFileUpload(
 	position: number,
 	time: number,
 ) {
-	// Only the first file starts the upload phase; a later one continues it.
+	// Only the first file starts the upload phase; a later one continues it, and a retry
+	// continues its own.
 	const started = await tx.get(sql`UPDATE image_job SET file_phase='uploading',updated_at=${time},
 		phase_changed_at=CASE WHEN file_phase='claimed' THEN ${time} ELSE phase_changed_at END
-		WHERE ${live(id, owner)} AND file_phase IN ('claimed','uploaded')
-		AND EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id} AND position=${position} AND outcome='unsent')
+		WHERE ${live(id, owner)} AND (
+			(file_phase IN ('claimed','uploaded') AND EXISTS(SELECT 1 FROM file_slot
+				WHERE job_id=${id} AND position=${position} AND outcome='unsent'))
+			OR (file_phase='uploading' AND EXISTS(SELECT 1 FROM file_slot
+				WHERE job_id=${id} AND position=${position} AND outcome='retrying' AND attempts<6)))
 		AND NOT EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id} AND position<${position} AND outcome<>'stored')
 		RETURNING id`);
 	if (!started) return false;
 	await tx.run(
-		sql`UPDATE file_slot SET outcome='uploading' WHERE job_id=${id} AND position=${position}`,
+		sql`UPDATE file_slot SET outcome='uploading',attempts=attempts+1 WHERE job_id=${id} AND position=${position}`,
 	);
 	return true;
 }
 
-/** Undo a marker whose POST was positively never handed to transport. */
+/**
+ * Undo a marker whose POST was positively never handed to transport. A slot with an earlier
+ * sent or corrected attempt returns to `retrying` and the job stays uploading.
+ */
 export async function undoFileUpload(
 	tx: Tx,
 	id: string,
@@ -109,16 +128,47 @@ export async function undoFileUpload(
 	position: number,
 	time: number,
 ) {
-	const restored = await tx.get(sql`UPDATE image_job SET file_phase=CASE WHEN EXISTS(
+	const slot = await tx.get<{ attempts: number }>(sql`UPDATE file_slot
+		SET attempts=attempts-1,outcome=CASE WHEN attempts>1 OR uncertain>0 THEN 'retrying' ELSE 'unsent' END
+		WHERE job_id=${id} AND position=${position} AND outcome='uploading' AND attempts>0
+		AND EXISTS(SELECT 1 FROM image_job WHERE ${live(id, owner)} AND file_phase='uploading' AND updated_at=${time})
+		RETURNING attempts`);
+	if (!slot) throw new Error("File dispatch marker changed.");
+	const retrying = await tx.get(
+		sql`SELECT 1 FROM file_slot WHERE job_id=${id} AND position=${position} AND outcome='retrying'`,
+	);
+	if (retrying) return;
+	await tx.run(sql`UPDATE image_job SET file_phase=CASE WHEN EXISTS(
 			SELECT 1 FROM file_slot WHERE job_id=${id} AND outcome='stored') THEN 'uploaded' ELSE 'claimed' END,
 		phase_changed_at=CASE WHEN EXISTS(SELECT 1 FROM file_slot WHERE job_id=${id} AND outcome='stored')
 			THEN phase_changed_at END
-		WHERE ${live(id, owner)} AND file_phase='uploading' AND updated_at=${time} RETURNING id`);
-	if (!restored) throw new Error("File dispatch marker changed.");
-	await tx.run(
-		sql`UPDATE file_slot SET outcome='unsent' WHERE job_id=${id} AND position=${position} AND outcome='uploading'`,
-	);
+		WHERE ${live(id, owner)} AND file_phase='uploading' AND updated_at=${time}`);
 }
+
+/** Widen the job's uncertain window for an attempt that started at `start` and ended at `end`. */
+function widenUncertain(id: string, start: number, end: number) {
+	return sql`UPDATE image_job SET uncertain_from=MIN(COALESCE(uncertain_from,${start}),${start}),
+		uncertain_until=MAX(COALESCE(uncertain_until,0),${end + uncertainSpanMs}) WHERE id=${id}`;
+}
+
+/** A proven-unsent attempt: uncount it and return its Poyo.ai window start. */
+async function correctUnsent(tx: Tx, id: string, position: number, windowStart?: number | null) {
+	await tx.run(
+		sql`UPDATE file_slot SET attempts=attempts-1 WHERE job_id=${id} AND position=${position} AND attempts>uncertain`,
+	);
+	if (windowStart != null)
+		await tx.run(sql`DELETE FROM poyo_upload_start WHERE rowid=${windowStart}`);
+}
+
+/** How an attempt ended without a receipt, for the slot's counts. */
+export type FailedAttempt = {
+	/** False only when the transport proved no request byte left. */
+	uncertain: boolean;
+	start: number;
+	end: number;
+	/** The attempt's Poyo.ai window start, returned with a proven-unsent correction. */
+	windowStart?: number | null;
+};
 
 /** At the edit's send boundary: every file slot holds a usable stored receipt. */
 export async function startFileEdit(tx: Tx, id: string, owner: string, time: number) {
@@ -135,8 +185,13 @@ export async function undoFileEdit(tx: Tx, id: string, owner: string, time: numb
 }
 
 export type StopFileJob = {
-	/** How the slot in flight ended, when the job stops during its upload. */
-	outcome?: Exclude<SlotOutcome, "unsent" | "uploading">;
+	/** How the attempt in flight ended, when the job stops during its upload. */
+	outcome?: Exclude<SlotOutcome, "unsent" | "uploading" | "retrying">;
+	/** The final attempt was proven unsent: it is uncounted and its window start returned. */
+	unsent?: boolean;
+	windowStart?: number | null;
+	/** When the attempt in flight started, for the job's uncertain window. */
+	attemptStart?: number;
 	stop?: FileStop;
 	slot?: number | null;
 	other?: number | null;
@@ -147,6 +202,30 @@ export type StopFileJob = {
 
 export function fileAttemptStore({ use }: Installation, owner: string) {
 	return {
+		/**
+		 * An attempt failed and another will follow: the slot waits in `retrying`. An uncertain
+		 * attempt counts toward `uncertain`; a proven-unsent one is uncounted and its Poyo.ai
+		 * window start returned, fenced by this runtime's nonce, in one transaction.
+		 */
+		retrying(id: string, position: number, attempt: FailedAttempt) {
+			return use((db) =>
+				db.transaction(
+					async (tx) => {
+						const job = await tx.get(sql`SELECT 1 FROM image_job
+							WHERE ${live(id, owner)} AND file_phase='uploading'`);
+						if (!job) return false;
+						const slot = await tx.get(sql`UPDATE file_slot SET outcome='retrying',
+							uncertain=uncertain+${attempt.uncertain ? 1 : 0}
+							WHERE job_id=${id} AND position=${position} AND outcome='uploading' RETURNING position`);
+						if (!slot) return false;
+						if (attempt.uncertain) await tx.run(widenUncertain(id, attempt.start, attempt.end));
+						else await correctUnsent(tx, id, position, attempt.windowStart);
+						return true;
+					},
+					{ behavior: "immediate" },
+				),
+			);
+		},
 		/** A usable receipt: the slot is stored and the job may start its next send. */
 		stored(id: string, position: number, now: number) {
 			return use((db) =>
@@ -181,9 +260,26 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 							WHERE ${live(id, owner)} AND file_phase IN ('claimed','uploading','uploaded')`);
 						if (!job) return undefined;
 						if (job.file_phase === "uploading") {
-							if (!end.outcome) throw new Error("An upload in flight needs its outcome.");
-							await tx.run(sql`UPDATE file_slot SET outcome=${end.outcome}
-								WHERE job_id=${id} AND outcome='uploading'`);
+							const flight = await tx.get<{ position: number; outcome: SlotOutcome }>(
+								sql`SELECT position,outcome FROM file_slot WHERE job_id=${id} AND outcome IN ('uploading','retrying')`,
+							);
+							if (flight?.outcome === "uploading") {
+								if (!end.outcome) throw new Error("An upload in flight needs its outcome.");
+								if (end.outcome !== "unknown")
+									await tx.run(sql`UPDATE file_slot SET outcome=${end.outcome}
+										WHERE job_id=${id} AND position=${flight.position}`);
+								else if (end.unsent) await correctUnsent(tx, id, flight.position, end.windowStart);
+								else {
+									await tx.run(sql`UPDATE file_slot
+										SET attempts=MAX(attempts,uncertain+1),uncertain=uncertain+1
+										WHERE job_id=${id} AND position=${flight.position}`);
+									await tx.run(widenUncertain(id, end.attemptStart ?? now, now));
+								}
+							}
+							// The one terminal rule: no receipt, storage or rejection ended the slot.
+							await tx.run(sql`UPDATE file_slot
+								SET outcome=CASE WHEN uncertain>0 THEN 'unknown' ELSE 'unsent' END
+								WHERE job_id=${id} AND outcome IN ('uploading','retrying')`);
 						}
 						const counts = await tx.get<{ posts: number; unknown: number }>(sql`SELECT
 							TOTAL(outcome<>'unsent') AS posts, TOTAL(outcome='unknown') AS unknown
@@ -228,11 +324,34 @@ export function fileAttemptStore({ use }: Installation, owner: string) {
 							WHERE file_owner<>${owner} AND state='submitting' AND task_id IS NULL AND file_phase IN ('claimed','uploading','uploaded','editing')`);
 						for (const prior of pending) {
 							const where = sql`id=${prior.id} AND file_owner=${prior.file_owner} AND file_phase=${prior.file_phase} AND state='submitting' AND task_id IS NULL`;
-							if (prior.file_phase === "uploading" || prior.file_phase === "editing") {
-								if (prior.file_phase === "uploading")
-									await tx.run(
-										sql`UPDATE file_slot SET outcome='unknown' WHERE job_id=${prior.id} AND outcome='uploading'`,
+							if (prior.file_phase === "uploading") {
+								// An attempt left in flight counts as uncertain; one in backoff follows the
+								// one terminal rule. The recovery time stands in for the attempt's end.
+								const flight = await tx.get(sql`UPDATE file_slot
+									SET attempts=MAX(attempts,uncertain+1),uncertain=uncertain+1
+									WHERE job_id=${prior.id} AND outcome='uploading' RETURNING position`);
+								if (flight)
+									await tx.run(sql`UPDATE image_job SET
+										uncertain_from=MIN(COALESCE(uncertain_from,updated_at,${now}),COALESCE(updated_at,${now})),
+										uncertain_until=MAX(COALESCE(uncertain_until,0),${now + uncertainSpanMs}) WHERE ${where}`);
+								await tx.run(sql`UPDATE file_slot
+									SET outcome=CASE WHEN uncertain>0 THEN 'unknown' ELSE 'unsent' END
+									WHERE job_id=${prior.id} AND outcome IN ('uploading','retrying')`);
+								const unknown = await tx.get(
+									sql`SELECT 1 FROM file_slot WHERE job_id=${prior.id} AND outcome='unknown'`,
+								);
+								if (!unknown) {
+									const stored = await tx.get(
+										sql`SELECT 1 FROM file_slot WHERE job_id=${prior.id} AND outcome='stored'`,
 									);
+									await tx.run(sql`UPDATE image_job SET file_phase=${stored ? "stored" : "unsent"},
+										state='rejected',updated_at=${now},phase_changed_at=${now},wallet_open=0,file_stop='interrupted',
+										file_stop_slot=(SELECT MIN(position) FROM file_slot WHERE job_id=${prior.id} AND outcome='unsent')
+										WHERE ${where}`);
+									continue;
+								}
+							}
+							if (prior.file_phase === "uploading" || prior.file_phase === "editing") {
 								const to = prior.file_phase === "uploading" ? "upload-unknown" : "edit-unknown";
 								await tx.run(
 									sql`UPDATE image_job SET file_phase=${to},state='unknown',updated_at=${now},phase_changed_at=${now} WHERE ${where}`,
