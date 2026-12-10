@@ -899,6 +899,30 @@ describe("failure records", () => {
 		}
 	});
 
+	test("a parenthesized signed URL in a receipt and its query value echoed apart are both hidden", async () => {
+		const reply = receipt("poyo", 1, { mime_type: "image/jpeg" });
+		const signed = "https://cdn.example.net/stored/upload-1?token=paren-secret-01";
+		const run = await uploadRun("poyo", [
+			{ ...reply, body: { ...reply.body, msg: `Stored (${signed}), token paren-secret-01` } },
+		]);
+		const text = JSON.stringify(stored(run.events.at(-1)));
+		expect(text).toContain("[URL hidden]");
+		for (const marker of ["paren-secret-01", "cdn.example.net"]) expect(text).not.toContain(marker);
+	});
+
+	test("a provider URL field with an isolated surrogate still records its failure, hidden", async () => {
+		const reply = receipt("poyo", 1, {
+			mime_type: "image/jpeg",
+			file_url: "https://files.example.org/hosted/upload-1?sig=lone-\uD800-surrogate-1",
+		});
+		const run = await uploadRun("poyo", [reply]);
+		const failed = run.events.at(-1);
+		expect(failed?.type).toBe("upload.failed");
+		const kept = stored(failed);
+		expect(kept).toMatchObject({ type: "upload.failed", detail: { outcome: "unusable" } });
+		expect(JSON.stringify(kept)).not.toContain("files.example.org");
+	});
+
 	test("a later file's failure hides an earlier receipt's host and path", async () => {
 		const echo = `Already stored files.example.org /hosted/upload-1-private-signature-abcdef012345 for ${fixtureKey}`;
 		const run = await uploadRun(

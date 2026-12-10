@@ -1,4 +1,5 @@
 import type { DetailValue } from "../../../shared/diagnostics/event";
+import { urlSpans } from "../../../shared/diagnostics/patterns";
 import { fileUploadRoutes, type StageDescriptor } from "../../../shared/image-studio/file-edit";
 import type { SeedreamProvider } from "../../../shared/image-studio/seedream-options";
 import {
@@ -476,8 +477,9 @@ export async function uploadWithRetries(
 const isTransport = (value: unknown): value is CheckFetch => typeof value === "function";
 
 /**
- * Every URL candidate in a response body: each string under a key naming a URL, and each
- * `scheme://` run in any other string, so an unusable, expired or unjudged receipt's link hides.
+ * Every URL candidate in a response body: each string under a key naming a URL, and each link
+ * the shared matcher finds in any other string, without the punctuation that closes it, so an
+ * unusable, expired or unjudged receipt's link and its query values hide.
  */
 function receiptUrls(body: Uint8Array | null | undefined): string[] {
 	if (!body?.length) return [];
@@ -491,7 +493,7 @@ function receiptUrls(body: Uint8Array | null | undefined): string[] {
 	const walk = (value: unknown, key: string, depth: number) => {
 		if (typeof value === "string") {
 			if (/url/i.test(key)) found.push(value);
-			else found.push(...(value.match(/[a-z][\w+.-]*:\/\/[^\s"'<>]+/gi) ?? []));
+			else for (const { start, end } of urlSpans(value)) found.push(value.slice(start, end));
 		} else if (value && typeof value === "object" && depth < 8)
 			for (const [name, entry] of Object.entries(value)) walk(entry, name, depth + 1);
 	};

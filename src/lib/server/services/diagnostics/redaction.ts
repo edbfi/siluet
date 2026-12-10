@@ -184,16 +184,21 @@ function safeDecode(value: string) {
 	}
 }
 
-/** A value's decoded, JSON-escaped and percent-encoded spellings. */
+/**
+ * A value's decoded, JSON-escaped and percent-encoded spellings. An isolated surrogate, as a
+ * provider's JSON can carry, cannot be percent-encoded: those spellings use U+FFFD, as a URL
+ * parser would, so the event is still written.
+ */
 function spellings(value: string) {
-	const encoded = encodeURIComponent(value);
+	const whole = value.toWellFormed();
+	const encoded = encodeURIComponent(whole);
 	return [
 		...new Set([
 			value,
 			safeDecode(value),
 			JSON.stringify(value).slice(1, -1),
 			encoded,
-			encodeURI(value),
+			encodeURI(whole),
 			encodeURIComponent(encoded),
 		]),
 	];
