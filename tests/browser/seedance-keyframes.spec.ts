@@ -54,11 +54,11 @@ test("URL keyframes review by keyboard, queue once, save automatically and reope
 		});
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/toapis?/connect`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "toapis", key: providerFixtureKeys.restricted },
 		});
-		await page.goto(`${origin}/settings/providers?provider=toapis`);
+		await page.goto(`${origin}/settings/providers/toapis/models`);
 		await page.getByRole("button", { name: "Check again: video models" }).press("Enter");
 		await expect(page.getByText(/ToAPIs listed seedance-2-5 for this key/)).toBeVisible();
 

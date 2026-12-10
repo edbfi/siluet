@@ -352,10 +352,13 @@ function createOwnerRequest(page: Page) {
 
 /** Connect a provider key through the Providers action, as the form would. */
 export async function connectProvider(page: Page, origin: string, provider: string, key: string) {
-	const response = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
-		headers: { origin, "x-sveltekit-action": "true" },
-		form: { provider, key },
-	});
+	const response = await ownerRequest(page).post(
+		`${origin}/settings/providers/${provider}?/connect`,
+		{
+			headers: { origin, "x-sveltekit-action": "true" },
+			form: { provider, key },
+		},
+	);
 	expect(response.ok()).toBe(true);
 	expect((await response.json()).type).toBe("success");
 }

@@ -35,7 +35,7 @@ const caption = $derived.by(() => {
 			Siluet removes metadata from a separate copy on this computer when you attach the file.
 		{:else}
 			Metadata removal is off in Settings. Siluet checks the file on this computer.
-			<a href="/settings/files">Change metadata removal</a>.
+			<a href="/settings/privacy">Change metadata removal</a>.
 		{/if}
 	</p>
 	{#if copy.status}

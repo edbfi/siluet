@@ -70,7 +70,7 @@ test("H3 Max local reference uses its staged shape, requires current consent and
 		await claimOwner(page, server, crypto.randomUUID());
 		expect(
 			(
-				await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+				await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 					headers: { origin, accept: "text/html" },
 					form: { provider: "poyo", key: providerFixtureKeys.poyo },
 				})
@@ -115,9 +115,9 @@ test("H3 Max local reference uses its staged shape, requires current consent and
 		// A copy prepared again after a change elsewhere sets an accepted Review aside too.
 		const cleaningElsewhere = async (enabled: boolean) => {
 			const { revision } = await (
-				await ownerRequest(page).get(`${origin}/settings/files/state`)
+				await ownerRequest(page).get(`${origin}/settings/privacy/state`)
 			).json();
-			const saved = await ownerRequest(page).post(`${origin}/settings/files`, {
+			const saved = await ownerRequest(page).post(`${origin}/settings/privacy`, {
 				headers: { origin, accept: "text/html" },
 				form: { expectedRevision: String(revision), ...(enabled ? { enabled: "on" } : {}) },
 			});
@@ -208,7 +208,7 @@ test("H3 Max local reference uses its staged shape, requires current consent and
 		server = await startStudio(directory, port, false, fixture.env);
 		expect(
 			(
-				await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+				await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 					headers: { origin, accept: "text/html" },
 					form: { provider: "poyo" },
 				})

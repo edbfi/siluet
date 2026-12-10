@@ -305,7 +305,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				await openMenu();
 				await navigation.getByRole("link", { name: "Settings", exact: true }).press("Enter");
 				await expect(navigation).toHaveCount(0);
-				await expect(page.getByRole("heading", { name: "Provider connections" })).toBeVisible();
+				await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 				await openMenu();
 				await navigation.getByRole("link", { name: "Image Studio", exact: true }).press("Enter");
 				await expect(page).toHaveURL(`${origin}/image`);
@@ -431,13 +431,20 @@ for (const provider of ["poyo", "toapis"] as const) {
 
 				await restart();
 				const before = fixtures.requests.length;
-				const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
-					headers: { origin, accept: "text/html" },
-					form: { provider, jobWarning: "seen" },
-				});
+				const removed = await ownerRequest(page).post(
+					`${origin}/settings/providers/${provider}?/remove`,
+					{
+						headers: { origin, accept: "text/html" },
+						form: { provider, jobWarning: "seen" },
+					},
+				);
 				expect(removed.ok()).toBe(true);
-				await page.goto(`${origin}/settings/providers?provider=${provider}`);
-				await expect(page.getByText("Disconnected", { exact: true })).toBeVisible();
+				await page.goto(`${origin}/settings/providers/${provider}`);
+				await expect(
+					page
+						.getByRole("region", { name: "Connection" })
+						.getByText("Disconnected", { exact: true }),
+				).toBeVisible();
 				await page.goto(`${origin}/gallery`);
 				await assertPrivate();
 				await page.goto(origin + path);
@@ -526,10 +533,13 @@ test("direct edit guards reject invalid scope and stale authorization before any
 			expect(fixtures.requests.slice(before)).toEqual([]);
 
 			const current = await readReview(await post("/image/review", input));
-			const disconnected = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
-				headers: { origin, accept: "text/html" },
-				form: { provider: "toapis" },
-			});
+			const disconnected = await ownerRequest(page).post(
+				`${origin}/settings/providers/toapis?/remove`,
+				{
+					headers: { origin, accept: "text/html" },
+					form: { provider: "toapis" },
+				},
+			);
 			expect(disconnected.ok()).toBe(true);
 			const staleCredential = await post("/image/queue", { ...click, token: current.token });
 			expect(staleCredential.status()).toBe(409);
@@ -727,7 +737,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				await assertPrivate();
 				await restart();
 				const before = fixtures.requests.length;
-				await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+				await ownerRequest(page).post(`${origin}/settings/providers/${provider}?/remove`, {
 					headers: { origin, accept: "text/html" },
 					form: { provider, jobWarning: "seen" },
 				});

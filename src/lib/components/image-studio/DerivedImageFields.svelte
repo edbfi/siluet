@@ -285,7 +285,7 @@ function enter(field: QueueField, text: string) {
 					width: "fit-content",
 					minHeight: "44px",
 				})}
-				href="/settings/providers"
+				href={`/settings/providers/${row.key.provider}`}
 				>Connect {providerName} in Settings</a
 			>
 		{/if}

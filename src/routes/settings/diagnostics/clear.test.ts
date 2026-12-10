@@ -1,0 +1,50 @@
+import { describe, expect, test } from "bun:test";
+import type { DiagnosticsState } from "#lib/server/services/diagnostics/recorder.ts";
+import { actions, load } from "./+page.server";
+
+function studio(
+	state: DiagnosticsState,
+	{ canClear = state !== "unavailable", cleared = true } = {},
+) {
+	const calls: string[] = [];
+	const diagnostics = {
+		ready: Promise.resolve(),
+		state: () => state,
+		canClear: () => canClear,
+		clear: async () => {
+			calls.push("clear");
+			return cleared;
+		},
+	};
+	return { calls, event: { locals: { studio: { diagnostics } } } as never };
+}
+/** A `fail()` result as its status and data. */
+const unwrap = (result: unknown) => {
+	const { status, data } = result as { status: number; data: object };
+	return { status, ...data };
+};
+
+describe("Settings › Diagnostics", () => {
+	test("load reports the store's state and whether Clear can run", async () => {
+		expect(await load(studio("available").event)).toEqual({ state: "available", canClear: true });
+		expect(await load(studio("paused").event)).toEqual({ state: "paused", canClear: true });
+		expect(await load(studio("unavailable").event)).toEqual({
+			state: "unavailable",
+			canClear: false,
+		});
+	});
+
+	test("Clear runs once and says so", async () => {
+		const available = studio("available");
+		expect(await actions.clear(available.event)).toEqual({ message: "Diagnostics cleared." });
+		expect(available.calls).toEqual(["clear"]);
+	});
+
+	test("Clear is refused while diagnostics are unavailable, and a failed Clear says so", async () => {
+		const unavailable = studio("unavailable");
+		expect(unwrap(await actions.clear(unavailable.event))).toMatchObject({ status: 409 });
+		expect(unavailable.calls).toEqual([]);
+		const failed = studio("available", { cleared: false });
+		expect(unwrap(await actions.clear(failed.event))).toMatchObject({ status: 503 });
+	});
+});

@@ -43,9 +43,9 @@ async function openEdit(page: Page, origin: string) {
 // The owner changes the setting in another tab; this tab is then shown again.
 async function changeElsewhere(page: Page, origin: string, enabled: boolean) {
 	const { revision } = await (
-		await ownerRequest(page).get(`${origin}/settings/files/state`)
+		await ownerRequest(page).get(`${origin}/settings/privacy/state`)
 	).json();
-	const saved = await ownerRequest(page).post(`${origin}/settings/files`, {
+	const saved = await ownerRequest(page).post(`${origin}/settings/privacy`, {
 		headers: { origin, accept: "text/html" },
 		form: { expectedRevision: String(revision), ...(enabled ? { enabled: "on" } : {}) },
 	});
@@ -378,7 +378,7 @@ test("a renewal that learns of a later change prepares again instead of showing 
 		await changeElsewhere(page, origin, true);
 		const read = Promise.withResolvers<void>();
 		const answered = Promise.withResolvers<void>();
-		await page.route("**/settings/files/state", async (route) => {
+		await page.route("**/settings/privacy/state", async (route) => {
 			await read.promise;
 			await route.fulfill({ response: await route.fetch() });
 			answered.resolve();
@@ -407,7 +407,7 @@ test("a renewal whose settings check answers after the earlier mode's refusal pr
 		await consent.press("Space");
 		await changeElsewhere(page, origin, true);
 		const read = Promise.withResolvers<void>();
-		await page.route("**/settings/files/state", async (route) => {
+		await page.route("**/settings/privacy/state", async (route) => {
 			await read.promise;
 			await route.fulfill({ response: await route.fetch() });
 		});

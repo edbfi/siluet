@@ -58,7 +58,7 @@ async function pricedStudio(page: Page, pricing: "cached" | "no-basis" | "shippe
 	const { origin } = server.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, crypto.randomUUID());
-	const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+	const connected = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});

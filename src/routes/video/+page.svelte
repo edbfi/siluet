@@ -1414,7 +1414,7 @@ const frame = css({
 								? `Poyo.ai Seedance 2.5 queues text to video. Its other modes are Review only: ${poyoSeedance.reason}.`
 								: `Poyo.ai Seedance 2.5 is Review only: ${poyoSeedance.reason}.`
 							: ""}
-				<a href={`/settings/providers?provider=${provider}`}>{providerName(provider)} settings</a>
+				<a href={`/settings/providers/${provider}`}>{providerName(provider)} settings</a>
 			</p>
 		</section>
 	{/if}

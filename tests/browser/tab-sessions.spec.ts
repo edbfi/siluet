@@ -89,7 +89,7 @@ test("a lone Security change adopts its successor and keeps the codes modal unti
 	await page.mouse.click(5, 5);
 	expect(await modal()).toBe(true);
 	await page.goBack();
-	await expect(page).toHaveURL(`${origin}/settings/providers`);
+	await expect(page).toHaveURL(`${origin}/settings/providers/poyo`);
 	await expect(dialog.locator("li")).toHaveCount(10);
 	await expect(done).toBeFocused();
 	await page.goForward();
@@ -250,7 +250,7 @@ test("Forward while Back's navigation is in flight keeps the codes dialog, with 
 	// Back's data load is held in flight; Forward supersedes it.
 	const requested = Promise.withResolvers<void>();
 	const release = Promise.withResolvers<void>();
-	await page.route("**/settings/providers/__data.json**", async (route) => {
+	await page.route("**/settings/providers/poyo/__data.json**", async (route) => {
 		requested.resolve();
 		await release.promise;
 		await route.continue().catch(() => {});
@@ -707,7 +707,7 @@ test("a hidden tab keeps its bearer, so a request from it goes out without renew
 		Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
 		document.dispatchEvent(new Event("visibilitychange"));
 		// As a pagehide keepalive would, right after the tab was hidden.
-		const response = await fetch("/settings/files/state", { keepalive: true });
+		const response = await fetch("/settings/privacy/state", { keepalive: true });
 		Reflect.deleteProperty(document, "visibilityState");
 		return response.status;
 	});
@@ -721,7 +721,7 @@ test("Done after Back moved the URL loads Security on the new session, and Back 
 	studio,
 }) => {
 	const { origin, password } = studio;
-	// Routed entries: /jobs, Providers, then Security.
+	// Routed entries: /jobs, Providers (Poyo.ai), then Security.
 	await page.goto(`${origin}/jobs`);
 	await page.getByRole("link", { name: "Settings" }).first().click();
 	await page.getByRole("link", { name: "Security" }).first().click();
@@ -741,7 +741,7 @@ test("Done after Back moved the URL loads Security on the new session, and Back 
 	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 	await expect(dialog).toContainText("Session changed.");
 	await page.goBack();
-	await expect(page).toHaveURL(`${origin}/settings/providers`);
+	await expect(page).toHaveURL(`${origin}/settings/providers/poyo`);
 	await expect(dialog.locator("li")).toHaveCount(10);
 	const loaded = page.waitForEvent("load");
 	await dialog.getByRole("button", { name: "Done" }).click();
@@ -755,10 +755,7 @@ test("Done after Back moved the URL loads Security on the new session, and Back 
 	expect(await sessionOf(page, origin)).toBe(await sessionOf(other, origin));
 });
 
-test("onboarding Done from a resumed candidate continues to attached files", async ({
-	page,
-	studio,
-}) => {
+test("onboarding Done from a resumed candidate continues to Privacy", async ({ page, studio }) => {
 	const { origin, password } = studio;
 	await page.goto(`${origin}/settings/security?offer`);
 	await page.getByLabel("Current password").fill(password);
@@ -773,6 +770,6 @@ test("onboarding Done from a resumed candidate continues to attached files", asy
 	const dialog = page.getByRole("dialog");
 	await expect(dialog.locator("li")).toHaveCount(10);
 	await dialog.getByRole("button", { name: "Done" }).click();
-	await expect(page).toHaveURL(`${origin}/settings/files?offer`);
+	await expect(page).toHaveURL(`${origin}/settings/privacy?offer`);
 	await expect(page.getByRole("button", { name: "Continue to studio" })).toBeVisible();
 });

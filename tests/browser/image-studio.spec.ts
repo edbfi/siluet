@@ -85,7 +85,9 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 		const navigation = page.getByRole("navigation", { name: "Studio navigation" });
 		const imageLink = navigation.getByRole("link", { name: "Image Studio", exact: true });
 		const settingsLink = navigation.getByRole("link", { name: "Settings", exact: true });
-		const toapisLink = page.getByRole("link", { name: "ToAPIs", exact: true });
+		// A provider card's name is the provider, then its state.
+		const providerTabs = page.getByRole("navigation", { name: "Providers" });
+		const toapisLink = providerTabs.getByRole("link", { name: /^ToAPIs / });
 		const homeLink = navigation.getByRole("link", { name: "Studio home", exact: true });
 		const model = page.getByLabel("Model", { exact: true });
 		const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
@@ -145,6 +147,10 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await toapisLink.press("Enter");
 			await expect(toapisLink).toHaveAttribute("aria-current", "page");
 			await saveKey(page, keys.restricted);
+			await page
+				.getByRole("navigation", { name: "ToAPIs sections" })
+				.getByRole("link", { name: "Models" })
+				.press("Enter");
 			await expect(
 				page.getByText(/^ToAPIs did not list doubao-seedream-5-5 for this key at /),
 			).toBeVisible();
@@ -884,13 +890,12 @@ test("built Image Studio uses eligible connections and keeps drafts in the signe
 			await firstFile.setInputFiles(referenceImage);
 			await expect(preview.getByRole("img", { name: "Reference image 1" })).toBeVisible();
 			await settingsLink.press("Enter");
-			const poyoLink = page.getByRole("link", { name: "Poyo.ai", exact: true });
+			const poyoLink = providerTabs.getByRole("link", { name: /^Poyo\.ai / });
 			const remove = page.getByRole("button", { name: "Remove key", exact: true });
 			await poyoLink.press("Enter");
 			// Poyo.ai is already the selected provider, so aria-current holds before the
-			// navigation applies. SvelteKit blurs the focused element in the same task that
-			// sets the URL, which would send an earlier Enter to the body.
-			await expect(page).toHaveURL(new URL("/settings/providers?provider=poyo", origin).href);
+			// navigation applies; wait for the URL before pressing Remove key.
+			await expect(page).toHaveURL(new URL("/settings/providers/poyo", origin).href);
 			await expect(poyoLink).toHaveAttribute("aria-current", "page");
 			await remove.press("Enter");
 			await expect(page.getByRole("status")).toHaveText("Key removed.");

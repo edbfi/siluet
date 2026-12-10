@@ -1,0 +1,114 @@
+<script lang="ts">
+import ConfirmDialog from "#lib/components/settings/ConfirmDialog.svelte";
+import { applyAction, enhance } from "$app/forms";
+import { refreshAll } from "$app/navigation";
+import type { PageProps } from "./$types";
+
+let { data }: PageProps = $props();
+let open = $state(false);
+let pending = $state(false);
+let error = $state<string | null>(null);
+let status = $state("");
+// A failure belongs to one attempt; reopening starts clean.
+$effect(() => {
+	if (!open) error = null;
+});
+const states = {
+	available: { tone: "success", word: "Recording" },
+	paused: { tone: "stale", word: "Paused" },
+	unavailable: { tone: "neutral", word: "Unavailable" },
+} as const;
+const stateText = {
+	paused:
+		"Writes are paused because the diagnostics store or the disk is full. Siluet tries again within a minute; clearing diagnostics frees the space now.",
+	unavailable:
+		"Diagnostics could not be opened for this run, so nothing is recorded. Restarting Siluet tries again.",
+};
+</script>
+
+<svelte:head><title>Diagnostics · Settings · Siluet</title></svelte:head>
+
+<section class="studio-panel settings__panel" aria-label="Diagnostics">
+	<div class="settings__rows">
+		<section class="settings__row" data-stack aria-labelledby="events-title">
+			<div class="settings__text">
+				<div class="settings__title">
+					<h2 id="events-title">Diagnostic events</h2>
+					<span class="badge badge--tone_{states[data.state].tone}">{states[data.state].word}</span>
+				</div>
+				<p class="settings__para">
+					Siluet records redacted events about uploads and requests on this computer, so a failure
+					can be explained. API keys, prompts, links, file names and paths are left out. Siluet
+					never sends them anywhere.
+				</p>
+				<p class="settings__para">
+					Events are kept for 30 days, within 16 MiB. Signing out keeps them.
+				</p>
+				{#if data.state !== "available"}
+					<p class="settings__alert">{stateText[data.state]}</p>
+				{/if}
+			</div>
+		</section>
+		<section class="settings__row" aria-labelledby="clear-title">
+			<div class="settings__text">
+				<div class="settings__title"><h2 id="clear-title">Clear diagnostics</h2></div>
+				<p class="settings__para" id="clear-help">
+					{data.canClear
+						? "Deletes every recorded event now."
+						: "Unavailable while diagnostics are unavailable for this run."}
+				</p>
+				<p class="settings__para" role="status">{status}</p>
+			</div>
+			<form
+				class="settings__control"
+				method="POST"
+				action="?/clear"
+				use:enhance={({ cancel }) => {
+					if (pending) return cancel();
+					pending = true;
+					error = null;
+					return async ({ result }) => {
+						try {
+							if (result.type === "success") {
+								status = "Diagnostics cleared.";
+								open = false;
+								await refreshAll();
+							} else if (result.type === "failure") {
+								error =
+									typeof result.data?.message === "string"
+										? result.data.message
+										: "Siluet could not clear diagnostics. Try again.";
+								await refreshAll();
+							} else if (result.type === "redirect") {
+								await applyAction(result);
+							} else {
+								error = "Siluet could not clear diagnostics. Try again.";
+							}
+						} finally {
+							pending = false;
+						}
+					};
+				}}
+			>
+				<ConfirmDialog
+					bind:open
+					title="Clear diagnostics?"
+					trigger="Clear diagnostics"
+					triggerClass="studio-button--appearance_danger settings__action"
+					disabled={!data.canClear}
+					describedBy="clear-help"
+					confirm="Clear diagnostics"
+					pendingLabel="Clearing…"
+					{pending}
+					{error}
+				>
+					<p>Siluet deletes every recorded diagnostic event on this computer.</p>
+					<p>
+						Events that explain a failure you have not reported yet are lost too. This cannot be
+						undone.
+					</p>
+				</ConfirmDialog>
+			</form>
+		</section>
+	</div>
+</section>

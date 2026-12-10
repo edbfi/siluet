@@ -423,7 +423,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		await claimOwner(page, server, crypto.randomUUID());
 		const settings = `${origin}/settings/providers`;
 		await connectProvider(page, origin, "toapis", providerFixtureKeys.restricted);
-		await page.goto(`${settings}?provider=toapis`);
+		await page.goto(`${settings}/toapis/models`);
 		const checking = page.waitForResponse(
 			(response) => new URL(response.url()).pathname === "/providers/inventory",
 		);
@@ -777,7 +777,7 @@ async function miniJourney(page: Page, mode: Mode, outcome: "saved" | "failed" =
 		expect(submissions()).toEqual([expectedPost]);
 
 		if (outcome === "saved") {
-			const removal = await ownerRequest(page).post(`${settings}?/remove`, {
+			const removal = await ownerRequest(page).post(`${settings}/toapis?/remove`, {
 				headers: { origin, "x-sveltekit-action": "true" },
 				form: { provider: "toapis" },
 			});

@@ -184,7 +184,7 @@ Redaction runs before an event is queued, in `src/lib/server/services/diagnostic
 
 ## Log view
 
-`/settings/diagnostics`, a fourth Settings category after Attached files ([decision](decisions.md#diagnostics)). Each failed or uncertain upload and job in Jobs links to `/settings/diagnostics?job=<jobId>&report=latest`, filtered to that job with the report open. Jobs shows the link only while the store holds an event for that job.
+`/settings/diagnostics`, the last [Settings category](SPEC-settings.md) ([decision](decisions.md#diagnostics)). Settings in categories (M1) ships its retention text, store state and Clear; this section adds the log. Each failed or uncertain upload and job in Jobs links to `/settings/diagnostics?job=<jobId>&report=latest`, filtered to that job with the report open. Jobs shows the link only while the store holds an event for that job.
 
 - **Paging.** The page load reads filters and a cursor from the URL: `level` (minimum severity), `category`, `provider`, `job`, `from`, `to`, `before` and `after`. It returns 50 events.
   - First page and `before=<id>`: `id < before ORDER BY id DESC LIMIT 51`.

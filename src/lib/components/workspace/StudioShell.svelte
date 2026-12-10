@@ -6,6 +6,7 @@ import {
 	type ImageDraftMemory,
 	setImageDraftContext,
 } from "#lib/components/image-studio/draft-context.ts";
+import { categoryOf } from "#lib/shared/settings/categories.ts";
 import { skipLink } from "#lib/shared/styles/navigation.ts";
 import { cx } from "#styled-system/css";
 import { drawer, shell } from "./studio-shell-styles.ts";
@@ -27,11 +28,7 @@ const jobs = $derived(pathname === "/jobs");
 const gallery = $derived(pathname === "/gallery" || pathname.startsWith("/gallery/"));
 const destination = $derived(
 	settings
-		? pathname.startsWith("/settings/security")
-			? "Security"
-			: pathname.startsWith("/settings/files")
-				? "Attached files"
-				: "Providers"
+		? (categoryOf(pathname)?.label ?? "Settings")
 		: pathname === "/video"
 			? "Video Studio"
 			: image

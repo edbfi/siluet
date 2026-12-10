@@ -83,16 +83,18 @@ function harness({
 			bearer,
 			cookie,
 			action = false,
-		}: { data?: boolean; bearer?: string; cookie?: string; action?: boolean } = {},
+			query = "",
+		}: { data?: boolean; bearer?: string; cookie?: string; action?: boolean; query?: string } = {},
 	) {
 		const headers = new Headers();
 		if (bearer) headers.set("authorization", `Bearer ${bearer}`);
 		if (cookie) headers.set("cookie", cookie);
 		if (action) headers.set("x-sveltekit-action", "true");
+		const url = new URL(`${id ?? "/missing"}${query}`, origin);
 		const event = {
-			request: new Request(new URL(id ?? "/missing", origin), { method, headers }),
+			request: new Request(url, { method, headers }),
 			route: { id },
-			url: new URL(id ?? "/missing", origin),
+			url,
 			isDataRequest: data,
 			locals: {},
 		} as unknown as RequestEvent;
@@ -216,7 +218,7 @@ describe("admit", () => {
 			recoveryRequired: true,
 		});
 		const unavailable = harness({ failure: new AccessError("Retry.", 503) });
-		const action = await unavailable.request("POST", "/settings/files", { action: true });
+		const action = await unavailable.request("POST", "/settings/privacy", { action: true });
 		expect(await action.response.json()).toEqual({
 			type: "error",
 			error: {
@@ -225,5 +227,17 @@ describe("admit", () => {
 				recoveryRequired: false,
 			},
 		});
+	});
+
+	test("the access page retries Security and Privacy with only the setup offer", async () => {
+		const { request } = harness({ failure: new AccessError("Retry.", 503) });
+		const retry = async (id: string, query = "") =>
+			/href="([^"]*)"/.exec(await (await request("GET", id, { query })).response.text())?.[1];
+		expect(await retry("/settings/privacy", "?offer&next=%2Fother")).toBe(
+			"/settings/privacy?offer",
+		);
+		expect(await retry("/settings/privacy")).toBe("/settings/privacy");
+		expect(await retry("/settings/security", "?offer")).toBe("/settings/security?offer");
+		expect(await retry("/settings/diagnostics", "?offer")).toBe("/");
 	});
 });

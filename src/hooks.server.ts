@@ -2,6 +2,7 @@ import type { RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { admit as admitOwner } from "#lib/server/http/admission.ts";
 import { cacheControl } from "#lib/server/http/cache-control.ts";
+import { movedSettings } from "#lib/server/http/legacy-settings.ts";
 import { withSecurityHeaders } from "#lib/server/http/security-headers.ts";
 import { requireSupportedPlatform } from "#lib/server/platform.ts";
 import { requestFailed } from "#lib/server/services/diagnostics/app-events.ts";
@@ -66,6 +67,13 @@ const admit: Handle = async ({ event, resolve }) => {
 		(!read && request.headers.get("origin") !== studio.origin.origin)
 	)
 		return deny(403);
+	// Old Settings addresses move before admission; the redirects hold no private data.
+	const moved = movedSettings({
+		method: request.method,
+		url: event.url,
+		isDataRequest: event.isDataRequest,
+	});
+	if (moved) return moved;
 	if (route.id?.startsWith("/image/files/")) {
 		// Staged copies are private to this origin, including previews loaded by GET.
 		const origin = request.headers.get("origin");

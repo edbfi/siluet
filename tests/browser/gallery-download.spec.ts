@@ -16,7 +16,7 @@ async function claimWithPoyo(page: Page, server: Studio) {
 	const origin = server.origin.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, crypto.randomUUID());
-	const saved = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+	const saved = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});

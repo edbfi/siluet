@@ -70,7 +70,9 @@ test("one owner can claim the studio and sign in after a process restart", async
 		const homeLink = page.getByRole("link", { name: "Studio home" });
 		await expect(homeLink).toBeFocused();
 		await expect(homeLink).toHaveCSS("outline-color", "rgb(244, 196, 97)");
-		await page.getByLabel("Appearance").selectOption("dark");
+		// The theme lives in Settings › Appearance, in this browser only.
+		await page.goto(new URL("/settings/appearance", origin).href);
+		await page.getByRole("radio", { name: "Dark" }).check();
 		await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
 		await expect(page.locator("html")).toHaveCSS("background-color", "rgb(21, 30, 46)");
 		await page.setViewportSize({ width: 320, height: 720 });
@@ -79,9 +81,10 @@ test("one owner can claim the studio and sign in after a process restart", async
 		await page.keyboard.press("Escape");
 		await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
 		await page.emulateMedia({ colorScheme: "dark" });
-		await page.getByLabel("Appearance").selectOption("light");
+		await page.getByRole("radio", { name: "Light" }).check();
 		await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
 		await expect(page.locator("html")).toHaveCSS("background-color", "rgb(242, 245, 250)");
+		await page.goto(origin.href);
 		await server.stop();
 		server = undefined;
 		server = await startStudio(directory, origin.port);

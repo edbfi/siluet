@@ -51,7 +51,7 @@ async function signInWithPoyo(page: Page, server: Studio) {
 	const { origin } = server.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, crypto.randomUUID());
-	const response = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+	const response = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider: "poyo", key: providerFixtureKeys.poyo },
 	});
@@ -177,7 +177,7 @@ test("H3 Max guides a clip with two reference links at 768p 16:9: one POST, Save
 		const path = new URL(page.url()).pathname;
 		await server.stop();
 		server = await startStudio(directory, port, false, fixture.env);
-		await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
+		await ownerRequest(page).post(`${origin}/settings/providers/poyo?/remove`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo" },
 		});

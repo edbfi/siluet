@@ -1,7 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
 import { sessionClient } from "#lib/shared/owner/session-client.ts";
-import { applyAppearance } from "#lib/shared/styles/appearance.ts";
 import { css, cx } from "#styled-system/css";
 import { studioButton, studioPanel } from "#styled-system/recipes";
 
@@ -21,10 +20,8 @@ const setting = css({
 	padding: "1.15rem 0",
 	overflowWrap: "anywhere",
 });
-const appearance = cx(setting, css({ borderTop: "1px solid {colors.line}", paddingBottom: "0" }));
 
 let { data } = $props();
-let theme = $state("system");
 let signingOut = $state(false);
 let signOutProblem = $state<"other" | "retry" | null>(null);
 async function signOut() {
@@ -40,18 +37,7 @@ async function signOut() {
 onMount(() => {
 	// A sign-out that found another sign-in left this offer for the session it joined.
 	if (sessionClient().takeSignOutOffer()) signOutProblem = "other";
-	try {
-		theme = localStorage.getItem("siluet-appearance") ?? "system";
-		applyAppearance(theme);
-	} catch {}
 });
-function saveTheme(event: Event & { currentTarget: HTMLSelectElement }) {
-	theme = event.currentTarget.value;
-	applyAppearance(theme);
-	try {
-		localStorage.setItem("siluet-appearance", theme);
-	} catch {}
-}
 </script>
 <svelte:head><title>Studio home · Siluet</title></svelte:head>
 <div class={css({ width: "min(100%, 65rem)" })}>
@@ -79,13 +65,5 @@ function saveTheme(event: Event & { currentTarget: HTMLSelectElement }) {
 					: "Sign-out did not finish. Retry."}
 			</p>
 		{/if}
-		<label class={appearance}
-			>Appearance
-			<select value={theme} onchange={saveTheme}>
-				<option value="system">System</option>
-				<option value="light">Light</option>
-				<option value="dark">Dark</option>
-			</select>
-		</label>
 	</section>
 </div>

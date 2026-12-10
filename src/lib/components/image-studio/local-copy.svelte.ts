@@ -89,7 +89,7 @@ class CleaningWatch {
 	}
 
 	async read() {
-		const response = await fetch("/settings/files/state", { cache: "no-store" });
+		const response = await fetch("/settings/privacy/state", { cache: "no-store" });
 		const result: unknown = response.ok ? await response.json().catch(() => null) : null;
 		this.learn(result);
 		return revisionOf(result);

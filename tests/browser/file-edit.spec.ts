@@ -26,7 +26,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 				"completed",
 				async ({ origin, fixtures, restart, assertPrivate, assertOneSubmission }) => {
 					if (!cleaning) {
-						const off = await ownerRequest(page).post(`${origin}/settings/files`, {
+						const off = await ownerRequest(page).post(`${origin}/settings/privacy`, {
 							headers: { origin, accept: "text/html" },
 							form: { expectedRevision: "0" },
 						});
@@ -51,7 +51,7 @@ for (const provider of ["poyo", "toapis"] as const) {
 					if (!cleaning)
 						await expect(
 							localCopy.getByRole("link", { name: "Change metadata removal" }),
-						).toHaveAttribute("href", "/settings/files");
+						).toHaveAttribute("href", "/settings/privacy");
 					await review.getByRole("button", { name: "Review request", exact: true }).press("Enter");
 					const disclosure = review.getByRole("list", { name: "Provider disclosure" });
 					await expect(disclosure).toContainText("Queue first uploads the file");
@@ -123,10 +123,13 @@ for (const provider of ["poyo", "toapis"] as const) {
 							await db.close();
 						}
 					});
-					const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
-						headers: { origin, accept: "text/html" },
-						form: { provider },
-					});
+					const removed = await ownerRequest(page).post(
+						`${origin}/settings/providers/${provider}?/remove`,
+						{
+							headers: { origin, accept: "text/html" },
+							form: { provider },
+						},
+					);
 					expect(removed.ok()).toBe(true);
 					const after = fixtures.requests.length;
 					expect(await (await ownerRequest(page).get(`${origin + gallery}/media`)).body()).toEqual(

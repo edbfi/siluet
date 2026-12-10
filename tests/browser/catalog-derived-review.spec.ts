@@ -48,7 +48,7 @@ test("a Queue-eligible derived row composes from its row and Review states what 
 		});
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		const connected = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo", key: providerFixtureKeys.poyo },
 		});
@@ -211,7 +211,7 @@ async function withConnectedStudio(
 		});
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		const connected = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo", key: providerFixtureKeys.poyo },
 		});

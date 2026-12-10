@@ -73,7 +73,7 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		const { origin } = server.origin;
 		await expect.poll(server.token).not.toBe("");
 		await claimOwner(page, server, crypto.randomUUID());
-		const connected = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+		const connected = await ownerRequest(page).post(`${origin}/settings/providers/poyo?/connect`, {
 			headers: { origin, accept: "text/html" },
 			form: { provider: "poyo", key: providerFixtureKeys.poyo },
 		});
@@ -161,11 +161,11 @@ test("the picker lists every derived Poyo.ai row as Review-only with its reason,
 		await expect(prompt).toHaveCount(0);
 		// Its Settings link names ToAPIs and opens ToAPIs' section by keyboard.
 		const settings = review.getByRole("link", { name: "ToAPIs connection in Settings" });
-		await expect(settings).toHaveAttribute("href", "/settings/providers?provider=toapis");
+		await expect(settings).toHaveAttribute("href", "/settings/providers/toapis");
 		await settings.focus();
 		await expect(settings).toBeFocused();
 		await page.keyboard.press("Enter");
-		await page.waitForURL(/\/settings\/providers\?provider=toapis$/);
+		await page.waitForURL(/\/settings\/providers\/toapis$/);
 		await page.goBack();
 		await page.waitForURL(/\/image$/);
 		await model.selectOption("poyo:minimax-h3-image");

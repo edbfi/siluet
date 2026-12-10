@@ -23,7 +23,7 @@ async function connect(page: Page, server: Studio, provider: "toapis" | "poyo") 
 	const origin = server.origin.origin;
 	await expect.poll(server.token).not.toBe("");
 	await claimOwner(page, server, crypto.randomUUID());
-	const saved = await ownerRequest(page).post(`${origin}/settings/providers?/connect`, {
+	const saved = await ownerRequest(page).post(`${origin}/settings/providers/${provider}?/connect`, {
 		headers: { origin, accept: "text/html" },
 		form: { provider, key: providerFixtureKeys[provider] },
 	});
@@ -77,7 +77,7 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 				const picker = page.getByLabel("Model", { exact: true });
 				await picker.selectOption("z-image");
 				const settings = page.getByRole("link", { name: "Connect Poyo.ai in Settings" });
-				await expect(settings).toHaveAttribute("href", "/settings/providers");
+				await expect(settings).toHaveAttribute("href", "/settings/providers/poyo");
 				await page.emulateMedia({ colorScheme: "dark" });
 				await expect(settings).toHaveCSS("color", "rgb(169, 189, 255)");
 				await expect(settings).toHaveCSS("min-height", "44px");
@@ -267,10 +267,13 @@ for (const path of ["poyo", "toapis", "z-image generate", "z-image edit"] as con
 				expect(observedBodies).toHaveLength(1);
 			}
 			const before = fixtures.requests.length;
-			const removed = await ownerRequest(page).post(`${origin}/settings/providers?/remove`, {
-				headers: { origin, accept: "text/html" },
-				form: { provider, jobWarning: "seen" },
-			});
+			const removed = await ownerRequest(page).post(
+				`${origin}/settings/providers/${provider}?/remove`,
+				{
+					headers: { origin, accept: "text/html" },
+					form: { provider, jobWarning: "seen" },
+				},
+			);
 			expect(removed.ok()).toBe(true);
 			await page.goto(origin + path);
 			const image = await ownerRequest(page).get(media);

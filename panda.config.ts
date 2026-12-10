@@ -1,4 +1,5 @@
 import { defineConfig, defineRecipe } from "@pandacss/dev";
+import { settingsRecipes, settingsSlotRecipes } from "./src/lib/shared/styles/settings-recipes.ts";
 
 // Explicit token conditions keep the palette and native controls on the same appearance in production.
 function appearanceColor(light: string, dark: string) {
@@ -63,11 +64,29 @@ export default defineConfig({
 								background: "surface",
 								borderColor: "border",
 							},
+							danger: {
+								color: "danger",
+								background: "surface",
+								borderColor: "danger",
+								"&:hover": { background: "canvas" },
+							},
+							dangerSolid: { color: "surface", background: "danger" },
 						},
 					},
 				}),
+				...settingsRecipes,
 			},
+			slotRecipes: settingsSlotRecipes,
 		},
+	},
+	// Settings writes these recipes' class names straight into its markup, which keeps them
+	// static in the compiled components (src/lib/shared/styles/settings-recipes.ts).
+	staticCss: {
+		recipes: Object.fromEntries(
+			[...Object.keys(settingsRecipes), ...Object.keys(settingsSlotRecipes), "studioButton"].map(
+				(name) => [name, ["*"]],
+			),
+		),
 	},
 	globalCss: {
 		":root": {
